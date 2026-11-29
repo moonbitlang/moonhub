@@ -1064,6 +1064,16 @@ async fn execute_assignment(
       }
       @async.any([
         () => {
+          let implicit_checkout = assignment.job.contents_read &&
+            !assignment.job.steps.any(step => {
+              (
+                !step.remote &&
+                ["actions/checkout@v4", "moonhub/checkout@v1"].contains(
+                  step.uses,
+                )
+              ) ||
+              (step.remote && step.uses.has_prefix("actions/checkout@"))
+            })
           if @protocol.action_runtime_version(assignment.version) &&
             assignment.job.contents_read &&
             bundle is Some(fetch) {
@@ -1075,7 +1085,9 @@ async fn execute_assignment(
                 create_mode=CreateNew,
                 permission=0o600,
               )
-              runtime.prepare_source_git(scratch)
+              // Use the same Git objects as explicit checkout, without installing
+              // a .git directory or fetching submodule contents in the workspace.
+              runtime.prepare_source_git(scratch, checkout=implicit_checkout)
             } catch {
               Stopped(reason) => raise Stopped(reason)
               Rejected(code) if [400, 403, 404, 413, 422].contains(code) => {
@@ -1095,18 +1107,7 @@ async fn execute_assignment(
                 raise Stopped("failure")
               }
             }
-          }
-          if assignment.job.contents_read &&
-            !assignment.job.steps.any(step => {
-              (
-                !step.remote &&
-                ["actions/checkout@v4", "moonhub/checkout@v1"].contains(
-                  step.uses,
-                )
-              ) ||
-              (step.remote && step.uses.has_prefix("actions/checkout@"))
-            }) &&
-            source is Some(_) {
+          } else if implicit_checkout && source is Some(_) {
             runtime.checkout(scratch, source) catch {
               _ => {
                 runtime.upload("", "stderr", "runner: source checkout failed\n")

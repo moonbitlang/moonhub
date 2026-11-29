@@ -1,5 +1,9 @@
 ///|
-async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
+async fn Runtime::prepare_source_git(
+  self : Runtime,
+  scratch : String,
+  checkout~ : Bool,
+) -> Unit {
   let release_ref = if self.assignment.job.context.get("event_name") ==
     Some("release") {
     let reference = self.assignment.job.context.get("ref").unwrap_or("")
@@ -27,6 +31,12 @@ async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
         #|  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         #|}
         #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT symbolic-ref HEAD refs/heads/moonhub-source
+        #|if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        #|if ($env:MOONHUB_IMPLICIT_CHECKOUT -eq '1') {
+        #|  & git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT --work-tree $env:GITHUB_WORKSPACE read-tree $env:GITHUB_SHA
+        #|  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        #|  & git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT --work-tree $env:GITHUB_WORKSPACE checkout-index --all
+        #|}
       )
     } else {
       (
@@ -37,7 +47,11 @@ async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
         #|if [ -n "$MOONHUB_RELEASE_REF" ]; then
         #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref "$MOONHUB_RELEASE_REF" "$GITHUB_SHA" || exit $?
         #|fi
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" symbolic-ref HEAD refs/heads/moonhub-source
+        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" symbolic-ref HEAD refs/heads/moonhub-source || exit $?
+        #|if [ "$MOONHUB_IMPLICIT_CHECKOUT" = 1 ]; then
+        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" --work-tree "$GITHUB_WORKSPACE" read-tree "$GITHUB_SHA" || exit $?
+        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" --work-tree "$GITHUB_WORKSPACE" checkout-index --all
+        #|fi
       )
     },
     create_mode=CreateNew,
@@ -58,6 +72,11 @@ async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
         "MOONHUB_SOURCE_BUNDLE": scratch + "/source.bundle",
         "MOONHUB_SOURCE_GIT": scratch + "/source.git",
         "MOONHUB_RELEASE_REF": release_ref,
+        "MOONHUB_IMPLICIT_CHECKOUT": if checkout {
+          "1"
+        } else {
+          "0"
+        },
       },
     },
     script,

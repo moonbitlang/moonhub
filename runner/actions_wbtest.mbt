@@ -543,6 +543,86 @@ async test "rejected dataflow outputs report failure without replaying execution
 }
 
 ///|
+async test "implicit checkout materializes the pinned tree from a bundle" {
+  @test_support.with_runner_workspace((root, launcher, workspace) => {
+    let source = root + "/source"
+    assert_eq(@process.run("git", ["init", "-q", source]), 0)
+    @fs.write_file(source + "/README.md", "pinned\n")
+    @fs.symlink(target="README.md", source + "/readme-link")
+    assert_eq(
+      @process.run("git", ["-C", source, "add", "README.md", "readme-link"]),
+      0,
+    )
+    assert_eq(
+      @process.run("git", [
+        "-C",
+        source,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        "160000," + "b".repeat(40) + ",submodule",
+      ]),
+      0,
+    )
+    assert_eq(
+      @process.run("git", [
+        "-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+        "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Pinned source",
+      ]),
+      0,
+    )
+    let (code, stdout) = @process.collect_output_merged("git", [
+      "-C", source, "rev-parse", "HEAD",
+    ])
+    assert_eq(code, 0)
+    let bundle_file = root + "/fixture.bundle"
+    assert_eq(
+      @process.run("git", [
+        "-C", source, "bundle", "create", bundle_file, "HEAD",
+      ]),
+      0,
+    )
+    let assignment = {
+      ..test_assignment([
+        test_step(
+          "verify",
+          (
+            #|test -L readme-link
+            #|test "$(cat readme-link)" = pinned
+            #|test -d submodule
+            #|test -z "$(ls -A submodule)"
+            #|test ! -e .git
+            #|touch verified
+          ),
+        ),
+      ]),
+      version: @protocol.remote_assignment_version,
+      commit_sha: stdout.text().trim().to_owned(),
+    }
+    let server = fake_server()
+    let (code, node) = @process.collect_output_merged("node", [
+      "-p", "process.execPath",
+    ])
+    assert_eq(code, 0)
+    let report = execute_assignment(
+      assignment,
+      test_options(launcher, workspace),
+      (operation, body, until) => server.post(operation, body, until),
+      source=() => raise Rejected(400),
+      bundle=() => @fs.read_file(bundle_file).binary(),
+      action_node=node.text().trim().to_owned(),
+      action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
+    )
+    assert_eq(
+      report.conclusion,
+      "success",
+      msg=server.logs.map(log => log.text).join(""),
+    )
+    assert_true(@fs.exists(workspace + "/repository/verified"))
+  })
+}
+
+///|
 async test "source bundle rejection reports a failed job before executing steps" {
   @test_support.with_runner_workspace((root, launcher, _) => {
     for rejection in [400, 403, 404, 413, 422, 401, 409] {
