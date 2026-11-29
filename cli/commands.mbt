@@ -98,7 +98,7 @@ fn setup_instructions(server : String) -> String {
   "Setup:\n" +
   "  1. Sign in to \{server} in your browser.\n" +
   "     Open \{server}/-/settings/tokens (Account > Access tokens).\n" +
-  "     Create a token: read for browsing, write for comments/edits, execute for CI, merge for merging.\n" +
+  "     Create a token: read for browsing, write for comments/edits, execute for CI, merge for merging, ssh for SSH keys.\n" +
   "     Execute and merge permissions are independent; repository roles still apply.\n" +
   "  2. Copy the token (shown once) to a private file; on Unix: chmod 600 /path/to/moonhub.token.\n" +
   "  3. Sign in:\n" +
@@ -278,15 +278,18 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
     }
     return 0
   }
+  if group == "repo" {
+    return run_repository(action, matches, options, server, token, allow_http~)
+  }
+  if group == "ssh-key" {
+    return run_ssh_key(action, matches, options, server, token, allow_http~)
+  }
   let repo = if group == "inbox" {
     ""
   } else {
-    let name = discover_repo(server, option(matches, "repo"))
-    @domain.parse_transport_repo(name).path() catch {
-      _ =>
-        raise Invalid(
-          "--repo must be OWNER/NAME, for example compiler/moonhub; copy it from the repository URL",
-        )
+    match option(matches, "repo") {
+      Some(name) => parse_cli_repo(name).path()
+      None => discover_repo(server).path()
     }
   }
   let base = "/repos/" + repo
@@ -689,7 +692,18 @@ fn render(json : Json) -> Unit {
 }
 
 ///|
-fn remote_repo(remote : String, server : String) -> String? {
+fn parse_cli_repo(
+  name : String,
+  label~ : String = "--repo",
+) -> @domain.RepoId raise CliError {
+  @domain.parse_repo_name(name) catch {
+    _ =>
+      raise Invalid("\{label} must be OWNER/NAME, for example compiler/moonhub")
+  }
+}
+
+///|
+fn remote_repo(remote : String, server : String) -> @domain.RepoId? {
   let authority = server.split("://").nth(1).unwrap_or("")
   let host = authority.split(":").next().unwrap_or(authority)
   let mut path = ""
@@ -718,17 +732,11 @@ fn remote_repo(remote : String, server : String) -> String? {
   } else {
     return None
   }
-  if path.has_suffix(".git") {
-    path = path[:path.length() - 4].to_owned()
-  }
-  Some(@domain.parse_transport_repo(path).path() catch { _ => return None })
+  Some(@domain.parse_transport_repo(path) catch { _ => return None })
 }
 
 ///|
-async fn discover_repo(server : String, explicit : String?) -> String {
-  if explicit is Some(repo) {
-    return repo
-  }
+async fn discover_repo(server : String) -> @domain.RepoId {
   for key in ["remote.origin.pushurl", "remote.origin.url"] {
     let (code, stdout, _) = @async.with_timeout(5000, () => {
       @process.collect_output("git", ["config", "--get-all", key], extra_env={

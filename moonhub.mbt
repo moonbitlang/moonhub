@@ -97,7 +97,7 @@ async fn normalize_config(config : @web.Config) -> @web.Config {
 ///|
 async fn report_startup_error(message : String) -> Unit {
   @stdio.stderr.write("moonhub: \{message}\n")
-  @sys.exit(1)
+  @env.exit(1)
 }
 
 ///|
@@ -135,20 +135,8 @@ async fn run_web() -> Unit {
 async fn main {
   let args = @env.args()
   match args.get(1) {
-    Some(
-      "auth"
-      | "mr"
-      | "issue"
-      | "ci"
-      | "inbox"
-      | "attachment"
-      | "webhook"
-      | "secret"
-      | "variable"
-      | "help"
-      | "--version"
-      | "-V",
-    ) => @sys.exit(@cli.execute(args[1:]))
+    Some(first) if @cli.is_client_command(first) ||
+      first is ("--version" | "-V") => @env.exit(@cli.execute(args[1:]))
     Some("storage-check") => {
       let code = try {
         guard args.length() == 3 else {
@@ -173,7 +161,7 @@ async fn main {
           2
         }
       }
-      @sys.exit(code)
+      @env.exit(code)
     }
     Some("oidc-check") => {
       let code = try {
@@ -191,7 +179,7 @@ async fn main {
           2
         }
       }
-      @sys.exit(code)
+      @env.exit(code)
     }
     Some("runner") => {
       let code = run_runner_cli(args[2:]) catch {
@@ -204,7 +192,7 @@ async fn main {
           2
         }
       }
-      @sys.exit(code)
+      @env.exit(code)
     }
     Some("provider") => {
       let code = run_provider_cli(args[2:]) catch {
@@ -217,7 +205,7 @@ async fn main {
           2
         }
       }
-      @sys.exit(code)
+      @env.exit(code)
     }
     Some(
       "ssh-authorized-key"
@@ -258,7 +246,7 @@ async fn main {
           1
         }
       }
-      @sys.exit(if code < 0 { 128 - code } else { code })
+      @env.exit(if code < 0 { 128 - code } else { code })
     }
     _ => {
       @config.load_dotenv(".env")

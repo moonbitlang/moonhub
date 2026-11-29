@@ -1,8 +1,8 @@
 # Collaboration CLI
 
 The native `moonhub` executable also acts as a remote collaboration client.
-`auth`, `mr`, `issue`, `ci`, `secret` and `inbox` connect to the Web service through
-`/-/api/v1`. They do not open the server database. Existing Web startup,
+`auth`, `repo`, `ssh-key`, `mr`, `issue`, `ci`, `secret` and `inbox` connect to the Web
+service through `/-/api/v1`. They do not open the server database. Existing Web startup,
 Runner/provider and administration commands retain their entry points.
 
 These commands document the MoonHub product. Development and CI for this source
@@ -42,8 +42,10 @@ to inspect the issues that a merge will close. `moonhub --version` (or `-V`)
 prints the client release; subcommands use `--version VALUE` for resource revisions.
 The client uses the same credentials, environment variables, commands and exit
 codes as the native `moonhub` executable used in the examples below. Git must be
-installed when inferring `--repo` from the current repository; pass `--repo` to
-select a repository explicitly. The published entry point is a remote client;
+installed when inferring `--repo` from the current repository. For `--repo` and
+`MOONHUB_REPOSITORY`, use the exact `OWNER/NAME`, such as the `full_name` from
+`repo view --json`. When copying a path from a Git clone URL, remove its final
+transport `.git` suffix. The published entry point is a remote client;
 server, runner and administration commands use the native executable.
 
 To build and check the client from source:
@@ -69,6 +71,7 @@ its existing sessions. Other accounts' tokens remain valid.
 | `write` | Read plus collaboration mutations, reviews and marking notifications read |
 | `execute` | Write plus starting/rerunning/cancelling CI and approving MR check execution |
 | `merge` | Write plus submitting an MR merge |
+| `ssh` | Read plus registering, listing and revoking your account's SSH keys |
 
 Execution and merge permissions are independent. Tokens do not grant repository
 roles: a contributor with a merge token still cannot merge without existing
@@ -138,6 +141,55 @@ their runner label requirements and any group already set in the workflow must
 match the requested group. This option accepts static job plans. A selection
 that includes a dynamic matrix or reusable workflow fails before the run is
 created. Reruns keep the saved group.
+
+## Repositories
+
+`repo create` makes an empty repository in a namespace you own or administer,
+using the same provisioner as the Web form. It requires a `write` token and an
+`OWNER/NAME` argument or `--repo OWNER/NAME`. Visibility defaults to `private`.
+The client polls for up to 30 seconds after the server accepts the request. If
+provisioning is still pending or running, use `repo view` to check again before
+pushing. A failed provisioning job makes `repo create` exit with status 1.
+
+`repo view --json` reports `state` as `ready`, `pending`, `running` or `failed`.
+Only namespace managers can see unprovisioned repositories. The response also
+includes `default_branch`, which is `null` during provisioning or when Git HEAD
+is detached, and `clone_url`, which is `null` until a site
+administrator configures the public SSH address.
+
+Create a `write` token and an `ssh` token in account settings. With a local
+`main` and `feature` branch ready to push, the rest of the flow runs in the terminal.
+
+```sh
+moonhub auth login --server https://moonhub.example --token-file /path/to/moonhub.token
+moonhub ssh-key add --title Laptop --key-file ~/.ssh/id_ed25519.pub --server https://moonhub.example --token-file /path/to/ssh.token
+moonhub repo create OWNER/NAME --visibility private
+git remote add origin 'CLONE_URL'
+git push -u origin main feature
+moonhub mr create --repo OWNER/NAME --source feature --target main --title 'Add feature'
+```
+
+Use the `CLONE_URL` printed by `repo create`. The REST endpoints are
+`POST /-/api/v1/repos` with `owner`, `name` and optional `visibility`, and
+`GET /-/api/v1/repos/OWNER/NAME`.
+
+## Account SSH keys
+
+The `ssh-key` commands require a token with `ssh` permission and manage keys
+for that account. `add` reads one OpenSSH Ed25519 public key file. `list` shows
+key IDs, fingerprints and revocation status. `delete` revokes the selected key
+by ID.
+
+```sh
+moonhub ssh-key list --server https://moonhub.example --token-file /path/to/ssh.token --json
+moonhub ssh-key delete 12 --server https://moonhub.example --token-file /path/to/ssh.token
+```
+
+Revoke any keys enrolled by a compromised SSH token separately from the token.
+The REST endpoints are `GET /-/api/v1/user/ssh-keys`,
+`POST /-/api/v1/user/ssh-keys` with `title` and `public_key`, and
+`POST /-/api/v1/user/ssh-keys/ID/revoke` with an empty JSON object. Key IDs are
+decimal strings.
 
 ## Commands
 
@@ -396,6 +448,10 @@ mutations, review/merge permissions, CI controls and Inbox, and captures desktop
 and mobile token settings. It requires Node with `node:sqlite` and Playwright on
 its module search path. Evidence remains under `_build/cli-smoke`; it never uses
 production accounts or runs submitted workflow scripts.
+
+Run `node scripts/cli-smoke.cjs --repository-only` to verify SSH key enrollment
+and revocation, repository provisioning, Git push and MR creation without
+launching a browser.
 
 ## Repository variables
 
