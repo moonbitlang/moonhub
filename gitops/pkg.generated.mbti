@@ -13,6 +13,8 @@ import {
 // Values
 pub async fn branch_sha(String, String) -> String
 
+pub async fn commit_at_ref(String, String) -> String?
+
 pub async fn commit_comparison(String, String) -> (String, String)
 
 pub async fn compare_branches(String, String, String) -> Revision
@@ -179,6 +181,12 @@ pub fn FileDiff::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.
 pub fn FileDiff::to_json(Self) -> @json.Json
 pub impl @json.ToJson for FileDiff
 
+pub struct PathCommit {
+  hash : String
+  subject : String
+  date : String
+}
+
 pub(all) struct Revision {
   version : Int64
   target_branch : String
@@ -200,7 +208,14 @@ pub struct TreeEntry {
   kind : String
   size : String?
   name : String
+  path_is_utf8 : Bool
 }
+
+pub struct TreeHistory {
+  // private fields
+}
+pub async fn TreeHistory::latest(Self, String, String, String, Array[TreeEntry]) -> Array[PathCommit?]
+pub fn TreeHistory::new() -> Self
 
 // Type aliases
 

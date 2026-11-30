@@ -133,15 +133,19 @@ async test "git command failures raise" {
 }
 
 ///|
-test "tree metadata preserves space-padded sizes and filenames" {
+test "tree metadata preserves whitespace and Unicode in filenames" {
   let file = parse_tree_entry(
-    "100644 blob abc123      24\tfile with spaces.mbt",
+    @utf8.encode(
+      "100644 blob abc123      24\t说明 with\tspaces\nand newline.mbt",
+    ),
   ).unwrap()
+  assert_eq(file.name, "说明 with\tspaces\nand newline.mbt")
+  assert_eq(file.kind, "blob")
   assert_eq(file.size, Some("24"))
-  assert_eq(file.name, "file with spaces.mbt")
-  let directory = parse_tree_entry("040000 tree abc123       -\tsrc").unwrap()
-  assert_true(directory.size is None)
-  assert_eq(directory.kind, "tree")
+  assert_true(file.path_is_utf8)
+  let invalid = parse_tree_entry(b"100644 blob abc123\tbad-\xff").unwrap()
+  assert_false(invalid.path_is_utf8)
+  assert_eq(invalid.name, "\"bad-\\xff\"")
 }
 
 ///|

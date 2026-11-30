@@ -48,7 +48,7 @@ pub async fn is_unborn_default_ref(git_dir : String, rev : String) -> Bool {
 }
 
 ///|
-async fn commit_at_ref(git_dir : String, rev : String) -> String? {
+pub async fn commit_at_ref(git_dir : String, rev : String) -> String? {
   let (code, output, diagnostic) = @process.collect_output(
     "git",
     git_args(git_dir, [
@@ -175,28 +175,40 @@ pub async fn list_repositories(root : String) -> Array[@domain.RepoId] {
 }
 
 ///|
-fn parse_tree_entry(line : String) -> TreeEntry? {
-  match line.split_once("\t") {
-    Some((meta, name_view)) => {
-      let meta_parts = meta
-        .to_owned()
-        .split(" ")
-        .filter(v => !v.is_empty())
-        .map(v => v.to_owned())
-        .collect()
-      if meta_parts.length() >= 3 {
-        let size = if meta_parts.length() >= 4 && meta_parts[3] != "-" {
-          Some(meta_parts[3])
+// Escaped names are display-only. Their identity is always derived from bytes.
+fn display_git_path(bytes : BytesView) -> (String, Bool) {
+  (@utf8.decode(bytes), false) catch {
+    _ => {
+      let display = StringBuilder()
+      display.write_char('"')
+      for byte in bytes {
+        if byte >= 0x20 && byte <= 0x7e && byte != b'"' && byte != b'\\' {
+          display.write_char(byte.to_int().unsafe_to_char())
         } else {
-          None
+          display.write_string("\\x")
+          display.write_string(
+            @crypto.bytes_to_hex_string(Bytes::from_array([byte])),
+          )
         }
-        Some({ kind: meta_parts[1], size, name: name_view.to_owned(), })
-      } else {
-        None
       }
+      display.write_char('"')
+      (display.to_string(), true)
     }
-    None => None
   }
+}
+
+///|
+fn parse_tree_entry(record : BytesView) -> TreeEntry? {
+  guard record.find(b"\t") is Some(separator) else { return None }
+  let meta = @utf8.decode(record[:separator]) catch { _ => return None }
+  let fields = meta.split(" ").filter(field => !field.is_empty()).collect()
+  guard fields.length() >= 3 else { return None }
+  let size = fields
+    .get(3)
+    .filter(field => field != "-")
+    .map(field => field.to_owned())
+  let (name, escaped) = display_git_path(record[separator + 1:])
+  Some({ kind: fields[1].to_owned(), size, name, path_is_utf8: !escaped, })
 }
 
 ///|
@@ -206,11 +218,25 @@ pub async fn list_tree(
   path : String,
 ) -> Array[TreeEntry] {
   let spec = if path.is_empty() { rev } else { "\{rev}:\{path}" }
-  let out = run_git(git_dir, ["ls-tree", "-l", spec])
+  let (code, output, diagnostic) = @process.collect_output(
+    "git",
+    git_args(git_dir, ["ls-tree", "-l", "-z", "--full-tree", "--", spec]),
+  )
+  guard code == 0 else {
+    raise GitCommandFailed(
+      code~,
+      output=@utf8.decode_lossy(diagnostic.binary()),
+    )
+  }
   let entries : Array[TreeEntry] = []
-  for line in @domain.split_lines(out) {
-    if parse_tree_entry(line) is Some(entry) {
-      entries.push(entry)
+  let raw = output.binary()
+  let mut start = 0
+  for index, byte in raw {
+    if byte == 0 {
+      if parse_tree_entry(raw[start:index]) is Some(entry) {
+        entries.push(entry)
+      }
+      start = index + 1
     }
   }
   entries.sort_by((left, right) => {

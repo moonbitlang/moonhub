@@ -1,27 +1,4 @@
 ///|
-// Invalid names are display-only. Their identity is always derived from bytes.
-fn diff_path(bytes : BytesView) -> (String, Bool) {
-  (@utf8.decode(bytes), false) catch {
-    _ => {
-      let display = StringBuilder()
-      display.write_char('"')
-      for byte in bytes {
-        if byte >= 0x20 && byte <= 0x7e && byte != b'"' && byte != b'\\' {
-          display.write_char(byte.to_int().unsafe_to_char())
-        } else {
-          display.write_string("\\x")
-          display.write_string(
-            @crypto.bytes_to_hex_string(Bytes::from_array([byte])),
-          )
-        }
-      }
-      display.write_char('"')
-      (display.to_string(), true)
-    }
-  }
-}
-
-///|
 fn compare_diff_files(a : DiffFile, b : DiffFile) -> Int32 {
   let ap = if a.new_path.is_empty() { a.old_path } else { a.new_path }
   let bp = if b.new_path.is_empty() { b.old_path } else { b.new_path }
@@ -128,8 +105,8 @@ async fn parse_diff_files(raw : Bytes) -> Array[DiffFile] {
     }
     let old_bytes = if status == "A" { b""[:] } else { old_bytes }
     let new_bytes = if status == "D" { b""[:] } else { new_bytes }
-    let (old_path, old_error) = diff_path(old_bytes)
-    let (new_path, new_error) = diff_path(new_bytes)
+    let (old_path, old_error) = display_git_path(old_bytes)
+    let (new_path, new_error) = display_git_path(new_bytes)
     let path_error = if old_error || new_error {
       Some(
         "non-UTF-8 path; structured diff and inline comments are unavailable for this file",
