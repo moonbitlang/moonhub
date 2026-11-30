@@ -88,16 +88,22 @@ pub fn render_breadcrumb_trail(
   items : Array[(String, String?)],
   label~ : String = "Breadcrumb",
   file_path~ : Bool = false,
+  slash_separator~ : Bool = false,
+  current_page~ : Bool = true,
 ) -> @moonback.Html {
   Html(b => {
     b <+
       "<nav class=\"breadcrumbs\{if file_path { " file-breadcrumbs" } else { "" }}\" aria-label=\"\{label}\"><ol>"
     for i, (text, href) in items {
-      let current = i == items.length() - 1
+      let current = current_page && i == items.length() - 1
       b <+ "<li>"
       if i > 0 {
-        b <+
-          "<span class=\"ui-icon breadcrumb-separator\" data-icon=\"chevron-right\" aria-hidden=\"true\"></span>"
+        if file_path || slash_separator {
+          b <+ "<span class=\"breadcrumb-slash\" aria-hidden=\"true\">/</span>"
+        } else {
+          b <+
+            "<span class=\"ui-icon breadcrumb-separator\" data-icon=\"chevron-right\" aria-hidden=\"true\"></span>"
+        }
       }
       if current && file_path {
         b <+ "<h2 aria-current=\"page\">"
@@ -114,10 +120,6 @@ pub fn render_breadcrumb_trail(
           b <+ " aria-current=\"page\""
         }
         b <+ ">"
-      }
-      if file_path && i == 0 {
-        b <+
-          "<span class=\"ui-icon\" data-icon=\"folders\" aria-hidden=\"true\"></span>"
       }
       b <+ "\{text}"
       if href is Some(_) {
@@ -159,8 +161,18 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
     }
     PersonalNavigation(team) =>
       [("Workspace", Some("/")), (team.display_name, Some("/\{team.name_key}"))]
-    RepositoryNavigation(repo, "files-root", _) =>
-      [(repo.owner, Some("/\{repo.owner}")), (repo.name, None)]
+    RepositoryNavigation(repo, "files-root" | "files" as active, _) =>
+      [
+        (repo.owner, Some("/\{repo.owner}")),
+        (
+          repo.name,
+          if active == "files-root" {
+            None
+          } else {
+            Some(repo_link(repo))
+          },
+        ),
+      ]
     RepositoryNavigation(repo, "settings", _) =>
       [
         (repo.name, Some(repo_link(repo))),
@@ -223,7 +235,12 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
       ]
     }
   }
-  render_breadcrumb_trail(items)
+  render_breadcrumb_trail(
+    items,
+    slash_separator=navigation
+      is RepositoryNavigation(_, "files-root" | "files", _),
+    current_page=!(navigation is RepositoryNavigation(_, "files", _)),
+  )
 }
 
 ///|

@@ -53,6 +53,13 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
         )
         assert_eq(response.code, 400)
       }
+      for href in ["/alice/demo", "/alice/demo/tree"] {
+        let (response, html) = @web_testkit.http_get_path(port, href)
+        assert_eq(response.code, 200, msg=href)
+        assert_false(html.contains("aria-label=\"File path\""), msg=href)
+        assert_true(html.contains("class=\"commit-summary\""), msg=href)
+        assert_true(html.contains("class=\"table-frame file-table\""), msg=href)
+      }
       for
         rev in [
           "feature/breadcrumbs", "releases/v3", "feature/%23+中文", commit,
@@ -71,11 +78,32 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
             "/alice/demo/\{kind}/\{rev}/\{path}",
           )
           assert_eq(response.code, 200, msg=html)
+          let header = html.split("aria-label=\"Breadcrumb\"><ol>").collect()[1]
+          let header = header[:header.find("</nav>").unwrap()]
+          assert_eq(header.split("<li>").count(), 3)
+          assert_true(
+            header.contains("href=\"/alice\" title=\"alice\">alice</a>"),
+          )
+          assert_true(
+            header.contains("href=\"/alice/demo\" title=\"demo\">demo</a>"),
+          )
+          assert_true(header.contains("aria-hidden=\"true\">/</span>"))
+          assert_false(header.contains("aria-current=\"page\""))
           let trail = html.split("aria-label=\"File path\"><ol>").collect()[1]
           let trail = trail[:trail.find("</nav>").unwrap()]
-          assert_true(trail.contains("href=\"\{base}\""))
+          assert_true(
+            trail.contains("href=\"\{base}\" title=\"demo\">demo</a>"),
+          )
           assert_true(trail.contains("href=\"\{base}/src\""))
-          assert_true(trail.contains("aria-current=\"page\""))
+          assert_eq(trail.split("aria-current=\"page\"").count(), 2)
+          assert_eq(
+            trail.split("aria-hidden=\"true\">/</span>").count(),
+            if kind == "blob" {
+              4
+            } else {
+              3
+            },
+          )
           assert_true(trail.contains("&lt;name&gt;"))
           assert_true(!trail.contains("<name>"))
           if kind == "blob" {
@@ -90,12 +118,7 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
           }
         }
         // Follow the targets rather than only checking their spelling.
-        for
-          href in [
-            base,
-            "\{base}/src",
-            "\{base}/src/\{@web_context.url_escape_path(directory)}",
-          ] {
+        for href in ["\{base}/src", "\{base}/src/\{encoded}"] {
           let (response, _) = @web_testkit.http_get_path(port, href)
           assert_eq(response.code, 200, msg=href)
         }
@@ -103,9 +126,14 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
         assert_true(
           parent.contains("href=\"\{base}\" aria-label=\"Parent directory\""),
         )
-        let (_, root_page) = @web_testkit.http_get_path(port, base)
-        assert_true(!root_page.contains("aria-label=\"Parent directory\""))
-        assert_true(root_page.contains("<h2 aria-current=\"page\">"))
+        for href in [base, "/alice/demo?rev=\{rev}"] {
+          let (response, root_page) = @web_testkit.http_get_path(port, href)
+          assert_eq(response.code, 200, msg=href)
+          assert_false(root_page.contains("aria-label=\"Parent directory\""))
+          assert_false(root_page.contains("aria-label=\"File path\""))
+          assert_true(root_page.contains("class=\"commit-summary\""))
+          assert_true(root_page.contains("class=\"table-frame file-table\""))
+        }
       }
     })
   })

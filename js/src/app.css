@@ -94,6 +94,7 @@ html[data-ui-enhanced] [hidden][data-filter-control], html[data-ui-enhanced] [hi
 .breadcrumbs a:focus-visible { outline-offset: 0; }
 .breadcrumbs [aria-current] { color: var(--color-text); font-weight: 600; }
 .breadcrumbs .breadcrumb-separator { width: 14px; height: 14px; flex: 0 0 14px; color: var(--color-subtle); }
+.breadcrumbs .breadcrumb-slash { flex: none; }
 .site-header .breadcrumbs ol { flex-wrap: nowrap; }
 .site-header .breadcrumbs a { display: block; align-content: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* GitHub-style "owner / repo" context in the header. */
@@ -315,8 +316,7 @@ textarea { resize: vertical; }
 .repo-clone-status { min-height: 18px; margin: 10px 0 0; color: var(--color-muted); font-size: 12px; }
 .file-breadcrumbs { font: 13px/1.5 var(--font-mono); }
 .file-breadcrumbs h2 { min-width: 0; margin: 0; font: inherit; }
-.file-breadcrumbs li:first-child { font-family: var(--font-sans); }
-.file-breadcrumbs li:first-child .ui-icon { width: 16px; height: 16px; flex-basis: 16px; color: var(--color-muted); }
+.file-breadcrumbs li:first-child a { font-family: var(--font-sans); font-weight: 600; }
 .file-link { display: inline-flex; align-items: center; gap: 10px; color: var(--color-text); overflow-wrap: anywhere; }
 .file-link .ui-icon { color: #6486ad; width: 16px; height: 16px; flex-basis: 16px; }
 .file-table table { min-width: 0; table-layout: fixed; }

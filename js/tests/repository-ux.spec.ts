@@ -161,8 +161,8 @@ for (const width of [320, 390, 900, 1440]) {
       ['/pipelines?tab=events', 'Actions'], ['/releases', 'Code'], ['/settings/variables', 'Settings'],
     ]) {
       await page.goto('/alice/demo' + path);
-      await expect(page.locator('.repository-tabs a[aria-current]')).toHaveText(active);
-      await expect(page.locator('.repository-tabs a')).toHaveText(['Code', 'Issues', 'Pull requests', 'Actions', 'Settings']);
+      await expect(page.locator('.repository-tabs a[aria-current]')).toHaveAccessibleName(active);
+      await expect(page.locator('.repository-tabs a .nav-label')).toHaveText(['Code', 'Issues', 'Pull requests', 'Actions', 'Settings']);
       await expect(page.locator('#app-sidebar')).toHaveCount(path ? 1 : 0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }

@@ -24,7 +24,7 @@ pub fn namespace_navigation(@identity.TeamSummary, String) -> PageNavigation
 
 pub fn page_middleware(open_counts? : (@moonback.Request, @domain.RepoId) -> (Int64, Int64) raise) -> @moonback.Middleware
 
-pub fn render_breadcrumb_trail(Array[(String, String?)], label? : String, file_path? : Bool) -> @moonback.Html
+pub fn render_breadcrumb_trail(Array[(String, String?)], label? : String, file_path? : Bool, slash_separator? : Bool, current_page? : Bool) -> @moonback.Html
 
 pub fn render_diff_document(@gitops.FileDiff) -> @moonback.Html
 

@@ -61,7 +61,8 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   }
   ctx.get("/:owner/:repo", async fn(req, res) {
     respond_page(req, res, (repo, git_dir) => {
-      let rev = @gitops.resolve_ref(git_dir, @web_context.query_rev(req))
+      let selected_rev = @web_context.query_rev(req)
+      let rev = @gitops.resolve_ref(git_dir, selected_rev)
       render_tree(
         pool~,
         release_service~,
@@ -71,6 +72,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
         repo~,
         rev~,
         path="",
+        home=selected_rev is None,
         clone_url=clone_url(repo),
         current_user=@web_context.current_user_from_request(req),
         manager=manager(req, repo),

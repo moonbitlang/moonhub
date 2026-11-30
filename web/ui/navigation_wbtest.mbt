@@ -18,7 +18,7 @@ async test "all shell breadcrumbs link to existing sections and identify the cur
           ["/-/teams", "/workshop", "/workshop?tab=invitations"],
         ),
         ("/alice/demo", "demo", ["/alice"]),
-        ("/alice/demo/tree/master", "demo", ["/alice"]),
+        ("/alice/demo/tree/master", "demo", ["/alice", "/alice/demo"]),
         (
           "/alice/demo/issues",
           "Issues",
@@ -95,18 +95,29 @@ async test "all shell breadcrumbs link to existing sections and identify the cur
           trail.contains("<span class=\"breadcrumb-label\">Settings</span>"),
         )
         assert_eq(trail.split("href=").count(), 2)
-      } else if path == "/alice/demo" || path == "/alice/demo/tree/master" {
-        assert_true(trail.contains("aria-current=\"page\">demo</span>"))
+      } else if path == "/alice/demo" {
+        assert_true(trail.contains("aria-current=\"page\">\{current}</span>"))
         assert_eq(trail.split("<li>").count(), 3)
         assert_false(html.contains("class=\"brand-label\""))
         assert_true(html.contains("href=\"/\" aria-label=\"moonhub home\""))
+      } else if path == "/alice/demo/tree/master" {
+        assert_true(trail.contains("title=\"\{current}\">\{current}</a>"))
+        assert_eq(trail.split("<li>").count(), 3)
       } else {
         assert_true(
           trail.contains("aria-current=\"page\">\{current}</a>"),
           msg=path,
         )
       }
-      assert_eq(trail.split("aria-current=").count(), 2, msg=path)
+      assert_eq(
+        trail.split("aria-current=").count(),
+        if path == "/alice/demo/tree/master" {
+          1
+        } else {
+          2
+        },
+        msg=path,
+      )
       for href in destinations {
         assert_true(
           trail.contains("href=\"\{href}\""),

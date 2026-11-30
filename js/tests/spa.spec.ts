@@ -211,15 +211,14 @@ test('file breadcrumbs and parent links keep the revision through SPA and keyboa
   await expect(page).toHaveURL(base + '/src');
   // History changes before rendering and the navigation's focus reset finish.
   await expect(page.locator('html')).not.toHaveAttribute('aria-busy', 'true');
-  const files = trail.getByRole('link', { name: 'Files', exact: true });
-  await files.focus();
-  await expect(files).toBeFocused();
+  const project = trail.getByRole('link', { name: 'demo', exact: true });
+  await project.focus();
+  await expect(project).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(base);
   const headerTrail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });
-  await expect(headerTrail.getByRole('listitem')).toHaveText(['alice', 'demo']);
-  await expect(headerTrail.locator('[aria-current=page]')).toHaveText('demo');
-  await expect(trail.locator('[aria-current=page]')).toHaveText('Files');
+  await expect(headerTrail.getByRole('listitem')).toHaveText(['alice', '/demo']);
+  await expect(trail).toHaveCount(0);
   await page.getByRole('link', { name: 'src', exact: true }).click();
   await expect(page).toHaveURL(base + '/src');
   expect(await page.evaluate(() => (window as any).documentIdentity === document)).toBe(true);

@@ -139,9 +139,7 @@ fn render_file_breadcrumbs(
   path : String,
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(rev)}"
-  let items : Array[(String, String?)] = [
-    ("Files", if path.is_empty() { None } else { Some(base) }),
-  ]
+  let items : Array[(String, String?)] = [(repo.name, Some(base))]
   let mut ancestor = ""
   let segments = path
     .split("/")
@@ -219,6 +217,7 @@ async fn render_tree(
   path~ : String,
   release_service~ : @releases.Service,
   tree_history~ : @gitops.TreeHistory,
+  home~ : Bool = false,
   clone_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
@@ -323,7 +322,7 @@ async fn render_tree(
         b <+ "<div class=\"repository-home\">"
       }
       b <+ "<div class=\"content-stack repository-files\">"
-      if pinned is Some(_) {
+      if !path.is_empty() {
         b <+ "\{render_file_breadcrumbs(repo, rev, path)}"
       }
       b <+ "<div class=\"commit-summary\">"
@@ -423,7 +422,7 @@ async fn render_tree(
     current_user~,
     navigation=@web_ui.RepositoryNavigation(
       repo,
-      if path.is_empty() {
+      if home {
         "files-root"
       } else {
         "files"
