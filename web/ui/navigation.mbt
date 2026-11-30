@@ -373,7 +373,7 @@ fn render_repository_tabs(navigation : PageNavigation) -> @moonback.Html {
     if navigation is RepositoryNavigation(repo, active, manager) {
       let section = repository_section(active, manager)
       b <+
-        "<nav class=\"repository-tabs\" aria-label=\"Repository navigation\">"
+        "<nav class=\"repository-tabs\" aria-label=\"Repository navigation\" data-repository=\"\{repo.path()}\">"
       for
         (suffix, key, label, icon) in [
           ("", "code", "Code", "code"),
@@ -392,6 +392,60 @@ fn render_repository_tabs(navigation : PageNavigation) -> @moonback.Html {
       b <+ "</nav>"
     }
   })
+}
+
+///|
+fn add_repository_open_counts(
+  page : @spa.Page,
+  req : @moonback.Request,
+  query : (@moonback.Request, @domain.RepoId) -> (Int64, Int64) raise,
+) -> Unit {
+  // The shared layout puts the repository navigation at the top level.
+  for node in page.body {
+    guard node is @spa.Element("nav", attrs, tabs) &&
+      attrs.contains(("class", "repository-tabs")) &&
+      attrs.iter().find_first(attr => attr.0 == "data-repository")
+      is Some((_, path)) &&
+      path.split("/").collect() is [owner, name] else {
+      continue
+    }
+    let repo : @domain.RepoId = {
+      owner: owner.to_owned(),
+      name: name.to_owned(),
+    }
+    let (issues, pull_requests) = query(req, repo) catch {
+      @domain.NotFound(_) => return
+      err => {
+        println("repository navigation counts failed for \{path}: \{err}")
+        return
+      }
+    }
+    for
+      (suffix, count, singular) in [
+        ("/issues", issues, "issue"),
+        ("/merge-requests", pull_requests, "pull request"),
+      ] {
+      guard count > 0L else { continue }
+      let href = repo_link(repo) + suffix
+      for tab in tabs {
+        if tab is @spa.Element("a", attrs, children) &&
+          attrs.contains(("href", href)) {
+          let noun = if count == 1L { singular } else { singular + "s" }
+          let number = count.to_string()
+          attrs.push(("aria-description", "\{number} open \{noun}"))
+          children.push(
+            @spa.Element(
+              "span",
+              [("class", "count-badge"), ("aria-hidden", "true")],
+              [@spa.Text(number)],
+            ),
+          )
+          break
+        }
+      }
+    }
+    return
+  }
 }
 
 ///|

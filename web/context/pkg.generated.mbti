@@ -19,7 +19,7 @@ import {
 }
 
 // Values
-pub fn app_error_middleware(Map[String, String]) -> @moonback.Middleware
+pub fn app_error_middleware(Map[String, String], browser_access? : BrowserAccess) -> @moonback.Middleware
 
 pub let asset_paths_key : @moonback.TypedKey[Map[String, String]]
 
@@ -141,6 +141,7 @@ pub(all) struct BrowserAccess {
   personal_owner : async (@moonback.Request) -> String?
   clone_url : (@domain.RepoId) -> String? raise
   manager : (@moonback.Request, @domain.RepoId) -> Bool raise
+  repository_open_counts : (@moonback.Request, @domain.RepoId) -> (Int64, Int64) raise
 }
 
 // Type aliases

@@ -20,7 +20,9 @@ impl @moonback.WriteFlusher for PageBuffer
 ///|
 /// The same authorized route resolves HTML for direct visits and a serializable
 /// view tree for SPA navigation. Non-HTML bodies keep their streaming writer.
-pub fn page_middleware() -> @moonback.Middleware {
+pub fn page_middleware(
+  open_counts? : (@moonback.Request, @domain.RepoId) -> (Int64, Int64) raise,
+) -> @moonback.Middleware {
   Middleware(next => {
     (req, res) => {
       let pending : Ref[(Int32, @moonback.Headers)?] = { val: None, }
@@ -42,6 +44,9 @@ pub fn page_middleware() -> @moonback.Middleware {
         return
       }
       let page = @spa.parse_page(source)
+      if open_counts is Some(query) {
+        add_repository_open_counts(page, req, query)
+      }
       let headers = headers.to_mut()
       headers.remove("Content-Length")
       headers.add("Vary", "Accept")

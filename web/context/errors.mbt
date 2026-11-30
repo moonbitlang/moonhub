@@ -1,8 +1,10 @@
 ///|
 pub fn app_error_middleware(
   asset_path_map : Map[String, String],
+  browser_access? : BrowserAccess,
 ) -> @moonback.Middleware {
-  @web_ui.page_middleware().compose(
+  let open_counts = browser_access.map(access => access.repository_open_counts)
+  @web_ui.page_middleware(open_counts?).compose(
     Middleware(next => {
       (req, res) => {
         let committed : Ref[Bool] = { val: false, }

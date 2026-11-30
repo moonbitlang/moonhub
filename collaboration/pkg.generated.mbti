@@ -84,6 +84,8 @@ pub async fn refresh_next_requested_review(@database.Database, String) -> Bool
 
 pub fn reply_merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, String) -> Int64 raise
 
+pub fn repository_open_counts(@database.Database, @repository.RepositoryScope) -> (Int64, Int64) raise
+
 pub fn request_merge_review(@database.Database, @domain.CurrentUser, @repository.RepositoryScope, MergeRequest, Int64, Int64) -> Unit raise
 
 pub fn require_issue(@database.Database, @repository.RepositoryScope, Int64) -> Issue raise
