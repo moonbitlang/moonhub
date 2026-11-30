@@ -200,10 +200,19 @@ test('file breadcrumbs and parent links keep the revision through SPA and keyboa
   await signIn(page);
   const directory = 'a-very-long-directory-name-for-narrow-mobile-navigation';
   const base = '/alice/demo/tree/feature/breadcrumbs';
-  await page.goto(`/alice/demo/blob/feature/breadcrumbs/src/${directory}/main.mbt`);
+  const blob = `/alice/demo/blob/feature/breadcrumbs/src/${directory}/main.mbt`;
+  await page.goto(blob);
   await hydrated(page);
   await page.evaluate(() => { (window as any).documentIdentity = document; });
   const trail = page.getByRole('navigation', { name: 'File path', exact: true });
+  const headerTrail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });
+  const project = trail.getByRole('link', { name: 'demo', exact: true });
+  const home = headerTrail.getByRole('link', { name: 'demo', exact: true });
+  await expect(headerTrail.getByRole('listitem')).toHaveText(['alice', '/demo']);
+  await expect(home).toHaveAttribute('href', '/alice/demo');
+  await expect(trail.getByRole('listitem')).toHaveText(['demo', '/src', `/${directory}`, '/main.mbt']);
+  await expect(project).toHaveAttribute('href', base);
+  await expect(project).toHaveCSS('color', 'rgb(9, 105, 218)');
   await expect(trail.locator('[aria-current=page]')).toHaveText('main.mbt');
   await trail.getByRole('link', { name: directory, exact: true }).click();
   await expect(page).toHaveURL(base + '/src/' + directory);
@@ -211,25 +220,31 @@ test('file breadcrumbs and parent links keep the revision through SPA and keyboa
   await expect(page).toHaveURL(base + '/src');
   // History changes before rendering and the navigation's focus reset finish.
   await expect(page.locator('html')).not.toHaveAttribute('aria-busy', 'true');
-  const project = trail.getByRole('link', { name: 'demo', exact: true });
   await project.focus();
   await expect(project).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(base);
-  const headerTrail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });
-  await expect(headerTrail.getByRole('listitem')).toHaveText(['alice', '/demo']);
   await expect(trail).toHaveCount(0);
+  await expect(headerTrail.getByRole('listitem')).toHaveText(['alice', '/demo']);
   await page.getByRole('link', { name: 'src', exact: true }).click();
   await expect(page).toHaveURL(base + '/src');
+  await home.click();
+  await expect(page).toHaveURL('/alice/demo');
+  await expect(trail).toHaveCount(0);
+  await expect(headerTrail.locator('[aria-current=page]')).toHaveText('demo');
   expect(await page.evaluate(() => (window as any).documentIdentity === document)).toBe(true);
-  await page.goto(`/alice/demo/blob/feature/breadcrumbs/src/${directory}/main.mbt`);
+  await page.goto(blob);
   await hydrated(page);
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(trail.getByRole('link', { name: directory, exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const bounds = await trail.boundingBox();
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    const crumbs = trail.getByRole('listitem');
+    const positions = await crumbs.evaluateAll(items =>
+      items.map(item => ({ top: item.getBoundingClientRect().top, right: item.getBoundingClientRect().right })),
+    );
+    expect(positions.at(-1)!.top).toBeGreaterThan(positions[0].top);
+    for (const { right } of positions) expect(right).toBeLessThanOrEqual(width);
   }
   expect(errors).toEqual([]);
 });
@@ -242,10 +257,15 @@ test('file path links work with JavaScript disabled', async ({ browser, baseURL 
   await page.locator('[name=password]').fill('browser-test-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.goto(baseURL + '/alice/demo/blob/feature/breadcrumbs/src/a-very-long-directory-name-for-narrow-mobile-navigation/main.mbt');
-  await page.getByRole('navigation', { name: 'File path', exact: true }).getByRole('link', { name: 'src', exact: true }).click();
+  const trail = page.getByRole('navigation', { name: 'File path', exact: true });
+  await trail.getByRole('link', { name: 'src', exact: true }).click();
   await expect(page).toHaveURL(/tree\/feature\/breadcrumbs\/src$/);
-  await page.getByRole('link', { name: 'Parent directory', exact: true }).click();
+  await trail.getByRole('link', { name: 'demo', exact: true }).click();
   await expect(page).toHaveURL(/tree\/feature\/breadcrumbs$/);
+  await expect(trail).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Breadcrumb', exact: true })
+    .getByRole('link', { name: 'demo', exact: true }).click();
+  await expect(page).toHaveURL(/\/alice\/demo$/);
   await context.close();
 });
 
