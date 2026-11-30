@@ -201,14 +201,9 @@ fn display_git_path(bytes : BytesView) -> (String, Bool) {
 fn parse_tree_entry(record : BytesView) -> TreeEntry? {
   guard record.find(b"\t") is Some(separator) else { return None }
   let meta = @utf8.decode(record[:separator]) catch { _ => return None }
-  let fields = meta.split(" ").filter(field => !field.is_empty()).collect()
-  guard fields.length() >= 3 else { return None }
-  let size = fields
-    .get(3)
-    .filter(field => field != "-")
-    .map(field => field.to_owned())
+  guard meta.split(" ").collect() is [_, kind, _] else { return None }
   let (name, escaped) = display_git_path(record[separator + 1:])
-  Some({ kind: fields[1].to_owned(), size, name, path_is_utf8: !escaped, })
+  Some({ kind: kind.to_owned(), name, path_is_utf8: !escaped, })
 }
 
 ///|
@@ -220,7 +215,7 @@ pub async fn list_tree(
   let spec = if path.is_empty() { rev } else { "\{rev}:\{path}" }
   let (code, output, diagnostic) = @process.collect_output(
     "git",
-    git_args(git_dir, ["ls-tree", "-l", "-z", "--full-tree", "--", spec]),
+    git_args(git_dir, ["ls-tree", "-z", "--full-tree", "--", spec]),
   )
   guard code == 0 else {
     raise GitCommandFailed(

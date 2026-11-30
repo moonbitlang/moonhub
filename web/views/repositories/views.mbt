@@ -218,18 +218,24 @@ async fn render_tree(
   rev~ : String,
   path~ : String,
   release_service~ : @releases.Service,
+  tree_history~ : @gitops.TreeHistory,
   clone_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
-  let (entries, unborn) = (@gitops.list_tree(git_dir, rev, path), false) catch {
-    @gitops.GitCommandFailed(_) =>
-      if path.is_empty() && @gitops.is_unborn_default_ref(git_dir, rev) {
-        ([], true)
-      } else {
+  let pinned = @gitops.commit_at_ref(git_dir, rev)
+  let (entries, path_commits) = if pinned is Some(sha) {
+    let entries = @gitops.list_tree(git_dir, sha, path) catch {
+      @gitops.GitCommandFailed(_) =>
         raise @domain.NotFound(message="tree not found")
-      }
-    err => raise err
+      err => raise err
+    }
+    (entries, tree_history.latest(git_dir, sha, path, entries))
+  } else {
+    guard path.is_empty() && @gitops.is_unborn_default_ref(git_dir, rev) else {
+      raise @domain.NotFound(message="tree not found")
+    }
+    ([], [])
   }
   let base = "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(rev)}"
   let latest_release = if path.is_empty() {
@@ -240,28 +246,26 @@ async fn render_tree(
   } else {
     None
   }
-  let (controls, default_branch) = if unborn {
-    (None, None)
-  } else {
-    let navigation = code_navigation(git_dir, rev)
+  let (controls, default_branch) = if pinned is Some(sha) {
+    let navigation = code_navigation(git_dir, sha)
     (
       Some(render_code_controls(repo, rev, navigation)),
       navigation.default_branch,
     )
+  } else {
+    (None, None)
   }
-  let first_push = if unborn {
+  let first_push = if pinned is None {
     Some(render_first_push(pool, repo, git_dir, current_user, clone_url))
   } else {
     None
   }
-  let commits = if unborn {
-    []
+  let head = if pinned is Some(sha) {
+    let commits = @gitops.list_commits(git_dir, sha) catch { _ => [] }
+    commits.get(0)
   } else {
-    @gitops.list_commits(git_dir, rev) catch {
-      _ => []
-    }
+    None
   }
-  let head = commits.get(0)
   let actions = if path.is_empty() &&
     current_user is Some(actor) &&
     default_branch is Some((branch, sha)) &&
@@ -286,7 +290,7 @@ async fn render_tree(
       entry.kind == "blob" &&
       ["readme.md", "readme.markdown"].contains(entry.name.to_lower())
     })
-  let readme_body = if readme is Some(entry) {
+  let readme_body = if pinned is Some(sha) && readme is Some(entry) {
     let file = if path.is_empty() {
       entry.name
     } else {
@@ -295,7 +299,7 @@ async fn render_tree(
     try {
       let (code, text) = @gitops.merge_git_command(
         git_dir,
-        ["show", rev + ":" + file],
+        ["show", sha + ":" + file],
         limit=262144,
         strict_utf8=true,
       )
@@ -319,7 +323,7 @@ async fn render_tree(
         b <+ "<div class=\"repository-home\">"
       }
       b <+ "<div class=\"content-stack repository-files\">"
-      if !unborn {
+      if pinned is Some(_) {
         b <+ "\{render_file_breadcrumbs(repo, rev, path)}"
       }
       b <+ "<div class=\"commit-summary\">"
@@ -335,7 +339,7 @@ async fn render_tree(
         b <+ "\{first_push}"
       } else {
         b <+
-          "<div class=\"table-frame file-table\"><div class=\"table-scroll\"><table><thead><tr><th>Name</th><th class=\"numeric\" title=\"Bytes\">Size</th></tr></thead><tbody>"
+          "<div class=\"table-frame file-table\"><div class=\"table-scroll\"><table><colgroup><col class=\"file-name-column\"><col></colgroup><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">Last commit</th></tr></thead><tbody>"
         if !path.is_empty() {
           let parent = if path.rev_find("/") is Some(index) {
             "\{base}/\{@web_context.url_escape_path(path[:index].to_owned())}"
@@ -345,7 +349,17 @@ async fn render_tree(
           b <+
             "<tr><td><a href=\"\{parent}\" aria-label=\"Parent directory\">..</a></td><td></td></tr>"
         }
-        for entry in entries {
+        for index, entry in entries {
+          let icon = if entry.kind == "tree" { "folder" } else { "file" }
+          let label = @moonback.Html(b => {
+            b <+
+              "<span class=\"ui-icon\" data-icon=\"\{icon}\" aria-hidden=\"true\"></span>\{entry.name}"
+          })
+          if !entry.path_is_utf8 {
+            b <+
+              "<tr><td><span class=\"file-link\">\{label}</span></td><td></td></tr>"
+            continue
+          }
           let child = if path.is_empty() {
             entry.name
           } else {
@@ -357,9 +371,18 @@ async fn render_tree(
           } else {
             "\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(rev)}/\{child_url}"
           }
-          let entry_size = entry.size.unwrap_or("-")
           b <+
-            "<tr><td><a class=\"file-link\" href=\"\{href}\"><span class=\"ui-icon\" data-icon=\"\{if entry.kind == "tree" { "folder" } else { "file" }}\" aria-hidden=\"true\"></span>\{entry.name}</a></td><td class=\"muted numeric\">\{entry_size}</td></tr>"
+            "<tr><td><a class=\"file-link\" href=\"\{href}\">\{label}</a></td><td>"
+          if path_commits[index] is Some(commit) {
+            let title = if commit.subject.trim().is_empty() {
+              commit.hash[:12].to_owned()
+            } else {
+              commit.subject
+            }
+            b <+
+              "<div class=\"file-row-commit\"><a class=\"file-row-commit-title\" href=\"\{@web_ui.repo_link(repo)}/commit/\{commit.hash}\" title=\"\{title}\">\{title}</a>\{@web_ui.timestamp(commit.date, relative=true)}</div>"
+          }
+          b <+ "</td></tr>"
         }
         if entries.is_empty() {
           b <+ "<tr><td colspan=\"2\" class=\"muted\">No files.</td></tr>"
@@ -440,6 +463,10 @@ async fn render_blob(
       b <+
         "\{render_file_breadcrumbs(repo, rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
       for entry in siblings {
+        if !entry.path_is_utf8 {
+          b <+ "<span class=\"directory-file-name\">\{entry.name}</span>"
+          continue
+        }
         let child = if directory.is_empty() {
           entry.name
         } else {

@@ -27,6 +27,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   let diff_executor = ctx.require(@web_context.diff_executor_key)
   let diff_enabled = ctx.require(@web_context.diff_enabled_key)
   let release_service = ctx.require(@web_context.release_service_key)
+  let tree_history = ctx.require(@web_context.tree_history_key)
   let read_scope = req => {
     @repository.readable_repository_scope(
       pool,
@@ -64,6 +65,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       render_tree(
         pool~,
         release_service~,
+        tree_history~,
         git_dir~,
         asset_path_map~,
         repo~,
@@ -81,6 +83,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       render_tree(
         pool~,
         release_service~,
+        tree_history~,
         git_dir~,
         asset_path_map~,
         repo~,
@@ -98,6 +101,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       render_tree(
         pool~,
         release_service~,
+        tree_history~,
         git_dir~,
         asset_path_map~,
         repo~,
@@ -119,6 +123,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       render_tree(
         pool~,
         release_service~,
+        tree_history~,
         git_dir~,
         asset_path_map~,
         repo~,

@@ -319,8 +319,13 @@ textarea { resize: vertical; }
 .file-breadcrumbs li:first-child .ui-icon { width: 16px; height: 16px; flex-basis: 16px; color: var(--color-muted); }
 .file-link { display: inline-flex; align-items: center; gap: 10px; color: var(--color-text); overflow-wrap: anywhere; }
 .file-link .ui-icon { color: #6486ad; width: 16px; height: 16px; flex-basis: 16px; }
+.file-table table { min-width: 0; table-layout: fixed; }
 .file-table td, .file-table th { padding-block: 10px; }
-.file-table th:first-child { width: 85%; }
+.file-name-column { width: 35%; }
+.file-row-commit { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; color: var(--color-muted); }
+.file-row-commit-title { min-width: 0; justify-self: start; max-width: 100%; overflow: hidden; color: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.file-row-commit-title:is(:hover, :focus-visible) { color: var(--color-accent); text-decoration: underline; }
+.file-row-commit time { justify-self: end; text-align: right; }
 pre { max-width: 100%; overflow: auto; margin: 0; padding: 16px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); font: 13px/1.6 var(--font-mono); }
 moonhub-commit-diff, moonhub-file-view { display: block; min-width: 0; margin-top: 16px; }
 moonhub-commit-diff pre[hidden], moonhub-file-view pre[hidden], moonhub-file-view [hidden] { display: none; }
@@ -539,10 +544,11 @@ moonhub-commit-diff pre[hidden], moonhub-file-view pre[hidden], moonhub-file-vie
   .invitations-table .flash-error { max-width: none; }
   .inline-form { margin: 0; }
   .inline-form button { min-height: 44px; }
-  .file-table table { min-width: 0; table-layout: fixed; }
-  .file-table :is(td, th):first-child { width: 78%; }
-  .file-table td, .file-table th { padding-inline: 8px; }
+  .file-name-column { width: 40%; }
+  .file-table td, .file-table th { padding-inline: 8px; vertical-align: top; }
   .file-link { max-width: 100%; font-size: 13px; }
+  .file-row-commit { grid-template-columns: minmax(0, 1fr); font-size: 13px; }
+  .file-row-commit time { justify-self: start; text-align: left; overflow-wrap: anywhere; }
   .repo-title-group .repository-icon { display: none; }
   .repo-context-line { gap: 8px 12px; }
   .mr-page-heading { align-items: flex-start; flex-wrap: wrap; }
@@ -996,7 +1002,7 @@ body:has(.repository-shell) .mr-comment { padding-top: 12px; }
 .code-navigation kbd { margin-left: auto; min-width: 20px; color: var(--color-muted); border: 1px solid var(--color-border); border-radius: 6px; padding: 0 4px; background: var(--color-canvas); font: 12px/18px var(--font-sans); text-align: center; }
 .branch-picker-panel, .file-finder-panel { position: absolute; z-index: 35; top: calc(100% + 6px); left: 0; width: min(440px, calc(100vw - 40px)); max-height: 60vh; overflow: auto; padding: 16px; background: white; border: 1px solid var(--color-border); border-radius: 8px; box-shadow: var(--shadow-menu); }
 .branch-picker-panel { width: min(320px, calc(100vw - 40px)); }
-.branch-picker-panel a, .file-finder-results a, .directory-navigation a { display: block; padding: 8px; border-radius: 4px; color: var(--color-text); overflow-wrap: anywhere; }
+.branch-picker-panel a, .file-finder-results a, .directory-navigation :is(a, .directory-file-name) { display: block; padding: 8px; border-radius: 4px; color: var(--color-text); overflow-wrap: anywhere; }
 .branch-picker-panel a:hover, .file-finder-results a:hover, .directory-navigation a:hover { background: var(--color-surface-subtle); text-decoration: none; }
 /* Keep a viewport-contained fallback when anchor positioning is unavailable. */
 .file-finder-panel { position: fixed; z-index: 45; inset: 0; margin: auto; height: fit-content; }
@@ -1036,7 +1042,7 @@ body:has(.repository-shell) .mr-comment { padding-top: 12px; }
 .file-table tbody tr:hover { background: var(--color-surface-subtle); }
 .file-table td { border-bottom-color: var(--color-border-muted); }
 .file-table tbody tr:first-child td { border-top: 0; }
-.file-link:hover { color: var(--color-accent); }
+a.file-link:hover { color: var(--color-accent); }
 .file-link .ui-icon[data-icon="folder"] { color: var(--color-folder); }
 .file-link .ui-icon[data-icon="file"] { color: var(--color-muted); }
 .commit-message { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -1147,7 +1153,7 @@ body:has(.repository-shell) .release-row .status-badge { display: inline-block; 
   body:has(.repository-shell) .mr-sidebar { grid-row: 2; position: static; max-height: none; border: 0; padding: 0; display: block; }
   .file-workspace { grid-template-columns: minmax(0,1fr); }
   .directory-navigation { display: flex; overflow-x: auto; gap: 4px; align-items: center; }
-  .directory-navigation a { flex-shrink: 0; }
+  .directory-navigation :is(a, .directory-file-name) { flex-shrink: 0; }
   .directory-navigation h3 { margin: 0 8px 0 0; }
 }
 @media (max-width: 500px) {

@@ -10,6 +10,7 @@ pub(all) struct BrowserAccess {
 extenum @moonback.TypedBox += {
   AssetPaths(Map[String, String])
   BrowserAccessDependency(BrowserAccess)
+  TreeHistoryDependency(@gitops.TreeHistory)
 }
 
 ///|
@@ -31,6 +32,18 @@ pub let browser_access_key : @moonback.TypedKey[BrowserAccess] = TypedKey(
   unbox=value => {
     match value {
       BrowserAccessDependency(access) => Some(access)
+      _ => None
+    }
+  },
+)
+
+///|
+pub let tree_history_key : @moonback.TypedKey[@gitops.TreeHistory] = TypedKey(
+  name="moonhub.tree_history",
+  box=value => TreeHistoryDependency(value),
+  unbox=value => {
+    match value {
+      TreeHistoryDependency(history) => Some(history)
       _ => None
     }
   },

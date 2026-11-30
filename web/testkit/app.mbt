@@ -23,6 +23,7 @@ pub let browser_app_module : @moonback.Module = Module(ctx => {
         let root = ctx.require(@web_context.config_root)
         ctx.provide(@web_context.diff_executor_key, @gitops.DiffExecutor::new())
         ctx.provide(@web_context.diff_enabled_key, false)
+        ctx.provide(@web_context.tree_history_key, @gitops.TreeHistory::new())
         // The read-only browser fixture supplies the same app-scoped release
         // dependency as production, with a disposable public repository catalog.
         @async.with_task_group(group => {

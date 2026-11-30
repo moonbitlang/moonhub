@@ -1,7 +1,6 @@
 ///|
 pub struct TreeEntry {
   kind : String
-  size : String?
   name : String
   path_is_utf8 : Bool
 }

@@ -52,6 +52,23 @@ try {
   git(['update-ref', 'refs/heads/moondiff-feature', diffHead]);
   const singleTree = (files) => git(['mktree'], Object.entries(files).map(([name, value]) =>
     `${name === 'metadata.txt' && value.startsWith('after') ? '100755' : '100644'} blob ${git(['hash-object', '-w', '--stdin'], value)}\t${JSON.stringify(name)}\n`).join(''));
+  const historyTree = (guide, child, flags) => {
+    const notes = singleTree({ 'child.txt': child });
+    const files = singleTree({ '说明 [1].txt': guide, '说明 1.txt': 'unchanged\n', 'flags.txt': flags });
+    return git(['mktree'], git(['ls-tree', files]) + `\n040000 tree ${notes}\tnotes\n`);
+  };
+  const historyBase = git(['commit-tree', historyTree('before\n', 'before\n', 'before\n'),
+    '-p', 'master', '-m', 'Add the history fixture files']);
+  const historyTitle = 'Revise the <guide> "index" and document behavior for each supported workspace configuration';
+  const historyGuide = git(['commit-tree', historyTree('after\n', 'before\n', 'before\n'),
+    '-p', historyBase, '-m', historyTitle]);
+  const historyNotes = git(['commit-tree', historyTree('after\n', 'after\n', 'before\n'),
+    '-p', historyGuide, '-m', 'Update the nested guide']);
+  const historyFinalTree = historyTree('after\n', 'after\n', 'after\n');
+  const historyBlank = git(['commit-tree', historyFinalTree, '-p', historyNotes, '-m', '']);
+  const historyHead = git(['commit-tree', historyFinalTree, '-p', historyBlank, '-m', 'Record an unrelated checkpoint']);
+  git(['update-ref', 'refs/heads/file-history', historyHead]);
+  git(['tag', '-m', 'Before file updates', 'file-history-before', historyBase]);
   const lineLinks = [
     '# Preview source links', '',
     '[Near source](#L2)', '',

@@ -48,6 +48,7 @@ pub let browser_resources_module : @moonback.Module = Module(ctx => {
 ///|
 let services_module : @moonback.Module = Module(ctx => {
   ctx.use_(diff_dependencies_module)
+  ctx.provide(@web_context.tree_history_key, @gitops.TreeHistory::new())
   let config = ctx.config()
   guard config.get_custom(@web_context.config_db_pool) is Some(pool) else {
     raise @domain.BadRequest(message="missing moonhub.db_pool")

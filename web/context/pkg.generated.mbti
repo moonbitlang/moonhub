@@ -125,6 +125,8 @@ pub async fn stream_artifact(async () -> Bytes?, &@io.Writer, () -> Unit raise, 
 
 pub fn structured_diff_options(@moonback.Request) -> @protocol.Options raise
 
+pub let tree_history_key : @moonback.TypedKey[@gitops.TreeHistory]
+
 pub fn url_escape_path(String) -> String
 
 pub fn valid_form_token(String, String) -> Bool
