@@ -1,4 +1,10 @@
 ///|
+let saved_source_archive_limit : Int64 = 64L * 1024L * 1024L
+
+///|
+let repository_source_archive_limit : Int64 = 1024L * 1024L * 1024L
+
+///|
 fn source_archive_ref(pin : String, kind : String) -> String raise {
   guard pin.strip_prefix("refs/moonhub/pipelines/") is Some(suffix) else {
     raise InvalidRecord
@@ -23,9 +29,17 @@ fn needs_implicit_archive(job : @workflow.Job) -> Bool {
 async fn archive_has_substitutions(git_dir : String, sha : String) -> Bool {
   // Every tracked attribute rule enabling export-subst must name it, including
   // a macro definition. Keep the probe quiet even for large attribute files.
-  let (code, _) = @gitops.merge_git_command(git_dir, [
-    "grep", "-q", "-a", "-F", "-e", "export-subst", sha, "--", ":(glob)**/.gitattributes",
-  ])
+  let (code, _) = @async.with_timeout(
+    30000,
+    () => {
+      @gitops.merge_git_command(git_dir, [
+        "grep", "-q", "-a", "-F", "-e", "export-subst", sha, "--", ":(glob)**/.gitattributes",
+      ])
+    },
+    error=@domain.BadRequest(
+      message="pipeline source archive attributes probe timed out",
+    ),
+  )
   match code {
     0 => true
     1 => false
@@ -171,47 +185,166 @@ async fn write_archive_refs(
 }
 
 ///|
-async fn store_source_archive(
+async fn check_source_archive_capacity(
+  pool : @database.Database,
   git_dir : String,
-  reference : String,
+  candidate : String,
+  size : Int64,
+  limit~ : Int64 = repository_source_archive_limit,
+) -> Unit {
+  // The caller holds the repository write lock across publication. A ref
+  // without a run here was left behind by an interrupted publication.
+  let prefix = "refs/moonhub/source-archives/"
+  let unique : Set[String] = Set([])
+  let orphaned = StringBuilder()
+  let mut retained = 0L
+  @async.with_task_group(group => {
+    let (reader, stdout) = @process.read_from_process()
+    defer reader.close()
+    let child = @process.spawn(
+      group,
+      "git",
+      @gitops.git_args(git_dir, [
+        "for-each-ref", "--format=%(objectname) %(objectsize) %(refname)", prefix,
+      ]),
+      inherit_env=false,
+      extra_env=archive_git_env(git_dir),
+      stdin=@process.redirect_from_file("/dev/null"),
+      stdout~,
+      stderr=@process.redirect_to_file("/dev/null"),
+      cancel_handler=@process.hard_cancel(),
+    )
+    while reader.read_until("\n") is Some(line) {
+      guard line.split(" ").collect() is [object, bytes, reference] &&
+        reference.strip_prefix(prefix) is Some(suffix) &&
+        @gitops.valid_commit_sha(object.to_owned()) else {
+        raise InvalidRecord
+      }
+      let pin = "refs/moonhub/pipelines/" + suffix.to_owned()
+      let used = pool.with_client(client => {
+        client.query_opt("SELECT id FROM pipeline_run WHERE source_ref=?", params=[
+          pin,
+        ])
+        is Some(_)
+      })
+      if !used {
+        orphaned.write_string("delete \{reference} \{object}\n")
+      } else if !unique.contains(object.to_owned()) {
+        let bytes = @string.parse_int64(bytes.to_owned())
+        guard bytes >= 0L else { raise InvalidRecord }
+        retained += bytes
+        unique.insert(object.to_owned())
+      }
+    }
+    guard child.wait() == 0 else { raise InvalidRecord }
+  })
+  let updates = orphaned.to_string()
+  if !updates.is_empty() {
+    ignore(
+      @gitops.merge_git(
+        git_dir,
+        ["update-ref", "--no-deref", "--stdin"],
+        input=updates,
+      ),
+    )
+  }
+  guard unique.contains(candidate) || retained + size <= limit else {
+    raise @domain.BadRequest(
+      message="repository saved pipeline source archives exceed 1 GiB",
+    )
+  }
+}
+
+///|
+async fn write_bounded_source_archive(
+  git_dir : String,
+  view : String,
   sha : String,
-  metadata~ : String? = None,
-) -> String {
-  @async.with_timeout(30000, () => {
-    let temporary = @fs.tmpdir(prefix="moonhub-source-archive-")
-    defer @fs.rmdir(temporary, recursive=true)
-    let view = temporary + "/repo.git"
-    prepare_source_archive_repository(git_dir, sha, view)
-    write_archive_refs(git_dir, sha, view, metadata)
-    let path = temporary + "/source.tar.gz"
-    let code = @process.run(
+  path : String,
+  limit~ : Int64 = saved_source_archive_limit,
+) -> Int64 {
+  let file = @fs.open(
+    path,
+    mode=WriteOnly,
+    create_mode=CreateNew,
+    permission=0o600,
+  )
+  defer file.close()
+  @async.with_task_group(group => {
+    let (reader, stdout) = @process.read_from_process()
+    defer reader.close()
+    let child = @process.spawn(
+      group,
       "git",
       archive_git_args(view, sha),
       inherit_env=false,
       extra_env=archive_git_env(git_dir),
       stdin=@process.redirect_from_file("/dev/null"),
-      stdout=@process.redirect_to_file(path),
+      stdout~,
       stderr=@process.redirect_to_file("/dev/null"),
       cancel_handler=@process.hard_cancel(),
     )
-    guard code == 0 else {
+    let mut size = 0L
+    while reader.read_some(max_len=65536) is Some(chunk) {
+      size += chunk.length().to_int64()
+      guard size <= limit else {
+        raise @domain.BadRequest(
+          message="saved pipeline source archive exceeds 64 MiB",
+        )
+      }
+      file.write(chunk)
+    }
+    guard child.wait() == 0 else {
       raise @domain.BadRequest(message="source archive could not be generated")
     }
-    let id = @gitops.merge_git(git_dir, [
-        "hash-object", "-w", "--no-filters", "--", path,
-      ])
-      .trim()
-      .to_owned()
-    guard @gitops.valid_commit_sha(id) else { raise InvalidRecord }
-    ignore(
-      @gitops.merge_git(
-        git_dir,
-        ["update-ref", "--no-deref", "--stdin"],
-        input="create \{reference} \{id}\n",
-      ),
-    )
-    id
+    size
   })
+}
+
+///|
+async fn store_source_archive(
+  pool : @database.Database,
+  git_dir : String,
+  reference : String,
+  sha : String,
+  metadata~ : String? = None,
+  timeout_ms~ : Int32 = 30000,
+) -> String {
+  @async.with_timeout(
+    timeout_ms,
+    () => {
+      let temporary = @fs.tmpdir(prefix="moonhub-source-archive-")
+      defer @fs.rmdir(temporary, recursive=true)
+      let view = temporary + "/repo.git"
+      prepare_source_archive_repository(git_dir, sha, view)
+      write_archive_refs(git_dir, sha, view, metadata)
+      let path = temporary + "/source.tar.gz"
+      let size = write_bounded_source_archive(git_dir, view, sha, path)
+      let id = @gitops.merge_git(git_dir, [
+          "hash-object", "--no-filters", "--", path,
+        ])
+        .trim()
+        .to_owned()
+      guard @gitops.valid_commit_sha(id) else { raise InvalidRecord }
+      check_source_archive_capacity(pool, git_dir, id, size)
+      ignore(
+        @gitops.merge_git(git_dir, [
+          "hash-object", "-w", "--no-filters", "--", path,
+        ]),
+      )
+      ignore(
+        @gitops.merge_git(
+          git_dir,
+          ["update-ref", "--no-deref", "--stdin"],
+          input="create \{reference} \{id}\n",
+        ),
+      )
+      id
+    },
+    error=@domain.BadRequest(
+      message="pipeline source archive generation timed out",
+    ),
+  )
 }
 
 ///|
@@ -219,6 +352,7 @@ async fn store_source_archive(
 // new archive ref can roll it back. The publisher returns false when no run
 // was committed, for example when a merge check was superseded.
 pub async fn[A] with_source_archive(
+  pool : @database.Database,
   git_dir : String,
   pin : String,
   sha : String,
@@ -246,11 +380,15 @@ pub async fn[A] with_source_archive(
       true
     } catch {
       @domain.BadRequest(_) | @gitops.GitOperationError::Failure(_) => false
+      @async.TimeoutError =>
+        raise @domain.BadRequest(
+          message="pipeline source archive tree validation timed out",
+        )
       err => raise err
     }
     if eligible {
       rollback = true
-      ignore(store_source_archive(git_dir, reference, sha))
+      ignore(store_source_archive(pool, git_dir, reference, sha))
     }
   }
   let (value, committed) = publish()
@@ -294,7 +432,9 @@ pub async fn Coordinator::stream_source_archive(
           git_dir,
           source_archive_ref(pin, "archive-metadata"),
         )
-        Some(store_source_archive(git_dir, reference, sha, metadata~))
+        Some(
+          store_source_archive(self.pool, git_dir, reference, sha, metadata~),
+        )
       }
     } else {
       None

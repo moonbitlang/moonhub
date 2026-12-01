@@ -122,7 +122,7 @@ async fn create_merge_check_run(
   let definition = @workflow.resolve_context(definition, context)
   let pin = "refs/moonhub/pipelines/mr-" + check_id.to_string()
   ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
-  @runtime.with_source_archive(git_dir, pin, sha, definition, () => {
+  @runtime.with_source_archive(pool, git_dir, pin, sha, definition, () => {
     ignore(@runtime.require_run_author(pool, actor, scope.repo))
     let committed = pool.with_client(client => {
       client.with_transaction(tx => {

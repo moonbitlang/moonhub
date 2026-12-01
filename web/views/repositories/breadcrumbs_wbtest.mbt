@@ -253,6 +253,14 @@ async test "generated code links disambiguate a ref from a directory and show gi
       .trim()
       .to_owned()
     ignore(@gitops.run_git(git_dir, ["update-ref", "refs/heads/master", head]))
+    let hash_prefixed_branch = base + "/topic"
+    ignore(
+      @gitops.run_git(git_dir, [
+        "update-ref",
+        "refs/heads/" + hash_prefixed_branch,
+        head,
+      ]),
+    )
     ignore(
       @gitops.run_git(git_dir, ["update-ref", "refs/tags/master/src", base]),
     )
@@ -271,6 +279,15 @@ async test "generated code links disambiguate a ref from a directory and show gi
       assert_true(home.contains("href=\"/alice/demo/tree/\{head}/src\""))
       assert_true(
         home.contains("href=\"/alice/demo/blob/\{head}/src/leaf.txt\""),
+      )
+      let (response, branch_page) = @web_testkit.http_get_path(
+        port,
+        "/alice/demo?rev=" + hash_prefixed_branch,
+      )
+      assert_eq(response.code, 200)
+      assert_true(branch_page.contains("href=\"/alice/demo/tree/\{head}/src\""))
+      assert_true(
+        branch_page.contains("href=\"/alice/demo/blob/\{head}/src/leaf.txt\""),
       )
       assert_true(home.contains("Submodule <code>\{base}</code>"))
       assert_false(home.contains("/vendor\""))

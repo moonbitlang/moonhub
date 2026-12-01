@@ -16,7 +16,12 @@ async fn code_navigation(
   sha : String,
 ) -> CodeNavigation {
   let refs : Array[(String, String)] = []
-  let mut link_rev = rev
+  let mut link_rev = if rev.find("/") is Some(slash) &&
+    @gitops.valid_commit_sha(rev[:slash].to_owned()) {
+    sha
+  } else {
+    rev
+  }
   let mut default_branch = None
   let (code, output) = @gitops.merge_git_command(git_dir, [
     "for-each-ref", "--format=%(refname)%00%(objectname)%00%(HEAD)", "refs/heads/",

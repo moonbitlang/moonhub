@@ -63,7 +63,7 @@ jobs:
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
       - name: Test pipeline scheduling
-        run: moon test --target native --strip -j 1 --deny-warn pipeline
+        run: moon test --target native --strip -j 1 --deny-warn pipeline pipeline/runtime
       - name: Test implicit checkout and Git tree history
         run: |
           npm ci --prefix runner/actions --ignore-scripts --no-audit --no-fund

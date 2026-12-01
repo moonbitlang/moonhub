@@ -211,7 +211,7 @@ pub async fn run_next_ref_event(
           ignore(
             @gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]),
           )
-          @runtime.with_source_archive(git_dir, pin, sha, definition, () => {
+          @runtime.with_source_archive(pool, git_dir, pin, sha, definition, () => {
             ignore(@runtime.require_run_author(pool, actor, scope.repo))
             pool.with_client(client => {
               client.with_transaction(tx => {
