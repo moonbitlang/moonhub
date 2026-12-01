@@ -92,6 +92,15 @@ pub fn action_runtime_version(version : Int32) -> Bool {
 }
 
 ///|
+pub fn is_explicit_checkout(uses : String, remote : Bool) -> Bool {
+  if remote {
+    uses.has_prefix("actions/checkout@")
+  } else {
+    uses == "actions/checkout@v4" || uses == "moonhub/checkout@v1"
+  }
+}
+
+///|
 #derive(ToJson, FromJson)
 pub(all) struct SecretRequest {
   version : Int32

@@ -24,6 +24,8 @@ pub let dispatch_assignment_version : Int32
 
 pub let environment_assignment_version : Int32
 
+pub fn is_explicit_checkout(String, Bool) -> Bool
+
 pub let job_api_assignment_version : Int32
 
 pub let lease_ms : Int64

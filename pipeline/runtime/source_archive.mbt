@@ -7,6 +7,19 @@ fn source_archive_metadata_ref(pin : String) -> String raise {
 }
 
 ///|
+fn needs_implicit_archive(job : @workflow.Job) -> Bool {
+  guard job.contents_read else { return false }
+  if job.reusable_call is Some(call) {
+    call.definition.jobs.any(needs_implicit_archive)
+  } else {
+    !job.steps.any(step => {
+      step.uses is Some(uses) &&
+      @protocol.is_explicit_checkout(uses, step.remote)
+    })
+  }
+}
+
+///|
 // The caller holds the repository write lock. The metadata is published with
 // its tag object retention refs, so later Git pruning cannot change an archive.
 pub async fn pin_source_archive(
@@ -15,7 +28,7 @@ pub async fn pin_source_archive(
   sha : String,
   definition : @workflow.Workflow,
 ) -> Unit {
-  if definition.jobs.any(job => job.contents_read) {
+  if definition.jobs.any(needs_implicit_archive) {
     capture_source_archive(git_dir, pin, sha)
   }
 }
@@ -33,10 +46,25 @@ async fn capture_source_archive(
   if exists == 0 {
     return
   }
-  let (code, refs) = @gitops.merge_git_command(
+  let (code, heads) = @gitops.merge_git_command(
     git_dir,
     [
-      "for-each-ref", "--format=%(objectname)%09%(refname)%09%(HEAD)", "refs/heads/",
+      "for-each-ref",
+      "--points-at=" + sha,
+      "--format=%(objectname)%09%(refname)%09%(HEAD)",
+      "refs/heads/",
+    ],
+    limit=1048576,
+  )
+  guard code == 0 else { raise InvalidRecord }
+  // describe traverses ancestors of the archived commit. Capture only tags
+  // that can participate in that search, including annotated tag objects.
+  let (code, tag_refs) = @gitops.merge_git_command(
+    git_dir,
+    [
+      "for-each-ref",
+      "--merged=" + sha,
+      "--format=%(objectname)%09%(refname)%09%(HEAD)",
       "refs/tags/",
     ],
     limit=1048576,
@@ -47,10 +75,10 @@ async fn capture_source_archive(
   let mut head = if @gitops.commit_at_ref(git_dir, "HEAD") == Some(sha) {
     sha
   } else {
-    "ref: refs/heads/moonhub-archive-unborn"
+    "ref: refs/moonhub/archive-head"
   }
   let tags : Set[String] = Set([])
-  for line in @domain.split_lines(refs) {
+  for line in @domain.split_lines(heads + tag_refs) {
     guard line.split("\t").collect() is [id, ref_, current] &&
       @gitops.valid_commit_sha(id.to_owned()) else {
       raise InvalidRecord
@@ -66,8 +94,6 @@ async fn capture_source_archive(
           "update refs/moonhub/archive-tag-objects/\{id} \{id}\n",
         )
       }
-    } else if id != sha {
-      continue
     }
     metadata.write_string("\{id} \{ref_}\n")
   }
@@ -99,7 +125,7 @@ async fn prepare_source_archive_repository(
   let (code, manifest) = @gitops.merge_git_command(
     git_dir,
     ["cat-file", "blob", source_archive_metadata_ref(pin)],
-    limit=1048832,
+    limit=2097408,
   )
   guard code == 0 && manifest.split_once("\n") is Some((head, refs)) else {
     raise InvalidRecord
@@ -173,8 +199,8 @@ pub async fn Coordinator::stream_source_archive(
         group,
         "git",
         [
-          "-c", "core.hooksPath=/dev/null", "--git-dir", temporary, "archive", "--format=tar.gz",
-          sha,
+          "-c", "core.hooksPath=/dev/null", "-c", "core.abbrev=no", "--git-dir",
+          temporary, "archive", "--format=tar.gz", sha,
         ],
         inherit_env=false,
         extra_env={

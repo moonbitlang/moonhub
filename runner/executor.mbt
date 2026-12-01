@@ -1063,13 +1063,7 @@ async fn execute_assignment(
         () => {
           let implicit_checkout = assignment.job.contents_read &&
             !assignment.job.steps.any(step => {
-              (
-                !step.remote &&
-                ["actions/checkout@v4", "moonhub/checkout@v1"].contains(
-                  step.uses,
-                )
-              ) ||
-              (step.remote && step.uses.has_prefix("actions/checkout@"))
+              @protocol.is_explicit_checkout(step.uses, step.remote)
             })
           if @protocol.action_runtime_version(assignment.version) &&
             assignment.job.contents_read &&

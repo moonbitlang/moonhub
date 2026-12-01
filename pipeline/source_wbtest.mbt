@@ -140,7 +140,7 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     let version = @gitops.merge_git(
         dir,
         ["hash-object", "-w", "--stdin"],
-        input="$Format:%(describe:tags)$\n",
+        input="$Format:%(describe:tags)$\n$Format:%h$\n",
       )
       .trim()
       .to_owned()
@@ -165,11 +165,39 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     ignore(
       @gitops.merge_git(dir, ["tag", "-am", "Version 1.2.3", "v1.2.3", sha]),
     )
+    ignore(@gitops.merge_git(dir, ["tag", "v1.2.2", original.commit_sha]))
+    let unrelated = @gitops.merge_git(dir, [
+        "commit-tree", tree, "-m", "Unrelated tagged history",
+      ])
+      .trim()
+      .to_owned()
+    ignore(
+      @gitops.merge_git(dir, ["tag", "-am", "Unrelated", "unrelated", unrelated]),
+    )
+    let unrelated_tag = @gitops.merge_git(dir, [
+        "rev-parse", "refs/tags/unrelated",
+      ])
+      .trim()
+      .to_owned()
     let actor = @identity.active_user_by_name(pool, "alice")
     coordinator.runtime.cancel_run(actor, protocol_repo, original.number)
     let run = create_run(
       pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
     )
+    let (unrelated_pin, _) = @gitops.merge_git_command(dir, [
+      "show-ref",
+      "--verify",
+      "--quiet",
+      "refs/moonhub/archive-tag-objects/" + unrelated_tag,
+    ])
+    assert_true(unrelated_pin != 0)
+    let (ancestor_pin, _) = @gitops.merge_git_command(dir, [
+      "show-ref",
+      "--verify",
+      "--quiet",
+      "refs/moonhub/archive-tag-objects/" + original.commit_sha,
+    ])
+    assert_eq(ancestor_pin, 0)
     ignore(@gitops.merge_git(dir, ["tag", "-d", "v1.2.3"]))
     ignore(@gitops.merge_git(dir, ["tag", "v2.0.0", sha]))
     let id = @protocol.parse_decimal(
@@ -199,7 +227,7 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
       "-xOf", archive_path, "version.txt",
     ])
     assert_eq(code, 0)
-    assert_eq(content.text(), "v1.2.3\n")
+    assert_eq(content.text(), "v1.2.3\n\{sha}\n")
     ignore(
       coordinator.runtime.complete(
         id,
@@ -309,6 +337,39 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
       "cat-file",
       "-e",
       submodule_sha,
+    ])
+    assert_true(code != 0)
+  })
+}
+
+///|
+async test "explicit checkout queues without capturing archive refs" {
+  with_protocol_fixture((_, pool, root, original, _, _) => {
+    let dir = protocol_repo.git_dir(root)
+    let workflow = @test_support.single_job_workflow.replace_all(
+      old="steps:\n",
+      new="steps:\n      - uses: moonhub/checkout@v1\n",
+    )
+    ignore(@test_support.workflow_commit(dir, workflow))
+    let sha = @gitops.commit_at_ref(dir, "pipeline").unwrap()
+    let refs = StringBuilder()
+    let prefix = "refs/heads/fixture-" + "a".repeat(180)
+    for i in 0..<5000 {
+      refs.write_string("create \{prefix}-\{i} \{sha}\n")
+    }
+    ignore(
+      @gitops.merge_git(dir, ["update-ref", "--stdin"], input=refs.to_string()),
+    )
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let run = create_run(
+      pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+    )
+    assert_true(run.id != original.id)
+    let (code, _) = @gitops.merge_git_command(dir, [
+      "show-ref",
+      "--verify",
+      "--quiet",
+      run.source_ref.replace_all(old="/pipelines/", new="/archive-metadata/"),
     ])
     assert_true(code != 0)
   })
