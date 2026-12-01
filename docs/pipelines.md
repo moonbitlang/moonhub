@@ -772,10 +772,11 @@ moon test --strip -j 1 --deny-warn runner pipeline web/views/pipelines web/pipel
 ```
 
 Built-in checkout and older runners download a tar snapshot of the pinned commit.
-The server tar endpoint rejects symlinks and submodules. Runners with the
-[Git bundle transport](github-actions.md#source-transport) use Git archive on the
-pinned bundle for implicit checkout, preserving symlinks and empty submodule
-directories. Git archive attributes apply to both paths. Both preserve executable
+The legacy tar response accepts regular files only. Bundle-capable runners
+request a compressed archive of the pinned commit from the original repository
+for implicit checkout. It preserves symlinks and empty submodule directories and
+evaluates Git archive attributes with the source repository's refs.
+Both paths preserve executable
 files and binary data and leave runner-reserved paths to the runner. Implicit
 checkout does not fetch submodule or LFS objects. Source requests require a live,
 running, authorized attempt and have a 30-second deadline, a 64 MiB download

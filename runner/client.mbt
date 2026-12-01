@@ -133,11 +133,10 @@ async fn fetch_source(
   server : String,
   id : String,
   token : String,
-  bundle~ : Bool = false,
+  suffix~ : String = "source",
 ) -> Bytes {
   let client = @http.Client(server)
   defer client.close()
-  let suffix = if bundle { "source-bundle" } else { "source" }
   let response = client.get("/-/runner-api/v1/attempts/\{id}/\{suffix}", extra_headers={
     "Authorization": "Bearer " + token,
   })

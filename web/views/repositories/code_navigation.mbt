@@ -74,33 +74,7 @@ async fn code_navigation(
   } else {
     link_rev = sha
   }
-  let (paths, truncated) = try {
-    let (code, output) = @gitops.merge_git_command(
-      git_dir,
-      ["ls-tree", "-r", "-z", "--format=%(objecttype)%x09%(path)", sha, "--"],
-      strict_utf8=true,
-    )
-    if code == 0 {
-      let all = output
-        .split("\u{0}")
-        .filter_map(record => {
-          if record.split_once("\t") is Some(("blob", path)) {
-            Some(path)
-          } else {
-            None
-          }
-        })
-        .collect()
-      (
-        all.iter().take(5000).map(path => path.to_owned()).collect(),
-        all.length() >= 5000,
-      )
-    } else {
-      ([], false)
-    }
-  } catch {
-    _ => ([], true)
-  }
+  let (paths, truncated) = @gitops.find_blob_paths(git_dir, sha)
   { refs, default_branch, link_rev, paths, truncated, }
 }
 

@@ -232,17 +232,7 @@ pub async fn list_tree(
       output=@utf8.decode_lossy(diagnostic.binary()),
     )
   }
-  let entries : Array[TreeEntry] = []
-  let raw = output.binary()
-  let mut start = 0
-  for index, byte in raw {
-    if byte == 0 {
-      if parse_tree_entry(raw[start:index]) is Some(entry) {
-        entries.push(entry)
-      }
-      start = index + 1
-    }
-  }
+  let entries = parse_tree_entries(output.binary())
   entries.sort_by((left, right) => {
     if left.kind == "tree" && right.kind != "tree" {
       -1
@@ -253,6 +243,57 @@ pub async fn list_tree(
     }
   })
   entries
+}
+
+///|
+fn parse_tree_entries(raw : Bytes) -> Array[TreeEntry] {
+  let entries : Array[TreeEntry] = []
+  let mut start = 0
+  for index, byte in raw {
+    if byte == 0 {
+      if parse_tree_entry(raw[start:index]) is Some(entry) {
+        entries.push(entry)
+      }
+      start = index + 1
+    }
+  }
+  entries
+}
+
+///|
+pub async fn find_blob_paths(
+  git_dir : String,
+  sha : String,
+) -> (Array[String], Bool) {
+  let raw = @async.with_timeout(5000, () => {
+    bounded_process(
+      "git",
+      git_args(git_dir, ["ls-tree", "-r", "-z", sha, "--"]),
+      "",
+      2097152,
+    )
+  }) catch {
+    _ => return ([], true)
+  }
+  let paths = parse_tree_entries(raw)
+    .iter()
+    .filter_map(entry => {
+      if entry.kind == "blob" &&
+        entry.path_is_utf8 &&
+        @domain.valid_repo_path(entry.name) {
+        Some(entry.name)
+      } else {
+        None
+      }
+    })
+    .take(5001)
+    .collect()
+  if paths.length() > 5000 {
+    ignore(paths.pop())
+    (paths, true)
+  } else {
+    (paths, false)
+  }
 }
 
 ///|

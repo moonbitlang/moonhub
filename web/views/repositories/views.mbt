@@ -407,7 +407,7 @@ async fn render_tree(
             path + "/" + entry.name
           }
           b <+
-            "<p>Preview unavailable. <a href=\"\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(rev)}/\{@web_context.url_escape_path(file)}\">Open README</a></p>"
+            "<p>Preview unavailable. <a href=\"\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(file)}\">Open README</a></p>"
         }
         b <+ "</section>"
       }
@@ -445,19 +445,14 @@ async fn render_blob(
   asset_path_map~ : Map[String, String],
   repo~ : @domain.RepoId,
   rev~ : String,
+  sha~ : String,
+  blob~ : @gitops.Blob,
   path~ : String,
   clone_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
-  guard @gitops.commit_at_ref(git_dir, rev) is Some(sha) else {
-    raise @domain.NotFound(message="file not found")
-  }
-  let content = @gitops.read_blob(git_dir, sha, path) catch {
-    @gitops.GitCommandFailed(_) =>
-      raise @domain.NotFound(message="file not found")
-    err => raise err
-  }
+  let content = blob.preview(262144, 2000)
   let navigation = code_navigation(git_dir, rev, sha)
   let link_rev = navigation.link_rev
   let markdown = path.to_lower().has_suffix(".md") ||
@@ -495,7 +490,18 @@ async fn render_blob(
         b <+ ">\{entry.name}</a>"
       }
       b <+
-        "</nav><div class=\"file-content\"><div class=\"file-toolbar\"><code>\{path}</code><button class=\"secondary-button\" type=\"button\" data-copy-path hidden>Copy path</button><button class=\"secondary-button\" type=\"button\" data-copy-file hidden>Copy text</button><span data-copy-status role=\"status\"></span></div>"
+        "</nav><div class=\"file-content\"><div class=\"file-toolbar\"><code>\{path}</code><button class=\"secondary-button\" type=\"button\" data-copy-path hidden>Copy path</button>"
+      if content is Some(_) {
+        b <+
+          "<button class=\"secondary-button\" type=\"button\" data-copy-file hidden>Copy text</button>"
+      }
+      b <+
+        "<a class=\"button-link secondary-button\" href=\"\{@web_ui.repo_link(repo)}/blob/\{sha}/\{@web_context.url_escape_path(path)}?download=1\" download>Download file</a><span data-copy-status role=\"status\"></span></div>"
+      guard content is Some(content) else {
+        b <+
+          "<span data-file-name hidden>\{path}</span><p class=\"muted\">Preview is available for UTF-8 text up to 256 KiB and 2,000 lines.</p></div></div>"
+        return
+      }
       if markdown {
         b <+
           "<div class=\"file-preview-tabs\" hidden><button class=\"secondary-button\" type=\"button\" data-file-tab=\"preview\" aria-pressed=\"true\">Preview</button><button class=\"secondary-button\" type=\"button\" data-file-tab=\"code\" aria-pressed=\"false\">Code</button></div><section class=\"markdown-body file-markdown-preview\" data-file-preview>\{@web_ui.markdown(content, repo=Some(repo))}</section>"

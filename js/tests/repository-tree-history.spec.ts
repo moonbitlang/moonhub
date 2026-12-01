@@ -31,6 +31,13 @@ test('file rows show the latest commit for each path at the selected revision', 
   await page.getByRole('link', { name: 'Branch: file-history', exact: true }).click();
   await expect(fileRow(page, guide).locator('.file-row-commit-title')).toHaveAttribute('href', revised);
   await expect(fileRow(page, guide).locator('.file-row-commit-title')).toHaveText(guideTitle);
+  await page.locator('.file-finder > summary').click();
+  await page.getByRole('searchbox', { name: 'Find a file' }).fill(guide);
+  const found = page.locator('.file-finder').getByRole('link', { name: guide, exact: true });
+  await expect(found).toBeVisible();
+  const target = await found.getAttribute('href');
+  expect((await page.request.get(target!)).ok()).toBe(true);
+  await page.locator('.file-finder > summary').click();
   await expect(fileRow(page, '说明 1.txt').getByRole('link', { name: addFiles })).toHaveAttribute('href', added);
   await expect(fileRow(page, 'notes').getByRole('link', { name: nestedTitle })).toHaveAttribute('href', nested);
   await expect(fileRow(page, 'flags.txt').getByRole('link', { name: blank.slice(-40, -28) })).toHaveAttribute('href', blank);

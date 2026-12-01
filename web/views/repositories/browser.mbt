@@ -28,6 +28,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   let diff_enabled = ctx.require(@web_context.diff_enabled_key)
   let release_service = ctx.require(@web_context.release_service_key)
   let tree_history = ctx.require(@web_context.tree_history_key)
+  let blob_downloads = @async.Semaphore(8)
   let read_scope = req => {
     @repository.readable_repository_scope(
       pool,
@@ -147,26 +148,60 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     raise @domain.NotFound(message="file not found")
   })
   ctx.get("/:owner/:repo/blob/:rev/*path", async fn(req, res) {
-    respond_page(req, res, (repo, git_dir) => {
+    let download = req.query().get("download") == Some("1")
+    if download {
+      ignore(read_scope(req))
+      @async.with_timeout(30000, () => blob_downloads.acquire())
+    }
+    defer (if download { blob_downloads.release() })
+    let page = {
+      let (repo, reader, git_dir) = open_repo(req)
+      defer reader.close()
       let (rev, path) = @gitops.resolve_ref_path(
         git_dir,
         @web_context.rev_param(req),
         @web_context.path_param(req),
       )
-      guard !path.is_empty() else {
+      guard !path.is_empty() &&
+        @gitops.commit_at_ref(git_dir, rev) is Some(sha) &&
+        @gitops.lookup_blob(git_dir, sha, path) is Some(blob) else {
         raise @domain.NotFound(message="file not found")
       }
-      render_blob(
+      if download {
+        ignore(read_scope(req))
+        let filename = path.split("/").last().unwrap().to_owned()
+        let writer = res.respond(headers={
+          "Content-Type": "application/octet-stream",
+          "Content-Length": blob.size.to_string(),
+          "Content-Disposition": @web_context.attachment_disposition(
+            filename,
+            inline=false,
+          ),
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        })
+        blob.stream(bytes => {
+          ignore(read_scope(req))
+          @async.with_timeout(30000, () => writer.write(bytes))
+        })
+        return
+      }
+      let page = render_blob(
         git_dir~,
         asset_path_map~,
         repo~,
         rev~,
+        sha~,
+        blob~,
         path~,
         clone_url=clone_url(repo),
         current_user=@web_context.current_user_from_request(req),
         manager=manager(req, repo),
       )
-    })
+      ignore(read_scope(req))
+      page
+    }
+    res.send_html(page)
   })
   ctx.get("/:owner/:repo/commits", async fn(req, res) {
     respond_page(req, res, (repo, git_dir) => {

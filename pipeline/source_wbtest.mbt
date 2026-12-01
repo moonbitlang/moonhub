@@ -130,10 +130,24 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
       )
       .trim()
       .to_owned()
+    let attributes = @gitops.merge_git(
+        dir,
+        ["hash-object", "-w", "--stdin"],
+        input="version.txt export-subst\n",
+      )
+      .trim()
+      .to_owned()
+    let version = @gitops.merge_git(
+        dir,
+        ["hash-object", "-w", "--stdin"],
+        input="$Format:%(describe:tags)$\n",
+      )
+      .trim()
+      .to_owned()
     let tree = @gitops.merge_git(
         dir,
         ["mktree"],
-        input="040000 tree \{github}\t.github\n100644 blob \{modules_blob}\t.gitmodules\n120000 blob \{target}\tREADME.md\n120000 blob \{loop_blob}\tloop\n120000 blob \{dangling}\tdangling\n040000 tree \{source_tree}\tsrc\n",
+        input="040000 tree \{github}\t.github\n100644 blob \{attributes}\t.gitattributes\n100644 blob \{modules_blob}\t.gitmodules\n120000 blob \{target}\tREADME.md\n120000 blob \{loop_blob}\tloop\n120000 blob \{dangling}\tdangling\n040000 tree \{source_tree}\tsrc\n100644 blob \{version}\tversion.txt\n",
       )
       .trim()
       .to_owned()
@@ -148,6 +162,7 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
       .trim()
       .to_owned()
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/pipeline", sha]))
+    ignore(@gitops.merge_git(dir, ["tag", "v1.2.3", sha]))
     let actor = @identity.active_user_by_name(pool, "alice")
     coordinator.runtime.cancel_run(actor, protocol_repo, original.number)
     let run = create_run(
@@ -170,6 +185,19 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     )
     let scratch = @fs.tmpdir(prefix="moonhub-bundle-test-")
     defer @fs.rmdir(scratch, recursive=true)
+    let archive = coordinator.runtime.read_source(
+      root,
+      id,
+      attempt_secret,
+      implicit_checkout=true,
+    )
+    let archive_path = scratch + "/source.tar.gz"
+    @fs.write_file(archive_path, archive)
+    let (code, content, _) = @process.collect_output("tar", [
+      "-xOf", archive_path, "version.txt",
+    ])
+    assert_eq(code, 0)
+    assert_eq(content.text(), "v1.2.3\n")
     @fs.write_file(scratch + "/source.bundle", bundle)
     assert_eq(
       @process.run("git", [

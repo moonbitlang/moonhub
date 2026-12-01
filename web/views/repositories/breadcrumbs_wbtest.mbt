@@ -140,6 +140,93 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
 }
 
 ///|
+async test "large blob previews offer an exact download and disambiguate README fallback" {
+  @test_support.with_git_test_repo((root, git_dir) => {
+    let base = @gitops.commit_at_ref(git_dir, "master").unwrap()
+    let readme = "x".repeat(262145)
+    let lines = "x\n".repeat(2000)
+    let hash = async fn(content) {
+      @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input=content,
+      )
+      .trim()
+      .to_owned()
+    }
+    let hash_readme = hash(readme)
+    let hash_lines = hash(lines)
+    let hash_binary = hash("binary\u{0000}fixture")
+    let tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="100644 blob \{hash_readme}\tREADME.md\n100644 blob \{hash_lines}\tmany-lines.txt\n100644 blob \{hash_binary}\tbinary.dat\n",
+      )
+      .trim()
+      .to_owned()
+    let head = @gitops.merge_git(git_dir, [
+        "commit-tree", tree, "-p", base, "-m", "Large preview fixture",
+      ])
+      .trim()
+      .to_owned()
+    ignore(@gitops.run_git(git_dir, ["update-ref", "refs/heads/master", head]))
+    ignore(
+      @gitops.run_git(git_dir, [
+        "update-ref", "refs/tags/master/README.md", base,
+      ]),
+    )
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(repo_root=root),
+    )
+    defer app.close()
+    @async.with_task_group(group => {
+      let server = @moonback.listen(port=0)
+      let task = group.spawn(() => app.serve(server))
+      defer task.cancel()
+      let port = server.addr.port()
+      let (response, home) = @web_testkit.http_get_path(port, "/alice/demo")
+      assert_eq(response.code, 200)
+      let prefix = "/alice/demo/blob/\{head}"
+      assert_true(home.contains("href=\"\{prefix}/README.md\">Open README</a>"))
+      for
+        (filename, expected) in [
+          ("README.md", readme),
+          ("many-lines.txt", lines),
+          ("binary.dat", "binary\u{0000}fixture"),
+        ] {
+        let path = "\{prefix}/\{filename}"
+        let (response, page) = @web_testkit.http_get_path(port, path)
+        assert_eq(response.code, 200)
+        assert_true(page.contains("256 KiB and 2,000 lines"))
+        assert_true(page.contains("href=\"\{path}?download=1\""))
+        assert_false(page.contains("data-file-source"))
+        assert_false(page.contains("data-copy-file"))
+        let client = @http.Client("http://127.0.0.1:\{port}")
+        defer client.close()
+        let response = client.get(path + "?download=1")
+        assert_eq(response.code, 200)
+        assert_eq(
+          response.headers.get("content-type"),
+          Some("application/octet-stream"),
+        )
+        assert_eq(
+          response.headers.get("cache-control"),
+          Some("private, no-store"),
+        )
+        assert_true(
+          response.headers
+          .get("content-disposition")
+          .unwrap()
+          .has_prefix("attachment;"),
+        )
+        assert_eq(client.read_all().binary(), @utf8.encode(expected))
+      }
+    })
+  })
+}
+
+///|
 async test "generated code links disambiguate a ref from a directory and show gitlinks" {
   @test_support.with_git_test_repo((root, git_dir) => {
     let base = @gitops.commit_at_ref(git_dir, "master").unwrap()

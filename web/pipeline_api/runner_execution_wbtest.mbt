@@ -1,13 +1,27 @@
 ///|
-async fn source_status(port : Int32, id : Int64, token : String) -> Int32 {
+async fn source_status(
+  port : Int32,
+  id : Int64,
+  token : String,
+  implicit_checkout~ : Bool = false,
+) -> Int32 {
   let client = @http.Client("http://127.0.0.1:\{port}")
   defer client.close()
-  let response = client.get("/-/runner-api/v1/attempts/\{id}/source", extra_headers={
+  let suffix = if implicit_checkout { "?format=archive" } else { "" }
+  let response = client.get("/-/runner-api/v1/attempts/\{id}/source\{suffix}", extra_headers={
     "Authorization": "Bearer " + token,
   })
-  let body = client.read_all().text()
+  let body = client.read_all()
   assert_true(response.headers.get("cache-control") is Some("no-store"))
-  assert_true(!body.contains(token))
+  if response.code != 200 {
+    assert_true(!body.text().contains(token))
+  } else if implicit_checkout {
+    assert_eq(response.headers.get("content-type"), Some("application/gzip"))
+    let bytes = body.binary()
+    assert_true(
+      bytes.length() > 2 && bytes[0] == b'\x1f' && bytes[1] == b'\x8b',
+    )
+  }
   return response.code
 }
 
@@ -32,7 +46,7 @@ async test "pull request automatically runs built-in checkout against its merged
         )
         .replace_all(
           old="echo fixture",
-          new="test -f README.md; test ! -d .git; test \"$SHA\" = \"$GITHUB_SHA\"; test \"$REPO\" = alice/demo; test \"$EVENT\" = pull_request; test \"$BASE\" = master; printf '%s' \"$HEAD\" > head.txt; test ! -f injected; test ! -f backtick; grep -q live-output README.md; printf 'live-output\\n'; sleep 0.3; printf 'finished\\n'",
+          new="test -f README.md; test ! -d .git; test \"$SHA\" = \"$GITHUB_SHA\"; test \"$REPO\" = alice/demo; test \"$EVENT\" = pull_request; test \"$BASE\" = master; printf '%s' \"$HEAD\" > head.txt; test ! -f injected; test ! -f backtick; grep -q live-output README.md; printf 'live-output\\n'; sleep 0.5; printf 'finished\\n'",
         )
         .replace_all(
           old="jobs:\n",
@@ -157,6 +171,15 @@ async test "pull request automatically runs built-in checkout against its merged
           @runtime.get_run(pool, actor, repo, run.number).state
           is @runtime.Running,
         )
+        assert_eq(
+          source_status(
+            listener.addr.port(),
+            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+            attempt_token,
+            implicit_checkout=true,
+          ),
+          200,
+        )
         let result = running.wait()
         assert_eq(result.conclusion, "success")
         assert_eq(
@@ -164,6 +187,7 @@ async test "pull request automatically runs built-in checkout against its merged
             listener.addr.port(),
             @protocol.parse_decimal(assignment.attempt_id).unwrap(),
             attempt_token,
+            implicit_checkout=true,
           ),
           409,
         )

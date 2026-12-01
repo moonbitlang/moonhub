@@ -543,7 +543,7 @@ async test "rejected dataflow outputs report failure without replaying execution
 }
 
 ///|
-async test "implicit checkout materializes the pinned tree from a bundle" {
+async test "implicit checkout uses the server archive and preserves source tags" {
   @test_support.with_runner_workspace((root, launcher, workspace) => {
     let source = root + "/source"
     assert_eq(@process.run("git", ["init", "-q", source]), 0)
@@ -553,7 +553,10 @@ async test "implicit checkout materializes the pinned tree from a bundle" {
       "ignored.txt export-ignore\nversion.txt export-subst\n",
     )
     @fs.write_file(source + "/ignored.txt", "excluded\n")
-    @fs.write_file(source + "/version.txt", "$Format:%H$\n")
+    @fs.write_file(
+      source + "/version.txt",
+      "$Format:%H$\n$Format:%(describe:tags)$\n",
+    )
     @fs.symlink(target="README.md", source + "/readme-link")
     assert_eq(
       @process.run("git", [
@@ -591,6 +594,19 @@ async test "implicit checkout materializes the pinned tree from a bundle" {
       ]),
       0,
     )
+    assert_eq(@process.run("git", ["-C", source, "tag", "v1.2.3"]), 0)
+    let archive_file = root + "/fixture.tar.gz"
+    assert_eq(
+      @process.run("git", [
+        "-C",
+        source,
+        "archive",
+        "--format=tar.gz",
+        "--output=" + archive_file,
+        "HEAD",
+      ]),
+      0,
+    )
     let assignment = {
       ..test_assignment([
         test_step(
@@ -601,7 +617,8 @@ async test "implicit checkout materializes the pinned tree from a bundle" {
             #|test -d submodule
             #|test -z "$(ls -A submodule)"
             #|test ! -e ignored.txt
-            #|test "$(cat version.txt)" = "$GITHUB_SHA"
+            #|test "$(sed -n '1p' version.txt)" = "$GITHUB_SHA"
+            #|test "$(sed -n '2p' version.txt)" = v1.2.3
             #|test ! -e .git
             #|touch verified
           ),
@@ -620,6 +637,7 @@ async test "implicit checkout materializes the pinned tree from a bundle" {
       test_options(launcher, workspace),
       (operation, body, until) => server.post(operation, body, until),
       source=() => raise Rejected(400),
+      implicit_source=() => @fs.read_file(archive_file).binary(),
       bundle=() => @fs.read_file(bundle_file).binary(),
       action_node=node.text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),

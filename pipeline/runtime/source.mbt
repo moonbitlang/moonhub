@@ -42,9 +42,8 @@ fn validate_source_tree(
     guard count <= 10000 && entry.split_once("\t") is Some((meta, path)) else {
       raise @domain.BadRequest(message="source tree exceeds checkout limits")
     }
-    // Tar extraction accepts regular files only. Git bundles preserve symlink
-    // blobs and gitlinks without following links or fetching submodules on the
-    // server. Git performs checkout inside the isolated job workspace.
+    // The legacy archive accepts regular files only. Bundle-capable runners
+    // also support Git's symlink blobs and gitlinks in implicit archives.
     guard (
         meta.has_prefix("100644 blob ") ||
         meta.has_prefix("100755 blob ") ||
@@ -75,6 +74,7 @@ pub async fn Coordinator::read_source(
   root : String,
   id : Int64,
   token : String,
+  implicit_checkout~ : Bool = false,
 ) -> Bytes {
   let (repo, sha) = self.source_snapshot(id, token)
   let bytes = @async.with_timeout(30000, () => {
@@ -88,7 +88,7 @@ pub async fn Coordinator::read_source(
     guard code == 0 else {
       raise @domain.BadRequest(message="source checkout failed")
     }
-    validate_source_tree(tree)
+    validate_source_tree(tree, git_bundle=implicit_checkout)
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()
       defer reader.close()
@@ -96,7 +96,16 @@ pub async fn Coordinator::read_source(
         group,
         "git",
         [
-          "-c", "core.hooksPath=/dev/null", "--git-dir", git_dir, "archive", "--format=tar",
+          "-c",
+          "core.hooksPath=/dev/null",
+          "--git-dir",
+          git_dir,
+          "archive",
+          if implicit_checkout {
+            "--format=tar.gz"
+          } else {
+            "--format=tar"
+          },
           sha,
         ],
         inherit_env=false,

@@ -51,7 +51,7 @@ async function main() {
   let claims=0, readyAfterCleanup=0, completed=0, drained=false, drainCount=0, failure, worker, output='';
   const server = http.createServer(async(req,res)=>{
     try {
-      const route = req.url.split('/').pop();
+      const route = new URL(req.url, 'http://localhost').pathname.split('/').pop();
       const id = req.url.match(/\/attempts\/(\d+)\//)?.[1];
       const attempt = attempts.get(id);
       const providerRoute = /\/providers\/(register|sync)$/.test(req.url) || /\/workers\/(register|[^/]+\/drain)$/.test(req.url);

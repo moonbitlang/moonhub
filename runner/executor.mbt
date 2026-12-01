@@ -870,9 +870,7 @@ async fn Runtime::checkout(
   guard source is Some(fetch) else {
     raise InvalidConfiguration("source unavailable")
   }
-  let archive = @async.with_timeout(30000, fetch) catch {
-    _ => raise InvalidConfiguration("source download failed")
-  }
+  let archive = @async.with_timeout(30000, fetch)
   self.check_live()
   let archive_path = scratch + "/source.tar"
   @fs.write_file(archive_path, archive, create_mode=CreateNew, permission=0o600)
@@ -973,6 +971,7 @@ async fn execute_assignment(
   options : Options,
   post : async (String, Json, Int64) -> (@protocol.LeaseState, Int64),
   source? : async () -> Bytes,
+  implicit_source? : async () -> Bytes,
   bundle? : async () -> Bytes,
   action_node~ : String = default_action_node(),
   action_node20~ : String = default_action_node20(),
@@ -1083,8 +1082,7 @@ async fn execute_assignment(
                 create_mode=CreateNew,
                 permission=0o600,
               )
-              // Export the pinned bundle as a Git archive for implicit checkout.
-              runtime.prepare_source_git(scratch, checkout=implicit_checkout)
+              runtime.prepare_source_git(scratch)
             } catch {
               Stopped(reason) => raise Stopped(reason)
               Rejected(code) if [400, 403, 404, 413, 422].contains(code) => {
@@ -1104,8 +1102,27 @@ async fn execute_assignment(
                 raise Stopped("failure")
               }
             }
-          } else if implicit_checkout && source is Some(_) {
-            runtime.checkout(scratch, source) catch {
+          }
+          let archive = if @protocol.action_runtime_version(assignment.version) &&
+            implicit_source is Some(_) {
+            implicit_source
+          } else {
+            source
+          }
+          if implicit_checkout && archive is Some(_) {
+            runtime.checkout(scratch, archive) catch {
+              Stopped(reason) => raise Stopped(reason)
+              Rejected(code) if code == 401 || code == 409 =>
+                raise Stopped("lost")
+              TransportFailure | InvalidResponse => raise Stopped("lost")
+              Rejected(code) => {
+                runtime.upload(
+                  "",
+                  "stderr",
+                  "runner: source archive request rejected (HTTP \{code})\n",
+                )
+                raise Stopped("failure")
+              }
               _ => {
                 runtime.upload("", "stderr", "runner: source checkout failed\n")
                 raise Stopped("failure")
@@ -1284,7 +1301,17 @@ pub async fn run(
       )
     },
     source=() => fetch_source(options.server, attempt_id, token),
-    bundle=() => fetch_source(options.server, attempt_id, token, bundle=true),
+    implicit_source=() => {
+      fetch_source(
+        options.server,
+        attempt_id,
+        token,
+        suffix="source?format=archive",
+      )
+    },
+    bundle=() => {
+      fetch_source(options.server, attempt_id, token, suffix="source-bundle")
+    },
   )
 }
 

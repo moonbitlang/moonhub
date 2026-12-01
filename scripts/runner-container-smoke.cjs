@@ -24,7 +24,7 @@ async function scenario(cancel) {
   const server = http.createServer(async (req, res) => {
     try {
       assert.equal(req.headers.authorization, `Bearer ${token}`);
-      if (req.method === 'GET' && req.url.endsWith('/source')) {
+      if (req.method === 'GET' && new URL(req.url, 'http://localhost').pathname.endsWith('/source')) {
         res.writeHead(200, {
           'Content-Type': 'application/x-tar',
           'Content-Length': 1024,

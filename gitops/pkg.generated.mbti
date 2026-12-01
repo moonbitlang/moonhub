@@ -25,6 +25,8 @@ pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : S
 
 pub async fn file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock
 
+pub async fn find_blob_paths(String, String) -> (Array[String], Bool)
+
 pub fn git_args(String, Array[String]) -> Array[String]
 
 pub async fn is_directory(String) -> Bool
@@ -36,6 +38,8 @@ pub async fn list_commits(String, String) -> Array[CommitInfo]
 pub async fn list_repositories(String) -> Array[@domain.RepoId]
 
 pub async fn list_tree(String, String, String) -> Array[TreeEntry]
+
+pub async fn lookup_blob(String, String, String) -> Blob?
 
 pub async fn merge_git(String, Array[String], input? : String) -> String
 
@@ -84,6 +88,13 @@ pub fn GitOperationError::to_string(Self) -> String
 pub impl Show for GitOperationError
 
 // Types and methods
+pub struct Blob {
+  size : Int64
+  // private fields
+}
+pub async fn Blob::preview(Self, Int32, Int32) -> String?
+pub async fn Blob::stream(Self, async (Bytes) -> Unit) -> Unit
+
 pub struct CommitInfo {
   hash : String
   subject : String

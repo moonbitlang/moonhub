@@ -1,9 +1,5 @@
 ///|
-async fn Runtime::prepare_source_git(
-  self : Runtime,
-  scratch : String,
-  checkout~ : Bool,
-) -> Unit {
+async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
   let release_ref = if self.assignment.job.context.get("event_name") ==
     Some("release") {
     let reference = self.assignment.job.context.get("ref").unwrap_or("")
@@ -31,10 +27,6 @@ async fn Runtime::prepare_source_git(
         #|  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         #|}
         #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT symbolic-ref HEAD refs/heads/moonhub-source
-        #|if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        #|if ($env:MOONHUB_IMPLICIT_CHECKOUT -eq '1') {
-        #|  & git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT archive --format=tar.gz --output=$env:MOONHUB_SOURCE_ARCHIVE $env:GITHUB_SHA
-        #|}
       )
     } else {
       (
@@ -46,9 +38,6 @@ async fn Runtime::prepare_source_git(
         #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref "$MOONHUB_RELEASE_REF" "$GITHUB_SHA" || exit $?
         #|fi
         #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" symbolic-ref HEAD refs/heads/moonhub-source || exit $?
-        #|if [ "$MOONHUB_IMPLICIT_CHECKOUT" = 1 ]; then
-        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" archive --format=tar.gz --output="$MOONHUB_SOURCE_ARCHIVE" "$GITHUB_SHA"
-        #|fi
       )
     },
     create_mode=CreateNew,
@@ -68,13 +57,7 @@ async fn Runtime::prepare_source_git(
       env: {
         "MOONHUB_SOURCE_BUNDLE": scratch + "/source.bundle",
         "MOONHUB_SOURCE_GIT": scratch + "/source.git",
-        "MOONHUB_SOURCE_ARCHIVE": scratch + "/source.tar.gz",
         "MOONHUB_RELEASE_REF": release_ref,
-        "MOONHUB_IMPLICIT_CHECKOUT": if checkout {
-          "1"
-        } else {
-          "0"
-        },
       },
     },
     script,
@@ -82,9 +65,6 @@ async fn Runtime::prepare_source_git(
   )
   guard code == 0 else {
     raise InvalidConfiguration("source bundle preparation failed")
-  }
-  if checkout {
-    extract_source(self.options.workspace, scratch + "/source.tar.gz")
   }
 }
 
