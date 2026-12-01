@@ -108,13 +108,11 @@ async fn latest_path_commit(
 }
 
 ///|
-// Without -m, diff-tree reports no changes for a merge. Those paths retain
-// Git's per-path history simplification instead of being attributed to the tip.
 async fn changed_tree_entries(
   git_dir : String,
   sha : String,
   prefix : String,
-) -> Set[String] {
+) -> Set[String]? {
   let bytes = bounded_process(
     "git",
     git_args(
@@ -140,7 +138,7 @@ async fn changed_tree_entries(
     "",
     2097152,
   ) catch {
-    _ => return Set([])
+    _ => return None
   }
   let paths : Set[String] = Set([])
   let mut start = 0
@@ -161,7 +159,31 @@ async fn changed_tree_entries(
       },
     )
   }
-  paths
+  Some(paths)
+}
+
+///|
+// A linear prefix can be compared in batches. At the first merge, leave
+// unresolved paths to git log so its path-specific parent selection applies.
+async fn linear_tree_history(git_dir : String, sha : String) -> Array[String] {
+  let bytes = bounded_process(
+    "git",
+    git_args(git_dir, [
+      "rev-list", "--first-parent", "--parents", "--max-count=16", sha, "--",
+    ]),
+    "",
+    4096,
+  ) catch {
+    _ => return []
+  }
+  let commits : Array[String] = []
+  for line in @domain.split_lines(@utf8.decode_lossy(bytes)) {
+    guard line.split(" ").collect() is ([commit] | [commit, _]) else { break }
+    let commit = commit.to_owned()
+    guard valid_commit_sha(commit) else { break }
+    commits.push(commit)
+  }
+  commits
 }
 
 ///|
@@ -194,14 +216,27 @@ pub async fn TreeHistory::latest(
       if misses.length() > 1 {
         self.slots.acquire()
         defer self.slots.release()
-        let changed = changed_tree_entries(git_dir, sha, prefix)
-        if !changed.is_empty() &&
-          latest_path_commit(git_dir, sha, "") is Some(commit) {
+        let mut remaining = misses.length()
+        for candidate in linear_tree_history(git_dir, sha) {
+          guard changed_tree_entries(git_dir, candidate, prefix)
+            is Some(changed) else {
+            break
+          }
+          if changed.is_empty() {
+            continue
+          }
+          guard latest_path_commit(git_dir, candidate, "") is Some(commit) else {
+            break
+          }
           for (index, name, path) in misses {
-            if changed.contains(name) {
+            if commits[index] is None && changed.contains(name) {
               commits[index] = Some(commit)
               self.remember((git_dir, sha, path), commit)
+              remaining -= 1
             }
+          }
+          if remaining == 0 {
+            return
           }
         }
       }

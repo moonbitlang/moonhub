@@ -66,6 +66,7 @@ jobs:
         run: moon test --target native --strip -j 1 --deny-warn pipeline
       - name: Test implicit checkout and Git tree history
         run: |
+          npm ci --prefix runner/actions --ignore-scripts --no-audit --no-fund
           moon test --target native --strip -j 1 --deny-warn runner --filter 'implicit checkout*'
           moon test --target native --strip -j 1 --deny-warn gitops --filter 'tree history*'
       - name: Build diff worker for Web test fixtures
