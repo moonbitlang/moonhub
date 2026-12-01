@@ -3,9 +3,10 @@ async test "runner LFS transfer reads only pinned repository objects" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let git_dir = repo.git_dir(root)
-    let oid = "d07b1bd5dadeba66680c727e2e4bad341c153123eae7eb4ac5ab3016b968086d"
-    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:\{oid}\nsize 19\n"
-    let content = b"binary\x00LFS fixture\xff"
+    let oid = "e496992690d3de8d9db6e3551e06399a74788b30ae6d40a7ceb844892c4c5ee3"
+    let content = b"binary\x00LFS fixture\xff" + Bytes::make(65536, b'x')
+    let size = content.length()
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:\{oid}\nsize \{size}\n"
     let workflow = @test_support.single_job_workflow.replace_all(
       old="steps:\n",
       new="steps:\n      - uses: actions/checkout@v6\n        with: {lfs: true}\n",
@@ -113,13 +114,13 @@ async test "runner LFS transfer reads only pinned repository objects" {
     )
     for
       suffix in [
-        "/lfs", "/lfs/objects", "/lfs/objects/d0", "/lfs/objects/d0/7b",
+        "/lfs", "/lfs/objects", "/lfs/objects/e4", "/lfs/objects/e4/96",
       ] {
       if !@fs.exists(git_dir + suffix) {
         @fs.mkdir(git_dir + suffix)
       }
     }
-    @fs.write_file(git_dir + "/lfs/objects/d0/7b/" + oid, content)
+    @fs.write_file(git_dir + "/lfs/objects/e4/96/" + oid, content)
     // The active run must continue to read its captured snapshot after a ref move.
     ignore(
       @gitops.merge_git(git_dir, ["update-ref", "refs/heads/pipeline", base]),
@@ -138,7 +139,7 @@ async test "runner LFS transfer reads only pinned repository objects" {
     assert_eq(response.code, 200)
     assert_eq(response.headers.get("x-moonhub-commit"), Some(sha))
     assert_eq(response.headers.get("cache-control"), Some("no-store"))
-    let manifest = @utf8.encode("[{\"oid\":\"\{oid}\",\"size\":19}]\n")
+    let manifest = @utf8.encode("[{\"oid\":\"\{oid}\",\"size\":\{size}}]\n")
     assert_eq(client.read_all().binary(), manifest + content)
     if @env.get_env_var("MOONHUB_LFS_UPSTREAM") == Some("1") {
       let directory = @fs.tmpdir(prefix="moonhub-lfs-acceptance-")
@@ -174,7 +175,40 @@ async test "runner LFS transfer reads only pinned repository objects" {
       assert_eq(code, 0, msg=output.text())
       assert_false(output.text().contains(grant.token))
     }
-    coordinator.cancel_run(actor, repo, run.number)
+    pool.with_client(connection => {
+      ignore(
+        connection.execute(
+          "UPDATE pipeline_dependency_runtime SET requests=4095 WHERE token_hash=?",
+          params=[@identity.hash_token(grant.token)],
+        ),
+      )
+    })
+    let mut sent = 0
+    try
+      coordinator.stream_dependency_lfs(root, grant.token, repo.path(), sha, (
+        _,
+        _,
+        stream,
+      ) => {
+        // The transfer has admitted a reader. A writer must be able to run
+        // while the runner is receiving a large object.
+        let writer = @async.with_timeout(1000, () => {
+          @repository.repository_write_lock(root, repo)
+        })
+        writer.close()
+        stream(bytes => {
+          sent += bytes.length()
+          if sent > manifest.length() {
+            coordinator.cancel_run(actor, repo, run.number)
+          }
+        })
+      })
+    catch {
+      @domain.Unauthorized(_) => assert_eq(sent, manifest.length() + 65536)
+      err => raise err
+    } noraise {
+      _ => fail("streamed an LFS object after its attempt was cancelled")
+    }
     assert_eq(
       @web_testkit.runner_post_json(
         port,

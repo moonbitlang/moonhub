@@ -132,17 +132,38 @@ pub async fn Coordinator::stream_dependency_lfs(
   send : async (String, Int64, async (async (Bytes) -> Unit) -> Unit) -> Unit,
 ) -> Unit {
   let scope = self.dependency_scope(token, "moonhub", target, reference)
-  let sha = scope.2
-  guard @gitops.valid_commit_sha(sha) else {
+  let sha = scope.sha
+  guard @gitops.valid_commit_sha(sha) &&
+    scope.repository_id is Some(repository_id) else {
     raise @domain.Forbidden(message="Git LFS requires a pinned source checkout")
   }
   let repo = @domain.parse_transport_repo(target)
-  let lock = @repository.repository_read_lock(root, repo)
-  defer lock.close()
+  let check_scope = () => {
+    let current = self.dependency_scope(
+      token,
+      "moonhub",
+      target,
+      reference,
+      count_request=false,
+    )
+    guard current.run_id == scope.run_id &&
+      current.grant_id == scope.grant_id &&
+      current.repository_id == scope.repository_id &&
+      current.sha == sha else {
+      raise @domain.Forbidden(message="Git LFS source grant changed")
+    }
+  }
   @async.with_timeout(
     60000,
     () => {
-      let git_dir = @repository.resolve_repository_dir(root, repo)
+      let (lifetime, git_dir) = {
+        let admission = @repository.repository_read_lock(root, repo)
+        defer admission.close()
+        check_scope()
+        let git_dir = @repository.resolve_repository_dir(root, repo)
+        (@repository.repository_reader_lock(root, repository_id), git_dir)
+      }
+      defer lifetime.close()
       let objects = lfs_source_objects(git_dir, sha)
       let manifest = @utf8.encode(
         Json::array(
@@ -155,17 +176,10 @@ pub async fn Coordinator::stream_dependency_lfs(
       )
       let length = manifest.length().to_int64() +
         objects.fold(init=0L, (sum, item) => sum + item.size)
-      let check_scope = () => {
-        let current = self.dependency_scope(token, "moonhub", target, reference)
-        guard current.0 == scope.0 && current.1 == scope.1 && current.2 == sha else {
-          raise @domain.Forbidden(message="Git LFS source grant changed")
-        }
-      }
       check_scope()
       send(sha, length, consume => {
         consume(manifest)
         for item in objects {
-          check_scope()
           let file = @fs.open(item.path, mode=ReadOnly)
           defer file.close()
           guard file.kind() is Regular && file.size() == item.size else {
@@ -176,6 +190,7 @@ pub async fn Coordinator::stream_dependency_lfs(
           let mut remaining = item.size.to_int()
           while remaining > 0 {
             let chunk = file.read_exactly(Int32::min(remaining, 65536))
+            check_scope()
             consume(chunk)
             remaining -= chunk.length()
           }

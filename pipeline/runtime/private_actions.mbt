@@ -103,10 +103,12 @@ pub async fn Coordinator::resolve_private_action(
     return None
   }
   let scope = self.dependency_scope(token, "github", target, reference)
-  if !scope.2.is_empty() {
-    return Some(scope.2)
+  if !scope.sha.is_empty() {
+    return Some(scope.sha)
   }
-  let sha = @utf8.decode(download(target, reference, scope.3.unwrap(), false))
+  let sha = @utf8.decode(
+    download(target, reference, scope.credential.unwrap(), false),
+  )
   Some(self.pin_dependency(token, "github", target, reference, scope, sha))
 }
 
@@ -119,17 +121,17 @@ pub async fn Coordinator::private_action_archive(
   download~ : async (String, String, String, Bool) -> Bytes = github_dependency,
 ) -> Bytes {
   let scope = self.dependency_scope(token, "github", target, reference)
-  guard !scope.2.is_empty() else {
+  guard !scope.sha.is_empty() else {
     raise @domain.BadRequest(
       message="resolve the private action before downloading",
     )
   }
-  let bytes = download(target, scope.2, scope.3.unwrap(), true)
+  let bytes = download(target, scope.sha, scope.credential.unwrap(), true)
   guard bytes.length() <= 67108864 else {
     raise @domain.BadRequest(message="private action archive exceeds 64 MiB")
   }
   ignore(
-    self.pin_dependency(token, "github", target, reference, scope, scope.2),
+    self.pin_dependency(token, "github", target, reference, scope, scope.sha),
   )
   bytes
 }

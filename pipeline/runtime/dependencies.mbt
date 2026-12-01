@@ -205,6 +205,7 @@ fn Coordinator::dependency_attempt(
   self : Coordinator,
   tx : @database.DbTransaction,
   token : String,
+  count_request~ : Bool = true,
 ) -> LiveAttempt raise {
   check_token(token)
   let grant = tx.query_opt(
@@ -223,6 +224,9 @@ fn Coordinator::dependency_attempt(
   guard row.job().source_access else {
     raise @domain.Forbidden(message="dependency runtime not authorized")
   }
+  if !count_request {
+    return row
+  }
   let count : Int64 = tx
     .query_one(
       "SELECT COALESCE(SUM(requests),0) n FROM pipeline_dependency_runtime WHERE attempt_id=?",
@@ -239,6 +243,15 @@ fn Coordinator::dependency_attempt(
     ),
   )
   row
+}
+
+///|
+priv struct DependencyScope {
+  run_id : Int64
+  grant_id : Int64
+  sha : String
+  credential : String?
+  repository_id : Int64?
 }
 
 ///|
@@ -282,7 +295,8 @@ fn Coordinator::dependency_scope(
   kind : String,
   target : String,
   reference : String,
-) -> (Int64, Int64, String, String?) raise {
+  count_request~ : Bool = true,
+) -> DependencyScope raise {
   let parsed = @actions.parse_reference(target + "@" + reference) catch {
     _ => raise @domain.BadRequest(message="invalid dependency reference")
   }
@@ -292,7 +306,7 @@ fn Coordinator::dependency_scope(
   self.pool.with_client(c => {
     c.with_transaction(
       tx => {
-        let row = self.dependency_attempt(tx, token)
+        let row = self.dependency_attempt(tx, token, count_request~)
         let run = dependency_run(tx, row)
         if kind == "moonhub" {
           guard row.job().contents_read else {
@@ -306,7 +320,13 @@ fn Coordinator::dependency_scope(
                 message="primary checkout must retain the run commit",
               )
             }
-            return (run, 0L, row.commit_sha, None)
+            return {
+              run_id: run,
+              grant_id: 0L,
+              sha: row.commit_sha,
+              credential: None,
+              repository_id: Some(row.repository_id),
+            }
           }
         }
         require_trusted_dependency(tx, row)
@@ -328,34 +348,35 @@ fn Coordinator::dependency_scope(
             message="dependency repository/ref is not explicitly granted",
           )
         }
-        if kind == "moonhub" {
+        let repository_id = if kind == "moonhub" {
           let repo = @domain.parse_transport_repo(target)
+          let id : Int64 = grant.get_name("source_repository_id")
           guard tx.query_opt(
               "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=? AND r.ready=1 AND r.name=? AND t.name_key=?",
-              params=[
-                (grant.get_name("source_repository_id") : Int64),
-                repo.name,
-                repo.owner,
-              ],
+              params=[id, repo.name, repo.owner],
             )
             is Some(_) else {
             raise @domain.Forbidden(
               message="source repository grant is no longer current",
             )
           }
+          Some(id)
+        } else {
+          None
         }
         let pinned = tx.query_opt(
           "SELECT sha FROM pipeline_dependency_snapshot WHERE public_run_id=? AND kind=? AND target=? AND reference=?",
           params=[run, kind, target, reference],
         )
-        (
-          run,
-          (grant.get_name("id") : Int64),
-          pinned.map(row => row.get_name("sha")).unwrap_or(""),
-          (grant.get_name("credential") : String?),
-        )
+        {
+          run_id: run,
+          grant_id: grant.get_name("id"),
+          sha: pinned.map(row => row.get_name("sha")).unwrap_or(""),
+          credential: grant.get_name("credential"),
+          repository_id,
+        }
       },
-      immediate=true,
+      immediate=count_request,
     )
   })
 }
@@ -367,26 +388,28 @@ fn Coordinator::pin_dependency(
   kind : String,
   target : String,
   reference : String,
-  scope : (Int64, Int64, String, String?),
+  scope : DependencyScope,
   sha : String,
 ) -> String raise {
   guard @gitops.valid_commit_sha(sha) else {
     raise @domain.BadRequest(message="dependency did not resolve to a commit")
   }
   let current = self.dependency_scope(token, kind, target, reference)
-  guard current.0 == scope.0 && current.1 == scope.1 && current.3 == scope.3 else {
+  guard current.run_id == scope.run_id &&
+    current.grant_id == scope.grant_id &&
+    current.credential == scope.credential else {
     raise @domain.Forbidden(message="dependency grant changed during download")
   }
   self.pool.with_client(c => {
     c.with_transaction(
       tx => {
         let row = self.dependency_attempt(tx, token)
-        guard dependency_run(tx, row) == scope.0 else {
+        guard dependency_run(tx, row) == scope.run_id else {
           raise @domain.Unauthorized(message="dependency run changed")
         }
         let existing = tx.query_opt(
           "SELECT sha FROM pipeline_dependency_snapshot WHERE public_run_id=? AND kind=? AND target=? AND reference=?",
-          params=[scope.0, kind, target, reference],
+          params=[scope.run_id, kind, target, reference],
         )
         if existing is Some(row) {
           return row.get_name("sha")
@@ -394,7 +417,7 @@ fn Coordinator::pin_dependency(
         let count : Int64 = tx
           .query_one(
             "SELECT count(*) n FROM pipeline_dependency_snapshot WHERE public_run_id=?",
-            params=[scope.0],
+            params=[scope.run_id],
           )
           .get_name("n")
         guard count < 256L else {
@@ -405,13 +428,13 @@ fn Coordinator::pin_dependency(
         ignore(
           tx.execute(
             "INSERT INTO pipeline_dependency_snapshot VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
-            params=[scope.0, kind, target, reference, sha],
+            params=[scope.run_id, kind, target, reference, sha],
           ),
         )
         tx
         .query_one(
           "SELECT sha FROM pipeline_dependency_snapshot WHERE public_run_id=? AND kind=? AND target=? AND reference=?",
-          params=[scope.0, kind, target, reference],
+          params=[scope.run_id, kind, target, reference],
         )
         .get_name("sha")
       },
@@ -434,21 +457,21 @@ pub async fn Coordinator::dependency_source(
   let lock = @repository.repository_read_lock(root, repo)
   defer lock.close()
   let dir = @repository.resolve_repository_dir(root, repo)
-  let sha = if scope.2.is_empty() {
+  let sha = if scope.sha.is_empty() {
     @gitops.merge_git(dir, ["rev-parse", "--verify", reference + "^{commit}"])
     .trim()
     .to_owned()
   } else {
-    scope.2
+    scope.sha
   }
-  let sha = if scope.1 == 0L {
+  let sha = if scope.grant_id == 0L {
     sha
   } else {
     self.pin_dependency(token, "moonhub", target, reference, scope, sha)
   }
   let bytes = source_bundle(root, repo, sha, full_history~)
   let current = self.dependency_scope(token, "moonhub", target, reference)
-  guard current.0 == scope.0 && current.1 == scope.1 else {
+  guard current.run_id == scope.run_id && current.grant_id == scope.grant_id else {
     raise @domain.Forbidden(message="source grant changed during download")
   }
   (sha, bytes)
