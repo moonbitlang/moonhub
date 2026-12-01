@@ -4,7 +4,15 @@ CREATE VIEW pipeline_provider_job_routing AS
 SELECT candidate.*
 FROM pipeline_provider_job_environment candidate
 JOIN pipeline_provider p ON p.id = candidate.provider_id
-WHERE CASE
+WHERE (
+  (p.mode = 'docker' AND candidate.environment_id IS NOT NULL)
+  OR NOT EXISTS (
+    SELECT 1 FROM pipeline_job_label
+    WHERE job_id = candidate.job_id
+      AND label IN ('ubuntu-slim', 'ubuntu-22.04-slim', 'ubuntu-24.04-slim', 'debian-12-slim')
+  )
+)
+AND CASE
   WHEN p.mode <> 'asg' THEN NOT EXISTS (
     SELECT 1 FROM pipeline_job_label
     WHERE job_id = candidate.job_id AND label IN ('windows-vm', 'macos-vm')

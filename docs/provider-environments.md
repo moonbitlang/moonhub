@@ -37,9 +37,9 @@ environment. Version-specific labels such as `ubuntu-24.04-slim` and
 `ubuntu-22.04-slim` select the corresponding distribution. A slim label
 reserves the corresponding unsuffixed label for other providers.
 `ubuntu-slim` reserves both `ubuntu-latest` and the selected Ubuntu version.
-Check that another provider covers those labels before enabling the slim
-route. Jobs with a
-pinned image can still use that image while available. `debian-12-slim` is
+Before enabling the slim route, update the named runner image and check that
+another provider covers the regular labels. Jobs with a pinned image can
+still use that image while available. `debian-12-slim` is
 also available as an optional label for an existing Debian 12 environment.
 
 Each image is prepared and inspected on the worker before readiness. The

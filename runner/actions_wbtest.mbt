@@ -399,7 +399,17 @@ test "runner environment checks prevent mislabeled distro versions and architect
   } noraise {
     _ => fail("accepted Ubuntu for a Debian environment")
   }
-  let labels = ["self-hosted", "linux", "x64", "ubuntu-24.04"]
+  validate_runner_environment(
+    ["self-hosted", "linux", "x64", "debian-12-slim"],
+    "ID=debian\nVERSION_ID=12",
+    "x86_64",
+  )
+  validate_runner_environment(
+    ["self-hosted", "linux", "x64", "ubuntu-slim"],
+    "ID=ubuntu\nVERSION_ID=24.04",
+    "x86_64",
+  )
+  let labels = ["self-hosted", "linux", "x64", "ubuntu-24.04-slim"]
   validate_runner_environment(
     labels, "ID=ubuntu\nVERSION_ID=\"24.04\"\n", "x86_64",
   )

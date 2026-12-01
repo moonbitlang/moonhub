@@ -30,8 +30,17 @@ fn validate_runner_environment(
         "ubuntu"
       }
       let version = label.split_once("-").unwrap().1.to_owned()
+      let version = if @environment.slim_selectors.contains(label) {
+        version.strip_suffix("-slim").unwrap_or(version[:]).to_owned()
+      } else {
+        version
+      }
       guard fields.get("ID") == Some(distribution) &&
-        (label == "ubuntu-latest" || fields.get("VERSION_ID") == Some(version)) else {
+        (
+          label == "ubuntu-latest" ||
+          label == "ubuntu-slim" ||
+          fields.get("VERSION_ID") == Some(version)
+        ) else {
         raise InvalidConfiguration(
           "runner image does not match the requested Linux distribution",
         )
