@@ -33,24 +33,21 @@ async fn Runtime::prepare_source_git(
         #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT symbolic-ref HEAD refs/heads/moonhub-source
         #|if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         #|if ($env:MOONHUB_IMPLICIT_CHECKOUT -eq '1') {
-        #|  & git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT --work-tree $env:GITHUB_WORKSPACE read-tree $env:GITHUB_SHA
-        #|  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        #|  & git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT --work-tree $env:GITHUB_WORKSPACE checkout-index --all
+        #|  & git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT archive --format=tar.gz --output=$env:MOONHUB_SOURCE_ARCHIVE $env:GITHUB_SHA
         #|}
       )
     } else {
       (
-        #|git -c core.hooksPath=/dev/null init --bare --quiet "$MOONHUB_SOURCE_GIT"
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" bundle unbundle "$MOONHUB_SOURCE_BUNDLE" > /dev/null
-        #|printf '%s\n' "$GITHUB_SHA" > "$MOONHUB_SOURCE_GIT/shallow"
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref refs/heads/moonhub-source "$GITHUB_SHA"
+        #|git -c core.hooksPath=/dev/null init --bare --quiet "$MOONHUB_SOURCE_GIT" || exit $?
+        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" bundle unbundle "$MOONHUB_SOURCE_BUNDLE" > /dev/null || exit $?
+        #|printf '%s\n' "$GITHUB_SHA" > "$MOONHUB_SOURCE_GIT/shallow" || exit $?
+        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref refs/heads/moonhub-source "$GITHUB_SHA" || exit $?
         #|if [ -n "$MOONHUB_RELEASE_REF" ]; then
         #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref "$MOONHUB_RELEASE_REF" "$GITHUB_SHA" || exit $?
         #|fi
         #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" symbolic-ref HEAD refs/heads/moonhub-source || exit $?
         #|if [ "$MOONHUB_IMPLICIT_CHECKOUT" = 1 ]; then
-        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" --work-tree "$GITHUB_WORKSPACE" read-tree "$GITHUB_SHA" || exit $?
-        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" --work-tree "$GITHUB_WORKSPACE" checkout-index --all
+        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" archive --format=tar.gz --output="$MOONHUB_SOURCE_ARCHIVE" "$GITHUB_SHA"
         #|fi
       )
     },
@@ -71,6 +68,7 @@ async fn Runtime::prepare_source_git(
       env: {
         "MOONHUB_SOURCE_BUNDLE": scratch + "/source.bundle",
         "MOONHUB_SOURCE_GIT": scratch + "/source.git",
+        "MOONHUB_SOURCE_ARCHIVE": scratch + "/source.tar.gz",
         "MOONHUB_RELEASE_REF": release_ref,
         "MOONHUB_IMPLICIT_CHECKOUT": if checkout {
           "1"
@@ -84,6 +82,9 @@ async fn Runtime::prepare_source_git(
   )
   guard code == 0 else {
     raise InvalidConfiguration("source bundle preparation failed")
+  }
+  if checkout {
+    extract_source(self.options.workspace, scratch + "/source.tar.gz")
   }
 }
 

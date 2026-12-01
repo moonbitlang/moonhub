@@ -68,6 +68,7 @@ try {
   const historyBlank = git(['commit-tree', historyFinalTree, '-p', historyNotes, '-m', '']);
   const historyHead = git(['commit-tree', historyFinalTree, '-p', historyBlank, '-m', 'Record an unrelated checkpoint']);
   git(['update-ref', 'refs/heads/file-history', historyHead]);
+  git(['update-ref', 'refs/tags/file-history/notes', 'master']);
   git(['tag', '-m', 'Before file updates', 'file-history-before', historyBase]);
   const lineLinks = [
     '# Preview source links', '',

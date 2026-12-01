@@ -548,9 +548,18 @@ async test "implicit checkout materializes the pinned tree from a bundle" {
     let source = root + "/source"
     assert_eq(@process.run("git", ["init", "-q", source]), 0)
     @fs.write_file(source + "/README.md", "pinned\n")
+    @fs.write_file(
+      source + "/.gitattributes",
+      "ignored.txt export-ignore\nversion.txt export-subst\n",
+    )
+    @fs.write_file(source + "/ignored.txt", "excluded\n")
+    @fs.write_file(source + "/version.txt", "$Format:%H$\n")
     @fs.symlink(target="README.md", source + "/readme-link")
     assert_eq(
-      @process.run("git", ["-C", source, "add", "README.md", "readme-link"]),
+      @process.run("git", [
+        "-C", source, "add", ".gitattributes", "README.md", "readme-link", "ignored.txt",
+        "version.txt",
+      ]),
       0,
     )
     assert_eq(
@@ -591,6 +600,8 @@ async test "implicit checkout materializes the pinned tree from a bundle" {
             #|test "$(cat readme-link)" = pinned
             #|test -d submodule
             #|test -z "$(ls -A submodule)"
+            #|test ! -e ignored.txt
+            #|test "$(cat version.txt)" = "$GITHUB_SHA"
             #|test ! -e .git
             #|touch verified
           ),

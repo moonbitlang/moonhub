@@ -37,9 +37,11 @@ test('file rows show the latest commit for each path at the selected revision', 
   await expect(page.locator('.file-table').locator(`a[href="${head}"]`)).toHaveCount(0);
 
   await fileRow(page, 'notes').getByRole('link', { name: 'notes', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/alice/public/tree/${head.slice(-40)}/notes$`));
   await expect(fileRow(page, 'child.txt').getByRole('link', { name: nestedTitle })).toHaveAttribute('href', nested);
   await expect(fileRow(page, 'Parent directory').locator('td').last()).toBeEmpty();
   await fileRow(page, 'Parent directory').getByRole('link').click();
+  await expect(fileRow(page, guide)).toBeVisible();
   await page.locator('.branch-picker > summary').click();
   await page.getByRole('link', { name: 'Tag: file-history-before', exact: true }).click();
   await expect(page.locator('.file-table .file-row-commit-title')).toHaveCount(4);

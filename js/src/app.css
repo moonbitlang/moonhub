@@ -321,6 +321,7 @@ textarea { resize: vertical; }
 .file-link .ui-icon { color: #6486ad; width: 16px; height: 16px; flex-basis: 16px; }
 .file-table table { min-width: 0; table-layout: fixed; }
 .file-table td, .file-table th { padding-block: 10px; }
+.file-table td:first-child code { overflow-wrap: anywhere; }
 .file-name-column { width: 35%; }
 .file-row-commit { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; color: var(--color-muted); }
 .file-row-commit-title { min-width: 0; justify-self: start; max-width: 100%; overflow: hidden; color: inherit; text-overflow: ellipsis; white-space: nowrap; }

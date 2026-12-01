@@ -236,7 +236,6 @@ async fn render_tree(
     }
     ([], [])
   }
-  let base = "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(rev)}"
   let latest_release = if path.is_empty() {
     Some(release_service.latest(@releases.access(repo, current_user))) catch {
       @domain.NotFound(message="no published release") => None
@@ -245,15 +244,17 @@ async fn render_tree(
   } else {
     None
   }
-  let (controls, default_branch) = if pinned is Some(sha) {
-    let navigation = code_navigation(git_dir, sha)
+  let (controls, default_branch, link_rev) = if pinned is Some(sha) {
+    let navigation = code_navigation(git_dir, rev, sha)
     (
       Some(render_code_controls(repo, rev, navigation)),
       navigation.default_branch,
+      navigation.link_rev,
     )
   } else {
-    (None, None)
+    (None, None, rev)
   }
+  let base = "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}"
   let first_push = if pinned is None {
     Some(render_first_push(pool, repo, git_dir, current_user, clone_url))
   } else {
@@ -323,7 +324,7 @@ async fn render_tree(
       }
       b <+ "<div class=\"content-stack repository-files\">"
       if !path.is_empty() {
-        b <+ "\{render_file_breadcrumbs(repo, rev, path)}"
+        b <+ "\{render_file_breadcrumbs(repo, link_rev, path)}"
       }
       b <+ "<div class=\"commit-summary\">"
       if head is Some(commit) {
@@ -354,24 +355,28 @@ async fn render_tree(
             b <+
               "<span class=\"ui-icon\" data-icon=\"\{icon}\" aria-hidden=\"true\"></span>\{entry.name}"
           })
-          if !entry.path_is_utf8 {
+          if entry.kind == "commit" {
+            b <+
+              "<tr><td><span class=\"file-link\">\{label}</span> <span class=\"muted\">Submodule <code>\{entry.object_id}</code></span></td><td>"
+          } else if !entry.path_is_utf8 {
             b <+
               "<tr><td><span class=\"file-link\">\{label}</span></td><td></td></tr>"
             continue
-          }
-          let child = if path.is_empty() {
-            entry.name
           } else {
-            "\{path}/\{entry.name}"
+            let child = if path.is_empty() {
+              entry.name
+            } else {
+              "\{path}/\{entry.name}"
+            }
+            let child_url = @web_context.url_escape_path(child)
+            let href = if entry.kind == "tree" {
+              "\{base}/\{child_url}"
+            } else {
+              "\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(link_rev)}/\{child_url}"
+            }
+            b <+
+              "<tr><td><a class=\"file-link\" href=\"\{href}\">\{label}</a></td><td>"
           }
-          let child_url = @web_context.url_escape_path(child)
-          let href = if entry.kind == "tree" {
-            "\{base}/\{child_url}"
-          } else {
-            "\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(rev)}/\{child_url}"
-          }
-          b <+
-            "<tr><td><a class=\"file-link\" href=\"\{href}\">\{label}</a></td><td>"
           if path_commits[index] is Some(commit) {
             let title = if commit.subject.trim().is_empty() {
               commit.hash[:12].to_owned()
@@ -380,6 +385,8 @@ async fn render_tree(
             }
             b <+
               "<div class=\"file-row-commit\"><a class=\"file-row-commit-title\" href=\"\{@web_ui.repo_link(repo)}/commit/\{commit.hash}\" title=\"\{title}\">\{title}</a>\{@web_ui.timestamp(commit.date, relative=true)}</div>"
+          } else if entry.path_is_utf8 {
+            b <+ "<span class=\"muted\">Unavailable</span>"
           }
           b <+ "</td></tr>"
         }
@@ -443,16 +450,20 @@ async fn render_blob(
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
-  let content = @gitops.read_blob(git_dir, rev, path) catch {
+  guard @gitops.commit_at_ref(git_dir, rev) is Some(sha) else {
+    raise @domain.NotFound(message="file not found")
+  }
+  let content = @gitops.read_blob(git_dir, sha, path) catch {
     @gitops.GitCommandFailed(_) =>
       raise @domain.NotFound(message="file not found")
     err => raise err
   }
-  let navigation = code_navigation(git_dir, rev)
+  let navigation = code_navigation(git_dir, rev, sha)
+  let link_rev = navigation.link_rev
   let markdown = path.to_lower().has_suffix(".md") ||
     path.to_lower().has_suffix(".markdown")
   let directory = path.rev_find("/").map(i => path[:i].to_owned()).unwrap_or("")
-  let siblings = @gitops.list_tree(git_dir, rev, directory)
+  let siblings = @gitops.list_tree(git_dir, sha, directory)
   @web_ui.layout(
     "\{repo.path()}:\{path}",
     asset_path_map,
@@ -460,8 +471,13 @@ async fn render_blob(
       b <+
         "\{@web_ui.render_repo_nav(repo, rev, clone_url, controls=render_code_controls(repo, rev, navigation, history=true))}"
       b <+
-        "\{render_file_breadcrumbs(repo, rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
+        "\{render_file_breadcrumbs(repo, link_rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
       for entry in siblings {
+        if entry.kind == "commit" {
+          b <+
+            "<span class=\"directory-file-name\">\{entry.name} (submodule)</span>"
+          continue
+        }
         if !entry.path_is_utf8 {
           b <+ "<span class=\"directory-file-name\">\{entry.name}</span>"
           continue
@@ -472,7 +488,7 @@ async fn render_blob(
           directory + "/" + entry.name
         }
         b <+
-          "<a href=\"\{@web_ui.repo_link(repo)}/\{if entry.kind == "tree" { "tree" } else { "blob" }}/\{@web_context.url_escape_path(rev)}/\{@web_context.url_escape_path(child)}\""
+          "<a href=\"\{@web_ui.repo_link(repo)}/\{if entry.kind == "tree" { "tree" } else { "blob" }}/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(child)}\""
         if child == path {
           b <+ " aria-current=\"page\""
         }

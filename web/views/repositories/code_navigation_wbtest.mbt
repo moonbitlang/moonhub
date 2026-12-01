@@ -38,12 +38,12 @@ async test "code navigation bounds paths and distinguishes a branch from its sam
         input=references.to_string(),
       ),
     )
-    let navigation = code_navigation(dir, head)
+    let navigation = code_navigation(dir, head, head)
     assert_eq(navigation.paths.length(), 5000)
     assert_true(navigation.truncated)
     assert_true(navigation.refs.contains((head, "Branch: feature/files")))
     assert_true(navigation.refs.contains((original, "Tag: feature/files")))
-    let small = code_navigation(dir, original)
+    let small = code_navigation(dir, original, original)
     assert_true(!small.truncated)
     assert_true(small.paths.contains("README.md"))
   })

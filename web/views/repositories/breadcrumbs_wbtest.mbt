@@ -138,3 +138,80 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
     })
   })
 }
+
+///|
+async test "generated code links disambiguate a ref from a directory and show gitlinks" {
+  @test_support.with_git_test_repo((root, git_dir) => {
+    let base = @gitops.commit_at_ref(git_dir, "master").unwrap()
+    let blob = @gitops.run_git(git_dir, ["rev-parse", "master:README.md"])
+      .trim()
+      .to_owned()
+    let child = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="100644 blob \{blob}\tleaf.txt\n",
+      )
+      .trim()
+      .to_owned()
+    let tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="040000 tree \{child}\tsrc\n160000 commit \{base}\tvendor\n100644 blob \{blob}\tREADME.md\n",
+      )
+      .trim()
+      .to_owned()
+    let head = @gitops.merge_git(git_dir, [
+        "commit-tree", tree, "-p", base, "-m", "Add submodule and directory",
+      ])
+      .trim()
+      .to_owned()
+    ignore(@gitops.run_git(git_dir, ["update-ref", "refs/heads/master", head]))
+    ignore(
+      @gitops.run_git(git_dir, ["update-ref", "refs/tags/master/src", base]),
+    )
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(repo_root=root),
+    )
+    defer app.close()
+    @async.with_task_group(group => {
+      let server = @moonback.listen(port=0)
+      let task = group.spawn(() => app.serve(server))
+      defer task.cancel()
+      let port = server.addr.port()
+      let (response, home) = @web_testkit.http_get_path(port, "/alice/demo")
+      assert_eq(response.code, 200)
+      assert_true(home.contains("href=\"/alice/demo/tree/\{head}/src\""))
+      assert_true(
+        home.contains("href=\"/alice/demo/blob/\{head}/src/leaf.txt\""),
+      )
+      assert_true(home.contains("Submodule <code>\{base}</code>"))
+      assert_false(home.contains("/vendor\""))
+      let (response, directory) = @web_testkit.http_get_path(
+        port,
+        "/alice/demo/tree/\{head}/src",
+      )
+      assert_eq(response.code, 200)
+      assert_true(
+        directory.contains("href=\"/alice/demo/blob/\{head}/src/leaf.txt\""),
+      )
+      let (response, blob_page) = @web_testkit.http_get_path(
+        port,
+        "/alice/demo/blob/\{head}/src/leaf.txt",
+      )
+      assert_eq(response.code, 200)
+      assert_true(blob_page.contains("href=\"/alice/demo/tree/\{head}/src\""))
+      // Existing slash-form ref URLs still resolve to their original revision.
+      let (response, tag_page) = @web_testkit.http_get_path(
+        port, "/alice/demo/tree/master/src",
+      )
+      assert_eq(response.code, 200)
+      assert_false(tag_page.contains("leaf.txt"))
+      let (response, _) = @web_testkit.http_get_path(
+        port,
+        "/alice/demo/blob/\{head}/vendor",
+      )
+      assert_eq(response.code, 404)
+    })
+  })
+}

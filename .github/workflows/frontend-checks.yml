@@ -2,6 +2,10 @@ name: Frontend checks
 
 on:
   workflow_call:
+    inputs:
+      repository-navigation-only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,7 +63,13 @@ jobs:
       - name: Build browser fixture server and diff worker
         run: moon build --target native --strip -j 1 --deny-warn . cmd/moonhub-diff-worker
       - name: Test browser interactions
+        env:
+          REPOSITORY_NAVIGATION_ONLY: ${{ inputs.repository-navigation-only }}
         run: |
+          specs=()
+          if [ "$REPOSITORY_NAVIGATION_ONLY" = true ]; then
+            specs=(tests/repository-tree-history.spec.ts tests/repository-ux.spec.ts)
+          fi
           node js/scripts/browser-server.mjs > "$RUNNER_TEMP/moonhub-browser-fixture.log" 2>&1 &
           fixture_pid=$!
           trap 'kill "$fixture_pid" 2>/dev/null || true; wait "$fixture_pid" 2>/dev/null || true; cat "$RUNNER_TEMP/moonhub-browser-fixture.log"' EXIT
@@ -75,7 +85,7 @@ jobs:
             --env MOONHUB_TEST_URL=http://127.0.0.1:18092 \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace" \
             --workdir /workspace/js "$PLAYWRIGHT_IMAGE" \
-            npm run test:browser -- --reporter=line,html --trace=retain-on-failure
+            npm run test:browser -- "${specs[@]}" --reporter=line,html --trace=retain-on-failure
       - name: Upload browser failure evidence
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

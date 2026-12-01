@@ -21,9 +21,10 @@ Ubuntu 24.04 with the production MoonBit pin from `deploy/base.Dockerfile`. It c
 MoonBit warnings, formatting, generated interfaces, package boundaries, the Wasm CLI,
 browser asset compilation, TypeScript and CI scripts. It also runs selected native
 tests for repositories, the pipeline protocol, parsing and scheduling, runner
-platform logic, authentication and key Web routes. Web tests use built browser assets
-and the repository and merge request route tests use the native diff worker. A new
-run for the same PR cancels its earlier run.
+platform logic, implicit checkout, Git tree history, authentication and key Web routes.
+The gate also requires Playwright coverage for repository navigation. Web tests
+use built browser assets, and the repository and merge request route tests use
+the native diff worker. A new run for the same PR cancels its earlier run.
 
 ## Full release CI
 

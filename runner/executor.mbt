@@ -870,13 +870,6 @@ async fn Runtime::checkout(
   guard source is Some(fetch) else {
     raise InvalidConfiguration("source unavailable")
   }
-  // Previous literal steps may run before checkout, but must not leave paths
-  // that could redirect extraction. Runner-owned home/tmp are never in archives.
-  guard @fs.readdir(self.options.workspace).all(name => {
-    [".home", ".tmp"].contains(name)
-  }) else {
-    raise InvalidConfiguration("checkout requires an empty source workspace")
-  }
   let archive = @async.with_timeout(30000, fetch) catch {
     _ => raise InvalidConfiguration("source download failed")
   }
@@ -954,6 +947,11 @@ async fn Runtime::cleanup_processes(self : Runtime) -> Unit {
 
 ///|
 async fn extract_source(workspace : String, archive : String) -> Unit {
+  // Earlier steps may run before explicit checkout. Require a clean workspace
+  // before extracting either a server snapshot or an archive from the bundle.
+  guard @fs.readdir(workspace).all(name => [".home", ".tmp"].contains(name)) else {
+    raise InvalidConfiguration("checkout requires an empty source workspace")
+  }
   let code = @process.run(
     if @platform.windows() {
       "C:/Windows/System32/tar.exe"
@@ -1085,8 +1083,7 @@ async fn execute_assignment(
                 create_mode=CreateNew,
                 permission=0o600,
               )
-              // Use the same Git objects as explicit checkout, without installing
-              // a .git directory or fetching submodule contents in the workspace.
+              // Export the pinned bundle as a Git archive for implicit checkout.
               runtime.prepare_source_git(scratch, checkout=implicit_checkout)
             } catch {
               Stopped(reason) => raise Stopped(reason)

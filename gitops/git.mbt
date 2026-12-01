@@ -121,6 +121,10 @@ pub async fn resolve_ref_path(
   rev : String,
   path : String,
 ) -> (String, String) {
+  // A complete object ID already provides an unambiguous URL boundary.
+  if valid_commit_sha(rev) && commit_at_ref(git_dir, rev) == Some(rev) {
+    return (rev, path)
+  }
   let combined = "\{rev}/\{path}"
   let refs = run_git(git_dir, [
     "for-each-ref", "--format=%(refname:strip=2)", "refs/heads/", "refs/tags/",
@@ -201,9 +205,14 @@ fn display_git_path(bytes : BytesView) -> (String, Bool) {
 fn parse_tree_entry(record : BytesView) -> TreeEntry? {
   guard record.find(b"\t") is Some(separator) else { return None }
   let meta = @utf8.decode(record[:separator]) catch { _ => return None }
-  guard meta.split(" ").collect() is [_, kind, _] else { return None }
+  guard meta.split(" ").collect() is [_, kind, object_id] else { return None }
   let (name, escaped) = display_git_path(record[separator + 1:])
-  Some({ kind: kind.to_owned(), name, path_is_utf8: !escaped, })
+  Some({
+    kind: kind.to_owned(),
+    object_id: object_id.to_owned(),
+    name,
+    path_is_utf8: !escaped,
+  })
 }
 
 ///|
@@ -248,7 +257,7 @@ pub async fn list_tree(
 
 ///|
 pub async fn read_blob(git_dir : String, rev : String, path : String) -> String {
-  run_git(git_dir, ["show", "\{rev}:\{path}"])
+  run_git(git_dir, ["cat-file", "blob", "\{rev}:\{path}"])
 }
 
 ///|

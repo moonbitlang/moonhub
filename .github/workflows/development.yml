@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   linux:
-    name: Development required
+    name: Development Linux tests
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
@@ -64,9 +64,33 @@ jobs:
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
       - name: Test pipeline scheduling
         run: moon test --target native --strip -j 1 --deny-warn pipeline
+      - name: Test implicit checkout and Git tree history
+        run: |
+          moon test --target native --strip -j 1 --deny-warn runner --filter 'implicit checkout*'
+          moon test --target native --strip -j 1 --deny-warn gitops --filter 'tree history*'
       - name: Build diff worker for Web test fixtures
         run: moon build --target native --strip -j 1 --deny-warn cmd/moonhub-diff-worker
       - name: Test repository and pipeline Web routes
         run: moon test --target native --strip -j 1 --deny-warn web/views/repositories web/views/pipelines
       - name: Test merge request Web routes
         run: moon test --target native --strip -j 1 --deny-warn web/views/merge_requests
+
+  frontend:
+    uses: ./.github/workflows/frontend-checks.yml
+    with:
+      repository-navigation-only: true
+
+  required:
+    name: Development required
+    if: ${{ always() }}
+    needs: [linux, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require Linux and browser tests to succeed
+        env:
+          LINUX_RESULT: ${{ needs.linux.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+        run: |
+          test "$LINUX_RESULT" = success
+          test "$FRONTEND_RESULT" = success

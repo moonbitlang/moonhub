@@ -771,14 +771,15 @@ no Docker daemon:
 moon test --strip -j 1 --deny-warn runner pipeline web/views/pipelines web/pipeline_api
 ```
 
-Automatic source preparation and built-in checkout download a tar snapshot of
-the pinned commit. Only a live, running, authorized attempt can read the source;
-completed, expired, cancelled and revoked credentials are rejected. The request
-is bounded to 30 seconds, 64 MiB and 10,000 regular files. The initial archive
-checkout rejects symlinks, submodules and runner-reserved paths (`.git`, `.home`,
-`.tmp`), preserves executable files and binary data, and does not create `.git`
-or fetch LFS objects. Git archive attributes apply. Downloaded `actions/checkout`
-instead uses the [Git bundle transport](github-actions.md#source-transport).
+Built-in checkout and older runners download a tar snapshot of the pinned commit.
+The server tar endpoint rejects symlinks and submodules. Runners with the
+[Git bundle transport](github-actions.md#source-transport) use Git archive on the
+pinned bundle for implicit checkout, preserving symlinks and empty submodule
+directories. Git archive attributes apply to both paths. Both preserve executable
+files and binary data and leave runner-reserved paths to the runner. Implicit
+checkout does not fetch submodule or LFS objects. Source requests require a live,
+running, authorized attempt and have a 30-second deadline, a 64 MiB download
+limit, and a 10,000-entry source tree limit.
 The provider creates one isolated container per ready DAG Job; workspaces are
 not shared across jobs. Trusted local tests use the same source-fetch path.
 
