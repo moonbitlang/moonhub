@@ -1,6 +1,6 @@
 # Structured diff
 
-The Web Changes and commit pages use MoonDiff 0.1.3 in Lexical mode, ignoring
+The Web Changes and commit pages use MoonDiff in Lexical mode, ignoring
 comments and tests by default. AST and Line modes and both filters are available
 in the toolbar. `.mbt` paths on either side select MoonBit comparison; other
 files, including generated `.mbti`, use line comparison. Line mode disables
