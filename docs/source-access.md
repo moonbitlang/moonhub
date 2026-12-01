@@ -78,7 +78,32 @@ It does not receive general read access to that repository.
 Exports retain the 64 MiB bundle and 10,000-file current-tree limits. Full history
 also limits expanded Git objects to 256 MiB, the object enumeration to 4 MiB,
 tags to 4096 and Git work to 30 seconds. Exceeding a budget fails with a source
-limit diagnostic. Submodules and LFS do not inherit these grants.
+limit diagnostic. Submodules do not inherit these grants.
+
+## Git LFS checkout
+
+Install Git LFS on the coordinator and runner. Update both together, then use
+upstream `actions/checkout` with `with: {lfs: true}` and `contents: read`.
+The attempt can access the main repository at the run's SHA and secondary
+repositories at their exact authorized snapshots from the checkout above.
+Git history may contain pointers for other commits. The LFS transfer covers
+objects referenced by the commit being checked out. Leaving `lfs` disabled
+keeps pointer files in the workspace.
+
+An operator provisions the bare repository's standard
+`lfs/objects/aa/bb/<sha256>` store before running the workflow. Export the
+required objects from a trusted Git LFS checkout and copy its
+`.git/lfs/objects` tree into the matching MoonHub bare repository as regular
+files readable by the coordinator. Preserve the two hexadecimal prefix
+directories and install each complete object atomically. Repository import
+and the public Git transport currently carry ordinary Git objects. See
+[deployment storage](../deploy/README.md#ssh-import).
+
+An LFS checkout can transfer up to 1,024 distinct objects and 256 MiB, with a
+60-second coordinator transfer deadline. The runner verifies each object's byte
+count and SHA-256 before running checkout. If an object is missing or has the
+wrong size, the checkout reports its object ID so the operator can populate
+the store. The temporary source supplies the data to Git LFS locally.
 
 ## Job-token Git pushes
 

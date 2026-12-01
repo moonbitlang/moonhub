@@ -143,6 +143,7 @@ pub fn Coordinator::set_provider_scope(Self, @domain.CurrentUser, Int64, Provide
 pub fn Coordinator::start(Self, Int64, String, Int32, execution_id? : String) -> @protocol.LeaseState raise
 pub fn Coordinator::start_lease_worker(Self, @async.TaskGroup[Unit]) -> Unit
 pub fn Coordinator::step_secrets(Self, Int64, String, @protocol.SecretRequest) -> @protocol.SecretResponse raise
+pub async fn Coordinator::stream_dependency_lfs(Self, String, String, String, String, async (String, Int64, async (async (Bytes) -> Unit) -> Unit) -> Unit) -> Unit
 pub async fn Coordinator::stream_source_archive(Self, String, Int64, String, async (Bytes) -> Unit) -> Unit
 pub fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequest) -> @protocol.ProviderSnapshot raise
 pub fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot raise

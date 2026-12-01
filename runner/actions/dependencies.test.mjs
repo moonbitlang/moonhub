@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import { DependencyClient, sourceEnvironment } from './dependencies.mjs';
@@ -73,6 +74,38 @@ test('dependency access errors and foreign origins fail closed', async t => {
   const client = new DependencyClient(config, 'a'.repeat(64), config.server + '/-/runner-api/v1/dependencies', async () => new Response('', { status: 403 }));
   await assert.rejects(client.resolve('other/action', 'v1'), /Dependency access failed \(403\)/);
   await assert.rejects(client.source('other/action', 'refs/heads/main', false, process.env), /403/);
+});
+
+test('LFS streams handle split manifest and object boundaries and reject corrupt objects', async t => {
+  const { root, config } = await fixture(t);
+  const original = Buffer.from([0, 255, 52, 10]);
+  const oid = createHash('sha256').update(original).digest('hex');
+  const manifest = Buffer.from(JSON.stringify([{ oid, size: original.length }]) + '\n');
+  for (const corrupt of [false, true]) {
+    const destination = path.join(root, String(corrupt));
+    const body = corrupt ? Buffer.from([0, 255, 52, 11]) : original;
+    const client = new DependencyClient(config, 'b'.repeat(64), config.server + '/-/runner-api/v1/dependencies',
+      async (url, options) => {
+        assert.ok(url.endsWith('/source-lfs'));
+        assert.deepEqual(JSON.parse(options.body), { repository: config.repository, ref: config.sha });
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(manifest.subarray(0, 15));
+            controller.enqueue(Buffer.concat([manifest.subarray(15), body.subarray(0, 2)]));
+            controller.enqueue(body.subarray(2));
+            controller.close();
+          },
+        }), { headers: { 'x-moonhub-commit': config.sha } });
+      });
+    const transfer = client.sourceLfs(config.repository, config.sha, config.sha, destination);
+    if (corrupt) {
+      await assert.rejects(transfer, /failed SHA-256 verification/);
+    } else {
+      await transfer;
+      const installed = path.join(destination, 'lfs', 'objects', oid.slice(0, 2), oid.slice(2, 4), oid);
+      assert.deepEqual(await fs.readFile(installed), original);
+    }
+  }
 });
 
 test('checkout validates primary identity and a separate secondary path before executing code', async t => {

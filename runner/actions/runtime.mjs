@@ -279,8 +279,11 @@ export class ActionRuntime {
   }
   async javascript(action, value, inputs, supplied, context, saved, phase) {
     let source;
-    const checkout = this.dependency && action.repository.toLowerCase() === 'actions/checkout';
-    if (checkout) {
+    const checkout = action.repository.toLowerCase() === 'actions/checkout';
+    const lfs = checkout && inputs.lfs?.trim().toUpperCase() === 'TRUE';
+    if (lfs && !this.dependency) throw new Error('Git LFS checkout requires authorized MoonHub source access');
+    const managedCheckout = checkout && this.dependency;
+    if (managedCheckout) {
       inputs = { ...inputs, 'persist-credentials': 'false' };
       const repository = inputs.repository || this.config.repository;
       const primary = repository === this.config.repository;
@@ -307,8 +310,8 @@ export class ActionRuntime {
           if (info.isSymbolicLink()) throw new Error('Secondary checkout requires a path without symbolic links');
         }
       }
-      if (phase === 'main' && (!primary || inputs['fetch-depth'] === '0')) {
-        source = await this.dependency.source(repository, primary ? this.config.sha : inputs.ref, inputs['fetch-depth'] === '0', this.baseEnv);
+      if (phase === 'main' && (lfs || !primary || inputs['fetch-depth'] === '0')) {
+        source = await this.dependency.source(repository, primary ? this.config.sha : inputs.ref, inputs['fetch-depth'] === '0', this.baseEnv, lfs);
         if (!primary) inputs.ref = source.sha;
       }
     }
@@ -317,7 +320,10 @@ export class ActionRuntime {
     const stateEnv = Object.fromEntries(Object.entries(saved || {}).map(([name, value]) => [`STATE_${name}`, value]));
     const env = this.environment({ ...supplied, ...inputEnv, ...stateEnv, GITHUB_ACTION_PATH: action.directory,
       GITHUB_ACTION_REPOSITORY: action.repository, GITHUB_ACTION_REF: action.ref }, context);
-    if (source) sourceEnvironment(env, source, this.config);
+    if (source) {
+      sourceEnvironment(env, source, this.config);
+      if (lfs) gitSetting(env, 'lfs.url', pathToFileURL(source.git).href);
+    }
     const artifactAction = ['actions/upload-artifact', 'actions/download-artifact'].includes(action.repository.toLowerCase());
     if (artifactAction && this.artifact && inputs['github-token'] && !this.dependency) throw new Error('Cross-run artifact downloads require assignment v17 or newer');
     if (this.artifact) {
@@ -339,7 +345,7 @@ export class ActionRuntime {
     if (!(await fs.stat(filename)).isFile()) throw new Error('Action JavaScript entry is not a file');
     const code = await this.files(env, result, async () => {
       const code = await this.process(node, [filename], env, this.workspace, result);
-      if (!code && checkout && phase === 'main' && (inputs.repository || this.config.repository) === this.config.repository && (this.config.api_permissions & 2)) {
+      if (!code && managedCheckout && phase === 'main' && (inputs.repository || this.config.repository) === this.config.repository && (this.config.api_permissions & 2)) {
         const cwd = await contained(this.workspace, inputs.path || '.');
         return this.process('git', ['remote', 'set-url', '--push', 'origin', `${this.config.server}/-/api/v1/repos/${this.config.repository}/git`], env, cwd, result);
       }

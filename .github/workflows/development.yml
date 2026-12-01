@@ -72,7 +72,10 @@ jobs:
       - name: Build diff worker for Web test fixtures
         run: moon build --target native --strip -j 1 --deny-warn cmd/moonhub-diff-worker
       - name: Test repository and pipeline Web routes
-        run: moon test --target native --strip -j 1 --deny-warn web/views/repositories web/views/pipelines
+        run: |
+          node --test runner/actions/dependencies.test.mjs
+          moon test --target native --strip -j 1 --deny-warn \
+            web/views/repositories web/views/pipelines web/pipeline_api/source_lfs_wbtest.mbt
       - name: Test merge request Web routes
         run: moon test --target native --strip -j 1 --deny-warn web/views/merge_requests
 

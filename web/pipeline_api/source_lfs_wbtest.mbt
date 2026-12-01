@@ -1,0 +1,188 @@
+///|
+async test "runner LFS transfer reads only pinned repository objects" {
+  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let git_dir = repo.git_dir(root)
+    let oid = "d07b1bd5dadeba66680c727e2e4bad341c153123eae7eb4ac5ab3016b968086d"
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:\{oid}\nsize 19\n"
+    let content = b"binary\x00LFS fixture\xff"
+    let workflow = @test_support.single_job_workflow.replace_all(
+      old="steps:\n",
+      new="steps:\n      - uses: actions/checkout@v6\n        with: {lfs: true}\n",
+    )
+    let base = @test_support.workflow_commit(git_dir, workflow)
+    let github = @gitops.merge_git(git_dir, ["rev-parse", base + ":.github"])
+      .trim()
+      .to_owned()
+    let attributes = @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input="*.bin filter=lfs diff=lfs merge=lfs -text\n",
+      )
+      .trim()
+      .to_owned()
+    let blob = @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input=pointer,
+      )
+      .trim()
+      .to_owned()
+    let config = @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input="[lfs]\n  url = https://lfs.invalid/override\n",
+      )
+      .trim()
+      .to_owned()
+    let tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="040000 tree \{github}\t.github\n100644 blob \{attributes}\t.gitattributes\n100644 blob \{config}\t.lfsconfig\n100644 blob \{blob}\tsample.bin\n",
+      )
+      .trim()
+      .to_owned()
+    let sha = @gitops.merge_git(git_dir, [
+        "commit-tree", tree, "-p", base, "-m", "LFS fixture",
+      ])
+      .trim()
+      .to_owned()
+    ignore(
+      @gitops.merge_git(git_dir, ["update-ref", "refs/heads/pipeline", sha]),
+    )
+    let coordinator = @runtime.Coordinator::new(pool)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let provider_token = @identity.random_hex(32)
+    let attempt_token = @identity.random_hex(32)
+    ignore(
+      coordinator.create_provider(
+        @identity.active_user_by_name(pool, "admin"),
+        "source-lfs",
+        provider_token,
+        ["self-hosted", "linux"],
+        [repo],
+      ),
+    )
+    let run = @pipeline.create_run(
+      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let assignment = coordinator
+      .claim(provider_token, {
+        version: 1,
+        request_id: @identity.random_hex(16),
+        attempt_token,
+        runner_os: None,
+        environments: None,
+      })
+      .unwrap()
+    let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let execution = @identity.random_hex(16)
+    ignore(coordinator.start(attempt, attempt_token, 1, execution_id=execution))
+    let grant = coordinator.dependency_runtime(attempt, attempt_token, {
+      version: 1,
+      execution_id: execution,
+    })
+    let endpoint = "/dependencies/source-lfs"
+    let request : Json = { "repository": repo.path(), "ref": run.commit_sha }
+    let (missing, error) = @web_testkit.runner_post_json(
+      port,
+      endpoint,
+      request.stringify(),
+      token=grant.token,
+    )
+    assert_eq(missing, 404, msg=error.stringify())
+    assert_true(error.stringify().contains("populate the repository LFS store"))
+    let denied_requests : Array[Json] = [
+      { "repository": repo.path(), "ref": base },
+      { "repository": "bob/other", "ref": sha },
+    ]
+    for request in denied_requests {
+      assert_eq(
+        @web_testkit.runner_post_json(
+          port,
+          endpoint,
+          request.stringify(),
+          token=grant.token,
+        ).0,
+        403,
+      )
+    }
+    assert_eq(
+      @web_testkit.runner_post_json(port, endpoint, request.stringify()).0,
+      401,
+    )
+    for
+      suffix in [
+        "/lfs", "/lfs/objects", "/lfs/objects/d0", "/lfs/objects/d0/7b",
+      ] {
+      if !@fs.exists(git_dir + suffix) {
+        @fs.mkdir(git_dir + suffix)
+      }
+    }
+    @fs.write_file(git_dir + "/lfs/objects/d0/7b/" + oid, content)
+    // The active run must continue to read its captured snapshot after a ref move.
+    ignore(
+      @gitops.merge_git(git_dir, ["update-ref", "refs/heads/pipeline", base]),
+    )
+    let server = "http://127.0.0.1:\{port}"
+    let client = @http.Client(server)
+    defer client.close()
+    let response = client.post(
+      "/-/runner-api/v1" + endpoint,
+      request.stringify(),
+      extra_headers={
+        "Authorization": "Bearer " + grant.token,
+        "Content-Type": "application/json",
+      },
+    )
+    assert_eq(response.code, 200)
+    assert_eq(response.headers.get("x-moonhub-commit"), Some(sha))
+    assert_eq(response.headers.get("cache-control"), Some("no-store"))
+    let manifest = @utf8.encode("[{\"oid\":\"\{oid}\",\"size\":19}]\n")
+    assert_eq(client.read_all().binary(), manifest + content)
+    if @env.get_env_var("MOONHUB_LFS_UPSTREAM") == Some("1") {
+      let directory = @fs.tmpdir(prefix="moonhub-lfs-acceptance-")
+      defer @fs.rmdir(directory, recursive=true)
+      let config : Json = {
+        "directory": directory,
+        "repository": repo.path(),
+        "sha": sha,
+        "server": server,
+        "token": grant.token,
+        "oid": oid,
+      }
+      @fs.write_file(
+        directory + "/config.json",
+        config.stringify(),
+        permission=0o600,
+      )
+      let (code, output) = @async.with_task_group(group => {
+        let heartbeat : @async.Task[Unit] = group.spawn(() => {
+          for ;; {
+            @async.sleep(5000)
+            ignore(coordinator.heartbeat(attempt, attempt_token, 1))
+          }
+        })
+        defer heartbeat.cancel()
+        @async.with_timeout(90000, () => {
+          @process.collect_output_merged("node", [
+            "scripts/lfs-upstream-smoke.mjs",
+            directory + "/config.json",
+          ])
+        })
+      })
+      assert_eq(code, 0, msg=output.text())
+      assert_false(output.text().contains(grant.token))
+    }
+    coordinator.cancel_run(actor, repo, run.number)
+    assert_eq(
+      @web_testkit.runner_post_json(
+        port,
+        endpoint,
+        request.stringify(),
+        token=grant.token,
+      ).0,
+      401,
+    )
+  })
+}

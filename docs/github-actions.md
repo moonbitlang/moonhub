@@ -119,8 +119,12 @@ credentials are removed after invocations and checkout disables persistence.
 See [source access](source-access.md) for configuration, limits and examples.
 Older saved definitions retain their original shallow source behavior.
 
-LFS, private submodule credential propagation and arbitrary ungranted refs are
-unsupported. A job with API permissions receives a live MoonHub-scoped
+Use `lfs: true` with upstream `actions/checkout` to materialize Git LFS
+objects referenced by the checkout's pinned commit. The coordinator reads
+them from the repository's LFS object store and streams them into the runner's
+temporary Git source. See [Git LFS checkout](source-access.md#git-lfs-checkout)
+for object provisioning and limits. Private submodule credential propagation
+and arbitrary ungranted refs are unsupported. A job with API permissions receives a live MoonHub-scoped
 `github.token`; other jobs retain the noncredential local source placeholder.
 Neither token authenticates arbitrary GitHub APIs.
 

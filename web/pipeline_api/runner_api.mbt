@@ -188,6 +188,46 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       writer.write(bytes)
     })
   }
+  ctx.post("/dependencies/source-lfs", async fn(req, res) {
+    let mut started = false
+    try {
+      let body = request_json(req, ["repository", "ref"], limit=4096)
+      guard body
+        is { "repository": String(repository), "ref": String(reference), .. } else {
+        raise @domain.BadRequest(message="repository and ref required")
+      }
+      guard root is Some(root) else {
+        raise @domain.NotFound(message="source unavailable")
+      }
+      coordinator.stream_dependency_lfs(
+        root,
+        bearer_token(req),
+        repository,
+        reference,
+        (sha, length, stream) => {
+          let writer = res.respond(status=200, headers={
+            "Cache-Control": "no-store",
+            "Content-Type": "application/octet-stream",
+            "Content-Length": length.to_string(),
+            "X-MoonHub-Commit": sha,
+          })
+          started = true
+          stream(chunk => writer.write(chunk))
+        },
+      )
+    } catch {
+      err => {
+        if started {
+          raise err
+        }
+        let (status, json) = runner_error(err)
+        res.send_json(json, status~, headers={
+          "Cache-Control": "no-store",
+          "Connection": "close",
+        })
+      }
+    }
+  })
   ctx.post(
     "/providers/register",
     json_handler(req => {
