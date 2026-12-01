@@ -32,6 +32,16 @@ can declare tools such as `clang-18`. `ubuntu-latest` is an explicit alias that
 an administrator may add to one Ubuntu environment. It is never updated
 automatically.
 
+A Docker provider can advertise `ubuntu-slim` on a selected Ubuntu
+environment. Version-specific labels such as `ubuntu-24.04-slim` and
+`ubuntu-22.04-slim` select the corresponding distribution. A slim label
+reserves the corresponding unsuffixed label for other providers.
+`ubuntu-slim` reserves both `ubuntu-latest` and the selected Ubuntu version.
+Check that another provider covers those labels before enabling the slim
+route. Jobs with a
+pinned image can still use that image while available. `debian-12-slim` is
+also available as an optional label for an existing Debian 12 environment.
+
 Each image is prepared and inspected on the worker before readiness. The
 controller/worker must acknowledge the new configuration revision before new
 claims. A probe runs the actual runner in a non-root, read-only, networkless

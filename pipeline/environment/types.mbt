@@ -57,6 +57,11 @@ pub let selectors : Array[String] = [
 ]
 
 ///|
+pub let slim_selectors : Array[String] = [
+  "ubuntu-slim", "ubuntu-22.04-slim", "ubuntu-24.04-slim", "debian-12-slim",
+]
+
+///|
 pub fn is_environment_label(label : String) -> Bool {
   label.has_prefix("ubuntu-") ||
   label.has_prefix("debian-") ||
@@ -160,7 +165,9 @@ pub fn validate_definition(value : Definition) -> String? {
         is_environment_label(label) &&
         label != value.selector &&
         label != value.architecture &&
-        !(label == "ubuntu-latest" && value.selector.has_prefix("ubuntu-"))
+        label != value.selector + "-slim" &&
+        !((label == "ubuntu-latest" || label == "ubuntu-slim") &&
+        value.selector.has_prefix("ubuntu-"))
       ) {
       return Some(
         "Environment labels must be unique lowercase capability labels and cannot contradict the distribution or architecture.",

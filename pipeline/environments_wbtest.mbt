@@ -423,3 +423,107 @@ async test "environment edits do not alter leased tasks and new jobs use the new
     assert_eq(claimed.environment, Some(ubuntu))
   })
 }
+
+///|
+async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs" {
+  let source =
+    #|on: workflow_dispatch
+    #|jobs:
+    #|  standard:
+    #|    runs-on: ubuntu-24.04
+    #|    steps: [{run: echo standard}]
+    #|  latest:
+    #|    runs-on: ubuntu-latest
+    #|    steps: [{run: echo latest}]
+    #|  older:
+    #|    runs-on: ubuntu-22.04
+    #|    steps: [{run: echo older}]
+    #|  slim:
+    #|    runs-on: ubuntu-slim
+    #|    steps: [{run: echo slim}]
+    #|  slim_version:
+    #|    runs-on: ubuntu-24.04-slim
+    #|    steps: [{run: echo slim version}]
+    #|  debian:
+    #|    runs-on: debian-12-slim
+    #|    steps: [{run: echo debian}]
+  with_environment_fixture(source, fixture => {
+    let { c, pool, root, repo, provider, admin, actor, } = fixture
+    let debian = {
+      ..fixture_environment("debian", "debian-12", "a"),
+      labels: ["debian-12-slim"],
+    }
+    let ubuntu = {
+      ..fixture_environment("ubuntu", "ubuntu-24.04", "b"),
+      labels: ["ubuntu-latest"],
+    }
+    let ubuntu_22 = fixture_environment("ubuntu22", "ubuntu-22.04", "d")
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      1L,
+      [debian, ubuntu, ubuntu_22],
+      "debian",
+    )
+    let original = create_run(
+      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let profiles = c.runtime.sync_provider("b".repeat(64), environment_sync(2L)).environments.unwrap()
+    ignore(
+      c.runtime.register_worker("b".repeat(64), {
+        version: 1,
+        key: "one",
+        token: "c".repeat(64),
+      }),
+    )
+    ignore(
+      c.runtime.sync_worker("c".repeat(64), environment_ready(2L, profiles)),
+    )
+    let claim = {
+      ..claim_request(secret="e".repeat(64)),
+      environments: Some(profiles.map(profile => profile.id)),
+    }
+    let assigned = c.runtime.claim("c".repeat(64), claim).unwrap()
+    assert_eq(assigned.job.id, "standard")
+    let attempt = @protocol.parse_decimal(assigned.attempt_id).unwrap()
+    ignore(c.runtime.start(attempt, "e".repeat(64), 1))
+    ignore(c.runtime.complete(attempt, "e".repeat(64), completion()))
+
+    let slim = {
+      ..ubuntu,
+      labels: ["ubuntu-latest", "ubuntu-slim", "ubuntu-24.04-slim"],
+    }
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      2L,
+      [debian, slim, ubuntu_22],
+      "debian",
+    )
+    let current = create_run(
+      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+    )
+    for run in [original, current] {
+      let candidates = pool.with_client(client => {
+        client
+        .query_all(
+          (
+            #|SELECT j.job_key FROM pipeline_job j
+            #|JOIN pipeline_provider_job_routing routing ON routing.job_id=j.id
+            #|WHERE j.run_id=? AND routing.provider_id=?
+            #|ORDER BY j.job_key
+          ),
+          params=[run.id, provider.id],
+        )
+        .map(row => (row.get_name("job_key") : String))
+      })
+      if run.id == original.id {
+        assert_eq(candidates, [
+          "debian", "older", "slim", "slim_version", "standard",
+        ])
+      } else {
+        assert_eq(candidates, ["debian", "older", "slim", "slim_version"])
+      }
+    }
+  })
+}

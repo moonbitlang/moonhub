@@ -13,6 +13,8 @@ pub fn is_environment_label(String) -> Bool
 
 pub let selectors : Array[String]
 
+pub let slim_selectors : Array[String]
+
 pub fn validate_definition(Definition) -> String?
 
 pub fn validate_set(Array[Definition], String) -> String?
