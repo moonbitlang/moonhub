@@ -2,7 +2,7 @@
 pub let protocol_version : String = "moonhub-diff/1"
 
 ///|
-pub let engine_version : String = "moondiff/0.1.3"
+pub let engine_version : String = "moondiff/\{@version.MOONDIFF_VERSION}"
 
 ///|
 pub let source_limit : Int32 = 1048576
