@@ -189,6 +189,7 @@ async fn create_run_event(
     } catch {
       @workflow.InvalidWorkflow(message) => raise @domain.BadRequest(message~)
     }
+    @runtime.pin_source_archive(git_dir, pin, sha, definition)
     // Git subprocesses yield. Recheck permissions after the final await and
     // before the synchronous database transaction publishes the snapshot.
     ignore(@runtime.require_run_author(pool, actor, repo))

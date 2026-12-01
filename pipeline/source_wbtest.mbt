@@ -162,12 +162,16 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
       .trim()
       .to_owned()
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/pipeline", sha]))
-    ignore(@gitops.merge_git(dir, ["tag", "v1.2.3", sha]))
+    ignore(
+      @gitops.merge_git(dir, ["tag", "-am", "Version 1.2.3", "v1.2.3", sha]),
+    )
     let actor = @identity.active_user_by_name(pool, "alice")
     coordinator.runtime.cancel_run(actor, protocol_repo, original.number)
     let run = create_run(
       pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
     )
+    ignore(@gitops.merge_git(dir, ["tag", "-d", "v1.2.3"]))
+    ignore(@gitops.merge_git(dir, ["tag", "v2.0.0", sha]))
     let id = @protocol.parse_decimal(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
     ).unwrap()
@@ -185,19 +189,38 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     )
     let scratch = @fs.tmpdir(prefix="moonhub-bundle-test-")
     defer @fs.rmdir(scratch, recursive=true)
-    let archive = coordinator.runtime.read_source(
-      root,
-      id,
-      attempt_secret,
-      implicit_checkout=true,
-    )
     let archive_path = scratch + "/source.tar.gz"
-    @fs.write_file(archive_path, archive)
+    let file = @fs.open(archive_path, mode=WriteOnly, create_mode=CreateNew)
+    defer file.close()
+    coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
+      file.write(bytes)
+    })
     let (code, content, _) = @process.collect_output("tar", [
       "-xOf", archive_path, "version.txt",
     ])
     assert_eq(code, 0)
     assert_eq(content.text(), "v1.2.3\n")
+    ignore(
+      coordinator.runtime.complete(
+        id,
+        attempt_secret,
+        completion(conclusion="failure"),
+      ),
+    )
+    let rerun = rerun_run(pool, root, actor, protocol_repo, run.number)
+    assert_eq(rerun.commit_sha, run.commit_sha)
+    let retry_secret = "c".repeat(64)
+    let id = @protocol.parse_decimal(
+      coordinator.runtime
+      .claim(provider_secret, claim_request(id="2", secret=retry_secret))
+      .unwrap().attempt_id,
+    ).unwrap()
+    ignore(coordinator.runtime.start(id, retry_secret, 1))
+    let output : Array[Byte] = []
+    coordinator.runtime.stream_source_archive(root, id, retry_secret, bytes => {
+      output.push_iter(bytes.iter())
+    })
+    assert_eq(Bytes::from_array(output), @fs.read_file(archive_path).binary())
     @fs.write_file(scratch + "/source.bundle", bundle)
     assert_eq(
       @process.run("git", [
@@ -288,6 +311,67 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
       submodule_sha,
     ])
     assert_true(code != 0)
+  })
+}
+
+///|
+async test "implicit archive streams repeated files beyond the bundle download limit" {
+  with_protocol_fixture((coordinator, pool, root, original, _, _) => {
+    let dir = protocol_repo.git_dir(root)
+    let scratch = @fs.tmpdir(prefix="moonhub-large-source-test-")
+    defer @fs.rmdir(scratch, recursive=true)
+    let asset = scratch + "/asset"
+    assert_eq(
+      @process.run(
+        "head",
+        ["-c", "1048576", "/dev/urandom"],
+        stdout=@process.redirect_to_file(asset),
+      ),
+      0,
+    )
+    let blob = @gitops.merge_git(dir, ["hash-object", "-w", asset])
+      .trim()
+      .to_owned()
+    let tree_input = @gitops.merge_git(dir, ["ls-tree", original.commit_sha])
+    let assets = StringBuilder()
+    assets.write_string(tree_input)
+    for i in 0..<65 {
+      assets.write_string("100644 blob \{blob}\tasset-\{i}.dat\n")
+    }
+    let tree = @gitops.merge_git(dir, ["mktree"], input=assets.to_string())
+      .trim()
+      .to_owned()
+    let sha = @gitops.merge_git(dir, [
+        "commit-tree",
+        tree,
+        "-p",
+        original.commit_sha,
+        "-m",
+        "Repeated assets",
+      ])
+      .trim()
+      .to_owned()
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/pipeline", sha]))
+    let actor = @identity.active_user_by_name(pool, "alice")
+    coordinator.runtime.cancel_run(actor, protocol_repo, original.number)
+    ignore(
+      create_run(
+        pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+      ),
+    )
+    let id = @protocol.parse_decimal(
+      coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
+    ).unwrap()
+    ignore(coordinator.runtime.start(id, attempt_secret, 1))
+    let bundle = coordinator.runtime.read_source_bundle(
+      root, id, attempt_secret,
+    )
+    assert_true(bundle.length().to_int64() < @protocol.max_source_bytes)
+    let mut size = 0L
+    coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
+      size += bytes.length().to_int64()
+    })
+    assert_true(size > @protocol.max_source_bytes)
   })
 }
 

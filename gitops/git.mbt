@@ -265,35 +265,50 @@ pub async fn find_blob_paths(
   git_dir : String,
   sha : String,
 ) -> (Array[String], Bool) {
-  let raw = @async.with_timeout(5000, () => {
-    bounded_process(
-      "git",
-      git_args(git_dir, ["ls-tree", "-r", "-z", sha, "--"]),
-      "",
-      2097152,
-    )
-  }) catch {
-    _ => return ([], true)
-  }
-  let paths = parse_tree_entries(raw)
-    .iter()
-    .filter_map(entry => {
-      if entry.kind == "blob" &&
-        entry.path_is_utf8 &&
-        @domain.valid_repo_path(entry.name) {
-        Some(entry.name)
-      } else {
-        None
+  let paths : Array[String] = []
+  let truncated = @async.with_timeout(5000, () => {
+    let (reader, stdout) = @process.read_from_process()
+    defer reader.close()
+    @async.with_task_group(group => {
+      let child = @process.spawn(
+        group,
+        "git",
+        git_args(git_dir, ["ls-tree", "-r", "-z", sha, "--"]),
+        stdin=@process.redirect_from_file("/dev/null"),
+        stdout~,
+        stderr=@process.redirect_to_file("/dev/null"),
+        cancel_handler=@process.hard_cancel(),
+      )
+      let record : Array[Byte] = []
+      let mut remaining = 2097152
+      while reader.read_some(max_len=8192) is Some(chunk) {
+        for byte in chunk {
+          if remaining == 0 {
+            group.return_immediately(true)
+          }
+          remaining -= 1
+          if byte != 0 {
+            record.push(byte)
+            continue
+          }
+          if parse_tree_entry(Bytes::from_array(record)[:]) is Some(entry) &&
+            entry.kind == "blob" &&
+            entry.path_is_utf8 &&
+            @domain.valid_repo_path(entry.name) {
+            if paths.length() == 5000 {
+              group.return_immediately(true)
+            }
+            paths.push(entry.name)
+          }
+          record.clear()
+        }
       }
+      child.wait() != 0
     })
-    .take(5001)
-    .collect()
-  if paths.length() > 5000 {
-    ignore(paths.pop())
-    (paths, true)
-  } else {
-    (paths, false)
+  }) catch {
+    _ => true
   }
+  (paths, truncated)
 }
 
 ///|

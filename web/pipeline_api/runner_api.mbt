@@ -282,7 +282,8 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
   )
   ctx.get("/attempts/:id/source", async fn(req, res) {
     let implicit_checkout = req.query().get("format") == Some("archive")
-    let archive = try {
+    let mut streaming = false
+    try {
       guard @protocol.parse_decimal(
           req.params.get("id").unwrap_or("").to_owned(),
         )
@@ -295,27 +296,42 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       guard root is Some(root) else {
         raise @domain.NotFound(message="source checkout is unavailable")
       }
-      coordinator.read_source(root, id, token, implicit_checkout~)
+      if implicit_checkout {
+        let mut writer : &@moonback.WriteFlusher? = None
+        coordinator.stream_source_archive(root, id, token, bytes => {
+          let output = if writer is Some(output) {
+            output
+          } else {
+            let output = res.respond(headers={
+              "Cache-Control": "no-store",
+              "Content-Type": "application/gzip",
+            })
+            streaming = true
+            writer = Some(output)
+            output
+          }
+          output.write(bytes)
+        })
+      } else {
+        let archive = coordinator.read_source(root, id, token)
+        let writer = res.respond(headers={
+          "Cache-Control": "no-store",
+          "Content-Type": "application/x-tar",
+          "Content-Length": archive.length().to_string(),
+        })
+        streaming = true
+        writer.write(archive)
+      }
     } catch {
       err => {
+        guard !streaming else { raise err }
         let (status, json) = runner_error(err)
         res.send_json(json, status~, headers={
           "Cache-Control": "no-store",
           "Connection": "close",
         })
-        return
       }
     }
-    let writer = res.respond(status=200, headers={
-      "Cache-Control": "no-store",
-      "Content-Type": if implicit_checkout {
-        "application/gzip"
-      } else {
-        "application/x-tar"
-      },
-      "Content-Length": archive.length().to_string(),
-    })
-    writer.write(archive)
   })
   ctx.post(
     "/attempts/:id/api-runtime",

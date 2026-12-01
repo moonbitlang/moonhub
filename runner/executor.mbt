@@ -971,7 +971,7 @@ async fn execute_assignment(
   options : Options,
   post : async (String, Json, Int64) -> (@protocol.LeaseState, Int64),
   source? : async () -> Bytes,
-  implicit_source? : async () -> Bytes,
+  implicit_source? : async (String) -> Unit,
   bundle? : async () -> Bytes,
   action_node~ : String = default_action_node(),
   action_node20~ : String = default_action_node20(),
@@ -1103,14 +1103,19 @@ async fn execute_assignment(
               }
             }
           }
-          let archive = if @protocol.action_runtime_version(assignment.version) &&
-            implicit_source is Some(_) {
-            implicit_source
-          } else {
-            source
-          }
-          if implicit_checkout && archive is Some(_) {
-            runtime.checkout(scratch, archive) catch {
+          if implicit_checkout &&
+            (implicit_source is Some(_) || source is Some(_)) {
+            try {
+              if @protocol.action_runtime_version(assignment.version) &&
+                implicit_source is Some(fetch) {
+                let archive = scratch + "/source.tar.gz"
+                @async.with_timeout(30000, () => fetch(archive))
+                runtime.check_live()
+                extract_source(runtime.options.workspace, archive)
+              } else {
+                runtime.checkout(scratch, source)
+              }
+            } catch {
               Stopped(reason) => raise Stopped(reason)
               Rejected(code) if code == 401 || code == 409 =>
                 raise Stopped("lost")
@@ -1301,13 +1306,8 @@ pub async fn run(
       )
     },
     source=() => fetch_source(options.server, attempt_id, token),
-    implicit_source=() => {
-      fetch_source(
-        options.server,
-        attempt_id,
-        token,
-        suffix="source?format=archive",
-      )
+    implicit_source=path => {
+      fetch_implicit_source(options.server, attempt_id, token, path)
     },
     bundle=() => {
       fetch_source(options.server, attempt_id, token, suffix="source-bundle")

@@ -155,6 +155,32 @@ async fn fetch_source(
 }
 
 ///|
+async fn fetch_implicit_source(
+  server : String,
+  id : String,
+  token : String,
+  path : String,
+) -> Unit {
+  let client = @http.Client(server)
+  defer client.close()
+  let response = client.get(
+    "/-/runner-api/v1/attempts/\{id}/source?format=archive",
+    extra_headers={ "Authorization": "Bearer " + token },
+  )
+  guard response.code == 200 else { raise Rejected(response.code) }
+  let file = @fs.open(
+    path,
+    mode=WriteOnly,
+    create_mode=CreateNew,
+    permission=0o600,
+  )
+  defer file.close()
+  while client.read_some(max_len=65536) is Some(chunk) {
+    file.write(chunk)
+  }
+}
+
+///|
 fn Runtime::accept(
   self : Runtime,
   state : @protocol.LeaseState,

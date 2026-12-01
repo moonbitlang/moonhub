@@ -637,7 +637,9 @@ async test "implicit checkout uses the server archive and preserves source tags"
       test_options(launcher, workspace),
       (operation, body, until) => server.post(operation, body, until),
       source=() => raise Rejected(400),
-      implicit_source=() => @fs.read_file(archive_file).binary(),
+      implicit_source=path => {
+        @fs.write_file(path, @fs.read_file(archive_file).binary())
+      },
       bundle=() => @fs.read_file(bundle_file).binary(),
       action_node=node.text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),

@@ -8,7 +8,7 @@ async test "code navigation bounds paths and distinguishes a branch from its sam
       .trim()
       .to_owned()
     let input = StringBuilder()
-    for i in 0..<5002 {
+    for i in 0..<40000 {
       input.write_string("100644 blob \{blob}\tfile-\{i}.md\u{0}")
     }
     let tree = @gitops.merge_git(dir, ["mktree", "-z"], input=input.to_string())

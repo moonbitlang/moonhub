@@ -3,7 +3,7 @@ fn Coordinator::source_snapshot(
   self : Coordinator,
   id : Int64,
   token : String,
-) -> (@domain.RepoId, String) raise {
+) -> (@domain.RepoId, String, Int64) raise {
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -21,7 +21,11 @@ fn Coordinator::source_snapshot(
           owner: row.get_name("owner_name"),
           name: row.get_name("repo_name"),
         }
-        (repo, (row.get_name("commit_sha") : String))
+        (
+          repo,
+          (row.get_name("commit_sha") : String),
+          (row.get_name("run_id") : Int64),
+        )
       },
       immediate=true,
     )
@@ -74,9 +78,8 @@ pub async fn Coordinator::read_source(
   root : String,
   id : Int64,
   token : String,
-  implicit_checkout~ : Bool = false,
 ) -> Bytes {
-  let (repo, sha) = self.source_snapshot(id, token)
+  let (repo, sha, _) = self.source_snapshot(id, token)
   let bytes = @async.with_timeout(30000, () => {
     let git_dir = @repository.resolve_repository_dir(root, repo)
     let (code, tree) = @gitops.merge_git_command(
@@ -88,7 +91,7 @@ pub async fn Coordinator::read_source(
     guard code == 0 else {
       raise @domain.BadRequest(message="source checkout failed")
     }
-    validate_source_tree(tree, git_bundle=implicit_checkout)
+    validate_source_tree(tree)
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()
       defer reader.close()
@@ -96,16 +99,7 @@ pub async fn Coordinator::read_source(
         group,
         "git",
         [
-          "-c",
-          "core.hooksPath=/dev/null",
-          "--git-dir",
-          git_dir,
-          "archive",
-          if implicit_checkout {
-            "--format=tar.gz"
-          } else {
-            "--format=tar"
-          },
+          "-c", "core.hooksPath=/dev/null", "--git-dir", git_dir, "archive", "--format=tar",
           sha,
         ],
         inherit_env=false,
@@ -146,7 +140,7 @@ pub async fn Coordinator::read_source_bundle(
   id : Int64,
   token : String,
 ) -> Bytes {
-  let (repo, sha) = self.source_snapshot(id, token)
+  let (repo, sha, _) = self.source_snapshot(id, token)
   let bytes = source_bundle(root, repo, sha)
   ignore(self.source_snapshot(id, token))
   bytes
