@@ -459,6 +459,63 @@ async test "failed dispatch rolls back archive and source pins" {
 }
 
 ///|
+async test "dispatch skips archive storage for source trees checkout rejects" {
+  with_protocol_fixture((coordinator, pool, root, original, _, _) => {
+    let dir = protocol_repo.git_dir(root)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    coordinator.runtime.cancel_run(actor, protocol_repo, original.number)
+    let tree = tree_with_source_version(
+      dir,
+      original.commit_sha,
+      "$Format:%H$\n",
+    )
+    let entries = @gitops.merge_git(dir, ["ls-tree", tree])
+    let blob = @gitops.merge_git(dir, ["rev-parse", tree + ":nested/version"])
+      .trim()
+      .to_owned()
+    let tree = @gitops.merge_git(
+        dir,
+        ["mktree"],
+        input=entries + "100644 blob \{blob}\t.tmp\n",
+      )
+      .trim()
+      .to_owned()
+    let sha = @gitops.merge_git(dir, [
+        "commit-tree", tree, "-m", "Reserved source path",
+      ])
+      .trim()
+      .to_owned()
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/pipeline", sha]))
+    let run = create_run(
+      pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let archive = run.source_ref.replace_all(
+      old="/pipelines/",
+      new="/source-archives/",
+    )
+    assert_eq(@gitops.merge_git(dir, ["for-each-ref", archive]), "")
+    let claim = coordinator.runtime
+      .claim(provider_secret, claim_request())
+      .unwrap()
+    let id = @protocol.parse_decimal(claim.attempt_id).unwrap()
+    ignore(coordinator.runtime.start(id, attempt_secret, 1))
+    try
+      coordinator.runtime.stream_source_archive(root, id, attempt_secret, _ => {
+        fail("streamed a tree with a reserved path")
+      })
+    catch {
+      @domain.BadRequest(message~) =>
+        assert_eq(
+          message, "source contains unsupported file modes or reserved paths",
+        )
+      err => raise err
+    } noraise {
+      _ => fail("accepted a tree with a reserved path")
+    }
+  })
+}
+
+///|
 async test "saved archive survives an explicit describe abbreviation collision" {
   with_protocol_fixture((coordinator, pool, root, original, _, _) => {
     let dir = protocol_repo.git_dir(root)

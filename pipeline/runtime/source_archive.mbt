@@ -63,6 +63,7 @@ fn archive_git_env(git_dir : String) -> Map[String, String] {
     "HOME": "/nonexistent",
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_ATTR_NOSYSTEM": "1",
     "GIT_OBJECT_DIRECTORY": git_dir + "/objects",
   }
 }
@@ -86,6 +87,7 @@ async fn prepare_source_archive_repository(
       "init",
       "--bare",
       "--quiet",
+      "--template=",
       if sha.length() == 64 {
         "--object-format=sha256"
       } else {
@@ -94,6 +96,19 @@ async fn prepare_source_archive_repository(
       temporary,
     ]),
   )
+}
+
+///|
+async fn validate_archive_tree(git_dir : String, sha : String) -> Unit {
+  let (code, tree) = @gitops.merge_git_command(
+    git_dir,
+    ["ls-tree", "-rz", "--full-tree", sha],
+    strict_utf8=true,
+  )
+  guard code == 0 else {
+    raise @domain.BadRequest(message="source checkout failed")
+  }
+  validate_source_tree(tree, git_bundle=true)
 }
 
 ///|
@@ -224,8 +239,19 @@ pub async fn[A] with_source_archive(
   if definition.jobs.any(needs_implicit_archive) &&
     archive_object(git_dir, reference) is None &&
     archive_has_substitutions(git_dir, sha) {
-    rollback = true
-    ignore(store_source_archive(git_dir, reference, sha))
+    // Ineligible source trees still queue. A runner requesting that archive
+    // receives the checkout error without the server storing unusable bytes.
+    let eligible = try {
+      @async.with_timeout(30000, () => validate_archive_tree(git_dir, sha))
+      true
+    } catch {
+      @domain.BadRequest(_) | @gitops.GitOperationError::Failure(_) => false
+      err => raise err
+    }
+    if eligible {
+      rollback = true
+      ignore(store_source_archive(git_dir, reference, sha))
+    }
   }
   let (value, committed) = publish()
   if committed {
@@ -253,15 +279,7 @@ pub async fn Coordinator::stream_source_archive(
   })
   @async.with_timeout(30000, () => {
     let git_dir = @repository.resolve_repository_dir(root, repo)
-    let (code, tree) = @gitops.merge_git_command(
-      git_dir,
-      ["ls-tree", "-rz", "--full-tree", sha],
-      strict_utf8=true,
-    )
-    guard code == 0 else {
-      raise @domain.BadRequest(message="source checkout failed")
-    }
-    validate_source_tree(tree, git_bundle=true)
+    validate_archive_tree(git_dir, sha)
     let reference = source_archive_ref(pin, "source-archives")
     let archive = if archive_object(git_dir, reference) is Some(object) {
       Some(object)
