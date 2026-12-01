@@ -291,31 +291,33 @@ pub async fn run_next_workflow_event(
           ignore(
             @gitops.merge_git(dir, ["update-ref", "--no-deref", run_pin, sha]),
           )
-          @runtime.pin_source_archive(dir, run_pin, sha, definition)
-          ignore(@runtime.require_run_author(pool, actor, repo))
-          pool.with_client(c => {
-            c.with_transaction(tx => {
-              ignore(
-                insert_run_snapshot(
-                  tx,
-                  scope.id,
-                  actor.id,
-                  path,
-                  if definition.name.is_empty() {
-                    path
-                  } else {
-                    definition.name
-                  },
-                  branch,
-                  sha,
-                  run_pin,
-                  source,
-                  definition,
-                  context=Some(context),
-                  workflow_event_id=id,
-                ),
-              )
+          @runtime.with_source_archive(dir, run_pin, sha, definition, () => {
+            ignore(@runtime.require_run_author(pool, actor, repo))
+            pool.with_client(c => {
+              c.with_transaction(tx => {
+                ignore(
+                  insert_run_snapshot(
+                    tx,
+                    scope.id,
+                    actor.id,
+                    path,
+                    if definition.name.is_empty() {
+                      path
+                    } else {
+                      definition.name
+                    },
+                    branch,
+                    sha,
+                    run_pin,
+                    source,
+                    definition,
+                    context=Some(context),
+                    workflow_event_id=id,
+                  ),
+                )
+              })
             })
+            ((), true)
           })
         } catch {
           @workflow.InvalidWorkflow(message) | @domain.BadRequest(message~) =>

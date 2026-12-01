@@ -133,7 +133,7 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     let attributes = @gitops.merge_git(
         dir,
         ["hash-object", "-w", "--stdin"],
-        input="version.txt export-subst\n",
+        input="version.txt export-subst\ndecorations.txt export-subst\n",
       )
       .trim()
       .to_owned()
@@ -144,10 +144,17 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
       )
       .trim()
       .to_owned()
+    let decorations = @gitops.merge_git(
+        dir,
+        ["hash-object", "-w", "--stdin"],
+        input="$Format:%D$\n",
+      )
+      .trim()
+      .to_owned()
     let tree = @gitops.merge_git(
         dir,
         ["mktree"],
-        input="040000 tree \{github}\t.github\n100644 blob \{attributes}\t.gitattributes\n100644 blob \{modules_blob}\t.gitmodules\n120000 blob \{target}\tREADME.md\n120000 blob \{loop_blob}\tloop\n120000 blob \{dangling}\tdangling\n040000 tree \{source_tree}\tsrc\n100644 blob \{version}\tversion.txt\n",
+        input="040000 tree \{github}\t.github\n100644 blob \{attributes}\t.gitattributes\n100644 blob \{modules_blob}\t.gitmodules\n120000 blob \{target}\tREADME.md\n120000 blob \{loop_blob}\tloop\n120000 blob \{dangling}\tdangling\n040000 tree \{source_tree}\tsrc\n100644 blob \{version}\tversion.txt\n100644 blob \{decorations}\tdecorations.txt\n",
       )
       .trim()
       .to_owned()
@@ -174,30 +181,30 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     ignore(
       @gitops.merge_git(dir, ["tag", "-am", "Unrelated", "unrelated", unrelated]),
     )
-    let unrelated_tag = @gitops.merge_git(dir, [
-        "rev-parse", "refs/tags/unrelated",
-      ])
-      .trim()
-      .to_owned()
+    ignore(
+      @gitops.merge_git(dir, [
+        "update-ref", "refs/moonhub/internal-fixture", sha,
+      ]),
+    )
     let actor = @identity.active_user_by_name(pool, "alice")
     coordinator.runtime.cancel_run(actor, protocol_repo, original.number)
     let run = create_run(
       pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
     )
-    let (unrelated_pin, _) = @gitops.merge_git_command(dir, [
-      "show-ref",
-      "--verify",
-      "--quiet",
-      "refs/moonhub/archive-tag-objects/" + unrelated_tag,
-    ])
-    assert_true(unrelated_pin != 0)
-    let (ancestor_pin, _) = @gitops.merge_git_command(dir, [
-      "show-ref",
-      "--verify",
-      "--quiet",
-      "refs/moonhub/archive-tag-objects/" + original.commit_sha,
-    ])
-    assert_eq(ancestor_pin, 0)
+    let archived = run.source_ref.replace_all(
+      old="/pipelines/",
+      new="/source-archives/",
+    )
+    assert_eq(
+      @gitops.merge_git(dir, ["cat-file", "-t", archived]).trim().to_owned(),
+      "blob",
+    )
+    assert_eq(
+      @gitops.merge_git(dir, [
+        "for-each-ref", "refs/moonhub/archive-tag-objects/",
+      ]),
+      "",
+    )
     ignore(@gitops.merge_git(dir, ["tag", "-d", "v1.2.3"]))
     ignore(@gitops.merge_git(dir, ["tag", "v2.0.0", sha]))
     let id = @protocol.parse_decimal(
@@ -228,6 +235,13 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     ])
     assert_eq(code, 0)
     assert_eq(content.text(), "v1.2.3\n\{sha}\n")
+    let (code, decorated, _) = @process.collect_output("tar", [
+      "-xOf", archive_path, "decorations.txt",
+    ])
+    assert_eq(code, 0)
+    assert_true(decorated.text().contains("tag: v1.2.3"))
+    assert_true(decorated.text().contains("pipeline"))
+    assert_true(!decorated.text().contains("internal-fixture"))
     ignore(
       coordinator.runtime.complete(
         id,
@@ -343,15 +357,10 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
 }
 
 ///|
-async test "explicit checkout queues without capturing archive refs" {
+async test "implicit checkout without substitutions queues with thousands of branches" {
   with_protocol_fixture((_, pool, root, original, _, _) => {
     let dir = protocol_repo.git_dir(root)
-    let workflow = @test_support.single_job_workflow.replace_all(
-      old="steps:\n",
-      new="steps:\n      - uses: moonhub/checkout@v1\n",
-    )
-    ignore(@test_support.workflow_commit(dir, workflow))
-    let sha = @gitops.commit_at_ref(dir, "pipeline").unwrap()
+    let sha = original.commit_sha
     let refs = StringBuilder()
     let prefix = "refs/heads/fixture-" + "a".repeat(180)
     for i in 0..<5000 {
@@ -369,9 +378,221 @@ async test "explicit checkout queues without capturing archive refs" {
       "show-ref",
       "--verify",
       "--quiet",
-      run.source_ref.replace_all(old="/pipelines/", new="/archive-metadata/"),
+      run.source_ref.replace_all(old="/pipelines/", new="/source-archives/"),
     ])
     assert_true(code != 0)
+  })
+}
+
+///|
+async fn tree_with_source_version(
+  dir : String,
+  original : String,
+  content : String,
+) -> String {
+  let github = @gitops.merge_git(dir, ["ls-tree", original, ".github"])
+  let attributes = @gitops.merge_git(
+      dir,
+      ["hash-object", "-w", "--stdin"],
+      input="version export-subst\n",
+    )
+    .trim()
+    .to_owned()
+  let version = @gitops.merge_git(
+      dir,
+      ["hash-object", "-w", "--stdin"],
+      input=content,
+    )
+    .trim()
+    .to_owned()
+  let nested = @gitops.merge_git(
+      dir,
+      ["mktree"],
+      input="100644 blob \{attributes}\t.gitattributes\n100644 blob \{version}\tversion\n",
+    )
+    .trim()
+    .to_owned()
+  @gitops.merge_git(
+    dir,
+    ["mktree"],
+    input=github + "040000 tree \{nested}\tnested\n",
+  )
+  .trim()
+  .to_owned()
+}
+
+///|
+async test "failed dispatch rolls back archive and source pins" {
+  with_protocol_fixture((_, pool, root, _, _, _) => {
+    let dir = protocol_repo.git_dir(root)
+    let workflow = "run-name: '" +
+      "x".repeat(513) +
+      "'\n" +
+      @test_support.single_job_workflow
+    let original = @test_support.workflow_commit(dir, workflow)
+    let tree = tree_with_source_version(dir, original, "$Format:%H$\n")
+    let sha = @gitops.merge_git(dir, ["commit-tree", tree, "-m", "Rejected run"])
+      .trim()
+      .to_owned()
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/pipeline", sha]))
+    ignore(@gitops.merge_git(dir, ["tag", "-am", "Fixture", "fixture", sha]))
+    let pins = ["for-each-ref", "refs/moonhub/"]
+    let before = @gitops.merge_git(dir, pins)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    for _ in 0..<2 {
+      try
+        ignore(
+          create_run(
+            pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+          ),
+        )
+      catch {
+        @domain.BadRequest(message~) =>
+          assert_eq(message, "run-name requires 1 to 512 UTF-8 bytes")
+        err => raise err
+      } noraise {
+        _ => fail("accepted an oversized run name")
+      }
+      assert_eq(@gitops.merge_git(dir, pins), before)
+    }
+  })
+}
+
+///|
+async test "saved archive survives an explicit describe abbreviation collision" {
+  with_protocol_fixture((coordinator, pool, root, original, _, _) => {
+    let dir = protocol_repo.git_dir(root)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    coordinator.runtime.cancel_run(actor, protocol_repo, original.number)
+    let fixture = @test_support.workflow_commit(
+      dir, @test_support.single_job_workflow,
+    )
+    let tree = tree_with_source_version(
+      dir, fixture, "$Format:%(describe:tags,abbrev=7)$\n",
+    )
+    let identity = "Fixture <fixture@example.invalid> 1700000000 +0000"
+    let headers = "author \{identity}\ncommitter \{identity}\n\n"
+    let commit_args = ["hash-object", "-t", "commit", "-w", "--stdin"]
+    let parent = @gitops.merge_git(
+        dir,
+        commit_args,
+        input="tree \{tree}\n\{headers}Ancestor\n",
+      )
+      .trim()
+      .to_owned()
+    let sha = @gitops.merge_git(
+        dir,
+        commit_args,
+        input="tree \{tree}\nparent \{parent}\n\{headers}Fixture 2822\n",
+      )
+      .trim()
+      .to_owned()
+    assert_true(sha.has_prefix("0396e424"))
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/pipeline", sha]))
+    ignore(@gitops.merge_git(dir, ["tag", "v1", parent]))
+    let run = create_run(
+      pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+    )
+    // Only the archive saved at dispatch can still use the old prefix when
+    // the runner makes its very first request after this object is added.
+    let collision = @gitops.merge_git(
+        dir,
+        ["hash-object", "-w", "--stdin"],
+        input="Archive abbreviation collision 2749\n",
+      )
+      .trim()
+      .to_owned()
+    assert_true(collision.has_prefix("0396e428"))
+    let claim = coordinator.runtime
+      .claim(provider_secret, claim_request())
+      .unwrap()
+    let id = @protocol.parse_decimal(claim.attempt_id).unwrap()
+    ignore(coordinator.runtime.start(id, attempt_secret, 1))
+    let scratch = @fs.tmpdir(prefix="moonhub-source-abbrev-test-")
+    defer @fs.rmdir(scratch, recursive=true)
+    let path = scratch + "/source.tar.gz"
+    let file = @fs.open(path, mode=WriteOnly, create_mode=CreateNew)
+    defer file.close()
+    coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
+      file.write(bytes)
+    })
+    let (code, content, _) = @process.collect_output("tar", [
+      "-xOf", path, "nested/version",
+    ])
+    assert_eq(code, 0)
+    // Older Git releases leave describe options they do not recognize verbatim.
+    if content.text().has_prefix("v1-") {
+      assert_eq(content.text(), "v1-1-g0396e42\n")
+    } else {
+      assert_eq(content.text(), "%(describe:tags,abbrev=7)\n")
+    }
+    assert_eq(claim.commit_sha, run.commit_sha)
+  })
+}
+
+///|
+async test "first implicit checkout uses legacy archive metadata" {
+  with_protocol_fixture((coordinator, pool, root, original, _, _) => {
+    let dir = protocol_repo.git_dir(root)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    coordinator.runtime.cancel_run(actor, protocol_repo, original.number)
+    let tree = tree_with_source_version(
+      dir,
+      original.commit_sha,
+      "$Format:%(describe:tags)$\n",
+    )
+    let sha = @gitops.merge_git(dir, ["commit-tree", tree, "-m", "Legacy run"])
+      .trim()
+      .to_owned()
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/pipeline", sha]))
+    let run = create_run(
+      pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let archive = run.source_ref.replace_all(
+      old="/pipelines/",
+      new="/source-archives/",
+    )
+    let metadata = run.source_ref.replace_all(
+      old="/pipelines/",
+      new="/archive-metadata/",
+    )
+    let manifest = @gitops.merge_git(
+        dir,
+        ["hash-object", "-w", "--stdin"],
+        input="ref: refs/moonhub/archive-head\n\{sha} refs/tags/legacy\n",
+      )
+      .trim()
+      .to_owned()
+    ignore(
+      @gitops.merge_git(
+        dir,
+        ["update-ref", "--stdin"],
+        input="delete \{archive}\ncreate \{metadata} \{manifest}\n",
+      ),
+    )
+    ignore(@gitops.merge_git(dir, ["tag", "current", sha]))
+    let claim = coordinator.runtime
+      .claim(provider_secret, claim_request())
+      .unwrap()
+    let id = @protocol.parse_decimal(claim.attempt_id).unwrap()
+    ignore(coordinator.runtime.start(id, attempt_secret, 1))
+    let scratch = @fs.tmpdir(prefix="moonhub-source-legacy-test-")
+    defer @fs.rmdir(scratch, recursive=true)
+    let path = scratch + "/source.tar.gz"
+    let file = @fs.open(path, mode=WriteOnly, create_mode=CreateNew)
+    defer file.close()
+    coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
+      file.write(bytes)
+    })
+    let (code, content, _) = @process.collect_output("tar", [
+      "-xOf", path, "nested/version",
+    ])
+    assert_eq(code, 0)
+    assert_eq(content.text(), "legacy\n")
+    assert_eq(
+      @gitops.merge_git(dir, ["cat-file", "-t", archive]).trim().to_owned(),
+      "blob",
+    )
   })
 }
 

@@ -774,11 +774,12 @@ moon test --strip -j 1 --deny-warn runner pipeline web/views/pipelines web/pipel
 Built-in checkout and older runners download a tar snapshot of the pinned commit.
 The legacy tar response accepts regular files only. Bundle-capable runners
 stream a compressed archive of the pinned commit to the workspace for implicit
-checkout. Git evaluates archive attributes with reachable tags and branch refs
-pointing to the archived commit, captured when the run was queued. Hash
-substitutions such as `%h` use full object IDs for reproducibility. Reruns reuse
-the captured refs. Runs created before ref capture use the refs from their
-first implicit archive request.
+checkout. When tracked attributes use `export-subst`, MoonHub evaluates the
+substitutions against the repository's public refs and saves the compressed
+archive when the run is queued. All attempts and reruns reuse those saved
+bytes. For older runs with `export-subst`, MoonHub generates and saves the
+archive on the first implicit checkout, using the run's saved refs when
+available. Other implicit archives are generated on demand.
 Both paths preserve executable files and binary data and leave runner-reserved
 paths to the runner. Implicit checkout preserves symlinks and empty submodule
 directories. Source requests require a live, running, authorized attempt and

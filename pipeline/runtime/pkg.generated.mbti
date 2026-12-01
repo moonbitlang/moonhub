@@ -48,8 +48,6 @@ pub fn live_attempt(@database.DbTransaction, Int64, String, Int64) -> LiveAttemp
 
 pub fn merge_check_context(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> MergeCheckContext? raise
 
-pub async fn pin_source_archive(String, String, String, @workflow.Workflow) -> Unit
-
 pub fn require_run_author(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope raise
 
 pub fn run_attempts(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[Run] raise
@@ -65,6 +63,8 @@ pub async fn save_secret(@database.Database, String, @domain.CurrentUser, @repos
 pub fn save_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, Int64) -> Unit raise
 
 pub fn validate_workflow_path(String) -> Unit raise
+
+pub async fn[A] with_source_archive(String, String, String, @workflow.Workflow, () -> (A, Bool) raise) -> A
 
 pub fn workflow_run_history(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run]) raise
 

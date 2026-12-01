@@ -189,60 +189,64 @@ async fn create_run_event(
     } catch {
       @workflow.InvalidWorkflow(message) => raise @domain.BadRequest(message~)
     }
-    @runtime.pin_source_archive(git_dir, pin, sha, definition)
-    // Git subprocesses yield. Recheck permissions after the final await and
-    // before the synchronous database transaction publishes the snapshot.
-    ignore(@runtime.require_run_author(pool, actor, repo))
-    let name = if definition.name.is_empty() {
-      workflow_path
-    } else {
-      definition.name
-    }
-    let run = pool.with_client(client => {
-      client.with_transaction(tx => {
-        if scheduled_minute >= 0L {
-          guard tx.query_opt(
-              "SELECT s.repository_id FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id WHERE s.repository_id=? AND s.enabled=1 AND s.actor_id=? AND r.default_branch=?",
-              params=[scope.id, actor.id, branch],
-            )
-            is Some(_) else {
-            raise @domain.Forbidden(message="schedule changed before snapshot")
+    let run = @runtime.with_source_archive(git_dir, pin, sha, definition, () => {
+      // Git subprocesses yield. Recheck permissions after the final await and
+      // before the synchronous database transaction publishes the snapshot.
+      ignore(@runtime.require_run_author(pool, actor, repo))
+      let name = if definition.name.is_empty() {
+        workflow_path
+      } else {
+        definition.name
+      }
+      let run = pool.with_client(client => {
+        client.with_transaction(tx => {
+          if scheduled_minute >= 0L {
+            guard tx.query_opt(
+                "SELECT s.repository_id FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id WHERE s.repository_id=? AND s.enabled=1 AND s.actor_id=? AND r.default_branch=?",
+                params=[scope.id, actor.id, branch],
+              )
+              is Some(_) else {
+              raise @domain.Forbidden(
+                message="schedule changed before snapshot",
+              )
+            }
           }
-        }
-        if runner_group is Some(group) {
-          guard tx.query_opt(
-              "SELECT g.id FROM pipeline_runner_group g JOIN pipeline_runner_group_repository r ON r.group_id=g.id WHERE g.name=? AND r.repository_id=?",
-              params=[group, scope.id],
-            )
-            is Some(_) else {
-            raise @domain.BadRequest(
-              message="runner group is unavailable to this repository",
-            )
+          if runner_group is Some(group) {
+            guard tx.query_opt(
+                "SELECT g.id FROM pipeline_runner_group g JOIN pipeline_runner_group_repository r ON r.group_id=g.id WHERE g.name=? AND r.repository_id=?",
+                params=[group, scope.id],
+              )
+              is Some(_) else {
+              raise @domain.BadRequest(
+                message="runner group is unavailable to this repository",
+              )
+            }
           }
-        }
-        let run = insert_run_snapshot(
-          tx,
-          scope.id,
-          actor.id,
-          workflow_path,
-          name,
-          branch,
-          sha,
-          pin,
-          source,
-          definition,
-          context=Some(context),
-        )
-        if scheduled_minute >= 0L {
-          ignore(
-            tx.execute(
-              "INSERT INTO pipeline_schedule_tick(repository_id,workflow_path,minute,run_id) VALUES(?,?,?,?)",
-              params=[scope.id, workflow_path, scheduled_minute, run.id],
-            ),
+          let run = insert_run_snapshot(
+            tx,
+            scope.id,
+            actor.id,
+            workflow_path,
+            name,
+            branch,
+            sha,
+            pin,
+            source,
+            definition,
+            context=Some(context),
           )
-        }
-        run
+          if scheduled_minute >= 0L {
+            ignore(
+              tx.execute(
+                "INSERT INTO pipeline_schedule_tick(repository_id,workflow_path,minute,run_id) VALUES(?,?,?,?)",
+                params=[scope.id, workflow_path, scheduled_minute, run.id],
+              ),
+            )
+          }
+          run
+        })
       })
+      (run, true)
     })
     committed = true
     run

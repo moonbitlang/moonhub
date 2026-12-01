@@ -122,38 +122,41 @@ async fn create_merge_check_run(
   let definition = @workflow.resolve_context(definition, context)
   let pin = "refs/moonhub/pipelines/mr-" + check_id.to_string()
   ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
-  @runtime.pin_source_archive(git_dir, pin, sha, definition)
-  ignore(@runtime.require_run_author(pool, actor, scope.repo))
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard tx.query_opt(
-          "SELECT c.id FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.id = ? AND c.state = 'pending' AND c.run_number IS NULL AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation",
-          params=[check_id],
+  @runtime.with_source_archive(git_dir, pin, sha, definition, () => {
+    ignore(@runtime.require_run_author(pool, actor, scope.repo))
+    let committed = pool.with_client(client => {
+      client.with_transaction(tx => {
+        guard tx.query_opt(
+            "SELECT c.id FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.id = ? AND c.state = 'pending' AND c.run_number IS NULL AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation",
+            params=[check_id],
+          )
+          is Some(_) else {
+          return false
+        }
+        ignore(
+          insert_run_snapshot(
+            tx,
+            scope.id,
+            actor.id,
+            workflow_path,
+            if definition.name.is_empty() {
+              workflow_path
+            } else {
+              definition.name
+            },
+            mr.source,
+            sha,
+            pin,
+            source,
+            definition,
+            context=Some(context),
+            merge_check_id=check_id,
+          ),
         )
-        is Some(_) else {
-        return
-      }
-      ignore(
-        insert_run_snapshot(
-          tx,
-          scope.id,
-          actor.id,
-          workflow_path,
-          if definition.name.is_empty() {
-            workflow_path
-          } else {
-            definition.name
-          },
-          mr.source,
-          sha,
-          pin,
-          source,
-          definition,
-          context=Some(context),
-          merge_check_id=check_id,
-        ),
-      )
+        true
+      })
     })
+    ((), committed)
   })
 }
 

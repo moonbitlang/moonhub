@@ -1,9 +1,9 @@
 ///|
-fn source_archive_metadata_ref(pin : String) -> String raise {
+fn source_archive_ref(pin : String, kind : String) -> String raise {
   guard pin.strip_prefix("refs/moonhub/pipelines/") is Some(suffix) else {
     raise InvalidRecord
   }
-  "refs/moonhub/archive-metadata/" + suffix.to_owned()
+  "refs/moonhub/" + kind + "/" + suffix.to_owned()
 }
 
 ///|
@@ -20,116 +20,67 @@ fn needs_implicit_archive(job : @workflow.Job) -> Bool {
 }
 
 ///|
-// The caller holds the repository write lock. The metadata is published with
-// its tag object retention refs, so later Git pruning cannot change an archive.
-pub async fn pin_source_archive(
-  git_dir : String,
-  pin : String,
-  sha : String,
-  definition : @workflow.Workflow,
-) -> Unit {
-  if definition.jobs.any(needs_implicit_archive) {
-    capture_source_archive(git_dir, pin, sha)
+async fn archive_has_substitutions(git_dir : String, sha : String) -> Bool {
+  // Every tracked attribute rule enabling export-subst must name it, including
+  // a macro definition. Keep the probe quiet even for large attribute files.
+  let (code, _) = @gitops.merge_git_command(git_dir, [
+    "grep", "-q", "-a", "-F", "-e", "export-subst", sha, "--", ":(glob)**/.gitattributes",
+  ])
+  match code {
+    0 => true
+    1 => false
+    _ =>
+      raise @domain.BadRequest(
+        message="source archive attributes could not be read",
+      )
   }
 }
 
 ///|
-async fn capture_source_archive(
-  git_dir : String,
-  pin : String,
-  sha : String,
-) -> Unit {
-  let metadata_ref = source_archive_metadata_ref(pin)
-  let (exists, _) = @gitops.merge_git_command(git_dir, [
-    "show-ref", "--verify", "--quiet", metadata_ref,
-  ])
-  if exists == 0 {
-    return
-  }
-  let (code, heads) = @gitops.merge_git_command(
-    git_dir,
-    [
-      "for-each-ref",
-      "--points-at=" + sha,
-      "--format=%(objectname)%09%(refname)%09%(HEAD)",
-      "refs/heads/",
-    ],
-    limit=1048576,
-  )
-  guard code == 0 else { raise InvalidRecord }
-  // describe traverses ancestors of the archived commit. Capture only tags
-  // that can participate in that search, including annotated tag objects.
-  let (code, tag_refs) = @gitops.merge_git_command(
-    git_dir,
-    [
-      "for-each-ref",
-      "--merged=" + sha,
-      "--format=%(objectname)%09%(refname)%09%(HEAD)",
-      "refs/tags/",
-    ],
-    limit=1048576,
-  )
-  guard code == 0 else { raise InvalidRecord }
-  let updates = StringBuilder()
-  let metadata = StringBuilder()
-  let mut head = if @gitops.commit_at_ref(git_dir, "HEAD") == Some(sha) {
-    sha
-  } else {
-    "ref: refs/moonhub/archive-head"
-  }
-  let tags : Set[String] = Set([])
-  for line in @domain.split_lines(heads + tag_refs) {
-    guard line.split("\t").collect() is [id, ref_, current] &&
-      @gitops.valid_commit_sha(id.to_owned()) else {
-      raise InvalidRecord
+async fn archive_object(git_dir : String, reference : String) -> String? {
+  match
+    @gitops.merge_git_command(git_dir, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "--end-of-options",
+      reference + "^{blob}",
+    ]) {
+    (0, raw) => {
+      let id = raw.trim().to_owned()
+      guard @gitops.valid_commit_sha(id) else { raise InvalidRecord }
+      Some(id)
     }
-    if current == "*" {
-      head = "ref: " + ref_.to_owned()
-    }
-    if ref_.has_prefix("refs/tags/") {
-      let id = id.to_owned()
-      if !tags.contains(id) {
-        tags.insert(id)
-        updates.write_string(
-          "update refs/moonhub/archive-tag-objects/\{id} \{id}\n",
-        )
-      }
-    }
-    metadata.write_string("\{id} \{ref_}\n")
+    (1, _) => None
+    _ => raise InvalidRecord
   }
-  let hash = @gitops.merge_git(
-      git_dir,
-      ["hash-object", "-w", "--stdin"],
-      input=head + "\n" + metadata.to_string(),
-    )
-    .trim()
-    .to_owned()
-  guard @gitops.valid_commit_sha(hash) else { raise InvalidRecord }
-  updates.write_string("create \{metadata_ref} \{hash}\n")
-  ignore(
-    @gitops.merge_git(
-      git_dir,
-      ["update-ref", "--no-deref", "--stdin"],
-      input=updates.to_string(),
-    ),
-  )
+}
+
+///|
+fn archive_git_env(git_dir : String) -> Map[String, String] {
+  {
+    "PATH": "/usr/bin:/bin",
+    "HOME": "/nonexistent",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_OBJECT_DIRECTORY": git_dir + "/objects",
+  }
+}
+
+///|
+fn archive_git_args(directory : String, sha : String) -> Array[String] {
+  [
+    "-c", "core.hooksPath=/dev/null", "-c", "core.abbrev=no", "--git-dir", directory,
+    "archive", "--format=tar.gz", sha,
+  ]
 }
 
 ///|
 async fn prepare_source_archive_repository(
   git_dir : String,
-  pin : String,
   sha : String,
   temporary : String,
 ) -> Unit {
-  let (code, manifest) = @gitops.merge_git_command(
-    git_dir,
-    ["cat-file", "blob", source_archive_metadata_ref(pin)],
-    limit=2097408,
-  )
-  guard code == 0 && manifest.split_once("\n") is Some((head, refs)) else {
-    raise InvalidRecord
-  }
   ignore(
     @gitops.merge_git(git_dir, [
       "init",
@@ -143,8 +94,144 @@ async fn prepare_source_archive_repository(
       temporary,
     ]),
   )
-  @fs.write_file(temporary + "/HEAD", head.to_owned() + "\n")
-  @fs.write_file(temporary + "/packed-refs", refs.to_owned())
+}
+
+///|
+async fn write_archive_refs(
+  git_dir : String,
+  sha : String,
+  temporary : String,
+  metadata : String?,
+) -> Unit {
+  let head = if metadata is Some(id) {
+    let (code, manifest) = @gitops.merge_git_command(
+      git_dir,
+      ["cat-file", "blob", id],
+      limit=2097408,
+    )
+    guard code == 0 && manifest.split_once("\n") is Some((head, refs)) else {
+      raise InvalidRecord
+    }
+    @fs.write_file(temporary + "/packed-refs", refs.to_owned())
+    head.to_owned()
+  } else {
+    // Archive substitutions can inspect refs. Limit the view to public refs
+    // and stream it directly to disk so long ref names do not fill a buffer.
+    let code = @process.run(
+      "git",
+      @gitops.git_args(git_dir, [
+        "-c",
+        "core.commitGraph=false",
+        "for-each-ref",
+        "--merged=" + sha,
+        "--sort=refname",
+        "--format=%(objectname) %(refname)",
+        "refs/heads/",
+        "refs/tags/",
+      ]),
+      inherit_env=false,
+      extra_env=archive_git_env(git_dir),
+      stdin=@process.redirect_from_file("/dev/null"),
+      stdout=@process.redirect_to_file(temporary + "/packed-refs"),
+      stderr=@process.redirect_to_file("/dev/null"),
+      cancel_handler=@process.hard_cancel(),
+    )
+    guard code == 0 else { raise InvalidRecord }
+    if @gitops.commit_at_ref(git_dir, "HEAD") == Some(sha) {
+      let (code, target) = @gitops.merge_git_command(git_dir, [
+        "symbolic-ref", "--quiet", "HEAD",
+      ])
+      let target = target.trim().to_owned()
+      if code == 0 &&
+        (target.has_prefix("refs/heads/") || target.has_prefix("refs/tags/")) {
+        "ref: " + target
+      } else {
+        sha
+      }
+    } else {
+      "ref: refs/moonhub/archive-head"
+    }
+  }
+  @fs.write_file(temporary + "/HEAD", head + "\n")
+}
+
+///|
+async fn store_source_archive(
+  git_dir : String,
+  reference : String,
+  sha : String,
+  metadata~ : String? = None,
+) -> String {
+  @async.with_timeout(30000, () => {
+    let temporary = @fs.tmpdir(prefix="moonhub-source-archive-")
+    defer @fs.rmdir(temporary, recursive=true)
+    let view = temporary + "/repo.git"
+    prepare_source_archive_repository(git_dir, sha, view)
+    write_archive_refs(git_dir, sha, view, metadata)
+    let path = temporary + "/source.tar.gz"
+    let code = @process.run(
+      "git",
+      archive_git_args(view, sha),
+      inherit_env=false,
+      extra_env=archive_git_env(git_dir),
+      stdin=@process.redirect_from_file("/dev/null"),
+      stdout=@process.redirect_to_file(path),
+      stderr=@process.redirect_to_file("/dev/null"),
+      cancel_handler=@process.hard_cancel(),
+    )
+    guard code == 0 else {
+      raise @domain.BadRequest(message="source archive could not be generated")
+    }
+    let id = @gitops.merge_git(git_dir, [
+        "hash-object", "-w", "--no-filters", "--", path,
+      ])
+      .trim()
+      .to_owned()
+    guard @gitops.valid_commit_sha(id) else { raise InvalidRecord }
+    ignore(
+      @gitops.merge_git(
+        git_dir,
+        ["update-ref", "--no-deref", "--stdin"],
+        input="create \{reference} \{id}\n",
+      ),
+    )
+    id
+  })
+}
+
+///|
+// The caller holds the repository write lock. Only the operation that owns a
+// new archive ref can roll it back. The publisher returns false when no run
+// was committed, for example when a merge check was superseded.
+pub async fn[A] with_source_archive(
+  git_dir : String,
+  pin : String,
+  sha : String,
+  definition : @workflow.Workflow,
+  publish : () -> (A, Bool) raise,
+) -> A {
+  let reference = source_archive_ref(pin, "source-archives")
+  let mut rollback = false
+  defer (if rollback {
+    @async.protect_from_cancel(() => {
+      ignore(
+        @gitops.merge_git(git_dir, ["update-ref", "--no-deref", "-d", reference]),
+      )
+    }) catch {
+      _ => println("pipeline source archive cleanup failed for \{pin}")
+    }
+  })
+  if definition.jobs.any(needs_implicit_archive) &&
+    archive_object(git_dir, reference) is None &&
+    archive_has_substitutions(git_dir, sha) {
+    rollback = true
+    ignore(store_source_archive(git_dir, reference, sha))
+  }
+  let (value, committed) = publish()
+  if committed {
+    rollback = false
+  }
+  value
 }
 
 ///|
@@ -166,19 +253,6 @@ pub async fn Coordinator::stream_source_archive(
   })
   @async.with_timeout(30000, () => {
     let git_dir = @repository.resolve_repository_dir(root, repo)
-    let (found, _) = @gitops.merge_git_command(git_dir, [
-      "show-ref",
-      "--verify",
-      "--quiet",
-      source_archive_metadata_ref(pin),
-    ])
-    if found != 0 {
-      // Runs created before ref capture pin their metadata on the first request.
-      let lock = @repository.repository_write_lock(root, repo)
-      defer lock.close()
-      ignore(self.source_snapshot(id, token))
-      capture_source_archive(git_dir, pin, sha)
-    }
     let (code, tree) = @gitops.merge_git_command(
       git_dir,
       ["ls-tree", "-rz", "--full-tree", sha],
@@ -188,9 +262,34 @@ pub async fn Coordinator::stream_source_archive(
       raise @domain.BadRequest(message="source checkout failed")
     }
     validate_source_tree(tree, git_bundle=true)
+    let reference = source_archive_ref(pin, "source-archives")
+    let archive = if archive_object(git_dir, reference) is Some(object) {
+      Some(object)
+    } else if archive_has_substitutions(git_dir, sha) {
+      let lock = @repository.repository_write_lock(root, repo)
+      defer lock.close()
+      ignore(self.source_snapshot(id, token))
+      if archive_object(git_dir, reference) is Some(object) {
+        Some(object)
+      } else {
+        let metadata = archive_object(
+          git_dir,
+          source_archive_ref(pin, "archive-metadata"),
+        )
+        Some(store_source_archive(git_dir, reference, sha, metadata~))
+      }
+    } else {
+      None
+    }
     let temporary = @fs.tmpdir(prefix="moonhub-archive-refs-")
     defer @fs.rmdir(temporary, recursive=true)
-    prepare_source_archive_repository(git_dir, pin, sha, temporary)
+    let args = if archive is Some(object) {
+      @gitops.git_args(git_dir, ["cat-file", "blob", object])
+    } else {
+      let view = temporary + "/repo.git"
+      prepare_source_archive_repository(git_dir, sha, view)
+      archive_git_args(view, sha)
+    }
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()
       defer reader.close()
@@ -198,18 +297,9 @@ pub async fn Coordinator::stream_source_archive(
       let process = @process.spawn(
         group,
         "git",
-        [
-          "-c", "core.hooksPath=/dev/null", "-c", "core.abbrev=no", "--git-dir",
-          temporary, "archive", "--format=tar.gz", sha,
-        ],
+        args,
         inherit_env=false,
-        extra_env={
-          "PATH": "/usr/bin:/bin",
-          "HOME": "/nonexistent",
-          "GIT_CONFIG_NOSYSTEM": "1",
-          "GIT_CONFIG_GLOBAL": "/dev/null",
-          "GIT_OBJECT_DIRECTORY": git_dir + "/objects",
-        },
+        extra_env=archive_git_env(git_dir),
         stdin=@process.redirect_from_file("/dev/null"),
         stdout=output,
         stderr=@process.redirect_to_file("/dev/null"),

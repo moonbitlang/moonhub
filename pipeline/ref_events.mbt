@@ -211,31 +211,33 @@ pub async fn run_next_ref_event(
           ignore(
             @gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]),
           )
-          @runtime.pin_source_archive(git_dir, pin, sha, definition)
-          ignore(@runtime.require_run_author(pool, actor, scope.repo))
-          pool.with_client(client => {
-            client.with_transaction(tx => {
-              ignore(
-                insert_run_snapshot(
-                  tx,
-                  scope.id,
-                  actor.id,
-                  path,
-                  if definition.name.is_empty() {
-                    path
-                  } else {
-                    definition.name
-                  },
-                  branch,
-                  sha,
-                  pin,
-                  source,
-                  definition,
-                  context=Some(context),
-                  event_id=id,
-                ),
-              )
+          @runtime.with_source_archive(git_dir, pin, sha, definition, () => {
+            ignore(@runtime.require_run_author(pool, actor, scope.repo))
+            pool.with_client(client => {
+              client.with_transaction(tx => {
+                ignore(
+                  insert_run_snapshot(
+                    tx,
+                    scope.id,
+                    actor.id,
+                    path,
+                    if definition.name.is_empty() {
+                      path
+                    } else {
+                      definition.name
+                    },
+                    branch,
+                    sha,
+                    pin,
+                    source,
+                    definition,
+                    context=Some(context),
+                    event_id=id,
+                  ),
+                )
+              })
             })
+            ((), true)
           })
         } catch {
           @workflow.InvalidWorkflow(message) | @domain.BadRequest(message~) =>
