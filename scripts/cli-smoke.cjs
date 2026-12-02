@@ -120,12 +120,24 @@ async function main() {
   const dispatchResult = cli(dispatch, execute);
   assert.match(dispatchResult.event_id, /^[1-9][0-9]*$/);
   assert.deepEqual(cli(dispatch, execute), dispatchResult);
+  const body = path.join(temp, 'body.md');
+  fs.writeFileSync(body, 'Review this CLI workflow.\nSecond line.');
+  const mr = cli(['mr', 'create', '--title', 'CLI MR', '--source', 'feature', '--target', 'main', '--body-file', body]);
+  const reader = await tokenFile('read', 'repository-reader');
+  const reviewHead = cli(['mr', 'diff', mr.number, '--version', mr.version], reader).head_sha;
+  assert.equal(reviewHead, source);
+  assert.deepEqual(cli(['repo', 'branches'], reader).items.map(item => item.name), ['feature', 'main']);
+  const pinnedTree = cli(['repo', 'tree', '--ref', reviewHead], reader);
+  assert.equal(pinnedTree.sha, source);
+  assert.deepEqual(pinnedTree.items.map(item => item.name), ['.github', 'README.md']);
+  assert.deepEqual(cli(['repo', 'file', 'README.md', '--ref', reviewHead], reader), {
+    sha: source, path: 'README.md', size: '8', encoding: 'utf-8', content: 'feature\n',
+  });
+  assert.deepEqual(cli(['repo', 'log', '--ref', reviewHead], reader).items.map(item => item.sha), [source, initial]);
   if (process.argv.includes('--repository-only')) {
     await repositoryAcceptance(base, cliEnv, write, tokenFile);
     return;
   }
-  const body = path.join(temp, 'body.md');
-  fs.writeFileSync(body, 'Review this CLI workflow.\nSecond line.');
   const issue = cli(['issue', 'create', '--title', 'Track CLI', '--body-file', body, '--assignee', '1']);
   assert.equal(issue.number, '1');
   assert.equal(cli(['issue', 'list']).items.length, 1);
@@ -143,7 +155,6 @@ async function main() {
   assert.equal(cleared.assignee_id, '0');
   cli(['issue', 'close', '1', '--edit-version', cleared.edit_version]);
   assert.equal(cli(['issue', 'view', '1']).issue.status, 'closed');
-  const mr = cli(['mr', 'create', '--title', 'CLI MR', '--source', 'feature', '--target', 'main', '--body-file', body]);
   assert.equal(mr.number, '1');
   assert.equal(mr.version, '1');
   assert.equal(cli(['mr', 'list']).items.length, 1);

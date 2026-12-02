@@ -180,6 +180,34 @@ fn tool_catalog() -> Array[Tool] {
       optional: [],
     },
     {
+      name: "moonhub_list_repository_branches",
+      description: "List branches in a repository. Use page to continue when has_more is true.",
+      permission: "read",
+      required: ["repository"],
+      optional: ["page"],
+    },
+    {
+      name: "moonhub_get_repository_tree",
+      description: "List one directory at a branch, tag or full commit SHA. Omit ref for the default branch and path for the root. The returned SHA pins subsequent reads.",
+      permission: "read",
+      required: ["repository"],
+      optional: ["ref", "path", "page"],
+    },
+    {
+      name: "moonhub_get_repository_file",
+      description: "Read a repository file of up to 256 KiB. Omit ref for the default branch. Inspect encoding for UTF-8 text or base64 bytes.",
+      permission: "read",
+      required: ["repository", "path"],
+      optional: ["ref"],
+    },
+    {
+      name: "moonhub_list_repository_commits",
+      description: "List commits starting from a branch, tag or full commit SHA. Omit ref for the default branch. Use page to continue when has_more is true.",
+      permission: "read",
+      required: ["repository"],
+      optional: ["ref", "page"],
+    },
+    {
       name: "moonhub_create_repository",
       description: "Queue an empty repository in a personal or organization namespace. Visibility defaults to private. Poll moonhub_get_repository until state is ready before pushing.",
       permission: "write",
@@ -515,6 +543,27 @@ async fn invoke_tool(
           addresses,
         ),
       )
+    "moonhub_list_repository_branches"
+    | "moonhub_get_repository_tree"
+    | "moonhub_get_repository_file"
+    | "moonhub_list_repository_commits" => {
+      let repo = tool_repo(args)
+      let revision = match args.get("ref") {
+        Some(String(value)) => Some(value)
+        _ => None
+      }
+      let request : @repository.ContentRequest = match name {
+        "moonhub_list_repository_branches" => Branches(tool_page(args))
+        "moonhub_get_repository_tree" =>
+          Tree(revision, string_arg(args, "path", fallback=""), tool_page(args))
+        "moonhub_get_repository_file" =>
+          File(revision, string_arg(args, "path"))
+        _ => Log(revision, tool_page(args))
+      }
+      return @repository.read_repository_content(
+        pool, root, actor, repo, request,
+      )
+    }
     "moonhub_create_repository" =>
       return @dto.repository_json(
         @repository.create_empty_repository(

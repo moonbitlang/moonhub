@@ -8,6 +8,7 @@ import {
   "hackwaly/moonhub/identity",
   "moonbitlang/async",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -60,6 +61,8 @@ pub fn pipeline_push_enabled(@database.Database, @domain.CurrentUser, @domain.Re
 pub async fn push_mirror_action(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String) -> Unit
 
 pub fn push_mirrors(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[PushMirror] raise
+
+pub async fn read_repository_content(@database.Database, String, @domain.CurrentUser, @domain.RepoId, ContentRequest) -> @json.Json
 
 pub fn readable_repository_scope(@database.Database, @domain.CurrentUser?, @domain.RepoId) -> RepositoryScope raise
 
@@ -140,6 +143,13 @@ pub async fn[A] with_repository_write(@database.Database, String, @domain.Curren
 // Errors
 
 // Types and methods
+pub(all) enum ContentRequest {
+  Branches(Int64)
+  Tree(String?, String, Int64)
+  File(String?, String)
+  Log(String?, Int64)
+}
+
 pub(all) struct MirrorAttempt {
   status : String
   error : String

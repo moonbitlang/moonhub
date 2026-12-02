@@ -6,7 +6,7 @@ fn command_groups() -> Array[(String, Array[String])] {
   [
     ("auth", ["setup", "login", "status", "logout"]),
     ("api", []),
-    ("repo", ["create", "view"]),
+    ("repo", ["create", "view", "branches", "tree", "file", "log"]),
     ("ssh-key", ["add", "list", "delete"]),
     (
       "mr",
@@ -80,7 +80,7 @@ fn client_option(
     about=option_description(name, group~),
     env?,
     default_values?,
-    global=name != "timeout",
+    global=name != "timeout" && name != "ref",
     hidden~,
     required=required_action_options(group, action).contains(name),
   )
@@ -91,6 +91,10 @@ fn action_options(group : String, action : String) -> Array[String] {
   match (group, action) {
     ("mr" | "issue", "list") => ["status", "page"]
     ("repo", "create") => ["visibility"]
+    ("repo", "branches") => ["page"]
+    ("repo", "tree") => ["ref", "path", "page"]
+    ("repo", "file") => ["ref"]
+    ("repo", "log") => ["ref", "page"]
     ("ssh-key", "add") => ["title", "key-file"]
     ("mr", "create") => ["title", "source", "target", "body-file"]
     ("mr", "diff") =>
@@ -244,6 +248,8 @@ fn command() -> @argparse.Command {
           let positional = match (group, action) {
             ("ssh-key", "delete") =>
               Some(("key-id", "SSH key ID from ssh-key list."))
+            ("repo", "file") =>
+              Some(("file-path", "Path to the file in the repository."))
             ("repo", _) =>
               Some(
                 (
@@ -305,7 +311,7 @@ fn command() -> @argparse.Command {
                   @argparse.PositionArg(
                     name,
                     about~,
-                    num_args=if group == "repo" {
+                    num_args=if group == "repo" && action != "file" {
                       @argparse.ValueRange(lower=0, upper=1)
                     } else {
                       @argparse.ValueRange::single()

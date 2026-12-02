@@ -41,14 +41,7 @@ pub async fn Blob::preview(
   line_limit : Int32,
 ) -> String? {
   guard self.size <= byte_limit.to_int64() else { return None }
-  let bytes = @async.with_timeout(5000, () => {
-    bounded_process(
-      "git",
-      git_args(self.git_dir, ["cat-file", "blob", self.object_id]),
-      "",
-      byte_limit,
-    )
-  })
+  let bytes = self.read_bytes(byte_limit)
   let mut lines = 1
   for byte in bytes {
     if byte == b'\x00' {
@@ -62,6 +55,18 @@ pub async fn Blob::preview(
   Some(@utf8.decode(bytes)) catch {
     @utf8.Malformed(_) => None
   }
+}
+
+///|
+pub async fn Blob::read_bytes(self : Blob, byte_limit : Int32) -> Bytes {
+  @async.with_timeout(5000, () => {
+    bounded_process(
+      "git",
+      git_args(self.git_dir, ["cat-file", "blob", self.object_id]),
+      "",
+      byte_limit,
+    )
+  })
 }
 
 ///|

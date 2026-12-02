@@ -82,3 +82,70 @@ async test "MCP repository tools share namespace permissions and provisioning me
     assert_true(hidden is { "result": { "isError": True, .. }, .. })
   })
 }
+
+///|
+async test "MCP repository content tools all support read tokens" {
+  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let reader = @identity.create_access_token(pool, alice, "reader", "read", 1)
+    let outsider = @identity.create_access_token(
+      pool, bob, "outsider", "read", 1,
+    )
+    let dir = root + "/alice/demo.git"
+    let base = @gitops.branch_sha(dir, "master")
+    ignore(
+      @test_support.merge_test_commit(
+        dir,
+        "feature/review",
+        base,
+        "for review\n",
+        preserve_files=true,
+      ),
+    )
+    let scope = @repository.repository_scope(pool, alice, {
+      owner: "alice",
+      name: "demo",
+    })
+    let mr = @collaboration.create_merge_request(
+      pool, scope, dir, alice, "Read MR source", "", "feature/review", "master",
+      false,
+    )
+    let sha = @collaboration.merge_revision(pool, mr).source_sha
+    let tools : Array[(String, Map[String, Json])] = [
+      ("moonhub_list_repository_branches", { "page": Json("1") }),
+      ("moonhub_get_repository_tree", { "ref": Json(sha), "path": Json("src") }),
+      (
+        "moonhub_get_repository_file",
+        { "ref": Json(sha), "path": Json("README.md") },
+      ),
+      ("moonhub_list_repository_commits", { "ref": Json("feature/review") }),
+    ]
+    for entry in tools {
+      let (name, args) = entry
+      args["repository"] = Json("alice/demo")
+      let (status, response) = mcp_tool(port, reader, name, args)
+      assert_eq(status, 200)
+      guard response
+        is {
+          "result": {
+            "isError": False,
+            "structuredContent": Object(result),
+            ..
+          },
+          ..
+        } else {
+        fail(response.stringify())
+      }
+      match name {
+        "moonhub_get_repository_file" =>
+          assert_eq(result.get("content"), Some(Json("for review\n")))
+        "moonhub_list_repository_branches" =>
+          assert_true(result.get("items") is Some(Array(_)))
+        _ => assert_eq(result.get("sha"), Some(Json(sha)))
+      }
+      let (_, denied) = mcp_tool(port, outsider, name, args)
+      assert_true(denied is { "result": { "isError": True, .. }, .. })
+    }
+  })
+}

@@ -24,6 +24,7 @@ fn option_description(name : String, group~ : String = "") -> String {
       "Private file containing an mh_ token; overrides MOONHUB_TOKEN and saved login."
     "repo" =>
       "Exact repository name as OWNER/NAME. Otherwise infer from origin matching the server."
+    "ref" => "Branch, tag or full commit SHA. Defaults to the repository HEAD."
     "page" =>
       "Page number starting at 1; request the next page when has_more is true."
     "status" => "open or closed; MR lists also accept merged."
@@ -91,11 +92,15 @@ fn command_description(group : String, action : String) -> String {
   match (group, action) {
     ("auth", "") => "Set up access tokens, sign in, check identity or sign out."
     ("repo", "") =>
-      "Create a repository in a namespace you manage, or show its state and SSH clone URL."
+      "Create repositories or inspect repository metadata and contents."
     ("repo", "create") =>
       "Create an empty OWNER/NAME repository and wait briefly for provisioning. Requires a write token and namespace management access."
     ("repo", "view") =>
       "Show visibility, provisioning state, default branch and SSH clone URL."
+    ("repo", "branches") => "List repository branches."
+    ("repo", "tree") => "List the root or a directory at a repository revision."
+    ("repo", "file") => "Read a file at a repository revision."
+    ("repo", "log") => "List commits from a repository revision."
     ("ssh-key", "") =>
       "Manage your account's SSH keys with a token that has ssh permission."
     ("ssh-key", "add") =>
@@ -212,8 +217,10 @@ fn command_examples(group : String, action : String) -> String {
       "moonhub auth status --json\nMOONHUB_SERVER and MOONHUB_TOKEN can supply credentials without saving a login."
     ("auth", "logout") =>
       "moonhub auth logout\nServer-side revocation: open YOUR_SERVER/-/settings/tokens."
-    ("repo", "" | "create") =>
+    ("repo", "create") =>
       "moonhub repo create OWNER/NAME --visibility private\ngit remote add origin CLONE_URL\ngit push -u origin main feature\nmoonhub mr create --repo OWNER/NAME --source feature --target main --title 'Add feature'\nPush your local main and feature branches over SSH after provisioning reports ready."
+    ("repo", "" | "branches" | "tree" | "file" | "log") =>
+      "moonhub repo branches --repo OWNER/NAME\nmoonhub repo tree --ref release/stable --path src --json\nmoonhub repo file README.md --ref release/stable --json\nmoonhub repo log --ref release/stable --page 2"
     ("repo", "view") =>
       "moonhub repo view OWNER/NAME --json\nstate is ready, pending, running or failed. clone_url is null until the server's SSH address is configured."
     ("ssh-key", "" | "add") =>

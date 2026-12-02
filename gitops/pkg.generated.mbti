@@ -19,6 +19,12 @@ pub async fn commit_comparison(String, String) -> (String, String)
 
 pub async fn compare_branches(String, String, String) -> Revision
 
+pub async fn content_branches(String) -> Array[(String, String)]
+
+pub async fn content_log(String, String, Int64, Int32) -> Array[CommitInfo]
+
+pub async fn content_tree(String, String, String) -> Array[TreeEntry]?
+
 pub async fn default_ref(String) -> String
 
 pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : String) -> @protocol.Options raise
@@ -50,6 +56,8 @@ pub async fn merged_tree(String, Revision) -> String
 pub fn parse_commit_line(String) -> CommitInfo?
 
 pub async fn read_blob(String, String, String) -> String
+
+pub async fn resolve_content_commit(String, String?) -> String?
 
 pub async fn resolve_ref(String, String?) -> String
 
@@ -95,6 +103,7 @@ pub struct Blob {
   // private fields
 }
 pub async fn Blob::preview(Self, Int32, Int32) -> String?
+pub async fn Blob::read_bytes(Self, Int32) -> Bytes
 pub async fn Blob::stream(Self, async (Bytes) -> Unit) -> Unit
 
 pub struct CommitInfo {

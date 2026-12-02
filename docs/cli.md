@@ -234,6 +234,32 @@ Use the `CLONE_URL` printed by `repo create`. The REST endpoints are
 `POST /-/api/v1/repos` with `owner`, `name` and optional `visibility`, and
 `GET /-/api/v1/repos/OWNER/NAME`.
 
+## Read repository contents
+
+```sh
+moonhub repo branches --repo OWNER/NAME --json
+moonhub repo tree --repo OWNER/NAME --ref release/stable --path src --json
+moonhub repo file src/main.mbt --repo OWNER/NAME --ref SHA --json
+moonhub repo log --repo OWNER/NAME --ref SHA --page 2 --json
+```
+
+All four commands accept a read token with access to the repository. Tree, file,
+and log default to the repository HEAD. They accept a branch, a tag, or a full
+commit SHA reachable from a branch or tag. Use the returned `sha` to pin
+subsequent reads. List commands return up to 50 entries per page and report
+`has_more`. Positive page numbers start at 1.
+
+File reads accept UTF-8 repository-relative paths and return up to 256 KiB. Read the
+JSON `encoding` field before interpreting `content`. It is `utf-8` for text or
+`base64` for binary data. JSON mode preserves the full text, including control
+characters that the terminal display strips.
+
+The REST equivalents are `GET /repos/OWNER/NAME/branches`,
+`GET /repos/OWNER/NAME/tree`, `GET /repos/OWNER/NAME/file`, and
+`GET /repos/OWNER/NAME/commits`, relative to `/-/api/v1`. Pass `ref`, `path`,
+and `page` as applicable query parameters. `path` is required for file reads.
+Omit it for a root tree listing.
+
 ## Account SSH keys
 
 The `ssh-key` commands require a token with `ssh` permission and manage keys

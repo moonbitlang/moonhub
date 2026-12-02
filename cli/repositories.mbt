@@ -24,6 +24,18 @@ async fn run_repository(
     None => discover_repo(server)
   }
   let path = "/repos/" + repo.path()
+  if action is ("branches" | "tree" | "file" | "log") {
+    run_repository_content(
+      action,
+      path,
+      matches,
+      options,
+      server,
+      token,
+      allow_http~,
+    )
+    return 0
+  }
   let mut result = if create {
     let visibility = required(matches, "visibility")
     guard visibility == "private" || visibility == "public" else {

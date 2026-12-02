@@ -101,6 +101,14 @@ const server = http.createServer(async (request, response) => {
     response.end(JSON.stringify(repository(name, 'pending')));
   } else if (request.url === '/-/api/v1/repos/fixture/demo') {
     response.end(JSON.stringify(repository('demo', repositoryReads++ === 0 ? 'running' : 'ready')));
+  } else if (request.url === repositoryPrefix + '/branches?page=2') {
+    response.end(JSON.stringify({ items: [{ name: 'release/stable', sha: 'a'.repeat(40) }], has_more: false }));
+  } else if (request.url === repositoryPrefix + '/tree?ref=release%2Fstable&page=1&path=src') {
+    response.end(JSON.stringify({ items: [{ name: 'a & b.mbt', type: 'blob', sha: 'b'.repeat(40) }], has_more: false }));
+  } else if (request.url === repositoryPrefix + '/file?ref=release%2Fstable&path=src%2Fa%20%26%20b.mbt') {
+    response.end(JSON.stringify({ content: 'fixture\n', encoding: 'utf-8' }));
+  } else if (request.url === repositoryPrefix + '/commits?page=1') {
+    response.end(JSON.stringify({ items: [{ sha: 'a'.repeat(40), subject: 'Initial commit' }], has_more: false }));
   } else if (request.url === '/-/api/v1/repos/fixture/failed') {
     response.end(JSON.stringify(repository('failed', 'failed')));
   } else if (request.url === '/-/api/v1/user/ssh-keys' && request.method === 'POST') {
@@ -304,6 +312,15 @@ async function main() {
   assert.doesNotMatch(failedText.stdout, /Created|git push/);
   const viewed = await cli(['repo', 'view', ...connection]);
   assert.deepEqual(JSON.parse(viewed.stdout), repository('demo', 'ready'));
+  const branches = await cli(['repo', 'branches', '--page', '2', ...connection]);
+  assert.equal(JSON.parse(branches.stdout).items[0].name, 'release/stable');
+  const tree = await cli(['repo', 'tree', '--ref', 'release/stable', '--path', 'src', ...connection]);
+  assert.equal(JSON.parse(tree.stdout).items[0].name, 'a & b.mbt');
+  const fileArgs = ['repo', 'file', 'src/a & b.mbt', '--ref', 'release/stable'];
+  assert.equal(JSON.parse((await cli([...fileArgs, ...connection])).stdout).content, 'fixture\n');
+  assert.equal((await cli([...fileArgs, ...connection.slice(0, -1)])).stdout, 'fixture\n');
+  const log = await cli(['repo', 'log', ...connection]);
+  assert.equal(JSON.parse(log.stdout).items[0].subject, 'Initial commit');
   const keyFile = path.join(temp, 'key.pub');
   fs.writeFileSync(keyFile, '-----BEGIN OPENSSH PRIVATE KEY-----\nfixture\n');
   const beforeKey = requests.length;
