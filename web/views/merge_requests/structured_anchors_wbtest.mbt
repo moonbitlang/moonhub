@@ -80,6 +80,18 @@ async test "old comment and source links locate later file pages for add delete 
       )
       let latest = @collaboration.refresh_merge_request(pool, scope, dir, mr)
       assert_eq(latest.version, 2L)
+      let (thread, reply, _, _) = targets[0]
+      let (conversation, timeline) = @web_testkit.http_get_path_with_cookie(
+        port,
+        "/alice/demo/merge-requests/1?tab=discussion&version=2&discussion=\{thread}&comment=\{reply}",
+        cookie,
+      )
+      assert_eq(conversation.code, 200)
+      assert_true(
+        timeline.contains("Conversation <span class=\"pr-tab-count\">8</span>"),
+      )
+      assert_true(timeline.contains("id=\"comment-\{reply}\""))
+      assert_true(timeline.contains("?tab=changes&amp;version=1"))
       for (id, reply, file_id, commit) in targets {
         for
           suffix in ["&comment=\{reply}", "&code=\{id}&page=1&file_id=\{base}"] {

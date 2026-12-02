@@ -44,6 +44,12 @@ async test "MR Changes selects a commit in context and preserves historical revi
     assert_true(selected.contains("-one\n+two"))
     assert_true(selected.contains("Compared with parent"))
     assert_true(
+      selected.contains("Commits <span class=\"pr-tab-count\">2</span>"),
+    )
+    assert_true(
+      selected.contains("Files changed <span class=\"pr-tab-count\">1</span>"),
+    )
+    assert_true(
       selected.contains("Reviews apply to the entire pull request version."),
     )
     assert_true(selected.contains("name=\"version\" value=\"1\""))

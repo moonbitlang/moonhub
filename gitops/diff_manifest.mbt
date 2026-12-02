@@ -180,6 +180,16 @@ async fn DiffExecutor::manifest_files(
 }
 
 ///|
+pub async fn DiffExecutor::changed_file_count(
+  self : DiffExecutor,
+  git_dir : String,
+  base_sha : String,
+  head_sha : String,
+) -> Int32 {
+  self.manifest_files(git_dir, base_sha, head_sha).length()
+}
+
+///|
 fn manifest_page(
   git_dir : String,
   base_sha : String,

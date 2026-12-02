@@ -74,6 +74,7 @@ fn load_merge_discussions(
   selected : Int64?,
   anchor_version : Int64,
   comparison : @gitops.RevisionComparison?,
+  timeline_roots : Array[Int64]?,
 ) -> Array[MergeDiscussion] raise {
   require_discussion_access(pool, scope, actor, mr, false)
   guard page > 0L && page <= 100000L else {
@@ -94,6 +95,15 @@ fn load_merge_discussions(
       client.query_all(
         "\{discussion_select} WHERE d.merge_request_id = ? AND d.id = ?",
         params=[mr.id, id],
+      )
+    } else if timeline_roots is Some(ids) {
+      if ids.is_empty() {
+        return []
+      }
+      let list = ids.map(id => id.to_string()).join(",")
+      client.query_all(
+        "\{discussion_select} WHERE d.merge_request_id = ? AND d.id IN (\{list})",
+        params=[mr.id],
       )
     } else {
       client.query_all(
@@ -193,6 +203,7 @@ pub fn list_merge_discussions(
     None,
     anchor_version,
     comparison,
+    None,
   )
 }
 
@@ -215,7 +226,87 @@ pub fn merge_discussion(
     Some(id),
     0L,
     None,
+    None,
   )[0]
+}
+
+///|
+pub fn merge_conversation_count(
+  pool : @database.Database,
+  mr : MergeRequest,
+) -> Int64 raise {
+  pool.with_client(client => {
+    client
+    .query_one(
+      "SELECT COUNT(*) AS count FROM merge_activity WHERE merge_request_id = ? AND (kind = 'comment' OR (kind IN ('approved', 'changes_requested', 'withdrawn') AND trim(body, char(9,10,11,12,13,32)) <> ''))",
+      params=[mr.id],
+    )
+    .get_name("count")
+  })
+}
+
+///|
+pub fn merge_conversation(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+  before~ : Int64?,
+  filter~ : String,
+  selected~ : Int64?,
+  reply_page~ : Int64,
+) -> Array[(MergeActivity, MergeDiscussion?)] raise {
+  require_discussion_access(pool, scope, actor, mr, false)
+  // Replies live inside their root. Opened is represented by the opening card.
+  let sql =
+    #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
+    #|FROM merge_activity a LEFT JOIN "user" u ON u.id = a.actor_id
+    #|LEFT JOIN merge_discussion d ON d.id = a.id
+    #|WHERE a.merge_request_id = ? AND a.kind <> 'opened'
+    #|AND (a.discussion_id IS NULL OR a.discussion_id = a.id)
+    #|AND (? = 0 OR a.id < ?)
+    #|AND (? = 0 OR a.id <= ?)
+    #|AND (? = 'all' OR d.resolved = ? OR a.id = ?)
+    #|ORDER BY a.id DESC LIMIT 51
+  let cursor = before.unwrap_or(0L)
+  let target = selected.unwrap_or(0L)
+  let entries = pool.with_client(client => {
+    client
+    .query_all(sql, params=[
+      mr.id,
+      cursor,
+      cursor,
+      target,
+      target,
+      filter,
+      filter == "resolved",
+      target,
+    ])
+    .map(MergeActivity::from_discussion_row)
+  })
+  let roots = entries.filter_map(item => {
+    item.discussion_id.filter(id => id == item.id && Some(id) != selected)
+  })
+  let threads : Map[Int64, MergeDiscussion] = Map([])
+  for
+    thread in load_merge_discussions(
+      pool,
+      scope,
+      actor,
+      mr,
+      "all",
+      1L,
+      None,
+      0L,
+      None,
+      Some(roots),
+    ) {
+    threads[thread.id] = thread
+  }
+  if selected is Some(id) {
+    threads[id] = merge_discussion(pool, scope, actor, mr, id, page=reply_page)
+  }
+  entries.map(item => (item, threads.get(item.id)))
 }
 
 ///|

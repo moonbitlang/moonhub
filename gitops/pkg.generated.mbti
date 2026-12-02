@@ -55,6 +55,8 @@ pub async fn resolve_ref(String, String?) -> String
 
 pub async fn resolve_ref_path(String, String, String) -> (String, String)
 
+pub async fn revision_commit_count(String, Revision) -> Int64
+
 pub async fn revision_commits(String, Revision, Int64) -> Array[CommitInfo]
 
 pub async fn revision_comparison(String, Revision, String?) -> RevisionComparison
@@ -131,6 +133,7 @@ pub struct DiffExecutor {
   mut last_termination : String
   // private fields
 }
+pub async fn DiffExecutor::changed_file_count(Self, String, String, String) -> Int32
 pub async fn DiffExecutor::execute(Self, String, async () -> @protocol.Request) -> @protocol.Document
 pub async fn DiffExecutor::file(Self, String, DiffManifest, String, @protocol.Options) -> FileDiff
 pub async fn DiffExecutor::locate_anchor(Self, String, DiffAnchor) -> (DiffManifest, String)?
