@@ -248,7 +248,7 @@ fn require_merge_editor(
     raise @domain.NotFound(message="merge request not found")
   }
   guard expected == mr.edit_version else {
-    raise @domain.BadRequest(
+    raise @domain.StaleVersion(
       message="merge request changed; reload before saving",
     )
   }
@@ -347,7 +347,7 @@ pub async fn update_merge_request(
         ],
       )
       guard changed == 1 else {
-        raise @domain.BadRequest(
+        raise @domain.StaleVersion(
           message="merge request changed; reload before saving",
         )
       }
@@ -585,7 +585,7 @@ pub fn submit_merge_review(
     raise @domain.BadRequest(message="comment is too long")
   }
   guard version == mr.version else {
-    raise @domain.BadRequest(
+    raise @domain.StaleVersion(
       message="the branches changed; reload and review the current version",
     )
   }
@@ -738,7 +738,7 @@ pub fn enqueue_merge(
     raise @domain.Forbidden(message="team owner or admin required to merge")
   }
   guard version == mr.version else {
-    raise @domain.BadRequest(
+    raise @domain.StaleVersion(
       message="branches changed; review the current version before merging",
     )
   }
@@ -747,7 +747,7 @@ pub fn enqueue_merge(
   // that inspected an MR before its first closing directive was added.
   if edit_version is Some(expected) {
     guard expected == mr.edit_version else {
-      raise @domain.BadRequest(
+      raise @domain.StaleVersion(
         message="merge request metadata changed; reload closing_issue_numbers and edit_version before merging",
       )
     }

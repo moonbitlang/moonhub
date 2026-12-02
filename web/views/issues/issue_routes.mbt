@@ -286,7 +286,8 @@ pub let issues_module : @moonback.Module = Module(ctx => {
         issue_assignee_value(form),
         form.get("body").unwrap_or(""),
       ) catch {
-        @domain.BadRequest(message~) if action == "edit" => {
+        @domain.BadRequest(message~) | @domain.StaleVersion(message~) if action ==
+          "edit" => {
           res.send_html(
             render_issue_form(
               assets,
@@ -304,7 +305,7 @@ pub let issues_module : @moonback.Module = Module(ctx => {
           )
           return
         }
-        @domain.BadRequest(message~) => {
+        @domain.BadRequest(message~) | @domain.StaleVersion(message~) => {
           send_issue_detail(
             req,
             res,

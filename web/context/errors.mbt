@@ -1,4 +1,21 @@
 ///|
+// Public errors shared by the collaboration REST and MCP transports.
+pub fn client_error(err : Error) -> (Int32, String, String)? {
+  match err {
+    @domain.Unauthorized(message~) => Some((401, "unauthorized", message))
+    @domain.Forbidden(message~) => Some((403, "forbidden", message))
+    @domain.NotFound(message~) => Some((404, "not_found", message))
+    @domain.BadRequest(message~) => Some((400, "invalid_request", message))
+    @domain.StaleVersion(message~) => Some((400, "stale_version", message))
+    @gitops.DiffFailure(message) => Some((503, "diff_unavailable", message))
+    @runtime.Conflict(message) => Some((409, "conflict", message))
+    @gitops.Failure(message~) =>
+      Some((400, "git_error", @domain.public_merge_block_reason(message)))
+    _ => None
+  }
+}
+
+///|
 pub fn app_error_middleware(
   asset_path_map : Map[String, String],
   browser_access? : BrowserAccess,
@@ -16,8 +33,9 @@ pub fn app_error_middleware(
         next(req, tracked) catch {
           err => {
             let (status, message) = match err {
-              @domain.BadRequest(message~) | @gitops.Failure(message~) =>
-                (400, message)
+              @domain.BadRequest(message~)
+              | @domain.StaleVersion(message~)
+              | @gitops.Failure(message~) => (400, message)
               @gitops.DiffFailure(message) => (503, message)
               @domain.Unauthorized(message~) => (401, message)
               @domain.Forbidden(message~) => (403, message)

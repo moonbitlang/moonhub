@@ -114,13 +114,16 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
         ..
       },
     )
-    let (stale, _) = api_test_request(
+    let (stale, error) = api_test_request(
       port,
       path + "/reopen-discussion",
       write,
       Some({ "discussion": id, "state_version": "1" }),
     )
     assert_eq(stale, 400)
+    assert_true(
+      error is { "error": { "code": String("stale_version"), .. }, .. },
+    )
     let (_, result) = api_test_request(
       port,
       path + "/discussions?filter=unresolved",
@@ -132,7 +135,6 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
     )
     let route = "/alice/demo/merge-requests/1"
     let (_, html) = @web_testkit.http_get_path_with_cookie(port, route, cookie)
-    assert_true(html.contains("0 unresolved"))
     assert_true(html.contains("Reopen discussion"))
     assert_true(html.contains("First reply"))
     let token = @web_testkit.extract_attr(

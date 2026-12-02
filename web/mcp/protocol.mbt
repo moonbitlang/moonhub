@@ -633,18 +633,20 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                   })
                 } catch {
                   err => {
-                    let message = match err {
-                      @domain.BadRequest(message~)
-                      | @domain.Forbidden(message~)
-                      | @domain.NotFound(message~) => message
-                      @gitops.DiffFailure(message) => message
-                      @runtime.Conflict(message) => message
-                      @gitops.Failure(message~) =>
-                        @domain.public_merge_block_reason(message)
-                      _ => raise err
+                    guard @web_context.client_error(err)
+                      is Some((status, code, message)) &&
+                      status != 401 else {
+                      raise err
                     }
                     complete_result({
                       "content": [{ "type": "text", "text": message }],
+                      "structuredContent": {
+                        "error": {
+                          "status": status,
+                          "code": code,
+                          "message": message,
+                        },
+                      },
                       "isError": true,
                     })
                   }
@@ -665,10 +667,10 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
             (status, rpc_error(id, code, message, data))
           @domain.Unauthorized(message~) => {
             headers.set("WWW-Authenticate", "Bearer realm=\"moonhub\"")
-            (401, rpc_error(id, 401, message, None))
+            (401, rpc_error(id, 401, message, Some({ "code": "unauthorized" })))
           }
           @domain.Forbidden(message~) =>
-            (403, rpc_error(id, 403, message, None))
+            (403, rpc_error(id, 403, message, Some({ "code": "forbidden" })))
           @domain.BadRequest(message~) =>
             (400, rpc_error(id, -32602, message, None))
           _ =>

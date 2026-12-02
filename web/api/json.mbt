@@ -135,16 +135,8 @@ fn page(req : @moonback.Request) -> Int64 raise {
 
 ///|
 fn api_error(err : Error) -> (Int32, Json) {
-  let (status, code, message) = match err {
-    @domain.Unauthorized(message~) => (401, "unauthorized", message)
-    @domain.Forbidden(message~) => (403, "forbidden", message)
-    @domain.NotFound(message~) => (404, "not_found", message)
-    @domain.BadRequest(message~) => (400, "invalid_request", message)
-    @gitops.DiffFailure(message) => (503, "diff_unavailable", message)
-    @runtime.Conflict(message) => (409, "conflict", message)
-    @gitops.Failure(message~) =>
-      (400, "git_error", @domain.public_merge_block_reason(message))
-    _ => (500, "internal_error", @domain.internal_error_message)
-  }
+  let (status, code, message) = @web_context.client_error(err).unwrap_or(
+    (500, "internal_error", @domain.internal_error_message),
+  )
   (status, { "error": { "code": code, "message": message } })
 }

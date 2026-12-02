@@ -69,13 +69,16 @@ async test "MR edit API retargets atomically and returns historical target conte
         ..
       },
     )
-    let (stale, _) = api_test_request(
+    let (stale, error) = api_test_request(
       port,
       path + "/edit",
       write,
       Some({ "target": "master", "edit_version": "1" }),
     )
     assert_eq(stale, 400)
+    assert_true(
+      error is { "error": { "code": String("stale_version"), .. }, .. },
+    )
     let (_, historic) = api_test_request(
       port,
       path + "/diff?version=1",

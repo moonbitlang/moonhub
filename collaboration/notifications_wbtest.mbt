@@ -52,7 +52,7 @@ async test "review requests are versioned idempotent and separate from the merge
     ignore(refresh_merge_request(pool, scope, git_dir, latest))
     assert_eq(unread_notification_count(pool, admin), count)
     try request_merge_review(pool, alice, scope, latest, admin.id, 1L) catch {
-      @domain.BadRequest(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("accepted stale request")

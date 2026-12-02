@@ -34,7 +34,7 @@ async test "comment deletion is scoped reversible and cannot change review decis
     try
       set_merge_comment_deleted(pool, scope, alice, mr, comment.id, 2L, true)
     catch {
-      @domain.BadRequest(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("wrong comment revision accepted")

@@ -1,6 +1,7 @@
 ///|
 pub(all) suberror AppError {
   BadRequest(message~ : String)
+  StaleVersion(message~ : String)
   Unauthorized(message~ : String)
   Forbidden(message~ : String)
   NotFound(message~ : String)

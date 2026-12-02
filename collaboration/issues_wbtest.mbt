@@ -39,7 +39,7 @@ async test "issues preserve authors assignees and reject stale edits" {
     try
       mutate_issue(pool, scope, alice, latest, 1L, "edit", "Stale", "", 0L, "")
     catch {
-      @domain.BadRequest(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("stale form overwrote newer issue content")

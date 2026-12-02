@@ -1,4 +1,4 @@
-// Exercise the same Wasm entry point used by moonx against an isolated API.
+// Exercise the standalone CLI entry point against an isolated API.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -21,8 +21,12 @@ const env = {
   MOONHUB_SERVER: '',
   MOONHUB_REPOSITORY: '',
 };
-const published = process.env.MOONHUB_CLI_PACKAGE;
-const executable = published || path.join(root, '_build/wasm/debug/build/cmd/moonhub/moonhub.wasm');
+const native = process.argv.includes('--native');
+const published = native ? undefined : process.env.MOONHUB_CLI_PACKAGE;
+const runtime = native ? 'Native' : 'Wasm';
+const executable = published || path.join(root, native
+  ? '_build/native/debug/build/cmd/moonhub/moonhub.exe'
+  : '_build/wasm/debug/build/cmd/moonhub/moonhub.wasm');
 const requests = [];
 let repositoryReads = 0;
 let revokedAt = null;
@@ -73,26 +77,34 @@ const server = http.createServer(async (request, response) => {
   } else if (request.url.startsWith('/-/api/v1/repos/fixture/demo/issues?')) {
     response.end(JSON.stringify({ items: [{ number: '1', title: 'Wasm CLI', status: 'open' }] }));
   } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/99') {
-    response.writeHead(403).end(JSON.stringify({ error: { message: 'denied\u001b[31m' } }));
+    response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied\u001b[31m' } }));
   } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/98') {
     response.end('invalid JSON');
   } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/97') {
     response.writeHead(401).end(JSON.stringify({ error: { message: 'token expired' } }));
   } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/96') {
     response.writeHead(409).end(JSON.stringify({ error: { message: 'stale version' } }));
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/95') {
+    response.writeHead(400).end(JSON.stringify({ error: { code: 'stale_version', message: 'reload' } }));
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/94') {
+    response.writeHead(502).end('<html>gateway error</html>');
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/93') {
+    // Exercise the real request deadline without sending response headers.
+    return;
   } else {
     response.writeHead(404).end(JSON.stringify({ error: { message: 'missing fixture' } }));
   }
 });
 
 async function cli(args, expected = 0, extraEnv = {}) {
-  const child = spawn(published ? 'moonx' : 'moonrun', [executable, '--', ...args], {
+  const command = native ? executable : published ? 'moonx' : 'moonrun';
+  const child = spawn(command, native ? args : [executable, '--', ...args], {
     cwd: temp, env: { ...env, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '', stderr = '';
   child.stdout.on('data', data => { stdout += data; });
   child.stderr.on('data', data => { stderr += data; });
-  const timeout = setTimeout(() => child.kill('SIGKILL'), 30000);
+  const timeout = setTimeout(() => child.kill('SIGKILL'), 40000);
   let code;
   try {
     code = await new Promise((resolve, reject) => {
@@ -135,7 +147,10 @@ async function main() {
   }
   assert.match((await cli(['unknown-command'], 2)).stderr, /unknown|unrecognized/i);
   const missing = await cli(['auth', 'status', '--json'], 2);
-  assert.match(missing.stderr, /No MoonHub server configured/);
+  assert.equal(missing.stdout, '');
+  const { error: setupError } = JSON.parse(missing.stderr);
+  assert.equal(setupError.code, 'invalid_input');
+  assert.match(setupError.message, /No MoonHub server configured/);
   assert.match(missing.stderr, /\/-\/settings\/tokens/);
   assert.match(missing.stderr, /auth login --server/);
   const missingToken = await cli(['auth', 'status', '--server', 'https://moonhub.example'], 2);
@@ -211,18 +226,48 @@ async function main() {
   assert.equal(requests.at(-1).body, '{}');
   const list = JSON.parse((await cli(['issue', 'list', ...connection])).stdout);
   assert.equal(list.items[0].number, '1');
-  const denied = await cli(['issue', 'view', '99', '--repo', 'fixture/demo', ...connection], 1);
+  const viewIssue = ['issue', 'view'];
+  const repo = ['--repo', 'fixture/demo'];
+  const textConnection = connection.slice(0, -1);
+  const denied = await cli([...viewIssue, '99', ...repo, ...textConnection], 1);
   assert.match(denied.stderr, /HTTP 403: denied/);
   assert.ok(!denied.stderr.includes('\u001b'), 'untrusted terminal escape was printed');
   assert.match(denied.stderr, /repository role/);
-  assert.match((await cli(['issue', 'view', '97', '--repo', 'fixture/demo', ...connection], 1)).stderr, /auth setup/);
-  assert.match((await cli(['issue', 'view', '96', '--repo', 'fixture/demo', ...connection], 1)).stderr, /latest view\/list --json/);
-  const malformed = await cli(['issue', 'view', '98', '--repo', 'fixture/demo', ...connection], 1);
-  assert.match(malformed.stderr, /invalid API JSON response/);
+  assert.match((await cli([...viewIssue, '97', ...repo, ...textConnection], 1)).stderr, /auth setup/);
+  assert.match((await cli([...viewIssue, '96', ...repo, ...textConnection], 1)).stderr, /latest view\/list --json/);
+  const cases = [
+    ['99', { status: 403, code: 'forbidden', message: 'denied [31m' }],
+    ['97', { status: 401, code: 'unauthorized', message: 'token expired' }],
+    ['96', { status: 409, code: 'conflict', message: 'stale version' }],
+    ['95', { status: 400, code: 'stale_version', message: 'reload' }],
+    ['94', { status: 502, code: 'http_error', message: 'request rejected' }],
+    ['92', { status: 404, code: 'not_found', message: 'missing fixture' }],
+    ['98', { status: 200, code: 'invalid_response', message: 'invalid API JSON response' }],
+  ];
+  await Promise.all([
+    ...cases.map(async ([number, error]) => {
+      const result = await cli([...viewIssue, number, ...repo, ...connection], 1);
+      assert.equal(result.stdout, '');
+      assert.deepEqual(JSON.parse(result.stderr), { error });
+    }),
+    (async () => {
+      const result = await cli([...viewIssue, ...repo, ...connection], 2);
+      assert.equal(result.stdout, '');
+      assert.equal(JSON.parse(result.stderr).error.code, 'invalid_input');
+    })(),
+    (async () => {
+      const result = await cli([...viewIssue, '93', ...repo, ...connection], 1);
+      assert.equal(result.stdout, '');
+      const { error } = JSON.parse(result.stderr);
+      assert.equal(error.code, 'timeout');
+      assert.ok(!Object.hasOwn(error, 'status'));
+      assert.equal(requests.filter(item => item.url.endsWith('/issues/93')).length, 1);
+    })(),
+  ]);
   assert.ok(requests.every(request => request.authorized));
   await cli(['auth', 'logout']);
   assert.ok(!fs.existsSync(credentials));
-  console.log('Wasm CLI smoke passed: auth, repository provisioning, account SSH keys, Git discovery and errors.');
+  console.log(runtime + ' CLI smoke passed: auth, repository provisioning, account SSH keys, Git discovery and errors.');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

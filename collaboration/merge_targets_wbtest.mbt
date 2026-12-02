@@ -91,13 +91,13 @@ async test "retargeting identical commits versions reviews and merges only the n
         pool, scope, dir, actor, mr, "Stale", "", "master", 1L,
       )
     catch {
-      @domain.BadRequest(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("stale edit accepted")
     }
     try enqueue_merge(pool, scope, actor, current, 1L) catch {
-      @domain.BadRequest(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("old revision accepted")

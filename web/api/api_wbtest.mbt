@@ -41,24 +41,30 @@ async test "user API token authentication scope repository isolation and version
     )
     let (status, _) = api_test_request(port, "/user", read, None)
     assert_eq(status, 200)
-    let (outside, _) = api_test_request(
+    let (outside, outside_error) = api_test_request(
       port,
       "/repos/alice/demo/mrs",
       outsider,
       None,
     )
     assert_eq(outside, 404)
+    assert_true(
+      outside_error is { "error": { "code": String("not_found"), .. }, .. },
+    )
     let (cookie, _) = @web_testkit.http_get_path_with_cookie(
       port, "/-/api/v1/user", alice_cookie,
     )
     assert_eq(cookie.code, 401)
-    let (denied, _) = api_test_request(
+    let (denied, denied_error) = api_test_request(
       port,
       "/repos/alice/demo/issues",
       read,
       Some({ "title": "Denied" }),
     )
     assert_eq(denied, 403)
+    assert_true(
+      denied_error is { "error": { "code": String("forbidden"), .. }, .. },
+    )
     let (created, json) = api_test_request(
       port,
       "/repos/alice/demo/issues",
@@ -67,6 +73,16 @@ async test "user API token authentication scope repository isolation and version
     )
     assert_eq(created, 200)
     assert_true(json is { "number": String("1"), .. })
+    let (stale_issue, issue_error) = api_test_request(
+      port,
+      "/repos/alice/demo/issues/1/close",
+      write,
+      Some({ "edit_version": "2" }),
+    )
+    assert_eq(stale_issue, 400)
+    assert_true(
+      issue_error is { "error": { "code": String("stale_version"), .. }, .. },
+    )
     let git_dir = "\{root}/alice/demo.git"
     ignore(
       @test_support.merge_test_commit(
@@ -91,13 +107,16 @@ async test "user API token authentication scope repository isolation and version
       Some({ "version": "1", "decision": "approved" }),
     )
     assert_eq(approved, 200)
-    let (stale, _) = api_test_request(
+    let (stale, error) = api_test_request(
       port,
       "/repos/alice/demo/mrs/1/review",
       reviewer,
       Some({ "version": "2", "decision": "approved" }),
     )
     assert_eq(stale, 400)
+    assert_true(
+      error is { "error": { "code": String("stale_version"), .. }, .. },
+    )
     let (execute_denied, _) = api_test_request(
       port,
       "/repos/alice/demo/mrs/1/approve-checks",
@@ -126,8 +145,11 @@ async test "user API token authentication scope repository isolation and version
       alice,
       @identity.access_tokens(pool, alice)[0].id,
     )
-    let (revoked, _) = api_test_request(port, "/user", write, None)
+    let (revoked, revoked_error) = api_test_request(port, "/user", write, None)
     assert_eq(revoked, 401)
+    assert_true(
+      revoked_error is { "error": { "code": String("unauthorized"), .. }, .. },
+    )
   })
 }
 

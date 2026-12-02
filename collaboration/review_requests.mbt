@@ -78,10 +78,12 @@ pub fn request_merge_review(
     )
   }
   require_mutable_merge(mr)
-  guard mr.status == "open" && !mr.draft && mr.version == version else {
-    raise @domain.BadRequest(
-      message="reload the current ready merge request before requesting a review",
-    )
+  let reload_message = "reload the current ready merge request before requesting a review"
+  guard mr.version == version else {
+    raise @domain.StaleVersion(message=reload_message)
+  }
+  guard mr.status == "open" && !mr.draft else {
+    raise @domain.BadRequest(message=reload_message)
   }
   guard reviewer != mr.author_id else {
     raise @domain.BadRequest(
@@ -95,7 +97,7 @@ pub fn request_merge_review(
           params=[mr.id, scope.id, version],
         )
         is Some(_) else {
-        raise @domain.BadRequest(
+        raise @domain.StaleVersion(
           message="merge request changed; reload before requesting a review",
         )
       }

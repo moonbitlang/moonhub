@@ -120,7 +120,7 @@ pub fn mutate_issue(
         )
       } else {
         guard expected == issue.edit_version else {
-          raise @domain.BadRequest(
+          raise @domain.StaleVersion(
             message="this issue changed; reload before saving",
           )
         }
@@ -151,7 +151,7 @@ pub fn mutate_issue(
           )
         }
         guard changed == 1 else {
-          raise @domain.BadRequest(
+          raise @domain.StaleVersion(
             message="this issue changed; reload before saving",
           )
         }

@@ -167,7 +167,20 @@ async test "MCP edits target branches with version checks and preserves omitted 
       "edit_version": Json("1"),
       "target": Json("master"),
     })
-    assert_true(stale is { "result": { "isError": True, .. }, .. })
+    assert_true(
+      stale
+      is {
+        "result": {
+          "isError": True,
+          "structuredContent": {
+            "error": { "code": String("stale_version"), .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
     assert_eq(
       @collaboration.require_merge_request(pool, scope, mr.number).target,
       "release",
@@ -456,8 +469,12 @@ async test "MCP authentication origin and media checks reject before business op
     let actor = @identity.active_user_by_name(pool, "alice")
     let read = @identity.create_access_token(pool, actor, "mcp", "read", 1)
     let request = mcp_request("tools/list", Map([]))
-    let (status, _) = mcp_http(port, "invalid", request)
+    let (status, data) = mcp_http(port, "invalid", request)
     assert_eq(status, 401)
+    assert_true(
+      data
+      is { "error": { "data": { "code": String("unauthorized"), .. }, .. }, .. },
+    )
     for
       (header, value) in [
         ("Origin", "https://attacker.invalid"),
@@ -512,11 +529,15 @@ async test "MCP issue mutations reuse repository access and optimistic concurren
       "write",
       1,
     )
-    let (status, _) = mcp_tool(port, read, "moonhub_create_issue", {
+    let (status, data) = mcp_tool(port, read, "moonhub_create_issue", {
       "repository": Json("alice/demo"),
       "title": Json("denied"),
     })
     assert_eq(status, 403)
+    assert_true(
+      data
+      is { "error": { "data": { "code": String("forbidden"), .. }, .. }, .. },
+    )
     let (status, data) = mcp_tool(port, outsider, "moonhub_create_issue", {
       "repository": Json("alice/demo"),
       "title": Json("denied"),
@@ -567,7 +588,20 @@ async test "MCP issue mutations reuse repository access and optimistic concurren
       "number": Json("1"),
       "edit_version": Json("1"),
     })
-    assert_true(stale is { "result": { "isError": True, .. }, .. })
+    assert_true(
+      stale
+      is {
+        "result": {
+          "isError": True,
+          "structuredContent": {
+            "error": { "code": String("stale_version"), .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
     let (_, data) = mcp_tool(port, write, "moonhub_close_issue", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
@@ -792,13 +826,26 @@ async test "MCP merge requests preserve version guards discussions and execution
     assert_true(
       @collaboration.merge_discussion(pool, scope, actor, mr, discussion.id).resolved,
     )
-    let (_, data) = mcp_tool(port, write, "moonhub_reopen_merge_discussion", {
+    let (_, stale) = mcp_tool(port, write, "moonhub_reopen_merge_discussion", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
       "discussion": Json(discussion.id.to_string()),
       "state_version": Json(discussion.state_version.to_string()),
     })
-    assert_true(data is { "result": { "isError": True, .. }, .. })
+    assert_true(
+      stale
+      is {
+        "result": {
+          "isError": True,
+          "structuredContent": {
+            "error": { "code": String("stale_version"), .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
     let (_, data) = mcp_tool(port, write, "moonhub_edit_merge_request", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
