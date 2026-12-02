@@ -577,6 +577,16 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     }
     @repository.authorize_repository(pool, actor, scope.repo, Read)
     reader.close()
+    let headers = @web_context.private_page_headers(
+      refresh=action_error is None &&
+        (mr.job_status == "pending" || mr.job_status == "running"),
+    ).to_mut()
+    if review_body is Some(_) {
+      headers.set(
+        "X-MoonHub-Recovery-Location",
+        "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{number}",
+      )
+    }
     res.send_html(
       render_merge_detail(
         assets,
@@ -623,10 +633,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         review_body~,
       ),
       status=if action_error is Some(_) { 400 } else { 200 },
-      headers=@web_context.private_page_headers(
-        refresh=action_error is None &&
-          (mr.job_status == "pending" || mr.job_status == "running"),
-      ),
+      headers=headers.to_immut(),
     )
   }
   ctx.get("/:owner/:repo/merge-requests/:number", async fn(req, res) {
