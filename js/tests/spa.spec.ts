@@ -199,6 +199,55 @@ test('a stale review from Files changed restores its comment after reload', asyn
   await expect(page.getByText(comment, { exact: true })).toBeVisible();
 });
 
+test('a rejected reply stays available after its thread leaves the current filter', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/alice/demo/merge-requests/new');
+  await hydrated(page);
+  await page.locator('select[name=source]').selectOption('moondiff-feature');
+  await page.locator('select[name=target]').selectOption('master');
+  await page.getByLabel('Title', { exact: true }).fill('Discussion recovery fixture');
+  await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
+  await expect(page).toHaveURL(/merge-requests\/\d+$/);
+  const detail = page.url();
+  const csrf = await page.locator('form[action$="/review"] input[name=csrf_token]').inputValue();
+  const created = await page.request.post(detail + '/inline-comment', {
+    form: {
+      csrf_token: csrf, version: '1', path: 'main.mbt',
+      side: 'new', start_line: '1', end_line: '1', body: 'Discussion to recover',
+    },
+    maxRedirects: 0,
+  });
+  expect(created.status()).toBe(303);
+  const id = new URL(created.headers().location, detail).searchParams.get('discussion')!;
+  await page.goto(detail + '?tab=discussion&version=1&filter=unresolved');
+  await hydrated(page);
+  const thread = page.locator('#discussion-' + id);
+  const reply = thread.locator('details.discussion-reply');
+  await reply.locator('summary').click();
+  const draft = '\nKeep my reply [file](/alice/demo/attachments/missing)';
+  const body = reply.locator('textarea[name=body]');
+  await reply.getByRole('textbox').fill(draft);
+  await expect(body).toHaveValue(draft);
+
+  const resolved = await page.request.post(detail + '/resolve-discussion', {
+    form: { csrf_token: csrf, discussion: id, state_version: '1' },
+    maxRedirects: 0,
+  });
+  expect(resolved.status()).toBe(303);
+  const historyLength = await page.evaluate(() => history.length);
+  await reply.getByRole('button', { name: 'Send reply' }).click();
+  await expect(page.locator('#main-content .flash-error')).toContainText('invalid attachment URL');
+  await expect(page).toHaveURL(detail + '?discussion=' + id + '#discussion-' + id);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  await expect(body).toHaveValue(draft);
+
+  await page.reload();
+  await hydrated(page);
+  await expect(thread).toHaveJSProperty('open', true);
+  await expect(reply).toHaveJSProperty('open', true);
+  await expect(body).toHaveValue(draft);
+});
+
 test('header breadcrumbs navigate settings and remain available on mobile', async ({ page }) => {
   await signIn(page);
   const trail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });

@@ -122,9 +122,10 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
     }
     let destination = rejected ? currentURL : receivedURL;
     const recovery = rejected && response.headers.get('X-MoonHub-Recovery-Location');
-    if (recovery === currentURL.pathname) {
-      // The response has moved to the current version of the same page.
-      destination = new URL(recovery, currentURL);
+    const recoveryURL = recovery && new URL(recovery, currentURL);
+    if (recoveryURL && recoveryURL.origin === currentURL.origin &&
+        recoveryURL.pathname === currentURL.pathname) {
+      destination = recoveryURL;
     }
     const json = await response.text();
     const page = JSON.parse(json) as { head?: unknown[]; body?: unknown[] };

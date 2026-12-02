@@ -583,11 +583,14 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       refresh=action_error is None &&
         (mr.job_status == "pending" || mr.job_status == "running"),
     ).to_mut()
-    if review_body is Some(_) {
+    let detail = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{number}"
+    if discussion_recovery is Some((id, _)) {
       headers.set(
         "X-MoonHub-Recovery-Location",
-        "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{number}",
+        "\{detail}?discussion=\{id}#discussion-\{id}",
       )
+    } else if review_body is Some(_) {
+      headers.set("X-MoonHub-Recovery-Location", detail)
     }
     res.send_html(
       render_merge_detail(
