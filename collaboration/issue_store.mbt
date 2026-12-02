@@ -10,6 +10,7 @@ pub struct Issue {
   description : String
   status : String
   edit_version : Int64
+  created_at : String
   updated_at : String
 }
 
@@ -33,6 +34,7 @@ fn Issue::from_row(row : @database.DbRow) -> Issue raise {
     description: row.get_name("description"),
     status: row.get_name("status"),
     edit_version: row.get_name("edit_version"),
+    created_at: row.get_name("created_at"),
     updated_at: row.get_name("updated_at"),
   }
 }
@@ -114,12 +116,13 @@ pub fn list_issue_activity(
   pool : @database.Database,
   issue : Issue,
   page : Int64,
+  include_opened~ : Bool = true,
 ) -> Array[IssueActivity] raise {
   pool.with_client(client => {
     client
     .query_all(
-      "SELECT a.*, u.display_name AS actor FROM issue_activity AS a JOIN \"user\" AS u ON u.id = a.actor_id WHERE a.issue_id = ? ORDER BY a.id DESC LIMIT 51 OFFSET ?",
-      params=[issue.id, (page - 1L) * 50L],
+      "SELECT a.*, u.display_name AS actor FROM issue_activity AS a JOIN \"user\" AS u ON u.id = a.actor_id WHERE a.issue_id = ? AND (? OR a.kind <> 'opened') ORDER BY a.id DESC LIMIT 51 OFFSET ?",
+      params=[issue.id, include_opened, (page - 1L) * 50L],
     )
     .map(row => {
       actor: row.get_name("actor"),
