@@ -216,3 +216,68 @@ async test "issue descriptions and comments link references in their own reposit
     }
   })
 }
+
+///|
+async test "issue discussion pagination excludes creation activity before counting pages" {
+  @web_testkit.with_repository_test_app((port, pool, _, cookie, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, {
+      owner: "alice",
+      name: "demo",
+    })
+    let number = @collaboration.create_issue(
+      pool, scope, actor, "Discussion pages", "", 0L,
+    )
+    let issue = @collaboration.require_issue(pool, scope, number)
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE issue SET created_at = '2020-01-02 03:04:05' WHERE id = ?",
+          params=[issue.id],
+        ),
+      )
+    })
+    let base = "/alice/demo/issues/\{number}"
+    for i = 1; i <= 51; i = i + 1 {
+      @collaboration.mutate_issue(
+        pool,
+        scope,
+        actor,
+        issue,
+        issue.edit_version,
+        "comment",
+        "",
+        "",
+        0L,
+        "Discussion entry \{i}.",
+      )
+      if i == 50 {
+        let (response, html) = @web_testkit.http_get_path_with_cookie(
+          port, base, cookie,
+        )
+        assert_eq(response.code, 200)
+        assert_true(html.contains("datetime=\"2020-01-02T03:04:05Z\""))
+        assert_true(html.contains("Discussion entry 1."))
+        assert_true(html.contains("Discussion entry 50."))
+        assert_false(html.contains("Older activity"))
+      }
+    }
+    let (_, first) = @web_testkit.http_get_path_with_cookie(port, base, cookie)
+    assert_true(first.contains("Discussion entry 51."))
+    assert_false(first.contains("Discussion entry 1."))
+    assert_true(first.contains("Older activity"))
+    let (response, second) = @web_testkit.http_get_path_with_cookie(
+      port,
+      base + "?page=2",
+      cookie,
+    )
+    assert_eq(response.code, 200)
+    assert_true(second.contains("Discussion entry 1."))
+    assert_false(second.contains("Discussion entry 2."))
+    assert_false(second.contains(">opened</span>"))
+    assert_false(second.contains("Older activity"))
+    assert_true(second.contains("Newer activity"))
+    let history = @collaboration.list_issue_activity(pool, issue, 2L)
+    assert_eq(history.map(item => item.kind), ["comment", "opened"])
+  })
+}
