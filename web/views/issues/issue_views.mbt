@@ -169,7 +169,7 @@ fn render_issue_detail(
           "<a class=\"button-link secondary-button\" href=\"\{base}/edit\">Edit</a>"
       }
       b <+
-        "</div></div><div class=\"mr-workspace issue-workspace\"><div class=\"mr-main\"><article class=\"discussion-description\"><header class=\"mr-event-heading\"><strong>\{issue.author}</strong>\{@web_ui.timestamp(issue.created_at, relative=true)}</header><div class=\"markdown-body\">"
+        "</div></div><div class=\"mr-workspace issue-workspace\"><div class=\"mr-main\"><article class=\"discussion-description\"><header class=\"mr-event-heading issue-message-heading\"><strong>\{issue.author}</strong>\{@web_ui.timestamp(issue.created_at, relative=true)}</header><div class=\"markdown-body\">"
       if issue.description.trim().is_empty() {
         b <+ "<p class=\"muted\">No description provided.</p>"
       } else {
@@ -179,11 +179,15 @@ fn render_issue_detail(
       for i, item in activities {
         if i < 50 {
           let actor = item.actor
-          let kind = item.kind
+          let is_comment = item.kind == "comment"
           let body = item.body
           let created_at = item.created_at
           b <+
-            "<li><div class=\"mr-event-heading\"><strong>\{actor}</strong><span>\{kind}</span>\{@web_ui.timestamp(created_at)}</div>"
+            "<li><div class=\"mr-event-heading\{if is_comment { " issue-message-heading" } else { "" }}\"><strong>\{actor}</strong>"
+          if !is_comment {
+            b <+ "<span>\{item.kind}</span>"
+          }
+          b <+ "\{@web_ui.timestamp(created_at, relative=is_comment)}</div>"
           if !body.is_empty() {
             b <+
               "<div class=\"mr-comment markdown-body\">\{@web_ui.markdown(body, repo=Some(scope.repo))}</div>"

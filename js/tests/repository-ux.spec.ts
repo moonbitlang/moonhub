@@ -153,7 +153,22 @@ test('issue details show creation metadata and independent discussion actions', 
   await expect(page.locator('.mr-timeline .mr-event-heading > span')).toHaveText(['reopen', 'close']);
   await fillMarkdown(page, 'textarea[name=body]', 'Discussion comment');
   await addComment.click();
-  await expect(page.locator('.mr-timeline .mr-comment')).toHaveText('Discussion comment');
+  const entry = page.locator('.mr-timeline > li').filter({ hasText: 'Discussion comment' });
+  await expect(entry.locator('.mr-comment')).toHaveText('Discussion comment');
+  const commentHeading = entry.locator('.mr-event-heading');
+  await expect(commentHeading.locator('strong')).toHaveText('Alice');
+  await expect(commentHeading.locator('time')).toHaveAttribute('datetime', /T.*Z$/);
+  await expect(commentHeading.locator('time')).toHaveAttribute('data-relative-time', '');
+  await expect(commentHeading.locator('span')).toHaveCount(0);
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const author = (await commentHeading.locator('strong').boundingBox())!;
+    const time = (await commentHeading.locator('time').boundingBox())!;
+    const gap = time.x - author.x - author.width;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(24);
+    expect(time.y + time.height / 2).toBeCloseTo(author.y + author.height / 2, 0);
+  }
 });
 
 test('repository creation forms share the release form width at desktop and narrow sizes', async ({ page }) => {
