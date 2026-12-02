@@ -55,6 +55,10 @@ async test "failed discussion actions show the current thread and retain the rep
       alice,
     )
     assert_eq(invalid.code, 400)
+    assert_eq(
+      invalid.headers.get("x-moonhub-recovery-location"),
+      Some("\{detail}?discussion=\{id}#discussion-\{id}"),
+    )
     assert_true(retained.contains("invalid attachment URL"))
     assert_true(retained.contains("discussion-reply\" open=\"\""))
     assert_true(
