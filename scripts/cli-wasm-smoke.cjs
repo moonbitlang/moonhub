@@ -81,6 +81,19 @@ const server = http.createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (request.headers.authorization !== 'Bearer ' + token) {
     response.writeHead(401).end(JSON.stringify({ error: { message: 'unauthorized' } }));
+  } else if (request.url === '/-/api/v1/fixture?value=a%20b&value=c%26d') {
+    assert.equal(request.method, 'GET');
+    assert.equal(request.headers.accept, 'application/json');
+    response.end('{"id":9007199254740993}');
+  } else if (request.url === '/-/api/v1/fixture/patch' && request.method === 'PATCH') {
+    assert.equal(request.headers['content-type'], 'application/json');
+    response.end(requests.at(-1).body);
+  } else if (request.url === '/-/api/v1/fixture/delete' && request.method === 'DELETE') {
+    response.writeHead(204).end();
+  } else if (request.url === '/-/api/v1/fixture/redirect') {
+    response.writeHead(307, { Location: '/-/api/v1/fixture/redirected' }).end();
+  } else if (request.url === '/-/api/v1/fixture/denied') {
+    response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied' } }));
   } else if (request.url === '/-/api/v1/user') {
     response.end(JSON.stringify({ id: '1', username: 'fixture' }));
   } else if (request.url === '/-/api/v1/repos' && request.method === 'POST') {
@@ -209,6 +222,42 @@ async function main() {
     assert.equal(fs.statSync(credentials).mode & 0o777, 0o600);
   }
   assert.equal(JSON.parse((await cli(['auth', 'status', '--allow-http', '--json'])).stdout).username, 'fixture');
+  const apiHelp = await cli(['api', '--help']);
+  assert.match(apiHelp.stdout, /--input/);
+  assert.match(apiHelp.stdout, /moonhub api GET \/user/);
+  const api = ['api'];
+  const savedLogin = ['--allow-http', '--json'];
+  const queried = await cli([...api, 'get', '/fixture?value=a%20b&value=c%26d', '--allow-http']);
+  assert.equal(queried.stdout.trim(), '{"id":9007199254740993}');
+  const apiInput = path.join(temp, 'api-input.json');
+  const rawJson = '{ "large": 9007199254740993, "active": true }\n';
+  fs.writeFileSync(apiInput, rawJson);
+  const patched = await cli([...api, 'PATCH', '/fixture/patch', '--input', apiInput, ...savedLogin]);
+  assert.match(patched.stdout, /9007199254740993/);
+  assert.equal(requests.at(-1).body, rawJson);
+  const deletedApi = await cli([...api, 'DELETE', '/fixture/delete', ...savedLogin]);
+  assert.equal(deletedApi.stdout, '');
+  assert.equal(deletedApi.stderr, '');
+  const deniedApi = await cli([...api, 'GET', '/fixture/denied', ...savedLogin], 1);
+  assert.deepEqual(JSON.parse(deniedApi.stderr), { error: { status: 403, code: 'forbidden', message: 'denied' } });
+  const redirect = await cli([...api, 'GET', '/fixture/redirect', ...savedLogin], 1);
+  assert.equal(JSON.parse(redirect.stderr).error.status, 307);
+  assert.equal(requests.at(-1).url, '/-/api/v1/fixture/redirect');
+  const beforeInvalidApi = requests.length;
+  for (const target of [
+    'https://example.invalid/user', '//example.invalid/user', '/fixture/../user',
+    '/fixture/%2e%2e/user', '/fixture/%2e%2e%2Fuser', '/fixture/%252e%252e/user',
+    '/fixture\\user', '/fixture/..;param/user', '/fixture#fragment',
+    '/fixture?value=%ZZ', '/fixture?value=raw space',
+  ]) {
+    const badTarget = await cli([...api, 'GET', target, ...savedLogin], 2);
+    assert.equal(JSON.parse(badTarget.stderr).error.code, 'invalid_input');
+  }
+  await cli([...api, 'TRACE', '/user', ...savedLogin], 2);
+  await cli([...api, 'GET', '/user', '--input', apiInput, ...savedLogin], 2);
+  fs.writeFileSync(apiInput, '{invalid');
+  await cli([...api, 'POST', '/fixture', '--input', apiInput, ...savedLogin], 2);
+  assert.equal(requests.length, beforeInvalidApi);
   const identity = await cli(['auth', 'status', '--allow-http']);
   assert.match(identity.stdout, /as fixture \(account ID 1\)/);
   assert.match((await cli(['issue', 'list', '--repo', 'invalid', ...connection], 2)).stderr, /--repo must be OWNER\/NAME/);

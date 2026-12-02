@@ -278,6 +278,10 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
     }
     return 0
   }
+  if group == "api" {
+    run_api(group_options, server, token, allow_http~)
+    return 0
+  }
   if group == "repo" {
     return run_repository(action, matches, options, server, token, allow_http~)
   }

@@ -59,6 +59,33 @@ pub async fn request(
   allow_http~ : Bool = false,
   raw_body? : Bytes,
 ) -> Json {
+  let (verb, payload, content_type) = match (body, raw_body) {
+    (None, None) => (@http.Get, None, "application/json")
+    (None, Some(bytes)) => (@http.Post, Some(bytes), "application/octet-stream")
+    (Some(body), None) =>
+      (@http.Post, Some(@utf8.encode(body.stringify())), "application/json")
+    (Some(_), Some(_)) => raise Invalid("choose JSON or a raw request body")
+  }
+  guard exchange_api(
+      server, token, verb, path, payload, content_type, allow_http,
+    )
+    is Some(result) else {
+    raise InvalidResponse
+  }
+  result
+}
+
+///|
+async fn exchange_api(
+  server : String,
+  token : String,
+  verb : @http.RequestMethod,
+  path : String,
+  payload : Bytes?,
+  content_type : String,
+  allow_http : Bool,
+  passthrough~ : Bool = false,
+) -> Json? {
   let server = validate_server(server, allow_http)
   check_token(token)
   guard path.has_prefix("/") &&
@@ -74,24 +101,16 @@ pub async fn request(
       defer client.close()
       let headers : @http.Headers = {
         "Authorization": "Bearer " + token,
-        "Content-Type": if raw_body is Some(_) {
-          "application/octet-stream"
-        } else {
-          "application/json"
-        },
+        "Content-Type": content_type,
       }
-      let response = match (body, raw_body) {
-        (None, None) => client.get("/-/api/v1" + path, extra_headers=headers)
-        (None, Some(bytes)) =>
-          client.post("/-/api/v1" + path, bytes, extra_headers=headers)
-        (Some(body), None) =>
-          client.post(
-            "/-/api/v1" + path,
-            body.stringify(),
-            extra_headers=headers,
-          )
-        (Some(_), Some(_)) => raise Invalid("choose JSON or a raw request body")
+      if passthrough {
+        headers["Accept"] = "application/json"
       }
+      client.request(verb, "/-/api/v1" + path, extra_headers=headers)
+      if payload is Some(bytes) {
+        client.write(bytes)
+      }
+      let response = client.end_request()
       let status = response.code
       let success = status >= 200 && status < 300
       let bytes : Array[Byte] = []
@@ -106,12 +125,18 @@ pub async fn request(
           bytes.push(byte)
         }
       }
-      let json = @json.parse(@utf8.decode(Bytes::from_array(bytes))) catch {
+      if passthrough && success && bytes.is_empty() {
+        return None
+      }
+      let json = @json.parse(
+        @utf8.decode(Bytes::from_array(bytes)),
+        preserve_number_repr=passthrough,
+      ) catch {
         _ if !success => raise rejected_response(status, Json::null())
         _ => raise InvalidHttpResponse(status)
       }
       guard success else { raise rejected_response(status, json) }
-      json
+      Some(json)
     },
     error=TimedOut,
   )
@@ -133,6 +158,7 @@ fn rejected_response(status : Int32, body : Json) -> CliError {
       (code, message)
     { "error": { "message": String(message), .. }, .. } =>
       (fallback_code, message)
+    { "message": String(message), .. } => (fallback_code, message)
     _ => (fallback_code, "request rejected")
   }
   Rejected(status, code, message)

@@ -142,6 +142,31 @@ match the requested group. This option accepts static job plans. A selection
 that includes a dynamic matrix or reusable workflow fails before the run is
 created. Reruns keep the saved group.
 
+## Call the REST API
+
+```sh
+moonhub api GET /repos/OWNER/NAME/schedules
+moonhub api GET '/repos/OWNER/NAME/issues?status=open&page=2'
+moonhub api POST /repos/OWNER/NAME/dispatches --input event.json --json
+```
+
+`moonhub api METHOD PATH` uses the saved login or the same server and token
+options as other commands. Pass a path starting with `/` relative to the
+`/-/api/v1` prefix. Put the full repository name in repository paths. Quote
+paths containing query parameters and percent-encode spaces and other URL
+characters.
+
+The command supports `GET`, `POST`, `PATCH`, and `DELETE`. For a request
+body, use `--input FILE` with a regular UTF-8 JSON file up to 16 MiB. The
+request sends the file as written. Authorization and endpoint body limits
+come from the server.
+
+Success prints JSON to stdout and preserves the precision of JSON numbers.
+An empty successful response produces no output. Use `--json` for structured
+errors on stderr. Requests have a 30-second deadline and responses are
+limited to 4 MiB. The command accepts JSON responses and uses the configured
+origin for each request.
+
 ## Wait for CI and merge readiness
 
 ```sh

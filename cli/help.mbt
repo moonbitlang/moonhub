@@ -317,6 +317,10 @@ fn contextual_help(text : String) -> String {
       let usage = line.split(" ").collect()
       let group = usage.get(2).unwrap_or("").to_owned()
       let action = usage.get(3).unwrap_or("").to_owned()
+      if group == "api" {
+        return text +
+          "\nExamples:\n  moonhub api GET /user\n  moonhub api POST /repos/OWNER/NAME/dispatches --input event.json\n"
+      }
       for (name, actions) in command_groups() {
         if group == name {
           return text +
