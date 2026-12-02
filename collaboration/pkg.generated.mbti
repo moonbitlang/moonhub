@@ -56,6 +56,8 @@ pub fn mark_thread_notifications_read(@database.Database, @domain.CurrentUser, I
 
 pub fn merge_blocker(@database.Database, @repository.RepositoryScope, MergeRequest, @gitops.Revision) -> String raise
 
+pub fn merge_check_details(@database.Database, @repository.RepositoryScope, MergeRequest, Int64, include_jobs~ : Bool) -> Array[MergeCheckDetail] raise
+
 pub fn merge_checks(@database.Database, MergeRequest, version? : Int64) -> Array[MergeCheck] raise
 
 pub fn merge_conversation(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, before~ : Int64?, filter~ : String, selected~ : Int64?, reply_page~ : Int64) -> Array[(MergeActivity, MergeDiscussion?)] raise
@@ -213,6 +215,27 @@ pub struct MergeCheck {
   conclusion : String
   run_number : Int64?
   error : String
+}
+
+pub struct MergeCheckDetail {
+  path : String
+  name : String
+  state : String
+  run_number : Int64?
+  candidate : String
+  completed : Bool
+  error : String
+  whole_required : Bool
+  recorded_required : Bool
+  results : Array[MergeCheckResult]
+}
+
+pub struct MergeCheckResult {
+  kind : String
+  name : String
+  job_id : Int64?
+  state : String
+  required : Bool
 }
 
 pub struct MergeDiscussion {

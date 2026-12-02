@@ -95,8 +95,9 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
     let (_, approved) = @web_testkit.http_get_path_with_cookie(
       port, detail, bob,
     )
-    assert_true(approved.contains("1 approvals · 1 required"))
-    assert_true(approved.contains("No conflicts. Ready to merge."))
+    assert_true(approved.contains("1 approval · 1 required"))
+    assert_true(approved.contains("No conflicts"))
+    assert_true(approved.contains("Ready to merge."))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,
