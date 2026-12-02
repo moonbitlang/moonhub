@@ -13,12 +13,17 @@ async test "environment API preserves revisions hides credentials and binds revi
     assert_eq(api_test_request(port, route, read, Some(body)).0, 403)
     assert_eq(api_test_request(port, route, write, Some(body)).0, 200)
     assert_eq(api_test_request(port, route, write, Some(body)).0, 409)
+    let id = @runtime.list_deployment_environments(pool, actor, repo)[0].id.to_string()
     assert_eq(
       api_test_request(
         port,
         route + "/secrets/TOKEN",
         write,
-        Some({ "version": "0", "value": "environment-private-token" }),
+        Some({
+          "environment_id": id,
+          "version": "0",
+          "value": "environment-private-token",
+        }),
       ).0,
       200,
     )
@@ -27,7 +32,7 @@ async test "environment API preserves revisions hides credentials and binds revi
         port,
         route + "/variables/REGION",
         write,
-        Some({ "version": "0", "value": "saved-region" }),
+        Some({ "environment_id": id, "version": "0", "value": "saved-region" }),
       ).0,
       200,
     )
@@ -94,5 +99,67 @@ async test "environment API preserves revisions hides credentials and binds revi
     )
     assert_true(detail.stringify().contains("approved"))
     assert_false(detail.stringify().contains("environment-private-token"))
+  })
+}
+
+///|
+async test "environment API requires the observed identity for existing environments" {
+  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let token = @identity.create_access_token(pool, actor, "write", "write", 1)
+    let route = "/repos/alice/demo/environments/production"
+    let variable = route + "/variables/REGION"
+    let create : Json = { "version": "0", "reviewers": [actor.id.to_string()] }
+    assert_eq(api_test_request(port, route, token, Some(create)).0, 200)
+    let old = @runtime.list_deployment_environments(pool, actor, repo)[0]
+    let id = old.id.to_string()
+    let version = old.version.to_string()
+    let delete : Json = { "environment_id": id, "version": version }
+    let save_value : Json = {
+      "environment_id": id,
+      "version": "0",
+      "value": "old",
+    }
+    assert_eq(
+      api_test_request(port, route + "/delete", token, Some(delete)).0,
+      200,
+    )
+    assert_eq(api_test_request(port, variable, token, Some(save_value)).0, 409)
+    assert_eq(api_test_request(port, route, token, Some(create)).0, 200)
+    let replacement = @runtime.list_deployment_environments(pool, actor, repo)[0]
+    assert_true(replacement.id != old.id)
+    assert_eq(replacement.version, old.version)
+    let checks : Array[(String, Json, Int32)] = [
+      (route, { "version": version, "reviewers": [] }, 400),
+      (
+        route,
+        { "environment_id": id, "version": version, "reviewers": [] },
+        409,
+      ),
+      (route + "/delete", delete, 409),
+      (variable, save_value, 409),
+      (variable, { "version": "0", "value": "old" }, 400),
+    ]
+    for (path, body, status) in checks {
+      assert_eq(
+        api_test_request(port, path, token, Some(body), prefix="/api/v3").0,
+        status,
+        msg=path,
+      )
+    }
+    let current = @runtime.list_deployment_environments(pool, actor, repo)[0]
+    assert_eq(current.id, replacement.id)
+    assert_eq(current.reviewers, [actor.id])
+    assert_true(current.variables.is_empty())
+    let update : Json = {
+      "environment_id": current.id.to_string(),
+      "version": current.version.to_string(),
+      "reviewers": [],
+    }
+    assert_eq(api_test_request(port, route, token, Some(update)).0, 200)
+    let updated = @runtime.list_deployment_environments(pool, actor, repo)[0]
+    assert_eq(updated.version, current.version + 1L)
+    assert_true(updated.reviewers.is_empty())
   })
 }

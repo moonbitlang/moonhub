@@ -47,6 +47,7 @@ fn render_merge_discussion(
   manager : Bool,
   selected : Bool,
   page : Int64,
+  reply_body~ : String? = None,
 ) -> @moonback.Html {
   let id = discussion.id
   let preview = if discussion.root.kind == "comment_deleted" {
@@ -114,8 +115,12 @@ fn render_merge_discussion(
     }
     b <+ "</div>"
     if contributor {
+      b <+ "<details class=\"discussion-reply\""
+      if reply_body is Some(_) {
+        b <+ " open"
+      }
       b <+
-        "<details class=\"discussion-reply\"><summary>Reply</summary><form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/reply\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"discussion\" value=\"\{id.to_string()}\"><input type=\"hidden\" name=\"version\" value=\"\{discussion.version.to_string()}\"><label class=\"field\"><span>Reply to discussion #\{id.to_string()}</span><textarea name=\"body\" rows=\"3\" maxlength=\"20000\" required></textarea></label>"
+        "><summary>Reply</summary><form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/reply\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"discussion\" value=\"\{id.to_string()}\"><input type=\"hidden\" name=\"version\" value=\"\{discussion.version.to_string()}\"><label class=\"field\"><span>Reply to discussion #\{id.to_string()}</span><textarea name=\"body\" rows=\"3\" maxlength=\"20000\" required>\{reply_body.unwrap_or("")}</textarea></label>"
       if discussion.resolved {
         b <+
           "<p class=\"muted\">Replying keeps this discussion resolved. Use Reopen discussion to mark it unresolved.</p>"

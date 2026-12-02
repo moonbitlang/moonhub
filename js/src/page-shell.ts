@@ -238,8 +238,12 @@ export function mountShell(signal: AbortSignal) {
         if (Date.now() - draft.at > 86400000 || draft.pending && contentFields.every(field => !field.value)) sessionStorage.removeItem(draftKey);
         else if (contentFields.every(field => !field.value)) {
           for (const field of fields) field.value = draft.fields[field.name] ?? '';
-          const review = form.closest<HTMLDetailsElement>('details.review-composer');
-          if (review) review.open = true;
+          const composer = form.closest<HTMLDetailsElement>('details.review-composer, details.discussion-reply');
+          if (composer) {
+            composer.open = true;
+            const discussion = composer.closest<HTMLDetailsElement>('details.mr-discussion');
+            if (discussion) discussion.open = true;
+          }
           const notice = document.createElement('p'); notice.className = 'draft-notice muted'; notice.setAttribute('role', 'status'); notice.textContent = releaseDraft ? 'Unsent release draft restored.' : 'Unsent draft restored for this version.'; form.prepend(notice);
         }
       }
@@ -255,7 +259,7 @@ export function mountShell(signal: AbortSignal) {
     }
     form.addEventListener('input', () => { dirty = true; save(); }, { signal });
     form.addEventListener('submit', event => { if (!event.defaultPrevented && form.checkValidity()) { save(true); dirty = false; } }, { signal });
-    if (releaseDraft) form.addEventListener('moonhub:submission-rejected', () => { save(); dirty = true; }, { signal });
+    form.addEventListener('moonhub:submission-rejected', () => { save(); dirty = true; }, { signal });
     document.addEventListener('moonhub:before-navigate', event => { if (dirty && !canStore) event.preventDefault(); }, { signal });
     window.addEventListener('beforeunload', event => { if (dirty && !canStore) { event.preventDefault(); event.returnValue = ''; } }, { signal });
   }

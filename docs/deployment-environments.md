@@ -65,18 +65,24 @@ Both REST mounts (`/-/api/v1` and `/api/v3`) support:
 - `GET /repos/:owner/:repo/environments` returns public values and value revisions,
   secret names/revisions, IDs and protection settings; secret values are omitted.
 - `POST /repos/:owner/:repo/environments/:name` accepts `version` and `reviewers`
-  (user IDs). Use version `0` for creation and the returned version for updates.
-- `POST /repos/:owner/:repo/environments/:name/delete` accepts `version`.
+  (user IDs). For creation, send version `0` and omit `environment_id`.
+  For updates, send the listed `id` as `environment_id` and the protection
+  version as `version`.
+- `POST /repos/:owner/:repo/environments/:name/delete` requires `environment_id`
+  and the protection `version`.
 - `POST /repos/:owner/:repo/environments/:name/variables/:key` and the corresponding
-  `secrets` route accept `version` and `value`; a JSON null value deletes it.
+  `secrets` route require `environment_id`, the value's `version` and `value`.
+  Use version `0` for a new key and JSON `null` to delete a key.
 - `POST /repos/:owner/:repo/runs/:number/deployments/:job` accepts `environment_id`,
   `policy_version`, and `decision` (`approved` or `rejected`). It requires an
   execution-scoped token and the listed reviewer's identity. Repeating the same
   decision is idempotent; stale revisions return conflict.
 
 Configuration changes require a write-scoped token plus repository management
-permission. Run details include `deployments`, independently of provider execution
-image metadata. Browser forms enforce the same business checks and CSRF binding.
+permission. If an environment was removed or replaced, mutations that supply
+its old ID return a conflict. Run details include `deployments`, independently
+of provider execution image metadata. Browser forms enforce the same business
+checks and CSRF binding.
 
 Schema 54 adds configuration, immutable public snapshots, per-job admission and
 append-only review records. No assignment protocol change is needed: execution

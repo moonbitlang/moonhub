@@ -22,6 +22,7 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
     scope : @repository.RepositoryScope,
     status : Int32,
     error : String?,
+    variable_draft : String?,
   ) -> Unit {
     let items = @runtime.list_deployment_environments(pool, actor, scope.repo)
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
@@ -39,6 +40,10 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
             "<section class=\"ssh-settings\"><h1>Deployment environments</h1><p>Jobs wait for required reviewers before starting. Variables are visible configuration; secrets are delivered after approval. Reruns retain saved variables and require a new review.</p>"
           if error is Some(message) {
             b <+ "\{@web_ui.form_error(message)}"
+          }
+          if variable_draft is Some(value) && manager {
+            b <+
+              "<div class=\"field\"><label for=\"unsaved-environment-variable\">Your unsaved variable value</label><textarea id=\"unsaved-environment-variable\" readonly rows=\"4\">\{value}</textarea></div>"
           }
           for item in items {
             let environment_id = item.id.to_string()
@@ -112,7 +117,7 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
   ctx.get("/:owner/:repo/settings/environments", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let scope = pipeline_scope(pool, actor, req)
-    send_environment_settings(req, res, actor, scope, 200, None)
+    send_environment_settings(req, res, actor, scope, 200, None, None)
   })
   ctx.post("/:owner/:repo/settings/environments", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -167,11 +172,27 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
       }
     } catch {
       @domain.BadRequest(message~) => {
-        send_environment_settings(req, res, actor, scope, 400, Some(message))
+        send_environment_settings(
+          req,
+          res,
+          actor,
+          scope,
+          400,
+          Some(message),
+          None,
+        )
         return
       }
       @runtime.Conflict(message) => {
-        send_environment_settings(req, res, actor, scope, 409, Some(message))
+        send_environment_settings(
+          req,
+          res,
+          actor,
+          scope,
+          409,
+          Some(message),
+          None,
+        )
         return
       }
       err => raise err
@@ -196,6 +217,12 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
         "deployment-settings:" + scope.id.to_string(),
         limit=163840,
       )
+      let delete = form.get("delete") == Some("true")
+      let variable_draft = if kind == "variables" && !delete {
+        form.get("value")
+      } else {
+        None
+      }
       try {
         guard @protocol.parse_decimal(form.get("version").unwrap_or(""))
           is Some(version) else {
@@ -207,7 +234,7 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
           scope.repo,
           @web_context.required_param(req, "environment", "environment"),
           form.get("name").unwrap_or(""),
-          if form.get("delete") == Some("true") {
+          if delete {
             None
           } else {
             Some(form.get("value").unwrap_or(""))
@@ -218,11 +245,27 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
         )
       } catch {
         @domain.BadRequest(message~) => {
-          send_environment_settings(req, res, actor, scope, 400, Some(message))
+          send_environment_settings(
+            req,
+            res,
+            actor,
+            scope,
+            400,
+            Some(message),
+            variable_draft,
+          )
           return
         }
         @runtime.Conflict(message) => {
-          send_environment_settings(req, res, actor, scope, 409, Some(message))
+          send_environment_settings(
+            req,
+            res,
+            actor,
+            scope,
+            409,
+            Some(message),
+            variable_draft,
+          )
           return
         }
         err => raise err

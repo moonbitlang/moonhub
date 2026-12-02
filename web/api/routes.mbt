@@ -127,7 +127,13 @@ pub let api_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/environments/:environment",
     api_handler(req => {
       let actor = api_actor(pool, req, "write")
-      let body = api_body(req, ["version", "reviewers"])
+      let body = api_body(req, ["environment_id", "version", "reviewers"])
+      let version = number(field(body, "version"), zero=true)
+      let environment_id = if version == 0L && !body.contains("environment_id") {
+        None
+      } else {
+        Some(number(field(body, "environment_id")))
+      }
       let reviewers : Array[Int64] = match body.get("reviewers") {
         Some(Array(values)) =>
           values.map(value => {
@@ -151,8 +157,9 @@ pub let api_module : @moonback.Module = Module(ctx => {
         actor,
         @web_context.repo_param(req),
         @web_context.required_param(req, "environment", "environment"),
-        number(field(body, "version"), zero=true),
+        version,
         reviewers,
+        expected_environment_id?=environment_id,
       )
       { "ok": true }
     }),
@@ -161,12 +168,13 @@ pub let api_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/environments/:environment/delete",
     api_handler(req => {
       let actor = api_actor(pool, req, "write")
-      let body = api_body(req, ["version"])
+      let body = api_body(req, ["environment_id", "version"])
       coordinator.delete_deployment_environment(
         actor,
         @web_context.repo_param(req),
         @web_context.required_param(req, "environment", "environment"),
         number(field(body, "version")),
+        expected_environment_id=number(field(body, "environment_id")),
       )
       { "ok": true }
     }),
@@ -176,7 +184,11 @@ pub let api_module : @moonback.Module = Module(ctx => {
       "/repos/:owner/:repo/environments/:environment/" + kind + "/:name",
       api_handler(req => {
         let actor = api_actor(pool, req, "write")
-        let body = api_body(req, ["version", "value"], body_limit=327680)
+        let body = api_body(
+          req,
+          ["environment_id", "version", "value"],
+          body_limit=327680,
+        )
         @runtime.save_deployment_value(
           pool,
           actor,
@@ -193,6 +205,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
           },
           number(field(body, "version"), zero=true),
           secret=kind == "secrets",
+          expected_environment_id=number(field(body, "environment_id")),
         )
         { "ok": true }
       }),
