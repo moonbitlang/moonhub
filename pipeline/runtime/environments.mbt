@@ -15,7 +15,7 @@ pub fn rerun_environment_change(
     #|WITH pinned_jobs AS (
     #|  SELECT j.id, j.requires_containers, r.repository_id, saved.environment_json
     #|  FROM pipeline_job j JOIN pipeline_run r ON r.id=j.run_id
-    #|  JOIN pipeline_job_environment saved ON saved.job_id=j.id
+    #|  JOIN pipeline_job_saved_runner_image saved ON saved.job_id=j.id
     #|  WHERE j.run_id=?
     #|), candidates AS (
     #|  SELECT j.id AS job_id, route.use_saved_environment,
@@ -249,7 +249,7 @@ pub fn Coordinator::job_environments(
     let result : Map[String, @environment.Definition] = Map([])
     for
       row in client.query_all(
-        "SELECT j.job_key,e.environment_json FROM pipeline_job j JOIN pipeline_job_environment e ON e.job_id=j.id WHERE j.run_id=?",
+        "SELECT j.job_key,e.environment_json FROM pipeline_job j JOIN pipeline_job_saved_runner_image e ON e.job_id=j.id WHERE j.run_id=?",
         params=[run.id],
       ) {
       result[row.get_name("job_key")] = @json.from_json(

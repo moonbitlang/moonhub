@@ -135,7 +135,14 @@ pub fn insert_run_snapshot(
   if use_saved_runner {
     ignore(
       tx.execute(
-        "INSERT INTO pipeline_run_saved_environment(run_id,job_key,environment_json) SELECT ?,j.job_key,saved.environment_json FROM pipeline_job j JOIN pipeline_job_environment saved ON saved.job_id=j.id WHERE j.run_id=?",
+        (
+          #|INSERT INTO pipeline_run_saved_environment(run_id,job_key,environment_json,expanded_identity_json)
+          #|SELECT ?,j.job_key,saved.environment_json,expanded.identity_json
+          #|FROM pipeline_job j
+          #|JOIN pipeline_job_saved_runner_image saved ON saved.job_id=j.id
+          #|LEFT JOIN pipeline_expanded_job_runner_identity expanded ON expanded.job_id=j.id
+          #|WHERE j.run_id=?
+        ),
         params=[run.id, rerun_source],
       ),
     )

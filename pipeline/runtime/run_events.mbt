@@ -94,17 +94,10 @@ fn reuse_successful_jobs(
     ) {
     if !affected.contains(row.get_name("job_key")) {
       let id : Int64 = row.get_name("id")
-      let source_job : Int64 = row.get_name("source")
       ignore(
         tx.execute(
           "INSERT INTO pipeline_job_reuse(job_id,source_job_id) VALUES(?,?)",
-          params=[id, source_job],
-        ),
-      )
-      ignore(
-        tx.execute(
-          "INSERT OR IGNORE INTO pipeline_job_environment(job_id,environment_json) SELECT ?,environment_json FROM pipeline_job_environment WHERE job_id=?",
-          params=[id, source_job],
+          params=[id, (row.get_name("source") : Int64)],
         ),
       )
       ignore(

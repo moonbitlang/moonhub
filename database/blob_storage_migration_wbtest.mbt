@@ -11,6 +11,9 @@ async test "blob storage migration preserves legacy rows and journals cascade de
           #|DROP VIEW pipeline_provider_job_environment;
           #|DROP VIEW pipeline_provider_job_routing_by_policy;
           #|DROP VIEW pipeline_provider_job_environment_by_policy;
+          #|DROP VIEW pipeline_job_saved_runner_image;
+          #|DROP VIEW pipeline_expanded_job_runner_identity;
+          #|DROP TRIGGER pipeline_expanded_job_restore_saved_environment;
           #|DROP TRIGGER pipeline_job_restore_saved_environment;
           #|DROP TABLE pipeline_run_saved_environment;
           #|DROP TABLE pipeline_attempt_report;

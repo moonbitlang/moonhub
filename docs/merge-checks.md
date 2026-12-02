@@ -167,7 +167,8 @@ jobs. Reruns are unavailable while a merge is queued or running.
 When current routing can select a different environment and the repository
 still has access to all of the attempt's saved images, **Rerun options** offers
 **Rerun with saved runner images** to reproduce that environment. Jobs without a
-recorded image use current routing. If a saved image is unavailable, the page
+recorded image and newly expanded jobs with changed matrix values or runner
+requirements use current routing. If a saved image is unavailable, the page
 indicates that and offers the default rerun. If a run is queued waiting for an old
 image, cancel it from its run page before retrying.
 

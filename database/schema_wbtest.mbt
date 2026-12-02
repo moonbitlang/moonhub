@@ -16,8 +16,8 @@ async test "empty database initializes the complete baseline and repeats safely"
         (kind, count) in [
           ("table", 113L),
           ("index", 81L),
-          ("view", 10L),
-          ("trigger", 69L),
+          ("view", 12L),
+          ("trigger", 70L),
         ] {
         assert_eq(
           (
@@ -159,6 +159,9 @@ async test "workflow run number migration ranks original runs and copies their n
         (
           #|DROP VIEW pipeline_provider_job_routing_by_policy;
           #|DROP VIEW pipeline_provider_job_environment_by_policy;
+          #|DROP VIEW pipeline_job_saved_runner_image;
+          #|DROP VIEW pipeline_expanded_job_runner_identity;
+          #|DROP TRIGGER pipeline_expanded_job_restore_saved_environment;
           #|DROP TRIGGER pipeline_job_restore_saved_environment;
           #|DROP TABLE pipeline_run_saved_environment;
           #|DROP TRIGGER pipeline_workflow_run_number_immutable;
@@ -189,6 +192,37 @@ async test "workflow run number migration ranks original runs and copies their n
         .map(row => row.get_name("last_number"))
       assert_eq(counters, [2L, 1L, 1L])
       assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+    })
+  })
+}
+
+///|
+async test "saved runner images follow resolved expanded job identities" {
+  @test_support.with_ssh_test_db(pool => {
+    pool.with_client(client => {
+      client.batch_execute(
+        (
+          #|INSERT INTO pipeline_run(id,repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json)
+          #|VALUES (1,1,1,1,'.github/workflows/main.yml','Main','main','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','refs/pipeline/1',1,'old','{}');
+          #|INSERT INTO pipeline_run_saved_environment(run_id,job_key,environment_json,expanded_identity_json)
+          #|VALUES (1,'static','{}',NULL),
+          #|       (1,'build[1]','{}',json_array(json('{"target":"same"}'),NULL,json('["linux"]'),'',0)),
+          #|       (1,'build[2]','{}',json_array(json('{"target":"old"}'),NULL,json('["linux"]'),'',0)),
+          #|       (1,'build[3]','{}',json_array(json('{"target":"same"}'),NULL,json('["linux"]'),'',0));
+          #|INSERT INTO pipeline_job(id,run_id,job_key,ordinal,status)
+          #|VALUES (1,1,'static',0,'waiting'),(2,1,'build[1]',1,'waiting'),(3,1,'build[2]',2,'waiting'),(4,1,'build[3]',3,'waiting');
+          #|INSERT INTO pipeline_job_definition(job_id,definition_json)
+          #|VALUES (2,'{"matrix":{"target":"same"},"runs_on":["linux"],"runner_group":""}'),
+          #|       (3,'{"matrix":{"target":"new"},"runs_on":["linux"],"runner_group":""}'),
+          #|       (4,'{"matrix":{"target":"same"},"runs_on":["windows"],"runner_group":""}');
+        ),
+      )
+      let pinned : Array[String] = client
+        .query_all(
+          "SELECT j.job_key FROM pipeline_job_environment e JOIN pipeline_job j ON j.id=e.job_id ORDER BY j.ordinal",
+        )
+        .map(row => row.get_name("job_key"))
+      assert_eq(pinned, ["static", "build[1]"])
     })
   })
 }
