@@ -682,8 +682,8 @@ form[data-auto-submit][data-enhanced] .no-js-submit { display:none; }
 @media (max-width:900px) { .markdown-editor-formats button { width:44px; height:44px; } }
 .discussion-description { margin:20px 0 28px; }
 .discussion-description > h2 { margin-bottom:16px; }
-.issue-workspace .discussion-description > .mr-event-heading { flex-wrap:nowrap; overflow-wrap:anywhere; }
-.issue-workspace .discussion-description > .mr-event-heading time { width:auto; margin-left:0; white-space:nowrap; }
+.issue-message-heading { flex-wrap:nowrap; overflow-wrap:anywhere; }
+.issue-message-heading time { width:auto; margin-left:0; white-space:nowrap; }
 .issue-workspace .discussion-description > .markdown-body { margin-top:12px; }
 .mr-page-heading { margin:0 0 10px; }.mr-title { font-size:24px; }
 .issue-page-heading { flex-wrap:nowrap; }
