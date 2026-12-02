@@ -671,15 +671,14 @@ pub let api_module : @moonback.Module = Module(ctx => {
         actor,
         @web_context.repo_param(req),
       )
-      let mr = @collaboration.require_merge_request(
+      let (version, checks, readiness) = @collaboration.observe_merge_checks(
         pool,
+        root,
+        actor,
         scope,
         number(@web_context.required_param(req, "number", "MR")),
       )
-      {
-        "version": mr.version.to_string(),
-        "checks": @collaboration.merge_checks(pool, mr).map(@dto.check_json),
-      }
+      @dto.merge_checks_json(version, checks, readiness)
     }),
   )
   ctx.post(

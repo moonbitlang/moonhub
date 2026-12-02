@@ -142,6 +142,39 @@ match the requested group. This option accepts static job plans. A selection
 that includes a dynamic matrix or reusable workflow fails before the run is
 created. Reruns keep the saved group.
 
+## Wait for CI and merge readiness
+
+```sh
+moonhub ci watch 42 --timeout 120 --json
+moonhub mr checks 17 --wait --timeout 120 --json
+```
+
+`ci watch` follows the specified run number and exits 0 for a successful
+conclusion or 1 for any other terminal conclusion. `mr checks --wait` follows
+the first observed comparison version and exits 0 when it is ready or 1 when
+merge readiness reports a blocker. Review requirements, a draft, and required
+checks awaiting execution approval stop the wait so the caller can act.
+An optional check does not block merging. If branch tips have moved, the command
+waits for the server to record the new comparison and returns `stale_version`
+when it observes a different version.
+
+Both commands poll every two seconds and accept a total `--timeout` in seconds
+from 1 to 86400 (default 300). With `--json` the final run or checks payload
+goes to stdout for either terminal outcome. A wait deadline returns a
+`watch_timeout` error on stderr. A revision change returns a `stale_version`
+error on stderr. The wait sends only read requests.
+
+`GET /-/api/v1/repos/OWNER/REPO/mrs/NUMBER/checks` reports the comparison
+`version`, the individual `checks`, and `merge_readiness`. Its `status` is
+`ready`, `waiting`, or `blocked`. Waiting and blocked responses include a
+stable `code` and a human-readable `message`. Wait codes are
+`comparison_pending` and `checks_pending`. Blocker codes include
+`review_required`, `changes_requested`, `draft`,
+`comparison_blocked`, `comparison_unavailable`, `checks_failed`,
+`checks_approval_required`, `merge_in_progress`, `mr_closed`,
+and `mr_merged`. The merge endpoint still checks authorization
+and the observed version when a merge is requested.
+
 ## Repositories
 
 `repo create` makes an empty repository in a namespace you own or administer,
@@ -391,11 +424,10 @@ shows your account ID; `mr view --json` includes eligible reviewer IDs. `issue e
 requires at least one of `--title`, `--body-file` or `--assignee`, and preserves
 omitted fields. Use an empty body file to clear the description and `--assignee 0`
 to remove the assignee. Log responses expose `next_cursor`, `has_more`
-and `complete`; request subsequent pages with `--after`. No background watch or
-automatic retry of mutations is performed.
+and `complete`. Request subsequent pages with `--after`.
 
-Exit codes are 0 for success/help, 1 for request or repository provisioning
-failures, and 2 for invalid CLI input. With `--json`, input and request errors
+Exit codes are 0 for success/help, 1 for failed operations and waits, and 2 for
+invalid CLI input. With `--json`, input and request errors
 emit one JSON object on stderr, for example
 `{"error":{"status":400,"code":"stale_version","message":"merge request changed; reload before saving"}}`.
 API responses supply the HTTP status and error code. For non-JSON errors or

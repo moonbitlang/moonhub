@@ -157,6 +157,13 @@ Pass `discussion` to `moonhub_list_merge_discussions` to return a full
 bodies. In this mode `page` selects a 50-reply page in chronological order, and
 `has_more` reports whether another reply page exists.
 
+Use `moonhub_get_merge_request_checks` to read a comparison version,
+individual checks, and `merge_readiness` in the same shape as
+[the REST checks endpoint](cli.md#wait-for-ci-and-merge-readiness).
+Poll while readiness is `waiting` and keep the first observed `version`.
+On a version change, inspect the new comparison before proceeding.
+A `blocked` response includes a stable code and a human-readable reason.
+
 CI logs use `after` and return `next_cursor`, `has_more` and `complete`.
 Clients poll unfinished CI using fresh requests. The server does not advertise
 Tasks, subscriptions, resources, prompts, roots, sampling, elicitation or MCP Apps.

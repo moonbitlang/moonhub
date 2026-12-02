@@ -82,6 +82,8 @@ pub fn notification_email_enabled(@database.Database, @domain.CurrentUser) -> Bo
 
 pub fn notification_label(String) -> String
 
+pub async fn observe_merge_checks(@database.Database, String, @domain.CurrentUser, @repository.RepositoryScope, Int64) -> (Int64, Array[MergeCheck], MergeReadiness)
+
 pub async fn prepare_anchored_merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, String, Int64, String?, String, String, Int64, Int64, String, structured? : (@gitops.DiffExecutor, @gitops.DiffSelection)) -> PreparedDiscussion
 
 pub fn prepare_merge_checks(@database.Database, @repository.RepositoryScope, MergeRequest, actor? : @domain.CurrentUser, workflows? : Array[String]) -> Unit raise
@@ -257,6 +259,12 @@ pub struct MergeListMeta {
   requested : Int64
   checks : String
   updated : String
+}
+
+pub enum MergeReadiness {
+  Ready
+  Waiting(String, String)
+  Blocked(String, String)
 }
 
 pub struct MergeRequest {

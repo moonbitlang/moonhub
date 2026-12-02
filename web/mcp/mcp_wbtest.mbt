@@ -787,10 +787,35 @@ async test "MCP merge requests preserve version guards discussions and execution
       @collaboration.merge_checks(pool, mr)[0].state,
       "awaiting_approval",
     )
+    let (status, checks) = mcp_tool(
+      port,
+      write,
+      "moonhub_get_merge_request_checks",
+      { "repository": Json("alice/demo"), "number": Json("1") },
+    )
+    assert_eq(status, 200)
+    assert_true(
+      checks
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "version": String("1"),
+            "merge_readiness": {
+              "status": String("blocked"),
+              "code": String("checks_approval_required"),
+              ..
+            },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
     for
       name in [
-        "moonhub_get_merge_request", "moonhub_get_merge_request_checks", "moonhub_get_merge_request_diff",
-        "moonhub_list_merge_discussions",
+        "moonhub_get_merge_request", "moonhub_get_merge_request_diff", "moonhub_list_merge_discussions",
       ] {
       let (status, data) = mcp_tool(port, write, name, {
         "repository": Json("alice/demo"),

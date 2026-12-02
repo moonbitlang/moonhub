@@ -699,28 +699,47 @@ pub fn merge_blocker(
   mr : MergeRequest,
   revision : MergeRevision,
 ) -> String raise {
+  match merge_readiness(pool, scope, mr, Some(revision)) {
+    Ready => ""
+    Waiting(_, message) | Blocked(_, message) => message
+  }
+}
+
+///|
+fn merge_readiness(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+  revision : MergeRevision?,
+) -> MergeReadiness raise {
   if mr.status != "open" {
-    return "Merge request is \{mr.status}."
+    return Blocked("mr_" + mr.status, "Merge request is \{mr.status}.")
   }
   if mr.draft {
-    return "Draft: mark ready before merging."
+    return Blocked("draft", "Draft: mark ready before merging.")
+  }
+  guard revision is Some(revision) else {
+    return Waiting("comparison_pending", "Waiting for the branch comparison.")
   }
   if !revision.block_reason.is_empty() {
-    return revision.block_reason
+    return Blocked("comparison_blocked", revision.block_reason)
   }
   let (approved, blocked) = merge_review_counts(pool, scope, mr)
   if blocked > 0L {
-    return "Changes have been requested for this version."
+    return Blocked(
+      "changes_requested", "Changes have been requested for this version.",
+    )
   }
   let required = required_merge_approvals(pool, scope, mr.target)
   if approved < required {
-    return if merge_self_approval_allowed(pool, mr) {
+    let reason = if merge_self_approval_allowed(pool, mr) {
       "Waiting for \{required} approval. Author approval is allowed."
     } else {
       "Waiting for \{required} approval from another team member."
     }
+    return Blocked("review_required", reason)
   }
-  merge_checks_blocker(pool, scope, mr)
+  merge_checks_readiness(pool, scope, mr)
 }
 
 ///|

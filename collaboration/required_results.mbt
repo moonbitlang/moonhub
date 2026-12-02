@@ -52,11 +52,11 @@ fn merge_result_rows(
 }
 
 ///|
-fn named_results_blocker(
+fn named_results_readiness(
   client : @database.DbClient,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-) -> String raise {
+) -> MergeReadiness raise {
   for
     rule in client.query_all(
       "SELECT * FROM branch_required_result WHERE repository_id=? AND branch=? ORDER BY workflow_path,kind,name",
@@ -84,21 +84,28 @@ fn named_results_blocker(
     } else {
       []
     }
+    let state = run.map(row => (row.get_name("state") : String)).unwrap_or("")
     if rows.is_empty() {
-      let state = run.map(row => (row.get_name("state") : String)).unwrap_or("")
-      return if state == "completed" || state == "error" {
+      let message = if state == "completed" || state == "error" {
         "Required result is missing: " + label
       } else {
         "Waiting for required result: " + label
       }
+      return incomplete_required_check(state, message)
     }
     if rows.length() != 1 {
-      return "Required result is ambiguous: " + label
+      return Blocked("checks_failed", "Required result is ambiguous: " + label)
     }
-    if (rows[0].get_name("status") : String) != "completed" ||
+    let status : String = rows[0].get_name("status")
+    if status != "completed" ||
       (rows[0].get_name("conclusion") : String) != "success" {
-      return "Required result has not passed: " + label
+      let message = "Required result has not passed: " + label
+      return if ["completed", "cancelled", "lost", "timed_out"].contains(status) {
+        Blocked("checks_failed", message)
+      } else {
+        incomplete_required_check(state, message)
+      }
     }
   }
-  ""
+  Ready
 }

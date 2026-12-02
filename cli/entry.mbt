@@ -5,6 +5,12 @@ const TIMEOUT_MESSAGE : String = "API request timed out; check --server and netw
 const REQUEST_FAILED_MESSAGE : String = "CLI request failed; check --server connectivity and any input file paths/permissions. Run auth status --json to check authentication."
 
 ///|
+const WATCH_TIMEOUT_MESSAGE : String = "Timed out waiting for the result."
+
+///|
+const STALE_WATCH_MESSAGE : String = "The merge request version changed while waiting. Read the new version before continuing."
+
+///|
 async fn print_json_error(err : Error) -> Int32 {
   let (code, message, status, exit_code) = match err {
     Invalid(message) => ("invalid_input", message, None, 2)
@@ -13,6 +19,8 @@ async fn print_json_error(err : Error) -> Int32 {
     InvalidHttpResponse(status) =>
       ("invalid_response", "invalid API JSON response", Some(status), 1)
     TimedOut => ("timeout", TIMEOUT_MESSAGE, None, 1)
+    WatchTimedOut => ("watch_timeout", WATCH_TIMEOUT_MESSAGE, None, 1)
+    StaleWatchVersion => ("stale_version", STALE_WATCH_MESSAGE, None, 1)
     Rejected(status, code, message) =>
       (code, terminal_text(message), Some(status), 1)
     _ => ("request_failed", REQUEST_FAILED_MESSAGE, None, 1)
@@ -51,6 +59,14 @@ pub async fn execute(args : ArrayView[String]) -> Int32 {
     }
     TimedOut => {
       @stdio.stderr.write("moonhub: " + TIMEOUT_MESSAGE + "\n")
+      1
+    }
+    WatchTimedOut => {
+      @stdio.stderr.write("moonhub: " + WATCH_TIMEOUT_MESSAGE + "\n")
+      1
+    }
+    StaleWatchVersion => {
+      @stdio.stderr.write("moonhub: " + STALE_WATCH_MESSAGE + "\n")
       1
     }
     Rejected(status, code, message) => {

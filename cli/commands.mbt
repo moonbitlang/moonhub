@@ -322,6 +322,32 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
     return 0
   }
   let id = option(options, "number").map(decimal).unwrap_or("")
+  let watch_run = group == "ci" && action == "watch"
+  let watch_mr = group == "mr" &&
+    action == "checks" &&
+    options.flags.get("wait").unwrap_or(false)
+  let timeout = option(options, "timeout")
+  if watch_run || watch_mr {
+    let path = if watch_run {
+      "\{base}/runs/\{id}"
+    } else {
+      "\{base}/mrs/\{id}/checks"
+    }
+    let (result, success, message) = watch(
+      () => request(server, token, path, None, allow_http~),
+      timeout,
+      merge_request=watch_mr,
+    )
+    if matches.flags.get("json").unwrap_or(false) {
+      println(result.stringify())
+    } else {
+      println(terminal_text(message))
+    }
+    return if success { 0 } else { 1 }
+  }
+  if timeout is Some(_) {
+    raise Invalid("--timeout requires mr checks --wait")
+  }
   let (path, body) : (String, Json?) = match (group, action) {
     ("variable", "list") => ("\{base}/variables", None)
     ("variable", "set") => {
