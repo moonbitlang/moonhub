@@ -149,12 +149,17 @@ fn render_issue_detail(
   _clone : String?,
   subscription : @collaboration.ThreadSubscription,
   notification_csrf : String,
+  error~ : String? = None,
+  comment~ : String = "",
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/issues/\{issue.number}"
   @web_ui.layout(
     "#\{issue.number} \{issue.title}",
     assets,
     Html(b => {
+      if error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
+      }
       b <+
         "<div class=\"mr-page-heading\"><h1 class=\"mr-title\">\{issue.title} <span class=\"muted\">#\{issue.number.to_string()}</span></h1><span class=\"mr-state\" data-state=\"\{issue.status}\">\{issue.status}</span></div><p class=\"muted\">Opened by \{issue.author} · \{if issue.assignee.is_empty() { "Unassigned" } else { "Assigned to " + issue.assignee }}</p><div class=\"mr-actions\">"
       if contributor {
@@ -200,7 +205,7 @@ fn render_issue_detail(
       b <+ "</nav>"
       if contributor {
         b <+
-          "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/comment\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" required rows=\"4\" maxlength=\"20000\"></textarea></label><button type=\"submit\">Add comment</button></form>"
+          "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/comment\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" required rows=\"4\" maxlength=\"20000\">\{comment}</textarea></label><button type=\"submit\">Add comment</button></form>"
       }
       b <+
         "</div><aside class=\"mr-sidebar\" aria-label=\"Issue details\"><h3>Assignee</h3><p>\{if issue.assignee.is_empty() { "Unassigned" } else { issue.assignee }}</p>"

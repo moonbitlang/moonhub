@@ -1,0 +1,55 @@
+///|
+async test "release conflicts preserve the draft form and release detail" {
+  @web_testkit.with_repository_test_app((port, _, root, alice, _) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let base = "/alice/demo/releases"
+    let (_, form) = @web_testkit.http_get_path_with_cookie(
+      port,
+      base + "/new",
+      alice,
+    )
+    let csrf = @web_testkit.extract_attr(
+      form, "name=\"csrf_token\"", "value=\"",
+    )
+    let fields = "csrf_token=\{csrf}&tag=v1.0.0&target=master&title=Example&body=%3Cnotes%3E"
+    let (created, _) = @web_testkit.http_post_path_with_cookie(
+      port, base, fields, alice,
+    )
+    assert_eq(created.code, 303)
+    let (duplicate, draft) = @web_testkit.http_post_path_with_cookie(
+      port, base, fields, alice,
+    )
+    assert_eq(duplicate.code, 409)
+    assert_true(draft.contains("release tag already exists"))
+    assert_true(draft.contains("value=\"v1.0.0\""))
+    assert_true(draft.contains("&lt;notes&gt;</textarea>"))
+    let detail = created.headers.get("location").unwrap()
+    let (_, saved) = @web_testkit.http_get_path_with_cookie(port, detail, alice)
+    let publish_csrf = @web_testkit.extract_attr(
+      saved, "name=\"csrf_token\"", "value=\"",
+    )
+    let dir = repo.git_dir(root)
+    let tree = @gitops.merge_git(dir, ["rev-parse", "master^{tree}"])
+      .trim()
+      .to_owned()
+    let different_commit = @gitops.merge_git(dir, [
+        "commit-tree", tree, "-m", "Different release target",
+      ])
+      .trim()
+      .to_owned()
+    ignore(
+      @gitops.merge_git(dir, [
+        "update-ref", "refs/tags/v1.0.0", different_commit,
+      ]),
+    )
+    let (conflict, current) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/publish",
+      "csrf_token=" + publish_csrf,
+      alice,
+    )
+    assert_eq(conflict.code, 409)
+    assert_true(current.contains("release tag points to a different commit"))
+    assert_true(current.contains("Publish release"))
+  })
+}

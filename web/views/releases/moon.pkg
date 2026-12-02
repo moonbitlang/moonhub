@@ -7,4 +7,9 @@ import {
   "moonbitlang/moonback",
 }
 
+import {
+  "hackwaly/moonhub/gitops",
+  "hackwaly/moonhub/web/testkit" @web_testkit,
+} for "wbtest"
+
 supported_targets = "native"

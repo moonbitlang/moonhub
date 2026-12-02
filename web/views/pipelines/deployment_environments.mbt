@@ -3,9 +3,14 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
   let assets = ctx.require(@web_context.asset_paths_key)
-  ctx.get("/:owner/:repo/settings/environments", async fn(req, res) {
-    let actor = @web_context.require_current_user(req)
-    let scope = pipeline_scope(pool, actor, req)
+  async fn send_environment_settings(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    actor : @domain.CurrentUser,
+    scope : @repository.RepositoryScope,
+    status : Int32,
+    error : String?,
+  ) -> Unit {
     let items = @runtime.list_deployment_environments(pool, actor, scope.repo)
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
     let base = @web_ui.repo_link(scope.repo) + "/settings/environments"
@@ -20,6 +25,9 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
         Html(b => {
           b <+
             "<section class=\"ssh-settings\"><h1>Deployment environments</h1><p>Jobs wait for required reviewers before starting. Variables are visible configuration; secrets are delivered after approval. Reruns retain saved variables and require a new review.</p>"
+          if error is Some(message) {
+            b <+ "\{@web_ui.form_error(message)}"
+          }
           for item in items {
             b <+
               "<article class=\"ssh-key-item\"><h2>\{item.name}</h2><p>Reviewers: \{if item.reviewer_names.is_empty() { "No approval required" } else { item.reviewer_names.join(", ") }}</p>"
@@ -84,8 +92,14 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
           manager,
         ),
       ),
+      status~,
       headers=@web_context.private_page_headers(),
     )
+  }
+  ctx.get("/:owner/:repo/settings/environments", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = pipeline_scope(pool, actor, req)
+    send_environment_settings(req, res, actor, scope, 200, None)
   })
   ctx.post("/:owner/:repo/settings/environments", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -95,34 +109,52 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
       req,
       "deployment-settings:" + scope.id.to_string(),
     )
-    let name = form.get("name").unwrap_or("").trim().to_owned()
-    guard @protocol.parse_decimal(form.get("version").unwrap_or(""))
-      is Some(version) else {
-      raise @domain.BadRequest(message="Invalid environment version.")
-    }
-    if form.get("delete") == Some("true") {
-      coordinator.delete_deployment_environment(
-        actor,
-        scope.repo,
-        name,
-        version,
-      )
-    } else {
-      let reviewers : Array[Int64] = []
-      for value in form.get("reviewers").unwrap_or("").split(",") {
-        if !value.trim().is_empty() {
-          reviewers.push(
-            @identity.active_user_by_name(pool, value.trim().to_owned()).id,
-          )
-        }
+    try {
+      let name = form.get("name").unwrap_or("").trim().to_owned()
+      guard @protocol.parse_decimal(form.get("version").unwrap_or(""))
+        is Some(version) else {
+        raise @domain.BadRequest(message="Invalid environment version.")
       }
-      coordinator.save_deployment_environment(
-        actor,
-        scope.repo,
-        name,
-        version,
-        reviewers,
-      )
+      if form.get("delete") == Some("true") {
+        coordinator.delete_deployment_environment(
+          actor,
+          scope.repo,
+          name,
+          version,
+        )
+      } else {
+        let reviewers : Array[Int64] = []
+        for value in form.get("reviewers").unwrap_or("").split(",") {
+          if !value.trim().is_empty() {
+            reviewers.push(
+              (@identity.active_user_by_name(pool, value.trim().to_owned()) catch {
+                @domain.NotFound(_) =>
+                  raise @domain.BadRequest(
+                    message="Reviewer '\{value.trim()}' was not found. Enter an active repository member's username.",
+                  )
+                err => raise err
+              }).id,
+            )
+          }
+        }
+        coordinator.save_deployment_environment(
+          actor,
+          scope.repo,
+          name,
+          version,
+          reviewers,
+        )
+      }
+    } catch {
+      @domain.BadRequest(message~) => {
+        send_environment_settings(req, res, actor, scope, 400, Some(message))
+        return
+      }
+      @runtime.Conflict(message) => {
+        send_environment_settings(req, res, actor, scope, 409, Some(message))
+        return
+      }
+      err => raise err
     }
     res.send_void(
       status=303,
@@ -144,24 +176,36 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
         "deployment-settings:" + scope.id.to_string(),
         limit=163840,
       )
-      guard @protocol.parse_decimal(form.get("version").unwrap_or(""))
-        is Some(version) else {
-        raise @domain.BadRequest(message="Invalid value version.")
+      try {
+        guard @protocol.parse_decimal(form.get("version").unwrap_or(""))
+          is Some(version) else {
+          raise @domain.BadRequest(message="Invalid value version.")
+        }
+        @runtime.save_deployment_value(
+          pool,
+          actor,
+          scope.repo,
+          @web_context.required_param(req, "environment", "environment"),
+          form.get("name").unwrap_or(""),
+          if form.get("delete") == Some("true") {
+            None
+          } else {
+            Some(form.get("value").unwrap_or(""))
+          },
+          version,
+          secret=kind == "secrets",
+        )
+      } catch {
+        @domain.BadRequest(message~) => {
+          send_environment_settings(req, res, actor, scope, 400, Some(message))
+          return
+        }
+        @runtime.Conflict(message) => {
+          send_environment_settings(req, res, actor, scope, 409, Some(message))
+          return
+        }
+        err => raise err
       }
-      @runtime.save_deployment_value(
-        pool,
-        actor,
-        scope.repo,
-        @web_context.required_param(req, "environment", "environment"),
-        form.get("name").unwrap_or(""),
-        if form.get("delete") == Some("true") {
-          None
-        } else {
-          Some(form.get("value").unwrap_or(""))
-        },
-        version,
-        secret=kind == "secrets",
-      )
       res.send_void(
         status=303,
         headers=@web_context.private_page_headers(
@@ -170,38 +214,4 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
       )
     })
   }
-  ctx.post("/:owner/:repo/pipelines/:number/deployments/:job", async fn(
-    req,
-    res,
-  ) {
-    let actor = @web_context.require_current_user(req)
-    let repo = @web_context.repo_param(req)
-    let number = pipeline_number(req)
-    let run = @runtime.get_run(pool, actor, repo, number)
-    let form = @web_context.protected_form(
-      req,
-      "pipelines:" + run.id.to_string(),
-    )
-    coordinator.review_deployment(
-      actor,
-      repo,
-      number,
-      @web_context.positive_resource_number(
-        @web_context.required_param(req, "job", "job"),
-      ),
-      @web_context.positive_resource_number(
-        form.get("environment_id").unwrap_or(""),
-      ),
-      @web_context.positive_resource_number(
-        form.get("policy_version").unwrap_or(""),
-      ),
-      form.get("decision").unwrap_or(""),
-    )
-    res.send_void(
-      status=303,
-      headers=@web_context.private_page_headers(
-        location=@web_ui.repo_link(repo) + "/pipelines/" + number.to_string(),
-      ),
-    )
-  })
 })

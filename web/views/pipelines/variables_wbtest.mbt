@@ -73,6 +73,15 @@ async test "variable pages protect changes and display escaped readable values" 
     let latest = @web_testkit.extract_attr(
       deletion, "name=\"version\"", "value=\"",
     )
+    let (stale_delete, current) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base + "/REGION/delete",
+      "version=" + version + "&csrf_token=" + csrf,
+      alice,
+    )
+    assert_eq(stale_delete.code, 409)
+    assert_true(current.contains("Variable changed or was deleted."))
+    assert_true(current.contains("Edit REGION"))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,

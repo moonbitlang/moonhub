@@ -12,6 +12,8 @@ import {
 }
 
 // Values
+pub fn form_error(String) -> @moonback.Html
+
 pub fn layout(String, Map[String, String], @moonback.Html, head_end? : @moonback.Html, header_content? : @moonback.Html?, body_class? : String, sidebar_content? : @moonback.Html?, current_user? : @domain.CurrentUser?, navigation? : PageNavigation) -> @moonback.Html
 
 pub fn markdown(String, repo? : @domain.RepoId?) -> @moonback.Html

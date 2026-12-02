@@ -137,20 +137,15 @@ pub let issues_module : @moonback.Module = Module(ctx => {
       ),
     )
   })
-  ctx.get("/:owner/:repo/issues/:number", async fn(req, res) {
-    let actor = @web_context.require_current_user(req)
-    let scope = @repository.repository_scope(
-      pool,
-      actor,
-      @web_context.repo_param(req),
-    )
-    let issue = @collaboration.require_issue(
-      pool,
-      scope,
-      @web_context.positive_resource_number(
-        @web_context.required_param(req, "number", "issue"),
-      ),
-    )
+  async fn send_issue_detail(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    actor : @domain.CurrentUser,
+    scope : @repository.RepositoryScope,
+    issue : @collaboration.Issue,
+    error : String?,
+    comment : String,
+  ) -> Unit {
     let page = req
       .query()
       .get("page")
@@ -183,9 +178,28 @@ pub let issues_module : @moonback.Module = Module(ctx => {
         clone,
         @collaboration.thread_subscription(pool, actor, scope, issue.id, true),
         @web_context.request_form_token(req, "notifications"),
+        error~,
+        comment~,
       ),
+      status=if error is Some(_) { 400 } else { 200 },
       headers=@web_context.private_page_headers(),
     )
+  }
+  ctx.get("/:owner/:repo/issues/:number", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = @repository.repository_scope(
+      pool,
+      actor,
+      @web_context.repo_param(req),
+    )
+    let issue = @collaboration.require_issue(
+      pool,
+      scope,
+      @web_context.positive_resource_number(
+        @web_context.required_param(req, "number", "issue"),
+      ),
+    )
+    send_issue_detail(req, res, actor, scope, issue, None, "")
   })
   ctx.get("/:owner/:repo/issues/:number/edit", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -274,6 +288,18 @@ pub let issues_module : @moonback.Module = Module(ctx => {
             ),
             status=400,
             headers=@web_context.private_page_headers(),
+          )
+          return
+        }
+        @domain.BadRequest(message~) => {
+          send_issue_detail(
+            req,
+            res,
+            actor,
+            scope,
+            @collaboration.require_issue(pool, scope, issue.number),
+            Some(message),
+            form.get("body").unwrap_or(""),
           )
           return
         }

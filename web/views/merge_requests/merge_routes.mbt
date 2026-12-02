@@ -222,16 +222,14 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       ),
     )
   })
-  ctx.get("/:owner/:repo/merge-requests/:number", async fn(req, res) {
-    let actor = @web_context.require_current_user(req)
-    let scope = @repository.repository_scope(
-      pool,
-      actor,
-      @web_context.repo_param(req),
-    )
-    let number = @web_context.positive_resource_number(
-      @web_context.required_param(req, "number", "merge request"),
-    )
+  async fn send_merge_detail(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    actor : @domain.CurrentUser,
+    scope : @repository.RepositoryScope,
+    number : Int64,
+    action_error : String?,
+  ) -> Unit {
     let mut mr = @collaboration.require_merge_request(pool, scope, number)
     let mut stale = ""
     if mr.status == "open" {
@@ -616,11 +614,26 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         diff_toolbar~,
         branches~,
         rerun_changes~,
+        action_error~,
       ),
+      status=if action_error is Some(_) { 400 } else { 200 },
       headers=@web_context.private_page_headers(
-        refresh=mr.job_status == "pending" || mr.job_status == "running",
+        refresh=action_error is None &&
+          (mr.job_status == "pending" || mr.job_status == "running"),
       ),
     )
+  }
+  ctx.get("/:owner/:repo/merge-requests/:number", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = @repository.repository_scope(
+      pool,
+      actor,
+      @web_context.repo_param(req),
+    )
+    let number = @web_context.positive_resource_number(
+      @web_context.required_param(req, "number", "merge request"),
+    )
+    send_merge_detail(req, res, actor, scope, number, None)
   })
   ctx.post("/:owner/:repo/merge-requests/:number/:action", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -840,6 +853,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         }
       })
     } catch {
+      @domain.BadRequest(message~) | @gitops.Failure(message~) if action ==
+        "merge" ||
+        action == "approve-checks" => {
+        send_merge_detail(req, res, actor, scope, number, Some(message))
+        return
+      }
       @domain.BadRequest(message~) =>
         if action == "inline-comment" || action == "retarget" {
           inline_error = Some(message)
@@ -969,26 +988,49 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let repo = @web_context.repo_param(req)
     let scope = @repository.repository_scope(pool, actor, repo)
     let form = @web_context.protected_form(req, "branch-rules")
-    let approvals = match form.get("approvals").unwrap_or("1") {
-      "0" => 0L
-      "1" => 1L
-      _ => raise @domain.BadRequest(message="invalid approval requirement")
-    }
-    @repository.with_repository_write(pool, root, actor, scope, (scope, git_dir) => {
-      @collaboration.save_branch_rule(
-        pool,
+    try {
+      let approvals = match form.get("approvals").unwrap_or("1") {
+        "0" => 0L
+        "1" => 1L
+        _ => raise @domain.BadRequest(message="invalid approval requirement")
+      }
+      @repository.with_repository_write(pool, root, actor, scope, (
         scope,
         git_dir,
-        actor,
-        form.get("branch").unwrap_or(""),
-        form.get("action") != Some("remove"),
-        approvals,
-        allow_self_approval=form.get("allow_self_approval") == Some("on"),
-        checks=@domain.split_lines(form.get("checks").unwrap_or(""))
-          .map(path => path.trim().to_owned())
-          .filter(path => !path.is_empty()),
-      )
-    })
+      ) => {
+        @collaboration.save_branch_rule(
+          pool,
+          scope,
+          git_dir,
+          actor,
+          form.get("branch").unwrap_or(""),
+          form.get("action") != Some("remove"),
+          approvals,
+          allow_self_approval=form.get("allow_self_approval") == Some("on"),
+          checks=@domain.split_lines(form.get("checks").unwrap_or(""))
+            .map(path => path.trim().to_owned())
+            .filter(path => !path.is_empty()),
+        )
+      })
+    } catch {
+      @domain.BadRequest(message~) => {
+        res.send_html(
+          render_branch_rules(
+            assets,
+            actor,
+            scope,
+            @collaboration.branch_rules(pool, scope),
+            @web_context.request_form_token(req, "branch-rules"),
+            error=Some(message),
+            submitted=form,
+          ),
+          status=400,
+          headers=@web_context.private_page_headers(),
+        )
+        return
+      }
+      err => raise err
+    }
     res.send_void(
       status=303,
       headers=@web_context.private_page_headers(
