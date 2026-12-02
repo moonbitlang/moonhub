@@ -133,6 +133,54 @@ test('a rejected release draft keeps its URL and restores the fields after reloa
   await expect(notes).toHaveValue('Unsubmitted release notes');
 });
 
+test('a stale review restores its comment for the current version after reload', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/alice/demo/merge-requests/new');
+  await hydrated(page);
+  await page.locator('select[name=source]').selectOption('preview-line-links');
+  await page.locator('select[name=target]').selectOption('master');
+  await page.getByLabel('Title', { exact: true }).fill('Review draft browser fixture');
+  await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
+  await expect(page).toHaveURL(/merge-requests\/\d+$/);
+  const detail = page.url();
+
+  const composer = page.locator('details.review-composer');
+  const version = composer.locator('input[name=version]');
+  const body = composer.locator('textarea[name=body]');
+  const editor = composer.locator('.cm-content, textarea[name=body]:visible').first();
+  const submit = composer.getByRole('button', { name: 'Submit review' });
+  await expect(version).toHaveValue('1');
+  await composer.locator('summary').click();
+  const comment = '评'.repeat(20000);
+  await editor.fill(comment);
+  await expect(body).toHaveValue(comment);
+
+  const target = page.locator('form[action$="/retarget"]');
+  const retargeted = await page.request.post(detail + '/retarget', {
+    form: {
+      csrf_token: await target.locator('input[name=csrf_token]').inputValue(),
+      edit_version: await target.locator('input[name=edit_version]').inputValue(),
+      target: 'release',
+    },
+    maxRedirects: 0,
+  });
+  expect(retargeted.status()).toBe(303);
+  await submit.click();
+  await expect(page.locator('#main-content .flash-error')).toContainText('the branches changed');
+  await expect(page).toHaveURL(detail);
+  await expect(version).toHaveValue('2');
+  await expect(body).toHaveValue(comment);
+
+  await page.reload();
+  await hydrated(page);
+  await expect(composer).toHaveJSProperty('open', true);
+  await expect(version).toHaveValue('2');
+  await expect(body).toHaveValue(comment);
+  await expect(composer.getByLabel('Review', { exact: true })).toHaveValue('comment');
+  await submit.click();
+  await expect(page.getByText(comment, { exact: true })).toBeVisible();
+});
+
 test('header breadcrumbs navigate settings and remain available on mobile', async ({ page }) => {
   await signIn(page);
   const trail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });

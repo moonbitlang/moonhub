@@ -33,6 +33,8 @@ pub fn bearer_access_token(@moonback.Request) -> String raise
 
 pub let browser_access_key : @moonback.TypedKey[BrowserAccess]
 
+pub let collaboration_form_limit : Int32
+
 pub fn commit_param(@moonback.Request) -> String raise @domain.AppError
 
 pub let config_assets_root : @moonback.TypedKey[String]

@@ -152,7 +152,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let actor = @web_context.require_current_user(req)
     let repo = @web_context.repo_param(req)
     let scope = @repository.repository_scope(pool, actor, repo)
-    let form = @web_context.protected_form(req, "merge-requests")
+    let form = @web_context.protected_form(
+      req,
+      "merge-requests",
+      limit=@web_context.collaboration_form_limit,
+    )
     let created = @repository.with_repository_write(pool, root, actor, scope, (
       scope,
       git_dir,
@@ -645,7 +649,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       @web_context.required_param(req, "number", "merge request"),
     )
     let action = @web_context.required_param(req, "action", "action")
-    let form = @web_context.protected_form(req, "merge-requests")
+    let form = @web_context.protected_form(
+      req,
+      "merge-requests",
+      limit=@web_context.collaboration_form_limit,
+    )
     let mut discussion = form
       .get("discussion")
       .map(@web_context.positive_resource_number)

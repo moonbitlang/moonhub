@@ -55,6 +55,7 @@ async test "failed review keeps its body and a missing branch leaves the pull re
     assert_eq(stale_review.code, 400)
     assert_true(review_page.contains("the branches changed"))
     assert_true(review_page.contains("id=\"mr-review-form\" open=\"\""))
+    assert_true(review_page.contains("data-recovered-review-draft"))
     assert_true(review_page.contains("&lt;draft&gt;</textarea>"))
     assert_true(review_page.contains("name=\"version\" value=\"2\""))
     let before = @collaboration.require_merge_request(pool, scope, 1L)

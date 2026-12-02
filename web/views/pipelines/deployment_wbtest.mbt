@@ -33,12 +33,15 @@ async test "deployment settings forms require CSRF escape public values and neve
     assert_eq(stale.code, 409)
     assert_true(current.contains("Environment changed; reload before saving."))
     assert_true(current.contains("Reviewers: alice"))
+    let id = @web_testkit.extract_attr(
+      current, "name=\"environment_id\"", "value=\"",
+    )
+    let token = "&environment_id=\{id}&csrf_token=\{csrf}"
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,
         base + "/production/variables",
-        "name=REGION&version=0&value=%3Cscript%3Ex%3C%2Fscript%3E&csrf_token=" +
-        csrf,
+        "name=REGION&version=0&value=%3Cscript%3Ex%3C%2Fscript%3E" + token,
         alice,
       ).0.code,
       303,
@@ -47,8 +50,7 @@ async test "deployment settings forms require CSRF escape public values and neve
       @web_testkit.http_post_path_with_cookie(
         port,
         base + "/production/secrets",
-        "name=TOKEN&version=0&value=environment-private-value&csrf_token=" +
-        csrf,
+        "name=TOKEN&version=0&value=environment-private-value" + token,
         alice,
       ).0.code,
       303,
@@ -64,6 +66,76 @@ async test "deployment settings forms require CSRF escape public values and neve
         name: "demo",
       })[0]
     assert_eq(config.reviewers, [actor.id])
+  })
+}
+
+///|
+async test "stale deployment settings forms cannot change a replacement environment" {
+  @web_testkit.with_repository_test_app((port, _, _, alice, _) => {
+    let base = "/alice/demo/settings/environments"
+    let (_, empty) = @web_testkit.http_get_path_with_cookie(port, base, alice)
+    let csrf = @web_testkit.extract_attr(
+      empty, "name=\"csrf_token\"", "value=\"",
+    )
+    let create = "csrf_token=\{csrf}&name=production&version=0&reviewers=alice"
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(port, base, create, alice).0.code,
+      303,
+    )
+    let (_, original) = @web_testkit.http_get_path_with_cookie(
+      port, base, alice,
+    )
+    let id = @web_testkit.extract_attr(
+      original, "name=\"environment_id\"", "value=\"",
+    )
+    let old = "csrf_token=\{csrf}&environment_id=\{id}"
+    let protection = old + "&name=production&version=1"
+    let delete = protection + "&delete=true"
+    let variable = old + "&version=0&name=REGION&value=old-region"
+    let secret = old + "&version=0&name=TOKEN&value=old-secret"
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(port, base, delete, alice).0.code,
+      303,
+    )
+    let (gone, settings) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base + "/production/variables",
+      variable,
+      alice,
+    )
+    assert_eq(gone.code, 409)
+    assert_true(
+      settings.contains("Environment was deleted; review the current settings."),
+    )
+    assert_true(settings.contains("Add environment"))
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(port, base, create, alice).0.code,
+      303,
+    )
+    for
+      (path, body) in [
+        (base, protection),
+        (base, delete),
+        (base + "/production/variables", variable),
+        (base + "/production/secrets", secret),
+        (base, "csrf_token=\{csrf}&name=production&version=1"),
+      ] {
+      let (stale, current) = @web_testkit.http_post_path_with_cookie(
+        port, path, body, alice,
+      )
+      assert_eq(stale.code, 409, msg=path)
+      assert_true(current.contains("Reviewers: alice"))
+      assert_false(current.contains("old-region"))
+      assert_false(current.contains("old-secret"))
+    }
+    let (_, settings) = @web_testkit.http_get_path_with_cookie(
+      port, base, alice,
+    )
+    assert_true(settings.contains("Reviewers: alice"))
+    assert_false(settings.contains("REGION"))
+    assert_false(settings.contains("TOKEN"))
+    assert_false(settings.contains("name=\"environment_id\" value=\"\{id}\""))
+    assert_true(settings.contains("name=\"version\" value=\"1\""))
   })
 }
 
