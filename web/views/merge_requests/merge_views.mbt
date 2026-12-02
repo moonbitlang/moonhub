@@ -9,11 +9,16 @@ fn render_review_composer(
   allow_self_approval : Bool,
   busy : Bool,
   tab : String,
+  submitted : String?,
 ) -> @moonback.Html {
   Html(b => {
     if contributor && version == mr.version && version > 0L {
+      b <+ "<details class=\"review-composer\" id=\"mr-review-form\""
+      if submitted is Some(_) {
+        b <+ " open"
+      }
       b <+
-        "<details class=\"review-composer\" id=\"mr-review-form\"><summary>\{if tab == "changes" { "Review changes" } else { "Write a comment or review" }}</summary><p class=\"muted\">Reviews apply to this entire version. Inline comments are published immediately.</p><form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" rows=\"4\" maxlength=\"20000\"></textarea></label><div class=\"mr-review-actions\"><label class=\"field\"><span>Review</span><select aria-label=\"Review\" name=\"decision\"><option value=\"comment\">Comment</option>"
+        "><summary>\{if tab == "changes" { "Review changes" } else { "Write a comment or review" }}</summary><p class=\"muted\">Reviews apply to this entire version. Inline comments are published immediately.</p><form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" rows=\"4\" maxlength=\"20000\">\{submitted.unwrap_or("")}</textarea></label><div class=\"mr-review-actions\"><label class=\"field\"><span>Review</span><select aria-label=\"Review\" name=\"decision\"><option value=\"comment\">Comment</option>"
       if mr.status == "open" && !mr.draft && !busy {
         if user.id != mr.author_id || allow_self_approval {
           b <+ "<option value=\"approved\">Approve</option>"
@@ -299,6 +304,7 @@ fn render_merge_detail(
   branches~ : Array[String] = [],
   rerun_changes~ : Map[Int64, @runtime.RerunEnvironmentChange] = Map([]),
   action_error~ : String? = None,
+  review_body~ : String? = None,
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}"
   let version = revision.map(value => value.version).unwrap_or(0L)
@@ -381,7 +387,7 @@ fn render_merge_detail(
         "<div class=\"mr-workspace\" data-view=\"\{tab}\"><div class=\"mr-main\">"
       if tab == "changes" {
         b <+
-          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab)}"
+          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body)}"
       }
       if tab == "discussion" {
         if mr.issue_number > 0L {
@@ -632,7 +638,7 @@ fn render_merge_detail(
       }
       if tab == "discussion" {
         b <+
-          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab)}"
+          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body)}"
       }
       if tab == "discussion" {
         if !checks.is_empty() {

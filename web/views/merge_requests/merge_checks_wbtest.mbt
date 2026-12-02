@@ -1,4 +1,105 @@
 ///|
+async test "failed review keeps its body and a missing branch leaves the pull request closed" {
+  @web_testkit.with_repository_test_app((port, pool, root, alice, _) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let dir = repo.git_dir(root)
+    let start = @gitops.branch_sha(dir, "master")
+    let source = @test_support.merge_test_commit(
+      dir,
+      "feature",
+      start,
+      "First revision\n",
+      preserve_files=true,
+    )
+    let base = "/alice/demo/merge-requests"
+    let (_, form) = @web_testkit.http_get_path_with_cookie(
+      port,
+      base + "/new",
+      alice,
+    )
+    let csrf = @web_testkit.extract_attr(
+      form, "name=\"csrf_token\"", "value=\"",
+    )
+    let (created, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base,
+      "csrf_token=\{csrf}&title=Checks&source=feature&target=master",
+      alice,
+    )
+    assert_eq(created.code, 303)
+    let detail = created.headers.get("location").unwrap()
+    let (empty_review, empty_page) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/review",
+      "csrf_token=\{csrf}&version=1&decision=comment&body=+++",
+      alice,
+    )
+    assert_eq(empty_review.code, 400)
+    assert_true(empty_page.contains("comment cannot be empty"))
+    assert_true(empty_page.contains("maxlength=\"20000\">   </textarea>"))
+    let latest = @test_support.merge_test_commit(
+      dir,
+      "feature",
+      source,
+      "Second revision\n",
+      preserve_files=true,
+    )
+    let (stale_review, review_page) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/review",
+      "csrf_token=\{csrf}&version=1&decision=approved&body=%3Cdraft%3E",
+      alice,
+    )
+    assert_eq(stale_review.code, 400)
+    assert_true(review_page.contains("the branches changed"))
+    assert_true(review_page.contains("id=\"mr-review-form\" open=\"\""))
+    assert_true(review_page.contains("&lt;draft&gt;</textarea>"))
+    assert_true(review_page.contains("name=\"version\" value=\"2\""))
+    let before = @collaboration.require_merge_request(pool, scope, 1L)
+    let (closed, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/close",
+      "csrf_token=\{csrf}&edit_version=\{before.edit_version}",
+      alice,
+    )
+    assert_eq(closed.code, 303)
+    let closed = @collaboration.require_merge_request(pool, scope, 1L)
+    ignore(@gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/feature"]))
+    let fields = "csrf_token=\{csrf}&edit_version=\{closed.edit_version}"
+    let (rejected, page) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/reopen",
+      fields,
+      alice,
+    )
+    assert_eq(rejected.code, 400)
+    assert_true(
+      page.contains("branch &#39;feature&#39; is missing") ||
+      page.contains("is missing or has no commits"),
+    )
+    assert_true(page.contains("role=\"alert\""))
+    let unchanged = @collaboration.require_merge_request(pool, scope, 1L)
+    assert_eq(unchanged.status, "closed")
+    assert_eq(unchanged.edit_version, closed.edit_version)
+    assert_eq(unchanged.version, closed.version)
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/feature", latest]))
+    let (reopened, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/reopen",
+      fields,
+      alice,
+    )
+    assert_eq(reopened.code, 303)
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, 1L).status,
+      "open",
+    )
+  })
+}
+
+///|
 async test "MR workflow settings and execution approval require current authorized CSRF forms" {
   @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }

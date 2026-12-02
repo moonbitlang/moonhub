@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub async fn activate_merge_request(@database.Database, @repository.RepositoryScope, String, @domain.CurrentUser, MergeRequest, Int64, Bool) -> Unit
+
 pub fn approve_merge_checks(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64) -> Unit raise
 
 pub fn branch_rules(@database.Database, @repository.RepositoryScope) -> Array[BranchRule] raise

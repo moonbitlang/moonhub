@@ -99,6 +99,40 @@ test('a rejected branch rule focuses its error and keeps the submitted values', 
   await expect(form.getByLabel('Required results (one per line)')).toHaveValue('ci/build.yml');
 });
 
+test('a rejected release draft keeps its URL and restores the fields after reload', async ({ page }) => {
+  await signIn(page);
+  const base = '/alice/demo/releases';
+  await page.goto(base + '/new');
+  await hydrated(page);
+  const tag = page.getByLabel('Version tag');
+  const target = page.getByLabel('Branch or commit');
+  const title = page.getByLabel('Title', { exact: true });
+  const notes = page.getByLabel('Release notes');
+  const create = page.getByRole('button', { name: 'Create draft', exact: true });
+  await tag.fill('spa-draft-fixture');
+  await title.fill('First draft');
+  await create.click();
+  await expect(page.getByRole('heading', { name: 'First draft' })).toBeVisible();
+  await page.goto(base + '/new');
+  await hydrated(page);
+  await expect(tag).toHaveValue('');
+  await tag.fill('spa-draft-fixture');
+  await target.fill('master');
+  await title.fill('Duplicate draft');
+  await notes.fill('Unsubmitted release notes');
+  const historyLength = await page.evaluate(() => history.length);
+  await create.click();
+  await expect(page.getByRole('alert')).toHaveText('release tag already exists');
+  await expect(page).toHaveURL(new RegExp(base + '/new$'));
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  await page.reload();
+  await hydrated(page);
+  await expect(tag).toHaveValue('spa-draft-fixture');
+  await expect(target).toHaveValue('master');
+  await expect(title).toHaveValue('Duplicate draft');
+  await expect(notes).toHaveValue('Unsubmitted release notes');
+});
+
 test('header breadcrumbs navigate settings and remain available on mobile', async ({ page }) => {
   await signIn(page);
   const trail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });

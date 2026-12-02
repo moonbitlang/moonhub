@@ -229,6 +229,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     scope : @repository.RepositoryScope,
     number : Int64,
     action_error : String?,
+    review_body : String?,
   ) -> Unit {
     let mut mr = @collaboration.require_merge_request(pool, scope, number)
     let mut stale = ""
@@ -615,6 +616,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         branches~,
         rerun_changes~,
         action_error~,
+        review_body~,
       ),
       status=if action_error is Some(_) { 400 } else { 200 },
       headers=@web_context.private_page_headers(
@@ -633,7 +635,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let number = @web_context.positive_resource_number(
       @web_context.required_param(req, "number", "merge request"),
     )
-    send_merge_detail(req, res, actor, scope, number, None)
+    send_merge_detail(req, res, actor, scope, number, None, None)
   })
   ctx.post("/:owner/:repo/merge-requests/:number/:action", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -829,34 +831,51 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             )
           }
         } else {
-          @collaboration.edit_merge_request(
-            pool,
-            scope,
-            actor,
-            mr,
-            action,
-            form.get("title").unwrap_or(""),
-            form.get("description").unwrap_or(""),
-            expected=@web_context.positive_resource_number(
-              form.get("edit_version").unwrap_or(""),
-            ),
+          let expected = @web_context.positive_resource_number(
+            form.get("edit_version").unwrap_or(""),
           )
           if action == "ready" || action == "reopen" {
-            let current = @collaboration.refresh_merge_request(
+            @collaboration.activate_merge_request(
               pool,
               scope,
               git_dir,
-              @collaboration.require_merge_request(pool, scope, number),
+              actor,
+              mr,
+              expected,
+              action == "reopen",
             )
-            @collaboration.prepare_merge_checks(pool, scope, current, actor~)
+          } else {
+            @collaboration.edit_merge_request(
+              pool,
+              scope,
+              actor,
+              mr,
+              action,
+              form.get("title").unwrap_or(""),
+              form.get("description").unwrap_or(""),
+              expected~,
+            )
           }
         }
       })
     } catch {
-      @domain.BadRequest(message~) | @gitops.Failure(message~) if action ==
-        "merge" ||
-        action == "approve-checks" => {
-        send_merge_detail(req, res, actor, scope, number, Some(message))
+      @domain.BadRequest(message~) | @gitops.Failure(message~) if [
+          "merge", "approve-checks", "review", "ready", "reopen",
+        ].contains(action) => {
+        let review_body = if action == "review" {
+          Some(form.get("body").unwrap_or(""))
+        } else {
+          None
+        }
+        send_merge_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          Some(message),
+          review_body,
+        )
         return
       }
       @domain.BadRequest(message~) =>
