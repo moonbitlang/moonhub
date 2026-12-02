@@ -48,10 +48,11 @@ async test "failed discussion actions show the current thread and retain the rep
     assert_true(current.contains(">Reopen discussion</button>"))
     assert_true(current.contains("name=\"state_version\" value=\"2\""))
     assert_false(current.contains("class=\"error-page\""))
+    let reply = "csrf_token=\{csrf}&discussion=\{id}&version=1&body=Keep+my+reply+%5Bfile%5D%28%2Falice%2Fdemo%2Fattachments%2Fmissing%29"
     let (invalid, retained) = @web_testkit.http_post_path_with_cookie(
       port,
       detail + "/reply",
-      "csrf_token=\{csrf}&discussion=\{id}&version=1&body=Keep+my+reply+%5Bfile%5D%28%2Falice%2Fdemo%2Fattachments%2Fmissing%29",
+      reply,
       alice,
     )
     assert_eq(invalid.code, 400)
@@ -67,6 +68,30 @@ async test "failed discussion actions show the current thread and retain the rep
       ),
     )
     assert_false(retained.contains("class=\"error-page\""))
+    let (conversation_error, conversation) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/reply?tab=discussion&version=1",
+      reply,
+      alice,
+    )
+    let thread_url = "\{detail}?tab=discussion&version=1&discussion=\{id}"
+    assert_eq(conversation_error.code, 400)
+    assert_eq(
+      conversation_error.headers.get("x-moonhub-recovery-location"),
+      Some(thread_url + "#discussion-\{id}"),
+    )
+    assert_true(conversation.contains("discussion-reply\" open=\"\""))
+    assert_true(
+      conversation.contains(
+        ">Keep my reply [file](/alice/demo/attachments/missing)</textarea>",
+      ),
+    )
+    let (reload, thread) = @web_testkit.http_get_path_with_cookie(
+      port, thread_url, alice,
+    )
+    assert_eq(reload.code, 200)
+    assert_true(thread.contains("aria-label=\"Conversation timeline\""))
+    assert_true(thread.contains("id=\"discussion-\{id}\""))
     assert_eq(
       @collaboration.merge_discussion(
         pool,

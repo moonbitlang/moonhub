@@ -270,13 +270,17 @@ fn render_merge_detail(
   mr : @collaboration.MergeRequest,
   revision : @collaboration.MergeRevision?,
   tab : String,
-  activity : Array[@collaboration.MergeActivity],
-  page : Int64,
+  timeline : Array[
+    (@collaboration.MergeActivity, @collaboration.MergeDiscussion?),
+  ],
+  before : Int64?,
+  feedback_count : Int64,
+  commit_count : Int64?,
+  files_count : Int32?,
   discussions : Array[@collaboration.MergeDiscussion],
   discussion_filter : String,
   selected_discussion : Int64?,
   discussion_page : Int64,
-  unresolved : Int64,
   commits : Array[@gitops.CommitInfo],
   commit_page : Int64,
   comparison : @gitops.RevisionComparison?,
@@ -355,8 +359,16 @@ fn render_merge_detail(
         if value == tab {
           b <+ " aria-current=\"page\""
         }
-        b <+
-          ">\{match value { "discussion" => "Conversation"; "commits" => "Commits"; _ => "Files changed" }}</a>"
+        let (label, count) = match value {
+          "discussion" => ("Conversation", Some(feedback_count))
+          "commits" => ("Commits", commit_count)
+          _ => ("Files changed", files_count.map(value => value.to_int64()))
+        }
+        b <+ ">\{label}"
+        if count is Some(count) {
+          b <+ " <span class=\"pr-tab-count\">\{count.to_string()}</span>"
+        }
+        b <+ "</a>"
       }
       b <+ "</nav>"
       if mr.version > 0L {
@@ -408,99 +420,7 @@ fn render_merge_detail(
         }
         b <+ "</article>"
         b <+
-          "<section class=\"mr-discussions\" aria-label=\"Comment discussions\"><h2>Discussions <span class=\"muted\">\{unresolved.to_string()} unresolved</span></h2><nav class=\"mr-actions\" aria-label=\"Discussion filters\">"
-        for filter in ["all", "unresolved", "resolved"] {
-          b <+
-            "<a href=\"\{base}?tab=discussion&amp;version=\{version.to_string()}&amp;filter=\{filter}\""
-          if selected_discussion is None && filter == discussion_filter {
-            b <+ " aria-current=\"page\""
-          }
-          b <+
-            ">\{match filter { "all" => "All"; "unresolved" => "Unresolved"; _ => "Resolved" }}</a>"
-        }
-        b <+ "</nav>"
-        if discussions.is_empty() {
-          b <+ "<p class=\"muted\">No discussions in this view.</p>"
-        }
-        for i, discussion in discussions {
-          if i < 50 {
-            b <+
-              "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected_discussion is Some(_), discussion_page, reply_body~)}"
-          }
-        }
-        b <+ "<nav class=\"mr-actions\" aria-label=\"Thread pagination\">"
-        let selection = if selected_discussion is Some(id) {
-          "discussion=\{id}"
-        } else {
-          "filter=\{discussion_filter}"
-        }
-        if discussion_page > 1L {
-          b <+
-            "<a href=\"\{base}?version=\{version.to_string()}&amp;\{selection}&amp;discussion_page=\{(discussion_page - 1L).to_string()}\">Previous page</a>"
-        }
-        let has_more = if selected_discussion is Some(_) {
-          discussions[0].reply_count > discussion_page * 50L
-        } else {
-          discussions.length() > 50
-        }
-        if has_more {
-          b <+
-            "<a href=\"\{base}?version=\{version.to_string()}&amp;\{selection}&amp;discussion_page=\{(discussion_page + 1L).to_string()}\">Next page</a>"
-        }
-        b <+
-          "</nav></section><details class=\"secondary-details\"><summary>Activity history</summary><ol class=\"mr-timeline\">"
-        for i, item in activity {
-          if i < 50 {
-            let actor = item.actor
-            let kind = item.kind
-            let body : String = if kind == "merge_failed" {
-              @domain.merge_error_message
-            } else {
-              item.body
-            }
-            let date = item.created_at
-            let item_version = item.version
-            b <+
-              "<li><div class=\"mr-event-heading\"><strong>\{actor}</strong><span>\{kind.replace_all(old="_", new=" ")}</span>\{@web_ui.timestamp(date)}"
-            if item_version > 0L {
-              b <+
-                "<a href=\"\{base}?tab=changes&amp;version=\{item_version.to_string()}\">v\{item_version.to_string()}</a>"
-            }
-            if item_version != mr.version &&
-              (kind == "approved" || kind == "changes_requested") {
-              b <+ "<span class=\"muted\">Outdated</span>"
-            }
-            if item.discussion_id is Some(discussion) {
-              b <+ "<a href=\"\{base}?discussion=\{discussion.to_string()}"
-              if kind == "comment" ||
-                kind == "comment_deleted" ||
-                item.id == discussion {
-                b <+
-                  "&amp;comment=\{item.id.to_string()}#comment-\{item.id.to_string()}"
-              } else {
-                b <+ "#discussion-\{discussion.to_string()}"
-              }
-              b <+ "\">View discussion</a>"
-            }
-            b <+ "</div>"
-            if !body.is_empty() {
-              b <+
-                "<div class=\"mr-comment markdown-body\">\{@web_ui.markdown(body, repo=Some(scope.repo))}</div>"
-            }
-            b <+ "</li>"
-          }
-        }
-        b <+
-          "</ol><nav class=\"mr-actions\" aria-label=\"Discussion pagination\">"
-        if page > 1L {
-          b <+
-            "<a href=\"\{base}?tab=discussion&amp;version=\{version.to_string()}&amp;page=\{(page - 1L).to_string()}\">Newer activity</a>"
-        }
-        if activity.length() > 50 {
-          b <+
-            "<a href=\"\{base}?tab=discussion&amp;version=\{version.to_string()}&amp;page=\{(page + 1L).to_string()}\">Older activity</a>"
-        }
-        b <+ "</nav></details>"
+          "\{render_merge_timeline(scope.repo, base, csrf, user, mr, timeline, before, version_query, discussion_filter, selected_discussion, discussion_page, contributor, manager, reply_body)}"
       } else {
         if tab == "changes" {
           b <+
@@ -620,8 +540,9 @@ fn render_merge_detail(
           }
           for i, discussion in discussions {
             if i < 50 {
+              let selected = selected_discussion == Some(discussion.id)
               b <+
-                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected_discussion == Some(discussion.id), discussion_page)}"
+                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, reply_body=if selected { reply_body } else { None })}"
             }
           }
           if selected_discussion is Some(id) {

@@ -236,12 +236,13 @@ test('a rejected reply stays available after its thread leaves the current filte
   const historyLength = await page.evaluate(() => history.length);
   await reply.getByRole('button', { name: 'Send reply' }).click();
   await expect(page.locator('#main-content .flash-error')).toContainText('invalid attachment URL');
-  await expect(page).toHaveURL(detail + '?discussion=' + id + '#discussion-' + id);
+  await expect(page).toHaveURL(detail + '?tab=discussion&version=1&discussion=' + id + '#discussion-' + id);
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
   await expect(body).toHaveValue(draft);
 
   await page.reload();
   await hydrated(page);
+  await expect(page.getByRole('list', { name: 'Conversation timeline' })).toBeVisible();
   await expect(thread).toHaveJSProperty('open', true);
   await expect(reply).toHaveJSProperty('open', true);
   await expect(body).toHaveValue(draft);

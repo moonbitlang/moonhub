@@ -1230,3 +1230,17 @@ html[data-sidebar-collapsed="true"] .global-navigation-panel .nav-item { justify
 .mr-sidebar .mr-sidebar-section > .mr-actions + .mr-actions { margin-top: 10px; }
 .mr-conversation-actions { display: grid; gap: 12px; margin-top: 20px; }
 .mr-conversation-actions > .mr-actions { justify-content: flex-end; }
+.mr-tabs a { gap: 6px; }
+.pr-tab-count { min-width: 20px; padding: 0 5px; border-radius: 12px; background: var(--color-surface-subtle); color: var(--color-muted); text-align: center; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.pr-timeline-nav { margin-block: 12px; }
+.pr-timeline-nav a[aria-current] { font-weight: 600; text-decoration: underline; }
+.pr-conversation-timeline { margin: 0 0 0 13px; padding: 0 0 0 17px; border-left: 2px solid var(--color-border-muted); list-style: none; }
+.pr-conversation-timeline > li { position: relative; padding-block: 7px; min-width: 0; overflow-wrap: anywhere; }
+.pr-conversation-timeline > li::before { position: absolute; left: -23px; top: 20px; width: 10px; height: 10px; border: 2px solid var(--color-surface); border-radius: 50%; background: var(--color-border); content: ""; }
+.pr-conversation-timeline .mr-discussion { padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 6px; }
+.pr-conversation-timeline .mr-event-heading { justify-content: flex-start; }
+.pr-conversation-timeline .mr-event-heading time { margin: 0 auto 0 0; width: auto; white-space: nowrap; }
+.pr-conversation-timeline .mr-comment { padding-top: 0; }
+.pr-conversation-timeline [id^="comment-"] { scroll-margin-top: 125px; }
+.pr-timeline-event { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; color: var(--color-muted); font-size: 13px; padding-block: 5px; }
+.pr-timeline-event strong { color: var(--color-text); }

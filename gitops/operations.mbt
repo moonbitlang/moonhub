@@ -480,3 +480,16 @@ pub async fn revision_commits(
     "\{revision.target_sha}..\{revision.source_sha}",
   ])
 }
+
+///|
+pub async fn revision_commit_count(
+  git_dir : String,
+  revision : Revision,
+) -> Int64 {
+  let count = merge_git(git_dir, [
+    "rev-list",
+    "--count",
+    "\{revision.target_sha}..\{revision.source_sha}",
+  ])
+  @string.parse_int64(count.trim().to_owned())
+}

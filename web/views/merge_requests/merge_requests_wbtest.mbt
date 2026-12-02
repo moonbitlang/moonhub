@@ -134,3 +134,69 @@ async test "MR descriptions discussion roots and replies link local references" 
     }
   })
 }
+
+///|
+async test "conversation cursor pages chronological roots and preserves old reply permalinks" {
+  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let dir = repo.git_dir(root)
+    let source = @test_support.merge_test_commit(
+      dir,
+      "feature",
+      @gitops.branch_sha(dir, "master"),
+      "Updated file\n",
+    )
+    let mr = @collaboration.create_merge_request(
+      pool, scope, dir, alice, "Timeline", "", "feature", "master", false,
+    )
+    @collaboration.submit_merge_review(
+      pool, alice, mr, 1L, "comment", "First comment",
+    )
+    let first = @collaboration.list_merge_activity(pool, mr, 1L)[0].id
+    let reply = @collaboration.reply_merge_discussion(
+      pool, scope, alice, mr, first, "First reply",
+    )
+    pool.with_client(client => {
+      for i in 1..<52 {
+        ignore(
+          client.execute(
+            "INSERT INTO merge_activity(merge_request_id, actor_id, version, kind, body) VALUES (?, ?, 1, 'comment', ?)",
+            params=[mr.id, alice.id, "Comment number \{i}."],
+          ),
+        )
+      }
+    })
+    ignore(
+      @test_support.merge_test_commit(
+        dir, "feature", source, "Another revision\n",
+      ),
+    )
+    let url = "/alice/demo/merge-requests/1"
+    let (_, newest) = @web_testkit.http_get_path_with_cookie(port, url, cookie)
+    assert_true(
+      newest.contains("Conversation <span class=\"pr-tab-count\">53</span>"),
+    )
+    assert_true(newest.contains("Updated branches"))
+    assert_false(newest.contains("First comment"))
+    let cursor = @web_testkit.extract_attr(
+      newest, "&amp;before=", "&amp;before=",
+    )
+    let (_, older) = @web_testkit.http_get_path_with_cookie(
+      port,
+      url + "?before=" + cursor,
+      cookie,
+    )
+    assert_true(older.contains("First comment"))
+    assert_true(older.contains("First reply"))
+    assert_false(older.contains("Comment number 51."))
+    let (_, linked) = @web_testkit.http_get_path_with_cookie(
+      port,
+      url + "?discussion=\{first}&comment=\{reply}",
+      cookie,
+    )
+    assert_true(linked.contains("id=\"comment-\{reply}\""))
+    assert_true(linked.contains("No description provided."))
+  })
+}
