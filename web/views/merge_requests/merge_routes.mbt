@@ -1014,6 +1014,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       })
     } catch {
       @domain.BadRequest(message~) => {
+        @repository.require_current_scope(pool, scope)
+        @repository.authorize_repository(pool, actor, repo, @repository.Write)
+        guard @identity.can_manage_team(pool, actor, scope.team_id) else {
+          raise @domain.Forbidden(message="team owner or admin required")
+        }
         res.send_html(
           render_branch_rules(
             assets,
