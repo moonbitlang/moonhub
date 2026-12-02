@@ -239,7 +239,7 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
       cookie,
     )
     assert_true(page_html.contains("Last page reply"))
-    assert_true(page_html.contains("Previous page"))
+    assert_true(page_html.contains("&amp;discussion_page=1#discussion-" + id))
     let (_, overview) = @web_testkit.http_get_path_with_cookie(
       port, route, cookie,
     )
