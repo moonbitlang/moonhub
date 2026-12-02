@@ -115,11 +115,16 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
     const receivedURL = new URL(response.url || url.href);
     if (receivedURL.origin !== location.origin) throw new Error('The page redirected to another site.');
     const rejected = mutation && !response.ok;
-    const destination = rejected ? currentURL : receivedURL;
     if (rejected) options.form?.dispatchEvent(new Event('moonhub:submission-rejected'));
     // Downloads, raw blobs and other non-page endpoints keep browser navigation.
     if (!(response.headers.get('content-type') ?? '').startsWith(pageType)) {
-      location.assign(destination.href); return;
+      location.assign((rejected ? currentURL : receivedURL).href); return;
+    }
+    let destination = rejected ? currentURL : receivedURL;
+    const recovery = rejected && response.headers.get('X-MoonHub-Recovery-Location');
+    if (recovery === currentURL.pathname) {
+      // The response has moved to the current version of the same page.
+      destination = new URL(recovery, currentURL);
     }
     const json = await response.text();
     const page = JSON.parse(json) as { head?: unknown[]; body?: unknown[] };
@@ -133,7 +138,9 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
     committing = true;
     lifetime.abort();
     if (options.pop !== undefined) historyIndex = options.pop;
-    else if (options.replace) history.replaceState({ moonhub: historyIndex }, '', destination);
+    else if (options.replace || (rejected && destination.href !== currentURL.href)) {
+      history.replaceState({ moonhub: historyIndex }, '', destination);
+    }
     else if (!rejected) {
       // A superseded popstate may have moved the browser without mounting it.
       historyIndex = history.state.moonhub + 1;

@@ -133,7 +133,7 @@ test('a rejected release draft keeps its URL and restores the fields after reloa
   await expect(notes).toHaveValue('Unsubmitted release notes');
 });
 
-test('a stale review restores its comment for the current version after reload', async ({ page }) => {
+test('a stale review from Files changed restores its comment after reload', async ({ page }) => {
   await signIn(page);
   await page.goto('/alice/demo/merge-requests/new');
   await hydrated(page);
@@ -143,16 +143,18 @@ test('a stale review restores its comment for the current version after reload',
   await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
   await expect(page).toHaveURL(/merge-requests\/\d+$/);
   const detail = page.url();
+  await page.getByRole('link', { name: 'Files changed', exact: true }).click();
+  await expect(page).toHaveURL(detail + '?tab=changes&version=1');
 
   const composer = page.locator('details.review-composer');
   const version = composer.locator('input[name=version]');
   const body = composer.locator('textarea[name=body]');
-  const editor = composer.locator('.cm-content, textarea[name=body]:visible').first();
+  const editor = composer.getByRole('textbox', { name: 'Comment', exact: true });
   const submit = composer.getByRole('button', { name: 'Submit review' });
   await expect(version).toHaveValue('1');
   await composer.locator('summary').click();
   const comment = '评'.repeat(20000);
-  await editor.fill(comment);
+  await editor.fill(comment, { timeout: 5000 });
   await expect(body).toHaveValue(comment);
 
   const target = page.locator('form[action$="/retarget"]');
@@ -165,9 +167,11 @@ test('a stale review restores its comment for the current version after reload',
     maxRedirects: 0,
   });
   expect(retargeted.status()).toBe(303);
+  const historyLength = await page.evaluate(() => history.length);
   await submit.click();
   await expect(page.locator('#main-content .flash-error')).toContainText('the branches changed');
   await expect(page).toHaveURL(detail);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
   await expect(version).toHaveValue('2');
   await expect(body).toHaveValue(comment);
 
