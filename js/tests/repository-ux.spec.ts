@@ -547,9 +547,22 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(page.locator('.mr-main [aria-label="Merge status"]')).toHaveCount(0);
   await expect(page.locator('.structured-toolbar')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('.mr-more-actions > summary').click();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.locator('.mr-page-heading .mr-state')).toHaveText('Closed');
+  await page.getByRole('link', { name: 'Conversation', exact: true }).click();
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const badge = page.locator('.mr-branch-row > .mr-state:first-child');
+    const summary = page.locator('.mr-branch-summary');
+    expect((await badge.boundingBox())!.x).toBeLessThan((await summary.boundingBox())!.x);
+    await expect(page.locator('.mr-sidebar h2')).toHaveText(['Reviewers', 'Notifications', 'Related issue']);
+    await expect(page.locator('a.back-link, [data-copy-reference]')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.getByRole('button', { name: 'Close pull request', exact: true }).click();
+  await expect(page.locator('.mr-branch-row .mr-state')).toHaveText('Closed');
+  await page.getByRole('button', { name: 'Reopen pull request', exact: true }).click();
+  await expect(page.locator('.mr-branch-row .mr-state')).toHaveText('Draft');
+  await page.locator('.repository-tabs').getByRole('link', { name: /Pull requests/ }).click();
+  await expect(page).toHaveURL(/merge-requests$/);
 });
 
 test('release cards render safe Markdown and keep native asset lists collapsible', async ({ page }) => {
