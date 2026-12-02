@@ -153,7 +153,12 @@ pub let issues_module : @moonback.Module = Module(ctx => {
     guard page <= 100000L else {
       raise @domain.BadRequest(message="invalid page")
     }
-    let activity = @collaboration.list_issue_activity(pool, issue, page)
+    let activity = @collaboration.list_issue_activity(
+      pool,
+      issue,
+      page,
+      include_opened=false,
+    )
     let related = @collaboration.issue_merge_requests(pool, scope, issue)
     let clone = @repository.effective_ssh_endpoint(pool, addresses).map(endpoint => {
       endpoint.clone_url(scope.repo)

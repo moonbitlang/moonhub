@@ -64,7 +64,7 @@ button:hover, .button-link:hover, .repo-clone summary:hover { color: #fff; backg
 .danger-button.secondary-button { color: var(--color-danger); background: var(--color-surface); border-color: var(--color-border); }
 .danger-button.secondary-button:hover { color: var(--color-danger); background: var(--color-danger-soft); border-color: #e2a6ab; }
 button:disabled { color: var(--color-muted); border-color: var(--color-border); background: var(--color-surface-subtle); cursor: not-allowed; }
-form[aria-busy="true"] button[aria-disabled="true"] { color: transparent; pointer-events: none; }
+form[aria-busy="true"] button[aria-disabled="true"], button[form="issue-state-form"][aria-disabled="true"] { color: transparent; pointer-events: none; }
 button[aria-disabled="true"] > * { opacity: 0; }
 button[aria-disabled="true"]::after { position: absolute; width: 15px; height: 15px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; color: #fff; content: ""; animation: submitting 700ms linear infinite; }
 .secondary-button[aria-disabled="true"]::after, .logout-button[aria-disabled="true"]::after { color: var(--color-accent); }
@@ -682,7 +682,10 @@ form[data-auto-submit][data-enhanced] .no-js-submit { display:none; }
 @media (max-width:900px) { .markdown-editor-formats button { width:44px; height:44px; } }
 .discussion-description { margin:20px 0 28px; }
 .discussion-description > h2 { margin-bottom:16px; }
+.issue-workspace .discussion-description > .markdown-body { margin-top:12px; }
 .mr-page-heading { margin:0 0 10px; }.mr-title { font-size:24px; }
+.issue-page-heading { flex-wrap:nowrap; }
+.issue-page-heading .heading-actions { flex-shrink:0; }
 .mr-tabs { margin:16px 0; }
 .mr-version-form { margin:12px 0; }.mr-version-form select { min-width:144px; }
 .mr-more-actions { margin:8px 0; }.mr-more-actions .mr-actions { margin:8px 0; }

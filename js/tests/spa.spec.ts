@@ -316,7 +316,7 @@ test('authenticated navigation creates and edits one issue, remounts editors and
   await expect(page.getByRole('heading', { name: /Hydrated issue/ })).toBeVisible();
   await expect(page.locator('.markdown-body strong').first()).toHaveText('SPA description');
   expect(created).toBe(1);
-  await page.getByRole('link', { name: 'Edit issue', exact: true }).click();
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Edit issue', exact: true })).toBeVisible();
   await expect(page.locator('[name=edit_version]')).toHaveValue('1');
   await page.locator('[name=title]').fill('Edited hydrated issue');
@@ -328,10 +328,10 @@ test('authenticated navigation creates and edits one issue, remounts editors and
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(page).toHaveURL(/\/issues\/\d+$/);
   await expect(page.getByRole('heading', { name: /Edited hydrated issue/ })).toBeVisible();
-  await expect(page.locator('.discussion-description strong')).toHaveText('Edited SPA description');
-  await expect(page.getByText('Opened by Alice · Assigned to Alice', { exact: true })).toBeVisible();
+  await expect(page.locator('.discussion-description .markdown-body strong')).toHaveText('Edited SPA description');
+  await expect(page.getByRole('complementary', { name: 'Issue details' }).getByText('Alice', { exact: true })).toBeVisible();
   expect(edits).toBe(1);
-  await page.getByRole('link', { name: 'Edit issue', exact: true }).click();
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(page.locator('[name=title]')).toHaveValue('Edited hydrated issue');
   await expect(page.locator('[name=description]')).toHaveValue('**Edited SPA description**');
   await expect(page.locator('[name=assignee]')).toHaveValue('1');
