@@ -182,6 +182,57 @@ async test "edit and publish leave the original draft and source ref after a con
 }
 
 ///|
+async test "a non-commit tag rejects publication without leaving a tag intent" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scoped = access(repo, Some(actor))
+    let service = Service::new(pool, root)
+    let dir = repo.git_dir(root)
+    let base = @gitops.branch_sha(dir, "master")
+    let draft = service.create(scoped, "v1.0.0", base, "Original", "")
+    let tag = "refs/tags/v1.0.0"
+    let tree = @gitops.merge_git(dir, ["rev-parse", base + "^{tree}"])
+      .trim()
+      .to_owned()
+    ignore(@gitops.merge_git(dir, ["update-ref", tag, tree]))
+    pool.with_client(c => {
+      ignore(
+        c.execute(
+          "INSERT INTO repository_webhook(repository_id,creator_id,url,secret,events,active) VALUES(1,?,'https://example.test/hook','fixture','push',1)",
+          params=[actor.id],
+        ),
+      )
+    })
+    try
+      ignore(service.edit(scoped, draft.id, title="Edited", draft=false))
+    catch {
+      Conflict(message) => assert_true(message.contains("different commit"))
+      err => raise err
+    } noraise {
+      _ => fail("published a release against an existing non-commit tag")
+    }
+    let after = service.get(scoped, draft.id)
+    assert_true(after.draft)
+    assert_eq(after.title, draft.title)
+    assert_eq(after.revision, draft.revision)
+    assert_eq(
+      @gitops.merge_git(dir, ["rev-parse", tag]).trim().to_owned(),
+      tree,
+    )
+    assert_true(
+      pool.with_client(c => {
+        c
+        .query_all("SELECT id FROM webhook_ref_intent WHERE reference=?", params=[
+          tag,
+        ])
+        .is_empty()
+      }),
+    )
+  })
+}
+
+///|
 async test "failed publication rolls back a newly created tag" {
   @test_support.with_repository_test_data((pool, root) => {
     let actor = @identity.active_user_by_name(pool, "alice")

@@ -100,12 +100,13 @@ pub async fn run_due_schedules(
           try {
             let source = read_workflow_source(dir, sha, path)
             let triggers = @workflow.triggers(source)
-            for
-              due in matching_schedule_minutes(
-                triggers.schedules,
-                first,
-                minute,
-              ) {
+            let (matches, invalid_timezone) = matching_schedule_minutes(
+              triggers.schedules,
+              first,
+              minute,
+            )
+            failed = failed || invalid_timezone
+            for due in matches {
               workflows.push((path, due))
             }
           } catch {
@@ -163,7 +164,8 @@ async fn schedules_due(
   now_ms : Int64,
 ) -> Bool {
   let minute = now_ms / 60000L
-  !matching_schedule_minutes(schedules, minute, minute).is_empty()
+  let (matches, _) = matching_schedule_minutes(schedules, minute, minute)
+  !matches.is_empty()
 }
 
 ///|
@@ -171,17 +173,26 @@ async fn matching_schedule_minutes(
   schedules : Array[@workflow.Schedule],
   first : Int64,
   last : Int64,
-) -> Array[Int64] {
+) -> (Array[Int64], Bool) {
   let matches : Array[Int64] = []
+  let mut invalid_timezone = false
   for schedule in schedules {
-    let zone = if schedule.timezone == "UTC" {
-      @time.utc_zone
-    } else {
-      let bytes = @fs.read_file("/usr/share/zoneinfo/" + schedule.timezone).binary()
-      guard bytes.length() <= 1048576 else {
-        raise @domain.BadRequest(message="timezone data exceeds 1 MiB")
+    let zone = try {
+      if schedule.timezone == "UTC" {
+        @time.utc_zone
+      } else {
+        let bytes = @fs.read_file("/usr/share/zoneinfo/" + schedule.timezone).binary()
+        guard bytes.length() <= 1048576 else {
+          raise @domain.BadRequest(message="timezone data exceeds 1 MiB")
+        }
+        @time.Zone::from_tzif(schedule.timezone, bytes[:])
       }
-      @time.Zone::from_tzif(schedule.timezone, bytes[:])
+    } catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => {
+        invalid_timezone = true
+        continue
+      }
     }
     for minute = first; minute <= last; minute = minute + 1L {
       if schedule.matches(minute * 60L, zone) && !matches.contains(minute) {
@@ -189,5 +200,5 @@ async fn matching_schedule_minutes(
       }
     }
   }
-  matches
+  (matches, invalid_timezone)
 }
