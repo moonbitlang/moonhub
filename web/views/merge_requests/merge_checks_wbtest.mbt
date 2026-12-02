@@ -311,6 +311,11 @@ async test "MR workflow settings and execution approval require current authoriz
       ),
     )
     assert_true(rollup.contains("1 passed"))
+    assert_true(rollup.contains("class=\"mr-merge-checks\" open=\"\""))
+    assert_true(rollup.contains("class=\"mr-merge-workflows\""))
+    assert_true(rollup.contains(">coverage</span>"))
+    assert_true(rollup.contains("data-state=\"missing\" data-tone=\"failed\""))
+    assert_true(rollup.contains("#job-"))
     assert_true(rollup.contains("?tab=checks&amp;version=1"))
     assert_false(rollup.contains(rerun_label))
 
@@ -481,5 +486,14 @@ async test "automatically discovered workflows appear as optional in the MR page
     assert_eq(response.code, 200)
     assert_true(page.contains("Optional for merge"))
     assert_true(page.contains("/alice/demo/pipelines/1"))
+    let (_, conversation) = @web_testkit.http_get_path_with_cookie(
+      port, "/alice/demo/merge-requests/1", alice,
+    )
+    assert_true(conversation.contains(">Protocol fixture</a>"))
+    assert_true(conversation.contains(">Optional</span>"))
+    assert_true(
+      conversation.contains("data-state=\"queued\" data-tone=\"pending\""),
+    )
+    assert_true(conversation.contains("#job-"))
   })
 }

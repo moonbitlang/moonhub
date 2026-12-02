@@ -56,7 +56,7 @@ pub fn mark_thread_notifications_read(@database.Database, @domain.CurrentUser, I
 
 pub fn merge_blocker(@database.Database, @repository.RepositoryScope, MergeRequest, @gitops.Revision) -> String raise
 
-pub fn merge_check_details(@database.Database, @repository.RepositoryScope, MergeRequest, Int64, include_jobs~ : Bool) -> Array[MergeCheckDetail] raise
+pub fn merge_check_details(@database.Database, @repository.RepositoryScope, MergeRequest, Int64) -> Array[MergeCheckDetail] raise
 
 pub fn merge_checks(@database.Database, MergeRequest, version? : Int64) -> Array[MergeCheck] raise
 

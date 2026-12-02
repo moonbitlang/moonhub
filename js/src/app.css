@@ -1268,7 +1268,16 @@ html[data-sidebar-collapsed="true"] .global-navigation-panel .nav-item { justify
 .mr-merge-summary form { margin-top: 8px; }
 .mr-merge-checks-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .mr-merge-checks-heading > a { font-size: 13px; }
-.mr-merge-summary p.mr-required-result { margin-top: 5px; }
+.mr-merge-checks summary { display: flex; align-items: center; gap: 4px; width: fit-content; padding-block: 3px; color: var(--color-muted); cursor: pointer; font-size: 13px; list-style: none; }
+.mr-merge-checks summary::-webkit-details-marker { display: none; }
+.mr-merge-checks summary .ui-icon { width: 13px; height: 13px; }
+.mr-merge-checks[open] > summary .ui-icon { transform: rotate(90deg); }
+.mr-merge-workflows { margin: 6px 0 2px; padding: 0; list-style: none; }
+.mr-merge-workflows > li + li { border-top: 1px solid var(--color-border-muted); }
+.mr-merge-workflow-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding-block: 6px; font-size: 13px; font-weight: 600; }
+.mr-merge-workflow-heading .muted { font-size: 12px; font-weight: 400; }
+.mr-merge-workflows .mr-check-results { margin: 0 0 4px 8px; border-left: 1px solid var(--color-border-muted); }
+.mr-merge-workflows .mr-check-results li { padding: 4px 0 4px 10px; border: 0; }
 .mr-checks { min-width: 0; }
 .mr-checks-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .mr-check-workflow { margin-top: 14px; border: 1px solid var(--color-border); border-radius: 6px; overflow-wrap: anywhere; }
@@ -1278,6 +1287,10 @@ html[data-sidebar-collapsed="true"] .global-navigation-panel .nav-item { justify
 .mr-check-results { margin: 0; padding: 0; list-style: none; }
 .mr-check-results li { padding: 8px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; align-items: center; border-top: 1px solid var(--color-border-muted); font-size: 13px; }
 .mr-check-result-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
+.mr-check-state .ui-icon { width: 13px; height: 13px; }
+.mr-check-state[data-tone="pending"] { color: var(--color-warning); background: var(--color-warning-soft); }
+.mr-check-state[data-tone="failed"] { color: var(--color-danger); background: var(--color-danger-soft); }
+.mr-check-state[data-tone="neutral"] { color: var(--color-muted); background: var(--color-surface-subtle); }
 @media (max-width: 500px) {
   .mr-tabs { gap: 4px 14px; }
   .mr-merge-decision { padding: 12px; }

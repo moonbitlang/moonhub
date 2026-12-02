@@ -576,13 +576,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       endpoint.clone_url(scope.repo)
     })
     let checks = if tab == "discussion" || tab == "checks" {
-      @collaboration.merge_check_details(
-        pool,
-        scope,
-        mr,
-        selected,
-        include_jobs=tab == "checks",
-      )
+      @collaboration.merge_check_details(pool, scope, mr, selected)
     } else {
       []
     }

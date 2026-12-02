@@ -45,7 +45,7 @@ fn merge_result_rows(
     )
   } else {
     client.query_all(
-      "SELECT a.job_id, '' AS job_key, k.name, CASE WHEN a.status='completed' AND a.conclusion NOT IN ('cancelled','lost','timed_out') THEN k.status ELSE 'pending' END AS status, k.conclusion FROM pipeline_check_run k JOIN pipeline_job_attempt a ON a.id=k.attempt_id WHERE k.repository_id=? AND k.run_id=? AND k.head_sha=? AND a.number=(SELECT MAX(n.number) FROM pipeline_job_attempt n WHERE n.job_id=a.job_id) ORDER BY k.id",
+      "SELECT a.job_id, '' AS job_key, k.name, CASE WHEN a.status='completed' AND a.conclusion IN ('cancelled','lost','timed_out') THEN a.conclusion WHEN a.status<>'completed' AND k.status='completed' THEN 'pending' ELSE k.status END AS status, k.conclusion FROM pipeline_check_run k JOIN pipeline_job_attempt a ON a.id=k.attempt_id WHERE k.repository_id=? AND k.run_id=? AND k.head_sha=? AND a.number=(SELECT MAX(n.number) FROM pipeline_job_attempt n WHERE n.job_id=a.job_id) ORDER BY k.id",
       params=[repository, run_id, candidate],
     )
   }

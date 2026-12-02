@@ -37,7 +37,6 @@ pub fn merge_check_details(
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
   version : Int64,
-  include_jobs~ : Bool,
 ) -> Array[MergeCheckDetail] raise {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
@@ -85,8 +84,7 @@ pub fn merge_check_details(
           }
         })
         let counts : Map[String, Int32] = Map([])
-        let entries = if run_id is Some(id) &&
-          (include_jobs || !required.is_empty()) {
+        let entries = if run_id is Some(id) {
           merge_result_rows(client, scope.id, id, candidate, kind)
         } else {
           []
@@ -102,18 +100,16 @@ pub fn merge_check_details(
           let name = configured_name.unwrap_or(entry.get_name("job_key"))
           let is_required = configured_name is Some(name) &&
             counts.get(name) == Some(1)
-          if include_jobs || is_required {
-            results.push({
-              kind,
-              name,
-              job_id: Some(entry.get_name("job_id")),
-              state: check_result_state(
-                entry.get_name("status"),
-                entry.get_name("conclusion"),
-              ),
-              required: is_required,
-            })
-          }
+          results.push({
+            kind,
+            name,
+            job_id: Some(entry.get_name("job_id")),
+            state: check_result_state(
+              entry.get_name("status"),
+              entry.get_name("conclusion"),
+            ),
+            required: is_required,
+          })
         }
         for name in required {
           let count = counts.get(name).unwrap_or(0)
