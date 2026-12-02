@@ -835,7 +835,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             form.get("edit_version").unwrap_or(""),
           )
           if action == "ready" || action == "reopen" {
-            @collaboration.activate_merge_request(
+            let updated = @collaboration.activate_merge_request(
               pool,
               scope,
               git_dir,
@@ -844,6 +844,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               expected,
               action == "reopen",
             )
+            @collaboration.prepare_merge_checks(pool, scope, updated, actor~)
           } else {
             @collaboration.edit_merge_request(
               pool,

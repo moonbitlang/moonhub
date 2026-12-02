@@ -412,7 +412,7 @@ pub async fn activate_merge_request(
   mr : MergeRequest,
   expected : Int64,
   reopen : Bool,
-) -> Unit {
+) -> MergeRequest {
   require_merge_editor(pool, scope, actor, mr, expected)
   let comparison = @gitops.compare_branches(git_dir, mr.source, mr.target)
   let previous = if mr.version > 0L {
@@ -460,8 +460,7 @@ pub async fn activate_merge_request(
       }
     })
   })
-  let current = require_merge_request(pool, scope, mr.number)
-  prepare_merge_checks(pool, scope, current, actor~)
+  require_merge_request(pool, scope, mr.number)
 }
 
 ///|

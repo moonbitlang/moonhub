@@ -874,7 +874,19 @@ pub let api_module : @moonback.Module = Module(ctx => {
               current,
               number(field(body, "version")),
             )
-          "close" | "reopen" | "draft" | "ready" => {
+          "reopen" =>
+            ignore(
+              @collaboration.activate_merge_request(
+                pool,
+                scope,
+                git_dir,
+                actor,
+                current,
+                number(field(body, "edit_version")),
+                true,
+              ),
+            )
+          "close" | "draft" | "ready" =>
             @collaboration.edit_merge_request(
               pool,
               scope,
@@ -885,19 +897,6 @@ pub let api_module : @moonback.Module = Module(ctx => {
               "",
               expected=number(field(body, "edit_version")),
             )
-            if action == "reopen" {
-              // Observe the reopened source before releasing the repository
-              // lock; a subsequent push is a separate synchronize event.
-              ignore(
-                @collaboration.refresh_merge_request(
-                  pool,
-                  scope,
-                  git_dir,
-                  @collaboration.require_merge_request(pool, scope, id),
-                ),
-              )
-            }
-          }
           _ => raise @domain.BadRequest(message="unsupported MR action")
         }
         if created_discussion is Some(id) {
