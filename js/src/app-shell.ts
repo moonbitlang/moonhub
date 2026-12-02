@@ -140,7 +140,11 @@ async function navigate(url: URL, options: { body?: URLSearchParams; pop?: numbe
     await render(json);
     lifetime = new AbortController();
     enhance();
-    if (options.replace && destination.pathname === url.pathname && destination.search === url.search) scrollTo(...position);
+    const formError = mutation && !response.ok
+      ? document.querySelector<HTMLElement>('#main-content .flash-error[autofocus]')
+      : null;
+    if (formError) formError.focus();
+    else if (options.replace && destination.pathname === url.pathname && destination.search === url.search) scrollTo(...position);
     else scrollToPage(destination, options.pop === undefined ? undefined : positions.get(historyIndex));
     scheduleRefresh(response);
     document.dispatchEvent(new Event('moonhub:navigated'));

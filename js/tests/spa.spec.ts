@@ -76,6 +76,29 @@ async function signIn(page: Page, name = 'alice') {
   await expect(page.locator('.account-identity')).toBeAttached();
 }
 
+test('a rejected branch rule focuses its error and keeps the submitted values', async ({ page }) => {
+  await signIn(page);
+  const settings = '/alice/demo/settings/branches';
+  await page.goto(settings);
+  await hydrated(page);
+  const form = page.getByRole('button', { name: 'Protect branch', exact: true })
+    .locator('xpath=ancestor::form');
+  await form.getByLabel('Branch name').fill('form-feedback-fixture');
+  await form.getByLabel('Required results (one per line)').fill('ci/build.yml');
+  const requested = page.waitForResponse(response =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === settings,
+  );
+  await form.getByRole('button', { name: 'Protect branch', exact: true }).click();
+  const response = await requested;
+  expect(response.status()).toBe(400);
+  expect(response.headers()['content-type']).toContain('application/vnd.moonhub.page+json');
+  const notice = page.locator('#main-content .flash-error');
+  await expect(notice).toContainText('required checks must be unique YAML paths');
+  await expect(notice).toBeFocused();
+  await expect(form.getByLabel('Branch name')).toHaveValue('form-feedback-fixture');
+  await expect(form.getByLabel('Required results (one per line)')).toHaveValue('ci/build.yml');
+});
+
 test('header breadcrumbs navigate settings and remain available on mobile', async ({ page }) => {
   await signIn(page);
   const trail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });
