@@ -230,7 +230,10 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     assert_eq(blocked.code, 400)
     assert_true(current.contains("role=\"alert\""))
+    assert_true(current.contains(">Merge blocked</h3>"))
+    assert_true(current.contains("aria-describedby=\"mr-merge-blocker\""))
     assert_true(current.contains("Waiting for required result"))
+    assert_true(current.contains(">Waiting for required checks</h3>"))
     assert_true(current.contains("Approve and run checks"))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
