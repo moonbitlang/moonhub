@@ -580,6 +580,106 @@ async test "MR reruns replace the gate result and older runs cannot be reused" {
 }
 
 ///|
+async test "MR rerun with current runner configuration adopts the new image and gates the same candidate" {
+  with_merge_check_fixture((pool, root, scope, actor, mr) => {
+    poll_merge_checks(pool, root)
+    let c = test_services(pool)
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let provider = c.runtime.create_provider(
+      admin,
+      "managed",
+      provider_secret,
+      ["self-hosted", "linux", "x64"],
+      [protocol_repo],
+    )
+    ignore(c.runtime.register_runner(provider_secret, control_registration()))
+    ignore(c.runtime.sync_provider("b".repeat(64), environment_sync(1L)))
+    let original_image = fixture_environment("ubuntu", "ubuntu-24.04", "a")
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      1L,
+      [original_image],
+      "ubuntu",
+    )
+    let profiles = c.runtime.sync_provider("b".repeat(64), environment_sync(2L)).environments.unwrap()
+    let worker = "c".repeat(64)
+    ignore(
+      c.runtime.register_worker("b".repeat(64), {
+        version: 1,
+        key: "one",
+        token: worker,
+      }),
+    )
+    ignore(c.runtime.sync_worker(worker, environment_ready(2L, profiles)))
+    let first_token = "d".repeat(64)
+    let first = c.runtime
+      .claim(worker, {
+        ..claim_request(secret=first_token),
+        environments: Some(profiles.map(profile => profile.id)),
+      })
+      .unwrap()
+    assert_eq(first.environment, Some(original_image))
+    let first_id = @protocol.parse_decimal(first.attempt_id).unwrap()
+    ignore(c.runtime.start(first_id, first_token, 1))
+    ignore(
+      c.runtime.complete(
+        first_id,
+        first_token,
+        completion(conclusion="failure"),
+      ),
+    )
+    let original = @runtime.list_runs(pool, actor, protocol_repo)[0]
+    let new_image = fixture_environment("ubuntu", "ubuntu-24.04", "e")
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      2L,
+      [new_image],
+      "ubuntu",
+    )
+    let changed = c.runtime.sync_provider("b".repeat(64), environment_sync(3L)).environments.unwrap()
+    ignore(c.runtime.sync_worker(worker, environment_ready(3L, changed)))
+    let rerun = rerun_run(
+      pool,
+      root,
+      actor,
+      protocol_repo,
+      original.number,
+      current_runner_for_mr=Some(mr.number),
+    )
+    assert_eq(rerun.commit_sha, original.commit_sha)
+    assert_eq(rerun.workflow_source, original.workflow_source)
+    let current = @collaboration.require_merge_request(pool, scope, mr.number)
+    assert_eq(current.version, mr.version)
+    assert_eq(
+      @collaboration.merge_checks(pool, current)[0].run_number,
+      Some(rerun.number),
+    )
+    let revision = @collaboration.merge_revision(pool, current)
+    assert_false(
+      @collaboration.merge_blocker(pool, scope, current, revision).is_empty(),
+    )
+    let second_token = "f".repeat(64)
+    let second = c.runtime
+      .claim(worker, {
+        ..claim_request(id="2", secret=second_token),
+        environments: Some(changed.map(profile => profile.id)),
+      })
+      .unwrap()
+    assert_eq(second.environment, Some(new_image))
+    let second_id = @protocol.parse_decimal(second.attempt_id).unwrap()
+    ignore(c.runtime.start(second_id, second_token, 1))
+    ignore(c.runtime.complete(second_id, second_token, completion()))
+    assert_eq(@collaboration.merge_blocker(pool, scope, current, revision), "")
+    assert_eq(
+      c.runtime.job_environments(actor, protocol_repo, original.number)["build"],
+      original_image,
+    )
+  })
+}
+
+///|
 async test "MR source changes cancel active checks and need explicit approval for untrusted pushes" {
   with_merge_check_fixture((pool, root, scope, actor, mr) => {
     let dir = protocol_repo.git_dir(root)

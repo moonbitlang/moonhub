@@ -268,6 +268,7 @@ pub async fn rerun_run(
   repo : @domain.RepoId,
   number : Int64,
   failed_only~ : Bool = false,
+  current_runner_for_mr~ : Int64? = None,
 ) -> @runtime.Run {
   let scope = @runtime.require_run_author(pool, actor, repo)
   let previous = @runtime.get_run(pool, actor, repo, number)
@@ -286,6 +287,13 @@ pub async fn rerun_run(
       )
       .get_name("check_id")
     })
+    if current_runner_for_mr is Some(_) {
+      guard merge_check_id != 0L && !failed_only else {
+        raise @domain.BadRequest(
+          message="Current runner configuration requires a full merge request check rerun.",
+        )
+      }
+    }
     if merge_check_id != 0L {
       validate_merge_check_rerun(
         pool,
@@ -293,6 +301,7 @@ pub async fn rerun_run(
         git_dir,
         merge_check_id,
         previous.number,
+        expected_mr=current_runner_for_mr,
       )
     }
     let pin = "refs/moonhub/pipelines/" + @identity.random_hex(16)
@@ -340,12 +349,14 @@ pub async fn rerun_run(
           capture_variables=false,
           failed_only~,
         )
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT current.id,pinned.environment_json FROM pipeline_job current JOIN pipeline_job old ON old.job_key=current.job_key JOIN pipeline_job_environment pinned ON pinned.job_id=old.id WHERE current.run_id=? AND old.run_id=?",
-            params=[rerun.id, previous.id],
-          ),
-        )
+        if current_runner_for_mr is None {
+          ignore(
+            tx.execute(
+              "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT current.id,pinned.environment_json FROM pipeline_job current JOIN pipeline_job old ON old.job_key=current.job_key JOIN pipeline_job_environment pinned ON pinned.job_id=old.id WHERE current.run_id=? AND old.run_id=?",
+              params=[rerun.id, previous.id],
+            ),
+          )
+        }
         rerun
       })
     })

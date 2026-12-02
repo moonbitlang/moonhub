@@ -352,6 +352,7 @@ async fn validate_merge_check_rerun(
   git_dir : String,
   check_id : Int64,
   previous_number : Int64,
+  expected_mr~ : Int64?,
 ) -> Unit {
   let row = pool.with_client(client => {
     client.query_opt(
@@ -364,11 +365,13 @@ async fn validate_merge_check_rerun(
       message="Only the latest check of an open, ready merge request can be rerun.",
     )
   }
-  let mr = @collaboration.require_merge_request(
-    pool,
-    scope,
-    row.get_name("number"),
-  )
+  let mr_number : Int64 = row.get_name("number")
+  if expected_mr is Some(expected) && expected != mr_number {
+    raise @domain.BadRequest(
+      message="Run does not belong to this merge request.",
+    )
+  }
+  let mr = @collaboration.require_merge_request(pool, scope, mr_number)
   let revision = @collaboration.merge_revision(pool, mr)
   guard @gitops.branch_sha(git_dir, mr.source) == revision.source_sha &&
     @gitops.branch_sha(git_dir, mr.target) == revision.target_sha else {

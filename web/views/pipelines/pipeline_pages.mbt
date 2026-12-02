@@ -634,4 +634,28 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       ),
     )
   })
+  ctx.post("/:owner/:repo/pipelines/:number/rerun-for-mr", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = pipeline_scope(pool, actor, req)
+    let form = @web_context.protected_form(req, "merge-requests")
+    let mr_number = @web_context.positive_resource_number(
+      form.get("merge_request").unwrap_or(""),
+    )
+    ignore(
+      @pipeline.rerun_run(
+        pool,
+        root,
+        actor,
+        scope.repo,
+        pipeline_number(req),
+        current_runner_for_mr=Some(mr_number),
+      ),
+    )
+    res.send_void(
+      status=303,
+      headers=@web_context.private_page_headers(
+        location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr_number}",
+      ),
+    )
+  })
 })

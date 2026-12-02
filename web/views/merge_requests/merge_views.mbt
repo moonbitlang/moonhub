@@ -631,6 +631,11 @@ fn render_merge_detail(
       }
       if tab == "discussion" {
         if !checks.is_empty() {
+          let can_run_checks = manager &&
+            mr.status == "open" &&
+            !mr.draft &&
+            !busy &&
+            version == mr.version
           b <+
             "<section class=\"mr-merge-panel\" aria-label=\"Checks\"><h3>Checks</h3><ul class=\"mr-list\">"
           for check in checks {
@@ -655,8 +660,15 @@ fn render_merge_detail(
             b <+
               "<li><div class=\"mr-actions\"><strong class=\"path\">\{check.workflow_path}</strong><span class=\"mr-state\" data-state=\"\{state}\">\{label}</span>"
             if check.run_number is Some(number) {
+              let run_url = "\{@web_ui.repo_link(scope.repo)}/pipelines/\{number.to_string()}"
               b <+
-                "<a href=\"\{@web_ui.repo_link(scope.repo)}/pipelines/\{number.to_string()}\">Run #\{number.to_string()} and logs</a>"
+                "<a href=\"\{run_url}\">Run #\{number.to_string()} and logs</a>"
+              if can_run_checks &&
+                check.state == "completed" &&
+                check.conclusion != "success" {
+                b <+
+                  "<form method=\"post\" action=\"\{run_url}/rerun-for-mr\" aria-label=\"Rerun \{check.workflow_path} with current runner configuration\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"merge_request\" value=\"\{mr.number.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Rerun with current runner configuration</button></form>"
+              }
             }
             b <+
               "</div><p class=\"muted\">\{if check.required { "Required for merge" } else { "Automatic workflow · optional for merge" }}</p>"
@@ -666,11 +678,7 @@ fn render_merge_detail(
             b <+ "</li>"
           }
           b <+ "</ul><p><a href=\"\{base}?tab=\{tab}\">Refresh checks</a></p>"
-          if manager &&
-            mr.status == "open" &&
-            !mr.draft &&
-            !busy &&
-            version == mr.version &&
+          if can_run_checks &&
             checks
             .iter()
             .any(check => {

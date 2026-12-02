@@ -162,6 +162,13 @@ and workflow and becomes the check's authoritative run; an earlier success
 cannot override its result. Only the latest check of a current open, ready MR
 can be rerun, and reruns are rejected while merging.
 
+If an unsuccessful check used an obsolete runner image or is affected by an
+image change, a manager can choose **Rerun with current runner configuration**
+in the MR's **Checks** section. This runs all jobs for that check with the
+current routing and image selection, retaining the candidate commit, workflow,
+and MR reviews. The new run becomes the authoritative check for merging. If a
+run is queued waiting for an old image, cancel it first from the run page.
+
 All required checks must succeed alongside the existing review/conflict policy.
 The gate is checked both on merge submission and by the merge worker immediately
 before updating Git. Failed, cancelled, lost, timed-out, missing, pending, or

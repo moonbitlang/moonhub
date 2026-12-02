@@ -134,6 +134,71 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     assert_true(run_page.contains("Pull request !1, version 1"))
     assert_true(run_page.contains("/alice/demo/merge-requests/1?version=1"))
+    let rerun_path = "/alice/demo/pipelines/1/rerun-for-mr"
+    let rerun_label = ">Rerun with current runner configuration</button>"
+    assert_false(queued.contains(rerun_label))
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE pipeline_run SET status = 'completed', conclusion = 'failure' WHERE number = 1",
+        ),
+      )
+    })
+    let (_, failed) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
+    assert_true(failed.contains(rerun_label))
+    assert_true(failed.contains("action=\"\{rerun_path}\""))
+    let (_, failed_for_member) = @web_testkit.http_get_path_with_cookie(
+      port, detail, bob,
+    )
+    assert_false(failed_for_member.contains(rerun_label))
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(
+        port, rerun_path, "merge_request=1", alice,
+      ).0.code,
+      403,
+    )
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(
+        port,
+        rerun_path,
+        "csrf_token=\{member_csrf}&merge_request=1",
+        bob,
+      ).0.code,
+      403,
+    )
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(
+        port,
+        rerun_path,
+        "csrf_token=\{manager_csrf}&merge_request=2",
+        alice,
+      ).0.code,
+      400,
+    )
+    let (res, body) = @web_testkit.http_post_path_with_cookie(
+      port,
+      rerun_path,
+      "csrf_token=\{manager_csrf}&merge_request=1",
+      alice,
+    )
+    assert_eq(res.code, 303, msg=body)
+    assert_eq(res.headers.get("location"), Some(detail))
+    let (_, replaced) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
+    assert_true(replaced.contains("/alice/demo/pipelines/2"))
+    assert_false(replaced.contains(rerun_label))
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(
+        port,
+        rerun_path,
+        "csrf_token=\{manager_csrf}&merge_request=1",
+        alice,
+      ).0.code,
+      400,
+    )
     ignore(
       @test_support.merge_test_commit(
         dir,
