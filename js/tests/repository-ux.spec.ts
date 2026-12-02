@@ -101,7 +101,7 @@ test('branch protection breadcrumb links back to the repository', async ({ page 
   await expect(page.locator('.file-table')).toBeVisible();
 });
 
-test('issue details show a description card only for nonblank descriptions', async ({ page }) => {
+test('issue details show creation metadata and independent discussion actions', async ({ page }) => {
   await login(page);
   for (const [title, description] of [
     ['Title only', ''], ['Whitespace description', ' \n\t '], ['With description', '**Rendered body**'],
@@ -112,18 +112,44 @@ test('issue details show a description card only for nonblank descriptions', asy
     if (description) await fillMarkdown(page, 'textarea[name=description]', description);
     await page.getByRole('button', { name: 'Create issue', exact: true }).click();
     await expect(page).toHaveURL(/\/issues\/\d+$/);
-    await expect(page.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
-    await expect(page.getByText('Opened by Alice', { exact: false })).toBeVisible();
-    const activity = page.locator('.mr-timeline .mr-event-heading');
-    await expect(activity).toContainText('opened');
-    await expect(activity.locator('time')).toHaveAttribute('datetime', /T.*Z$/);
+    const heading = page.locator('.issue-page-heading');
+    await expect(heading.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
+    await expect(heading.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
+    await expect(page.getByText('Opened by Alice', { exact: false })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Create pull request', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Issue details' })).toContainText('Unassigned');
+    await expect(page.locator('.mr-timeline > li')).toHaveCount(0);
     const card = page.locator('.discussion-description');
+    await expect(card.locator('header strong')).toHaveText('Alice');
+    await expect(card.locator('header time')).toHaveAttribute('datetime', /T.*Z$/);
     if (description.trim()) {
-      await expect(card.locator('strong')).toHaveText('Rendered body');
+      await expect(card.locator('.markdown-body strong')).toHaveText('Rendered body');
     } else {
-      await expect(card).toHaveCount(0);
+      await expect(card.getByText('No description provided.', { exact: true })).toBeVisible();
     }
   }
+  const actions = page.locator('.issue-workspace .form-actions');
+  const addComment = actions.getByRole('button', { name: 'Add comment', exact: true });
+  const close = actions.getByRole('button', { name: 'Close issue', exact: true });
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const title = (await page.locator('.issue-page-heading h1').boundingBox())!;
+    const edit = (await page.locator('.issue-page-heading').getByRole('link', { name: 'Edit', exact: true }).boundingBox())!;
+    expect(edit.x).toBeGreaterThanOrEqual(title.x + title.width);
+    const commentButton = (await addComment.boundingBox())!;
+    const closeButton = (await close.boundingBox())!;
+    expect(closeButton.y).toBeCloseTo(commentButton.y, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await expect(page.locator('textarea[name=body]')).toHaveValue('');
+  await close.click();
+  await expect(page.locator('.issue-page-heading .mr-state')).toHaveAttribute('data-state', 'closed');
+  await actions.getByRole('button', { name: 'Reopen issue', exact: true }).click();
+  await expect(page.locator('.issue-page-heading .mr-state')).toHaveAttribute('data-state', 'open');
+  await expect(page.locator('.mr-timeline .mr-event-heading > span')).toHaveText(['reopen', 'close']);
+  await fillMarkdown(page, 'textarea[name=body]', 'Discussion comment');
+  await addComment.click();
+  await expect(page.locator('.mr-timeline .mr-comment')).toHaveText('Discussion comment');
 });
 
 test('repository creation forms share the release form width at desktop and narrow sizes', async ({ page }) => {
@@ -468,15 +494,28 @@ test('direct source URLs, native hash history and ordinary anchors retain the do
 
 test('pull request creation and review use existing fields, versions and independent references', async ({ page }) => {
   await login(page);
+  await page.goto('/alice/demo/issues/new');
+  await page.getByLabel('Title', { exact: true }).fill('Issue for pull request association');
+  await page.getByRole('button', { name: 'Create issue', exact: true }).click();
+  await expect(page).toHaveURL(/issues\/\d+$/);
+  const issueURL = new URL(page.url());
+  const issueNumber = issueURL.pathname.split('/').at(-1)!;
   await page.goto('/alice/demo/merge-requests/new');
   expect(await page.locator('.mr-branch-fields select').evaluateAll(fields => fields.map(field => field.getAttribute('name')))).toEqual(['target', 'source']);
   await page.getByLabel('Base branch', { exact: true }).selectOption('moondiff-base');
   await page.getByLabel('Compare branch', { exact: true }).selectOption('moondiff-feature');
   await page.getByLabel('Title', { exact: true }).fill('Repository UX review');
   await fillMarkdown(page, 'textarea[name=description]', 'Review !1 and #1 independently.');
+  await page.getByLabel('Related issue number (optional)', { exact: true }).fill(issueNumber);
   await page.getByRole('combobox', { name: 'Creation mode', exact: true }).selectOption('on');
   await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
   await expect(page).toHaveURL(/merge-requests\/\d+$/);
+  const pullRequestURL = new URL(page.url());
+  await page.goto(issueURL.href);
+  const related = page.getByRole('complementary', { name: 'Issue details' }).getByRole('link', { name: /Repository UX review$/ });
+  await expect(related).toHaveAttribute('href', pullRequestURL.pathname);
+  await related.click();
+  await expect(page).toHaveURL(pullRequestURL.href);
   await expect(page.locator('.mr-state').first()).toHaveText('Draft');
   await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation', 'Commits', 'Files changed']);
   await expect(page.locator('.mr-main [aria-label="Merge status"]')).toBeVisible();

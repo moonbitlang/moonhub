@@ -153,6 +153,8 @@ fn render_issue_detail(
   comment~ : String = "",
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/issues/\{issue.number}"
+  let can_edit = contributor && (manager || user.id == issue.author_id)
+  let is_open = issue.status == "open"
   @web_ui.layout(
     "#\{issue.number} \{issue.title}",
     assets,
@@ -161,22 +163,19 @@ fn render_issue_detail(
         b <+ "\{@web_ui.form_error(message)}"
       }
       b <+
-        "<div class=\"mr-page-heading\"><h1 class=\"mr-title\">\{issue.title} <span class=\"muted\">#\{issue.number.to_string()}</span></h1><span class=\"mr-state\" data-state=\"\{issue.status}\">\{issue.status}</span></div><p class=\"muted\">Opened by \{issue.author} · \{if issue.assignee.is_empty() { "Unassigned" } else { "Assigned to " + issue.assignee }}</p><div class=\"mr-actions\">"
-      if contributor {
-        if manager || user.id == issue.author_id {
-          b <+
-            "<a href=\"\{base}/edit\">Edit issue</a><form method=\"post\" action=\"\{base}/\{if issue.status == "open" { "close" } else { "reopen" }}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{issue.edit_version.to_string()}\"><button type=\"submit\">\{if issue.status == "open" { "Close issue" } else { "Reopen issue" }}</button></form>"
-        }
+        "<div class=\"mr-page-heading issue-page-heading\"><h1 class=\"mr-title\">\{issue.title} <span class=\"muted\">#\{issue.number.to_string()}</span></h1><div class=\"heading-actions\"><span class=\"mr-state\" data-state=\"\{issue.status}\">\{issue.status}</span>"
+      if can_edit {
         b <+
-          "<a href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests/new?issue=\{issue.number.to_string()}\">Create pull request</a>"
+          "<a class=\"button-link secondary-button\" href=\"\{base}/edit\">Edit</a>"
       }
       b <+
-        "</div><div class=\"mr-workspace issue-workspace\"><div class=\"mr-main\">"
-      if !issue.description.trim().is_empty() {
-        b <+
-          "<div class=\"markdown-body discussion-description\"><h2>\{issue.author} opened this issue</h2>\{@web_ui.markdown(issue.description, repo=Some(scope.repo))}</div>"
+        "</div></div><div class=\"mr-workspace issue-workspace\"><div class=\"mr-main\"><article class=\"discussion-description\"><header class=\"mr-event-heading\"><strong>\{issue.author}</strong>\{@web_ui.timestamp(issue.created_at)}</header><div class=\"markdown-body\">"
+      if issue.description.trim().is_empty() {
+        b <+ "<p class=\"muted\">No description provided.</p>"
+      } else {
+        b <+ "\{@web_ui.markdown(issue.description, repo=Some(scope.repo))}"
       }
-      b <+ "<ol class=\"mr-timeline\">"
+      b <+ "</div></article><ol class=\"mr-timeline\">"
       for i, item in activities {
         if i < 50 {
           let actor = item.actor
@@ -203,9 +202,18 @@ fn render_issue_detail(
           "<a href=\"\{base}?page=\{(page + 1L).to_string()}\">Older activity</a>"
       }
       b <+ "</nav>"
+      if can_edit {
+        b <+
+          "<form id=\"issue-state-form\" method=\"post\" action=\"\{base}/\{if is_open { "close" } else { "reopen" }}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{issue.edit_version.to_string()}\"></form>"
+      }
       if contributor {
         b <+
-          "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/comment\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" required rows=\"4\" maxlength=\"20000\">\{comment}</textarea></label><button type=\"submit\">Add comment</button></form>"
+          "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/comment\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" required rows=\"4\" maxlength=\"20000\">\{comment}</textarea></label><div class=\"form-actions\"><button type=\"submit\">Add comment</button>"
+        if can_edit {
+          b <+
+            "<button class=\"secondary-button\" type=\"submit\" form=\"issue-state-form\">\{if is_open { "Close issue" } else { "Reopen issue" }}</button>"
+        }
+        b <+ "</div></form>"
       }
       b <+
         "</div><aside class=\"mr-sidebar\" aria-label=\"Issue details\"><h3>Assignee</h3><p>\{if issue.assignee.is_empty() { "Unassigned" } else { issue.assignee }}</p>"
