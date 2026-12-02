@@ -143,7 +143,7 @@ test('a stale review from Files changed restores its comment after reload', asyn
   await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
   await expect(page).toHaveURL(/merge-requests\/\d+$/);
   const detail = page.url();
-  await page.getByRole('link', { name: 'Files changed', exact: true }).click();
+  await page.getByRole('link', { name: /^Files changed\b/ }).click();
   await expect(page).toHaveURL(detail + '?tab=changes&version=1');
 
   const composer = page.locator('details.review-composer');
@@ -171,16 +171,15 @@ test('a stale review from Files changed restores its comment after reload', asyn
   await expect(body).toHaveValue(comment);
   expect(interrupted).toBe(1);
 
-  const target = page.locator('form[action$="/retarget"]');
-  const retargeted = await page.request.post(detail + '/retarget', {
-    form: {
-      csrf_token: await target.locator('input[name=csrf_token]').inputValue(),
-      edit_version: await target.locator('input[name=edit_version]').inputValue(),
-      target: 'release',
-    },
-    maxRedirects: 0,
-  });
-  expect(retargeted.status()).toBe(303);
+  const editPage = await page.context().newPage();
+  await editPage.goto(detail);
+  await hydrated(editPage);
+  await editPage.locator('.mr-page-heading').getByRole('link', { name: 'Edit', exact: true }).click();
+  const header = editPage.locator('.mr-header-editor');
+  await header.getByRole('combobox', { name: 'Target branch', exact: true }).selectOption('release');
+  await header.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editPage.locator('.mr-branch-summary')).toContainText('into release');
+  await editPage.close();
   const historyLength = await page.evaluate(() => history.length);
   await submit.click();
   await expect(page.locator('#main-content .flash-error')).toContainText('the branches changed');
@@ -813,31 +812,30 @@ test('MR target edits preserve history and work on desktop and mobile without Ja
     await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
     await expect(page).toHaveURL(/merge-requests\/\d+$/);
     const detail = page.url();
-    await page.locator('.mr-more-actions > summary').click();
-    const form = page.locator('form[action$="/retarget"]');
+    await page.locator('.mr-page-heading').getByRole('link', { name: 'Edit', exact: true }).click();
+    const form = page.locator('.mr-header-editor');
     const target = form.getByRole('combobox', { name: 'Target branch', exact: true });
     await expect(target).toBeVisible();
     await expect(target.locator('option[value="feature/breadcrumbs"]')).toHaveCount(0);
     await target.selectOption('release');
+    await form.getByLabel('Title', { exact: true }).fill('Updated target browser fixture');
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 1000 });
-      if (width < 600 && javaScriptEnabled) {
-        await page.waitForFunction(() => document.querySelector('#app-sidebar')!.getBoundingClientRect().right <= 1);
-      }
-      await expect(form.getByRole('button', { name: 'Change target branch' })).toBeVisible();
+      await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `test-results/mr-target-${javaScriptEnabled ? 'spa' : 'native'}-${width}.png`, fullPage: true });
     }
-    await form.getByRole('button', { name: 'Change target branch' }).click();
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('.mr-branch-summary')).toContainText('into release');
     await expect(page.locator('#mr-version')).toHaveValue('2');
     await page.goto(detail + '?version=1');
     await expect(page.locator('.mr-branch-summary')).toContainText('into master');
-    await expect(page.locator('form[action$="/retarget"]')).toHaveCount(0);
+    await expect(page.locator('.mr-title')).toContainText('Updated target browser fixture');
+    await page.locator('.mr-page-heading').getByRole('link', { name: 'Edit', exact: true }).click();
+    await expect(target).toHaveCount(0);
     // Close the fixture so the no-script pass may create the same source/target pair.
     await page.goto(detail);
-    await page.locator('.mr-more-actions > summary').click();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Close pull request', exact: true }).click();
     await context.close();
   }
 });

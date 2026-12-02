@@ -236,21 +236,12 @@ fn render_merge_new(
 }
 
 ///|
-fn render_merge_target_form(
-  base : String,
-  csrf : String,
+fn render_merge_target_field(
   branches : Array[String],
   source : String,
   target : String,
-  edit_version : String,
-  error : String?,
 ) -> @moonback.Html {
   Html(b => {
-    b <+
-      "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/retarget\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{edit_version}\">"
-    if error is Some(message) {
-      b <+ "<p class=\"flash-error\" role=\"alert\">\{message}</p>"
-    }
     b <+
       "<label class=\"field\"><span>Target branch</span><select name=\"target\" required aria-describedby=\"mr-target-notice\">"
     if !branches.contains(target) && !target.is_empty() {
@@ -267,7 +258,7 @@ fn render_merge_target_form(
       }
     }
     b <+
-      "</select></label><p class=\"muted\" id=\"mr-target-notice\">Changing the target creates a new version. Existing reviews and check results will not apply; checks run again under the new target branch rules.</p><button class=\"secondary-button\" type=\"submit\">Change target branch</button></form>"
+      "</select></label><p class=\"muted\" id=\"mr-target-notice\">Changing the target creates a new version and runs checks under the new target branch rules.</p>"
   })
 }
 
@@ -311,6 +302,8 @@ fn render_merge_detail(
   action_error~ : String? = None,
   review_body~ : String? = None,
   reply_body~ : String? = None,
+  edit_mode~ : String = "",
+  edit_values~ : Map[String, String] = Map([]),
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}"
   let version = revision.map(value => value.version).unwrap_or(0L)
@@ -321,6 +314,9 @@ fn render_merge_detail(
     .map(commit => "&commit=" + commit.hash)
     .unwrap_or("")
   let target = revision.map(value => value.target_branch).unwrap_or(mr.target)
+  let version_query = if version > 0L { "&version=\{version}" } else { "" }
+  let view_query = "tab=\{tab}" + version_query + commit_query
+  let view_url = "\{base}?\{view_query}"
   let busy = mr.job_status == "pending" || mr.job_status == "running"
   let editable = contributor &&
     (user.id == mr.author_id || manager) &&
@@ -335,28 +331,27 @@ fn render_merge_detail(
           "<button class=\"icon-button mobile-menu-button diff-navigation\" type=\"button\" data-sidebar-open aria-label=\"Open navigation\" title=\"Open navigation\" aria-controls=\"app-sidebar\" aria-expanded=\"false\" hidden inert><span class=\"ui-icon\" data-icon=\"menu\" aria-hidden=\"true\"></span></button>"
       }
       b <+
-        "<a class=\"back-link\" href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests\">Pull requests</a><div class=\"mr-page-heading\"><h1 class=\"mr-title\">\{mr.title} <span class=\"muted\">!\{mr.number.to_string()}</span></h1><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span></div><p class=\"mr-branch-summary\">\{mr.author} wants to merge <code>\{mr.source}</code> into <code>\{target}</code></p>"
-      if editable {
+        "<div class=\"mr-page-heading\"><h1 class=\"mr-title\">\{mr.title} <span class=\"muted\">!\{mr.number.to_string()}</span></h1>"
+      if editable && edit_mode != "header" {
         b <+
-          "<details class=\"secondary-details mr-more-actions\"><summary>More actions</summary><div class=\"mr-actions\">"
-        if mr.status == "open" {
-          b <+
-            "\{merge_action(base, csrf, if mr.draft { "ready" } else { "draft" }, if mr.draft { "Mark ready" } else { "Mark draft" }, version, edit_version=mr.edit_version)}\{merge_action(base, csrf, "close", "Close", version, edit_version=mr.edit_version)}"
-        } else {
-          b <+
-            "\{merge_action(base, csrf, "reopen", "Reopen", version, edit_version=mr.edit_version)}"
-        }
-        b <+ "</div>"
+          "<a class=\"button-link secondary-button\" href=\"\{view_url}&amp;edit=header\">Edit</a>"
+      }
+      b <+
+        "</div><div class=\"mr-branch-row\"><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span><p class=\"mr-branch-summary\">\{mr.author} wants to merge <code>\{mr.source}</code> into <code>\{target}</code></p></div>"
+      if editable && edit_mode == "header" {
+        b <+
+          "<form class=\"form-stack mr-form mr-header-editor\" method=\"post\" action=\"\{base}/edit-header?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\"><label class=\"field\"><span>Title</span><input name=\"title\" required maxlength=\"200\" value=\"\{edit_values.get("title").unwrap_or(mr.title)}\"></label>"
         if mr.status == "open" && version == mr.version {
           b <+
-            "\{render_merge_target_form(base, csrf, branches, mr.source, mr.target, mr.edit_version.to_string(), None)}"
+            "\{render_merge_target_field(branches, mr.source, edit_values.get("target").unwrap_or(mr.target))}"
         }
-        b <+ "</details>"
+        b <+
+          "<div class=\"mr-actions\"><button type=\"submit\">Save</button><a href=\"\{view_url}\">Cancel</a></div></form>"
       }
       b <+ "<nav class=\"mr-tabs\" aria-label=\"Pull request views\">"
       for value in ["discussion", "commits", "changes"] {
         b <+
-          "<a href=\"\{base}?tab=\{value}&amp;version=\{version.to_string()}\{if value == "changes" { commit_query } else { "" }}\""
+          "<a href=\"\{base}?tab=\{value}\{version_query}\{if value == "changes" { commit_query } else { "" }}\""
         if value == tab {
           b <+ " aria-current=\"page\""
         }
@@ -382,10 +377,6 @@ fn render_merge_detail(
         b <+
           "<p class=\"settings-notice\" role=\"status\">Viewing an older version. Reviews apply only to the latest version.</p>"
       }
-      if revision is Some(revision) {
-        b <+
-          "<details class=\"secondary-details\"><summary>Revision commits</summary><p class=\"muted mr-shas\"><span>Source <code>\{revision.source_sha[:12].to_owned()}</code></span><span>Target <code>\{revision.target_sha[:12].to_owned()}</code></span></p></details>"
-      }
       if action_error is Some(message) {
         b <+ "\{@web_ui.form_error(message)}"
       }
@@ -396,18 +387,26 @@ fn render_merge_detail(
           "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body)}"
       }
       if tab == "discussion" {
-        if mr.issue_number > 0L {
+        b <+
+          "<article class=\"discussion-description mr-opening-card\" id=\"pr-body\"><header class=\"mr-event-heading issue-message-heading\"><strong>\{mr.author}</strong>\{@web_ui.timestamp(mr.created_at, relative=true)}"
+        if editable && edit_mode != "body" {
           b <+
-            "<p>Related issue <a href=\"\{@web_ui.repo_link(scope.repo)}/issues/\{mr.issue_number.to_string()}\">#\{mr.issue_number.to_string()}</a></p>"
+            "<details class=\"mr-body-menu\"><summary aria-label=\"Opening comment actions\">⋯</summary><a href=\"\{view_url}&amp;edit=body#pr-body\">Edit</a></details>"
         }
-        if !mr.description.is_empty() {
+        b <+ "</header>"
+        if editable && edit_mode == "body" {
           b <+
-            "<section class=\"discussion-description\"><h2>Description</h2><div class=\"markdown-body\">\{@web_ui.markdown(mr.description, repo=Some(scope.repo))}</div></section>"
+            "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/edit-body?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\"><label class=\"field\"><span>Description</span><textarea aria-label=\"Description\" name=\"description\" rows=\"5\" maxlength=\"20000\">\{edit_values.get("description").unwrap_or(mr.description)}</textarea></label><div class=\"mr-actions\"><button type=\"submit\">Save changes</button><a href=\"\{view_url}#pr-body\">Cancel</a></div></form>"
+        } else {
+          b <+ "<div class=\"markdown-body\">"
+          if mr.description.trim().is_empty() {
+            b <+ "<p class=\"muted\">No description provided.</p>"
+          } else {
+            b <+ "\{@web_ui.markdown(mr.description, repo=Some(scope.repo))}"
+          }
+          b <+ "</div>"
         }
-        if editable {
-          b <+
-            "<details class=\"mr-edit\"><summary>Edit title and description</summary><form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/edit\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\"><label class=\"field\"><span>Title</span><input name=\"title\" required maxlength=\"200\" value=\"\{mr.title}\"></label><label class=\"field\"><span>Description</span><textarea aria-label=\"Description\" name=\"description\" rows=\"5\" maxlength=\"20000\">\{mr.description}</textarea></label><button type=\"submit\">Save changes</button></form></details>"
-        }
+        b <+ "</article>"
         b <+
           "<section class=\"mr-discussions\" aria-label=\"Comment discussions\"><h2>Discussions <span class=\"muted\">\{unresolved.to_string()} unresolved</span></h2><nav class=\"mr-actions\" aria-label=\"Discussion filters\">"
         for filter in ["all", "unresolved", "resolved"] {
@@ -539,6 +538,11 @@ fn render_merge_detail(
             }
           }
         } else {
+          if revision is Some(revision) {
+            let repo = @web_ui.repo_link(scope.repo)
+            b <+
+              "<p class=\"mr-shas\"><span>Source tip <a class=\"path\" href=\"\{repo}/commit/\{revision.source_sha}\">\{revision.source_sha[:12].to_owned()}</a></span><span>Target tip <a class=\"path\" href=\"\{repo}/commit/\{revision.target_sha}\">\{revision.target_sha[:12].to_owned()}</a></span></p>"
+          }
           b <+ "<ul class=\"mr-list\">"
           for i, commit in commits {
             if i < 100 {
@@ -643,10 +647,6 @@ fn render_merge_detail(
         }
       }
       if tab == "discussion" {
-        b <+
-          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body)}"
-      }
-      if tab == "discussion" {
         if !checks.is_empty() {
           let can_run_checks = manager &&
             mr.status == "open" &&
@@ -741,6 +741,13 @@ fn render_merge_detail(
             b <+
               "<p class=\"settings-success\">No conflicts. Ready to merge.</p>"
           }
+          if editable &&
+            mr.status == "open" &&
+            mr.draft &&
+            version == mr.version {
+            b <+
+              "\{merge_action(base, csrf, "ready", "Ready for review", version, edit_version=mr.edit_version)}"
+          }
           if manager && blocker.is_empty() && version == mr.version {
             b <+
               "\{merge_action(base, csrf, "merge", "Merge pull request", version, edit_version=mr.edit_version)}"
@@ -758,10 +765,18 @@ fn render_merge_detail(
         }
         b <+ "</section>"
       }
+      if tab == "discussion" {
+        b <+
+          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body)}"
+        if editable {
+          let action = if mr.status == "open" { "close" } else { "reopen" }
+          b <+
+            "<div class=\"mr-actions\">\{merge_action(base, csrf, action, if action == "close" { "Close pull request" } else { "Reopen pull request" }, version, edit_version=mr.edit_version)}</div>"
+        }
+        b <+ "</div>"
+      }
       b <+
-        "</div><aside class=\"mr-sidebar\" aria-label=\"Pull request details\"><button class=\"secondary-button\" type=\"button\" data-copy-reference=\"!\{mr.number.to_string()}\" hidden>Copy reference</button><span data-copy-status role=\"status\"></span>"
-      b <+
-        "<details class=\"mr-reviewers\" data-mobile-details open aria-label=\"Requested reviewers\"><summary>Reviewers</summary>"
+        "</div><aside class=\"mr-sidebar\" aria-label=\"Pull request details\"><section class=\"mr-reviewers mr-sidebar-section\" aria-labelledby=\"mr-reviewers-heading\"><h2 id=\"mr-reviewers-heading\">Reviewers</h2>"
       if reviewers.is_empty() {
         b <+ "<p class=\"muted\">No reviewers requested yet.</p>"
       } else {
@@ -795,9 +810,17 @@ fn render_merge_detail(
         b <+
           "</select></label><button type=\"submit\">Request review</button></form>"
       }
-      b <+ "</details>"
+      if editable && mr.status == "open" && !mr.draft && version == mr.version {
+        b <+
+          "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", version, edit_version=mr.edit_version)}</div>"
+      }
       b <+
-        "<details class=\"secondary-details\"><summary>Notification preferences</summary>\{@web_ui.render_thread_subscription(subscription, notification_csrf)}</details></aside></div>"
+        "</section><section class=\"mr-sidebar-section\" aria-labelledby=\"mr-notifications-heading\"><h2 id=\"mr-notifications-heading\">Notifications</h2>\{@web_ui.render_thread_subscription(subscription, notification_csrf)}</section>"
+      if mr.issue_number > 0L {
+        b <+
+          "<section class=\"mr-sidebar-section\"><h2>Related issue</h2><a href=\"\{@web_ui.repo_link(scope.repo)}/issues/\{mr.issue_number.to_string()}\">#\{mr.issue_number.to_string()}</a></section>"
+      }
+      b <+ "</aside></div>"
     }),
     head_end=@web_assets.repository_assets_head(
       assets,
