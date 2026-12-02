@@ -19,6 +19,7 @@ fn insert_run_snapshot(
   capture_variables~ : Bool = true,
   cache_scope_source~ : Int64 = 0L,
   failed_only~ : Bool = false,
+  use_saved_runner~ : Bool = false,
 ) -> @runtime.Run raise {
   let run = @runtime.insert_run_snapshot(
     tx,
@@ -39,6 +40,7 @@ fn insert_run_snapshot(
     capture_variables~,
     rerun_source=cache_scope_source,
     failed_only~,
+    use_saved_runner~,
   )
   @results.snapshot_cache_scope(
     tx,

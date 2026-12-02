@@ -297,6 +297,7 @@ fn render_merge_detail(
   notification_csrf : String,
   diff_toolbar~ : @moonback.Html? = None,
   branches~ : Array[String] = [],
+  rerun_changes~ : Map[Int64, @runtime.RerunEnvironmentChange] = Map([]),
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}"
   let version = revision.map(value => value.version).unwrap_or(0L)
@@ -667,11 +668,28 @@ fn render_merge_detail(
                 check.state == "completed" &&
                 check.conclusion != "success" {
                 b <+
-                  "<form method=\"post\" action=\"\{run_url}/rerun-for-mr\" aria-label=\"Rerun \{check.workflow_path} with current runner configuration\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"merge_request\" value=\"\{mr.number.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Rerun with current runner configuration</button></form>"
+                  "<form method=\"post\" action=\"\{run_url}/rerun-for-mr\" aria-label=\"Rerun \{check.workflow_path}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"merge_request\" value=\"\{mr.number.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Rerun check</button>"
+                if rerun_changes.get(number)
+                  is Some(@runtime.Changed | @runtime.MayChange) {
+                  b <+
+                    "<details><summary>Rerun options</summary><button class=\"secondary-button\" type=\"submit\" name=\"use_saved_runner\" value=\"true\">Rerun with saved runner images</button></details>"
+                }
+                b <+ "</form>"
               }
             }
             b <+
               "</div><p class=\"muted\">\{if check.required { "Required for merge" } else { "Automatic workflow · optional for merge" }}</p>"
+            if check.run_number is Some(number) {
+              match rerun_changes.get(number) {
+                Some(@runtime.MayChange) =>
+                  b <+
+                    "<p class=\"muted\">The runner environment may change on rerun.</p>"
+                Some(@runtime.SavedUnavailable) =>
+                  b <+
+                    "<p class=\"muted\">A saved runner image is unavailable. Reruns use the current runner configuration.</p>"
+                _ => ()
+              }
+            }
             if !check.error.is_empty() {
               b <+ "<p class=\"flash-error\" role=\"alert\">\{check.error}</p>"
             }

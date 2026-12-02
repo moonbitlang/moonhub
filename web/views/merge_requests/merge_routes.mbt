@@ -3,6 +3,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
   let assets = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
+  let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
   let addresses = ctx.require(@web_context.config_ssh_addresses)
   let diff_executor = ctx.require(@web_context.diff_executor_key)
   let diff_enabled = ctx.require(@web_context.diff_enabled_key)
@@ -540,6 +541,28 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       endpoint.clone_url(scope.repo)
     })
     let checks = @collaboration.merge_checks(pool, mr, version=selected)
+    let manager = @identity.can_manage_team(pool, actor, scope.team_id)
+    let rerun_changes = if manager &&
+      tab == "discussion" &&
+      selected == mr.version &&
+      mr.status == "open" &&
+      !mr.draft &&
+      mr.job_status != "pending" &&
+      mr.job_status != "running" {
+      coordinator.rerun_environment_changes(
+        actor,
+        scope.repo,
+        checks.filter_map(check => {
+          if check.state == "completed" && check.conclusion != "success" {
+            check.run_number
+          } else {
+            None
+          }
+        }),
+      )
+    } else {
+      Map([])
+    }
     let branches = if mr.status == "open" {
       @domain.split_lines(
         @gitops.merge_git(git_dir, [
@@ -582,7 +605,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           scope.repo,
           @repository.Write,
         ),
-        @identity.can_manage_team(pool, actor, scope.team_id),
+        manager,
         @web_context.request_form_token(req, "merge-requests"),
         clone,
         checks,
@@ -592,6 +615,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         @web_context.request_form_token(req, "notifications"),
         diff_toolbar~,
         branches~,
+        rerun_changes~,
       ),
       headers=@web_context.private_page_headers(
         refresh=mr.job_status == "pending" || mr.job_status == "running",

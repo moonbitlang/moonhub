@@ -4,7 +4,7 @@
 including their final tables, columns, defaults, constraints, indexes, views and
 triggers. Historical data backfills are no longer part of fresh initialization.
 The minimum supported existing database version is 38. The current
-`database_schema_version` is 61. Migrations 039–061 extend the baseline.
+`database_schema_version` is 62. Migrations 039–062 extend the baseline.
 
 Web calls `database.initialize_db` before becoming healthy. A database at version
 60 is accepted without replaying DDL or reading schema files. Versions 38–59
@@ -33,7 +33,7 @@ The complete backup/restore workflow is unchanged. It preserves the database,
 repositories, attachment bytes and deployment state together. Legacy identity-only
 transfer tools are no longer supplied.
 
-Keep schema 38 as the existing-database floor. Migrations 039–061 continue above
+Keep schema 38 as the existing-database floor. Migrations 039–062 continue above
 this baseline; future incremental migrations must extend the supported-version
 logic in `database/schema.mbt`. Fresh databases must reach the same schema as
 upgraded databases in one atomic initialization transaction.

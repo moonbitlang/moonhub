@@ -18,6 +18,7 @@ pub fn insert_run_snapshot(
   capture_variables~ : Bool = true,
   rerun_source~ : Int64 = 0L,
   failed_only~ : Bool = false,
+  use_saved_runner~ : Bool = false,
 ) -> Run raise {
   let context = if definition_version >= 6 && capture_variables {
     context.map(context => {
@@ -131,6 +132,14 @@ pub fn insert_run_snapshot(
     ],
   )
   let run = Run::from_row(row)
+  if use_saved_runner {
+    ignore(
+      tx.execute(
+        "INSERT INTO pipeline_run_saved_environment(run_id,job_key,environment_json) SELECT ?,j.job_key,saved.environment_json FROM pipeline_job j JOIN pipeline_job_environment saved ON saved.job_id=j.id WHERE j.run_id=?",
+        params=[run.id, rerun_source],
+      ),
+    )
+  }
   snapshot_deployments(tx, repository_id, run.id, rerun_source)
   if merge_check_id != 0L {
     ignore(

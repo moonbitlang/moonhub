@@ -1,4 +1,96 @@
 ///|
+pub enum RerunEnvironmentChange {
+  Unchanged
+  Changed
+  MayChange
+  SavedUnavailable
+}
+
+///|
+pub fn rerun_environment_change(
+  tx : @database.DbTransaction,
+  run_id : Int64,
+) -> RerunEnvironmentChange raise {
+  let query =
+    #|WITH pinned_jobs AS (
+    #|  SELECT j.id, j.requires_containers, r.repository_id, saved.environment_json
+    #|  FROM pipeline_job j JOIN pipeline_run r ON r.id=j.run_id
+    #|  JOIN pipeline_job_environment saved ON saved.job_id=j.id
+    #|  WHERE j.run_id=?
+    #|), candidates AS (
+    #|  SELECT j.id AS job_id, route.use_saved_environment,
+    #|    ROW_NUMBER() OVER (PARTITION BY j.id, p.id, route.use_saved_environment
+    #|      ORDER BY route.is_default DESC, route.environment_id) AS preference,
+    #|    COALESCE(
+    #|      json_extract(route.environment_json,'$.image')=json_extract(j.environment_json,'$.image')
+    #|      AND json_extract(route.environment_json,'$.selector')=json_extract(j.environment_json,'$.selector')
+    #|      AND json_extract(route.environment_json,'$.architecture')=json_extract(j.environment_json,'$.architecture'),
+    #|      0
+    #|    ) AS same_environment
+    #|  FROM pinned_jobs j
+    #|  JOIN pipeline_provider_job_routing_by_policy route ON route.job_id=j.id
+    #|  JOIN pipeline_provider p ON p.id=route.provider_id
+    #|  WHERE p.revoked=0 AND p.paused=0
+    #|    AND (p.repository_scope='all' OR EXISTS (
+    #|      SELECT 1 FROM pipeline_provider_repository grant_
+    #|      WHERE grant_.provider_id=p.id AND grant_.repository_id=j.repository_id))
+    #|    AND (j.requires_containers=0 OR (p.mode='asg' AND json_extract(p.config_json,'$.execution_mode')='linux-ci'))
+    #|    AND ((EXISTS (SELECT 1 FROM pipeline_job_runner_group g WHERE g.job_id=j.id)
+    #|      AND NOT EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label IN ('linux','windows','macos')))
+    #|      OR EXISTS (SELECT 1 FROM pipeline_provider_label os WHERE os.provider_id=p.id AND os.label='linux'))
+    #|), options AS (
+    #|  SELECT j.id,
+    #|    MAX(CASE WHEN c.use_saved_environment=1 THEN 1 ELSE 0 END) AS saved_available,
+    #|    MAX(CASE WHEN c.use_saved_environment=0 AND c.same_environment=1 THEN 1 ELSE 0 END) AS current_same,
+    #|    MAX(CASE WHEN c.use_saved_environment=0 AND c.same_environment=0 THEN 1 ELSE 0 END) AS current_different
+    #|  FROM pinned_jobs j LEFT JOIN candidates c ON c.job_id=j.id AND c.preference=1
+    #|  GROUP BY j.id
+    #|)
+    #|SELECT EXISTS (SELECT 1 FROM options WHERE saved_available=0) AS saved_unavailable,
+    #|  EXISTS (SELECT 1 FROM options WHERE current_same=0) AS changed,
+    #|  EXISTS (SELECT 1 FROM options WHERE current_different=1) AS may_change
+  let row = tx.query_one(query, params=[run_id])
+  if row.get_name("saved_unavailable") {
+    SavedUnavailable
+  } else if row.get_name("changed") {
+    Changed
+  } else if row.get_name("may_change") {
+    MayChange
+  } else {
+    Unchanged
+  }
+}
+
+///|
+pub fn Coordinator::rerun_environment_changes(
+  self : Coordinator,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+  numbers : Array[Int64],
+) -> Map[Int64, RerunEnvironmentChange] raise {
+  if numbers.is_empty() {
+    return Map([])
+  }
+  let scope = require_run_author(self.pool, actor, repo)
+  self.pool.with_client(client => {
+    client.with_transaction(tx => {
+      let changes : Map[Int64, RerunEnvironmentChange] = Map([])
+      for
+        row in tx.query_all(
+          "SELECT id, number FROM pipeline_run WHERE repository_id=? AND merge_check_id IS NOT NULL AND status='completed' AND number IN (SELECT CAST(value AS INTEGER) FROM json_each(?))",
+          params=[scope.id, ToJson::to_json(numbers).stringify()],
+        ) {
+        changes[row.get_name("number")] = rerun_environment_change(
+          tx,
+          row.get_name("id"),
+        )
+      }
+      changes
+    })
+  })
+}
+
+///|
 fn provider_environments(
   tx : @database.DbTransaction,
   provider_id : Int64,

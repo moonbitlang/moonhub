@@ -134,25 +134,74 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     assert_true(run_page.contains("Pull request !1, version 1"))
     assert_true(run_page.contains("/alice/demo/merge-requests/1?version=1"))
-    let rerun_path = "/alice/demo/pipelines/1/rerun-for-mr"
-    let rerun_label = ">Rerun with current runner configuration</button>"
-    assert_false(queued.contains(rerun_label))
+    let run_url = "/alice/demo/pipelines/1"
+    let run_csrf = @web_testkit.extract_attr(
+      run_page, "name=\"csrf_token\"", "value=\"",
+    )
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(
+        port,
+        run_url + "/cancel",
+        "csrf_token=" + run_csrf,
+        alice,
+      ).0.code,
+      303,
+    )
+    let rerun_path = run_url + "/rerun-for-mr"
+    let rerun_label = ">Rerun check</button>"
+    let saved_label = ">Rerun with saved runner images</button>"
+    let (_, cancelled) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
+    assert_true(cancelled.contains(rerun_label))
+    assert_false(cancelled.contains(saved_label))
+    assert_true(cancelled.contains("action=\"\{rerun_path}\""))
+
     pool.with_client(client => {
       ignore(
         client.execute(
-          "UPDATE pipeline_run SET status = 'completed', conclusion = 'failure' WHERE number = 1",
+          "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT id,? FROM pipeline_job WHERE job_key='build'",
+          params=[
+            "{\"name\":\"old\",\"image\":\"old\",\"selector\":\"ubuntu-24.04\",\"architecture\":\"x64\",\"labels\":[]}",
+          ],
         ),
       )
     })
-    let (_, failed) = @web_testkit.http_get_path_with_cookie(
+    let (_, missing_image) = @web_testkit.http_get_path_with_cookie(
       port, detail, alice,
     )
-    assert_true(failed.contains(rerun_label))
-    assert_true(failed.contains("action=\"\{rerun_path}\""))
-    let (_, failed_for_member) = @web_testkit.http_get_path_with_cookie(
+    assert_true(missing_image.contains(rerun_label))
+    assert_false(missing_image.contains(saved_label))
+    assert_true(missing_image.contains("A saved runner image is unavailable."))
+
+    let coordinator = @runtime.Coordinator::new(pool)
+    let provider = coordinator.create_provider(
+      @identity.active_user_by_name(pool, "admin"),
+      "docker",
+      "a".repeat(64),
+      ["self-hosted", "linux"],
+      [repo],
+    )
+    pool.with_client(client => {
+      for (name, default_image) in [("old", 0L), ("new", 1L)] {
+        ignore(
+          client.execute(
+            "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default) VALUES(?,?,json_object('image',?,'selector','ubuntu-24.04','architecture','x64'),'[]',?)",
+            params=[provider.id, name, name, default_image],
+          ),
+        )
+      }
+    })
+    let (_, with_options) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
+    assert_true(with_options.contains("<summary>Rerun options</summary>"))
+    assert_true(with_options.contains(saved_label))
+    let (_, member_options) = @web_testkit.http_get_path_with_cookie(
       port, detail, bob,
     )
-    assert_false(failed_for_member.contains(rerun_label))
+    assert_false(member_options.contains(rerun_label))
+    assert_false(member_options.contains(saved_label))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port, rerun_path, "merge_request=1", alice,
@@ -163,50 +212,63 @@ async test "MR workflow settings and execution approval require current authoriz
       @web_testkit.http_post_path_with_cookie(
         port,
         rerun_path,
-        "csrf_token=\{member_csrf}&merge_request=1",
-        bob,
-      ).0.code,
-      403,
-    )
-    assert_eq(
-      @web_testkit.http_post_path_with_cookie(
-        port,
-        rerun_path,
-        "csrf_token=\{manager_csrf}&merge_request=2",
-        alice,
-      ).0.code,
-      400,
-    )
-    let (res, body) = @web_testkit.http_post_path_with_cookie(
-      port,
-      rerun_path,
-      "csrf_token=\{manager_csrf}&merge_request=1",
-      alice,
-    )
-    assert_eq(res.code, 303, msg=body)
-    assert_eq(res.headers.get("location"), Some(detail))
-    let (_, replaced) = @web_testkit.http_get_path_with_cookie(
-      port, detail, alice,
-    )
-    assert_true(replaced.contains("/alice/demo/pipelines/2"))
-    assert_false(replaced.contains(rerun_label))
-    assert_eq(
-      @web_testkit.http_post_path_with_cookie(
-        port,
-        rerun_path,
         "csrf_token=\{manager_csrf}&merge_request=1",
         alice,
       ).0.code,
-      400,
+      303,
     )
-    ignore(
-      @test_support.merge_test_commit(
-        dir,
-        "feature",
-        @gitops.branch_sha(dir, "feature"),
-        "new version\n",
-        preserve_files=true,
-      ),
+    let (_, latest) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
+    assert_true(latest.contains("/alice/demo/pipelines/2"))
+    let second_run_url = "/alice/demo/pipelines/2"
+    let (_, next_page) = @web_testkit.http_get_path_with_cookie(
+      port, second_run_url, alice,
+    )
+    let next_csrf = @web_testkit.extract_attr(
+      next_page, "name=\"csrf_token\"", "value=\"",
+    )
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(
+        port,
+        second_run_url + "/cancel",
+        "csrf_token=" + next_csrf,
+        alice,
+      ).0.code,
+      303,
+    )
+    let previous_sha = @gitops.branch_sha(dir, "feature")
+    ignore(@gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/feature"]))
+    let (missing_response, missing_body) = @web_testkit.http_post_path_with_cookie(
+      port,
+      run_url + "/rerun",
+      "csrf_token=" + run_csrf,
+      alice,
+    )
+    assert_eq(missing_response.code, 400)
+    assert_true(missing_body.contains("data-run-url=\"\{run_url}\""))
+    assert_true(
+      missing_body.contains("The source or target branch is unavailable."),
+    )
+    let _ = @test_support.merge_test_commit(
+      dir,
+      "feature",
+      previous_sha,
+      "new version\n",
+      preserve_files=true,
+    )
+    let (rerun_response, rerun_body) = @web_testkit.http_post_path_with_cookie(
+      port,
+      run_url + "/rerun",
+      "csrf_token=" + run_csrf,
+      alice,
+    )
+    assert_eq(rerun_response.code, 400)
+    assert_true(rerun_body.contains("data-run-url=\"\{run_url}\""))
+    assert_true(rerun_body.contains("role=\"alert\""))
+    assert_true(rerun_body.contains("The source or target branch changed."))
+    assert_true(
+      rerun_body.contains("href=\"\{detail}\">View current pull request"),
     )
     assert_eq(
       @web_testkit.http_post_path_with_cookie(

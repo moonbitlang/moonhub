@@ -156,18 +156,20 @@ copy of a published check. A crash before publication can leave an orphan Git
 pin, which is safe to retain; checks and pins have no new automatic retention
 policy in this release.
 
-Use **Approve and run checks** to retry preparation errors. Use **Rerun snapshot**
-on a completed run to retry execution. A rerun retains the immutable candidate
-and workflow and becomes the check's authoritative run; an earlier success
-cannot override its result. Only the latest check of a current open, ready MR
-can be rerun, and reruns are rejected while merging.
+Use **Approve and run checks** to retry preparation errors. **Rerun check**
+reruns all jobs in the check with the current runner routing and image
+selection. It retains the immutable candidate, workflow, and reviews, and
+becomes the authoritative check for merging. From the run page you can rerun
+the full check from any completed attempt after the latest attempt finishes.
+**Rerun failed jobs** starts from the latest attempt and reuses its successful
+jobs. Reruns are unavailable while a merge is queued or running.
 
-If an unsuccessful check used an obsolete runner image or is affected by an
-image change, a manager can choose **Rerun with current runner configuration**
-in the MR's **Checks** section. This runs all jobs for that check with the
-current routing and image selection, retaining the candidate commit, workflow,
-and MR reviews. The new run becomes the authoritative check for merging. If a
-run is queued waiting for an old image, cancel it first from the run page.
+When current routing can select a different environment and the repository
+still has access to all of the attempt's saved images, **Rerun options** offers
+**Rerun with saved runner images** to reproduce that environment. Jobs without a
+recorded image use current routing. If a saved image is unavailable, the page
+indicates that and offers the default rerun. If a run is queued waiting for an old
+image, cancel it from its run page before retrying.
 
 All required checks must succeed alongside the existing review/conflict policy.
 The gate is checked both on merge submission and by the merge worker immediately

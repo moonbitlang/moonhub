@@ -545,10 +545,14 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       ),
     )
   })
-  ctx.get("/:owner/:repo/pipelines/:number", async fn(req, res) {
-    let actor = @web_context.require_current_user(req)
-    let scope = pipeline_scope(pool, actor, req)
-    let number = pipeline_number(req)
+  async fn send_run_detail(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    actor : @domain.CurrentUser,
+    scope : @repository.RepositoryScope,
+    number : Int64,
+    rerun_error : String?,
+  ) -> Unit {
     let run = @runtime.get_run(pool, actor, scope.repo, number)
     let jobs = @runtime.list_jobs(pool, actor, scope.repo, number)
     let reasons = coordinator.queue_reasons(actor, scope.repo, number)
@@ -575,6 +579,16 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       }
     }
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
+    let merge = @runtime.merge_check_context(pool, actor, scope.repo, number)
+    let rerun_change = if manager &&
+      merge is Some(_) &&
+      run.state is @runtime.Completed {
+      coordinator
+      .rerun_environment_changes(actor, scope.repo, [number])
+      .get(number)
+    } else {
+      None
+    }
     res.send_html(
       render_pipeline_detail(
         assets,
@@ -584,13 +598,21 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
         pages,
         manager,
         @web_context.request_form_token(req, "pipelines:" + run.id.to_string()),
-        @runtime.merge_check_context(pool, actor, scope.repo, number),
+        merge,
         deployments=@runtime.job_deployments(pool, actor, scope.repo, number),
         attempts=@runtime.run_attempts(pool, actor, scope.repo, number),
         environments=coordinator.job_environments(actor, scope.repo, number),
+        rerun_error~,
+        rerun_change~,
       ),
+      status=if rerun_error is Some(_) { 400 } else { 200 },
       headers=@web_context.private_page_headers(),
     )
+  }
+  ctx.get("/:owner/:repo/pipelines/:number", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = pipeline_scope(pool, actor, req)
+    send_run_detail(req, res, actor, scope, pipeline_number(req), None)
   })
   ctx.post("/:owner/:repo/pipelines/:number/cancel", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -624,7 +646,14 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       scope.repo,
       number,
       failed_only=form.get("failed_only") == Some("true"),
-    )
+      use_saved_runner=form.get("use_saved_runner") == Some("true"),
+    ) catch {
+      @domain.BadRequest(message~) => {
+        send_run_detail(req, res, actor, scope, number, Some(message))
+        return
+      }
+      err => raise err
+    }
     res.send_void(
       status=303,
       headers=@web_context.private_page_headers(
@@ -641,16 +670,24 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     let mr_number = @web_context.positive_resource_number(
       form.get("merge_request").unwrap_or(""),
     )
+    let number = pipeline_number(req)
     ignore(
       @pipeline.rerun_run(
         pool,
         root,
         actor,
         scope.repo,
-        pipeline_number(req),
-        current_runner_for_mr=Some(mr_number),
+        number,
+        expected_mr=Some(mr_number),
+        use_saved_runner=form.get("use_saved_runner") == Some("true"),
       ),
-    )
+    ) catch {
+      @domain.BadRequest(message~) => {
+        send_run_detail(req, res, actor, scope, number, Some(message))
+        return
+      }
+      err => raise err
+    }
     res.send_void(
       status=303,
       headers=@web_context.private_page_headers(

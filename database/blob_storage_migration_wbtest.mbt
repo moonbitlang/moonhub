@@ -8,6 +8,11 @@ async test "blob storage migration preserves legacy rows and journals cascade de
           #|DROP TABLE pipeline_workflow_run_sequence;
           #|ALTER TABLE pipeline_run DROP COLUMN workflow_run_number;
           #|DROP VIEW pipeline_provider_job_routing;
+          #|DROP VIEW pipeline_provider_job_environment;
+          #|DROP VIEW pipeline_provider_job_routing_by_policy;
+          #|DROP VIEW pipeline_provider_job_environment_by_policy;
+          #|DROP TRIGGER pipeline_job_restore_saved_environment;
+          #|DROP TABLE pipeline_run_saved_environment;
           #|DROP TABLE pipeline_attempt_report;
           #|DROP TABLE branch_required_result;
           #|ALTER TABLE branch_required_check DROP COLUMN whole_workflow;
@@ -56,7 +61,6 @@ async test "blob storage migration preserves legacy rows and journals cascade de
           #|ALTER TABLE repository_ref_event DROP COLUMN release_branch;
           #|DROP TRIGGER repository_transfer_name_guard;
           #|DROP TABLE repository_transfer;
-          #|DROP VIEW pipeline_provider_job_environment;
           #|DROP VIEW pipeline_provider_job_group;
           #|DROP TABLE pipeline_job_runner_group;
           #|DROP TABLE pipeline_runner_group_repository;

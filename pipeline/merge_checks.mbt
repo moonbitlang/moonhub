@@ -346,37 +346,89 @@ pub async fn run_next_merge_check(
 }
 
 ///|
-async fn validate_merge_check_rerun(
+fn require_rerunnable_merge_check(
+  tx : @database.DbTransaction,
+  repository_id : Int64,
+  check_id : Int64,
+  previous_number : Int64,
+  failed_only : Bool,
+  from_merge_request~ : Bool = false,
+) -> Int64 raise {
+  let query =
+    #|SELECT m.number, m.status, m.draft, c.run_number, p.status AS run_status,
+    #|  c.version = m.current_version AND c.generation = m.check_generation AS current_check,
+    #|  EXISTS (SELECT 1 FROM merge_job j WHERE j.merge_request_id = m.id AND j.status IN ('pending', 'running')) AS merging,
+    #|  c.automatic = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path) AS enabled
+    #|FROM merge_check c
+    #|JOIN merge_request m ON m.id = c.merge_request_id
+    #|JOIN pipeline_run p ON p.repository_id = m.repository_id AND p.number = c.run_number AND p.merge_check_id = c.id
+    #|WHERE c.id = ? AND m.repository_id = ?
+  let row = tx.query_opt(query, params=[check_id, repository_id])
+  guard row is Some(row) else {
+    raise @domain.BadRequest(
+      message="This check is no longer available to rerun. View the pull request for its current checks.",
+    )
+  }
+  guard (row.get_name("status") : String) == "open" else {
+    raise @domain.BadRequest(
+      message="This pull request is no longer open. View the pull request for its check history.",
+    )
+  }
+  guard !(row.get_name("draft") : Bool) else {
+    raise @domain.BadRequest(
+      message="Mark this pull request ready for review to run its checks.",
+    )
+  }
+  guard (row.get_name("current_check") : Bool) &&
+    (row.get_name("enabled") : Bool) else {
+    raise @domain.BadRequest(
+      message="This check is out of date. Run checks for the current pull request.",
+    )
+  }
+  guard !(row.get_name("merging") : Bool) else {
+    raise @domain.BadRequest(
+      message="A merge is in progress. View the pull request for its merge status.",
+    )
+  }
+  guard (row.get_name("run_status") : String) == "completed" else {
+    raise @domain.BadRequest(
+      message="A newer attempt of this check is queued or running. Wait for it to finish, then retry.",
+    )
+  }
+  guard !(failed_only || from_merge_request) ||
+    (row.get_name("run_number") : Int64) == previous_number else {
+    raise @domain.BadRequest(
+      message=if from_merge_request {
+        "This check has a newer attempt. Refresh the pull request and rerun the current check."
+      } else {
+        "Rerun failed jobs from the latest attempt, or rerun the full check on this attempt."
+      },
+    )
+  }
+  row.get_name("number")
+}
+
+///|
+async fn validate_merge_check_rerun_refs(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   git_dir : String,
-  check_id : Int64,
-  previous_number : Int64,
-  expected_mr~ : Int64?,
+  mr_number : Int64,
 ) -> Unit {
-  let row = pool.with_client(client => {
-    client.query_opt(
-      "SELECT m.number FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.id = ? AND m.repository_id = ? AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation AND c.run_number = ? AND m.id NOT IN (SELECT merge_request_id FROM merge_job WHERE status IN ('pending', 'running')) AND (c.automatic = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path))",
-      params=[check_id, scope.id, previous_number],
-    )
-  })
-  guard row is Some(row) else {
-    raise @domain.BadRequest(
-      message="Only the latest check of an open, ready merge request can be rerun.",
-    )
-  }
-  let mr_number : Int64 = row.get_name("number")
-  if expected_mr is Some(expected) && expected != mr_number {
-    raise @domain.BadRequest(
-      message="Run does not belong to this merge request.",
-    )
-  }
   let mr = @collaboration.require_merge_request(pool, scope, mr_number)
   let revision = @collaboration.merge_revision(pool, mr)
-  guard @gitops.branch_sha(git_dir, mr.source) == revision.source_sha &&
-    @gitops.branch_sha(git_dir, mr.target) == revision.target_sha else {
+  let branches_match = (@gitops.branch_sha(git_dir, mr.source) ==
+  revision.source_sha &&
+  @gitops.branch_sha(git_dir, mr.target) == revision.target_sha) catch {
+    @gitops.Failure(_) =>
+      raise @domain.BadRequest(
+        message="The source or target branch is unavailable. Restore the branch before running checks.",
+      )
+    err => raise err
+  }
+  guard branches_match else {
     raise @domain.BadRequest(
-      message="Branches changed; run checks for the new merge request version.",
+      message="The source or target branch changed. Open the pull request and run checks for its current version.",
     )
   }
 }

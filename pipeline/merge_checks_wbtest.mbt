@@ -539,7 +539,7 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
 }
 
 ///|
-async test "MR reruns replace the gate result and older runs cannot be reused" {
+async test "MR full reruns can use older attempts without reusing their results" {
   with_merge_check_fixture((pool, root, scope, actor, mr) => {
     poll_merge_checks(pool, root)
     let coordinator = merge_check_provider(pool)
@@ -553,10 +553,13 @@ async test "MR reruns replace the gate result and older runs cannot be reused" {
       @collaboration.merge_blocker(pool, scope, mr, revision).is_empty(),
     )
     try rerun_run(pool, root, actor, protocol_repo, previous.number) catch {
-      @domain.BadRequest(_) => ()
+      @domain.BadRequest(message~) =>
+        assert_true(
+          message.contains("newer attempt of this check is queued or running"),
+        )
       err => raise err
     } noraise {
-      _ => fail("stale rerun accepted")
+      _ => fail("rerun accepted while a newer attempt was active")
     }
     finish_merge_check(coordinator, result="failure")
     assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "failure")
@@ -573,7 +576,35 @@ async test "MR reruns replace the gate result and older runs cannot be reused" {
       )
     })
     assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "failure")
-    ignore(rerun_run(pool, root, actor, protocol_repo, next.number))
+    try
+      rerun_run(
+        pool,
+        root,
+        actor,
+        protocol_repo,
+        previous.number,
+        failed_only=true,
+      )
+    catch {
+      @domain.BadRequest(message~) =>
+        assert_true(
+          message.contains("Rerun failed jobs from the latest attempt"),
+        )
+      err => raise err
+    } noraise {
+      _ => fail("rerun reused an older attempt's successful results")
+    }
+    assert_eq(
+      @collaboration.merge_checks(pool, mr)[0].run_number,
+      Some(next.number),
+    )
+    let third = rerun_run(pool, root, actor, protocol_repo, previous.number)
+    assert_eq(third.public_id, previous.public_id)
+    assert_eq(third.run_attempt, next.run_attempt + 1L)
+    assert_eq(
+      @collaboration.merge_checks(pool, mr)[0].run_number,
+      Some(third.number),
+    )
     finish_merge_check(coordinator)
     assert_eq(@collaboration.merge_blocker(pool, scope, mr, revision), "")
   })
@@ -630,24 +661,88 @@ async test "MR rerun with current runner configuration adopts the new image and 
       ),
     )
     let original = @runtime.list_runs(pool, actor, protocol_repo)[0]
-    let new_image = fixture_environment("ubuntu", "ubuntu-24.04", "e")
+    let change = number => {
+      c.runtime.rerun_environment_changes(actor, protocol_repo, [number])[number]
+    }
+    assert_true(change(original.number) is @runtime.Unchanged)
+    let alternate = c.runtime.create_provider(
+      admin,
+      "alternate",
+      "9".repeat(64),
+      ["self-hosted", "linux"],
+      [protocol_repo],
+    )
+    assert_true(change(original.number) is @runtime.MayChange)
+    c.runtime.set_provider_paused(admin, alternate.id, true)
+    assert_true(change(original.number) is @runtime.Unchanged)
+    let new_image = fixture_environment("new-ubuntu", "ubuntu-24.04", "e")
     c.runtime.save_provider_environments(
       admin,
       provider.id,
       2L,
-      [new_image],
-      "ubuntu",
+      [original_image, new_image],
+      "new-ubuntu",
     )
-    let changed = c.runtime.sync_provider("b".repeat(64), environment_sync(3L)).environments.unwrap()
-    ignore(c.runtime.sync_worker(worker, environment_ready(3L, changed)))
-    let rerun = rerun_run(
+    let both = c.runtime.sync_provider("b".repeat(64), environment_sync(3L)).environments.unwrap()
+    ignore(c.runtime.sync_worker(worker, environment_ready(3L, both)))
+    assert_true(change(original.number) is @runtime.Changed)
+    let replay = rerun_run(
       pool,
       root,
       actor,
       protocol_repo,
       original.number,
-      current_runner_for_mr=Some(mr.number),
+      expected_mr=Some(mr.number),
+      use_saved_runner=true,
     )
+    let replay_token = "7".repeat(64)
+    let replay_claim = c.runtime
+      .claim(worker, {
+        ..claim_request(id="2", secret=replay_token),
+        environments: Some(both.map(profile => profile.id)),
+      })
+      .unwrap()
+    assert_eq(replay_claim.environment, Some(original_image))
+    let replay_id = @protocol.parse_decimal(replay_claim.attempt_id).unwrap()
+    ignore(c.runtime.start(replay_id, replay_token, 1))
+    ignore(
+      c.runtime.complete(
+        replay_id,
+        replay_token,
+        completion(conclusion="failure"),
+      ),
+    )
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      3L,
+      [new_image],
+      "new-ubuntu",
+    )
+    let changed = c.runtime.sync_provider("b".repeat(64), environment_sync(4L)).environments.unwrap()
+    ignore(c.runtime.sync_worker(worker, environment_ready(4L, changed)))
+    assert_true(change(replay.number) is @runtime.SavedUnavailable)
+    try
+      rerun_run(
+        pool,
+        root,
+        actor,
+        protocol_repo,
+        replay.number,
+        use_saved_runner=true,
+      )
+    catch {
+      @domain.BadRequest(message~) =>
+        assert_true(message.contains("no longer available"))
+      err => raise err
+    } noraise {
+      _ => fail("reran with an unavailable saved image")
+    }
+    assert_eq(
+      @collaboration.merge_checks(pool, mr)[0].run_number,
+      Some(replay.number),
+    )
+    let rerun = rerun_run(pool, root, actor, protocol_repo, replay.number)
     assert_eq(rerun.commit_sha, original.commit_sha)
     assert_eq(rerun.workflow_source, original.workflow_source)
     let current = @collaboration.require_merge_request(pool, scope, mr.number)
@@ -663,7 +758,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
     let second_token = "f".repeat(64)
     let second = c.runtime
       .claim(worker, {
-        ..claim_request(id="2", secret=second_token),
+        ..claim_request(id="3", secret=second_token),
         environments: Some(changed.map(profile => profile.id)),
       })
       .unwrap()

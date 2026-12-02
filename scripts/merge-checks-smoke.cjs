@@ -102,7 +102,7 @@ async function executeCheck(expected, expectedWorkflow, setup = false) {
   const report = JSON.parse(stdout.trim());
   assert.equal(report.reported, true, stdout);
   assert.equal(report.conclusion, expected, stdout);
-  assert.equal(assignment.version, setup ? 3 : 2);
+  assert.equal(assignment.version, 19);
   assert.equal(assignment.job.steps[0].uses, 'actions/checkout@v4');
   assert.equal(report.steps[0].state, 'success');
   const run = query('SELECT * FROM pipeline_run WHERE id = ?', Number(assignment.run_id))[0];
@@ -203,7 +203,7 @@ async function main() {
   await page.goto(base + '/root/demo/settings/branches');
   await page.getByLabel('Branch name', { exact: true }).fill('main');
   await page.getByLabel('Required approvals', { exact: true }).selectOption('0');
-  await page.getByLabel('Required workflows (one path per line)', { exact: true }).fill('.github/workflows/build.yml');
+  await page.getByLabel('Required results (one per line)', { exact: true }).fill('.github/workflows/build.yml');
   await page.getByRole('button', { name: 'Protect branch', exact: true }).click();
   await page.waitForURL('**/settings/branches');
   await page.goto(base + '/root/demo/merge-requests/new');
@@ -253,7 +253,11 @@ async function main() {
   await page.getByRole('link', { name: `Run #${failed.number} and logs`, exact: true }).click();
   await page.waitForURL('**/pipelines/' + failed.number);
   await page.getByRole('link', { name: 'Pull request !1, version 2', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Rerun snapshot', exact: true }).click();
+  await page.getByRole('button', { name: 'Rerun check', exact: true }).waitFor();
+  await page.goBack();
+  const checks = page.getByRole('region', { name: 'Checks', exact: true });
+  assert.equal(await checks.getByText('Rerun options', { exact: true }).count(), 0);
+  await checks.getByRole('button', { name: 'Rerun check', exact: true }).press('Enter');
   await until(() => query('SELECT id FROM pipeline_run').length === 3, 'rerun not created');
   const rerun = await executeCheck('failure', proposedWorkflow);
   assert.equal(rerun.commit_sha, failed.commit_sha);
@@ -271,7 +275,7 @@ async function main() {
   assert.equal(git(['rev-parse', 'main^{tree}']), git(['rev-parse', query('SELECT commit_sha FROM pipeline_run WHERE number = 4')[0].commit_sha + '^{tree}']));
   assert.deepEqual(pageErrors, []);
   const receipt = { checks: ['pull_request workflow', 'built-in checkout', 'immutable run context', 'env field references', 'candidate workflow and persisted step logs', 'merged-tree execution', 'restart deduplication', 'stale success rejected',
-    'failure blocks merge', 'snapshot rerun', 'desktop/mobile layout', 'successful gated merge'], runs: 4 };
+    'failure blocks merge', 'MR check rerun', 'desktop/mobile layout', 'successful gated merge'], runs: 4 };
   if (moonbitVersion) receipt.checks.push('candidate MoonBit setup ' + moonbitVersion, 'job-local toolchain verification');
   fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify(receipt, null, 2));
   console.log(JSON.stringify(receipt));

@@ -28,7 +28,7 @@ pub fn dependency_grants(@database.Database, @domain.CurrentUser, @domain.RepoId
 
 pub fn get_run(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Run raise
 
-pub fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @workflow.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool) -> Run raise
+pub fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @workflow.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool) -> Run raise
 
 pub fn job_deployments(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobDeployment] raise
 
@@ -49,6 +49,8 @@ pub fn live_attempt(@database.DbTransaction, Int64, String, Int64) -> LiveAttemp
 pub fn merge_check_context(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> MergeCheckContext? raise
 
 pub fn require_run_author(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope raise
+
+pub fn rerun_environment_change(@database.DbTransaction, Int64) -> RerunEnvironmentChange raise
 
 pub fn run_attempts(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[Run] raise
 
@@ -129,6 +131,7 @@ pub async fn Coordinator::read_source_bundle(Self, String, Int64, String) -> Byt
 pub fn Coordinator::read_steps(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Array[@protocol.StepState] raise
 pub fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot raise
 pub fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView raise
+pub fn Coordinator::rerun_environment_changes(Self, @domain.CurrentUser, @domain.RepoId, Array[Int64]) -> Map[Int64, RerunEnvironmentChange] raise
 pub async fn Coordinator::resolve_private_action(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> String?
 pub fn Coordinator::review_deployment(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, Int64, Int64, String) -> Unit raise
 pub fn Coordinator::revoke_provider(Self, @domain.CurrentUser, Int64) -> Unit raise
@@ -310,6 +313,13 @@ pub struct RepositoryVariable {
   updated_at : String
 }
 pub fn RepositoryVariable::to_repr(Self) -> @debug.Repr
+
+pub enum RerunEnvironmentChange {
+  Unchanged
+  Changed
+  MayChange
+  SavedUnavailable
+}
 
 #derive(@debug.Debug)
 pub struct Run {

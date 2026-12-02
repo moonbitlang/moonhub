@@ -500,6 +500,26 @@ async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs
       [debian, slim, ubuntu_22],
       "debian",
     )
+    let vm = c.runtime.create_provider(
+      admin,
+      "ubuntu-vm",
+      "9".repeat(64),
+      ["self-hosted", "linux", "ubuntu-24.04"],
+      [repo],
+    )
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE pipeline_provider SET mode='asg',config_json='{\"execution_mode\":\"linux-ci\"}' WHERE id=?",
+          params=[vm.id],
+        ),
+      )
+      client.with_transaction(tx => {
+        assert_true(
+          @runtime.rerun_environment_change(tx, original.id) is @runtime.Changed,
+        )
+      })
+    })
     let current = create_run(
       pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
     )

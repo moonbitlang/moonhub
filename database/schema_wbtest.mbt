@@ -14,10 +14,10 @@ async test "empty database initializes the complete baseline and repeats safely"
       )
       for
         (kind, count) in [
-          ("table", 112L),
+          ("table", 113L),
           ("index", 81L),
-          ("view", 8L),
-          ("trigger", 68L),
+          ("view", 10L),
+          ("trigger", 69L),
         ] {
         assert_eq(
           (
@@ -144,10 +144,23 @@ async test "schema 38 upgrades atomically and preserves existing data" {
 
 ///|
 async test "workflow run number migration ranks original runs and copies their number to reruns" {
+  let runner_group_migration = @fs.read_file(
+    "db/migrations/049_runner_groups.sql",
+  ).text()
+  let (_, legacy_views) = runner_group_migration
+    .split_once("DROP VIEW pipeline_provider_job_environment;")
+    .unwrap()
   @test_support.with_ssh_test_db(pool => {
     pool.with_client(client => {
       client.batch_execute(
+        "DROP VIEW pipeline_provider_job_environment;" + legacy_views.to_owned(),
+      )
+      client.batch_execute(
         (
+          #|DROP VIEW pipeline_provider_job_routing_by_policy;
+          #|DROP VIEW pipeline_provider_job_environment_by_policy;
+          #|DROP TRIGGER pipeline_job_restore_saved_environment;
+          #|DROP TABLE pipeline_run_saved_environment;
           #|DROP TRIGGER pipeline_workflow_run_number_immutable;
           #|DROP TABLE pipeline_workflow_run_sequence;
           #|ALTER TABLE pipeline_run DROP COLUMN workflow_run_number;

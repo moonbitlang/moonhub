@@ -97,8 +97,10 @@ targets apply across every environment together.
 The first successful claim captures the environment definition and immutable
 image digest on the job. Idempotent claim retries return that definition.
 Editing or removing an environment does not change a leased/running task.
-Ordinary reruns copy the captured definition, including generic jobs that used
-the old default. A newly dispatched run can select the current default/image.
+Pipeline reruns outside merge requests copy the captured definition, including
+generic jobs that used the old default. Merge request checks and newly dispatched
+runs select the current default and image. Merge request checks can explicitly
+replay their saved images when the current authorized runner choices differ.
 
 If no authorized provider still offers the saved distribution, architecture,
 image and requested labels, the rerun waits with an explicit saved-image
