@@ -93,13 +93,16 @@ async test "structured diff preserves patch compatibility permissions and valida
         context.contains("changed"),
       )
       body.set("document_id", Json("0".repeat(64)))
-      let (status, _) = api_test_request(
+      let (status, stale) = api_test_request(
         port,
         "/repos/alice/demo/mrs/1/inline-comment",
         token,
         Some(Json(body)),
       )
       assert_eq(status, 400)
+      assert_true(
+        stale is { "error": { "code": String("stale_version"), .. }, .. },
+      )
       body.set("document_id", Json(document_id))
       body.set("end_line", Json("101"))
       let (status, _) = api_test_request(
