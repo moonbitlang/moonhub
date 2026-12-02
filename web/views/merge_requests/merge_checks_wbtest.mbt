@@ -191,7 +191,7 @@ async test "MR workflow settings and execution approval require current authoriz
     let (_, member_page) = @web_testkit.http_get_path_with_cookie(
       port, detail, bob,
     )
-    assert_true(member_page.contains("Awaiting manager approval"))
+    assert_true(member_page.contains("1 awaiting manager approval"))
     assert_false(member_page.contains(">Approve and run checks</button>"))
     assert_true(
       member_page.contains("<option value=\"approved\">Approve</option>"),
@@ -473,10 +473,10 @@ async test "automatically discovered workflows appear as optional in the MR page
     assert_true(@pipeline.run_next_merge_check(pool, root))
     assert_false(@collaboration.merge_checks(pool, mr)[0].required)
     let (response, page) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests/1", alice,
+      port, "/alice/demo/merge-requests/1?tab=checks&version=1", alice,
     )
     assert_eq(response.code, 200)
-    assert_true(page.contains("Automatic workflow · optional for merge"))
+    assert_true(page.contains("Optional for merge"))
     assert_true(page.contains("/alice/demo/pipelines/1"))
   })
 }
