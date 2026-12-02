@@ -91,6 +91,129 @@ async test "draft assets publish immutable versions preserve bytes and reclaim d
 }
 
 ///|
+async test "edit and publish leave the original draft and source ref after a conflict" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scoped = access(repo, Some(actor))
+    let service = Service::new(pool, root)
+    let dir = repo.git_dir(root)
+    let base = @gitops.branch_sha(dir, "master")
+    let target = @test_support.merge_test_commit(
+      dir, "release-target", base, "different commit",
+    )
+    let before = service.create(
+      scoped, "v1.0.0", base, "Original", "Original notes",
+    )
+    let sent = Ref(false)
+    let asset = service.upload(
+      scoped,
+      before.id,
+      "app.zip",
+      "",
+      "application/zip",
+      () => {
+        if sent.val {
+          None
+        } else {
+          sent.val = true
+          Some(b"fixture")
+        }
+      },
+    )
+    let refs = @gitops.merge_git(dir, [
+      "for-each-ref", "refs/moonhub/releases", "refs/tags",
+    ])
+    try
+      ignore(
+        service.edit(
+          scoped,
+          before.id,
+          title="Updated",
+          body="New notes",
+          target~,
+          draft=false,
+        ),
+      )
+    catch {
+      Conflict(message) =>
+        assert_true(message.contains("target a different commit"))
+      err => raise err
+    } noraise {
+      _ => fail("published with an asset for the previous commit")
+    }
+    let after = service.get(scoped, before.id)
+    assert_true(after.draft)
+    assert_eq(after.title, before.title)
+    assert_eq(after.body, before.body)
+    assert_eq(after.commit_sha, before.commit_sha)
+    assert_eq(after.revision, before.revision)
+    assert_eq(after.assets[0].id, asset.id)
+    assert_eq(
+      @gitops.merge_git(dir, [
+        "for-each-ref", "refs/moonhub/releases", "refs/tags",
+      ]),
+      refs,
+    )
+
+    service.delete_asset(scoped, asset.id)
+    let published = service.edit(
+      scoped,
+      before.id,
+      title="Updated",
+      body="New notes",
+      target~,
+      draft=false,
+      latest=true,
+    )
+    assert_false(published.draft)
+    assert_eq(published.title, "Updated")
+    assert_eq(published.body, "New notes")
+    assert_eq(published.commit_sha, target)
+    assert_eq(published.revision, before.revision + 1L)
+    assert_eq(service.latest(scoped).id, published.id)
+    assert_eq(
+      @gitops.merge_git(dir, ["rev-parse", "refs/tags/v1.0.0"])
+      .trim()
+      .to_owned(),
+      target,
+    )
+  })
+}
+
+///|
+async test "failed publication rolls back a newly created tag" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let blocked = access(repo, Some(actor), can_trigger_workflows=() => {
+      raise @domain.Forbidden(
+        message="authorization changed during publication",
+      )
+    })
+    let service = Service::new(pool, root)
+    let dir = repo.git_dir(root)
+    let base = @gitops.branch_sha(dir, "master")
+    let before = service.create(blocked, "v1.0.0", base, "Original", "")
+    try
+      ignore(service.edit(blocked, before.id, title="Updated", draft=false))
+    catch {
+      @domain.Forbidden(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("published after authorization changed")
+    }
+    assert_true(
+      @gitops.merge_git(dir, ["for-each-ref", "refs/tags/v1.0.0"]).is_empty(),
+    )
+    let after = service.get(blocked, before.id)
+    assert_true(after.draft)
+    assert_eq(after.title, before.title)
+    assert_eq(after.revision, before.revision)
+  })
+}
+
+///|
 async test "release upload rechecks rights and concurrent target publication" {
   @test_support.with_repository_test_data((pool, root) => {
     let actor = @identity.active_user_by_name(pool, "alice")

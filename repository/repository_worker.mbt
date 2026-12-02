@@ -303,6 +303,7 @@ pub async fn run_next_repository_job(
   let job = RepositoryJob::from_row(row)
   let token = @identity.random_hex(16)
   let stage = "\{work}/\{job.id}-\{token}.git"
+  let mut claimed = false
   defer (@async.protect_from_cancel(() => {
     @async.with_timeout(10000, () => clean_repository_stage(work, job.id, token))
   }) catch {
@@ -310,12 +311,14 @@ pub async fn run_next_repository_job(
   })
   try {
     clean_repository_stage(work, job.id, job.stage_token)
-    pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository_job SET status = 'running', stage_token = ?, attempt_count = attempt_count + 1, updated_at = datetime('now'), last_error = NULL WHERE repository_id = ?",
-        params=[token, job.id],
-      )
+    claimed = pool.with_client(client => {
+      client.execute(
+        "UPDATE repository_job SET status = 'running', stage_token = ?, attempt_count = attempt_count + 1, updated_at = datetime('now'), last_error = NULL WHERE repository_id = ? AND status = ? AND stage_token = ?",
+        params=[token, job.id, job.status, job.stage_token],
+      ) ==
+      1
     })
+    guard claimed else { return true }
     let timeout = config.map_or(300000, config => config.timeout_ms)
     @async.with_timeout(
       timeout,
@@ -349,8 +352,21 @@ pub async fn run_next_repository_job(
       }
       pool.with_client(client => {
         let _ = client.execute(
-          "UPDATE repository_job SET status = 'failed', last_error = ?, updated_at = datetime('now') WHERE repository_id = ? AND status='running' AND stage_token=?",
-          params=[message, job.id, token],
+          "UPDATE repository_job SET status = 'failed', last_error = ?, updated_at = datetime('now') WHERE repository_id = ? AND status=? AND stage_token=?",
+          params=[
+            message,
+            job.id,
+            if claimed {
+              "running"
+            } else {
+              job.status
+            },
+            if claimed {
+              token
+            } else {
+              job.stage_token
+            },
+          ],
         )
       })
     }

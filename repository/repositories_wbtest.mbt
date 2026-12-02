@@ -190,6 +190,48 @@ async test "interrupted clones remove their previous staging directory before re
 }
 
 ///|
+async test "a failed staging recovery marks its job failed and lets the queue advance" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let team = @identity.get_team_by_name_key(pool, "alice").unwrap()
+    let interrupted = enqueue_repository(
+      pool, root, alice, team, "interrupted", "private", "",
+    )
+    let next = enqueue_repository(
+      pool, root, alice, team, "after-interrupted", "private", "",
+    )
+    let job = require_repository_job(pool, team, interrupted.name)
+    let work = repository_work_directory(root)
+    let token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let previous = "\{work}/\{job.id}-\{token}.git"
+    @fs.write_file(previous, "unexpected file in staging")
+    pool.with_client(c => {
+      ignore(
+        c.execute(
+          "UPDATE repository_job SET status='running', stage_token=? WHERE repository_id=?",
+          params=[token, job.id],
+        ),
+      )
+    })
+    assert_true(run_next_repository_job(pool, root, None))
+    let failed = require_repository_job(pool, team, interrupted.name)
+    assert_eq(failed.status, "failed")
+    assert_eq(failed.stage_token, token)
+    assert_true(failed.last_error is Some(_))
+    assert_true(run_next_repository_job(pool, root, None))
+    assert_eq(require_repository_job(pool, team, next.name).status, "succeeded")
+
+    @fs.remove(previous)
+    retry_repository_job(pool, alice, team, interrupted.name)
+    assert_true(run_next_repository_job(pool, root, None))
+    assert_eq(
+      require_repository_job(pool, team, interrupted.name).status,
+      "succeeded",
+    )
+  })
+}
+
+///|
 async test "SSH imports time out without publishing a repository" {
   @test_support.with_repository_test_data((pool, root) => {
     let config = @test_support.mock_import_config(

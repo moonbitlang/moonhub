@@ -413,7 +413,7 @@ pub async fn Service::edit(
     self.root,
     access.actor.unwrap(),
     @repository.repository_scope(self.pool, access.actor.unwrap(), access.repo),
-    (_, dir) => {
+    (scope, dir) => {
       let before = self.get(access, id)
       let next_title = title.unwrap_or(before.title)
       let next_body = body.unwrap_or(before.body)
@@ -434,49 +434,59 @@ pub async fn Service::edit(
         ) else {
         raise Conflict("published releases are immutable")
       }
-      let pin = if sha == before.commit_sha {
-        self.pool.with_client(c => {
-          c
-          .query_one("SELECT source_ref FROM repository_release WHERE id=?", params=[
-            id,
-          ])
-          .get_name("source_ref")
-        })
-      } else {
+      let next = {
+        ..before,
+        title: next_title,
+        body: next_body,
+        commit_sha: sha,
+        prerelease: prerelease.unwrap_or(before.prerelease),
+      }
+      let pin = if sha != before.commit_sha {
         let reference = "refs/moonhub/releases/" + @identity.random_hex(16)
         ignore(@gitops.merge_git(dir, ["update-ref", reference, sha]))
-        reference
+        Some(reference)
+      } else {
+        None
       }
-      ignore(self.authorize(access, true))
-      self.pool.with_client(c => {
-        c.with_transaction(
-          tx => {
-            guard tx.execute(
-                "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=?,prerelease=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
-                params=[
-                  next_title,
-                  next_body,
-                  sha,
-                  pin,
-                  prerelease.unwrap_or(before.prerelease),
-                  id,
-                  before.revision,
-                ],
-              ) ==
-              1 else {
-              raise Conflict("release changed; reload and retry")
-            }
-          },
-          immediate=true,
-        )
+      let mut committed = false
+      defer (if !committed && pin is Some(reference) {
+        @async.protect_from_cancel(() => {
+          ignore(@gitops.merge_git(dir, ["update-ref", "-d", reference, sha]))
+        }) catch {
+          _ => ()
+        }
       })
+      if draft == Some(false) || latest {
+        self.publish_locked(access, scope, dir, next, pin, latest)
+      } else {
+        ignore(self.authorize(access, true))
+        self.pool.with_client(c => {
+          c.with_transaction(
+            tx => {
+              guard tx.execute(
+                  "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
+                  params=[
+                    next.title,
+                    next.body,
+                    next.commit_sha,
+                    pin.unwrap_or(""),
+                    next.prerelease,
+                    id,
+                    before.revision,
+                  ],
+                ) ==
+                1 else {
+                raise Conflict("release changed; reload and retry")
+              }
+            },
+            immediate=true,
+          )
+        })
+      }
+      committed = true
     },
   )
-  if draft == Some(false) || latest {
-    self.publish(access, id, latest~)
-  } else {
-    self.get(access, id)
-  }
+  self.get(access, id)
 }
 
 ///|
@@ -494,148 +504,208 @@ pub async fn Service::publish(
     actor,
     @repository.repository_scope(self.pool, actor, access.repo),
     (scope, dir) => {
-      let before = self.get(access, id)
-      ignore(self.authorize(access, true))
-      self.pool.with_client(c => {
-        guard c
-          .query_one(
-            "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
-            params=[id, before.commit_sha],
-          )
-          .get_name("n") ==
-          0L else {
-          raise Conflict(
-            "release assets are unfinished or target a different commit",
-          )
-        }
-      })
-      let reference = "refs/tags/" + before.tag
-      let (code, existing) = @gitops.merge_git_command(dir, [
-        "rev-parse",
-        "--verify",
-        reference + "^{commit}",
-      ])
-      if code == 0 {
-        guard existing.trim() == before.commit_sha else {
-          raise Conflict("release tag points to a different commit")
-        }
-      } else {
-        let txid = @identity.random_hex(16)
-        let updates = "0".repeat(before.commit_sha.length()) +
-          " " +
-          before.commit_sha +
-          " " +
-          reference +
-          "\n"
-        @repository.record_received_transaction(
-          self.pool,
-          actor,
-          access.repo,
-          txid,
-          "prepared",
-          updates,
-          workflow_events=false,
-        )
-        ignore(
-          @gitops.merge_git(dir, [
-            "update-ref",
-            reference,
-            before.commit_sha,
-            "0".repeat(before.commit_sha.length()),
-          ]),
-        )
-        @repository.record_received_transaction(
-          self.pool,
-          actor,
-          access.repo,
-          txid,
-          "committed",
-          updates,
-          workflow_events=false,
-        )
-      }
-      // Only a manager publishing with execution authority may start CI.
-      let trigger = if before.draft &&
-        @identity.can_manage_team(self.pool, actor, scope.team_id) &&
-        (access.can_trigger_workflows)() {
-        Some(release_workflow_branch(dir, before.commit_sha))
-      } else {
-        None
-      }
-      ignore(self.authorize(access, true))
-      let trigger = if trigger is Some(_) &&
-        @identity.can_manage_team(self.pool, actor, scope.team_id) &&
-        (access.can_trigger_workflows)() {
-        trigger
-      } else {
-        None
-      }
-      self.pool.with_client(c => {
-        c.with_transaction(
-          tx => {
-            guard (
-                tx
-                .query_one(
-                  "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
-                  params=[id, before.commit_sha],
-                )
-                .get_name("n") : Int64) ==
-              0L else {
-              raise Conflict("release assets changed during publication")
-            }
-            guard tx.execute(
-                "UPDATE repository_release SET draft=0,published_at=COALESCE(published_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')),revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
-                params=[id, before.revision],
-              ) ==
-              1 else {
-              raise Conflict("release changed before publication")
-            }
-            if latest && !before.prerelease {
-              ignore(
-                tx.execute(
-                  "INSERT INTO repository_release_latest(repository_id,release_id) SELECT repository_id,id FROM repository_release WHERE id=? ON CONFLICT(repository_id) DO UPDATE SET release_id=excluded.release_id",
-                  params=[id],
-                ),
-              )
-            }
-            if trigger is Some((branch, diagnostic)) {
-              ignore(
-                tx.execute(
-                  "INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error,release_branch,release_payload) VALUES(?,?,?,?,'',?,?,?,?,?)",
-                  params=[
-                    scope.id,
-                    actor.id,
-                    "release:" + id.to_string(),
-                    reference,
-                    before.commit_sha,
-                    if diagnostic.is_empty() {
-                      "ready"
-                    } else {
-                      "processed"
-                    },
-                    diagnostic,
-                    branch,
-                    (
-                      {
-                        "action": "published",
-                        "release": {
-                          "tag_name": before.tag,
-                          "target_commitish": before.commit_sha,
-                          "draft": false,
-                          "prerelease": before.prerelease,
-                        },
-                      } : Json).stringify(),
-                  ],
-                ),
-              )
-            }
-          },
-          immediate=true,
-        )
-      })
+      self.publish_locked(
+        access,
+        scope,
+        dir,
+        self.get(access, id),
+        None,
+        latest,
+      )
     },
   )
   self.get(access, id)
+}
+
+///|
+// The repository lock protects the tag while the transaction commits the
+// publication, its metadata edits and the release event together.
+async fn Service::publish_locked(
+  self : Service,
+  access : Access,
+  scope : @repository.RepositoryScope,
+  dir : String,
+  release : Release,
+  pin : String?,
+  latest : Bool,
+) -> Unit {
+  let actor = access.actor.unwrap()
+  let id = release.id
+  ignore(self.authorize(access, true))
+  self.pool.with_client(c => {
+    guard c
+      .query_one(
+        "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
+        params=[id, release.commit_sha],
+      )
+      .get_name("n") ==
+      0L else {
+      raise Conflict(
+        "release assets are unfinished or target a different commit",
+      )
+    }
+  })
+  let reference = "refs/tags/" + release.tag
+  let (code, existing) = @gitops.merge_git_command(dir, [
+    "rev-parse",
+    "--verify",
+    reference + "^{commit}",
+  ])
+  let mut created_tag : (String, String)? = None
+  let mut committed = false
+  defer (if !committed && created_tag is Some((source, updates)) {
+    @async.protect_from_cancel(() => {
+      ignore(
+        @gitops.merge_git(dir, [
+          "update-ref",
+          "-d",
+          reference,
+          release.commit_sha,
+        ]),
+      )
+      @repository.record_received_transaction(
+        self.pool,
+        actor,
+        access.repo,
+        source,
+        "aborted",
+        updates,
+        workflow_events=false,
+      )
+    }) catch {
+      err => println("release tag rollback failed: \{err}")
+    }
+  })
+  if code == 0 {
+    guard existing.trim() == release.commit_sha else {
+      raise Conflict("release tag points to a different commit")
+    }
+  } else {
+    let source = @identity.random_hex(16)
+    let zero = "0".repeat(release.commit_sha.length())
+    let updates = "\{zero} \{release.commit_sha} \{reference}\n"
+    @repository.record_received_transaction(
+      self.pool,
+      actor,
+      access.repo,
+      source,
+      "prepared",
+      updates,
+      workflow_events=false,
+    )
+    @async.protect_from_cancel(() => {
+      ignore(
+        @gitops.merge_git(dir, [
+          "update-ref",
+          reference,
+          release.commit_sha,
+          zero,
+        ]),
+      )
+      created_tag = Some((source, updates))
+    })
+  }
+  // Only a manager publishing with execution authority may start CI.
+  let trigger = if release.draft &&
+    @identity.can_manage_team(self.pool, actor, scope.team_id) &&
+    (access.can_trigger_workflows)() {
+    Some(release_workflow_branch(dir, release.commit_sha))
+  } else {
+    None
+  }
+  ignore(self.authorize(access, true))
+  let trigger = if trigger is Some(_) &&
+    @identity.can_manage_team(self.pool, actor, scope.team_id) &&
+    (access.can_trigger_workflows)() {
+    trigger
+  } else {
+    None
+  }
+  self.pool.with_client(c => {
+    c.with_transaction(
+      tx => {
+        guard (
+            tx
+            .query_one(
+              "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
+              params=[id, release.commit_sha],
+            )
+            .get_name("n") : Int64) ==
+          0L else {
+          raise Conflict("release assets changed during publication")
+        }
+        guard tx.execute(
+            "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,draft=0,published_at=COALESCE(published_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')),revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
+            params=[
+              release.title,
+              release.body,
+              release.commit_sha,
+              pin.unwrap_or(""),
+              release.prerelease,
+              id,
+              release.revision,
+            ],
+          ) ==
+          1 else {
+          raise Conflict("release changed before publication")
+        }
+        if latest && !release.prerelease {
+          ignore(
+            tx.execute(
+              "INSERT INTO repository_release_latest(repository_id,release_id) SELECT repository_id,id FROM repository_release WHERE id=? ON CONFLICT(repository_id) DO UPDATE SET release_id=excluded.release_id",
+              params=[id],
+            ),
+          )
+        }
+        if trigger is Some((branch, diagnostic)) {
+          ignore(
+            tx.execute(
+              "INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error,release_branch,release_payload) VALUES(?,?,?,?,'',?,?,?,?,?)",
+              params=[
+                scope.id,
+                actor.id,
+                "release:" + id.to_string(),
+                reference,
+                release.commit_sha,
+                if diagnostic.is_empty() {
+                  "ready"
+                } else {
+                  "processed"
+                },
+                diagnostic,
+                branch,
+                (
+                  {
+                    "action": "published",
+                    "release": {
+                      "tag_name": release.tag,
+                      "target_commitish": release.commit_sha,
+                      "draft": false,
+                      "prerelease": release.prerelease,
+                    },
+                  } : Json).stringify(),
+              ],
+            ),
+          )
+        }
+      },
+      immediate=true,
+    )
+  })
+  committed = true
+  if created_tag is Some((source, updates)) {
+    @repository.record_received_transaction(
+      self.pool,
+      actor,
+      access.repo,
+      source,
+      "committed",
+      updates,
+      workflow_events=false,
+    ) catch {
+      err => println("release tag journal will be recovered: \{err}")
+    }
+  }
 }
 
 ///|

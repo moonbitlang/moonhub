@@ -26,7 +26,7 @@ async test "scheduled snapshots are opt in use UTC default branch and deduplicat
     let when = 1794463200000L
     run_due_schedules(pool, root, now_ms=when)
     assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
-    set_scheduled_runs(pool, actor, protocol_repo, true)
+    set_scheduled_runs(pool, actor, protocol_repo, true, now_ms=when)
     run_due_schedules(pool, root, now_ms=when)
     run_due_schedules(pool, root, now_ms=when)
     let runs = @runtime.list_runs(pool, actor, protocol_repo)
@@ -52,6 +52,50 @@ async test "scheduled snapshots are opt in use UTC default branch and deduplicat
     set_scheduled_runs(pool, actor, protocol_repo, false)
     run_due_schedules(pool, root, now_ms=when + 86400000L)
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
+  })
+}
+
+///|
+async test "scheduled repository batches pick up the due minute after rollover" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let source =
+      #|on:
+      #|  schedule:
+      #|    - cron: '0 6 * * *'
+      #|jobs:
+      #|  build:
+      #|    runs-on: [self-hosted, linux]
+      #|    steps:
+      #|      - run: echo due
+    let when = 1794463200000L
+    ignore(@test_support.workflow_commit(protocol_repo.git_dir(root), source))
+    for i in 0..<20 {
+      let repo : @domain.RepoId = { owner: "alice", name: "batch-\{i}", }
+      @repository.create_managed_repository(pool, root, repo, "private", false)
+      ignore(
+        @test_support.workflow_commit(
+          repo.git_dir(root),
+          @test_support.single_job_workflow,
+        ),
+      )
+      set_scheduled_runs(pool, alice, repo, true, now_ms=when - 60000L)
+    }
+    set_scheduled_runs(pool, alice, protocol_repo, true, now_ms=when)
+    pool.with_client(c => {
+      ignore(c.execute("UPDATE repository SET default_branch='pipeline'"))
+    })
+    run_due_schedules(pool, root, now_ms=when)
+    assert_true(@runtime.list_runs(pool, alice, protocol_repo).is_empty())
+    run_due_schedules(pool, root, now_ms=when + 60000L)
+    run_due_schedules(pool, root, now_ms=when + 120000L)
+    let ticks = pool.with_client(c => {
+      c
+      .query_all("SELECT minute FROM pipeline_schedule_tick")
+      .map(row => (row.get_name("minute") : Int64))
+    })
+    assert_eq(ticks, [when / 60000L])
+    assert_eq(@runtime.list_runs(pool, alice, protocol_repo).length(), 1)
   })
 }
 

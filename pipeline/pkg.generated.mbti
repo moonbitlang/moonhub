@@ -33,7 +33,7 @@ pub async fn run_next_workflow_event(@database.Database, String) -> Bool
 
 pub fn scheduled_runs_status(@database.Database, @domain.CurrentUser, @domain.RepoId) -> (Bool, String) raise
 
-pub fn set_scheduled_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, Bool) -> Unit raise
+pub fn set_scheduled_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, Bool, now_ms? : Int64) -> Unit raise
 
 pub fn start_merge_checks_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 
