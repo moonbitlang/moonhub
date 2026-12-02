@@ -16,10 +16,19 @@ async test "repository content API reads pinned commits with read tokens" {
       "pinned source\n",
       preserve_files=true,
     )
+    let scope = @repository.repository_scope(pool, alice, {
+      owner: "alice",
+      name: "demo",
+    })
+    let mr = @collaboration.create_merge_request(
+      pool, scope, dir, alice, "Read retained source", "", "release/stable", "master",
+      false,
+    )
+    assert_eq(@collaboration.merge_revision(pool, mr).source_sha, head)
     let later = @test_support.merge_test_commit(
       dir,
       "release/stable",
-      head,
+      base,
       "new source\n",
       preserve_files=true,
     )
@@ -63,6 +72,14 @@ async test "repository content API reads pinned commits with read tokens" {
       } &&
       sha == later,
     )
+    let (status, pinned_tree) = api_test_request(
+      port,
+      path + "tree?ref=" + head,
+      reader,
+      None,
+    )
+    assert_eq(status, 200)
+    assert_true(pinned_tree is { "sha": String(sha), .. } && sha == head)
     let (status, file) = api_test_request(
       port,
       path + "file?path=README.md&ref=" + head,

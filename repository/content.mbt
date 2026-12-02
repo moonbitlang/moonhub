@@ -42,7 +42,7 @@ pub async fn read_repository_content(
     Tree(revision, path, page) => {
       let offset = content_offset(page)
       validate_content_path(path, root_allowed=true)
-      let sha = resolve_content_ref(git_dir, revision)
+      let sha = resolve_content_ref(pool, scope, git_dir, revision)
       let entries = match sha {
         Some(commit) =>
           match @gitops.content_tree(git_dir, commit, path) {
@@ -64,7 +64,7 @@ pub async fn read_repository_content(
     }
     File(revision, path) => {
       validate_content_path(path, root_allowed=false)
-      guard resolve_content_ref(git_dir, revision) is Some(sha) &&
+      guard resolve_content_ref(pool, scope, git_dir, revision) is Some(sha) &&
         @gitops.lookup_blob(git_dir, sha, path) is Some(blob) else {
         raise @domain.NotFound(message="file not found")
       }
@@ -93,7 +93,7 @@ pub async fn read_repository_content(
     }
     Log(revision, page) => {
       let offset = content_offset(page)
-      let sha = resolve_content_ref(git_dir, revision)
+      let sha = resolve_content_ref(pool, scope, git_dir, revision)
       let commits = match sha {
         Some(commit) =>
           @gitops.content_log(
@@ -156,7 +156,12 @@ fn validate_content_path(path : String, root_allowed~ : Bool) -> Unit raise {
 }
 
 ///|
-async fn resolve_content_ref(git_dir : String, revision : String?) -> String? {
+async fn resolve_content_ref(
+  pool : @database.Database,
+  scope : RepositoryScope,
+  git_dir : String,
+  revision : String?,
+) -> String? {
   if revision is Some(value) {
     guard value.length() <= 1024 &&
       @domain.valid_repo_path(value) &&
@@ -171,6 +176,26 @@ async fn resolve_content_ref(git_dir : String, revision : String?) -> String? {
     }
   }
   let sha = @gitops.resolve_content_commit(git_dir, revision)
+  if sha is None && revision is Some(value) && @gitops.valid_commit_sha(value) {
+    // MR history already exposes these exact commits to repository readers.
+    // Scope the lookup to recorded revisions because Git also retains other data.
+    let recorded = pool.with_client(client => {
+      client.query_opt(
+        (
+          #|SELECT 1
+          #|FROM merge_request AS mr
+          #|JOIN merge_revision AS rev ON rev.merge_request_id = mr.id
+          #|WHERE mr.repository_id = ? AND (rev.source_sha = ? OR rev.target_sha = ?)
+          #|LIMIT 1
+        ),
+        params=[scope.id, value, value],
+      )
+      is Some(_)
+    })
+    if recorded && @gitops.commit_at_ref(git_dir, value) == Some(value) {
+      return Some(value)
+    }
+  }
   guard revision is None || sha is Some(_) else {
     raise @domain.NotFound(message="repository revision not found")
   }

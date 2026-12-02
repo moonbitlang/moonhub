@@ -245,9 +245,10 @@ moonhub repo log --repo OWNER/NAME --ref SHA --page 2 --json
 
 All four commands accept a read token with access to the repository. Tree, file,
 and log default to the repository HEAD. They accept a branch, a tag, or a full
-commit SHA reachable from a branch or tag. Use the returned `sha` to pin
-subsequent reads. List commands return up to 50 entries per page and report
-`has_more`. Positive page numbers start at 1.
+commit SHA reachable from a branch or tag, or recorded as the source or target
+of an MR version in the repository. Use the returned `sha` to pin subsequent
+reads. List commands return up to 50 entries per page and report `has_more`.
+Positive page numbers start at 1.
 
 File reads accept UTF-8 repository-relative paths and return up to 256 KiB. Read the
 JSON `encoding` field before interpreting `content`. It is `utf-8` for text or

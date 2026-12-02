@@ -112,6 +112,11 @@ async test "MCP repository content tools all support read tokens" {
       false,
     )
     let sha = @collaboration.merge_revision(pool, mr).source_sha
+    ignore(
+      @gitops.run_git(dir, [
+        "update-ref", "refs/heads/feature/review", base, sha,
+      ]),
+    )
     let tools : Array[(String, Map[String, Json])] = [
       ("moonhub_list_repository_branches", { "page": Json("1") }),
       ("moonhub_get_repository_tree", { "ref": Json(sha), "path": Json("src") }),
@@ -119,7 +124,7 @@ async test "MCP repository content tools all support read tokens" {
         "moonhub_get_repository_file",
         { "ref": Json(sha), "path": Json("README.md") },
       ),
-      ("moonhub_list_repository_commits", { "ref": Json("feature/review") }),
+      ("moonhub_list_repository_commits", { "ref": Json(sha) }),
     ]
     for entry in tools {
       let (name, args) = entry

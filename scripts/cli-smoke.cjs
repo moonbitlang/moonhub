@@ -127,6 +127,7 @@ async function main() {
   const reviewHead = cli(['mr', 'diff', mr.number, '--version', mr.version], reader).head_sha;
   assert.equal(reviewHead, source);
   assert.deepEqual(cli(['repo', 'branches'], reader).items.map(item => item.name), ['feature', 'main']);
+  git(['update-ref', 'refs/heads/feature', initial, source]);
   const pinnedTree = cli(['repo', 'tree', '--ref', reviewHead], reader);
   assert.equal(pinnedTree.sha, source);
   assert.deepEqual(pinnedTree.items.map(item => item.name), ['.github', 'README.md']);
@@ -134,6 +135,7 @@ async function main() {
     sha: source, path: 'README.md', size: '8', encoding: 'utf-8', content: 'feature\n',
   });
   assert.deepEqual(cli(['repo', 'log', '--ref', reviewHead], reader).items.map(item => item.sha), [source, initial]);
+  git(['update-ref', 'refs/heads/feature', source, initial]);
   if (process.argv.includes('--repository-only')) {
     await repositoryAcceptance(base, cliEnv, write, tokenFile);
     return;
