@@ -116,7 +116,7 @@ async test "expired and revoked invitations can be replaced without reviving old
         .get_name("status")
       })
       assert_eq(status, "sent")
-      @mail.mark_email_delivered(pool, message.id, "test-provider")
+      @mail.mark_email_delivered(pool, message, "test-provider")
     }
     assert_true(@mail.claim_next_email(pool, "worker") is None)
   })
@@ -200,9 +200,7 @@ async test "mail diagnostics remain private even on administrator invitation pag
     )
     let message = @mail.claim_next_email(pool, "worker").unwrap()
     @mail.mark_email_failed(
-      pool,
-      message.id,
-      @web_testkit.private_error_test_detail,
+      pool, message, @web_testkit.private_error_test_detail,
     )
     for cookie in [alice, admin] {
       let (response, body) = @web_testkit.http_get_path_with_cookie(

@@ -16,7 +16,7 @@ async test "collaboration email rechecks permissions preferences addresses and s
     assert_eq(first.to_email, "admin@example.com")
     assert_true(first.body.contains("/alice/demo/issues/1"))
     assert_true(!first.body.contains("Secret reply"))
-    mark_email_delivered(pool, first.id, "test")
+    mark_email_delivered(pool, first, "test")
     for revoked in ["preference", "subscription", "address", "permission"] {
       pool.with_client(client => {
         client.batch_execute(
@@ -94,7 +94,7 @@ async test "transfer pauses collaboration emails, blocks active sends, and retar
     } noraise {
       _ => fail("transfer started while a collaboration email was being sent")
     }
-    mark_email_failed(pool, active.id, "test lease release")
+    mark_email_failed(pool, active, "test lease release")
     let target = @repository.transfer_repository(
       pool,
       root,
