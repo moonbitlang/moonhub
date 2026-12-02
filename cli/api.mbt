@@ -1,0 +1,77 @@
+///|
+fn validate_api_target(target : String) -> Unit raise CliError {
+  let invalid = Invalid(
+    "API path must start with / and stay below /-/api/v1. Percent-encode spaces and other URL characters.",
+  )
+  guard target.has_prefix("/") &&
+    target
+    .iter()
+    .all(ch => {
+      ch.is_ascii_digit() ||
+      ch.is_ascii_alphabetic() ||
+      "-._~!$&'()*+,;=:@/?%[]".contains_char(ch)
+    }) else {
+    raise invalid
+  }
+  let path = target.split("?").next().unwrap_or("")
+  let decoded = @percent.decode(path) catch { _ => raise invalid }
+  // Reject ambiguous paths before a proxy can normalize them outside the API.
+  guard !decoded.contains("//") &&
+    !decoded
+    .iter()
+    .any(ch => {
+      ch is ('%' | '\\' | '?' | '#' | ';') ||
+      ch.to_int() < 32 ||
+      ch.to_int() == 127
+    }) &&
+    !decoded.split("/").any(part => part == "." || part == "..") else {
+    raise invalid
+  }
+  ignore(@percent.decode_to_bytes(target) catch { _ => raise invalid })
+}
+
+///|
+async fn run_api(
+  options : @argparse.Matches,
+  server : String,
+  token : String,
+  allow_http~ : Bool,
+) -> Unit {
+  let verb : @http.RequestMethod = match
+    required(options, "method").to_upper() {
+    "GET" => Get
+    "POST" => Post
+    "PATCH" => Patch
+    "DELETE" => Delete
+    _ => raise Invalid("API method must be GET, POST, PATCH or DELETE")
+  }
+  let target = required(options, "api-path")
+  validate_api_target(target)
+  let payload = if option(options, "input") is Some(file) {
+    guard verb != Get else {
+      raise Invalid("--input requires POST, PATCH or DELETE")
+    }
+    let text = read_text_input(file, 16777216L, "--input")
+    ignore(
+      @json.parse(text) catch {
+        _ => raise Invalid("--input must contain valid JSON")
+      },
+    )
+    Some(@utf8.encode(text))
+  } else {
+    None
+  }
+  if exchange_api(
+      server,
+      token,
+      verb,
+      target,
+      payload,
+      "application/json",
+      allow_http,
+      passthrough=true,
+    )
+    is Some(result) {
+    println(result.stringify())
+  }
+}

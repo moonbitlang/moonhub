@@ -60,7 +60,8 @@ async function main() {
   execFileSync(binary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
   const db = new DatabaseSync(database, { timeout: 5000 });
   db.exec(`INSERT INTO "user"(name_key, display_name, password_hash) SELECT 'reviewer', 'Reviewer', password_hash FROM "user" WHERE name_key = 'root';
-    INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';`);
+    INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';
+    UPDATE repository SET default_branch = 'main' WHERE name = 'demo' AND team_id = (SELECT id FROM team WHERE name_key = 'root');`);
   db.close();
   async function tokenFile(permission, name) {
     const page = await (await fetch(base + '/-/settings/tokens', { headers: { Cookie: cookie } })).text();
@@ -106,6 +107,19 @@ async function main() {
   assert.equal(fs.statSync(path.join(temp, 'home/.config/moonhub/auth.json')).mode & 0o777, 0o600);
   const saved = execFileSync(binary, ['auth', 'status', '--allow-http', '--json'], { cwd: temp, env: cliEnv, encoding: 'utf8' });
   assert.equal(JSON.parse(saved).username, 'root');
+  const schedules = execFileSync(binary, ['api', 'GET', '/repos/root/demo/schedules', '--allow-http'],
+    { cwd: temp, env: cliEnv, encoding: 'utf8' });
+  assert.equal(JSON.parse(schedules).enabled, false);
+  const dispatchInput = path.join(temp, 'dispatch.json');
+  fs.writeFileSync(dispatchInput, JSON.stringify({
+    event_type: 'cli-api-smoke', request_id: 'cli-api-smoke',
+    client_payload: { source: 'cli', enabled: true },
+  }));
+  const dispatch = ['api', 'POST', '/repos/root/demo/dispatches', '--input', dispatchInput];
+  assert.equal(JSON.parse(cli(dispatch, write, 1).stderr).error.code, 'forbidden');
+  const dispatchResult = cli(dispatch, execute);
+  assert.match(dispatchResult.event_id, /^[1-9][0-9]*$/);
+  assert.deepEqual(cli(dispatch, execute), dispatchResult);
   if (process.argv.includes('--repository-only')) {
     await repositoryAcceptance(base, cliEnv, write, tokenFile);
     return;

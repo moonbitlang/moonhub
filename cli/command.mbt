@@ -5,6 +5,7 @@ const CLI_VERSION : String = "0.1.1"
 fn command_groups() -> Array[(String, Array[String])] {
   [
     ("auth", ["setup", "login", "status", "logout"]),
+    ("api", []),
     ("repo", ["create", "view"]),
     ("ssh-key", ["add", "list", "delete"]),
     (
@@ -36,7 +37,9 @@ fn command_groups() -> Array[(String, Array[String])] {
 /// Whether `name` starts a remote client command. The full native executable
 /// dispatches with this so it cannot drift from the client's command groups.
 pub fn is_client_command(name : String) -> Bool {
-  name == "help" || command_groups().iter().any(entry => entry.0 == name)
+  name == "help" ||
+  name == "api" ||
+  command_groups().iter().any(entry => entry.0 == name)
 }
 
 ///|
@@ -208,6 +211,27 @@ fn command() -> @argparse.Command {
     ],
     subcommands=command_groups().map(entry => {
       let (group, actions) = entry
+      if group == "api" {
+        return @argparse.Command(
+          "api",
+          about="Call the configured MoonHub JSON REST API.",
+          arg_required_else_help=true,
+          positionals=[
+            @argparse.PositionArg("method", about="GET, POST, PATCH or DELETE."),
+            @argparse.PositionArg(
+              "api-path",
+              about="Path below /-/api/v1, starting with /, with an optional query.",
+            ),
+          ],
+          options=[
+            @argparse.OptionArg(
+              "input",
+              about="UTF-8 file containing the JSON request body (up to 16 MiB).",
+            ),
+          ],
+        )
+      }
+
       @argparse.Command(
         group,
         about=command_description(group, ""),
