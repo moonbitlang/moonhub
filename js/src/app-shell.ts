@@ -88,7 +88,7 @@ function restoreHistory(index: number) {
   history.go(historyIndex - index);
 }
 
-async function navigate(url: URL, options: { body?: URLSearchParams; pop?: number; replace?: boolean } = {}) {
+async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTMLFormElement; pop?: number; replace?: boolean } = {}) {
   if (submitting || committing) {
     if (options.pop !== undefined) restoreHistory(options.pop);
     return;
@@ -112,8 +112,11 @@ async function navigate(url: URL, options: { body?: URLSearchParams; pop?: numbe
       signal: controller.signal,
     });
     if (sequence !== serial) return;
-    const destination = new URL(response.url || url.href);
-    if (destination.origin !== location.origin) throw new Error('The page redirected to another site.');
+    const receivedURL = new URL(response.url || url.href);
+    if (receivedURL.origin !== location.origin) throw new Error('The page redirected to another site.');
+    const rejected = mutation && !response.ok;
+    const destination = rejected ? currentURL : receivedURL;
+    if (rejected) options.form?.dispatchEvent(new Event('moonhub:submission-rejected'));
     // Downloads, raw blobs and other non-page endpoints keep browser navigation.
     if (!(response.headers.get('content-type') ?? '').startsWith(pageType)) {
       location.assign(destination.href); return;
@@ -126,12 +129,12 @@ async function navigate(url: URL, options: { body?: URLSearchParams; pop?: numbe
     const shell = JSON.stringify(page.head).match(/app-shell-[A-Za-z0-9_-]+[.]mjs/);
     const activeShell = document.querySelector<HTMLScriptElement>('script[type=module][src*=app-shell-]');
     if (shell && activeShell && !activeShell.src.endsWith(shell[0])) { location.assign(destination.href); return; }
-    if (destination.pathname === url.pathname && destination.search === url.search) destination.hash = url.hash;
+    if (!rejected && destination.pathname === url.pathname && destination.search === url.search) destination.hash = url.hash;
     committing = true;
     lifetime.abort();
     if (options.pop !== undefined) historyIndex = options.pop;
     else if (options.replace) history.replaceState({ moonhub: historyIndex }, '', destination);
-    else {
+    else if (!rejected) {
       // A superseded popstate may have moved the browser without mounting it.
       historyIndex = history.state.moonhub + 1;
       history.pushState({ moonhub: historyIndex }, '', destination);
@@ -140,7 +143,7 @@ async function navigate(url: URL, options: { body?: URLSearchParams; pop?: numbe
     await render(json);
     lifetime = new AbortController();
     enhance();
-    const formError = mutation && !response.ok
+    const formError = rejected
       ? document.querySelector<HTMLElement>('#main-content .flash-error[autofocus]')
       : null;
     if (formError) formError.focus();
@@ -151,6 +154,7 @@ async function navigate(url: URL, options: { body?: URLSearchParams; pop?: numbe
   } catch (error) {
     if (controller.signal.aborted) return;
     if (!mutation) { location.assign(url.href); return; }
+    options.form?.dispatchEvent(new Event('moonhub:submission-rejected'));
     // A lost POST response is ambiguous: never replay a mutation automatically.
     feedback('The result could not be loaded. Check the page before submitting again; your text is preserved.');
     console.error('Navigation failed', error);
@@ -232,7 +236,7 @@ function installNavigation() {
     const form = event.target;
     const submitter = (event as SubmitEvent).submitter;
     const button = submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement ? submitter : null;
-    const target = button?.getAttribute('formtarget') ?? form.target;
+    const target = button?.getAttribute('formtarget') ?? form.getAttribute('target') ?? '';
     const method = (button?.getAttribute('formmethod') ?? form.method).toLowerCase();
     const encoding = button?.getAttribute('formenctype') ?? form.enctype;
     const url = new URL(button?.getAttribute('formaction') ?? form.action, location.href);
@@ -243,7 +247,7 @@ function installNavigation() {
     const body = new URLSearchParams();
     for (const [key, value] of data) { if (typeof value !== 'string') { feedback('This form requires a full page submission.'); finishForms(); return; } body.append(key, value); }
     if (method === 'get') { url.search = body.toString(); void navigate(url); }
-    else void navigate(url, { body });
+    else void navigate(url, { body, form });
   });
   window.addEventListener('popstate', event => {
     if (typeof event.state?.moonhub !== 'number') { location.reload(); return; }

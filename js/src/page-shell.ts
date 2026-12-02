@@ -219,9 +219,12 @@ export function mountShell(signal: AbortSignal) {
     source.addEventListener('change', validate, { signal }); target.addEventListener('change', validate, { signal }); validate();
   }
   const actor = document.querySelector('.account-identity span')?.textContent ?? '';
-  for (const form of document.querySelectorAll<HTMLFormElement>('.mr-form')) {
-    const contentFields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name=title], textarea[name=description], textarea[name=body]')];
+  for (const form of document.querySelectorAll<HTMLFormElement>('.mr-form, form[data-release-draft]')) {
+    const releaseDraft = form.hasAttribute('data-release-draft');
+    const contentFields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name=tag], input[name=title], textarea[name=description], textarea[name=body]')];
     const fields: (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[] = [...contentFields, ...(form.hasAttribute('data-inline-form') ? form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name=path], input[name=start_line], input[name=end_line], select[name=side], input[name=document_id], input[name=file_id], input[name=hunk_id], input[name=diff_page], input[name=mode], input[name=ignore_comments], input[name=ignore_tests]') : [])];
+    const target = releaseDraft ? form.querySelector<HTMLInputElement>('input[name=target]') : null;
+    if (target) fields.push(target);
     if (!actor || !fields.length) continue;
     const version = form.querySelector<HTMLInputElement>('input[name=version]')?.value ?? document.querySelector<HTMLSelectElement>('#mr-version')?.value ?? '';
     const discussion = form.querySelector<HTMLInputElement>('input[name=discussion]')?.value;
@@ -235,7 +238,7 @@ export function mountShell(signal: AbortSignal) {
         if (Date.now() - draft.at > 86400000 || draft.pending && contentFields.every(field => !field.value)) sessionStorage.removeItem(draftKey);
         else if (contentFields.every(field => !field.value)) {
           for (const field of fields) field.value = draft.fields[field.name] ?? '';
-          const notice = document.createElement('p'); notice.className = 'draft-notice muted'; notice.setAttribute('role', 'status'); notice.textContent = 'Unsent draft restored for this version.'; form.prepend(notice);
+          const notice = document.createElement('p'); notice.className = 'draft-notice muted'; notice.setAttribute('role', 'status'); notice.textContent = releaseDraft ? 'Unsent release draft restored.' : 'Unsent draft restored for this version.'; form.prepend(notice);
         }
       }
     } catch { canStore = false; }
@@ -245,6 +248,7 @@ export function mountShell(signal: AbortSignal) {
     };
     form.addEventListener('input', () => { dirty = true; save(); }, { signal });
     form.addEventListener('submit', event => { if (!event.defaultPrevented && form.checkValidity()) { save(true); dirty = false; } }, { signal });
+    if (releaseDraft) form.addEventListener('moonhub:submission-rejected', () => { save(); dirty = true; }, { signal });
     document.addEventListener('moonhub:before-navigate', event => { if (dirty && !canStore) event.preventDefault(); }, { signal });
     window.addEventListener('beforeunload', event => { if (dirty && !canStore) { event.preventDefault(); event.returnValue = ''; } }, { signal });
   }

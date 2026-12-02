@@ -55,7 +55,7 @@ pub let releases_module : @moonback.Module = Module(ctx => {
             b <+ "\{@web_ui.form_error(message)}"
           }
           b <+
-            "<h1>New release</h1><p>Create a draft, upload its assets with the release API or CLI, then publish the version.</p><form method=\"post\" action=\"/\{repo.path()}/releases\" class=\"form-stack repository-form\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label for=\"release-tag\">Version tag</label><input id=\"release-tag\" name=\"tag\" value=\"\{form.get("tag").unwrap_or("")}\" required maxlength=\"200\" placeholder=\"v1.0.0\"><label for=\"release-target\">Branch or commit</label><input id=\"release-target\" name=\"target\" required value=\"\{form.get("target").unwrap_or("HEAD")}\"><label for=\"release-title\">Title</label><input id=\"release-title\" name=\"title\" value=\"\{form.get("title").unwrap_or("")}\" required maxlength=\"1024\"><label for=\"release-notes\">Release notes</label><textarea id=\"release-notes\" name=\"body\" rows=\"8\">\{form.get("body").unwrap_or("")}</textarea><button type=\"submit\">Create draft</button> <a href=\"/\{repo.path()}/releases\">Cancel</a></form>"
+            "<h1>New release</h1><p>Create a draft, upload its assets with the release API or CLI, then publish the version.</p><form method=\"post\" action=\"/\{repo.path()}/releases\" class=\"form-stack repository-form\" data-release-draft><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label for=\"release-tag\">Version tag</label><input id=\"release-tag\" name=\"tag\" value=\"\{form.get("tag").unwrap_or("")}\" required maxlength=\"200\" placeholder=\"v1.0.0\"><label for=\"release-target\">Branch or commit</label><input id=\"release-target\" name=\"target\" required value=\"\{form.get("target").unwrap_or("HEAD")}\"><label for=\"release-title\">Title</label><input id=\"release-title\" name=\"title\" value=\"\{form.get("title").unwrap_or("")}\" required maxlength=\"1024\"><label for=\"release-notes\">Release notes</label><textarea id=\"release-notes\" name=\"body\" rows=\"8\">\{form.get("body").unwrap_or("")}</textarea><button type=\"submit\">Create draft</button> <a href=\"/\{repo.path()}/releases\">Cancel</a></form>"
         }),
         current_user=Some(actor),
         navigation=RepositoryNavigation(repo, "releases", true),
@@ -75,7 +75,13 @@ pub let releases_module : @moonback.Module = Module(ctx => {
   ctx.post("/:owner/:repo/releases", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let repo = @web_context.repo_param(req)
-    let form = @web_context.protected_form(req, "releases:" + repo.path())
+    // Up to 64 KiB of notes plus the title and target, at three encoded
+    // bytes per UTF-8 byte. Leave room for newlines normalized by native forms.
+    let form = @web_context.protected_form(
+      req,
+      "releases:" + repo.path(),
+      limit=409600,
+    )
     let release = service.create(
       @release_store.access(repo, Some(actor)),
       form.get("tag").unwrap_or(""),

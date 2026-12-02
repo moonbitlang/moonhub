@@ -51,5 +51,20 @@ async test "release conflicts preserve the draft form and release detail" {
     assert_eq(conflict.code, 409)
     assert_true(current.contains("release tag points to a different commit"))
     assert_true(current.contains("Publish release"))
+    let notes = "发行说明".repeat(2000)
+    let (chinese, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base,
+      "csrf_token=\{csrf}&tag=v2.0.0&target=master&title=Localized&body=" +
+      @web_context.url_escape_path(notes),
+      alice,
+    )
+    assert_eq(chinese.code, 303)
+    let (_, localized) = @web_testkit.http_get_path_with_cookie(
+      port,
+      chinese.headers.get("location").unwrap(),
+      alice,
+    )
+    assert_true(localized.contains(notes))
   })
 }
