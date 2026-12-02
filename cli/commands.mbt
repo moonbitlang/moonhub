@@ -172,6 +172,11 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
     ("list", group_options),
   )
   let allow_http = matches.flags.get("allow-http").unwrap_or(false)
+  for name in ["server", "token-file"] {
+    if matches.sources.get(name) is Some(Argv) && option(matches, name) is None {
+      raise Invalid("--\{name} must specify a value")
+    }
+  }
   if group == "auth" && action == "setup" {
     let server = if option(matches, "server") is Some(value) {
       validate_server(value, allow_http)
