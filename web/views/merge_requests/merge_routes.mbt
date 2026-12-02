@@ -285,7 +285,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       let discussion = @collaboration.merge_discussion(
         pool, scope, actor, mr, id,
       )
-      if discussion.anchor is Some(anchor) {
+      if discussion.anchor is Some(anchor) &&
+        (code is Some(_) || req.query().get("tab") != Some("discussion")) {
         let mut file_page = @web_context.diff_page(req)
         let mut file_id = req.query().get("file_id").unwrap_or("")
         if diff_enabled && (code is Some(_) || !req.query().has("page")) {
@@ -412,7 +413,25 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let mut structured_view : @moonback.Html? = None
     let mut diff_toolbar : @moonback.Html? = None
     let mut commits : Array[@gitops.CommitInfo] = []
+    let mut commit_count : Int64? = None
+    let mut files_count : Int32? = None
     if revision is Some(revision) {
+      if !revision.base_sha.is_empty() {
+        commit_count = Some(@gitops.revision_commit_count(git_dir, revision)) catch {
+          @gitops.Failure(_) => None
+          err => raise err
+        }
+        files_count = Some(
+          diff_executor.changed_file_count(
+            git_dir,
+            revision.base_sha,
+            revision.source_sha,
+          ),
+        ) catch {
+          @gitops.DiffFailure(_) | @gitops.Failure(_) => None
+          err => raise err
+        }
+      }
       if tab == "changes" || tab == "commits" {
         commits = @gitops.revision_commits(git_dir, revision, commit_page)
       }
@@ -503,15 +522,27 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     } else {
       "Comparison is not available; refresh to retry."
     }
-    let activity_page = req
+    let before = req
       .query()
-      .get("page")
-      .map_or(1L, @web_context.positive_resource_number)
-    guard activity_page <= 100000L else {
-      raise @domain.BadRequest(message="invalid page")
+      .get("before")
+      .map(@web_context.positive_resource_number)
+    let timeline = if tab == "discussion" {
+      @collaboration.merge_conversation(
+        pool,
+        scope,
+        actor,
+        mr,
+        before=if selected_discussion is Some(_) { None } else { before },
+        filter=discussion_filter,
+        selected=selected_discussion,
+        reply_page=discussion_page,
+      )
+    } else {
+      []
     }
-    let activities = @collaboration.list_merge_activity(pool, mr, activity_page)
-    let discussions = if selected_discussion is Some(id) {
+    let discussions = if tab != "changes" {
+      []
+    } else if selected_discussion is Some(id) {
       [
         @collaboration.merge_discussion(
           pool,
@@ -530,13 +561,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         mr,
         discussion_page,
         filter=discussion_filter,
-        anchor_version=if tab == "changes" { selected } else { 0L },
+        anchor_version=selected,
         comparison~,
       )
     }
-    let unresolved = @collaboration.unresolved_merge_discussions(
-      pool, scope, actor, mr,
-    )
+    let feedback_count = @collaboration.merge_conversation_count(pool, mr)
     let (approved, _) = @collaboration.merge_review_counts(pool, scope, mr)
     let clone = @repository.effective_ssh_endpoint(pool, addresses).map(endpoint => {
       endpoint.clone_url(scope.repo)
@@ -585,13 +614,15 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         mr,
         revision,
         tab,
-        activities,
-        activity_page,
+        timeline,
+        before,
+        feedback_count,
+        commit_count,
+        files_count,
         discussions,
         discussion_filter,
         selected_discussion,
         discussion_page,
-        unresolved,
         commits,
         commit_page,
         comparison,
@@ -970,10 +1001,21 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     }
     let location = "\{@web_ui.repo_link(repo)}/merge-requests/\{number}" +
       (if discussion is Some(id) {
-        if reply_id is Some(reply) {
-          "?discussion=\{id}&discussion_page=\{reply_page}&comment=\{reply}#comment-\{reply}"
+        let view = if req.query().get("tab") == Some("discussion") {
+          "tab=discussion" +
+          req
+          .query()
+          .get("version")
+          .map(v => "&version=" + @web_context.url_escape_path(v))
+          .unwrap_or("") +
+          "&"
         } else {
-          "?discussion=\{id}#discussion-\{id}"
+          ""
+        }
+        if reply_id is Some(reply) {
+          "?\{view}discussion=\{id}&discussion_page=\{reply_page}&comment=\{reply}#comment-\{reply}"
+        } else {
+          "?\{view}discussion=\{id}#discussion-\{id}"
         }
       } else if action == "edit-header" || action == "edit-body" {
         let tab = req.query().get("tab").unwrap_or("discussion")

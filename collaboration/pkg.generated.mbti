@@ -58,6 +58,10 @@ pub fn merge_blocker(@database.Database, @repository.RepositoryScope, MergeReque
 
 pub fn merge_checks(@database.Database, MergeRequest, version? : Int64) -> Array[MergeCheck] raise
 
+pub fn merge_conversation(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, before~ : Int64?, filter~ : String, selected~ : Int64?, reply_page~ : Int64) -> Array[(MergeActivity, MergeDiscussion?)] raise
+
+pub fn merge_conversation_count(@database.Database, MergeRequest) -> Int64 raise
+
 pub fn merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, page? : Int64) -> MergeDiscussion raise
 
 pub fn merge_discussion_comment_page(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64) -> Int64 raise
