@@ -97,5 +97,16 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     )
     assert_true(old.contains("into <code>master</code>"))
     assert_false(old.contains("action=\"\{path}/retarget\""))
+    let (cleared, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      path + "/edit-body?tab=discussion&version=2",
+      "csrf_token=\{token}&description=&edit_version=3",
+      cookie,
+    )
+    assert_eq(cleared.code, 303)
+    let updated = @collaboration.require_merge_request(pool, scope, mr.number)
+    assert_eq(updated.title, "Retained title")
+    assert_eq(updated.description, "")
+    assert_eq(updated.version, 2L)
   })
 }

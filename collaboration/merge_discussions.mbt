@@ -235,11 +235,13 @@ pub fn merge_conversation_count(
   pool : @database.Database,
   mr : MergeRequest,
 ) -> Int64 raise {
+  // Match String::trim's Unicode White_Space set for stored review bodies.
+  let whitespace = "\t\n\u{B}\u{C}\r \u{85}\u{A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}"
   pool.with_client(client => {
     client
     .query_one(
-      "SELECT COUNT(*) AS count FROM merge_activity WHERE merge_request_id = ? AND (kind = 'comment' OR (kind IN ('approved', 'changes_requested', 'withdrawn') AND trim(body, char(9,10,11,12,13,32)) <> ''))",
-      params=[mr.id],
+      "SELECT COUNT(*) AS count FROM merge_activity WHERE merge_request_id = ? AND (kind = 'comment' OR (kind IN ('approved', 'changes_requested', 'withdrawn') AND trim(body, ?) <> ''))",
+      params=[mr.id, whitespace],
     )
     .get_name("count")
   })

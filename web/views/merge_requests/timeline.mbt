@@ -80,7 +80,13 @@ fn render_merge_timeline(
     for index = length - 1; index >= 0; index = index - 1 {
       let (item, thread) = timeline[index]
       b <+ "<li data-activity-id=\"\{(item.id).to_string()}\">"
-      if thread is Some(thread) {
+      if thread is Some(thread) &&
+        (
+          !is_review_event(item.kind) ||
+          !item.body.trim().is_empty() ||
+          thread.reply_count > 0L ||
+          selected == Some(thread.id)
+        ) {
         let expanded = selected == Some(thread.id)
         b <+
           "\{render_merge_discussion(repo, base, csrf, user, thread, contributor, manager, expanded, reply_page, conversation=Some(query), latest=mr.version, reply_body=if expanded { reply_body } else { None })}"
