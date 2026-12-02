@@ -36,7 +36,7 @@ pub fn issue_assignees(@database.Database, @repository.RepositoryScope) -> Array
 
 pub fn issue_merge_requests(@database.Database, @repository.RepositoryScope, Issue) -> Array[MergeRequest] raise
 
-pub fn list_issue_activity(@database.Database, Issue, Int64) -> Array[IssueActivity] raise
+pub fn list_issue_activity(@database.Database, Issue, Int64, include_opened? : Bool) -> Array[IssueActivity] raise
 
 pub fn list_issues(@database.Database, @repository.RepositoryScope, String, Int64, Bool, Int64, String) -> Array[Issue] raise
 
@@ -172,6 +172,7 @@ pub struct Issue {
   description : String
   status : String
   edit_version : Int64
+  created_at : String
   updated_at : String
 }
 
