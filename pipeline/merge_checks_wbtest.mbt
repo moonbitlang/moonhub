@@ -842,7 +842,7 @@ async test "MR source changes cancel active checks and need explicit approval fo
         mr.version,
       )
     catch {
-      @domain.BadRequest(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("stale approval accepted")
