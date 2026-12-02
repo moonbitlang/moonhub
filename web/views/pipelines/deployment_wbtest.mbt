@@ -125,7 +125,10 @@ async test "stale deployment settings forms cannot change a replacement environm
       )
       assert_eq(stale.code, 409, msg=path)
       assert_true(current.contains("Reviewers: alice"))
-      assert_false(current.contains("old-region"))
+      if path.has_suffix("/variables") {
+        assert_true(current.contains("Your unsaved variable value"))
+        assert_true(current.contains(">old-region</textarea>"))
+      }
       assert_false(current.contains("old-secret"))
     }
     let (_, settings) = @web_testkit.http_get_path_with_cookie(
@@ -136,6 +139,48 @@ async test "stale deployment settings forms cannot change a replacement environm
     assert_false(settings.contains("TOKEN"))
     assert_false(settings.contains("name=\"environment_id\" value=\"\{id}\""))
     assert_true(settings.contains("name=\"version\" value=\"1\""))
+  })
+}
+
+///|
+async test "deployment variable conflicts show both the saved value and the submitted draft" {
+  @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let coordinator = @runtime.Coordinator::new(pool)
+    coordinator.save_deployment_environment(actor, repo, "production", 0L, [])
+    @runtime.save_deployment_value(
+      pool,
+      actor,
+      repo,
+      "production",
+      "REGION",
+      Some("current"),
+      0L,
+      secret=false,
+    )
+    let environment = @runtime.list_deployment_environments(pool, actor, repo)[0]
+    let base = "/alice/demo/settings/environments"
+    let (_, page) = @web_testkit.http_get_path_with_cookie(port, base, alice)
+    let csrf = @web_testkit.extract_attr(
+      page, "name=\"csrf_token\"", "value=\"",
+    )
+    let (conflict, response) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base + "/production/variables",
+      "csrf_token=\{csrf}&environment_id=\{environment.id}&name=REGION&version=0&value=%3Cunsaved%3E",
+      alice,
+    )
+    assert_eq(conflict.code, 409)
+    assert_true(response.contains(">current</textarea>"))
+    assert_true(response.contains("Your unsaved variable value"))
+    assert_true(response.contains(">&lt;unsaved&gt;</textarea>"))
+    assert_eq(
+      @runtime.list_deployment_environments(pool, actor, repo)[0].variables.get(
+        "REGION",
+      ),
+      Some("current"),
+    )
   })
 }
 

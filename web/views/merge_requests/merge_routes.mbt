@@ -234,6 +234,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     number : Int64,
     action_error : String?,
     review_body : String?,
+    discussion_recovery : (Int64, String?)?,
   ) -> Unit {
     let mut mr = @collaboration.require_merge_request(pool, scope, number)
     let mut stale = ""
@@ -388,10 +389,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       .query()
       .get("commit_page")
       .map_or(1L, @web_context.positive_resource_number)
-    let selected_discussion = req
-      .query()
-      .get("discussion")
-      .map(@web_context.positive_resource_number)
+    let selected_discussion = if discussion_recovery is Some((id, _)) {
+      Some(id)
+    } else {
+      req.query().get("discussion").map(@web_context.positive_resource_number)
+    }
     let selected_comment = req
       .query()
       .get("comment")
@@ -631,6 +633,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         rerun_changes~,
         action_error~,
         review_body~,
+        reply_body=discussion_recovery.bind(recovery => recovery.1),
       ),
       status=if action_error is Some(_) { 400 } else { 200 },
       headers=headers.to_immut(),
@@ -646,7 +649,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let number = @web_context.positive_resource_number(
       @web_context.required_param(req, "number", "merge request"),
     )
-    send_merge_detail(req, res, actor, scope, number, None, None)
+    send_merge_detail(req, res, actor, scope, number, None, None, None)
   })
   ctx.post("/:owner/:repo/merge-requests/:number/:action", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -891,6 +894,28 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           number,
           Some(message),
           review_body,
+          None,
+        )
+        return
+      }
+      @domain.BadRequest(message~) if [
+          "reply", "resolve-discussion", "reopen-discussion",
+        ].contains(action) &&
+        discussion is Some(id) => {
+        let reply_body = if action == "reply" {
+          Some(form.get("body").unwrap_or(""))
+        } else {
+          None
+        }
+        send_merge_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          Some(message),
+          None,
+          Some((id, reply_body)),
         )
         return
       }

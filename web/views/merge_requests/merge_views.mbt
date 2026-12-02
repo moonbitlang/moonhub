@@ -310,6 +310,7 @@ fn render_merge_detail(
   rerun_changes~ : Map[Int64, @runtime.RerunEnvironmentChange] = Map([]),
   action_error~ : String? = None,
   review_body~ : String? = None,
+  reply_body~ : String? = None,
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}"
   let version = revision.map(value => value.version).unwrap_or(0L)
@@ -425,7 +426,7 @@ fn render_merge_detail(
         for i, discussion in discussions {
           if i < 50 {
             b <+
-              "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected_discussion is Some(_), discussion_page)}"
+              "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected_discussion is Some(_), discussion_page, reply_body~)}"
           }
         }
         b <+ "<nav class=\"mr-actions\" aria-label=\"Thread pagination\">"

@@ -157,6 +157,20 @@ test('a stale review from Files changed restores its comment after reload', asyn
   await editor.fill(comment, { timeout: 5000 });
   await expect(body).toHaveValue(comment);
 
+  let interrupted = 0;
+  const review = detail + '/review';
+  await page.route(review, async route => {
+    interrupted++;
+    await route.abort('failed');
+  }, { times: 1 });
+  await submit.click();
+  await expect(page.getByRole('alert')).toContainText('Check the page before submitting again');
+  await page.reload();
+  await hydrated(page);
+  await expect(composer).toHaveJSProperty('open', true);
+  await expect(body).toHaveValue(comment);
+  expect(interrupted).toBe(1);
+
   const target = page.locator('form[action$="/retarget"]');
   const retargeted = await page.request.post(detail + '/retarget', {
     form: {
