@@ -59,6 +59,19 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_true(
       saved.contains(".github/workflows/build.yml::check::coverage</textarea>"),
     )
+    let (invalid_rule, rule_form) = @web_testkit.http_post_path_with_cookie(
+      port,
+      settings,
+      "csrf_token=\{csrf}&branch=master&approvals=0&checks=ci%2Fbuild.yml",
+      alice,
+    )
+    assert_eq(invalid_rule.code, 400)
+    assert_true(rule_form.contains("required checks must be unique YAML paths"))
+    assert_true(rule_form.contains("ci/build.yml</textarea>"))
+    assert_true(rule_form.contains("<details class=\"mr-edit\" open=\"\">"))
+    assert_eq(@collaboration.required_merge_checks(pool, scope, "master"), [
+      ".github/workflows/build.yml::check::coverage",
+    ])
     let (_, create_page) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo/merge-requests/new", bob,
     )
@@ -107,15 +120,16 @@ async test "MR workflow settings and execution approval require current authoriz
       ).0.code,
       403,
     )
-    assert_eq(
-      @web_testkit.http_post_path_with_cookie(
-        port,
-        detail + "/merge",
-        "csrf_token=\{manager_csrf}&version=1",
-        alice,
-      ).0.code,
-      400,
+    let (blocked, current) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/merge",
+      "csrf_token=\{manager_csrf}&version=1",
+      alice,
     )
+    assert_eq(blocked.code, 400)
+    assert_true(current.contains("role=\"alert\""))
+    assert_true(current.contains("Required result is missing"))
+    assert_true(current.contains("Approve and run checks"))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,

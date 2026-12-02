@@ -298,6 +298,7 @@ fn render_merge_detail(
   diff_toolbar~ : @moonback.Html? = None,
   branches~ : Array[String] = [],
   rerun_changes~ : Map[Int64, @runtime.RerunEnvironmentChange] = Map([]),
+  action_error~ : String? = None,
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}"
   let version = revision.map(value => value.version).unwrap_or(0L)
@@ -372,6 +373,9 @@ fn render_merge_detail(
       if revision is Some(revision) {
         b <+
           "<details class=\"secondary-details\"><summary>Revision commits</summary><p class=\"muted mr-shas\"><span>Source <code>\{revision.source_sha[:12].to_owned()}</code></span><span>Target <code>\{revision.target_sha[:12].to_owned()}</code></span></p></details>"
+      }
+      if action_error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
       }
       b <+
         "<div class=\"mr-workspace\" data-view=\"\{tab}\"><div class=\"mr-main\">"
@@ -804,13 +808,21 @@ fn render_branch_rules(
   scope : @repository.RepositoryScope,
   rules : Array[@collaboration.BranchRule],
   csrf : String,
+  error~ : String? = None,
+  submitted~ : Map[String, String] = Map([]),
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/settings/branches"
   @web_ui.layout(
     "Branch protection",
     assets,
     Html(b => {
-      b <+ "<h1>Branch protection</h1><ul class=\"mr-list\">"
+      b <+ "<h1>Branch protection</h1>"
+      if error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
+      }
+      b <+ "<ul class=\"mr-list\">"
+      let submitted_branch = submitted.get("branch").unwrap_or("")
+      let mut reopened = false
       for rule in rules {
         let branch = rule.branch
         let approvals = rule.required_approvals
@@ -819,13 +831,29 @@ fn render_branch_rules(
         for path in rule.checks {
           b <+ "<p class=\"path\">\{path}</p>"
         }
+        let editing = error is Some(_) &&
+          branch == submitted_branch &&
+          submitted.get("action") != Some("remove")
+        if editing {
+          reopened = true
+        }
+        b <+ "<details class=\"mr-edit\""
+        if editing {
+          b <+ " open"
+        }
         b <+
-          "<details class=\"mr-edit\"><summary>Edit rule</summary>\{render_branch_rule_form(base, csrf, Some(rule))}</details><details class=\"danger-confirmation\"><summary>Remove protection</summary><p>Removing protection allows direct pushes to <code>\{branch}</code>. Confirm removal of this branch rule.</p><form method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"branch\" value=\"\{branch}\"><button class=\"danger-button\" type=\"submit\" name=\"action\" value=\"remove\">Remove protection</button></form></details></li>"
+          "><summary>Edit rule</summary>\{render_branch_rule_form(base, csrf, Some(rule), submitted=if editing { submitted } else { Map([]) })}</details><details class=\"danger-confirmation\"><summary>Remove protection</summary><p>Removing protection allows direct pushes to <code>\{branch}</code>. Confirm removal of this branch rule.</p><form method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"branch\" value=\"\{branch}\"><button class=\"danger-button\" type=\"submit\" name=\"action\" value=\"remove\">Remove protection</button></form></details></li>"
       }
       if rules.is_empty() {
         b <+ "<li class=\"muted\">No protected branches.</li>"
       }
-      b <+ "</ul>\{render_branch_rule_form(base, csrf, None)}"
+      let new_rule = if !reopened && submitted.get("action") != Some("remove") {
+        submitted
+      } else {
+        Map([])
+      }
+      b <+
+        "</ul>\{render_branch_rule_form(base, csrf, None, submitted=new_rule)}"
     }),
     current_user=Some(user),
     navigation=@web_ui.RepositoryNavigation(scope.repo, "settings", true),
@@ -837,10 +865,28 @@ fn render_branch_rule_form(
   base : String,
   csrf : String,
   rule : @collaboration.BranchRule?,
+  submitted~ : Map[String, String] = Map([]),
 ) -> @moonback.Html {
-  let branch = rule.map(rule => rule.branch).unwrap_or("")
-  let approvals = rule.map(rule => rule.required_approvals).unwrap_or(1L)
-  let checks = rule.map(rule => rule.checks.join("\n")).unwrap_or("")
+  let branch = submitted
+    .get("branch")
+    .unwrap_or(rule.map(rule => rule.branch).unwrap_or(""))
+  let approvals = submitted
+    .get("approvals")
+    .map_or(rule.map(rule => rule.required_approvals).unwrap_or(1L), value => {
+      if value == "0" {
+        0L
+      } else {
+        1L
+      }
+    })
+  let checks = submitted
+    .get("checks")
+    .unwrap_or(rule.map(rule => rule.checks.join("\n")).unwrap_or(""))
+  let self_approval = if submitted.is_empty() {
+    rule.map(rule => rule.allow_self_approval).unwrap_or(false)
+  } else {
+    submitted.get("allow_self_approval") == Some("on")
+  }
   Html(b => {
     b <+
       "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Branch name</span><input name=\"branch\" value=\"\{branch}\" required maxlength=\"200\" spellcheck=\"false\""
@@ -858,7 +904,7 @@ fn render_branch_rule_form(
     }
     b <+
       ">No approval required</option></select></label><label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"allow_self_approval\""
-    if rule.map(rule => rule.allow_self_approval).unwrap_or(false) {
+    if self_approval {
       b <+ " checked"
     }
     b <+

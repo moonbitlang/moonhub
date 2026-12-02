@@ -551,7 +551,9 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     actor : @domain.CurrentUser,
     scope : @repository.RepositoryScope,
     number : Int64,
+    status : Int32,
     rerun_error : String?,
+    deployment_error : String?,
   ) -> Unit {
     let run = @runtime.get_run(pool, actor, scope.repo, number)
     let jobs = @runtime.list_jobs(pool, actor, scope.repo, number)
@@ -604,15 +606,25 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
         environments=coordinator.job_environments(actor, scope.repo, number),
         rerun_error~,
         rerun_change~,
+        deployment_error~,
       ),
-      status=if rerun_error is Some(_) { 400 } else { 200 },
+      status~,
       headers=@web_context.private_page_headers(),
     )
   }
   ctx.get("/:owner/:repo/pipelines/:number", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let scope = pipeline_scope(pool, actor, req)
-    send_run_detail(req, res, actor, scope, pipeline_number(req), None)
+    send_run_detail(
+      req,
+      res,
+      actor,
+      scope,
+      pipeline_number(req),
+      200,
+      None,
+      None,
+    )
   })
   ctx.post("/:owner/:repo/pipelines/:number/cancel", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -649,7 +661,16 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       use_saved_runner=form.get("use_saved_runner") == Some("true"),
     ) catch {
       @domain.BadRequest(message~) => {
-        send_run_detail(req, res, actor, scope, number, Some(message))
+        send_run_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          400,
+          Some(message),
+          None,
+        )
         return
       }
       err => raise err
@@ -683,7 +704,16 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       ),
     ) catch {
       @domain.BadRequest(message~) => {
-        send_run_detail(req, res, actor, scope, number, Some(message))
+        send_run_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          400,
+          Some(message),
+          None,
+        )
         return
       }
       err => raise err
@@ -692,6 +722,70 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       status=303,
       headers=@web_context.private_page_headers(
         location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr_number}",
+      ),
+    )
+  })
+  ctx.post("/:owner/:repo/pipelines/:number/deployments/:job", async fn(
+    req,
+    res,
+  ) {
+    let actor = @web_context.require_current_user(req)
+    let scope = pipeline_scope(pool, actor, req)
+    let number = pipeline_number(req)
+    let run = @runtime.get_run(pool, actor, scope.repo, number)
+    let form = @web_context.protected_form(
+      req,
+      "pipelines:" + run.id.to_string(),
+    )
+    coordinator.review_deployment(
+      actor,
+      scope.repo,
+      number,
+      @web_context.positive_resource_number(
+        @web_context.required_param(req, "job", "job"),
+      ),
+      @web_context.positive_resource_number(
+        form.get("environment_id").unwrap_or(""),
+      ),
+      @web_context.positive_resource_number(
+        form.get("policy_version").unwrap_or(""),
+      ),
+      form.get("decision").unwrap_or(""),
+    ) catch {
+      @domain.BadRequest(message~) => {
+        send_run_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          400,
+          None,
+          Some(message),
+        )
+        return
+      }
+      @runtime.Conflict(message) => {
+        send_run_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          409,
+          None,
+          Some(message),
+        )
+        return
+      }
+      err => raise err
+    }
+    res.send_void(
+      status=303,
+      headers=@web_context.private_page_headers(
+        location=@web_ui.repo_link(scope.repo) +
+          "/pipelines/" +
+          number.to_string(),
       ),
     )
   })

@@ -151,6 +151,14 @@ pub fn render_repo_nav(
 }
 
 ///|
+pub fn form_error(message : String) -> @moonback.Html {
+  Html(b => {
+    b <+
+      "<p class=\"flash-error\" tabindex=\"-1\" autofocus><span role=\"alert\">\{message}</span></p>"
+  })
+}
+
+///|
 pub fn render_error(
   status : Int32,
   message : String,

@@ -66,6 +66,17 @@ async test "repository secret pages protect forms preserve metadata and never ec
     )
     assert_true(deletion.contains("Future steps"))
     assert_true(!deletion.contains("page-private-value"))
+    let (stale_delete, current) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base + "/TOKEN/delete",
+      "version=99&value=rejected-private-value&csrf_token=" + csrf,
+      alice,
+    )
+    assert_eq(stale_delete.code, 409)
+    assert_true(current.contains("Secret changed or was deleted."))
+    assert_true(current.contains("Edit TOKEN"))
+    assert_false(current.contains("page-private-value"))
+    assert_false(current.contains("rejected-private-value"))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,

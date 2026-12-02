@@ -24,6 +24,15 @@ async test "deployment settings forms require CSRF escape public values and neve
       @web_testkit.http_get_path_with_cookie(port, base, bob).0.code,
       404,
     )
+    let (stale, current) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base,
+      body + "&csrf_token=" + csrf,
+      alice,
+    )
+    assert_eq(stale.code, 409)
+    assert_true(current.contains("Environment changed; reload before saving."))
+    assert_true(current.contains("Reviewers: alice"))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,
@@ -111,5 +120,16 @@ async test "run page presents deployment review and records rejection with CSRF"
     )
     assert_true(rejected.contains("rejected"))
     assert_false(rejected.contains("Approve deployment"))
+    let (stale, current) = @web_testkit.http_post_path_with_cookie(
+      port,
+      review,
+      fields.replace_all(old="rejected", new="approved") + "&csrf_token=" + csrf,
+      alice,
+    )
+    assert_eq(stale.code, 409)
+    assert_true(
+      current.contains("This deployment is no longer pending review."),
+    )
+    assert_true(current.contains("data-run-url=\"\{path}\""))
   })
 }

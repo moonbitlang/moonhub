@@ -334,7 +334,13 @@ pub async fn Service::create(
     actor,
     @repository.repository_scope(self.pool, access.actor.unwrap(), access.repo),
     (scope, dir) => {
-      let sha = release_commit(self.root, access.repo, tag, target)
+      let sha = release_commit(self.root, access.repo, tag, target) catch {
+        @gitops.Failure(_) =>
+          raise @domain.BadRequest(
+            message="Choose an existing branch or commit for the release target.",
+          )
+        err => raise err
+      }
       let pin = "refs/moonhub/releases/" + @identity.random_hex(16)
       ignore(@gitops.merge_git(dir, ["update-ref", pin, sha]))
       let committed = Ref(false)

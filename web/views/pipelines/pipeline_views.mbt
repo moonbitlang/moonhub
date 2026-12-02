@@ -489,6 +489,7 @@ fn render_pipeline_detail(
   environments~ : Map[String, @environment.Definition] = Map([]),
   rerun_error~ : String? = None,
   rerun_change~ : @runtime.RerunEnvironmentChange? = None,
+  deployment_error~ : String? = None,
 ) -> @moonback.Html {
   let base = @web_ui.repo_link(scope.repo) +
     "/pipelines/" +
@@ -512,6 +513,9 @@ fn render_pipeline_detail(
       if merge is Some(merge) {
         b <+
           "<p><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests/\{merge.number.to_string()}?version=\{merge.version.to_string()}\">Pull request !\{merge.number.to_string()}, version \{merge.version.to_string()}</a></p><p class=\"muted mr-shas\"><span>Source <code>\{merge.source_sha[:12].to_owned()}</code></span><span>Target <code>\{merge.target_sha[:12].to_owned()}</code></span></p>"
+      }
+      if deployment_error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
       }
       if rerun_error is Some(message) {
         b <+

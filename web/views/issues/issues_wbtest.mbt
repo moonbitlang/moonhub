@@ -30,6 +30,16 @@ async test "issue pages enforce repository permissions CSRF and output escaping"
     assert_true(detail.headers.get("cache-control") is Some("no-store"))
     assert_true(body.contains("&lt;script&gt;bad&lt;/script&gt;"))
     assert_true(!body.contains("<script>bad</script>"))
+    let (invalid_comment, discussion) = @web_testkit.http_post_path_with_cookie(
+      port,
+      "/alice/demo/issues/1/comment",
+      "csrf_token=\{token}&body=+++",
+      alice,
+    )
+    assert_eq(invalid_comment.code, 400)
+    assert_true(discussion.contains("comment must contain 1-20000 characters"))
+    assert_true(discussion.contains("maxlength=\"20000\">   </textarea>"))
+    assert_false(discussion.contains("class=\"error-page\""))
     let (commented, _) = @web_testkit.http_post_path_with_cookie(
       port,
       "/alice/demo/issues/1/comment",
@@ -48,13 +58,15 @@ async test "issue pages enforce repository permissions CSRF and output escaping"
       port, "/alice/demo/issues?status=closed&assigned=me&q=Issue", alice,
     )
     assert_true(list.contains("/alice/demo/issues/1"))
-    let (stale, _) = @web_testkit.http_post_path_with_cookie(
+    let (stale, current) = @web_testkit.http_post_path_with_cookie(
       port,
       "/alice/demo/issues/1/reopen",
       "csrf_token=\{token}&edit_version=1",
       alice,
     )
     assert_eq(stale.code, 400)
+    assert_true(current.contains("this issue changed; reload before saving"))
+    assert_true(current.contains("name=\"edit_version\" value=\"2\""))
     let scope = @repository.repository_scope(
       pool,
       @identity.active_user_by_name(pool, "alice"),

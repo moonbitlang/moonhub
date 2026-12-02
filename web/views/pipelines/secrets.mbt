@@ -155,7 +155,24 @@ pub let repository_secrets_module : @moonback.Module = Module(ctx => {
       scope.repo,
       @web_context.required_param(req, "secret", "secret"),
       version,
-    )
+    ) catch {
+      @runtime.Conflict(message) => {
+        res.send_html(
+          render_secrets(
+            assets,
+            actor,
+            scope.repo,
+            @runtime.list_secrets(pool, actor, scope.repo),
+            false,
+            error=Some(message),
+          ),
+          status=409,
+          headers=@web_context.private_page_headers(),
+        )
+        return
+      }
+      err => raise err
+    }
     res.send_void(
       status=303,
       headers=@web_context.private_page_headers(
@@ -172,6 +189,7 @@ fn render_secrets(
   repo : @domain.RepoId,
   secrets : Array[@runtime.RepositorySecret],
   saved : Bool,
+  error~ : String? = None,
 ) -> @moonback.Html {
   let base = @web_ui.repo_link(repo) + "/settings/secrets"
   @web_ui.layout(
@@ -181,6 +199,9 @@ fn render_secrets(
       b <+
         "<section class=\"ssh-settings repository-secrets\"><div class=\"page-heading page-heading--actions\"><div><h1>Repository secrets</h1><p class=\"muted\">Credentials for selected workflows.</p></div><a class=\"button-link\" href=\"\{base}/new\">Add secret</a></div>"
       b <+ "\{@web_ui.render_secret_variable_tabs(repo, "secrets", true)}"
+      if error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
+      }
       if saved {
         b <+ "<p class=\"flash-success\" role=\"status\">Secret saved.</p>"
       }

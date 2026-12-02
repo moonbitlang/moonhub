@@ -142,7 +142,25 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
       scope.repo,
       @web_context.required_param(req, "variable", "variable"),
       @web_context.positive_resource_number(form.get("version").unwrap_or("")),
-    )
+    ) catch {
+      @runtime.Conflict(message) => {
+        res.send_html(
+          render_variables(
+            assets,
+            actor,
+            scope.repo,
+            @runtime.list_variables(pool, actor, scope.repo),
+            true,
+            false,
+            error=Some(message),
+          ),
+          status=409,
+          headers=@web_context.private_page_headers(),
+        )
+        return
+      }
+      err => raise err
+    }
     res.send_void(
       status=303,
       headers=@web_context.private_page_headers(
@@ -160,6 +178,7 @@ fn render_variables(
   variables : Array[@runtime.RepositoryVariable],
   manager : Bool,
   saved : Bool,
+  error~ : String? = None,
 ) -> @moonback.Html {
   let base = @web_ui.repo_link(repo) + "/settings/variables"
   @web_ui.layout(
@@ -175,6 +194,9 @@ fn render_variables(
       b <+ "\{@web_ui.render_secret_variable_tabs(repo, "variables", manager)}"
       b <+
         "<p><a href=\"\{@web_ui.repo_link(repo)}/settings/environments\">Deployment environments</a></p>"
+      if error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
+      }
       if saved {
         b <+ "<p class=\"flash-success\" role=\"status\">Variable saved.</p>"
       }
