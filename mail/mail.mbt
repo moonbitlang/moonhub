@@ -33,6 +33,7 @@ pub struct MailSettings {
 ///|
 pub struct EmailOutboxMessage {
   id : Int64
+  priv claim : String
   to_email : String
   subject : String
   body : String
@@ -223,12 +224,12 @@ pub async fn deliver_next_email(
   if claim_next_email(pool, worker_id) is Some(message) {
     let delivered = try {
       let provider_message_id = deliver_email(transport, message)
-      mark_email_delivered(pool, message.id, provider_message_id)
+      mark_email_delivered(pool, message, provider_message_id)
       true
     } catch {
       err => {
         println("email delivery \{message.id} failed: \{err}")
-        mark_email_failed(pool, message.id, "\{err}")
+        mark_email_failed(pool, message, "\{err}")
         false
       }
     }
@@ -318,20 +319,23 @@ pub fn claim_next_email(
       )
       if picked is Some(row) {
         let id : Int64 = row.get_name("id")
-        let changed = tx.execute(
+        // The worker name can be shared or reused. Give each claim its own identity.
+        let claimed = tx.query_opt(
           (
             #|UPDATE email_outbox
             #|SET locked_at = datetime('now'),
-            #|    locked_by = ?,
+            #|    locked_by = ? || ':' || lower(hex(randomblob(16))),
             #|    attempt_count = attempt_count + 1
             #|WHERE id = ? AND status = 'pending'
             #|  AND (locked_at IS NULL OR locked_at <= datetime('now', '-5 minutes'))
+            #|RETURNING locked_by
           ),
           params=[worker_id, id],
         )
-        if changed == 1 {
+        if claimed is Some(claimed) {
           Some({
             id,
+            claim: claimed.get_name("locked_by"),
             to_email: row.get_name("to_email"),
             subject: row.get_name("subject"),
             body: row.get_name("body"),
@@ -432,7 +436,7 @@ fn message_or_raise(
 ///|
 pub fn mark_email_delivered(
   pool : @database.Database,
-  message_id : Int64,
+  message : EmailOutboxMessage,
   provider_message_id : String,
 ) -> Unit raise {
   pool.with_client(client => {
@@ -447,9 +451,9 @@ pub fn mark_email_delivered(
         #|    locked_at = NULL,
         #|    locked_by = NULL,
         #|    last_error = NULL
-        #|WHERE id = ?
+        #|WHERE id = ? AND status = 'pending' AND locked_by = ?
       ),
-      params=[provider_message_id, message_id],
+      params=[provider_message_id, message.id, message.claim],
     )
   })
 }
@@ -457,8 +461,8 @@ pub fn mark_email_delivered(
 ///|
 pub fn mark_email_failed(
   pool : @database.Database,
-  message_id : Int64,
-  message : String,
+  message : EmailOutboxMessage,
+  error : String,
 ) -> Unit raise {
   pool.with_client(client => {
     let _ = client.execute(
@@ -472,9 +476,9 @@ pub fn mark_email_failed(
         #|    locked_at = NULL,
         #|    locked_by = NULL,
         #|    last_error = ?
-        #|WHERE id = ?
+        #|WHERE id = ? AND status = 'pending' AND locked_by = ?
       ),
-      params=[message, message_id],
+      params=[error, message.id, message.claim],
     )
   })
 }

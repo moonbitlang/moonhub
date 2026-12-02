@@ -71,7 +71,7 @@ async test "mail worker discards invalid reset mail while continuing to deliver 
       let message = claim_next_email(pool, "test-worker").unwrap()
       assert_eq(message.subject, "Ordinary email")
       assert_eq(message.body, "Unchanged")
-      mark_email_delivered(pool, message.id, "test-provider")
+      mark_email_delivered(pool, message, "test-provider")
       assert_true(claim_next_email(pool, "test-worker") is None)
       pool.with_client(client => {
         let row = client.query_one(

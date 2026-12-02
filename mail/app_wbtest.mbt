@@ -34,6 +34,7 @@ async test "smtp transport delivers queued email through smtp" {
       "noreply@example.com",
       {
         id: 42L,
+        claim: "test-claim",
         to_email: "reader@example.com",
         subject: "SMTP invite",
         body: "Invitation body",

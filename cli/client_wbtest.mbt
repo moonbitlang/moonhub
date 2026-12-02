@@ -140,6 +140,33 @@ test "repository inference matches only the configured server and terminal outpu
 }
 
 ///|
+test "repository inference compares complete IPv6 hosts across Git transports" {
+  let server = "https://[2001:db8::1]:8443"
+  for
+    remote in [
+      "ssh://git@[2001:db8::1]:12222/team/repo.git", "https://[2001:db8::1]/team/repo.git",
+      "git@[2001:0DB8:0:0:0:0:0:1]:team/repo.git",
+    ] {
+    assert_eq(
+      remote_repo(remote, server).map(repo => repo.path()),
+      Some("team/repo"),
+      msg=remote,
+    )
+  }
+  for
+    remote in [
+      "ssh://git@[2001:db8::2]:12222/team/other.git", "git@[2001:db8::2]:team/other.git",
+      "ssh://git@[2001:db8::1/team/other.git", "ssh://git@[2001:db8::1]other/team/other.git",
+      "./some/path@host:team/other.git",
+    ] {
+    assert_true(remote_repo(remote, server) is None, msg=remote)
+  }
+  assert_true(
+    remote_repo("./some/path@host:team/other.git", "https://host") is None,
+  )
+}
+
+///|
 test "MR diff accepts a commit independently of the required revision" {
   let sha = "1234567890abcdef1234567890abcdef12345678"
   let parsed = command().parse(argv=[

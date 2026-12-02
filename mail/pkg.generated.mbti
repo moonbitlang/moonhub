@@ -18,9 +18,9 @@ pub fn load_mail_settings(@database.Database) -> MailSettings raise
 
 pub fn mail_transport_from_db(@database.Database) -> MailTransportConfig raise
 
-pub fn mark_email_delivered(@database.Database, Int64, String) -> Unit raise
+pub fn mark_email_delivered(@database.Database, EmailOutboxMessage, String) -> Unit raise
 
-pub fn mark_email_failed(@database.Database, Int64, String) -> Unit raise
+pub fn mark_email_failed(@database.Database, EmailOutboxMessage, String) -> Unit raise
 
 pub async fn run_mail_worker(@database.Database, String) -> Unit
 
@@ -43,6 +43,7 @@ pub struct EmailOutboxMessage {
   to_email : String
   subject : String
   body : String
+  // private fields
 }
 
 pub struct MailSettings {

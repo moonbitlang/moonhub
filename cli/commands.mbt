@@ -703,11 +703,35 @@ fn parse_cli_repo(
 }
 
 ///|
+fn authority_host(authority : StringView) -> String? {
+  if authority.has_prefix("[") {
+    guard authority.split_once("]") is Some((literal, suffix)) else {
+      return None
+    }
+    if !suffix.is_empty() {
+      guard suffix.strip_prefix(":") is Some(port) &&
+        !port.is_empty() &&
+        port.iter().all(ch => ch.is_ascii_digit()) else {
+        return None
+      }
+    }
+    let address = @socket.Addr::parse("\{literal}]:1") catch {
+      _ => return None
+    }
+    guard address.is_ipv6() else { return None }
+    Some(address.to_string())
+  } else {
+    let host = authority.split(":").next().unwrap_or("")
+    guard !host.is_empty() else { return None }
+    Some(host.to_owned().to_lower())
+  }
+}
+
+///|
 fn remote_repo(remote : String, server : String) -> @domain.RepoId? {
   let authority = server.split("://").nth(1).unwrap_or("")
-  let host = authority.split(":").next().unwrap_or(authority)
-  let mut path = ""
-  if remote.has_prefix("ssh://") ||
+  guard authority_host(authority) is Some(host) else { return None }
+  let (authority, path) = if remote.has_prefix("ssh://") ||
     remote.has_prefix("https://") ||
     remote.has_prefix("http://") {
     let prefix = remote.find("://").unwrap() + 3
@@ -715,24 +739,30 @@ fn remote_repo(remote : String, server : String) -> @domain.RepoId? {
     guard rest.split_once("/") is Some((remote_authority, repository)) else {
       return None
     }
-    let remote_host = remote_authority
-      .split("@")
-      .last()
-      .unwrap_or(remote_authority)
-      .split(":")
-      .next()
-      .unwrap_or("")
-    guard remote_host == host else { return None }
-    path = repository.to_owned()
-  } else if remote.split_once(":") is Some((remote_authority, repository)) {
-    guard remote_authority.split("@").last().unwrap_or(remote_authority) == host else {
-      return None
-    }
-    path = repository.to_owned()
+    (
+      remote_authority.split("@").last().unwrap_or(remote_authority).to_owned(),
+      repository,
+    )
   } else {
-    return None
+    let remote = match remote.split_once("@") {
+      Some((user, host_path)) if !user.contains(":") && !user.contains("/") =>
+        host_path
+      _ => remote[:]
+    }
+    if remote.has_prefix("[") {
+      guard remote.split_once("]:") is Some((literal, path)) else {
+        return None
+      }
+      (literal.to_owned() + "]", path)
+    } else {
+      guard remote.split_once(":") is Some((authority, path)) else {
+        return None
+      }
+      (authority.to_owned(), path)
+    }
   }
-  Some(@domain.parse_transport_repo(path) catch { _ => return None })
+  guard authority_host(authority[:]) == Some(host) else { return None }
+  Some(@domain.parse_transport_repo(path.to_owned()) catch { _ => return None })
 }
 
 ///|
