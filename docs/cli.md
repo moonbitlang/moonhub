@@ -150,17 +150,20 @@ moonhub mr checks 17 --wait --timeout 120 --json
 ```
 
 `ci watch` follows the specified run number and exits 0 for a successful
-conclusion or 1 for any other terminal conclusion. `mr checks --wait` follows
+conclusion or 1 for any other terminal conclusion. It also exits 1 if a
+deployment is waiting for approval, with the deployment listed in the JSON
+payload. `mr checks --wait` follows
 the first observed comparison version and exits 0 when it is ready or 1 when
 merge readiness reports a blocker. Review requirements, a draft, and required
 checks awaiting execution approval stop the wait so the caller can act.
 An optional check does not block merging. If branch tips have moved, the command
 waits for the server to record the new comparison and returns `stale_version`
-when it observes a different version.
+when it observes a different version. If the current branches cannot be
+compared, the command returns `comparison_unavailable` immediately.
 
 Both commands poll every two seconds and accept a total `--timeout` in seconds
 from 1 to 86400 (default 300). With `--json` the final run or checks payload
-goes to stdout for either terminal outcome. A wait deadline returns a
+goes to stdout when the watch stops on success, failure, or a blocker. A wait deadline returns a
 `watch_timeout` error on stderr. A revision change returns a `stale_version`
 error on stderr. The wait sends only read requests.
 

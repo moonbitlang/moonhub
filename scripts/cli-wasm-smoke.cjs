@@ -49,6 +49,10 @@ const watchPayloads = new Map([
   ]],
   ['/runs/2', [{ run: { number: '2', status: 'completed', conclusion: 'failure' } }]],
   ['/runs/3', [{ run: { number: '3', status: 'completed', conclusion: 'cancelled' } }]],
+  ['/runs/4', [{
+    run: { number: '4', status: 'running', conclusion: '' },
+    deployments: [{ job_key: 'deploy', state: 'pending', can_review: false }],
+  }]],
   ['/mrs/1/checks', [
     { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending' } },
     { version: '1', checks: [], merge_readiness: { status: 'ready' } },
@@ -286,6 +290,13 @@ async function main() {
       const result = await cli(['ci', 'watch', number, ...repo, ...connection], 1);
       assert.equal(JSON.parse(result.stdout).run.conclusion, conclusion);
     }),
+    (async () => {
+      const result = await cli(['ci', 'watch', '4', '--timeout', '1', ...repo, ...connection], 1);
+      const { deployments } = JSON.parse(result.stdout);
+      assert.equal(deployments[0].state, 'pending');
+      assert.equal(result.stderr, '');
+      assert.equal(checksReads.get('/runs/4'), 1);
+    })(),
     ...[
       ['1', '10', 0, 'ready'],
       ['2', '10', 1, 'stale_version'],

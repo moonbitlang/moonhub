@@ -298,6 +298,29 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     )
     assert_eq(@collaboration.require_merge_request(pool, scope, 1L).version, 1L)
 
+    let tree = @gitops.merge_git(git_dir, ["rev-parse", "master^{tree}"])
+      .trim()
+      .to_owned()
+    let orphan = @gitops.merge_git(git_dir, [
+        "commit-tree", tree, "-m", "unrelated",
+      ])
+      .trim()
+      .to_owned()
+    ignore(@gitops.merge_git(git_dir, ["update-ref", "refs/heads/api", orphan]))
+    let (_, checks) = api_test_request(port, checks_path, read, None)
+    assert_true(
+      checks
+      is {
+        "version": String("1"),
+        "merge_readiness": {
+          "status": String("blocked"),
+          "code": String("comparison_unavailable"),
+          ..
+        },
+        ..
+      },
+    )
+
     let (created, run) = api_test_request(
       port,
       "/repos/alice/demo/runs",
