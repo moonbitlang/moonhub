@@ -411,8 +411,16 @@ async fn validate_merge_check_rerun_refs(
 ) -> Unit {
   let mr = @collaboration.require_merge_request(pool, scope, mr_number)
   let revision = @collaboration.merge_revision(pool, mr)
-  guard @gitops.branch_sha(git_dir, mr.source) == revision.source_sha &&
-    @gitops.branch_sha(git_dir, mr.target) == revision.target_sha else {
+  let branches_match = (@gitops.branch_sha(git_dir, mr.source) ==
+  revision.source_sha &&
+  @gitops.branch_sha(git_dir, mr.target) == revision.target_sha) catch {
+    @gitops.Failure(_) =>
+      raise @domain.BadRequest(
+        message="The source or target branch is unavailable. Restore the branch before running checks.",
+      )
+    err => raise err
+  }
+  guard branches_match else {
     raise @domain.BadRequest(
       message="The source or target branch changed. Open the pull request and run checks for its current version.",
     )
