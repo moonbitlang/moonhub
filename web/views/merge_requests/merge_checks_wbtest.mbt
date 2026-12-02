@@ -310,10 +310,10 @@ async test "MR workflow settings and execution approval require current authoriz
         "Required result is missing: .github/workflows/build.yml :: check :: coverage",
       ),
     )
-    assert_true(rollup.contains("1 passed"))
+    assert_true(rollup.contains("1 missing"))
     assert_true(rollup.contains("class=\"mr-merge-checks\" open=\"\""))
-    assert_true(rollup.contains("class=\"mr-merge-workflows\""))
-    assert_true(rollup.contains(">coverage</span>"))
+    assert_true(rollup.contains("class=\"mr-merge-check-group\""))
+    assert_true(rollup.contains(">Protocol fixture / coverage</span>"))
     assert_true(rollup.contains("data-state=\"missing\" data-tone=\"failed\""))
     assert_true(rollup.contains("#job-"))
     assert_true(rollup.contains("?tab=checks&amp;version=1"))
@@ -489,8 +489,7 @@ async test "automatically discovered workflows appear as optional in the MR page
     let (_, conversation) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo/merge-requests/1", alice,
     )
-    assert_true(conversation.contains(">Protocol fixture</a>"))
-    assert_true(conversation.contains(">Optional</span>"))
+    assert_true(conversation.contains(">Protocol fixture / build</a>"))
     assert_true(
       conversation.contains("data-state=\"queued\" data-tone=\"pending\""),
     )
