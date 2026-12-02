@@ -546,11 +546,12 @@ async fn Service::publish_locked(
     }
   })
   let reference = "refs/tags/" + release.tag
-  let (code, existing) = @gitops.merge_git_command(dir, [
-    "rev-parse",
-    "--verify",
-    reference + "^{commit}",
+  let (code, _) = @gitops.merge_git_command(dir, [
+    "rev-parse", "--verify", "--quiet", reference,
   ])
+  guard code == 0 || code == 1 else {
+    raise Conflict("Could not verify the release tag.")
+  }
   let mut created_tag : (String, String)? = None
   let mut committed = false
   defer (if !committed && created_tag is Some((source, updates)) {
@@ -577,7 +578,12 @@ async fn Service::publish_locked(
     }
   })
   if code == 0 {
-    guard existing.trim() == release.commit_sha else {
+    let (peeled_code, existing) = @gitops.merge_git_command(dir, [
+      "rev-parse",
+      "--verify",
+      reference + "^{commit}",
+    ])
+    guard peeled_code == 0 && existing.trim() == release.commit_sha else {
       raise Conflict("release tag points to a different commit")
     }
   } else {

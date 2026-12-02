@@ -63,6 +63,8 @@ async test "scheduled repository batches pick up the due minute after rollover" 
       #|on:
       #|  schedule:
       #|    - cron: '0 6 * * *'
+      #|    - cron: '0 7 * * *'
+      #|      timezone: Invalid/MoonHubTestZone
       #|jobs:
       #|  build:
       #|    runs-on: [self-hosted, linux]
@@ -96,6 +98,7 @@ async test "scheduled repository batches pick up the due minute after rollover" 
     })
     assert_eq(ticks, [when / 60000L])
     assert_eq(@runtime.list_runs(pool, alice, protocol_repo).length(), 1)
+    assert_false(scheduled_runs_status(pool, alice, protocol_repo).1.is_empty())
   })
 }
 
