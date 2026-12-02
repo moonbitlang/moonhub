@@ -41,6 +41,30 @@ const repository = (name, state) => ({
   default_branch: state === 'ready' ? 'main' : null,
   clone_url: 'ssh://git@[::1]:2222/fixture/' + name + '.git',
 });
+const checksReads = new Map();
+const watchPayloads = new Map([
+  ['/runs/1', [
+    { run: { number: '1', status: 'running', conclusion: '' } },
+    { run: { number: '1', status: 'completed', conclusion: 'success' } },
+  ]],
+  ['/runs/2', [{ run: { number: '2', status: 'completed', conclusion: 'failure' } }]],
+  ['/runs/3', [{ run: { number: '3', status: 'completed', conclusion: 'cancelled' } }]],
+  ['/mrs/1/checks', [
+    { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending' } },
+    { version: '1', checks: [], merge_readiness: { status: 'ready' } },
+  ]],
+  ['/mrs/2/checks', [
+    { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending' } },
+    { version: '2', checks: [], merge_readiness: { status: 'ready' } },
+  ]],
+  ['/mrs/3/checks', [{ version: '1', checks: [], merge_readiness: {
+    status: 'blocked', code: 'review_required', message: 'Waiting for a review.',
+  } }]],
+  ['/mrs/4/checks', [{ version: '1', checks: [], merge_readiness: {
+    status: 'waiting', code: 'checks_pending',
+  } }]],
+]);
+const repositoryPrefix = '/-/api/v1/repos/fixture/demo';
 const server = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -76,6 +100,14 @@ const server = http.createServer(async (request, response) => {
     response.end(JSON.stringify({ number: '1' }));
   } else if (request.url.startsWith('/-/api/v1/repos/fixture/demo/issues?')) {
     response.end(JSON.stringify({ items: [{ number: '1', title: 'Wasm CLI', status: 'open' }] }));
+  } else if (request.url.startsWith(repositoryPrefix) &&
+             watchPayloads.has(request.url.slice(repositoryPrefix.length))) {
+    assert.equal(request.method, 'GET');
+    const route = request.url.slice(repositoryPrefix.length);
+    const payloads = watchPayloads.get(route);
+    const count = checksReads.get(route) || 0;
+    checksReads.set(route, count + 1);
+    response.end(JSON.stringify(payloads[Math.min(count, payloads.length - 1)]));
   } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/99') {
     response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied\u001b[31m' } }));
   } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/98') {
@@ -245,6 +277,30 @@ async function main() {
     ['98', { status: 200, code: 'invalid_response', message: 'invalid API JSON response' }],
   ];
   await Promise.all([
+    (async () => {
+      const result = await cli(['ci', 'watch', '1', '--timeout', '10', ...repo, ...connection]);
+      assert.equal(JSON.parse(result.stdout).run.conclusion, 'success');
+      assert.equal(checksReads.get('/runs/1'), 2);
+    })(),
+    ...[['2', 'failure'], ['3', 'cancelled']].map(async ([number, conclusion]) => {
+      const result = await cli(['ci', 'watch', number, ...repo, ...connection], 1);
+      assert.equal(JSON.parse(result.stdout).run.conclusion, conclusion);
+    }),
+    ...[
+      ['1', '10', 0, 'ready'],
+      ['2', '10', 1, 'stale_version'],
+      ['3', '10', 1, 'review_required'],
+      ['4', '1', 1, 'watch_timeout'],
+    ].map(async ([number, timeout, exitCode, outcome]) => {
+      const result = await cli(['mr', 'checks', number, '--wait', '--timeout', timeout, ...repo, ...connection], exitCode);
+      if (result.stdout) {
+        const readiness = JSON.parse(result.stdout).merge_readiness;
+        assert.equal(readiness.code || readiness.status, outcome);
+      } else {
+        assert.equal(JSON.parse(result.stderr).error.code, outcome);
+      }
+      assert.equal(checksReads.get('/mrs/' + number + '/checks'), ['1', '2'].includes(number) ? 2 : 1);
+    }),
     ...cases.map(async ([number, error]) => {
       const result = await cli([...viewIssue, number, ...repo, ...connection], 1);
       assert.equal(result.stdout, '');

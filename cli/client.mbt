@@ -5,6 +5,8 @@ pub suberror CliError {
   InvalidResponse
   InvalidHttpResponse(Int32)
   TimedOut
+  WatchTimedOut
+  StaleWatchVersion
 }
 
 ///|

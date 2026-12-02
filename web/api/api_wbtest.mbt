@@ -205,6 +205,23 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       @collaboration.merge_checks(pool, mr)[0].state,
       "awaiting_approval",
     )
+    let checks_path = "/repos/alice/demo/mrs/1/checks"
+    let read = @identity.create_access_token(pool, alice, "reader", "read", 1)
+    let (status, checks) = api_test_request(port, checks_path, read, None)
+    assert_eq(status, 200)
+    assert_true(
+      checks
+      is {
+        "version": String("1"),
+        "checks": Array([{ "status": String("awaiting_approval"), .. }]),
+        "merge_readiness": {
+          "status": String("blocked"),
+          "code": String("checks_approval_required"),
+          ..
+        },
+        ..
+      },
+    )
     let (gated, _) = api_test_request(
       port,
       "/repos/alice/demo/mrs/1/merge",
@@ -219,6 +236,68 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       Some({ "version": "1" }),
     )
     assert_eq(approved, 200)
+    let (_, checks) = api_test_request(port, checks_path, read, None)
+    assert_true(
+      checks
+      is {
+        "merge_readiness": {
+          "status": String("waiting"),
+          "code": String("checks_pending"),
+          ..
+        },
+        ..
+      },
+    )
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE merge_check SET state = 'completed', conclusion = 'failure' WHERE merge_request_id = ?",
+          params=[mr.id],
+        ),
+      )
+    })
+    let (_, checks) = api_test_request(port, checks_path, read, None)
+    assert_true(
+      checks
+      is {
+        "merge_readiness": {
+          "status": String("blocked"),
+          "code": String("checks_failed"),
+          ..
+        },
+        ..
+      },
+    )
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE merge_check SET conclusion = 'success' WHERE merge_request_id = ?",
+          params=[mr.id],
+        ),
+      )
+    })
+    let (_, checks) = api_test_request(port, checks_path, read, None)
+    assert_true(
+      checks is { "merge_readiness": { "status": String("ready"), .. }, .. },
+    )
+    ignore(
+      @test_support.merge_test_commit(git_dir, "api", base, "moved source\n"),
+    )
+    let (_, checks) = api_test_request(port, checks_path, read, None)
+    assert_true(
+      checks
+      is {
+        "version": String("1"),
+        "merge_readiness": {
+          "status": String("waiting"),
+          "code": String("comparison_pending"),
+          ..
+        },
+        ..
+      },
+    )
+    assert_eq(@collaboration.require_merge_request(pool, scope, 1L).version, 1L)
+
     let (created, run) = api_test_request(
       port,
       "/repos/alice/demo/runs",

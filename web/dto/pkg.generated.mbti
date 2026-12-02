@@ -19,6 +19,8 @@ pub fn discussion_json(@collaboration.MergeDiscussion, preview? : Bool) -> @json
 
 pub fn issue_json(@collaboration.Issue) -> @json.Json
 
+pub fn merge_checks_json(Int64, Array[@collaboration.MergeCheck], @collaboration.MergeReadiness) -> @json.Json
+
 pub fn mr_json(@collaboration.MergeRequest) -> @json.Json
 
 pub fn repository_json(@domain.RepositoryDetails) -> @json.Json

@@ -200,28 +200,98 @@ pub fn approve_merge_checks(
 }
 
 ///|
-fn merge_checks_blocker(
+pub enum MergeReadiness {
+  Ready
+  Waiting(String, String)
+  Blocked(String, String)
+}
+
+///|
+pub async fn observe_merge_checks(
+  pool : @database.Database,
+  root : String,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+  number : Int64,
+) -> (Int64, Array[MergeCheck], MergeReadiness) {
+  let lock = @repository.repository_read_lock(root, scope.repo)
+  defer lock.close()
+  @repository.authorize_repository(pool, actor, scope.repo, Read)
+  @repository.require_current_scope(pool, scope)
+  let mr = require_merge_request(pool, scope, number)
+  let revision = if mr.version == 0L {
+    None
+  } else {
+    Some(merge_revision(pool, mr))
+  }
+  let readiness = if mr.job_status == "pending" || mr.job_status == "running" {
+    Blocked("merge_in_progress", "A merge is already queued or running.")
+  } else if mr.status == "open" && !mr.draft && revision is Some(revision) {
+    let dir = @repository.resolve_repository_dir(root, scope.repo)
+    try {
+      let source = @gitops.branch_sha(dir, mr.source)
+      let target = @gitops.branch_sha(dir, mr.target)
+      if source == revision.source_sha && target == revision.target_sha {
+        merge_readiness(pool, scope, mr, Some(revision))
+      } else {
+        Waiting(
+          "comparison_pending", "Waiting for the updated branch comparison.",
+        )
+      }
+    } catch {
+      @domain.BadRequest(_) | @gitops.Failure(_) =>
+        Blocked(
+          "comparison_unavailable", "Cannot compare the current branches.",
+        )
+      err => raise err
+    }
+  } else {
+    merge_readiness(pool, scope, mr, revision)
+  }
+  @repository.authorize_repository(pool, actor, scope.repo, Read)
+  (mr.version, merge_checks(pool, mr), readiness)
+}
+
+///|
+fn incomplete_required_check(
+  state : String,
+  message : String,
+) -> MergeReadiness {
+  match state {
+    "awaiting_approval" => Blocked("checks_approval_required", message)
+    "completed" | "error" => Blocked("checks_failed", message)
+    _ => Waiting("checks_pending", message)
+  }
+}
+
+///|
+fn merge_checks_readiness(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-) -> String raise {
+) -> MergeReadiness raise {
   pool.with_client(client => {
     guard client.query_opt(
         "SELECT id FROM merge_request WHERE id = ? AND repository_id = ? AND current_version = ?",
         params=[mr.id, scope.id, mr.version],
       )
       is Some(_) else {
-      return "Merge request version changed; reload before merging."
+      return Blocked(
+        "stale_version", "Merge request version changed; reload before merging.",
+      )
     }
     let missing = client.query_opt(
-      "SELECT b.workflow_path FROM branch_required_check b WHERE b.repository_id = ? AND b.branch = ? AND b.whole_workflow=1 AND NOT EXISTS (SELECT 1 FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.merge_request_id = ? AND c.version = m.current_version AND c.generation = m.check_generation AND c.workflow_path = b.workflow_path AND c.state = 'completed' AND c.conclusion = 'success') ORDER BY b.workflow_path LIMIT 1",
-      params=[scope.id, mr.target, mr.id],
+      "SELECT b.workflow_path, COALESCE(c.state, '') AS state FROM branch_required_check b JOIN merge_request m ON m.id = ? LEFT JOIN merge_check c ON c.merge_request_id = m.id AND c.version = m.current_version AND c.generation = m.check_generation AND c.workflow_path = b.workflow_path WHERE b.repository_id = ? AND b.branch = ? AND b.whole_workflow = 1 AND (c.id IS NULL OR c.state <> 'completed' OR c.conclusion <> 'success') ORDER BY b.workflow_path LIMIT 1",
+      params=[mr.id, scope.id, mr.target],
     )
     if missing is Some(row) {
-      "Required check has not passed: " +
-      (row.get_name("workflow_path") : String)
+      let path : String = row.get_name("workflow_path")
+      incomplete_required_check(
+        row.get_name("state"),
+        "Required check has not passed: " + path,
+      )
     } else {
-      named_results_blocker(client, scope, mr)
+      named_results_readiness(client, scope, mr)
     }
   })
 }

@@ -17,7 +17,7 @@ fn command_groups() -> Array[(String, Array[String])] {
       ],
     ),
     ("issue", ["list", "create", "view", "comment", "close", "reopen", "edit"]),
-    ("ci", ["list", "run", "view", "logs", "rerun", "cancel"]),
+    ("ci", ["list", "run", "view", "watch", "logs", "rerun", "cancel"]),
     ("inbox", ["list", "read"]),
     ("attachment", ["upload"]),
     (
@@ -79,7 +79,7 @@ fn client_option(
     about=option_description(name, group~),
     env?,
     default_values?,
-    global=true,
+    global=name != "timeout",
     hidden~,
     required=required_action_options(group, action).contains(name),
   )
@@ -122,6 +122,7 @@ fn action_options(group : String, action : String) -> Array[String] {
     ("ci", "run") =>
       ["branch", "workflow", "jobs", "runner-group", "inputs-file"]
     ("ci", "logs") => ["attempt", "after"]
+    ("ci", "watch") | ("mr", "checks") => ["timeout"]
     ("inbox", "list") => ["filter", "page"]
     ("attachment", "upload") => ["file"]
     ("webhook", "create" | "edit") => ["body-file"]
@@ -175,7 +176,7 @@ fn command() -> @argparse.Command {
       "Optional Bash/Zsh shortcut: alias moonhub='moonx hackwaly/moonhub/cmd/moonhub@latest'\n" +
       "Use moonhub help COMMAND or moonhub COMMAND ACTION --help for examples.\n" +
       "MR descriptions can use Closes #123 to close an issue after merge.\n" +
-      "Exit codes: 0 success/help, 1 server/network failure, 2 invalid input or missing setup.\n" +
+      "Exit codes: 0 success/help, 1 failed operation or wait, 2 invalid input or missing setup.\n" +
       "Automation: MOONHUB_SERVER, MOONHUB_TOKEN, MOONHUB_REPOSITORY; --json prints API JSON and structured errors.\n" +
       "Credentials: $XDG_CONFIG_HOME/moonhub/auth.json (default $HOME/.config/moonhub/auth.json).",
     version=CLI_VERSION,
@@ -256,6 +257,13 @@ fn command() -> @argparse.Command {
                 @argparse.FlagArg(
                   "failed",
                   about="Rerun failed jobs and their dependents, reusing successful prerequisites.",
+                ),
+              ]
+            } else if group == "mr" && action == "checks" {
+              [
+                @argparse.FlagArg(
+                  "wait",
+                  about="Wait for the current MR version to become ready or blocked.",
                 ),
               ]
             } else if group == "mr" && action == "create" {

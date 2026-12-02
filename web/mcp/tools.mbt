@@ -212,7 +212,7 @@ fn tool_catalog() -> Array[Tool] {
     },
     {
       name: "moonhub_get_merge_request_checks",
-      description: "Read checks for the current MR version.",
+      description: "Read checks and merge readiness for the current MR version.",
       permission: "read",
       required: ["repository", "number"],
       optional: [],
@@ -589,17 +589,17 @@ async fn invoke_tool(
         "has_more": rows.length() > 50,
       }
     }
+    "moonhub_get_merge_request_checks" => {
+      let (version, checks, readiness) = @collaboration.observe_merge_checks(
+        pool, root, actor, scope, id,
+      )
+      @dto.merge_checks_json(version, checks, readiness)
+    }
     "moonhub_get_merge_request"
-    | "moonhub_get_merge_request_checks"
     | "moonhub_get_merge_request_diff"
     | "moonhub_list_merge_discussions" => {
       let mr = @collaboration.require_merge_request(pool, scope, id)
       match name {
-        "moonhub_get_merge_request_checks" =>
-          {
-            "version": mr.version.to_string(),
-            "checks": @collaboration.merge_checks(pool, mr).map(@dto.check_json),
-          }
         "moonhub_get_merge_request_diff" => {
           let version = decimal(
             string_arg(args, "version", fallback=mr.version.to_string()),

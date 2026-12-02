@@ -109,6 +109,26 @@ pub fn check_json(check : @collaboration.MergeCheck) -> Json {
 }
 
 ///|
+pub fn merge_checks_json(
+  version : Int64,
+  checks : Array[@collaboration.MergeCheck],
+  readiness : @collaboration.MergeReadiness,
+) -> Json {
+  let status : Json = match readiness {
+    Ready => { "status": "ready" }
+    Waiting(code, message) =>
+      { "status": "waiting", "code": code, "message": message }
+    Blocked(code, message) =>
+      { "status": "blocked", "code": code, "message": message }
+  }
+  {
+    "version": version.to_string(),
+    "checks": checks.map(check_json),
+    "merge_readiness": status,
+  }
+}
+
+///|
 pub fn activity_json(
   a : @collaboration.MergeActivity,
   preview~ : Bool = false,

@@ -17,6 +17,7 @@ fn option_description(name : String, group~ : String = "") -> String {
     return "Notification filter: unread, all, reviews or assigned."
   }
   match name {
+    "timeout" => "Maximum wait in seconds (1–86400, default 300)."
     "server" =>
       "MoonHub origin, e.g. https://moonhub.example; overrides saved server."
     "token-file" =>
@@ -169,6 +170,7 @@ fn command_description(group : String, action : String) -> String {
       "Edit title, body or assignee at --edit-version; omitted fields are preserved."
     ("ci", "run") =>
       "Start --workflow on --branch; optional --jobs, --runner-group and --inputs-file; execute token required."
+    ("ci", "watch") => "Wait for this run to finish and report its conclusion."
     ("ci", "view") => "Show run status and attempt IDs for ci logs."
     ("ci", "logs") =>
       "Read logs for --attempt; paginate with the returned next_cursor and --after."
@@ -230,7 +232,8 @@ fn command_examples(group : String, action : String) -> String {
       "moonhub mr view 12 --repo OWNER/NAME --json\nUse version for reviews/diffs, edit_version for metadata, and each activity's id/version for comments."
     ("mr", "diff") =>
       "moonhub mr view 12 --json\nmoonhub mr diff 12 --version 3\nmoonhub mr diff 12 --version 3 --format structured --json\nUse --file-id from the manifest to inspect one file; --page selects manifest pages."
-    ("mr", "checks") => "moonhub mr checks 12 --repo OWNER/NAME --json"
+    ("mr", "checks") =>
+      "moonhub mr checks 12 --wait --timeout 120 --repo OWNER/NAME --json"
     ("mr", "comment") =>
       "moonhub mr comment 12 --version 3 --body-file comment.md"
     ("mr", "review") =>
@@ -267,6 +270,8 @@ fn command_examples(group : String, action : String) -> String {
       "moonhub ci list --repo OWNER/NAME --json\nmoonhub ci view 9 --json"
     ("ci", "run") =>
       "moonhub ci run --repo OWNER/NAME --branch master --workflow .github/workflows/build.yml\nmoonhub ci run --branch master --workflow .github/workflows/build.yml --jobs 'build[1],test' --inputs-file inputs.json\ninputs.json example: {\"release\":false,\"version\":\"1.2.3\"}. Logical job IDs include all matrix children. Dependencies are included."
+    ("ci", "watch") =>
+      "moonhub ci watch 12 --timeout 120 --repo OWNER/NAME --json"
     ("ci", "view") =>
       "moonhub ci view 9 --repo OWNER/NAME --json\nUse the returned attempt ID for ci logs --attempt."
     ("ci", "logs") =>
