@@ -18,7 +18,12 @@ fn render_review_composer(
         b <+ " open"
       }
       b <+
-        "><summary>\{if tab == "changes" { "Review changes" } else { "Write a comment or review" }}</summary><p class=\"muted\">Reviews apply to this entire version. Inline comments are published immediately.</p><form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" rows=\"4\" maxlength=\"20000\">\{submitted.unwrap_or("")}</textarea></label><div class=\"mr-review-actions\"><label class=\"field\"><span>Review</span><select aria-label=\"Review\" name=\"decision\"><option value=\"comment\">Comment</option>"
+        "><summary>\{if tab == "changes" { "Review changes" } else { "Write a comment or review" }}</summary><p class=\"muted\">Reviews apply to this entire version. Inline comments are published immediately.</p><form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/review\""
+      if submitted is Some(_) {
+        b <+ " data-recovered-review-draft"
+      }
+      b <+
+        "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" rows=\"4\" maxlength=\"20000\">\{submitted.unwrap_or("")}</textarea></label><div class=\"mr-review-actions\"><label class=\"field\"><span>Review</span><select aria-label=\"Review\" name=\"decision\"><option value=\"comment\">Comment</option>"
       if mr.status == "open" && !mr.draft && !busy {
         if user.id != mr.author_id || allow_self_approval {
           b <+ "<option value=\"approved\">Approve</option>"

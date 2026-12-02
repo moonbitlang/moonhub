@@ -101,7 +101,11 @@ pub let issues_module : @moonback.Module = Module(ctx => {
       @web_context.repo_param(req),
     )
     @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
-    let form = @web_context.protected_form(req, "issues")
+    let form = @web_context.protected_form(
+      req,
+      "issues",
+      limit=@web_context.collaboration_form_limit,
+    )
     let number = @collaboration.create_issue(
       pool,
       scope,
@@ -251,7 +255,11 @@ pub let issues_module : @moonback.Module = Module(ctx => {
         actor,
         @web_context.repo_param(req),
       )
-      let form = @web_context.protected_form(req, "issues")
+      let form = @web_context.protected_form(
+        req,
+        "issues",
+        limit=@web_context.collaboration_form_limit,
+      )
       let issue = @collaboration.require_issue(
         pool,
         scope,

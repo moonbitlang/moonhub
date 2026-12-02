@@ -81,6 +81,11 @@ pub async fn protected_form(
 }
 
 ///|
+// Allow a 20,000-character body at up to nine URL-encoded bytes per UTF-16
+// code unit, plus titles, paths and the other fields in collaboration forms.
+pub let collaboration_form_limit : Int32 = 262144
+
+///|
 pub fn private_page_headers(
   location? : String,
   refresh~ : Bool = false,

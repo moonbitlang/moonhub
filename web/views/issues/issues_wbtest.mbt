@@ -85,6 +85,42 @@ async test "issue pages enforce repository permissions CSRF and output escaping"
 }
 
 ///|
+async test "issue description and comments accept 20000 CJK characters" {
+  @web_testkit.with_repository_test_app((port, _, _, alice, _) => {
+    let base = "/alice/demo/issues"
+    let (_, form) = @web_testkit.http_get_path_with_cookie(
+      port,
+      base + "/new",
+      alice,
+    )
+    let csrf = @web_testkit.extract_attr(
+      form, "name=\"csrf_token\"", "value=\"",
+    )
+    let description = "章".repeat(20000)
+    let comment = "節".repeat(20000)
+    let (created, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base,
+      "csrf_token=\{csrf}&title=Long+description&description=" +
+      @web_context.url_escape_path(description),
+      alice,
+    )
+    assert_eq(created.code, 303)
+    let detail = created.headers.get("location").unwrap()
+    let (commented, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/comment",
+      "csrf_token=\{csrf}&body=" + @web_context.url_escape_path(comment),
+      alice,
+    )
+    assert_eq(commented.code, 303)
+    let (_, page) = @web_testkit.http_get_path_with_cookie(port, detail, alice)
+    assert_true(page.contains(description))
+    assert_true(page.contains(comment))
+  })
+}
+
+///|
 async test "issue edit forms save changes and preserve validation and stale edit protection" {
   @web_testkit.with_repository_test_app((port, pool, _, alice, bob) => {
     let (_, form) = @web_testkit.http_get_path_with_cookie(

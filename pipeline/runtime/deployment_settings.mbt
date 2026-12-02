@@ -79,6 +79,7 @@ pub fn Coordinator::save_deployment_environment(
   name : String,
   version : Int64,
   reviewers : Array[Int64],
+  expected_environment_id? : Int64,
 ) -> Unit raise {
   let scope = require_run_author(self.pool, actor, repo)
   guard !name.is_empty() &&
@@ -120,19 +121,17 @@ pub fn Coordinator::save_deployment_environment(
           params=[scope.id, name],
         )
         if previous is Some(row) {
-          guard (row.get_name("version") : Int64) == version else {
+          let id : Int64 = row.get_name("id")
+          guard (row.get_name("version") : Int64) == version &&
+            expected_environment_id.unwrap_or(id) == id else {
             raise Conflict("Environment changed; reload before saving.")
           }
           ignore(
             tx.execute(
               "UPDATE repository_deployment_environment SET reviewers_json=?,version=version+1 WHERE id=?",
-              params=[
-                ToJson::to_json(reviewers).stringify(),
-                (row.get_name("id") : Int64),
-              ],
+              params=[ToJson::to_json(reviewers).stringify(), id],
             ),
           )
-          let id : Int64 = row.get_name("id")
           ignore(
             tx.execute(
               "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
@@ -152,7 +151,7 @@ pub fn Coordinator::save_deployment_environment(
             ),
           )
         } else {
-          guard version == 0L else {
+          guard version == 0L && expected_environment_id is None else {
             raise Conflict("Environment was deleted; reload before saving.")
           }
           guard (
@@ -198,6 +197,7 @@ pub fn Coordinator::delete_deployment_environment(
   repo : @domain.RepoId,
   name : String,
   version : Int64,
+  expected_environment_id? : Int64,
 ) -> Unit raise {
   let scope = require_run_author(self.pool, actor, repo)
   self.pool.with_client(client => {
@@ -211,6 +211,9 @@ pub fn Coordinator::delete_deployment_environment(
           raise Conflict("Environment changed; reload before deleting.")
         }
         let id : Int64 = row.get_name("id")
+        guard expected_environment_id.unwrap_or(id) == id else {
+          raise Conflict("Environment changed; reload before deleting.")
+        }
         ignore(
           tx.execute(
             "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
@@ -254,6 +257,7 @@ pub fn save_deployment_value(
   value : String?,
   version : Int64,
   secret~ : Bool,
+  expected_environment_id? : Int64,
 ) -> Unit raise {
   let scope = require_run_author(pool, actor, repo)
   guard @workflow.valid_secret_name(name) &&
@@ -283,9 +287,17 @@ pub fn save_deployment_value(
           params=[scope.id, environment],
         )
         guard row is Some(row) else {
+          if expected_environment_id is Some(_) {
+            raise Conflict(
+              "Environment was deleted; review the current settings.",
+            )
+          }
           raise @domain.NotFound(message="Deployment environment not found.")
         }
         let id : Int64 = row.get_name("id")
+        guard expected_environment_id.unwrap_or(id) == id else {
+          raise Conflict("Environment changed; review the current settings.")
+        }
         let previous = tx.query_opt(
           "SELECT version FROM \{table} WHERE environment_id=? AND name=?",
           params=[id, name],

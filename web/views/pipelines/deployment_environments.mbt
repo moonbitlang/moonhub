@@ -1,4 +1,16 @@
 ///|
+fn deployment_form_environment_id(form : Map[String, String]) -> Int64 raise {
+  guard @protocol.parse_decimal(form.get("environment_id").unwrap_or(""))
+    is Some(id) &&
+    id > 0L else {
+    raise @runtime.Conflict(
+      "Environment form is out of date; review the current settings.",
+    )
+  }
+  id
+}
+
+///|
 pub let deployment_environments_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
@@ -29,11 +41,12 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
             b <+ "\{@web_ui.form_error(message)}"
           }
           for item in items {
+            let environment_id = item.id.to_string()
             b <+
               "<article class=\"ssh-key-item\"><h2>\{item.name}</h2><p>Reviewers: \{if item.reviewer_names.is_empty() { "No approval required" } else { item.reviewer_names.join(", ") }}</p>"
             if manager {
               b <+
-                "<form method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"name\" value=\"\{item.name}\"><input type=\"hidden\" name=\"version\" value=\"\{item.version.to_string()}\"><label>Reviewers (usernames, separated by commas)<input name=\"reviewers\" value=\"\{item.reviewer_names.join(", ")}\"></label><button type=\"submit\">Save protection</button><button type=\"submit\" name=\"delete\" value=\"true\">Delete environment</button></form>"
+                "<form method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"environment_id\" value=\"\{environment_id}\"><input type=\"hidden\" name=\"name\" value=\"\{item.name}\"><input type=\"hidden\" name=\"version\" value=\"\{item.version.to_string()}\"><label>Reviewers (usernames, separated by commas)<input name=\"reviewers\" value=\"\{item.reviewer_names.join(", ")}\"></label><button type=\"submit\">Save protection</button><button type=\"submit\" name=\"delete\" value=\"true\">Delete environment</button></form>"
             }
             for kind in ["variables", "secrets"] {
               b <+
@@ -51,7 +64,7 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
                 }
                 if manager {
                   b <+
-                    "<form method=\"post\" action=\"\{base}/\{item.name}/\{kind}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"name\" value=\"\{name}\"><label>\{name}"
+                    "<form method=\"post\" action=\"\{base}/\{item.name}/\{kind}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"environment_id\" value=\"\{environment_id}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"name\" value=\"\{name}\"><label>\{name}"
                   if kind == "secrets" {
                     b <+
                       "<input name=\"value\" type=\"password\" autocomplete=\"new-password\" aria-label=\"New value for \{name}\">"
@@ -66,7 +79,7 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
               }
               if manager {
                 b <+
-                  "<form method=\"post\" action=\"\{base}/\{item.name}/\{kind}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"0\"><label>Name<input name=\"name\" required maxlength=\"100\"></label><label>Value"
+                  "<form method=\"post\" action=\"\{base}/\{item.name}/\{kind}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"environment_id\" value=\"\{environment_id}\"><input type=\"hidden\" name=\"version\" value=\"0\"><label>Name<input name=\"name\" required maxlength=\"100\"></label><label>Value"
                 if kind == "secrets" {
                   b <+
                     "<input type=\"password\" name=\"value\" required autocomplete=\"new-password\">"
@@ -121,8 +134,14 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
           scope.repo,
           name,
           version,
+          expected_environment_id=deployment_form_environment_id(form),
         )
       } else {
+        let environment_id = if version > 0L {
+          Some(deployment_form_environment_id(form))
+        } else {
+          None
+        }
         let reviewers : Array[Int64] = []
         for value in form.get("reviewers").unwrap_or("").split(",") {
           if !value.trim().is_empty() {
@@ -143,6 +162,7 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
           name,
           version,
           reviewers,
+          expected_environment_id?=environment_id,
         )
       }
     } catch {
@@ -194,6 +214,7 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
           },
           version,
           secret=kind == "secrets",
+          expected_environment_id=deployment_form_environment_id(form),
         )
       } catch {
         @domain.BadRequest(message~) => {

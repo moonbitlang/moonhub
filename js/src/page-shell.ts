@@ -238,6 +238,8 @@ export function mountShell(signal: AbortSignal) {
         if (Date.now() - draft.at > 86400000 || draft.pending && contentFields.every(field => !field.value)) sessionStorage.removeItem(draftKey);
         else if (contentFields.every(field => !field.value)) {
           for (const field of fields) field.value = draft.fields[field.name] ?? '';
+          const review = form.closest<HTMLDetailsElement>('details.review-composer');
+          if (review) review.open = true;
           const notice = document.createElement('p'); notice.className = 'draft-notice muted'; notice.setAttribute('role', 'status'); notice.textContent = releaseDraft ? 'Unsent release draft restored.' : 'Unsent draft restored for this version.'; form.prepend(notice);
         }
       }
@@ -246,6 +248,11 @@ export function mountShell(signal: AbortSignal) {
       try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), pending, fields: Object.fromEntries(fields.map(field => [field.name, field.value])) })); }
       catch { canStore = false; }
     };
+    // A rejected review can render a newer version than the submitted form.
+    if (form.hasAttribute('data-recovered-review-draft') && contentFields.some(field => field.value)) {
+      dirty = true;
+      save();
+    }
     form.addEventListener('input', () => { dirty = true; save(); }, { signal });
     form.addEventListener('submit', event => { if (!event.defaultPrevented && form.checkValidity()) { save(true); dirty = false; } }, { signal });
     if (releaseDraft) form.addEventListener('moonhub:submission-rejected', () => { save(); dirty = true; }, { signal });
