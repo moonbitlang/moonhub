@@ -37,9 +37,7 @@ fn command_groups() -> Array[(String, Array[String])] {
 /// Whether `name` starts a remote client command. The full native executable
 /// dispatches with this so it cannot drift from the client's command groups.
 pub fn is_client_command(name : String) -> Bool {
-  name == "help" ||
-  name == "api" ||
-  command_groups().iter().any(entry => entry.0 == name)
+  name == "help" || command_groups().iter().any(entry => entry.0 == name)
 }
 
 ///|

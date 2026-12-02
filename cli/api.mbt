@@ -47,7 +47,10 @@ async fn run_api(
   }
   let target = required(options, "api-path")
   validate_api_target(target)
-  let payload = if option(options, "input") is Some(file) {
+  let payload = if options.sources.get("input") is Some(Argv) {
+    guard option(options, "input") is Some(file) else {
+      raise Invalid("--input must name a JSON file")
+    }
     guard verb != Get else {
       raise Invalid("--input requires POST, PATCH or DELETE")
     }

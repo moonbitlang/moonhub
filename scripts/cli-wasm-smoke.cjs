@@ -244,6 +244,15 @@ async function main() {
   assert.equal(JSON.parse(redirect.stderr).error.status, 307);
   assert.equal(requests.at(-1).url, '/-/api/v1/fixture/redirect');
   const beforeInvalidApi = requests.length;
+  for (const [option, message] of [
+    ['--input=', '--input must name a JSON file'],
+    ['--server=', '--server must specify a value'],
+    ['--token-file=', '--token-file must specify a value'],
+  ]) {
+    const emptyOption = await cli([...api, 'DELETE', '/fixture/delete', option, ...savedLogin], 2);
+    const { error } = JSON.parse(emptyOption.stderr);
+    assert.deepEqual(error, { code: 'invalid_input', message });
+  }
   for (const target of [
     'https://example.invalid/user', '//example.invalid/user', '/fixture/../user',
     '/fixture/%2e%2e/user', '/fixture/%2e%2e%2Fuser', '/fixture/%252e%252e/user',
