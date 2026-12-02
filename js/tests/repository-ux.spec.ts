@@ -537,7 +537,9 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(page).toHaveURL(pullRequestURL.href);
   await expect(page.locator('.mr-state').first()).toHaveText('Draft');
   await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 1', 'Checks', 'Files changed 1']);
-  await expect(page.locator('.mr-main [aria-labelledby="mr-merge-heading"]')).toBeVisible();
+  const mergeBox = page.getByRole('region', { name: 'Merge status' });
+  await expect(mergeBox.getByRole('heading', { name: 'Draft pull request', exact: true })).toBeVisible();
+  await expect(mergeBox.getByRole('button', { name: 'Ready for review', exact: true })).toBeVisible();
   await expect(page.locator('.mr-sidebar .mr-reviewers')).toBeVisible();
   await page.getByRole('link', { name: 'View checks', exact: true }).click();
   await expect(page).toHaveURL(/tab=checks&version=1$/);

@@ -22,7 +22,10 @@ fn check_state_label(state : String) -> String {
 }
 
 ///|
-fn checks_rollup(checks : Array[@collaboration.MergeCheckDetail]) -> String {
+fn checks_rollup(
+  checks : Array[@collaboration.MergeCheckDetail],
+  optional_failures~ : Bool = false,
+) -> String {
   if checks.is_empty() {
     return "No checks recorded"
   }
@@ -37,7 +40,13 @@ fn checks_rollup(checks : Array[@collaboration.MergeCheckDetail]) -> String {
       "cancelled", "timed_out", "lost", "skipped", "neutral", "action_required",
     ] {
     if counts.get(state) is Some(count) {
-      states.push("\{count} \{check_state_label(state).to_lower()}")
+      if optional_failures && state == "failure" {
+        states.push(
+          "\{count} optional \{if count == 1 { "failure" } else { "failures" }}",
+        )
+      } else {
+        states.push("\{count} \{check_state_label(state).to_lower()}")
+      }
       counts.remove(state)
     }
   }
@@ -206,19 +215,103 @@ fn render_merge_box(
   } else {
     "?tab=checks"
   }
+  let busy = mr.job_status == "pending" || mr.job_status == "running"
+  let failed = !mr.job_error.is_empty()
+  let (title, tone, icon) = if historical {
+    ("Saved comparison for v\{version}", "neutral", "history")
+  } else if mr.status == "merged" {
+    ("Pull request merged", "merged", "git-pull-request")
+  } else if busy {
+    (
+      if mr.job_status == "pending" {
+        "Merge queued"
+      } else {
+        "Merge running"
+      },
+      "attention",
+      "history",
+    )
+  } else if mr.status == "closed" {
+    ("Pull request closed", "neutral", "git-pull-request")
+  } else if mr.draft {
+    ("Draft pull request", "neutral", "git-pull-request")
+  } else if !blocker.is_empty() {
+    ("Merge blocked", "attention", "triangle-alert")
+  } else if failed {
+    ("Merge failed", "blocked", "triangle-alert")
+  } else {
+    ("Ready to merge", "success", "git-pull-request")
+  }
+  let (branch_title, branch_detail, branch_tone, branch_icon) = match revision {
+    Some(value) if historical || !comparison_stale =>
+      if value.block_reason.has_prefix("branches have conflicts") {
+        ("Branch conflicts", value.block_reason, "blocked", "triangle-alert")
+      } else if !value.block_reason.is_empty() {
+        (
+          "Comparison blocked",
+          value.block_reason,
+          "attention",
+          "triangle-alert",
+        )
+      } else if !value.merge_tree.is_empty() {
+        ("No conflicts", "", "success", "circle-check")
+      } else {
+        ("Comparison unavailable", "", "neutral", "git-branch")
+      }
+    _ => ("Comparison unavailable", "", "neutral", "git-branch")
+  }
+  let required_states = []
+  for check in checks {
+    if check.whole_required {
+      required_states.push(check.state)
+    }
+    for result in check.results {
+      if result.required {
+        required_states.push(result.state)
+      }
+    }
+  }
+  let blockers = required_states.filter(state => state != "success")
+  let (checks_title, checks_tone, checks_icon) = if blockers
+    .iter()
+    .any(state => {
+      !["awaiting_approval", "pending", "queued", "running", "waiting"].contains(
+        state,
+      )
+    }) {
+    ("Required checks need attention", "blocked", "triangle-alert")
+  } else if !blockers.is_empty() {
+    ("Waiting for required checks", "attention", "history")
+  } else if !required_states.is_empty() {
+    ("Required checks passed", "success", "circle-check")
+  } else {
+    ("Checks", "neutral", "circle-dot")
+  }
+  let rollup = checks_rollup(
+    checks,
+    optional_failures=!historical &&
+      mr.status == "open" &&
+      !mr.draft &&
+      blockers.is_empty(),
+  )
   Html(b => {
     b <+
-      "<section class=\"mr-merge-panel\" aria-labelledby=\"mr-merge-heading\"><h2 id=\"mr-merge-heading\">Merge status</h2><dl class=\"mr-merge-summary\">"
+      "<section class=\"mr-merge-panel\" aria-labelledby=\"mr-merge-heading\"><h2 class=\"sr-only\" id=\"mr-merge-heading\">Merge status</h2><ul class=\"mr-merge-summary\">"
     if !historical {
-      b <+
-        "<div><dt>Reviews</dt><dd>\{approved.to_string()} \{if approved == 1L { "approval" } else { "approvals" }} · \{required.to_string()} required"
-      if requested_changes > 0L {
-        b <+ " · Changes requested"
+      let (review_title, review_tone, review_icon) = if requested_changes > 0L {
+        ("Changes requested", "blocked", "triangle-alert")
+      } else if approved < required {
+        ("Review required", "attention", "users")
+      } else if required > 0L {
+        ("Required review complete", "success", "circle-check")
+      } else {
+        ("Reviews", "neutral", "users")
       }
-      b <+ "</dd></div>"
+      b <+
+        "<li><span class=\"mr-merge-indicator\" data-tone=\"\{review_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{review_icon}\"></span></span><div><h3>\{review_title}</h3><p>\{approved.to_string()} \{if approved == 1L { "approval" } else { "approvals" }} · \{required.to_string()} required</p></div></li>"
     }
     b <+
-      "<div><dt>Checks</dt><dd><span>\{checks_rollup(checks)}</span> <a href=\"\{base}\{checks_query}\">View checks</a>"
+      "<li><span class=\"mr-merge-indicator\" data-tone=\"\{checks_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{checks_icon}\"></span></span><div><div class=\"mr-merge-checks-heading\"><h3>\{checks_title}</h3><a href=\"\{base}\{checks_query}\">View checks</a></div><p>\{rollup}</p>"
     for check in checks {
       if check.whole_required && check.state != "success" {
         b <+
@@ -232,59 +325,47 @@ fn render_merge_box(
       }
     }
     b <+
-      "\{render_check_approval(base, csrf, version, checks, can_run_checks, "")}</dd></div>"
-    let branch = if revision is Some(value) && (historical || !comparison_stale) {
-      if !value.block_reason.is_empty() {
-        value.block_reason
-      } else if value.merge_tree.is_empty() {
-        "Comparison unavailable"
-      } else {
-        "No conflicts"
-      }
-    } else {
-      "Comparison unavailable"
+      "\{render_check_approval(base, csrf, version, checks, can_run_checks, "")}</div></li><li><span class=\"mr-merge-indicator\" data-tone=\"\{branch_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{branch_icon}\"></span></span><div><h3>\{branch_title}</h3>"
+    if !branch_detail.is_empty() {
+      b <+ "<p>\{branch_detail}</p>"
     }
-    b <+ "<div><dt>Branch status</dt><dd>\{branch}</dd></div></dl>"
+    b <+ "</div></li></ul>"
+    b <+
+      "<footer class=\"mr-merge-decision\"><span class=\"mr-merge-indicator\" data-tone=\"\{tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{icon}\"></span></span><div class=\"mr-merge-decision-text\"><h3>\{title}</h3>"
     if historical {
-      b <+
-        "<p class=\"muted\">Saved comparison for v\{version.to_string()}. <a href=\"\{base}\">View the latest merge status</a></p>"
+      b <+ "<a href=\"\{base}\">View the latest merge status</a>"
     } else if mr.status == "merged" {
       b <+
-        "<p class=\"settings-success\">Merged as <a class=\"path\" href=\"\{@web_ui.repo_link(repo)}/commit/\{mr.merged_sha}\">\{mr.merged_sha}</a></p>"
-    } else if mr.job_status == "pending" || mr.job_status == "running" {
-      b <+
-        "<p role=\"status\">\{if mr.job_status == "pending" { "Merge queued." } else { "Merge running." }}</p>"
-    } else if mr.status == "closed" {
-      b <+ "<p role=\"status\">This pull request is closed.</p>"
-    } else {
-      if !mr.job_error.is_empty() {
-        b <+
-          "<p class=\"flash-error\" role=\"alert\">\{@domain.public_merge_job_error(mr.job_error)}</p>"
+        "<p>Merged as <a class=\"path\" href=\"\{@web_ui.repo_link(repo)}/commit/\{mr.merged_sha}\">\{mr.merged_sha}</a></p>"
+    } else if mr.status == "open" && !busy && !mr.draft {
+      if !blocker.is_empty() {
+        b <+ "<p id=\"mr-merge-blocker\" role=\"status\">\{blocker}</p>"
       }
-      if mr.draft {
-        b <+ "<p role=\"status\">Draft pull request</p>"
-        if editable {
-          b <+
-            "\{merge_action(base, csrf, "ready", "Ready for review", version, edit_version=mr.edit_version)}"
-        }
-      } else if blocker.is_empty() {
-        b <+ "<p class=\"settings-success\">Ready to merge.</p>"
-        if can_merge {
+      if failed {
+        b <+
+          "<p class=\"mr-merge-error\" role=\"alert\">\{@domain.public_merge_job_error(mr.job_error)}</p>"
+      }
+      if !can_merge && blocker.is_empty() {
+        b <+ "<p>A team owner or administrator can merge this request.</p>"
+      }
+    }
+    b <+ "</div>"
+    if !historical && mr.status == "open" && !busy {
+      if mr.draft && editable {
+        b <+
+          "<div class=\"mr-merge-action\">\{merge_action(base, csrf, "ready", "Ready for review", version, edit_version=mr.edit_version)}</div>"
+      } else if !mr.draft && can_merge {
+        b <+ "<div class=\"mr-merge-action\">"
+        if blocker.is_empty() {
           b <+
             "\{merge_action(base, csrf, "merge", "Merge pull request", version, edit_version=mr.edit_version)}"
-        }
-      } else {
-        b <+ "<p id=\"mr-merge-blocker\" role=\"status\">\{blocker}</p>"
-        if can_merge {
+        } else {
           b <+
             "<button type=\"button\" disabled aria-describedby=\"mr-merge-blocker\">Merge pull request</button>"
         }
-      }
-      if !can_merge && !mr.draft {
-        b <+
-          "<p class=\"muted\">A team owner or administrator can merge this request.</p>"
+        b <+ "</div>"
       }
     }
-    b <+ "</section>"
+    b <+ "</footer></section>"
   })
 }
