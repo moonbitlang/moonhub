@@ -664,9 +664,7 @@ fn render_merge_detail(
               let run_url = "\{@web_ui.repo_link(scope.repo)}/pipelines/\{number.to_string()}"
               b <+
                 "<a href=\"\{run_url}\">Run #\{number.to_string()} and logs</a>"
-              if can_run_checks &&
-                check.state == "completed" &&
-                check.conclusion != "success" {
+              if can_run_checks && check.state == "completed" {
                 b <+
                   "<form method=\"post\" action=\"\{run_url}/rerun-for-mr\" aria-label=\"Rerun \{check.workflow_path}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"merge_request\" value=\"\{mr.number.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Rerun check</button>"
                 if rerun_changes.get(number)

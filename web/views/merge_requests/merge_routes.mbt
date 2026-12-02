@@ -553,7 +553,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         actor,
         scope.repo,
         checks.filter_map(check => {
-          if check.state == "completed" && check.conclusion != "success" {
+          if check.state == "completed" {
             check.run_number
           } else {
             None

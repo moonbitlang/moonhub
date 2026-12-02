@@ -32,7 +32,7 @@ async test "MR workflow settings and execution approval require current authoriz
     let csrf = @web_testkit.extract_attr(
       page, "name=\"csrf_token\"", "value=\"",
     )
-    let fields = "branch=master&approvals=0&allow_self_approval=on&checks=.github%2Fworkflows%2Fbuild.yml"
+    let fields = "branch=master&approvals=0&allow_self_approval=on&checks=.github%2Fworkflows%2Fbuild.yml%3A%3Acheck%3A%3Acoverage"
     assert_eq(
       @web_testkit.http_post_path_with_cookie(port, settings, fields, alice).0.code,
       403,
@@ -47,7 +47,7 @@ async test "MR workflow settings and execution approval require current authoriz
       303,
     )
     assert_eq(@collaboration.required_merge_checks(pool, scope, "master"), [
-      ".github/workflows/build.yml",
+      ".github/workflows/build.yml::check::coverage",
     ])
     let rules = @collaboration.branch_rules(pool, scope)
     assert_eq(rules.length(), 1)
@@ -56,7 +56,9 @@ async test "MR workflow settings and execution approval require current authoriz
       port, settings, alice,
     )
     assert_true(saved.contains("Edit rule"))
-    assert_true(saved.contains(".github/workflows/build.yml</textarea>"))
+    assert_true(
+      saved.contains(".github/workflows/build.yml::check::coverage</textarea>"),
+    )
     let (_, create_page) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo/merge-requests/new", bob,
     )
@@ -160,6 +162,11 @@ async test "MR workflow settings and execution approval require current authoriz
     pool.with_client(client => {
       ignore(
         client.execute(
+          "UPDATE pipeline_run SET conclusion='success' WHERE number=1",
+        ),
+      )
+      ignore(
+        client.execute(
           "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT id,? FROM pipeline_job WHERE job_key='build'",
           params=[
             "{\"name\":\"old\",\"image\":\"old\",\"selector\":\"ubuntu-24.04\",\"architecture\":\"x64\",\"labels\":[]}",
@@ -173,6 +180,11 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_true(missing_image.contains(rerun_label))
     assert_false(missing_image.contains(saved_label))
     assert_true(missing_image.contains("A saved runner image is unavailable."))
+    assert_true(
+      missing_image.contains(
+        "Required result is missing: .github/workflows/build.yml :: check :: coverage",
+      ),
+    )
 
     let coordinator = @runtime.Coordinator::new(pool)
     let provider = coordinator.create_provider(
@@ -302,7 +314,7 @@ async test "MR workflow settings and execution approval require current authoriz
       400,
     )
     assert_eq(@collaboration.required_merge_checks(pool, scope, "master"), [
-      ".github/workflows/build.yml",
+      ".github/workflows/build.yml::check::coverage",
     ])
   })
 }
