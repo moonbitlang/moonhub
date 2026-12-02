@@ -42,7 +42,7 @@ pub async fn DiffExecutor::validate_anchor(
     selection.options,
   )
   guard result.document_id == selection.document_id else {
-    raise @domain.BadRequest(
+    raise @domain.StaleVersion(
       message="diff document changed; refresh this file and keep your draft",
     )
   }

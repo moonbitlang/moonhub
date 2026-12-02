@@ -1490,7 +1490,7 @@ async test "MCP structured diff and inline comments use the same fixed document"
       } else {
       fail("missing MCP document")
     }
-    let (_, result) = mcp_tool(port, token, "moonhub_comment_merge_request", {
+    let args : Map[String, Json] = {
       "repository": Json("alice/demo"),
       "number": Json("1"),
       "version": Json("1"),
@@ -1498,13 +1498,35 @@ async test "MCP structured diff and inline comments use the same fixed document"
       "path": Json("README.md"),
       "side": Json("new"),
       "start_line": Json("1"),
-      "document_id": Json(document_id),
+      "document_id": Json("0".repeat(64)),
       "file_id": Json(file_id),
       "hunk_id": Json(hunk_id),
       "mode": Json("line"),
       "ignore_comments": Json("false"),
       "ignore_tests": Json("false"),
-    })
+    }
+    let (status, stale) = mcp_tool(
+      port, token, "moonhub_comment_merge_request", args,
+    )
+    assert_eq(status, 200)
+    assert_true(
+      stale
+      is {
+        "result": {
+          "isError": True,
+          "structuredContent": {
+            "error": { "code": String("stale_version"), .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
+    args.set("document_id", Json(document_id))
+    let (_, result) = mcp_tool(
+      port, token, "moonhub_comment_merge_request", args,
+    )
     assert_true(result is { "result": { "isError": False, .. }, .. })
     let (_, result) = mcp_tool(port, token, "moonhub_list_merge_discussions", {
       "repository": Json("alice/demo"),
