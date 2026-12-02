@@ -4,13 +4,15 @@ pub fn set_scheduled_runs(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   enabled : Bool,
+  now_ms~ : Int64 = @env.now().reinterpret_as_int64(),
 ) -> Unit raise {
   let scope = @runtime.require_run_author(pool, actor, repo)
+  let previous_minute = now_ms / 60000L - 1L
   pool.with_client(c => {
     ignore(
       c.execute(
-        "INSERT INTO pipeline_schedule_config(repository_id,actor_id,enabled) VALUES(?,?,?) ON CONFLICT(repository_id) DO UPDATE SET actor_id=excluded.actor_id,enabled=excluded.enabled,last_error=''",
-        params=[scope.id, actor.id, enabled],
+        "INSERT INTO pipeline_schedule_config(repository_id,actor_id,enabled,polled_minute) VALUES(?,?,?,?) ON CONFLICT(repository_id) DO UPDATE SET actor_id=excluded.actor_id,enabled=excluded.enabled,last_error='',polled_minute=CASE WHEN pipeline_schedule_config.enabled<>excluded.enabled OR pipeline_schedule_config.actor_id<>excluded.actor_id THEN excluded.polled_minute ELSE pipeline_schedule_config.polled_minute END",
+        params=[scope.id, actor.id, enabled, previous_minute],
       ),
     )
   })
@@ -37,6 +39,9 @@ pub fn scheduled_runs_status(
 }
 
 ///|
+let schedule_lookback_minutes = 5L
+
+///|
 pub async fn run_due_schedules(
   pool : @database.Database,
   root : String,
@@ -55,6 +60,13 @@ pub async fn run_due_schedules(
       name: row.get_name("name"),
     }
     let id : Int64 = row.get_name("repository_id")
+    let actor_id : Int64 = row.get_name("actor_id")
+    let polled : Int64 = row.get_name("polled_minute")
+    let first = if polled < 0L {
+      minute
+    } else {
+      Int64::max(polled + 1L, minute - schedule_lookback_minutes + 1L)
+    }
     let mut failed = false
     try {
       let actor = @identity.active_user_by_name(pool, row.get_name("actor"))
@@ -63,7 +75,7 @@ pub async fn run_due_schedules(
         raise @domain.NotFound(message="scheduled repository has changed")
       }
       let branch : String = row.get_name("default_branch")
-      let workflows : Array[String] = []
+      let workflows : Array[(String, Int64)] = []
       {
         let (reader, dir) = @repository.open_repository_read(
           pool,
@@ -88,8 +100,13 @@ pub async fn run_due_schedules(
           try {
             let source = read_workflow_source(dir, sha, path)
             let triggers = @workflow.triggers(source)
-            if schedules_due(triggers.schedules, now_ms) {
-              workflows.push(path)
+            for
+              due in matching_schedule_minutes(
+                triggers.schedules,
+                first,
+                minute,
+              ) {
+              workflows.push((path, due))
             }
           } catch {
             err if @async.is_being_cancelled() => raise err
@@ -97,7 +114,8 @@ pub async fn run_due_schedules(
           }
         }
       }
-      for path in workflows {
+      workflows.sort_by((a, b) => a.1.compare(b.1))
+      for (path, due) in workflows {
         ignore(
           create_run_event(
             pool,
@@ -106,7 +124,7 @@ pub async fn run_due_schedules(
             scope,
             branch,
             path,
-            scheduled_minute=minute,
+            scheduled_minute=due,
           ),
         ) catch {
           err if @async.is_being_cancelled() => raise err
@@ -120,7 +138,7 @@ pub async fn run_due_schedules(
     pool.with_client(c => {
       ignore(
         c.execute(
-          "UPDATE pipeline_schedule_config SET polled_minute=?,last_error=? WHERE repository_id=? AND EXISTS (SELECT 1 FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=pipeline_schedule_config.repository_id AND r.ready=1 AND t.name_key=?)",
+          "UPDATE pipeline_schedule_config SET polled_minute=?,last_error=? WHERE repository_id=? AND enabled=1 AND actor_id=? AND polled_minute=? AND EXISTS (SELECT 1 FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=pipeline_schedule_config.repository_id AND r.ready=1 AND t.name_key=?)",
           params=[
             minute,
             if failed {
@@ -129,6 +147,8 @@ pub async fn run_due_schedules(
               ""
             },
             id,
+            actor_id,
+            polled,
             repo.owner,
           ],
         ),
@@ -142,6 +162,17 @@ async fn schedules_due(
   schedules : Array[@workflow.Schedule],
   now_ms : Int64,
 ) -> Bool {
+  let minute = now_ms / 60000L
+  !matching_schedule_minutes(schedules, minute, minute).is_empty()
+}
+
+///|
+async fn matching_schedule_minutes(
+  schedules : Array[@workflow.Schedule],
+  first : Int64,
+  last : Int64,
+) -> Array[Int64] {
+  let matches : Array[Int64] = []
   for schedule in schedules {
     let zone = if schedule.timezone == "UTC" {
       @time.utc_zone
@@ -152,9 +183,11 @@ async fn schedules_due(
       }
       @time.Zone::from_tzif(schedule.timezone, bytes[:])
     }
-    if schedule.matches(now_ms / 60000L * 60L, zone) {
-      return true
+    for minute = first; minute <= last; minute = minute + 1L {
+      if schedule.matches(minute * 60L, zone) && !matches.contains(minute) {
+        matches.push(minute)
+      }
     }
   }
-  false
+  matches
 }

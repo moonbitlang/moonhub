@@ -208,8 +208,8 @@ async fn create_run_event(
           client.with_transaction(tx => {
             if scheduled_minute >= 0L {
               guard tx.query_opt(
-                  "SELECT s.repository_id FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id WHERE s.repository_id=? AND s.enabled=1 AND s.actor_id=? AND r.default_branch=?",
-                  params=[scope.id, actor.id, branch],
+                  "SELECT s.repository_id FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id WHERE s.repository_id=? AND s.enabled=1 AND s.actor_id=? AND r.default_branch=? AND s.polled_minute<?",
+                  params=[scope.id, actor.id, branch, scheduled_minute],
                 )
                 is Some(_) else {
                 raise @domain.Forbidden(

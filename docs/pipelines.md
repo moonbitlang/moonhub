@@ -1085,3 +1085,8 @@ image installs `tzdata`. A scheduled minute skipped by a forward clock change
 fires at the next valid minute. A repeated minute fires only at its first
 occurrence. Existing UTC tick deduplication also prevents repeated polling from
 creating duplicate runs.
+
+The schedule worker checks the latest five minutes, including the current
+minute, for due ticks it has yet to scan. This lets a delayed repository batch
+pick up a tick after the minute rolls over. Enabling schedules starts the scan
+in the minute they were enabled.
