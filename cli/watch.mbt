@@ -46,6 +46,18 @@ async fn watch(
           }
         } else {
           match result {
+            {
+              "run": { "status": String("queued" | "running"), .. },
+              "deployments": Array(deployments),
+              ..
+            } if deployments
+              .iter()
+              .any(deployment => {
+                deployment is { "state": String("pending"), .. }
+              }) =>
+              return (
+                result, false, "CI run is waiting for deployment approval.",
+              )
             { "run": { "status": String("queued" | "running"), .. }, .. } => ()
             {
               "run": {

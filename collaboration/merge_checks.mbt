@@ -234,6 +234,8 @@ pub async fn observe_merge_checks(
       if source == revision.source_sha && target == revision.target_sha {
         merge_readiness(pool, scope, mr, Some(revision))
       } else {
+        // The worker cannot record a revision for an invalid branch comparison.
+        ignore(@gitops.compare_branches(dir, mr.source, mr.target))
         Waiting(
           "comparison_pending", "Waiting for the updated branch comparison.",
         )
