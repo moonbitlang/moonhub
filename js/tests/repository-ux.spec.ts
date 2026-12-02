@@ -555,9 +555,16 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(page.locator('.structured-toolbar')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: /^Conversation(?: \d+)?$/ }).click();
-  await page.getByText('Write a comment or review', { exact: true }).click();
+  const composer = page.locator('.review-composer').filter({
+    has: page.getByText('Write a comment or review', { exact: true }),
+  });
+  await expect(composer).toBeVisible();
+  const submitReview = composer.getByRole('button', { name: 'Submit review', exact: true });
+  // Restoring the draft may already have opened this disclosure.
+  if (!(await submitReview.isVisible())) await composer.locator('summary').click();
+  await expect(submitReview).toBeVisible();
   await fillMarkdown(page, '.mr-review-form textarea[name=body]', 'A single conversation comment');
-  await page.getByRole('button', { name: 'Submit review', exact: true }).click();
+  await submitReview.click();
   await expect(page.locator('.mr-tabs .pr-tab-count')).toHaveText(['1', '1', '1']);
   await expect(page.locator('.pr-conversation-timeline .discussion-comment > .mr-comment')).toHaveText(['A single conversation comment']);
   await page.getByRole('button', { name: 'Delete comment', exact: true }).click();
