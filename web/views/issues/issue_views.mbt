@@ -169,7 +169,7 @@ fn render_issue_detail(
           "<a class=\"button-link secondary-button\" href=\"\{base}/edit\">Edit</a>"
       }
       b <+
-        "</div></div><div class=\"mr-workspace issue-workspace\"><div class=\"mr-main\"><article class=\"discussion-description\"><header class=\"mr-event-heading\"><strong>\{issue.author}</strong>\{@web_ui.timestamp(issue.created_at)}</header><div class=\"markdown-body\">"
+        "</div></div><div class=\"mr-workspace issue-workspace\"><div class=\"mr-main\"><article class=\"discussion-description\"><header class=\"mr-event-heading\"><strong>\{issue.author}</strong>\{@web_ui.timestamp(issue.created_at, relative=true)}</header><div class=\"markdown-body\">"
       if issue.description.trim().is_empty() {
         b <+ "<p class=\"muted\">No description provided.</p>"
       } else {

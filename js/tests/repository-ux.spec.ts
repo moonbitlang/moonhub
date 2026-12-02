@@ -136,6 +136,10 @@ test('issue details show creation metadata and independent discussion actions', 
     const title = (await page.locator('.issue-page-heading h1').boundingBox())!;
     const edit = (await page.locator('.issue-page-heading').getByRole('link', { name: 'Edit', exact: true }).boundingBox())!;
     expect(edit.x).toBeGreaterThanOrEqual(title.x + title.width);
+    const cardHeader = page.locator('.discussion-description header');
+    const author = (await cardHeader.locator('strong').boundingBox())!;
+    const creationTime = (await cardHeader.locator('time').boundingBox())!;
+    expect(creationTime.y + creationTime.height / 2).toBeCloseTo(author.y + author.height / 2, 0);
     const commentButton = (await addComment.boundingBox())!;
     const closeButton = (await close.boundingBox())!;
     expect(closeButton.y).toBeCloseTo(commentButton.y, 0);
