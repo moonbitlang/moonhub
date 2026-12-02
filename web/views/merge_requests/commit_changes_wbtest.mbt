@@ -15,10 +15,18 @@ async test "MR Changes selects a commit in context and preserves historical revi
     })
     let base = @gitops.branch_sha(git_dir, "master")
     let first = @test_support.merge_test_commit(
-      git_dir, "feature", base, "one\n",
+      git_dir,
+      "feature",
+      base,
+      "one\n",
+      preserve_files=true,
     )
     let second = @test_support.merge_test_commit(
-      git_dir, "feature", first, "two\n",
+      git_dir,
+      "feature",
+      first,
+      "two\n",
+      preserve_files=true,
     )
     ignore(
       @collaboration.create_merge_request(
