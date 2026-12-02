@@ -187,7 +187,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       "master",
       true,
       0L,
-      checks=[".github/workflows/build.yml"],
+      checks=[".github/workflows/build.yml", ".github/workflows/verify.yml"],
     )
     let (created, _) = api_test_request(
       port,
@@ -213,7 +213,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       checks
       is {
         "version": String("1"),
-        "checks": Array([{ "status": String("awaiting_approval"), .. }]),
+        "checks": Array([{ "status": String("awaiting_approval"), .. }, ..]),
         "merge_readiness": {
           "status": String("blocked"),
           "code": String("checks_approval_required"),
@@ -251,8 +251,8 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     pool.with_client(client => {
       ignore(
         client.execute(
-          "UPDATE merge_check SET state = 'completed', conclusion = 'failure' WHERE merge_request_id = ?",
-          params=[mr.id],
+          "UPDATE merge_check SET state = 'completed', conclusion = 'failure' WHERE merge_request_id = ? AND workflow_path = ?",
+          params=[mr.id, ".github/workflows/verify.yml"],
         ),
       )
     })
@@ -271,7 +271,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     pool.with_client(client => {
       ignore(
         client.execute(
-          "UPDATE merge_check SET conclusion = 'success' WHERE merge_request_id = ?",
+          "UPDATE merge_check SET state = 'completed', conclusion = 'success' WHERE merge_request_id = ?",
           params=[mr.id],
         ),
       )
