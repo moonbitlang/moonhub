@@ -7,6 +7,7 @@ pub struct MergeRequest {
   author : String
   title : String
   description : String
+  created_at : String
   source : String
   target : String
   draft : Bool
@@ -38,6 +39,7 @@ fn MergeRequest::from_row(row : @database.DbRow) -> MergeRequest raise {
     author: row.get_name("author"),
     title: row.get_name("title"),
     description: row.get_name("description"),
+    created_at: row.get_name("created_at"),
     source: row.get_name("source_branch"),
     target: row.get_name("target_branch"),
     draft: row.get_name("draft"),

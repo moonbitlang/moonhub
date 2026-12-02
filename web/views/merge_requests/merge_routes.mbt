@@ -230,6 +230,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     number : Int64,
     action_error : String?,
     review_body : String?,
+    edit_mode : String,
+    edit_values : Map[String, String],
   ) -> Unit {
     let mut mr = @collaboration.require_merge_request(pool, scope, number)
     let mut stale = ""
@@ -562,7 +564,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     } else {
       Map([])
     }
-    let branches = if mr.status == "open" {
+    let branches = if edit_mode == "header" &&
+      mr.status == "open" &&
+      selected == mr.version {
       @domain.split_lines(
         @gitops.merge_git(git_dir, [
           "for-each-ref", "--format=%(refname:strip=2)", "--count=1000", "refs/heads/",
@@ -617,6 +621,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         rerun_changes~,
         action_error~,
         review_body~,
+        edit_mode~,
+        edit_values~,
       ),
       status=if action_error is Some(_) { 400 } else { 200 },
       headers=@web_context.private_page_headers(
@@ -635,7 +641,17 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let number = @web_context.positive_resource_number(
       @web_context.required_param(req, "number", "merge request"),
     )
-    send_merge_detail(req, res, actor, scope, number, None, None)
+    send_merge_detail(
+      req,
+      res,
+      actor,
+      scope,
+      number,
+      None,
+      None,
+      req.query().get("edit").unwrap_or(""),
+      Map([]),
+    )
   })
   ctx.post("/:owner/:repo/merge-requests/:number/:action", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -652,6 +668,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let mut reply_page = 1L
     let mut reply_id : Int64? = None
     let mut inline_error : String? = None
+    let mut retargeted = false
     try {
       let prepared = if action == "inline-comment" {
         let (reader, git_dir) = @repository.open_repository_read(
@@ -764,20 +781,39 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             ),
             action == "delete-comment",
           )
-        } else if action == "retarget" {
+        } else if action == "edit-header" || action == "retarget" {
+          let target = form.get("target").unwrap_or(mr.target)
+          retargeted = target != mr.target
           @collaboration.update_merge_request(
             pool,
             scope,
             git_dir,
             actor,
             mr,
-            mr.title,
+            if action == "edit-header" {
+              form.get("title").unwrap_or("")
+            } else {
+              mr.title
+            },
             mr.description,
-            form.get("target").unwrap_or(""),
+            target,
             @web_context.positive_resource_number(
               form.get("edit_version").unwrap_or(""),
             ),
             authorize_checks=true,
+          )
+        } else if action == "edit-body" {
+          @collaboration.edit_merge_request(
+            pool,
+            scope,
+            actor,
+            mr,
+            "edit",
+            mr.title,
+            form.get("description").unwrap_or(""),
+            expected=@web_context.positive_resource_number(
+              form.get("edit_version").unwrap_or(""),
+            ),
           )
         } else if action == "request-review" {
           let current = @collaboration.refresh_merge_request(
@@ -876,68 +912,34 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           number,
           Some(message),
           review_body,
+          "",
+          Map([]),
         )
         return
       }
-      @domain.BadRequest(message~) =>
-        if action == "inline-comment" || action == "retarget" {
-          inline_error = Some(message)
-        } else {
-          raise @domain.BadRequest(message~)
-        }
-      err =>
-        if action == "retarget" {
-          match err {
-            @gitops.Failure(message~) => inline_error = Some(message)
-            _ => raise err
-          }
-        } else {
-          raise err
-        }
-    }
-    if inline_error is Some(_) && action == "retarget" {
-      let mr = @collaboration.require_merge_request(pool, scope, number)
-      let (reader, git_dir) = @repository.open_repository_read(
-        pool,
-        root,
-        Some(actor),
-        scope,
-      )
-      defer reader.close()
-      let branches = @domain.split_lines(
-        @gitops.merge_git(git_dir, [
-          "for-each-ref", "--format=%(refname:strip=2)", "--count=1000", "refs/heads/",
-        ]),
-      )
-      @repository.authorize_repository(
-        pool,
-        actor,
-        scope.repo,
-        @repository.Write,
-      )
-      reader.close()
-      let base = "\{@web_ui.repo_link(repo)}/merge-requests/\{number}"
-      res.send_html(
-        @web_ui.layout(
-          "Change target branch",
-          assets,
-          Html(b => {
-            b <+
-              "<a href=\"\{base}\">Back to merge request</a><h1>Change target branch</h1>"
-            b <+
-              "\{render_merge_target_form(base, @web_context.request_form_token(req, "merge-requests"), branches, mr.source, form.get("target").unwrap_or(""), form.get("edit_version").unwrap_or(""), inline_error)}"
-          }),
-          current_user=Some(actor),
-          navigation=@web_ui.RepositoryNavigation(
-            repo,
-            "merge-requests",
-            @identity.can_manage_team(pool, actor, scope.team_id),
-          ),
-        ),
-        status=400,
-        headers=@web_context.private_page_headers(),
-      )
-      return
+      @domain.BadRequest(message~) | @gitops.Failure(message~) if [
+          "edit-header", "edit-body", "retarget",
+        ].contains(action) => {
+        send_merge_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          Some(message),
+          None,
+          if action == "edit-body" {
+            "body"
+          } else {
+            "header"
+          },
+          form,
+        )
+        return
+      }
+      @domain.BadRequest(message~) if action == "inline-comment" =>
+        inline_error = Some(message)
+      err => raise err
     }
     if inline_error is Some(_) {
       let scope = @repository.repository_scope(pool, actor, repo)
@@ -973,6 +975,25 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         } else {
           "?discussion=\{id}#discussion-\{id}"
         }
+      } else if action == "edit-header" || action == "edit-body" {
+        let tab = req.query().get("tab").unwrap_or("discussion")
+        let query = if retargeted {
+          "?tab=" + @web_context.url_escape_path(tab)
+        } else {
+          "?tab=" +
+          @web_context.url_escape_path(tab) +
+          req
+          .query()
+          .get("version")
+          .map(v => "&version=" + @web_context.url_escape_path(v))
+          .unwrap_or("") +
+          req
+          .query()
+          .get("commit")
+          .map(v => "&commit=" + @web_context.url_escape_path(v))
+          .unwrap_or("")
+        }
+        query + (if action == "edit-body" { "#pr-body" } else { "" })
       } else {
         ""
       })
