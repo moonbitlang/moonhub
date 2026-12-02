@@ -81,22 +81,9 @@ fn render_check_approval(
 }
 
 ///|
-fn render_merge_checks(
-  repo : @domain.RepoId,
-  base : String,
-  number : Int64,
-  csrf : String,
-  revision : @collaboration.MergeRevision?,
+fn ordered_merge_checks(
   checks : Array[@collaboration.MergeCheckDetail],
-  can_run : Bool,
-  rerun_changes : Map[Int64, @runtime.RerunEnvironmentChange],
-) -> @moonback.Html {
-  let version = revision.map(value => value.version).unwrap_or(0L)
-  let query = if version > 0L {
-    "?tab=checks&version=\{version}"
-  } else {
-    "?tab=checks"
-  }
+) -> Array[@collaboration.MergeCheckDetail] {
   let sorted_checks = checks.copy()
   sorted_checks.sort_by((a, b) => {
     let a_required = a.whole_required ||
@@ -113,6 +100,74 @@ fn render_merge_checks(
       1
     }
   })
+  sorted_checks
+}
+
+///|
+fn render_check_state(state : String) -> @moonback.Html {
+  let (tone, icon) = match state {
+    "success" => ("passed", "check")
+    "awaiting_approval" | "pending" | "waiting" | "queued" | "running" =>
+      ("pending", "history")
+    "failure"
+    | "error"
+    | "timed_out"
+    | "lost"
+    | "missing"
+    | "ambiguous"
+    | "action_required" => ("failed", "x")
+    _ => ("neutral", "circle-dot")
+  }
+  Html(b => {
+    b <+
+      "<span class=\"mr-state mr-check-state\" data-state=\"\{state}\" data-tone=\"\{tone}\"><span class=\"ui-icon\" data-icon=\"\{icon}\" aria-hidden=\"true\"></span>\{check_state_label(state)}</span>"
+  })
+}
+
+///|
+fn render_check_results(
+  results : Array[@collaboration.MergeCheckResult],
+  run_url : String?,
+) -> @moonback.Html {
+  Html(b => {
+    if !results.is_empty() {
+      b <+ "<ul class=\"mr-check-results\">"
+      for result in results {
+        b <+
+          "<li><span class=\"mr-check-result-name\"><span class=\"muted\">\{if result.kind == "job" { "Job" } else { "Check" }}</span>"
+        if run_url is Some(url) && result.job_id is Some(job) {
+          b <+
+            "<a href=\"\{url}?job=\{job.to_string()}#job-\{job.to_string()}\">\{result.name}</a>"
+        } else {
+          b <+ "<span>\{result.name}</span>"
+        }
+        if result.required {
+          b <+ "<span class=\"muted\">Required</span>"
+        }
+        b <+ "</span>\{render_check_state(result.state)}</li>"
+      }
+      b <+ "</ul>"
+    }
+  })
+}
+
+///|
+fn render_merge_checks(
+  repo : @domain.RepoId,
+  base : String,
+  number : Int64,
+  csrf : String,
+  revision : @collaboration.MergeRevision?,
+  checks : Array[@collaboration.MergeCheckDetail],
+  can_run : Bool,
+  rerun_changes : Map[Int64, @runtime.RerunEnvironmentChange],
+) -> @moonback.Html {
+  let version = revision.map(value => value.version).unwrap_or(0L)
+  let query = if version > 0L {
+    "?tab=checks&version=\{version}"
+  } else {
+    "?tab=checks"
+  }
   let repo_url = @web_ui.repo_link(repo)
   Html(b => {
     b <+
@@ -123,9 +178,9 @@ fn render_merge_checks(
     }
     b <+ "<p class=\"muted\">\{checks_rollup(checks)}</p>"
     b <+ "\{render_check_approval(base, csrf, version, checks, can_run, query)}"
-    for check in sorted_checks {
+    for check in ordered_merge_checks(checks) {
       b <+
-        "<article class=\"mr-check-workflow\"><header><div class=\"mr-checks-heading\"><h3>\{check.name}</h3><span class=\"mr-state\" data-state=\"\{check.state}\">\{check_state_label(check.state)}</span></div>"
+        "<article class=\"mr-check-workflow\"><header><div class=\"mr-checks-heading\"><h3>\{check.name}</h3>\{render_check_state(check.state)}</div>"
       if check.name != check.path {
         b <+ "<p class=\"path muted\">\{check.path}</p>"
       }
@@ -166,25 +221,7 @@ fn render_merge_checks(
         b <+ "<p class=\"flash-error\" role=\"alert\">\{check.error}</p>"
       }
       b <+ "</header>"
-      if !check.results.is_empty() {
-        b <+ "<ul class=\"mr-check-results\">"
-        for result in check.results {
-          b <+
-            "<li><span class=\"mr-check-result-name\"><span class=\"muted\">\{if result.kind == "job" { "Job" } else { "Check" }}</span>"
-          if run_url is Some(url) && result.job_id is Some(job) {
-            b <+
-              "<a href=\"\{url}?job=\{job.to_string()}#job-\{job.to_string()}\">\{result.name}</a>"
-          } else {
-            b <+ "<span>\{result.name}</span>"
-          }
-          if result.required {
-            b <+ "<span class=\"muted\">Required</span>"
-          }
-          b <+
-            "</span><span class=\"mr-state\" data-state=\"\{result.state}\">\{check_state_label(result.state)}</span></li>"
-        }
-        b <+ "</ul>"
-      }
+      b <+ "\{render_check_results(check.results, run_url)}"
       b <+ "</article>"
     }
     b <+ "</section>"
@@ -311,18 +348,37 @@ fn render_merge_box(
         "<li><span class=\"mr-merge-indicator\" data-tone=\"\{review_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{review_icon}\"></span></span><div><h3>\{review_title}</h3><p>\{approved.to_string()} \{if approved == 1L { "approval" } else { "approvals" }} · \{required.to_string()} required</p></div></li>"
     }
     b <+
-      "<li><span class=\"mr-merge-indicator\" data-tone=\"\{checks_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{checks_icon}\"></span></span><div><div class=\"mr-merge-checks-heading\"><h3>\{checks_title}</h3><a href=\"\{base}\{checks_query}\">View checks</a></div><p>\{rollup}</p>"
-    for check in checks {
-      if check.whole_required && check.state != "success" {
-        b <+
-          "<p class=\"mr-required-result\">\{check_state_label(check.state)} · \{check.path} · Required</p>"
-      }
-      for result in check.results {
-        if result.required && result.state != "success" {
-          b <+
-            "<p class=\"mr-required-result\">\{check_state_label(result.state)} · \{check.path} · \{result.name} · Required \{result.kind}</p>"
+      "<li><span class=\"mr-merge-indicator\" data-tone=\"\{checks_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{checks_icon}\"></span></span><div><div class=\"mr-merge-checks-heading\"><h3>\{checks_title}</h3><a href=\"\{base}\{checks_query}\">View checks</a></div>"
+    if checks.is_empty() {
+      b <+ "<p>\{rollup}</p>"
+    } else {
+      let repo_url = @web_ui.repo_link(repo)
+      b <+
+        "<details class=\"mr-merge-checks\" open><summary aria-label=\"Check results, \{rollup}\"><span class=\"ui-icon\" data-icon=\"chevron-right\" aria-hidden=\"true\"></span>\{rollup}</summary><ul class=\"mr-merge-workflows\">"
+      for check in ordered_merge_checks(checks) {
+        let requirement = if check.whole_required {
+          "Required"
+        } else if check.recorded_required {
+          "Recorded as required"
+        } else if check.results.iter().any(result => result.required) {
+          "Includes required results"
+        } else {
+          "Optional"
         }
+        let run_url = check.run_number.map(number => {
+          "\{repo_url}/pipelines/\{number}"
+        })
+        b <+
+          "<li><div class=\"mr-merge-workflow-heading\"><span class=\"mr-check-result-name\">"
+        if run_url is Some(url) {
+          b <+ "<a href=\"\{url}\">\{check.name}</a>"
+        } else {
+          b <+ "<span>\{check.name}</span>"
+        }
+        b <+
+          "<span class=\"muted\">\{requirement}</span></span>\{render_check_state(check.state)}</div>\{render_check_results(check.results, run_url)}</li>"
       }
+      b <+ "</ul></details>"
     }
     b <+
       "\{render_check_approval(base, csrf, version, checks, can_run_checks, "")}</div></li><li><span class=\"mr-merge-indicator\" data-tone=\"\{branch_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{branch_icon}\"></span></span><div><h3>\{branch_title}</h3>"
