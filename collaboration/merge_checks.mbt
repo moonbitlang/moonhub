@@ -281,17 +281,26 @@ fn merge_checks_readiness(
       )
     }
     let missing = client.query_opt(
-      "SELECT b.workflow_path, COALESCE(c.state, '') AS state FROM branch_required_check b JOIN merge_request m ON m.id = ? LEFT JOIN merge_check c ON c.merge_request_id = m.id AND c.version = m.current_version AND c.generation = m.check_generation AND c.workflow_path = b.workflow_path WHERE b.repository_id = ? AND b.branch = ? AND b.whole_workflow = 1 AND (c.id IS NULL OR c.state <> 'completed' OR c.conclusion <> 'success') ORDER BY b.workflow_path LIMIT 1",
+      "SELECT b.workflow_path, COALESCE(c.state, '') AS state FROM branch_required_check b JOIN merge_request m ON m.id = ? LEFT JOIN merge_check c ON c.merge_request_id = m.id AND c.version = m.current_version AND c.generation = m.check_generation AND c.workflow_path = b.workflow_path WHERE b.repository_id = ? AND b.branch = ? AND b.whole_workflow = 1 AND (c.id IS NULL OR c.state <> 'completed' OR c.conclusion <> 'success') ORDER BY CASE WHEN c.state IN ('awaiting_approval', 'completed', 'error') THEN 0 ELSE 1 END, b.workflow_path LIMIT 1",
       params=[mr.id, scope.id, mr.target],
     )
-    if missing is Some(row) {
+    let whole = if missing is Some(row) {
       let path : String = row.get_name("workflow_path")
       incomplete_required_check(
         row.get_name("state"),
         "Required check has not passed: " + path,
       )
     } else {
-      named_results_readiness(client, scope, mr)
+      Ready
+    }
+    if whole is Blocked(_, _) {
+      return whole
+    }
+    let named = named_results_readiness(client, scope, mr)
+    if named is Blocked(_, _) || whole is Ready {
+      named
+    } else {
+      whole
     }
   })
 }

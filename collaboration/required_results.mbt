@@ -57,6 +57,7 @@ fn named_results_readiness(
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
 ) -> MergeReadiness raise {
+  let mut waiting = Ready
   for
     rule in client.query_all(
       "SELECT * FROM branch_required_result WHERE repository_id=? AND branch=? ORDER BY workflow_path,kind,name",
@@ -85,27 +86,34 @@ fn named_results_readiness(
       []
     }
     let state = run.map(row => (row.get_name("state") : String)).unwrap_or("")
-    if rows.is_empty() {
+    let readiness = if rows.is_empty() {
       let message = if state == "completed" || state == "error" {
         "Required result is missing: " + label
       } else {
         "Waiting for required result: " + label
       }
-      return incomplete_required_check(state, message)
-    }
-    if rows.length() != 1 {
-      return Blocked("checks_failed", "Required result is ambiguous: " + label)
-    }
-    let status : String = rows[0].get_name("status")
-    if status != "completed" ||
-      (rows[0].get_name("conclusion") : String) != "success" {
-      let message = "Required result has not passed: " + label
-      return if ["completed", "cancelled", "lost", "timed_out"].contains(status) {
-        Blocked("checks_failed", message)
+      incomplete_required_check(state, message)
+    } else if rows.length() != 1 {
+      Blocked("checks_failed", "Required result is ambiguous: " + label)
+    } else {
+      let status : String = rows[0].get_name("status")
+      if status == "completed" &&
+        (rows[0].get_name("conclusion") : String) == "success" {
+        Ready
       } else {
-        incomplete_required_check(state, message)
+        let message = "Required result has not passed: " + label
+        if ["completed", "cancelled", "lost", "timed_out"].contains(status) {
+          Blocked("checks_failed", message)
+        } else {
+          incomplete_required_check(state, message)
+        }
       }
     }
+    match readiness {
+      Blocked(_, _) => return readiness
+      Waiting(_, _) if waiting is Ready => waiting = readiness
+      _ => ()
+    }
   }
-  Ready
+  waiting
 }
