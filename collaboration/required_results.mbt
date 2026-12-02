@@ -31,6 +31,27 @@ fn required_result_strings(
 }
 
 ///|
+fn merge_result_rows(
+  client : @database.DbClient,
+  repository : Int64,
+  run_id : Int64,
+  candidate : String,
+  kind : String,
+) -> Array[@database.DbRow] raise {
+  if kind == "job" {
+    client.query_all(
+      "SELECT j.id AS job_id, j.job_key, json_extract(COALESCE(d.definition_json,(SELECT value FROM json_each(r.definition_json,'$.jobs') WHERE json_extract(value,'$.id')=j.job_key)),'$.name') AS name, j.status, COALESCE(j.conclusion,'') AS conclusion FROM pipeline_job j JOIN pipeline_run r ON r.id=j.run_id LEFT JOIN pipeline_job_definition d ON d.job_id=j.id WHERE j.run_id=? ORDER BY j.ordinal,j.id",
+      params=[run_id],
+    )
+  } else {
+    client.query_all(
+      "SELECT a.job_id, '' AS job_key, k.name, CASE WHEN a.status='completed' AND a.conclusion NOT IN ('cancelled','lost','timed_out') THEN k.status ELSE 'pending' END AS status, k.conclusion FROM pipeline_check_run k JOIN pipeline_job_attempt a ON a.id=k.attempt_id WHERE k.repository_id=? AND k.run_id=? AND k.head_sha=? AND a.number=(SELECT MAX(n.number) FROM pipeline_job_attempt n WHERE n.job_id=a.job_id) ORDER BY k.id",
+      params=[repository, run_id, candidate],
+    )
+  }
+}
+
+///|
 fn named_results_blocker(
   client : @database.DbClient,
   scope : @repository.RepositoryScope,
@@ -48,26 +69,28 @@ fn named_results_blocker(
     // The current revision/generation and check's latest run identify the exact
     // candidate. Never accept an identically named result from a branch run.
     let run = client.query_opt(
-      "SELECT r.id,r.commit_sha FROM merge_check c JOIN merge_request m ON m.id=c.merge_request_id JOIN pipeline_run r ON r.merge_check_id=c.id AND r.number=c.run_number AND r.repository_id=m.repository_id WHERE m.id=? AND c.version=m.current_version AND c.generation=m.check_generation AND c.workflow_path=?",
+      "SELECT r.id,r.commit_sha,c.state FROM merge_check c JOIN merge_request m ON m.id=c.merge_request_id LEFT JOIN pipeline_run r ON r.merge_check_id=c.id AND r.number=c.run_number AND r.repository_id=m.repository_id WHERE m.id=? AND c.version=m.current_version AND c.generation=m.check_generation AND c.workflow_path=?",
       params=[mr.id, path],
     )
-    guard run is Some(run) else {
-      return "Required result is missing: " + label
-    }
-    let run_id : Int64 = run.get_name("id")
-    let rows = if kind == "job" {
-      client.query_all(
-        "SELECT j.status,COALESCE(j.conclusion,'') conclusion FROM pipeline_job j JOIN pipeline_run r ON r.id=j.run_id LEFT JOIN pipeline_job_definition d ON d.job_id=j.id WHERE j.run_id=? AND json_extract(COALESCE(d.definition_json,(SELECT value FROM json_each(r.definition_json,'$.jobs') WHERE json_extract(value,'$.id')=j.job_key)),'$.name')=?",
-        params=[run_id, name],
-      )
+    let rows = if run is Some(run) &&
+      (run.get_name("id") : Int64?) is Some(run_id) {
+      merge_result_rows(
+        client,
+        scope.id,
+        run_id,
+        run.get_name("commit_sha"),
+        kind,
+      ).filter(row => (row.get_name("name") : String?) == Some(name))
     } else {
-      client.query_all(
-        "SELECT CASE WHEN a.status='completed' AND a.conclusion NOT IN ('cancelled','lost','timed_out') THEN k.status ELSE 'pending' END status,k.conclusion FROM pipeline_check_run k JOIN pipeline_job_attempt a ON a.id=k.attempt_id WHERE k.repository_id=? AND k.run_id=? AND k.head_sha=? AND k.name=? AND a.number=(SELECT MAX(n.number) FROM pipeline_job_attempt n WHERE n.job_id=a.job_id)",
-        params=[scope.id, run_id, (run.get_name("commit_sha") : String), name],
-      )
+      []
     }
     if rows.is_empty() {
-      return "Required result is missing: " + label
+      let state = run.map(row => (row.get_name("state") : String)).unwrap_or("")
+      return if state == "completed" || state == "error" {
+        "Required result is missing: " + label
+      } else {
+        "Waiting for required result: " + label
+      }
     }
     if rows.length() != 1 {
       return "Required result is ambiguous: " + label

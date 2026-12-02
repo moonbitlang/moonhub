@@ -692,6 +692,13 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       form.get("merge_request").unwrap_or(""),
     )
     let number = pipeline_number(req)
+    let query = if form.get("tab") == Some("checks") {
+      @runtime.merge_check_context(pool, actor, scope.repo, number)
+      .map(context => "?tab=checks&version=\{context.version}")
+      .unwrap_or("?tab=checks")
+    } else {
+      ""
+    }
     ignore(
       @pipeline.rerun_run(
         pool,
@@ -721,7 +728,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     res.send_void(
       status=303,
       headers=@web_context.private_page_headers(
-        location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr_number}",
+        location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr_number}\{query}",
       ),
     )
   })

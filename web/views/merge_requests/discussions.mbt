@@ -15,7 +15,7 @@ fn render_discussion_comment(
   let permalink = conversation.map(query => query + "&").unwrap_or("")
   Html(b => {
     b <+
-      "<div class=\"discussion-comment\" id=\"comment-\{item.id.to_string()}\"><div class=\"mr-event-heading\"><strong>\{item.actor}</strong>\{@web_ui.timestamp(item.created_at)}<a href=\"\{base}?\{permalink}discussion=\{discussion.to_string()}&amp;comment=\{item.id.to_string()}#comment-\{item.id.to_string()}\">#\{item.id.to_string()}</a></div>"
+      "<div class=\"discussion-comment\" id=\"comment-\{item.id.to_string()}\"><div class=\"mr-event-heading\"><strong>\{item.actor}</strong>\{@web_ui.timestamp(item.created_at, relative=conversation is Some(_))}<a href=\"\{base}?\{permalink}discussion=\{discussion.to_string()}&amp;comment=\{item.id.to_string()}#comment-\{item.id.to_string()}\">#\{item.id.to_string()}</a></div>"
     if item.kind == "comment_deleted" {
       b <+ "<p class=\"muted\">Comment deleted.</p>"
     } else {
@@ -121,7 +121,7 @@ fn render_merge_discussion(
       b <+
         "<li>\{render_discussion_comment(repo, base, csrf, user, reply, id, contributor, manager, conversation, latest)}</li>"
     }
-    b <+ "</ol><div class=\"mr-actions\">"
+    b <+ "</ol><div class=\"mr-actions discussion-controls\">"
     if discussion.can_resolve {
       let action = if discussion.resolved {
         "reopen-discussion"
@@ -131,7 +131,9 @@ fn render_merge_discussion(
       b <+
         "<form method=\"post\" action=\"\{base}/\{action}\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"discussion\" value=\"\{id.to_string()}\"><input type=\"hidden\" name=\"state_version\" value=\"\{discussion.state_version.to_string()}\"><button class=\"secondary-button\" type=\"submit\">\{if discussion.resolved { "Reopen discussion" } else { "Resolve discussion" }}</button></form>"
     }
-    b <+ "</div>"
+    if conversation is None {
+      b <+ "</div>"
+    }
     if contributor {
       b <+
         "<details class=\"discussion-reply\"><summary>Reply</summary><form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/reply\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"discussion\" value=\"\{id.to_string()}\"><input type=\"hidden\" name=\"version\" value=\"\{discussion.version.to_string()}\"><label class=\"field\"><span>Reply to discussion #\{id.to_string()}</span><textarea name=\"body\" rows=\"3\" maxlength=\"20000\" required></textarea></label>"
@@ -140,6 +142,9 @@ fn render_merge_discussion(
           "<p class=\"muted\">Replying keeps this discussion resolved. Use Reopen discussion to mark it unresolved.</p>"
       }
       b <+ "<button type=\"submit\">Send reply</button></form></details>"
+    }
+    if conversation is Some(_) {
+      b <+ "</div>"
     }
     if card {
       b <+ "</article>"

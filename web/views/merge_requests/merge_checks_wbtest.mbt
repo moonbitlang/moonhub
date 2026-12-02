@@ -229,7 +229,7 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     assert_eq(blocked.code, 400)
     assert_true(current.contains("role=\"alert\""))
-    assert_true(current.contains("Required result is missing"))
+    assert_true(current.contains("Waiting for required result"))
     assert_true(current.contains("Approve and run checks"))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
@@ -241,8 +241,9 @@ async test "MR workflow settings and execution approval require current authoriz
       303,
     )
     assert_true(@pipeline.run_next_merge_check(pool, root))
+    let checks_url = detail + "?tab=checks&version=1"
     let (_, queued) = @web_testkit.http_get_path_with_cookie(
-      port, detail, alice,
+      port, checks_url, alice,
     )
     assert_true(queued.contains("Queued"))
     assert_true(queued.contains("/alice/demo/pipelines/1"))
@@ -268,7 +269,7 @@ async test "MR workflow settings and execution approval require current authoriz
     let rerun_label = ">Rerun check</button>"
     let saved_label = ">Rerun with saved runner images</button>"
     let (_, cancelled) = @web_testkit.http_get_path_with_cookie(
-      port, detail, alice,
+      port, checks_url, alice,
     )
     assert_true(cancelled.contains(rerun_label))
     assert_false(cancelled.contains(saved_label))
@@ -290,16 +291,24 @@ async test "MR workflow settings and execution approval require current authoriz
       )
     })
     let (_, missing_image) = @web_testkit.http_get_path_with_cookie(
-      port, detail, alice,
+      port, checks_url, alice,
     )
     assert_true(missing_image.contains(rerun_label))
     assert_false(missing_image.contains(saved_label))
     assert_true(missing_image.contains("A saved runner image is unavailable."))
+    assert_true(missing_image.contains("data-state=\"missing\""))
+    assert_true(missing_image.contains("#job-"))
+    let (_, rollup) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
     assert_true(
-      missing_image.contains(
+      rollup.contains(
         "Required result is missing: .github/workflows/build.yml :: check :: coverage",
       ),
     )
+    assert_true(rollup.contains("1 passed"))
+    assert_true(rollup.contains("?tab=checks&amp;version=1"))
+    assert_false(rollup.contains(rerun_label))
 
     let coordinator = @runtime.Coordinator::new(pool)
     let provider = coordinator.create_provider(
@@ -320,12 +329,12 @@ async test "MR workflow settings and execution approval require current authoriz
       }
     })
     let (_, with_options) = @web_testkit.http_get_path_with_cookie(
-      port, detail, alice,
+      port, checks_url, alice,
     )
     assert_true(with_options.contains("<summary>Rerun options</summary>"))
     assert_true(with_options.contains(saved_label))
     let (_, member_options) = @web_testkit.http_get_path_with_cookie(
-      port, detail, bob,
+      port, checks_url, bob,
     )
     assert_false(member_options.contains(rerun_label))
     assert_false(member_options.contains(saved_label))
@@ -335,17 +344,16 @@ async test "MR workflow settings and execution approval require current authoriz
       ).0.code,
       403,
     )
-    assert_eq(
-      @web_testkit.http_post_path_with_cookie(
-        port,
-        rerun_path,
-        "csrf_token=\{manager_csrf}&merge_request=1",
-        alice,
-      ).0.code,
-      303,
+    let (rerun, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      rerun_path,
+      "csrf_token=\{manager_csrf}&merge_request=1&tab=checks",
+      alice,
     )
+    assert_eq(rerun.code, 303)
+    assert_eq(rerun.headers.get("location"), Some(checks_url))
     let (_, latest) = @web_testkit.http_get_path_with_cookie(
-      port, detail, alice,
+      port, checks_url, alice,
     )
     assert_true(latest.contains("/alice/demo/pipelines/2"))
     let second_run_url = "/alice/demo/pipelines/2"

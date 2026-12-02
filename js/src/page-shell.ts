@@ -219,7 +219,7 @@ export function mountShell(signal: AbortSignal) {
     source.addEventListener('change', validate, { signal }); target.addEventListener('change', validate, { signal }); validate();
   }
   const actor = document.querySelector('.account-identity span')?.textContent ?? '';
-  for (const form of document.querySelectorAll<HTMLFormElement>('.mr-form, form[data-release-draft]')) {
+  for (const form of document.querySelectorAll<HTMLFormElement>('.mr-form:not([data-no-draft]), form[data-release-draft]')) {
     const releaseDraft = form.hasAttribute('data-release-draft');
     const contentFields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name=tag], input[name=title], textarea[name=description], textarea[name=body]')];
     const fields: (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[] = [...contentFields, ...(form.hasAttribute('data-inline-form') ? form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name=path], input[name=start_line], input[name=end_line], select[name=side], input[name=document_id], input[name=file_id], input[name=hunk_id], input[name=diff_page], input[name=mode], input[name=ignore_comments], input[name=ignore_tests]') : [])];

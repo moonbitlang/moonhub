@@ -371,7 +371,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       None
     }
     let tab = req.query().get("tab").unwrap_or("discussion")
-    guard tab == "discussion" || tab == "commits" || tab == "changes" else {
+    guard ["discussion", "commits", "checks", "changes"].contains(tab) else {
       raise @domain.BadRequest(message="invalid merge request tab")
     }
     let selected_commit = req
@@ -510,15 +510,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       }
     }
     @repository.authorize_repository(pool, actor, scope.repo, Read)
-    let current = if mr.version > 0L {
-      Some(@collaboration.merge_revision(pool, mr))
-    } else {
-      None
-    }
     let blocker = if !stale.is_empty() {
       stale
-    } else if current is Some(revision) {
-      @collaboration.merge_blocker(pool, scope, mr, revision)
+    } else if tab == "discussion" &&
+      selected == mr.version &&
+      revision is Some(value) {
+      @collaboration.merge_blocker(pool, scope, mr, value)
     } else {
       "Comparison is not available; refresh to retry."
     }
@@ -566,14 +563,26 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       )
     }
     let feedback_count = @collaboration.merge_conversation_count(pool, mr)
-    let (approved, _) = @collaboration.merge_review_counts(pool, scope, mr)
+    let (approved, requested_changes) = @collaboration.merge_review_counts(
+      pool, scope, mr,
+    )
     let clone = @repository.effective_ssh_endpoint(pool, addresses).map(endpoint => {
       endpoint.clone_url(scope.repo)
     })
-    let checks = @collaboration.merge_checks(pool, mr, version=selected)
+    let checks = if tab == "discussion" || tab == "checks" {
+      @collaboration.merge_check_details(
+        pool,
+        scope,
+        mr,
+        selected,
+        include_jobs=tab == "checks",
+      )
+    } else {
+      []
+    }
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
     let rerun_changes = if manager &&
-      tab == "discussion" &&
+      tab == "checks" &&
       selected == mr.version &&
       mr.status == "open" &&
       !mr.draft &&
@@ -583,7 +592,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         actor,
         scope.repo,
         checks.filter_map(check => {
-          if check.state == "completed" {
+          if check.completed {
             check.run_number
           } else {
             None
@@ -631,7 +640,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         structured_view,
         blocker,
         approved,
+        requested_changes,
         @collaboration.required_merge_approvals(pool, scope, mr.target),
+        !stale.is_empty(),
         @collaboration.merge_self_approval_allowed(pool, mr),
         @repository.can_access_repository(
           pool,
@@ -680,7 +691,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       number,
       None,
       None,
-      req.query().get("edit").unwrap_or(""),
+      req
+      .query()
+      .get("edit")
+      .filter(mode => ["header", "body"].contains(mode))
+      .unwrap_or(""),
       Map([]),
     )
   })
@@ -815,6 +830,13 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         } else if action == "edit-header" || action == "retarget" {
           let target = form.get("target").unwrap_or(mr.target)
           retargeted = target != mr.target
+          if retargeted && req.query().get("version") is Some(value) {
+            guard @web_context.positive_resource_number(value) == mr.version else {
+              raise @domain.BadRequest(
+                message="Select the latest version to change the target branch.",
+              )
+            }
+          }
           @collaboration.update_merge_request(
             pool,
             scope,
@@ -1017,6 +1039,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         } else {
           "?\{view}discussion=\{id}#discussion-\{id}"
         }
+      } else if action == "approve-checks" &&
+        req.query().get("tab") == Some("checks") {
+        let version = @web_context.positive_resource_number(
+          form.get("version").unwrap_or(""),
+        )
+        "?tab=checks&version=\{version}"
       } else if action == "edit-header" || action == "edit-body" {
         let tab = req.query().get("tab").unwrap_or("discussion")
         let query = if retargeted {
