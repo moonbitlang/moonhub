@@ -273,27 +273,37 @@ pub async fn rerun_run(
   let previous = @runtime.get_run(pool, actor, repo, number)
   guard previous.state is Completed else {
     raise @domain.BadRequest(
-      message="only completed pipeline runs can be rerun",
+      message="This run is still in progress. Wait for it to finish, then retry.",
     )
   }
   @repository.with_repository_write(pool, root, actor, scope, (scope, git_dir) => {
     ignore(@runtime.require_run_author(pool, actor, repo))
-    let merge_check_id : Int64 = pool.with_client(client => {
-      client
-      .query_one(
-        "SELECT COALESCE(merge_check_id, 0) AS check_id FROM pipeline_run WHERE id = ?",
-        params=[previous.id],
-      )
-      .get_name("check_id")
+    let (merge_check_id, mr_number) = pool.with_client(client => {
+      client.with_transaction(tx => {
+        let merge_check_id : Int64 = tx
+          .query_one(
+            "SELECT COALESCE(merge_check_id, 0) AS check_id FROM pipeline_run WHERE id = ?",
+            params=[previous.id],
+          )
+          .get_name("check_id")
+        let mr_number = if merge_check_id == 0L {
+          None
+        } else {
+          Some(
+            require_rerunnable_merge_check(
+              tx,
+              scope.id,
+              merge_check_id,
+              previous.number,
+              failed_only,
+            ),
+          )
+        }
+        (merge_check_id, mr_number)
+      })
     })
-    if merge_check_id != 0L {
-      validate_merge_check_rerun(
-        pool,
-        scope,
-        git_dir,
-        merge_check_id,
-        previous.number,
-      )
+    if mr_number is Some(number) {
+      validate_merge_check_rerun_refs(pool, scope, git_dir, number)
     }
     let pin = "refs/moonhub/pipelines/" + @identity.random_hex(16)
     let mut committed = false
@@ -321,33 +331,48 @@ pub async fn rerun_run(
     })
     ignore(@runtime.require_run_author(pool, actor, repo))
     let run = pool.with_client(client => {
-      client.with_transaction(tx => {
-        let rerun = insert_run_snapshot(
-          tx,
-          scope.id,
-          actor.id,
-          previous.workflow_path,
-          previous.workflow_name,
-          previous.source_branch,
-          previous.commit_sha,
-          pin,
-          previous.workflow_source,
-          previous.definition,
-          definition_version=previous.definition_version,
-          context=previous.context,
-          merge_check_id~,
-          cache_scope_source=previous.id,
-          capture_variables=false,
-          failed_only~,
-        )
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT current.id,pinned.environment_json FROM pipeline_job current JOIN pipeline_job old ON old.job_key=current.job_key JOIN pipeline_job_environment pinned ON pinned.job_id=old.id WHERE current.run_id=? AND old.run_id=?",
-            params=[rerun.id, previous.id],
-          ),
-        )
-        rerun
-      })
+      client.with_transaction(
+        tx => {
+          if merge_check_id != 0L {
+            // The pull request may have changed while the Git commands ran.
+            ignore(
+              require_rerunnable_merge_check(
+                tx,
+                scope.id,
+                merge_check_id,
+                previous.number,
+                failed_only,
+              ),
+            )
+          }
+          let rerun = insert_run_snapshot(
+            tx,
+            scope.id,
+            actor.id,
+            previous.workflow_path,
+            previous.workflow_name,
+            previous.source_branch,
+            previous.commit_sha,
+            pin,
+            previous.workflow_source,
+            previous.definition,
+            definition_version=previous.definition_version,
+            context=previous.context,
+            merge_check_id~,
+            cache_scope_source=previous.id,
+            capture_variables=false,
+            failed_only~,
+          )
+          ignore(
+            tx.execute(
+              "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT current.id,pinned.environment_json FROM pipeline_job current JOIN pipeline_job old ON old.job_key=current.job_key JOIN pipeline_job_environment pinned ON pinned.job_id=old.id WHERE current.run_id=? AND old.run_id=?",
+              params=[rerun.id, previous.id],
+            ),
+          )
+          rerun
+        },
+        immediate=true,
+      )
     })
     committed = true
     run

@@ -134,6 +134,19 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     assert_true(run_page.contains("Pull request !1, version 1"))
     assert_true(run_page.contains("/alice/demo/merge-requests/1?version=1"))
+    let run_url = "/alice/demo/pipelines/1"
+    let run_csrf = @web_testkit.extract_attr(
+      run_page, "name=\"csrf_token\"", "value=\"",
+    )
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(
+        port,
+        run_url + "/cancel",
+        "csrf_token=" + run_csrf,
+        alice,
+      ).0.code,
+      303,
+    )
     ignore(
       @test_support.merge_test_commit(
         dir,
@@ -142,6 +155,19 @@ async test "MR workflow settings and execution approval require current authoriz
         "new version\n",
         preserve_files=true,
       ),
+    )
+    let (rerun_response, rerun_body) = @web_testkit.http_post_path_with_cookie(
+      port,
+      run_url + "/rerun",
+      "csrf_token=" + run_csrf,
+      alice,
+    )
+    assert_eq(rerun_response.code, 400)
+    assert_true(rerun_body.contains("data-run-url=\"\{run_url}\""))
+    assert_true(rerun_body.contains("role=\"alert\""))
+    assert_true(rerun_body.contains("The source or target branch changed."))
+    assert_true(
+      rerun_body.contains("href=\"\{detail}\">View current pull request"),
     )
     assert_eq(
       @web_testkit.http_post_path_with_cookie(

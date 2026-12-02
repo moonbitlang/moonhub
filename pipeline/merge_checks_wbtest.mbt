@@ -539,7 +539,7 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
 }
 
 ///|
-async test "MR reruns replace the gate result and older runs cannot be reused" {
+async test "MR full reruns can use older attempts without reusing their results" {
   with_merge_check_fixture((pool, root, scope, actor, mr) => {
     poll_merge_checks(pool, root)
     let coordinator = merge_check_provider(pool)
@@ -553,10 +553,13 @@ async test "MR reruns replace the gate result and older runs cannot be reused" {
       @collaboration.merge_blocker(pool, scope, mr, revision).is_empty(),
     )
     try rerun_run(pool, root, actor, protocol_repo, previous.number) catch {
-      @domain.BadRequest(_) => ()
+      @domain.BadRequest(message~) =>
+        assert_true(
+          message.contains("newer attempt of this check is queued or running"),
+        )
       err => raise err
     } noraise {
-      _ => fail("stale rerun accepted")
+      _ => fail("rerun accepted while a newer attempt was active")
     }
     finish_merge_check(coordinator, result="failure")
     assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "failure")
@@ -573,7 +576,35 @@ async test "MR reruns replace the gate result and older runs cannot be reused" {
       )
     })
     assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "failure")
-    ignore(rerun_run(pool, root, actor, protocol_repo, next.number))
+    try
+      rerun_run(
+        pool,
+        root,
+        actor,
+        protocol_repo,
+        previous.number,
+        failed_only=true,
+      )
+    catch {
+      @domain.BadRequest(message~) =>
+        assert_true(
+          message.contains("Rerun failed jobs from the latest attempt"),
+        )
+      err => raise err
+    } noraise {
+      _ => fail("rerun reused an older attempt's successful results")
+    }
+    assert_eq(
+      @collaboration.merge_checks(pool, mr)[0].run_number,
+      Some(next.number),
+    )
+    let third = rerun_run(pool, root, actor, protocol_repo, previous.number)
+    assert_eq(third.public_id, previous.public_id)
+    assert_eq(third.run_attempt, next.run_attempt + 1L)
+    assert_eq(
+      @collaboration.merge_checks(pool, mr)[0].run_number,
+      Some(third.number),
+    )
     finish_merge_check(coordinator)
     assert_eq(@collaboration.merge_blocker(pool, scope, mr, revision), "")
   })

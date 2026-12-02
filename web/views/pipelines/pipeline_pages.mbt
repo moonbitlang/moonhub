@@ -545,10 +545,14 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       ),
     )
   })
-  ctx.get("/:owner/:repo/pipelines/:number", async fn(req, res) {
-    let actor = @web_context.require_current_user(req)
-    let scope = pipeline_scope(pool, actor, req)
-    let number = pipeline_number(req)
+  async fn send_run_detail(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    actor : @domain.CurrentUser,
+    scope : @repository.RepositoryScope,
+    number : Int64,
+    rerun_error : String?,
+  ) -> Unit {
     let run = @runtime.get_run(pool, actor, scope.repo, number)
     let jobs = @runtime.list_jobs(pool, actor, scope.repo, number)
     let reasons = coordinator.queue_reasons(actor, scope.repo, number)
@@ -588,9 +592,16 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
         deployments=@runtime.job_deployments(pool, actor, scope.repo, number),
         attempts=@runtime.run_attempts(pool, actor, scope.repo, number),
         environments=coordinator.job_environments(actor, scope.repo, number),
+        rerun_error~,
       ),
+      status=if rerun_error is Some(_) { 400 } else { 200 },
       headers=@web_context.private_page_headers(),
     )
+  }
+  ctx.get("/:owner/:repo/pipelines/:number", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = pipeline_scope(pool, actor, req)
+    send_run_detail(req, res, actor, scope, pipeline_number(req), None)
   })
   ctx.post("/:owner/:repo/pipelines/:number/cancel", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
@@ -624,7 +635,13 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       scope.repo,
       number,
       failed_only=form.get("failed_only") == Some("true"),
-    )
+    ) catch {
+      @domain.BadRequest(message~) => {
+        send_run_detail(req, res, actor, scope, number, Some(message))
+        return
+      }
+      err => raise err
+    }
     res.send_void(
       status=303,
       headers=@web_context.private_page_headers(

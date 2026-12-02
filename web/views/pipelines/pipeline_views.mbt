@@ -487,6 +487,7 @@ fn render_pipeline_detail(
   deployments~ : Array[@runtime.JobDeployment] = [],
   attempts~ : Array[@runtime.Run] = [],
   environments~ : Map[String, @environment.Definition] = Map([]),
+  rerun_error~ : String? = None,
 ) -> @moonback.Html {
   let base = @web_ui.repo_link(scope.repo) +
     "/pipelines/" +
@@ -511,6 +512,15 @@ fn render_pipeline_detail(
         b <+
           "<p><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests/\{merge.number.to_string()}?version=\{merge.version.to_string()}\">Pull request !\{merge.number.to_string()}, version \{merge.version.to_string()}</a></p><p class=\"muted mr-shas\"><span>Source <code>\{merge.source_sha[:12].to_owned()}</code></span><span>Target <code>\{merge.target_sha[:12].to_owned()}</code></span></p>"
       }
+      if rerun_error is Some(message) {
+        b <+
+          "<p class=\"flash-error\" tabindex=\"-1\" autofocus><span role=\"alert\"><strong>Could not rerun.</strong> \{pipeline_html(message)}</span>"
+        if merge is Some(merge) {
+          b <+
+            " <a href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests/\{merge.number.to_string()}\">View current pull request</a>"
+        }
+        b <+ "</p>"
+      }
       if manager {
         b <+ "<div class=\"mr-actions\">"
         b <+ "<form data-run-cancel method=\"post\" action=\"\{base}/cancel\""
@@ -523,7 +533,13 @@ fn render_pipeline_detail(
           b <+ " hidden"
         }
         b <+
-          "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button type=\"submit\">Rerun snapshot</button><button type=\"submit\" name=\"failed_only\" value=\"true\">Rerun failed jobs</button></form>"
+          "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button type=\"submit\">Rerun snapshot</button>"
+        if merge is None ||
+          !attempts.any(attempt => attempt.run_attempt > run.run_attempt) {
+          b <+
+            "<button type=\"submit\" name=\"failed_only\" value=\"true\">Rerun failed jobs</button>"
+        }
+        b <+ "</form>"
         b <+ "</div>"
       }
       b <+
