@@ -150,7 +150,8 @@ fn release_handler(
           @domain.Unauthorized(message~) => (401, message)
           @domain.Forbidden(message~) => (403, message)
           @domain.NotFound(message~) => (404, message)
-          @domain.BadRequest(message~) => (422, message)
+          @domain.BadRequest(message~) | @domain.StaleVersion(message~) =>
+            (422, message)
           @releases.Conflict(message) => (409, message)
           _ => (500, @domain.internal_error_message)
         }

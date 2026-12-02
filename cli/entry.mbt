@@ -1,23 +1,59 @@
 ///|
+const TIMEOUT_MESSAGE : String = "API request timed out; check --server and network connectivity. Mutations are not retried automatically."
+
+///|
+const REQUEST_FAILED_MESSAGE : String = "CLI request failed; check --server connectivity and any input file paths/permissions. Run auth status --json to check authentication."
+
+///|
+async fn print_json_error(err : Error) -> Int32 {
+  let (code, message, status, exit_code) = match err {
+    Invalid(message) => ("invalid_input", message, None, 2)
+    InvalidResponse =>
+      ("invalid_response", "invalid API JSON response", None, 1)
+    InvalidHttpResponse(status) =>
+      ("invalid_response", "invalid API JSON response", Some(status), 1)
+    TimedOut => ("timeout", TIMEOUT_MESSAGE, None, 1)
+    Rejected(status, code, message) =>
+      (code, terminal_text(message), Some(status), 1)
+    _ => ("request_failed", REQUEST_FAILED_MESSAGE, None, 1)
+  }
+  let fields : Map[String, Json] = {
+    "code": Json(code),
+    "message": Json(message),
+  }
+  if status is Some(status) {
+    fields["status"] = ToJson::to_json(status)
+  }
+  let payload : Json = { "error": Json(fields) }
+  @stdio.stderr.write(payload.stringify() + "\n")
+  exit_code
+}
+
+///|
 /// Run the collaboration client with the same diagnostics and exit codes on
 /// native and Wasm entry points. Unexpected failures never print credentials.
 pub async fn execute(args : ArrayView[String]) -> Int32 {
+  // Parse failures have no Matches object. CLI options do not accept flag-like
+  // values as separate arguments, and everything after -- is positional.
+  let json = args
+    .iter()
+    .take_while(arg => arg != "--")
+    .any(arg => arg == "--json")
   run(args) catch {
+    err if json => print_json_error(err)
     Invalid(message) => {
       @stdio.stderr.write("moonhub: \{message}\n")
       2
     }
-    InvalidResponse => {
+    InvalidResponse | InvalidHttpResponse(_) => {
       @stdio.stderr.write("moonhub: invalid API JSON response\n")
       1
     }
     TimedOut => {
-      @stdio.stderr.write(
-        "moonhub: API request timed out; check --server and network connectivity. Mutations are not retried automatically.\n",
-      )
+      @stdio.stderr.write("moonhub: " + TIMEOUT_MESSAGE + "\n")
       1
     }
-    Rejected(status, message) => {
+    Rejected(status, code, message) => {
       @stdio.stderr.write(
         "moonhub: HTTP \{status}: \{terminal_text(message)}\n",
       )
@@ -34,7 +70,7 @@ pub async fn execute(args : ArrayView[String]) -> Int32 {
           @stdio.stderr.write(
             "Check --server, --repo OWNER/NAME and the resource number. Private resources may require additional repository access.\n",
           )
-        409 =>
+        _ if status == 409 || code == "stale_version" =>
           @stdio.stderr.write(
             "Read the latest view/list --json, inspect the changes and retry with its version, edit_version or state_version.\n",
           )
@@ -43,9 +79,7 @@ pub async fn execute(args : ArrayView[String]) -> Int32 {
       1
     }
     _ => {
-      @stdio.stderr.write(
-        "moonhub: CLI request failed; check --server connectivity and any input file paths/permissions. Run auth status --json to check authentication.\n",
-      )
+      @stdio.stderr.write("moonhub: " + REQUEST_FAILED_MESSAGE + "\n")
       1
     }
   }

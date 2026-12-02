@@ -112,7 +112,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
         false,
       )
     catch {
-      @domain.BadRequest(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("stale state version accepted")

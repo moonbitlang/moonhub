@@ -394,9 +394,17 @@ to remove the assignee. Log responses expose `next_cursor`, `has_more`
 and `complete`; request subsequent pages with `--after`. No background watch or
 automatic retry of mutations is performed.
 
-Exit codes: 0 for success/help, 1 for HTTP/transport/response failures, 2 for invalid
-CLI input. The API returns stable JSON error codes and no-store responses, and
-redacts unexpected server/Git errors. Creating/reviewing/merging through the API
+Exit codes are 0 for success/help, 1 for request or repository provisioning
+failures, and 2 for invalid CLI input. With `--json`, input and request errors
+emit one JSON object on stderr, for example
+`{"error":{"status":400,"code":"stale_version","message":"merge request changed; reload before saving"}}`.
+API responses supply the HTTP status and error code. For non-JSON errors or
+older servers that omit the code, the CLI uses a status-based fallback.
+Local errors omit `status` and use `invalid_input`, `timeout`,
+`invalid_response` or `request_failed`. A stale MR, Issue or discussion
+mutation returns HTTP 400 with `stale_version`, so clients can reread the
+affected resource and inspect its version. The API sends no-store responses
+and redacts unexpected server/Git errors. Creating/reviewing/merging through the API
 uses the same business services and per-repository write locks as the browser.
 
 ## Repository secrets

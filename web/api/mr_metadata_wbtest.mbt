@@ -79,13 +79,16 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
         ..
       },
     )
-    let (stale, _) = api_test_request(
+    let (stale, error) = api_test_request(
       port,
       path + "/edit",
       write,
       Some({ "edit_version": "1", "title": "Stale" }),
     )
     assert_eq(stale, 400)
+    assert_true(
+      error is { "error": { "code": String("stale_version"), .. }, .. },
+    )
     let (invalid, _) = api_test_request(
       port,
       path + "/edit",
@@ -160,13 +163,16 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
       Some({ "version": "1", "comment": id }),
     )
     assert_eq(denied, 403)
-    let (stale, _) = api_test_request(
+    let (stale, error) = api_test_request(
       port,
       path + "/delete-comment",
       contributor_token,
       Some({ "version": "2", "comment": id }),
     )
     assert_eq(stale, 400)
+    assert_true(
+      error is { "error": { "code": String("stale_version"), .. }, .. },
+    )
     let (deleted, _) = api_test_request(
       port,
       path + "/delete-comment",

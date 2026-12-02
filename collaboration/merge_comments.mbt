@@ -36,7 +36,7 @@ pub fn set_merge_comment_deleted(
         )
       }
       guard (row.get_name("version") : Int64) == version else {
-        raise @domain.BadRequest(
+        raise @domain.StaleVersion(
           message="comment version changed; reload before saving",
         )
       }

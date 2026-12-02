@@ -1,8 +1,9 @@
 ///|
 pub suberror CliError {
   Invalid(String)
-  Rejected(Int32, String)
+  Rejected(Int32, String, String)
   InvalidResponse
+  InvalidHttpResponse(Int32)
   TimedOut
 }
 
@@ -89,29 +90,50 @@ pub async fn request(
           )
         (Some(_), Some(_)) => raise Invalid("choose JSON or a raw request body")
       }
+      let status = response.code
+      let success = status >= 200 && status < 300
       let bytes : Array[Byte] = []
       while client.read_some(max_len=8192) is Some(chunk) {
         guard bytes.length() + chunk.length() <= 4194304 else {
-          raise InvalidResponse
+          if !success {
+            raise rejected_response(status, Json::null())
+          }
+          raise InvalidHttpResponse(status)
         }
         for byte in chunk {
           bytes.push(byte)
         }
       }
       let json = @json.parse(@utf8.decode(Bytes::from_array(bytes))) catch {
-        _ => raise InvalidResponse
+        _ if !success => raise rejected_response(status, Json::null())
+        _ => raise InvalidHttpResponse(status)
       }
-      guard response.code >= 200 && response.code < 300 else {
-        let message = match json {
-          { "error": { "message": String(message), .. }, .. } => message
-          _ => "request rejected"
-        }
-        raise Rejected(response.code, message)
-      }
+      guard success else { raise rejected_response(status, json) }
       json
     },
     error=TimedOut,
   )
+}
+
+///|
+fn rejected_response(status : Int32, body : Json) -> CliError {
+  let fallback_code = match status {
+    400 => "invalid_request"
+    401 => "unauthorized"
+    403 => "forbidden"
+    404 => "not_found"
+    409 => "conflict"
+    429 => "rate_limited"
+    _ => "http_error"
+  }
+  let (code, message) = match body {
+    { "error": { "code": String(code), "message": String(message), .. }, .. } =>
+      (code, message)
+    { "error": { "message": String(message), .. }, .. } =>
+      (fallback_code, message)
+    _ => (fallback_code, "request rejected")
+  }
+  Rejected(status, code, message)
 }
 
 ///|

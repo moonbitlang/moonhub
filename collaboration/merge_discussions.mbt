@@ -404,7 +404,7 @@ pub fn set_merge_discussion_resolved(
         )
       }
       guard (row.get_name("state_version") : Int64) == state_version else {
-        raise @domain.BadRequest(
+        raise @domain.StaleVersion(
           message="discussion state changed; reload before saving",
         )
       }
@@ -519,7 +519,7 @@ pub fn create_prepared_merge_discussion(
     current.base_sha == revision.base_sha &&
     current.source_sha == revision.source_sha &&
     current.target_sha == revision.target_sha else {
-    raise @domain.BadRequest(
+    raise @domain.StaleVersion(
       message="comparison changed; refresh before commenting",
     )
   }

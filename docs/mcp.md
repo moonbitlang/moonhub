@@ -186,8 +186,13 @@ Git operations and log reads retain their existing execution/output bounds.
 Malformed JSON returns -32700; invalid envelopes -32600; invalid params -32602;
 unknown methods HTTP 404 / -32601; header failures HTTP 400 / -32020;
 unsupported versions HTTP 400 / -32022 with `data.supported` and
-`data.requested`. Authentication/scope failures return HTTP 401/403.
-Business errors return HTTP 200 with `isError: true`. Unexpected errors are
+`data.requested`. Authentication and token scope failures return HTTP 401/403 with
+`error.data.code` set to `unauthorized` or `forbidden` in the JSON-RPC error.
+Business errors return HTTP 200 with `isError: true`, a human-readable text
+message, and `structuredContent.error` containing `status`, `code` and
+`message`. Its `status` and `code` use the same classification as REST.
+For example, a stale mutation returns `stale_version` with status 400 in the
+tool result. Unexpected errors are
 redacted. Notifications are rejected without a JSON-RPC body and never execute
 tool mutations.
 

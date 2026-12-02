@@ -176,7 +176,7 @@ fn command() -> @argparse.Command {
       "Use moonhub help COMMAND or moonhub COMMAND ACTION --help for examples.\n" +
       "MR descriptions can use Closes #123 to close an issue after merge.\n" +
       "Exit codes: 0 success/help, 1 server/network failure, 2 invalid input or missing setup.\n" +
-      "Automation: MOONHUB_SERVER, MOONHUB_TOKEN, MOONHUB_REPOSITORY; --json prints API JSON.\n" +
+      "Automation: MOONHUB_SERVER, MOONHUB_TOKEN, MOONHUB_REPOSITORY; --json prints API JSON and structured errors.\n" +
       "Credentials: $XDG_CONFIG_HOME/moonhub/auth.json (default $HOME/.config/moonhub/auth.json).",
     version=CLI_VERSION,
     arg_required_else_help=true,
@@ -195,7 +195,7 @@ fn command() -> @argparse.Command {
       ),
       @argparse.FlagArg(
         "json",
-        about="Print complete API JSON; IDs and versions are decimal strings.",
+        about="Print API JSON to stdout and structured errors to stderr.",
         global=true,
       ),
       @argparse.FlagArg(

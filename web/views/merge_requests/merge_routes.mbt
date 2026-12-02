@@ -974,7 +974,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         }
       })
     } catch {
-      @domain.BadRequest(message~) | @gitops.Failure(message~) if [
+      @domain.BadRequest(message~)
+      | @domain.StaleVersion(message~)
+      | @gitops.Failure(message~) if [
           "merge", "approve-checks", "review", "ready", "reopen",
         ].contains(action) => {
         let review_body = if action == "review" {
@@ -996,7 +998,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         )
         return
       }
-      @domain.BadRequest(message~) if [
+      @domain.BadRequest(message~) | @domain.StaleVersion(message~) if [
           "reply", "resolve-discussion", "reopen-discussion",
         ].contains(action) &&
         discussion is Some(id) => {
@@ -1019,9 +1021,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         )
         return
       }
-      @domain.BadRequest(message~) | @gitops.Failure(message~) if [
-          "edit-header", "edit-body", "retarget",
-        ].contains(action) => {
+      @domain.BadRequest(message~)
+      | @domain.StaleVersion(message~)
+      | @gitops.Failure(message~) if ["edit-header", "edit-body", "retarget"].contains(
+          action,
+        ) => {
         send_merge_detail(
           req,
           res,
@@ -1040,8 +1044,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         )
         return
       }
-      @domain.BadRequest(message~) if action == "inline-comment" =>
-        inline_error = Some(message)
+      @domain.BadRequest(message~) | @domain.StaleVersion(message~) if action ==
+        "inline-comment" => inline_error = Some(message)
       err => raise err
     }
     if inline_error is Some(_) {

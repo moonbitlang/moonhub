@@ -21,8 +21,9 @@ pub fn validate_server(String, Bool) -> String raise CliError
 // Errors
 pub suberror CliError {
   Invalid(String)
-  Rejected(Int32, String)
+  Rejected(Int32, String, String)
   InvalidResponse
+  InvalidHttpResponse(Int32)
   TimedOut
 }
 

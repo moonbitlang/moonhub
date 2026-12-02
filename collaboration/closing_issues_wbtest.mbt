@@ -172,7 +172,7 @@ async test "issue-closing merge requires the observed metadata version even when
           edit_version=expected,
         )
       catch {
-        @domain.BadRequest(_) => ()
+        @domain.BadRequest(_) | @domain.StaleVersion(_) => ()
         err => raise err
       } noraise {
         _ => fail("merge accepted unseen closing directives")

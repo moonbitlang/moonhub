@@ -178,10 +178,12 @@ pub fn approve_merge_checks(
     )
   }
   require_mutable_merge(mr)
-  guard mr.status == "open" && !mr.draft && mr.version == version else {
-    raise @domain.BadRequest(
-      message="Reload and approve the current ready merge request version.",
-    )
+  let reload_message = "Reload and approve the current ready merge request version."
+  guard mr.version == version else {
+    raise @domain.StaleVersion(message=reload_message)
+  }
+  guard mr.status == "open" && !mr.draft else {
+    raise @domain.BadRequest(message=reload_message)
   }
   prepare_merge_checks(pool, scope, mr, actor~)
   pool.with_client(client => {

@@ -227,7 +227,7 @@ async test "push invalidates approvals and stale queued merges never overwrite b
     assert_eq(merge_review_counts(pool, scope, latest).0, 0L)
     assert_eq(merge_revision(pool, latest, version=1L).source_sha, first)
     try submit_merge_review(pool, admin, latest, 1L, "approved", "") catch {
-      @domain.BadRequest(_) | @gitops.Failure(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("accepted review of a stale version")
@@ -672,7 +672,7 @@ async test "self approvals retain version, contributor and independent review ga
       0L,
     )
     try submit_merge_review(pool, alice, latest, 1L, "approved", "") catch {
-      @domain.BadRequest(_) => ()
+      @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("stale self approval accepted")
