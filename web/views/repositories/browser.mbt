@@ -135,8 +135,8 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
           raise err
         }
         let (status, code, message) = match @web_context.client_error(err) {
-          Some(error) => error
-          None => {
+          Some(error) if error.0 != 503 => error
+          _ => {
             println("browse query failed: \{err}")
             (
               503, "browse_unavailable", "Repository data is temporarily unavailable. Try again.",

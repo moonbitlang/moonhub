@@ -343,7 +343,8 @@ pub async fn TreeHistory::files(
   tree : String,
 ) -> (Array[String], Bool) {
   let value = self.browse_query(FileIndex(repo_id, tree), deferred=true, () => {
-    let (paths, truncated) = scan_blob_paths(dir, tree)
+    let paths = []
+    let truncated = scan_blob_paths(dir, tree, paths)
     Files(paths, truncated)
   })
   guard value is Files(paths, truncated) else {

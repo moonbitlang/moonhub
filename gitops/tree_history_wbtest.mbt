@@ -84,6 +84,50 @@ async test "tree history uses literal paths in the pinned commit" {
     assert_eq(merged_history.map(commit => found_path_commit(commit).hash), [
       base, base, side, base,
     ])
+    for i, entry in entries {
+      let exact = latest_path_commit(git_dir, merge, entry.name).unwrap()
+      assert_eq(found_path_commit(merged_history[i]).hash, exact.hash)
+    }
+    let child = make_commit(merged_tree, merge, "No path changes")
+    let linear = linear_tree_history(git_dir, child, "")
+    assert_eq(linear.length(), 1)
+    assert_eq(linear[0].parent, merge)
+    for i, entry in entries {
+      assert_true(
+        history.history_from_linear(1L, entry.name, entry.name, linear)
+        is Found(commit) &&
+        commit.hash == found_path_commit(merged_history[i]).hash,
+      )
+      assert_true(
+        history.history_from_linear(2L, entry.name, entry.name, linear)
+        is Pending,
+      )
+    }
+
+    let odd_name = "line\nbreak \t" + base
+    let odd_tree = merge_git(
+        git_dir,
+        ["mktree", "-z"],
+        input="100644 blob \{old_blob}\t\{base}\u{0}100644 blob \{new_blob}\t\{odd_name}\u{0}",
+      )
+      .trim()
+      .to_owned()
+    let odd_head = make_commit(
+      odd_tree, child, "Names that resemble diff headers",
+    )
+    let odd_entries = list_tree(git_dir, odd_head, "")
+    let odd_history = history.history(1L, git_dir, odd_head, "", odd_entries)
+    for i, entry in odd_entries {
+      assert_eq(
+        found_path_commit(odd_history[i]).hash,
+        latest_path_commit(git_dir, odd_head, entry.name).unwrap().hash,
+      )
+    }
+    let absent = TreeEntry::{ ..odd_entries[0], name: "absent.txt", }
+    assert_true(
+      history.history(1L, git_dir, odd_head, "", [absent])[0] is NoHistory,
+    )
+    assert_true(history.cached_history(1L, odd_head, "absent.txt") is NoHistory)
   })
 }
 

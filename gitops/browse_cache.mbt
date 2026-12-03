@@ -36,9 +36,10 @@ let browse_cache_limit : Int32 = 32 * 1024 * 1024
 pub struct TreeHistory {
   priv front_slots : @async.Semaphore
   priv slots : @async.Semaphore
-  priv cache : Map[BrowseKey, (BrowseValue, Int32)]
+  priv mut cache : Map[BrowseKey, (BrowseValue, Int32)]
   priv inflight : Map[BrowseKey, (BrowseFlight, @async.Lazy[BrowseValue])]
   priv mut cache_bytes : Int32
+  priv mut cache_peak_entries : Int32
 }
 
 ///|
@@ -49,6 +50,7 @@ pub fn TreeHistory::new() -> TreeHistory {
     cache: Map([]),
     inflight: Map([]),
     cache_bytes: 0,
+    cache_peak_entries: 0,
   }
 }
 
@@ -143,6 +145,15 @@ fn TreeHistory::remember(
   }
   self.cache[key] = (value, size)
   self.cache_bytes += size
+  let entries = self.cache.length()
+  // Large previews can evict many small history rows at once. Release unused
+  // map buckets so the per-entry index allowance covers the retained table.
+  if self.cache_peak_entries > 4 * entries.max(4) {
+    self.cache = Map(self.cache.to_array())
+    self.cache_peak_entries = entries
+  } else {
+    self.cache_peak_entries = self.cache_peak_entries.max(entries)
+  }
 }
 
 ///|

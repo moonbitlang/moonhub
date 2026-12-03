@@ -277,18 +277,22 @@ async test "generated code links disambiguate a ref from a directory and show gi
       let (response, home) = @web_testkit.http_get_path(port, "/alice/demo")
       assert_eq(response.code, 200)
       assert_true(home.contains("href=\"/alice/demo/tree/\{head}/src\""))
-      assert_true(
+      let files_url = "/alice/demo/-/browse/\{head}/files?repo_id=1"
+      assert_true(home.contains(files_url))
+      assert_false(
         home.contains("href=\"/alice/demo/blob/\{head}/src/leaf.txt\""),
       )
+      let (response, files) = @web_testkit.http_get_path(port, files_url)
+      assert_eq(response.code, 200)
+      assert_true(files.contains("/alice/demo/blob/\{head}/src/leaf.txt"))
+      assert_false(files.contains("vendor"))
       let (response, branch_page) = @web_testkit.http_get_path(
         port,
         "/alice/demo?rev=" + hash_prefixed_branch,
       )
       assert_eq(response.code, 200)
       assert_true(branch_page.contains("href=\"/alice/demo/tree/\{head}/src\""))
-      assert_true(
-        branch_page.contains("href=\"/alice/demo/blob/\{head}/src/leaf.txt\""),
-      )
+      assert_true(branch_page.contains(files_url))
       assert_true(home.contains("Submodule <code>\{base}</code>"))
       assert_false(home.contains("/vendor\""))
       let (response, directory) = @web_testkit.http_get_path(

@@ -147,7 +147,15 @@ async test "unborn repositories show first-push guidance according to SSH access
       assert_true(body.contains("branch-picker"))
       assert_true(body.contains("Go to file"))
       assert_true(!body.contains("repository-first-push"))
-      assert_true(body.contains("<strong>1</strong> commit"))
+      let scope = @repository.readable_repository_scope(pool, None, repo)
+      let pushed = @gitops.commit_at_ref(git_dir, "HEAD").unwrap()
+      let endpoint = "\{path}/-/browse/\{pushed}/count?repo_id=\{scope.id.to_string()}"
+      assert_true(body.contains(endpoint))
+      let (response, count) = @web_testkit.http_get_path_with_cookie(
+        port, endpoint, bob,
+      )
+      assert_eq(response.code, 200)
+      assert_true(count.contains("\"count\":\"1\""))
 
       let tree = @gitops.merge_git(git_dir, ["mktree"]).trim().to_owned()
       let commit = @gitops.run_git(git_dir, [
@@ -164,7 +172,13 @@ async test "unborn repositories show first-push guidance according to SSH access
       assert_true(body.contains("No files."))
       assert_true(body.contains("Go to file"))
       assert_true(!body.contains("repository-first-push"))
-      assert_true(body.contains("<strong>2</strong> commits"))
+      let endpoint = "\{path}/-/browse/\{commit}/count?repo_id=\{scope.id.to_string()}"
+      assert_true(body.contains(endpoint))
+      let (response, count) = @web_testkit.http_get_path_with_cookie(
+        port, endpoint, bob,
+      )
+      assert_eq(response.code, 200)
+      assert_true(count.contains("\"count\":\"2\""))
     },
     repo_root=root,
   )

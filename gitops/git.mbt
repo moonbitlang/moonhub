@@ -270,63 +270,64 @@ pub async fn find_blob_paths(
   git_dir : String,
   sha : String,
 ) -> (Array[String], Bool) {
-  @async.with_timeout(5000, () => scan_blob_paths(git_dir, sha)) catch {
-    _ => ([], true)
+  let paths = []
+  let truncated = @async.with_timeout(5000, () => {
+    scan_blob_paths(git_dir, sha, paths)
+  }) catch {
+    _ => true
   }
+  (paths, truncated)
 }
 
 ///|
 async fn scan_blob_paths(
   git_dir : String,
   tree : String,
-) -> (Array[String], Bool) {
-  let paths : Array[String] = []
-  let truncated = {
-    let (reader, stdout) = @process.read_from_process()
-    defer reader.close()
-    @async.with_task_group(group => {
-      let child = @process.spawn(
-        group,
-        "git",
-        git_args(git_dir, [
-          "--no-replace-objects", "ls-tree", "-r", "-z", tree, "--",
-        ]),
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout~,
-        stderr=@process.redirect_to_file("/dev/null"),
-        cancel_handler=@process.hard_cancel(),
-      )
-      let record : Array[Byte] = []
-      let mut remaining = 2097152
-      while reader.read_some(max_len=8192) is Some(chunk) {
-        for byte in chunk {
-          if remaining == 0 {
+  paths : Array[String],
+) -> Bool {
+  let (reader, stdout) = @process.read_from_process()
+  defer reader.close()
+  @async.with_task_group(group => {
+    let child = @process.spawn(
+      group,
+      "git",
+      git_args(git_dir, [
+        "--no-replace-objects", "ls-tree", "-r", "-z", tree, "--",
+      ]),
+      stdin=@process.redirect_from_file("/dev/null"),
+      stdout~,
+      stderr=@process.redirect_to_file("/dev/null"),
+      cancel_handler=@process.hard_cancel(),
+    )
+    let record : Array[Byte] = []
+    let mut remaining = 2097152
+    while reader.read_some(max_len=8192) is Some(chunk) {
+      for byte in chunk {
+        if remaining == 0 {
+          group.return_immediately(true)
+        }
+        remaining -= 1
+        if byte != 0 {
+          record.push(byte)
+          continue
+        }
+        if parse_tree_entry(Bytes::from_array(record)[:]) is Some(entry) &&
+          entry.kind == "blob" &&
+          entry.path_is_utf8 &&
+          @domain.valid_repo_path(entry.name) {
+          if paths.length() == 5000 {
             group.return_immediately(true)
           }
-          remaining -= 1
-          if byte != 0 {
-            record.push(byte)
-            continue
-          }
-          if parse_tree_entry(Bytes::from_array(record)[:]) is Some(entry) &&
-            entry.kind == "blob" &&
-            entry.path_is_utf8 &&
-            @domain.valid_repo_path(entry.name) {
-            if paths.length() == 5000 {
-              group.return_immediately(true)
-            }
-            paths.push(entry.name)
-          }
-          record.clear()
+          paths.push(entry.name)
         }
+        record.clear()
       }
-      guard child.wait() == 0 else {
-        raise InternalFailure(details="Git file index failed")
-      }
-      false
-    })
-  }
-  (paths, truncated)
+    }
+    guard child.wait() == 0 else {
+      raise InternalFailure(details="Git file index failed")
+    }
+    false
+  })
 }
 
 ///|

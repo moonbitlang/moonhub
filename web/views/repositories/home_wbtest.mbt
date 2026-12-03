@@ -152,6 +152,18 @@ async test "directory commit summary separates detail links from revision histor
     ignore(
       @gitops.run_git(dir, ["update-ref", "refs/tags/feature/history", sha]),
     )
+    let (_, cold) = @web_testkit.http_get_path_with_cookie(
+      port, "/alice/demo", cookie,
+    )
+    assert_true(cold.contains("Loading commit count"))
+    assert_eq(
+      @web_testkit.http_get_path_with_cookie(
+        port,
+        "/alice/demo/-/browse/\{sha}/count?repo_id=1",
+        cookie,
+      ).0.code,
+      200,
+    )
     for rev in ["master", "feature/history", sha] {
       for suffix in ["?rev=", "/tree/"] {
         let (response, body) = @web_testkit.http_get_path_with_cookie(
@@ -233,19 +245,35 @@ async test "repository commit counts follow the selected revision beyond the his
     )
     ignore(@gitops.run_git(dir, ["update-ref", "refs/tags/v1", base]))
     for
-      (route, count) in [
-        ("/alice/demo", "1</strong> commit"),
-        ("/alice/demo?rev=feature%2Fhistory", "52</strong> commits"),
-        ("/alice/demo/tree/feature/history", "52</strong> commits"),
-        ("/alice/demo/tree/feature/history/src", "52</strong> commits"),
-        ("/alice/demo?rev=v1", "1</strong> commit"),
-        ("/alice/demo/tree/" + head, "52</strong> commits"),
+      (route, sha, count) in [
+        ("/alice/demo", base, "1"),
+        ("/alice/demo?rev=feature%2Fhistory", head, "52"),
+        ("/alice/demo/tree/feature/history", head, "52"),
+        ("/alice/demo/tree/feature/history/src", head, "52"),
+        ("/alice/demo?rev=v1", base, "1"),
+        ("/alice/demo/tree/" + head, head, "52"),
       ] {
       let (response, body) = @web_testkit.http_get_path_with_cookie(
         port, route, cookie,
       )
       assert_eq(response.code, 200, msg=route + body)
-      assert_true(body.contains("<strong>" + count + "</span></a>"), msg=route)
+      let href = "/alice/demo/-/browse/\{sha}/count?repo_id=1"
+      if body.contains("data-browse-count") {
+        assert_true(body.contains(href), msg=route)
+      }
+      let (response, data) = @web_testkit.http_get_path_with_cookie(
+        port, href, cookie,
+      )
+      assert_eq(response.code, 200, msg=data)
+      assert_true(data.contains("\"count\":\"\{count}\""), msg=route + data)
+      let (_, warm) = @web_testkit.http_get_path_with_cookie(
+        port, route, cookie,
+      )
+      let label = if count == "1" { "commit" } else { "commits" }
+      assert_true(
+        warm.contains("<strong>\{count}</strong> \{label}</span></a>"),
+        msg=route,
+      )
     }
   })
 }
