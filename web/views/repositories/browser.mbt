@@ -74,11 +74,21 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   let tree_page = async fn(
     req : @moonback.Request,
     res : @moonback.Responder,
-    selected : String?,
-    path : String,
-    home : Bool,
+    repository_home : Bool,
   ) {
     respond_page(req, res, (scope, git_dir) => {
+      let selected = if repository_home {
+        @web_context.query_rev(req)
+      } else if req.params.get("rev") is Some(_) {
+        Some(@web_context.rev_param(req))
+      } else {
+        None
+      }
+      let path = if req.params.get("path") is Some(_) {
+        @web_context.path_param(req)
+      } else {
+        ""
+      }
       let revision = tree_history.revision(git_dir, selected, path~)
       render_tree(
         pool~,
@@ -88,32 +98,20 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
         asset_path_map~,
         scope~,
         revision~,
-        home~,
+        home=repository_home && selected is None,
         clone_url=clone_url(scope.repo),
         current_user=@web_context.current_user_from_request(req),
         manager=manager(req, scope.repo),
       )
     })
   }
-  ctx.get("/:owner/:repo", async fn(req, res) {
-    let selected = @web_context.query_rev(req)
-    tree_page(req, res, selected, "", selected is None)
-  })
-  ctx.get("/:owner/:repo/tree", async fn(req, res) {
-    tree_page(req, res, None, "", false)
-  })
-  ctx.get("/:owner/:repo/tree/:rev", async fn(req, res) {
-    tree_page(req, res, Some(@web_context.rev_param(req)), "", false)
-  })
-  ctx.get("/:owner/:repo/tree/:rev/*path", async fn(req, res) {
-    tree_page(
-      req,
-      res,
-      Some(@web_context.rev_param(req)),
-      @web_context.path_param(req),
-      false,
-    )
-  })
+  ctx.get("/:owner/:repo", (req, res) => tree_page(req, res, true))
+  for
+    route in [
+      "/:owner/:repo/tree", "/:owner/:repo/tree/:rev", "/:owner/:repo/tree/:rev/*path",
+    ] {
+    ctx.get(route, (req, res) => tree_page(req, res, false))
+  }
   ctx.get("/:owner/:repo/-/browse/:sha/:query", async fn(req, res) {
     let headers = @web_context.private_page_headers().to_mut()
     headers.set("Cache-Control", "private, no-store")
@@ -179,13 +177,12 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     raise @domain.NotFound(message="file not found")
   })
   ctx.get("/:owner/:repo/blob/:rev/*path", async fn(req, res) {
+    let scope = read_scope(req)
     let download = req.query().get("download") == Some("1")
     if download {
-      ignore(read_scope(req))
       @async.with_timeout(30000, () => blob_downloads.acquire())
     }
     defer (if download { blob_downloads.release() })
-    let scope = read_scope(req)
     let (reader, git_dir) = open_repo(req, scope)
     defer reader.close()
     let revision = tree_history.revision(

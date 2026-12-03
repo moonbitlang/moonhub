@@ -70,6 +70,16 @@ try {
   git(['update-ref', 'refs/heads/file-history', historyHead]);
   git(['update-ref', 'refs/tags/file-history/notes', 'master']);
   git(['tag', '-m', 'Before file updates', 'file-history-before', historyBase]);
+  const wideBlob = git(['hash-object', '-w', '--stdin'], 'Wide file fixture\n');
+  const wideReadme = git(['hash-object', '-w', '--stdin'], '# Wide browse fixture\n');
+  const wideTree = git(['mktree'], [
+    `100644 blob ${wideReadme}\tREADME.md`,
+    ...Array.from({ length: 2999 }, (_, i) =>
+      `100644 blob ${wideBlob}\twide-${String(i + 1).padStart(4, '0')}.txt`),
+    '',
+  ].join('\n'));
+  const wideHead = git(['commit-tree', wideTree, '-p', 'master', '-m', 'Add 3,000 browse entries']);
+  git(['update-ref', 'refs/heads/wide-browse', wideHead]);
   const lineLinks = [
     '# Preview source links', '',
     '[Near source](#L2)', '',

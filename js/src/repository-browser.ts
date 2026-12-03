@@ -38,6 +38,7 @@ function mountFileFinder(finder: HTMLDetailsElement, signal: AbortSignal) {
 
   async function load(number: number) {
     cancel();
+    if (signal.aborted || !finder.open) return;
     const pending = new AbortController();
     request = pending;
     const url = new URL(finder.dataset.fileFinder!, location.href);
