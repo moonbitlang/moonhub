@@ -15,7 +15,7 @@ pub async fn branch_sha(String, String) -> String
 
 pub async fn commit_at_ref(String, String, object_mode? : GitObjectMode) -> String?
 
-pub async fn commit_comparison(String, String) -> (String, String)
+pub async fn commit_comparison(String, String, object_mode? : GitObjectMode) -> (String, String)
 
 pub async fn compare_branches(String, String, String) -> Revision
 
@@ -149,11 +149,11 @@ pub struct DiffExecutor {
 }
 pub async fn DiffExecutor::changed_file_count(Self, String, String, String) -> Int32
 pub async fn DiffExecutor::execute(Self, String, async () -> @protocol.Request) -> @protocol.Document
-pub async fn DiffExecutor::file(Self, String, DiffManifest, String, @protocol.Options) -> FileDiff
+pub async fn DiffExecutor::file(Self, String, DiffManifest, String, @protocol.Options, object_mode? : GitObjectMode) -> FileDiff
 pub async fn DiffExecutor::locate_anchor(Self, String, DiffAnchor) -> (DiffManifest, String)?
-pub async fn DiffExecutor::manifest(Self, String, String, String, page? : Int32) -> DiffManifest
+pub async fn DiffExecutor::manifest(Self, String, String, String, page? : Int32, object_mode? : GitObjectMode) -> DiffManifest
 pub fn DiffExecutor::new(worker? : String, concurrency? : Int32, deadline_ms? : Int32, observe? : (@json.Json) -> Unit, cache_limit_bytes? : Int64) -> Self raise
-pub async fn DiffExecutor::structured(Self, String, String, String, @protocol.Options, page? : Int32, file_id? : String) -> @json.Json
+pub async fn DiffExecutor::structured(Self, String, String, String, @protocol.Options, page? : Int32, file_id? : String, object_mode? : GitObjectMode) -> @json.Json
 pub async fn DiffExecutor::validate_anchor(Self, String, Revision, String?, DiffSelection, String, String, Int64, Int64) -> DiffAnchor
 pub async fn DiffExecutor::verify(Self) -> Unit
 

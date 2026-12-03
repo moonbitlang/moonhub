@@ -246,3 +246,32 @@ async test "chunked manifest merge preserves interface priority and lexical pagi
     assert_eq(files[i + 1].new_path, "file-\{1000 + i}.mbt")
   }
 }
+
+///|
+async test "concurrent manifests do not share work across Git object modes" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let base = branch_sha(dir, "master")
+    let head = @test_support.merge_test_commit(
+      dir,
+      "feature",
+      base,
+      "original content\n",
+      preserve_files=true,
+    )
+    ignore(run_git(dir, ["replace", head, base]))
+    let executor = DiffExecutor::new(cache_limit_bytes=0L)
+    @async.with_task_group(group => {
+      let default = group.spawn(() => executor.manifest(dir, base, head))
+      let raw = group.spawn(() => {
+        executor.manifest(dir, base, head, object_mode=RawObjects)
+      })
+      let default = default.wait()
+      let raw = raw.wait()
+      assert_true(default.files.is_empty())
+      assert_eq(raw.files.map(file => file.new_path), ["README.md"])
+      assert_true(raw.comparison_id != default.comparison_id)
+    })
+    assert_eq(executor.completed, 2)
+    assert_eq(executor.coalesced_requests, 0L)
+  })
+}

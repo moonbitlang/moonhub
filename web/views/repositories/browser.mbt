@@ -254,6 +254,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     let (base, head) = @gitops.commit_comparison(
       dir,
       @web_context.commit_param(req),
+      object_mode=RawObjects,
     )
     let result = diff_executor.structured(
       dir,
@@ -262,6 +263,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       @web_context.structured_diff_options(req),
       page=@web_context.diff_page(req),
       file_id=req.query().get("file_id").unwrap_or(""),
+      object_mode=RawObjects,
     )
     check_scope(req, scope)
     reader.close()
@@ -274,17 +276,30 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     defer reader.close()
     let commit = @web_context.commit_param(req)
     let (diff_view, diff_toolbar) = if diff_enabled {
-      let (base, head) = @gitops.commit_comparison(git_dir, commit)
+      let (base, head) = @gitops.commit_comparison(
+        git_dir,
+        commit,
+        object_mode=RawObjects,
+      )
       let options = @web_context.structured_diff_options(req)
       let manifest = diff_executor.manifest(
         git_dir,
         base,
         head,
         page=@web_context.diff_page(req),
+        object_mode=RawObjects,
       )
       let selected = if req.query().get("file_id").filter(id => !id.is_empty())
         is Some(id) {
-        Some(diff_executor.file(git_dir, manifest, id, options))
+        Some(
+          diff_executor.file(
+            git_dir,
+            manifest,
+            id,
+            options,
+            object_mode=RawObjects,
+          ),
+        )
       } else {
         None
       }

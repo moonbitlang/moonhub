@@ -26,6 +26,7 @@ import {
   "moonbitlang/async/fs",
   "moonbitlang/async/http",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
 } for "wbtest"
 
 supported_targets = "native"
