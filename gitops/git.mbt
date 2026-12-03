@@ -1,10 +1,27 @@
 ///|
-pub fn git_args(git_dir : String, args : Array[String]) -> Array[String] {
-  let full_args = ["--no-pager", "--git-dir=\{git_dir}"]
-  for arg in args {
-    full_args.push(arg)
+pub(all) enum GitObjectMode {
+  RespectReplacements
+  RawObjects
+}
+
+///|
+fn GitObjectMode::args(
+  self : GitObjectMode,
+  args : Array[String],
+) -> Array[String] {
+  match self {
+    RespectReplacements => args
+    RawObjects => ["--no-replace-objects", ..args]
   }
-  full_args
+}
+
+///|
+pub fn git_args(
+  git_dir : String,
+  args : Array[String],
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> Array[String] {
+  ["--no-pager", "--git-dir=\{git_dir}", ..object_mode.args(args)]
 }
 
 ///|
@@ -19,8 +36,12 @@ pub impl Show for GitError with fn output(self, logger) {
 }
 
 ///|
-pub async fn run_git(git_dir : String, args : Array[String]) -> String {
-  let full_args = git_args(git_dir, args)
+pub async fn run_git(
+  git_dir : String,
+  args : Array[String],
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> String {
+  let full_args = git_args(git_dir, args, object_mode~)
   let (code, output) = @process.collect_output_merged("git", full_args)
   let output = output.text() catch {
     _ => output.binary().to_unchecked_string()
@@ -48,16 +69,24 @@ pub async fn is_unborn_default_ref(git_dir : String, rev : String) -> Bool {
 }
 
 ///|
-pub async fn commit_at_ref(git_dir : String, rev : String) -> String? {
+pub async fn commit_at_ref(
+  git_dir : String,
+  rev : String,
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> String? {
   let (code, output, diagnostic) = @process.collect_output(
     "git",
-    git_args(git_dir, [
-      "rev-parse",
-      "--verify",
-      "--quiet",
-      "--end-of-options",
-      rev + "^{commit}",
-    ]),
+    git_args(
+      git_dir,
+      [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        rev + "^{commit}",
+      ],
+      object_mode~,
+    ),
   )
   if code == 1 {
     return None
@@ -291,9 +320,11 @@ async fn scan_blob_paths(
     let child = @process.spawn(
       group,
       "git",
-      git_args(git_dir, [
-        "--no-replace-objects", "ls-tree", "-r", "-z", tree, "--",
-      ]),
+      git_args(
+        git_dir,
+        ["ls-tree", "-r", "-z", tree, "--"],
+        object_mode=RawObjects,
+      ),
       stdin=@process.redirect_from_file("/dev/null"),
       stdout~,
       stderr=@process.redirect_to_file("/dev/null"),
@@ -351,11 +382,19 @@ pub fn parse_commit_line(line : String) -> CommitInfo? {
 }
 
 ///|
-pub async fn list_commits(git_dir : String, rev : String) -> Array[CommitInfo] {
-  let out = run_git(git_dir, [
-    "log", "--date=short", "--pretty=format:%H%x1f%s%x1f%an%x1f%ad", "-n", "50",
-    rev,
-  ])
+pub async fn list_commits(
+  git_dir : String,
+  rev : String,
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> Array[CommitInfo] {
+  let out = run_git(
+    git_dir,
+    [
+      "log", "--date=short", "--pretty=format:%H%x1f%s%x1f%an%x1f%ad", "-n", "50",
+      rev, "--",
+    ],
+    object_mode~,
+  )
   let commits : Array[CommitInfo] = []
   for line in @domain.split_lines(out) {
     if parse_commit_line(line) is Some(commit) {

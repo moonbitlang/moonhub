@@ -231,12 +231,12 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   ctx.get("/:owner/:repo/commits", async fn(req, res) {
     respond_page(req, res, (scope, git_dir) => {
       let repo = scope.repo
-      let rev = @gitops.resolve_ref(git_dir, @web_context.query_rev(req))
+      let revision = tree_history.revision(git_dir, @web_context.query_rev(req))
       render_commits(
         git_dir~,
         asset_path_map~,
         repo~,
-        rev~,
+        revision~,
         current_user=@web_context.current_user_from_request(req),
         clone_url=clone_url(repo),
         manager=manager(req, repo),

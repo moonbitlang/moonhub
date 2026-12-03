@@ -13,7 +13,7 @@ import {
 // Values
 pub async fn branch_sha(String, String) -> String
 
-pub async fn commit_at_ref(String, String) -> String?
+pub async fn commit_at_ref(String, String, object_mode? : GitObjectMode) -> String?
 
 pub async fn commit_comparison(String, String) -> (String, String)
 
@@ -27,13 +27,13 @@ pub async fn file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock
 
 pub async fn find_blob_paths(String, String) -> (Array[String], Bool)
 
-pub fn git_args(String, Array[String]) -> Array[String]
+pub fn git_args(String, Array[String], object_mode? : GitObjectMode) -> Array[String]
 
 pub async fn is_directory(String) -> Bool
 
 pub async fn is_unborn_default_ref(String, String) -> Bool
 
-pub async fn list_commits(String, String) -> Array[CommitInfo]
+pub async fn list_commits(String, String, object_mode? : GitObjectMode) -> Array[CommitInfo]
 
 pub async fn list_repositories(String) -> Array[@domain.RepoId]
 
@@ -61,7 +61,7 @@ pub async fn revision_commits(String, Revision, Int64) -> Array[CommitInfo]
 
 pub async fn revision_comparison(String, Revision, String?) -> RevisionComparison
 
-pub async fn run_git(String, Array[String]) -> String
+pub async fn run_git(String, Array[String], object_mode? : GitObjectMode) -> String
 
 pub async fn try_file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock?
 
@@ -208,6 +208,11 @@ pub struct FileDiff {
 pub fn FileDiff::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn FileDiff::to_json(Self) -> @json.Json
 pub impl @json.ToJson for FileDiff
+
+pub(all) enum GitObjectMode {
+  RespectReplacements
+  RawObjects
+}
 
 pub struct PathCommit {
   hash : String

@@ -101,3 +101,102 @@ async test "deferred browse requests keep their commit, recheck visibility and r
     }
   })
 }
+
+///|
+async test "repository pages browse the original commit and blob behind replacement refs" {
+  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let dir = repo.git_dir(root)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let base = @gitops.branch_sha(dir, "master")
+    let content = "Original file contents\n"
+    let head = @test_support.merge_test_commit(
+      dir,
+      "master",
+      base,
+      content,
+      preserve_files=true,
+    )
+    let blob = @gitops.run_git(dir, ["rev-parse", head + ":README.md"])
+      .trim()
+      .to_owned()
+    let replacement_blob = @gitops.merge_git(
+        dir,
+        ["hash-object", "-w", "--stdin"],
+        input="Replacement blob contents with a different length\n",
+      )
+      .trim()
+      .to_owned()
+    let replacement_tree = @gitops.merge_git(
+        dir,
+        ["mktree"],
+        input="100644 blob \{replacement_blob}\tREADME.md\n",
+      )
+      .trim()
+      .to_owned()
+    let replacement = @gitops.merge_git(dir, [
+        "commit-tree", replacement_tree, "-m", "Replacement commit title",
+      ])
+      .trim()
+      .to_owned()
+    ignore(@gitops.merge_git(dir, ["tag", "-m", "Inner tag", "inner", head]))
+    ignore(@gitops.merge_git(dir, ["tag", "-m", "Outer tag", "outer", "inner"]))
+    ignore(@gitops.merge_git(dir, ["tag", "-m", "Another tag", "other", base]))
+    ignore(@gitops.run_git(dir, ["replace", "inner", "other"]))
+    ignore(@gitops.run_git(dir, ["replace", head, replacement]))
+    ignore(@gitops.run_git(dir, ["replace", blob, replacement_blob]))
+    let get = async fn(path) {
+      let (response, body) = @web_testkit.http_get_path_with_cookie(
+        port,
+        "/alice/demo" + path,
+        cookie,
+      )
+      assert_eq(response.code, 200, msg=body)
+      (response, body)
+    }
+
+    let (_, home) = get("")
+    assert_true(home.contains("Update master: Original file contents"))
+    assert_false(home.contains("Replacement commit title"))
+    let endpoint = "/-/browse/\{head}"
+    let query = "?repo_id=\{scope.id}"
+    assert_true(home.contains("/alice/demo" + endpoint + "/count"))
+    assert_true(get(endpoint + "/count" + query).1.contains("\"count\":\"2\""))
+    assert_true(
+      get(endpoint + "/history" + query + "&row=0&row=1").1.contains(
+        "Update master: Original file contents",
+      ),
+    )
+    assert_true(
+      get(endpoint + "/files" + query + "&q=src").1.contains(
+        "/alice/demo/blob/\{head}/src/main.mbt",
+      ),
+    )
+
+    for rev in [head, "outer"] {
+      let (_, tree) = get("/tree/\{rev}/src")
+      assert_true(tree.contains("main.mbt"))
+      let file_url = "/blob/\{rev}/README.md"
+      let (_, preview) = get(file_url)
+      assert_true(preview.contains("Original file contents"))
+      assert_false(preview.contains("Replacement blob contents"))
+      let (response, download) = get(file_url + "?download=1")
+      assert_eq(download, content)
+      assert_eq(
+        response.headers.get("content-length"),
+        Some(content.length().to_string()),
+      )
+    }
+    for query in ["", "?rev=\{head}", "?rev=outer"] {
+      let (_, commits) = get("/commits" + query)
+      assert_true(commits.contains("Update master: Original file contents"))
+      assert_true(commits.contains("initial fixture commit"))
+      assert_false(commits.contains("Replacement commit title"))
+    }
+    let (_, commit) = get("/commit/\{head}")
+    assert_true(commit.contains("Update master: Original file contents"))
+    assert_true(commit.contains("+Original file contents"))
+    assert_false(commit.contains("Replacement"))
+  })
+}

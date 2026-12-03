@@ -62,26 +62,30 @@ async fn stream_commit_detail(
   commit : String,
   structured_view~ : @moonback.Html? = None,
 ) -> Unit {
-  let args = @gitops.git_args(git_dir, [
-    "show",
-    "--no-color",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--format=medium",
-    "--diff-algorithm=histogram",
-    "--diff-merges=first-parent",
-    if structured_view is Some(_) {
-      "--no-patch"
-    } else {
-      "--patch"
-    },
-    "--find-renames",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-    "--date=iso-strict",
-    commit,
-    "--",
-  ])
+  let args = @gitops.git_args(
+    git_dir,
+    [
+      "show",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--format=medium",
+      "--diff-algorithm=histogram",
+      "--diff-merges=first-parent",
+      if structured_view is Some(_) {
+        "--no-patch"
+      } else {
+        "--patch"
+      },
+      "--find-renames",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      "--date=iso-strict",
+      commit,
+      "--",
+    ],
+    object_mode=RawObjects,
+  )
   @async.with_task_group(group => {
     let (reader, writer) = @process.read_from_process()
     defer reader.close()
@@ -527,25 +531,25 @@ async fn render_commits(
   git_dir~ : String,
   asset_path_map~ : Map[String, String],
   repo~ : @domain.RepoId,
-  rev~ : String,
+  revision~ : @gitops.BrowseRevision,
   clone_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
-  let commits = @gitops.list_commits(git_dir, rev) catch {
-    @gitops.GitCommandFailed(_) =>
-      if @gitops.is_unborn_default_ref(git_dir, rev) {
-        []
-      } else {
+  let commits = if revision.sha is Some(sha) {
+    @gitops.list_commits(git_dir, sha, object_mode=RawObjects) catch {
+      @gitops.GitCommandFailed(_) =>
         raise @domain.NotFound(message="commit not found")
-      }
-    err => raise err
+      err => raise err
+    }
+  } else {
+    []
   }
   @web_ui.layout(
     "\{repo.path()} commits",
     asset_path_map,
     Html(b => {
-      b <+ "\{@web_ui.render_repo_nav(repo, rev, clone_url)}"
+      b <+ "\{@web_ui.render_repo_nav(repo, revision.rev, clone_url)}"
       b <+
         "<div class=\"content-stack\"><h2>Commits</h2><div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th></tr></thead><tbody>"
       for commit in commits {
@@ -576,7 +580,11 @@ async fn render_commit(
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
-  let _ = @gitops.run_git(git_dir, ["cat-file", "-e", "\{commit}^{commit}"]) catch {
+  let _ = @gitops.run_git(
+    git_dir,
+    ["cat-file", "-e", "\{commit}^{commit}"],
+    object_mode=RawObjects,
+  ) catch {
     @gitops.GitCommandFailed(_) =>
       raise @domain.NotFound(message="commit not found")
     err => raise err
