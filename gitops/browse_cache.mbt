@@ -1,0 +1,199 @@
+///|
+#derive(Eq, Hash)
+priv enum BrowseKey {
+  Commit(Int64, String)
+  Count(Int64, String)
+  Directory(Int64, String)
+  FileIndex(Int64, String)
+  Preview(Int64, String, Int32, Int32?)
+  HistoryBatch(Int64, String, String)
+  HistoryPath(Int64, String, String)
+}
+
+///|
+priv enum BrowseValue {
+  Summary(BrowseCommit)
+  CommitCount(Int64)
+  Entries(Array[TreeEntry])
+  Files(Array[String], Bool)
+  Text(String?)
+  LinearHistory(Array[LinearHistoryEntry])
+  PathHistory(PathCommit?)
+}
+
+///|
+priv struct BrowseFlight {
+  mut waiters : Int32
+  mut finished : Bool
+  cleaned : @async.Semaphore
+}
+
+///|
+let browse_cache_limit : Int32 = 32 * 1024 * 1024
+
+///|
+/// Application-scoped cache and admission for pinned repository browsing.
+pub struct TreeHistory {
+  priv front_slots : @async.Semaphore
+  priv slots : @async.Semaphore
+  priv cache : Map[BrowseKey, (BrowseValue, Int32)]
+  priv inflight : Map[BrowseKey, (BrowseFlight, @async.Lazy[BrowseValue])]
+  priv mut cache_bytes : Int32
+}
+
+///|
+pub fn TreeHistory::new() -> TreeHistory {
+  {
+    front_slots: @async.Semaphore(4),
+    slots: @async.Semaphore(4),
+    cache: Map([]),
+    inflight: Map([]),
+    cache_bytes: 0,
+  }
+}
+
+///|
+fn browse_string_bytes(value : String) -> Int32 {
+  32 + 2 * value.length()
+}
+
+///|
+fn PathCommit::retained_bytes(self : PathCommit) -> Int32 {
+  64 +
+  browse_string_bytes(self.hash) +
+  browse_string_bytes(self.subject) +
+  browse_string_bytes(self.date)
+}
+
+///|
+fn BrowseKey::retained_bytes(self : BrowseKey) -> Int32 {
+  // Includes the key, value wrapper, map buckets and linked entry overhead.
+  256 +
+  (match self {
+    Commit(_, oid)
+    | Count(_, oid)
+    | Directory(_, oid)
+    | FileIndex(_, oid)
+    | Preview(_, oid, _, _) => browse_string_bytes(oid)
+    HistoryBatch(_, sha, path) | HistoryPath(_, sha, path) =>
+      browse_string_bytes(sha) + browse_string_bytes(path)
+  })
+}
+
+///|
+fn BrowseValue::retained_bytes(self : BrowseValue) -> Int32 {
+  match self {
+    Summary(item) =>
+      64 +
+      browse_string_bytes(item.commit.hash) +
+      browse_string_bytes(item.commit.author) +
+      browse_string_bytes(item.commit.subject) +
+      browse_string_bytes(item.commit.date) +
+      browse_string_bytes(item.tree)
+    CommitCount(_) | Text(None) | PathHistory(None) => 32
+    Text(Some(text)) => browse_string_bytes(text)
+    PathHistory(Some(item)) => item.retained_bytes()
+    Entries(items) =>
+      items.fold(init=64 + 8 * items.capacity(), (size, item) => {
+        size +
+        64 +
+        browse_string_bytes(item.name) +
+        browse_string_bytes(item.kind) +
+        browse_string_bytes(item.object_id)
+      })
+    Files(items, _) =>
+      items.fold(init=64 + 8 * items.capacity(), (size, item) => {
+        size + browse_string_bytes(item)
+      })
+    LinearHistory(items) =>
+      items.fold(init=64 + 8 * items.capacity(), (size, item) => {
+        let paths = item.changed
+          .iter()
+          .fold(init=64, (total, path) => total + 64 + browse_string_bytes(path))
+        size +
+        item.commit.retained_bytes() +
+        browse_string_bytes(item.parent) +
+        paths
+      })
+  }
+}
+
+///|
+fn TreeHistory::cached(self : TreeHistory, key : BrowseKey) -> BrowseValue? {
+  guard self.cache.remove_and_get(key) is Some(entry) else { return None }
+  self.cache[key] = entry
+  Some(entry.0)
+}
+
+///|
+fn TreeHistory::remember(
+  self : TreeHistory,
+  key : BrowseKey,
+  value : BrowseValue,
+) -> Unit {
+  let size = key.retained_bytes() + value.retained_bytes()
+  guard size <= browse_cache_limit else { return }
+  if self.cache.remove_and_get(key) is Some((_, old_size)) {
+    self.cache_bytes -= old_size
+  }
+  while self.cache_bytes + size > browse_cache_limit {
+    let (oldest, (_, old_size)) = self.cache.iter().next().unwrap()
+    self.cache.remove(oldest)
+    self.cache_bytes -= old_size
+  }
+  self.cache[key] = (value, size)
+  self.cache_bytes += size
+}
+
+///|
+// Each caller keeps its repository reader lock until this returns. Lazy cancels
+// the worker when its last waiter leaves; wait for Git to be reaped before that
+// caller can release the lock.
+async fn TreeHistory::browse_query(
+  self : TreeHistory,
+  key : BrowseKey,
+  deferred~ : Bool,
+  load : async () -> BrowseValue,
+) -> BrowseValue {
+  if self.cached(key) is Some(value) {
+    return value
+  }
+  let (state, result) = match self.inflight.get(key) {
+    Some(flight) => flight
+    None => {
+      let state = {
+        waiters: 0,
+        finished: false,
+        cleaned: @async.Semaphore(1, initial_value=0),
+      }
+      let slots = if deferred { self.slots } else { self.front_slots }
+      let result = @async.Lazy(() => {
+        defer {
+          if state.waiters > 0 {
+            self.inflight.remove(key)
+          }
+          state.finished = true
+          state.cleaned.release()
+        }
+        let value = @async.with_timeout(5000, () => {
+          slots.acquire()
+          defer slots.release()
+          load()
+        })
+        self.remember(key, value)
+        value
+      })
+      self.inflight[key] = (state, result)
+      (state, result)
+    }
+  }
+  state.waiters += 1
+  defer {
+    state.waiters -= 1
+    if state.waiters == 0 && !state.finished {
+      self.inflight.remove(key)
+      @async.protect_from_cancel(() => state.cleaned.acquire())
+    }
+  }
+  result.wait()
+}

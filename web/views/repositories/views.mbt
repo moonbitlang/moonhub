@@ -167,20 +167,15 @@ fn quote_shell_argument(value : String) -> String {
 }
 
 ///|
-async fn render_first_push(
+fn render_first_push(
   pool : @database.Database,
   repo : @domain.RepoId,
-  git_dir : String,
+  branch : String,
   current_user : @domain.CurrentUser?,
   clone_url : String?,
-) -> @moonback.Html {
+) -> @moonback.Html raise {
   let can_push = current_user is Some(actor) &&
     @repository.can_access_repository(pool, actor, repo, @repository.Write)
-  let branch = if can_push && clone_url is Some(_) {
-    @gitops.default_ref(git_dir)
-  } else {
-    "HEAD"
-  }
   Html(b => {
     b <+
       "<section class=\"repository-first-push content-stack\"><h2>This repository is empty</h2>"
@@ -212,9 +207,8 @@ async fn render_tree(
   pool~ : @database.Database,
   git_dir~ : String,
   asset_path_map~ : Map[String, String],
-  repo~ : @domain.RepoId,
-  rev~ : String,
-  path~ : String,
+  scope~ : @repository.RepositoryScope,
+  revision~ : @gitops.BrowseRevision,
   release_service~ : @releases.Service,
   tree_history~ : @gitops.TreeHistory,
   home~ : Bool = false,
@@ -222,19 +216,22 @@ async fn render_tree(
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
-  let pinned = @gitops.commit_at_ref(git_dir, rev)
-  let (entries, path_commits) = if pinned is Some(sha) {
-    let entries = @gitops.list_tree(git_dir, sha, path) catch {
-      @gitops.GitCommandFailed(_) =>
-        raise @domain.NotFound(message="tree not found")
-      err => raise err
-    }
-    (entries, tree_history.latest(git_dir, sha, path, entries))
+  let repo = scope.repo
+  let repo_id = scope.id
+  let rev = revision.rev
+  let path = revision.path
+  let pinned = revision.sha
+  let (head, entries) = if pinned is Some(sha) {
+    let summary = tree_history.summary(repo_id, git_dir, sha)
+    (
+      Some(summary.commit),
+      tree_history.directory(repo_id, git_dir, summary.tree, path),
+    )
   } else {
-    guard path.is_empty() && @gitops.is_unborn_default_ref(git_dir, rev) else {
+    guard path.is_empty() else {
       raise @domain.NotFound(message="tree not found")
     }
-    ([], [])
+    (None, [])
   }
   let latest_release = if path.is_empty() {
     Some(release_service.latest(@releases.access(repo, current_user))) catch {
@@ -244,31 +241,17 @@ async fn render_tree(
   } else {
     None
   }
-  let (controls, default_branch, link_rev) = if pinned is Some(sha) {
-    let navigation = code_navigation(git_dir, rev, sha)
-    (
-      Some(render_code_controls(repo, rev, navigation)),
-      navigation.default_branch,
-      navigation.link_rev,
-    )
-  } else {
-    (None, None, rev)
-  }
+  let controls = pinned.map(_ => render_code_controls(repo, repo_id, revision))
+  let link_rev = revision.link_rev
   let base = "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}"
   let first_push = if pinned is None {
-    Some(render_first_push(pool, repo, git_dir, current_user, clone_url))
-  } else {
-    None
-  }
-  let head = if pinned is Some(sha) {
-    let commits = @gitops.list_commits(git_dir, sha) catch { _ => [] }
-    commits.get(0)
+    Some(render_first_push(pool, repo, rev, current_user, clone_url))
   } else {
     None
   }
   let actions = if path.is_empty() &&
     current_user is Some(actor) &&
-    default_branch is Some((branch, sha)) &&
+    revision.default_branch is Some((branch, sha)) &&
     head is Some(commit) &&
     commit.hash == sha &&
     (rev == branch || rev == "HEAD" || rev == sha) {
@@ -276,39 +259,20 @@ async fn render_tree(
   } else {
     []
   }
-  // TODO: Optimize commit counting with caching by SHA and bitmap indexes.
-  let commit_count = if head is Some(commit) {
-    @gitops.run_git(git_dir, ["rev-list", "--count", commit.hash, "--"])
-    .trim()
-    .to_owned()
+  let count = if pinned is Some(sha) {
+    tree_history.cached_count(repo_id, sha)
   } else {
-    "0"
+    Some(0L)
   }
+  let deferred = pinned.map(sha => "\{@web_ui.repo_link(repo)}/-/browse/\{sha}")
   let readme = entries
     .iter()
     .find_first(entry => {
       entry.kind == "blob" &&
       ["readme.md", "readme.markdown"].contains(entry.name.to_lower())
     })
-  let readme_body = if pinned is Some(sha) && readme is Some(entry) {
-    let file = if path.is_empty() {
-      entry.name
-    } else {
-      path + "/" + entry.name
-    }
-    try {
-      let (code, text) = @gitops.merge_git_command(
-        git_dir,
-        ["show", sha + ":" + file],
-        limit=262144,
-        strict_utf8=true,
-      )
-      if code == 0 {
-        Some(text)
-      } else {
-        None
-      }
-    } catch {
+  let readme_body = if readme is Some(entry) {
+    tree_history.preview(repo_id, git_dir, entry.object_id, 262144) catch {
       _ => None
     }
   } else {
@@ -334,12 +298,23 @@ async fn render_tree(
         b <+ "<span class=\"muted\">No commits yet.</span>"
       }
       b <+
-        "<a class=\"commit-history\" href=\"\{@web_ui.repo_link(repo)}/commits?rev=\{@web_context.url_escape_path(rev)}\"><span class=\"ui-icon\" data-icon=\"history\" aria-hidden=\"true\"></span><span><strong>\{commit_count}</strong> \{if commit_count == "1" { "commit" } else { "commits" }}</span></a></div>"
+        "<a class=\"commit-history\" href=\"\{@web_ui.repo_link(repo)}/commits?rev=\{@web_context.url_escape_path(rev)}\"><span class=\"ui-icon\" data-icon=\"history\" aria-hidden=\"true\"></span>"
+      if count is Some(count) {
+        b <+
+          "<span><strong>\{count.to_string()}</strong> \{if count == 1L { "commit" } else { "commits" }}</span>"
+      } else if deferred is Some(base) {
+        b <+
+          "<span data-browse-count=\"\{base}/count?repo_id=\{repo_id.to_string()}\" role=\"status\">Loading commit count…</span>"
+      }
+      b <+ "</a></div>"
       if first_push is Some(first_push) {
         b <+ "\{first_push}"
-      } else {
+      } else if pinned is Some(sha) && deferred is Some(endpoint) {
+        let history_url = "\{endpoint}/history?repo_id=\{repo_id.to_string()}&dir=\{@web_context.url_escape_path(path)}"
         b <+
-          "<div class=\"table-frame file-table\"><div class=\"table-scroll\"><table><colgroup><col class=\"file-name-column\"><col></colgroup><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">Last commit</th></tr></thead><tbody>"
+          "<noscript><p><a href=\"\{history_url}&view=page\">Directory history</a></p></noscript>"
+        b <+
+          "<div class=\"table-frame file-table\" data-browse-history=\"\{history_url}\"><div class=\"table-scroll\"><table><colgroup><col class=\"file-name-column\"><col></colgroup><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">Last commit</th></tr></thead><tbody>"
         if !path.is_empty() {
           let parent = if path.rev_find("/") is Some(index) {
             "\{base}/\{@web_context.url_escape_path(path[:index].to_owned())}"
@@ -377,16 +352,17 @@ async fn render_tree(
             b <+
               "<tr><td><a class=\"file-link\" href=\"\{href}\">\{label}</a></td><td>"
           }
-          if path_commits[index] is Some(commit) {
-            let title = if commit.subject.trim().is_empty() {
-              commit.hash[:12].to_owned()
-            } else {
-              commit.subject
-            }
-            b <+
-              "<div class=\"file-row-commit\"><a class=\"file-row-commit-title\" href=\"\{@web_ui.repo_link(repo)}/commit/\{commit.hash}\" title=\"\{title}\">\{title}</a>\{@web_ui.timestamp(commit.date, relative=true)}</div>"
-          } else if entry.path_is_utf8 {
-            b <+ "<span class=\"muted\">Unavailable</span>"
+          let entry_path = if path.is_empty() {
+            entry.name
+          } else {
+            path + "/" + entry.name
+          }
+          match tree_history.cached_history(repo_id, sha, entry_path) {
+            Found(commit) => b <+ "\{render_path_commit(repo, commit)}"
+            NoHistory => b <+ "<span class=\"muted\">No history</span>"
+            Pending =>
+              b <+
+                "<span class=\"muted\" data-history-row=\"\{index.to_string()}\">Loading…</span>"
           }
           b <+ "</td></tr>"
         }
@@ -443,28 +419,53 @@ async fn render_tree(
 async fn render_blob(
   git_dir~ : String,
   asset_path_map~ : Map[String, String],
-  repo~ : @domain.RepoId,
-  rev~ : String,
-  sha~ : String,
-  blob~ : @gitops.Blob,
-  path~ : String,
+  scope~ : @repository.RepositoryScope,
+  revision~ : @gitops.BrowseRevision,
+  tree_history~ : @gitops.TreeHistory,
   clone_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
-  let content = blob.preview(262144, 2000)
-  let navigation = code_navigation(git_dir, rev, sha)
-  let link_rev = navigation.link_rev
+  let repo = scope.repo
+  let rev = revision.rev
+  let path = revision.path
+  guard revision.sha is Some(sha) && !path.is_empty() else {
+    raise @domain.NotFound(message="file not found")
+  }
+  let link_rev = revision.link_rev
   let markdown = path.to_lower().has_suffix(".md") ||
     path.to_lower().has_suffix(".markdown")
-  let directory = path.rev_find("/").map(i => path[:i].to_owned()).unwrap_or("")
-  let siblings = @gitops.list_tree(git_dir, sha, directory)
+  let directory_end = path.rev_find("/")
+  let directory = directory_end.map(i => path[:i].to_owned()).unwrap_or("")
+  let name = directory_end.map(i => path[i + 1:].to_owned()).unwrap_or(path)
+  let summary = tree_history.summary(scope.id, git_dir, sha)
+  let siblings = tree_history.directory(
+    scope.id,
+    git_dir,
+    summary.tree,
+    directory,
+  )
+  guard siblings
+    .iter()
+    .find_first(entry => {
+      entry.path_is_utf8 && entry.kind == "blob" && entry.name == name
+    })
+    is Some(entry) else {
+    raise @domain.NotFound(message="file not found")
+  }
+  let content = tree_history.preview(
+    scope.id,
+    git_dir,
+    entry.object_id,
+    262144,
+    line_limit=Some(2000),
+  )
   @web_ui.layout(
     "\{repo.path()}:\{path}",
     asset_path_map,
     Html(b => {
       b <+
-        "\{@web_ui.render_repo_nav(repo, rev, clone_url, controls=render_code_controls(repo, rev, navigation, history=true))}"
+        "\{@web_ui.render_repo_nav(repo, rev, clone_url, controls=render_code_controls(repo, scope.id, revision, history=true))}"
       b <+
         "\{render_file_breadcrumbs(repo, link_rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
       for entry in siblings {

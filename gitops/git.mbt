@@ -233,6 +233,12 @@ pub async fn list_tree(
     )
   }
   let entries = parse_tree_entries(output.binary())
+  sort_tree_entries(entries)
+  entries
+}
+
+///|
+fn sort_tree_entries(entries : Array[TreeEntry]) -> Unit {
   entries.sort_by((left, right) => {
     if left.kind == "tree" && right.kind != "tree" {
       -1
@@ -242,7 +248,6 @@ pub async fn list_tree(
       left.name.lexical_compare(right.name)
     }
   })
-  entries
 }
 
 ///|
@@ -265,15 +270,27 @@ pub async fn find_blob_paths(
   git_dir : String,
   sha : String,
 ) -> (Array[String], Bool) {
+  @async.with_timeout(5000, () => scan_blob_paths(git_dir, sha)) catch {
+    _ => ([], true)
+  }
+}
+
+///|
+async fn scan_blob_paths(
+  git_dir : String,
+  tree : String,
+) -> (Array[String], Bool) {
   let paths : Array[String] = []
-  let truncated = @async.with_timeout(5000, () => {
+  let truncated = {
     let (reader, stdout) = @process.read_from_process()
     defer reader.close()
     @async.with_task_group(group => {
       let child = @process.spawn(
         group,
         "git",
-        git_args(git_dir, ["ls-tree", "-r", "-z", sha, "--"]),
+        git_args(git_dir, [
+          "--no-replace-objects", "ls-tree", "-r", "-z", tree, "--",
+        ]),
         stdin=@process.redirect_from_file("/dev/null"),
         stdout~,
         stderr=@process.redirect_to_file("/dev/null"),
@@ -303,10 +320,11 @@ pub async fn find_blob_paths(
           record.clear()
         }
       }
-      child.wait() != 0
+      guard child.wait() == 0 else {
+        raise InternalFailure(details="Git file index failed")
+      }
+      false
     })
-  }) catch {
-    _ => true
   }
   (paths, truncated)
 }

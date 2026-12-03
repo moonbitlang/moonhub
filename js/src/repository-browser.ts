@@ -1,19 +1,195 @@
+type FileResults = {
+  files: { path: string; url: string }[];
+  total: number;
+  truncated: boolean;
+  has_next: boolean;
+};
+
+type HistoryRow = { row: number } & (
+  { status: 'found'; title: string; url: string; date: string }
+  | { status: 'empty' | 'retry' }
+);
+
+async function browseJson<T>(url: string | URL, signal: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal, cache: 'no-store', headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`Browse query failed (${response.status})`);
+  return response.json() as Promise<T>;
+}
+
+function mountFileFinder(finder: HTMLDetailsElement, signal: AbortSignal) {
+  const form = finder.querySelector('form')!;
+  const query = finder.querySelector<HTMLInputElement>('[data-file-query]')!;
+  const status = finder.querySelector<HTMLElement>('[data-file-count]')!;
+  const results = finder.querySelector<HTMLElement>('[data-file-results]')!;
+  const limit = finder.querySelector<HTMLElement>('[data-file-limit]')!;
+  const pages = finder.querySelector<HTMLElement>('[data-file-pages]')!;
+  const prev = finder.querySelector<HTMLButtonElement>('[data-file-prev]')!;
+  const next = finder.querySelector<HTMLButtonElement>('[data-file-next]')!;
+  const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+  let request: AbortController | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let page = 1;
+
+  function cancel() {
+    request?.abort();
+    request = undefined;
+    clearTimeout(timer);
+  }
+
+  async function load(number: number) {
+    cancel();
+    const pending = new AbortController();
+    request = pending;
+    const url = new URL(finder.dataset.fileFinder!, location.href);
+    url.searchParams.set('q', query.value);
+    url.searchParams.set('page', String(number));
+    status.textContent = 'Loading files…';
+    results.replaceChildren();
+    pages.hidden = true;
+    try {
+      const data = await browseJson<FileResults>(url, pending.signal);
+      if (request !== pending || signal.aborted || !finder.open) return;
+      page = number;
+      for (const file of data.files) {
+        const row = document.createElement('li');
+        row.setAttribute('data-file-result', '');
+        const link = document.createElement('a');
+        link.href = file.url;
+        link.textContent = file.path;
+        row.append(link);
+        results.append(row);
+      }
+      status.textContent = `${data.total} matching files`;
+      limit.hidden = !data.truncated;
+      prev.disabled = page === 1;
+      next.disabled = !data.has_next;
+      pages.hidden = prev.disabled && next.disabled;
+      submit.hidden = true;
+    } catch {
+      if (request !== pending || signal.aborted || !finder.open) return;
+      status.textContent = 'File search is temporarily unavailable.';
+      submit.hidden = false;
+    }
+  }
+
+  submit.hidden = true;
+  signal.addEventListener('abort', cancel, { once: true });
+  query.addEventListener('input', () => {
+    cancel();
+    results.replaceChildren();
+    pages.hidden = true;
+    status.textContent = 'Loading files…';
+    timer = setTimeout(() => void load(1), 120);
+  }, { signal });
+  form.addEventListener('submit', event => {
+    if (!submit.hidden) return;
+    event.preventDefault();
+    void load(1);
+  }, { signal });
+  prev.addEventListener('click', () => void load(page - 1), { signal });
+  next.addEventListener('click', () => void load(page + 1), { signal });
+  finder.addEventListener('toggle', () => {
+    if (!finder.open) { cancel(); return; }
+    query.focus();
+    void load(1);
+  }, { signal });
+  if (finder.open) void load(1);
+  return query;
+}
+
+function mountBrowseCount(signal: AbortSignal) {
+  const label = document.querySelector<HTMLElement>('[data-browse-count]');
+  if (!label) return;
+  void browseJson<{ count: string }>(label.dataset.browseCount!, signal).then(({ count }) => {
+    if (signal.aborted) return;
+    const number = document.createElement('strong');
+    number.textContent = count;
+    label.replaceChildren(number, count === '1' ? ' commit' : ' commits');
+  }).catch(() => {
+    if (!signal.aborted) label.textContent = 'Commit history';
+  });
+}
+
+function mountBrowseHistory(signal: AbortSignal) {
+  const table = document.querySelector<HTMLElement>('[data-browse-history]');
+  if (!table) return;
+  const rows = new Map([...table.querySelectorAll<HTMLElement>('[data-history-row]')]
+    .map(row => [Number(row.dataset.historyRow), row]));
+  if (!rows.size) return;
+  const visible = new Set<number>();
+  let running = false;
+
+  function show(id: number, result?: HistoryRow) {
+    const placeholder = rows.get(id);
+    if (!placeholder) return;
+    observer.unobserve(placeholder);
+    rows.delete(id);
+    visible.delete(id);
+    if (result?.status === 'found') {
+      const commit = document.createElement('div');
+      commit.className = 'file-row-commit';
+      const title = document.createElement('a');
+      title.className = 'file-row-commit-title';
+      title.href = result.url;
+      title.title = title.textContent = result.title;
+      const time = document.createElement('time');
+      time.dateTime = time.title = time.textContent = result.date;
+      time.setAttribute('data-local-time', '');
+      time.setAttribute('data-relative-time', '');
+      commit.append(title, time);
+      placeholder.replaceWith(commit);
+    } else if (result?.status === 'empty') {
+      placeholder.textContent = 'No history';
+    } else {
+      const fallback = document.createElement('a');
+      const url = new URL(table!.dataset.browseHistory!, location.href);
+      url.searchParams.set('view', 'page');
+      url.searchParams.set('page', String(Math.floor(id / 64) + 1));
+      fallback.href = url.href;
+      fallback.textContent = 'View history';
+      placeholder.replaceWith(fallback);
+    }
+  }
+
+  async function loadVisible() {
+    if (running || signal.aborted || !visible.size) return;
+    running = true;
+    const batch = [...visible].slice(0, 64);
+    const url = new URL(table!.dataset.browseHistory!, location.href);
+    for (const id of batch) url.searchParams.append('row', String(id));
+    try {
+      const data = await browseJson<{ rows: HistoryRow[] }>(url, signal);
+      if (signal.aborted) return;
+      const results = new Map(data.rows.map(row => [row.row, row]));
+      for (const id of batch) show(id, results.get(id));
+      document.dispatchEvent(new Event('moonhub:times-added'));
+    } catch {
+      if (!signal.aborted) for (const id of batch) show(id);
+    } finally {
+      running = false;
+      void loadVisible();
+    }
+  }
+
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const id = Number((entry.target as HTMLElement).dataset.historyRow);
+      if (!rows.has(id)) continue;
+      if (entry.isIntersecting) visible.add(id);
+      else visible.delete(id);
+    }
+    void loadVisible();
+  });
+  for (const row of rows.values()) observer.observe(row);
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+}
+
 // Each navigation supplies a fresh AbortSignal through the existing page lifetime.
 export function mountRepositoryBrowser(signal: AbortSignal) {
   const finder = document.querySelector<HTMLDetailsElement>('[data-file-finder]');
-  const query = finder?.querySelector<HTMLInputElement>('[data-file-query]');
-  const results = [...(finder?.querySelectorAll<HTMLElement>('[data-file-result]') ?? [])];
-  query?.addEventListener('input', () => {
-    const value = query.value.trim().toLocaleLowerCase();
-    let count = 0;
-    for (const result of results) {
-      result.hidden = !result.textContent?.toLocaleLowerCase().includes(value);
-      if (!result.hidden) count++;
-    }
-    const status = finder?.querySelector<HTMLElement>('[data-file-count]');
-    if (status) status.textContent = `${count} matching files`;
-  }, { signal });
-  finder?.addEventListener('toggle', () => { if (finder.open) query?.focus(); }, { signal });
+  const query = finder ? mountFileFinder(finder, signal) : undefined;
+  mountBrowseCount(signal);
+  mountBrowseHistory(signal);
 
   document.addEventListener('keydown', event => {
     const target = event.composedPath()[0];

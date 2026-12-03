@@ -50,7 +50,9 @@ pub fn page_middleware(
       let headers = headers.to_mut()
       headers.remove("Content-Length")
       headers.add("Vary", "Accept")
-      headers.set("Cache-Control", "no-store")
+      if headers.get("Cache-Control") != Some("private, no-store") {
+        headers.set("Cache-Control", "no-store")
+      }
       if req.headers
         .get("Accept")
         .unwrap_or("")

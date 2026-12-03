@@ -97,6 +97,20 @@ pub struct Blob {
 pub async fn Blob::preview(Self, Int32, Int32) -> String?
 pub async fn Blob::stream(Self, async (Bytes) -> Unit) -> Unit
 
+pub struct BrowseCommit {
+  commit : CommitInfo
+  tree : String
+}
+
+pub struct BrowseRevision {
+  rev : String
+  path : String
+  sha : String?
+  refs : Array[(String, String)]
+  default_branch : (String, String)?
+  link_rev : String
+}
+
 pub struct CommitInfo {
   hash : String
   subject : String
@@ -201,6 +215,12 @@ pub struct PathCommit {
   date : String
 }
 
+pub(all) enum PathHistory {
+  Pending
+  NoHistory
+  Found(PathCommit)
+}
+
 pub(all) struct Revision {
   version : Int64
   target_branch : String
@@ -228,8 +248,16 @@ pub struct TreeEntry {
 pub struct TreeHistory {
   // private fields
 }
-pub async fn TreeHistory::latest(Self, String, String, String, Array[TreeEntry]) -> Array[PathCommit?]
+pub fn TreeHistory::cached_count(Self, Int64, String) -> Int64?
+pub fn TreeHistory::cached_history(Self, Int64, String, String) -> PathHistory
+pub async fn TreeHistory::count(Self, Int64, String, String) -> Int64
+pub async fn TreeHistory::directory(Self, Int64, String, String, String, deferred? : Bool) -> Array[TreeEntry]
+pub async fn TreeHistory::files(Self, Int64, String, String) -> (Array[String], Bool)
+pub async fn TreeHistory::history(Self, Int64, String, String, String, Array[TreeEntry]) -> Array[PathHistory]
 pub fn TreeHistory::new() -> Self
+pub async fn TreeHistory::preview(Self, Int64, String, String, Int32, line_limit? : Int32?) -> String?
+pub async fn TreeHistory::revision(Self, String, String?, path? : String) -> BrowseRevision
+pub async fn TreeHistory::summary(Self, Int64, String, String, deferred? : Bool) -> BrowseCommit
 
 // Type aliases
 

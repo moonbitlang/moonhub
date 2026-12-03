@@ -658,6 +658,8 @@ test('repository code controls and native line anchors work without JavaScript',
   }
   await native.goBack();
   await native.locator('[data-file-finder] > summary').click();
+  await native.getByRole('searchbox', { name: 'Find a file' }).fill('readme');
+  await native.getByRole('button', { name: 'Search files', exact: true }).click();
   await native.locator('[data-file-result]').getByRole('link', { name: 'README.md', exact: true }).click();
   await expect(native.locator('[data-file-preview]')).toBeVisible();
   await native.getByRole('link', { name: 'Line 1', exact: true }).click();

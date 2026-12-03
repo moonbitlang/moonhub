@@ -103,7 +103,8 @@ test.describe('without JavaScript', () => {
 
   test('file history shows absolute time and links to commit details', async ({ page }) => {
     await page.goto(`${repo}?rev=${branch}`);
-    const row = fileRow(page, guide);
+    await page.getByRole('link', { name: 'Directory history' }).click();
+    const row = page.locator('.file-table tbody tr').filter({ hasText: guide });
     const time = row.locator('time');
     const absolute = await time.getAttribute('datetime');
     expect(absolute).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/);

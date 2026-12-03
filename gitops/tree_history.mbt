@@ -6,56 +6,24 @@ pub struct PathCommit {
 }
 
 ///|
-let tree_history_concurrency = 4
-
-///|
-let tree_history_cache_limit : Int32 = 8 * 1024 * 1024
-
-///|
-/// Shared by directory requests within one application.
-pub struct TreeHistory {
-  priv slots : @async.Semaphore
-  priv cache : Map[(String, String, String), (PathCommit, Int32)]
-  priv mut cache_bytes : Int32
+pub(all) enum PathHistory {
+  Pending
+  NoHistory
+  Found(PathCommit)
 }
 
 ///|
-pub fn TreeHistory::new() -> TreeHistory {
-  {
-    slots: @async.Semaphore(tree_history_concurrency),
-    cache: {},
-    cache_bytes: 0,
-  }
+priv struct LinearHistoryEntry {
+  commit : PathCommit
+  parent : String
+  changed : Set[String]
 }
 
 ///|
-fn TreeHistory::remember(
-  self : TreeHistory,
-  key : (String, String, String),
-  commit : PathCommit,
-) -> Unit {
-  let (git_dir, sha, path) = key
-  let size = 256 +
-    2 *
-    (
-      git_dir.length() +
-      sha.length() +
-      path.length() +
-      commit.hash.length() +
-      commit.subject.length() +
-      commit.date.length()
-    )
-  guard size <= tree_history_cache_limit && !self.cache.contains(key) else {
-    return
-  }
-  while self.cache_bytes + size > tree_history_cache_limit {
-    let (oldest, (_, old_size)) = self.cache.iter().next().unwrap()
-    self.cache.remove(oldest)
-    self.cache_bytes -= old_size
-  }
-  self.cache[key] = (commit, size)
-  self.cache_bytes += size
-}
+let path_log_args : ReadOnlyArray[String] = [
+  "--literal-pathspecs", "log", "-z", "--no-notes", "--no-show-signature", "--no-decorate",
+  "--no-color", "--encoding=UTF-8",
+]
 
 ///|
 async fn latest_path_commit(
@@ -63,197 +31,247 @@ async fn latest_path_commit(
   sha : String,
   path : String,
 ) -> PathCommit? {
-  let bytes = bounded_process(
-    "git",
-    git_args(
-      git_dir,
-      [
-        "--literal-pathspecs",
-        "log",
-        "-1",
-        "-z",
-        "--no-patch",
-        "--no-notes",
-        "--no-show-signature",
-        "--no-decorate",
-        "--no-color",
-        "--encoding=UTF-8",
-        "--format=%H%x00%cI%x00%s",
-        sha,
-        "--",
-        ..if path.is_empty() {
-          []
-        } else {
-          [path]
-        },
-      ],
-    ),
-    "",
+  let bytes = browse_git(
+    git_dir,
+    [..path_log_args, "-1", "--format=%H%x00%cI%x00%s", sha, "--", path],
     2097152,
-  ) catch {
-    _ => return None
+  )
+  if bytes.is_empty() {
+    return None
   }
-  let fields = @utf8.decode_lossy(bytes).split("\u{0}").collect()
-  if fields is [hash, date, subject, ""] &&
+  guard @utf8.decode_lossy(bytes).split("\u{0}").collect()
+    is [hash, date, subject, ""] &&
     valid_commit_sha(hash.to_owned()) &&
-    !date.is_empty() {
-    Some({
-      hash: hash.to_owned(),
-      subject: subject.to_owned(),
-      date: date.to_owned(),
-    })
-  } else {
-    None
+    !date.is_empty() else {
+    raise InternalFailure(details="invalid Git path history")
   }
+  Some({
+    hash: hash.to_owned(),
+    subject: subject.to_owned(),
+    date: date.to_owned(),
+  })
 }
 
 ///|
-async fn changed_tree_entries(
+// Stop before a merge so Git can choose the parent for each unresolved path.
+// Raw diff records distinguish commit headers from paths that look like hashes.
+async fn linear_tree_history(
   git_dir : String,
   sha : String,
-  prefix : String,
-) -> Set[String]? {
-  let bytes = bounded_process(
-    "git",
-    git_args(
-      git_dir,
-      [
-        "--literal-pathspecs",
-        "diff-tree",
-        "--root",
-        "--no-commit-id",
-        "--no-renames",
-        "--name-only",
-        "-r",
-        "-z",
-        sha,
-        "--",
-        ..if prefix.is_empty() {
-          []
-        } else {
-          [prefix]
-        },
-      ],
-    ),
-    "",
+  directory : String,
+) -> Array[LinearHistoryEntry] {
+  let metadata = browse_git(
+    git_dir,
+    [
+      ..path_log_args, "--first-parent", "-16", "--format=%H%x00%P%x00%cI%x00%s",
+      sha, "--",
+    ],
     2097152,
-  ) catch {
-    _ => return None
-  }
-  let paths : Set[String] = Set([])
-  let mut start = 0
-  for index, byte in bytes {
-    if byte != 0 {
-      continue
+  )
+  let fields = @utf8.decode_lossy(metadata).split("\u{0}").collect()
+  let changes : Map[String, Set[String]] = Map([])
+  let commits : Array[LinearHistoryEntry] = []
+  let input = StringBuilder()
+  for index = 0; index + 3 < fields.length(); index = index + 4 {
+    let hash = fields[index].to_owned()
+    let parent = fields[index + 1].to_owned()
+    guard valid_commit_sha(hash) &&
+      (parent.is_empty() || valid_commit_sha(parent)) else {
+      break
     }
-    let record = bytes[start:index]
-    start = index + 1
-    let path = @utf8.decode(record) catch { _ => continue }
-    guard path.has_prefix(prefix) else { continue }
-    let name = path[prefix.length():]
-    paths.insert(
-      if name.find("/") is Some(slash) {
-        name[:slash].to_owned()
-      } else {
-        name.to_owned()
+    let changed = Set([])
+    changes[hash] = changed
+    commits.push({
+      commit: {
+        hash,
+        date: fields[index + 2].to_owned(),
+        subject: fields[index + 3].to_owned(),
       },
-    )
+      parent,
+      changed,
+    })
+    input.write_string(hash + "\n")
   }
-  Some(paths)
-}
-
-///|
-// A linear prefix can be compared in batches. At the first merge, leave
-// unresolved paths to git log so its path-specific parent selection applies.
-async fn linear_tree_history(git_dir : String, sha : String) -> Array[String] {
-  let bytes = bounded_process(
-    "git",
-    git_args(git_dir, [
-      "rev-list", "--first-parent", "--parents", "--max-count=16", sha, "--",
-    ]),
-    "",
-    4096,
-  ) catch {
-    _ => return []
+  guard !commits.is_empty() else { return commits }
+  let diff = browse_git(
+    git_dir,
+    [
+      "--literal-pathspecs",
+      "diff-tree",
+      "--stdin",
+      "--root",
+      "-r",
+      "-z",
+      "--raw",
+      "--no-renames",
+      "--no-ext-diff",
+      "--",
+      ..if directory.is_empty() {
+        []
+      } else {
+        [directory]
+      },
+    ],
+    4194304,
+    input=input.to_string(),
+  )
+  let prefix = if directory.is_empty() { "" } else { directory + "/" }
+  let mut start = 0
+  let mut path_next = false
+  let mut changed : Set[String]? = None
+  for index, byte in diff {
+    guard byte == 0 else { continue }
+    let record = diff[start:index]
+    start = index + 1
+    if path_next {
+      path_next = false
+      let path = @utf8.decode(record) catch { _ => continue }
+      guard changed is Some(paths) && path.has_prefix(prefix) else { continue }
+      let name = path[prefix.length():]
+      paths.insert(
+        if name.find("/") is Some(slash) {
+          name[:slash].to_owned()
+        } else {
+          name.to_owned()
+        },
+      )
+    } else if record.has_prefix(b":") && changed is Some(_) {
+      path_next = true
+    } else {
+      changed = changes.get(@utf8.decode_lossy(record))
+      guard changed is Some(_) else {
+        raise InternalFailure(details="invalid Git tree changes")
+      }
+    }
   }
-  let commits : Array[String] = []
-  for line in @domain.split_lines(@utf8.decode_lossy(bytes)) {
-    guard line.split(" ").collect() is ([commit] | [commit, _]) else { break }
-    let commit = commit.to_owned()
-    guard valid_commit_sha(commit) else { break }
-    commits.push(commit)
+  guard !path_next && start == diff.length() else {
+    raise InternalFailure(details="incomplete Git tree changes")
   }
   commits
 }
 
 ///|
-/// Collect history in entry order from a pinned commit. The request's deadline
-/// includes time waiting for a shared slot. Cancellation reaps the Git processes
-/// before releasing their slots and returning the completed rows.
-pub async fn TreeHistory::latest(
+pub fn TreeHistory::cached_history(
   self : TreeHistory,
+  repo_id : Int64,
+  sha : String,
+  path : String,
+) -> PathHistory {
+  match self.cached(HistoryPath(repo_id, sha, path)) {
+    Some(PathHistory(Some(commit))) => Found(commit)
+    Some(PathHistory(None)) => NoHistory
+    _ => Pending
+  }
+}
+
+///|
+fn TreeHistory::history_from_linear(
+  self : TreeHistory,
+  repo_id : Int64,
+  name : String,
+  path : String,
+  linear : Array[LinearHistoryEntry],
+) -> PathHistory {
+  for item in linear {
+    if item.changed.contains(name) {
+      return Found(item.commit)
+    }
+    if item.parent.is_empty() {
+      return NoHistory
+    }
+    let inherited = self.cached_history(repo_id, item.parent, path)
+    if inherited is Found(_) || inherited is NoHistory {
+      return inherited
+    }
+  }
+  Pending
+}
+
+///|
+/// Resolve the requested directory rows. Pending means the Git query can be
+/// retried. An empty, successful Git result is cached as NoHistory.
+pub async fn TreeHistory::history(
+  self : TreeHistory,
+  repo_id : Int64,
   git_dir : String,
   sha : String,
   directory : String,
   entries : Array[TreeEntry],
-) -> Array[PathCommit?] {
-  let commits = Array::make(entries.length(), None)
-  guard valid_commit_sha(sha) && !entries.is_empty() else { return commits }
+) -> Array[PathHistory] {
   let prefix = if directory.is_empty() { "" } else { directory + "/" }
-  let misses = []
-  for index, entry in entries {
-    guard entry.path_is_utf8 else { continue }
-    let path = prefix + entry.name
-    if self.cache.get((git_dir, sha, path)) is Some((commit, _)) {
-      commits[index] = Some(commit)
+  let results = entries.map(entry => {
+    if entry.path_is_utf8 {
+      self.cached_history(repo_id, sha, prefix + entry.name)
     } else {
-      misses.push((index, entry.name, path))
+      NoHistory
     }
-  }
-  guard !misses.is_empty() else { return commits }
+  })
+  guard results.any(result => result is Pending) else { return results }
   ignore(
-    @async.with_timeout_opt(2000, () => {
-      if misses.length() > 1 {
-        self.slots.acquire()
-        defer self.slots.release()
-        let mut remaining = misses.length()
-        for candidate in linear_tree_history(git_dir, sha) {
-          guard changed_tree_entries(git_dir, candidate, prefix)
-            is Some(changed) else {
-            break
+    @async.with_timeout_opt(8000, () => {
+      let batch = self.browse_query(
+        HistoryBatch(repo_id, sha, directory),
+        deferred=true,
+        () => LinearHistory(linear_tree_history(git_dir, sha, directory)),
+      ) catch {
+        err => {
+          if @async.is_being_cancelled() {
+            raise err
           }
-          if changed.is_empty() {
-            continue
-          }
-          guard latest_path_commit(git_dir, candidate, "") is Some(commit) else {
-            break
-          }
-          for (index, name, path) in misses {
-            if commits[index] is None && changed.contains(name) {
-              commits[index] = Some(commit)
-              self.remember((git_dir, sha, path), commit)
-              remaining -= 1
-            }
-          }
-          if remaining == 0 {
-            return
-          }
+          LinearHistory([])
         }
       }
-      let jobs = misses.iter()
+      guard batch is LinearHistory(linear) else {
+        abort("invalid history batch cache value")
+      }
+      let pending = []
+      for index, result in results {
+        if result is Pending {
+          pending.push(index)
+        }
+      }
+      let jobs = pending.iter()
       @async.with_task_group(group => {
-        for _ in 0..<tree_history_concurrency.min(misses.length()) {
+        for _ in 0..<pending.length().min(4) {
           group.spawn_bg(() => {
-            for (index, _, path) in jobs {
-              guard commits[index] is None else { continue }
-              self.slots.acquire()
-              defer self.slots.release()
-              let key = (git_dir, sha, path)
-              if self.cache.get(key) is Some((commit, _)) {
-                commits[index] = Some(commit)
-              } else if latest_path_commit(git_dir, sha, path) is Some(commit) {
-                commits[index] = Some(commit)
-                self.remember(key, commit)
+            for index in jobs {
+              let name = entries[index].name
+              let path = prefix + name
+              results[index] = match
+                self.history_from_linear(repo_id, name, path, linear) {
+                Found(commit) => {
+                  self.remember(
+                    HistoryPath(repo_id, sha, path),
+                    PathHistory(Some(commit)),
+                  )
+                  Found(commit)
+                }
+                NoHistory => {
+                  self.remember(
+                    HistoryPath(repo_id, sha, path),
+                    PathHistory(None),
+                  )
+                  NoHistory
+                }
+                Pending => {
+                  let value = self.browse_query(
+                    HistoryPath(repo_id, sha, path),
+                    deferred=true,
+                    () => PathHistory(latest_path_commit(git_dir, sha, path)),
+                  ) catch {
+                    _ => {
+                      if @async.is_being_cancelled() {
+                        return
+                      }
+                      continue
+                    }
+                  }
+                  match value {
+                    PathHistory(Some(commit)) => Found(commit)
+                    PathHistory(None) => NoHistory
+                    _ => abort("invalid path history cache value")
+                  }
+                }
               }
             }
           })
@@ -261,5 +279,5 @@ pub async fn TreeHistory::latest(
       })
     }),
   )
-  commits
+  results
 }
