@@ -176,6 +176,16 @@ pub async fn recover_ref_events_locked(
   recover_comparison_refs_locked(pool, scope)
   recover_mirror_refs_locked(pool, scope, git_dir)
   recover_webhook_refs_locked(pool, scope, git_dir)
+  recover_pipeline_ref_events_locked(pool, scope, git_dir)
+}
+
+///|
+/// Confirm and pin event receipts before workflow and MR check authorization.
+pub async fn recover_pipeline_ref_events_locked(
+  pool : @database.Database,
+  scope : RepositoryScope,
+  git_dir : String,
+) -> Unit {
   let rows = pool.with_client(client => {
     client.query_all(
       "SELECT * FROM repository_ref_event WHERE repository_id = ? AND state IN ('prepared', 'committed') ORDER BY id",

@@ -71,6 +71,8 @@ pub fn record_received_transaction(@database.Database, @domain.CurrentUser, @dom
 
 pub fn recover_comparison_refs_locked(@database.Database, RepositoryScope) -> Unit raise
 
+pub async fn recover_pipeline_ref_events_locked(@database.Database, RepositoryScope, String) -> Unit
+
 pub async fn recover_ref_events_locked(@database.Database, RepositoryScope, String) -> Unit
 
 pub async fn recover_webhook_refs_locked(@database.Database, RepositoryScope, String) -> Unit

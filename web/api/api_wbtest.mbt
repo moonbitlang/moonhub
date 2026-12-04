@@ -623,6 +623,20 @@ async test "API reopen observes closed source updates before a later push synchr
       "changed after reopening\n",
       preserve_files=true,
     )
+    let key = @identity.random_hex(16)
+    let updates = "\{closed_source} \{next} refs/heads/api\n"
+    for phase in ["prepared", "committed"] {
+      @repository.record_received_transaction(
+        pool,
+        actor,
+        repo,
+        key,
+        phase,
+        updates,
+        workflow_events=false,
+      )
+    }
+    assert_true(@collaboration.refresh_next_merge_request(pool, root))
     assert_true(@pipeline.run_next_merge_check(pool, root))
     let latest = @collaboration.require_merge_request(pool, scope, 1L)
     assert_eq(latest.version, 3L)

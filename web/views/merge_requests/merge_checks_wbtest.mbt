@@ -425,6 +425,7 @@ async test "MR workflow settings and execution approval require current authoriz
       ).0.code,
       400,
     )
+    assert_true(@collaboration.refresh_next_merge_request(pool, root))
     let (_, historical) = @web_testkit.http_get_path_with_cookie(
       port,
       detail + "?version=1",
