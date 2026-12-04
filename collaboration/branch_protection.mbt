@@ -127,8 +127,10 @@ pub fn check_received_ref_rules(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   updates : String,
+  ref_transaction~ : Bool = false,
 ) -> Unit raise {
-  for line in @domain.split_lines(updates) {
+  let lines = @domain.split_lines(updates)
+  for line in lines {
     let fields = line.split(" ").map(value => value.to_owned()).collect()
     guard fields.length() == 3 &&
       @gitops.valid_commit_sha(fields[0]) &&
@@ -136,6 +138,17 @@ pub fn check_received_ref_rules(
       raise @domain.BadRequest(message="invalid ref update")
     }
     let reference = fields[2]
+    // Git can report an implicit HEAD update alongside the matching branch
+    // update in its reference-transaction hook. Clients still cannot push HEAD.
+    if ref_transaction && reference == "HEAD" {
+      let matching_branch_prefix = "\{fields[0]} \{fields[1]} refs/heads/"
+      guard lines
+        .iter()
+        .any(update => update.has_prefix(matching_branch_prefix)) else {
+        raise @domain.Forbidden(message="unmatched implicit HEAD update")
+      }
+      continue
+    }
     guard reference.has_prefix("refs/heads/") ||
       reference.has_prefix("refs/tags/") else {
       raise @domain.Forbidden(message="only branch and tag updates are allowed")

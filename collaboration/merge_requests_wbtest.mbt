@@ -418,8 +418,51 @@ async test "branch protection rejects direct updates deletes and internal refs" 
     let scope = @repository.repository_scope(pool, alice, repo)
     let sha = @gitops.branch_sha(git_dir, "master")
     let zero = "0".repeat(sha.length())
+    let implicit_head = "\{zero} \{sha} HEAD\n"
+    let branch = "\{zero} \{sha} refs/heads/master\n"
+    check_received_ref_rules(
+      pool,
+      scope,
+      implicit_head + branch,
+      ref_transaction=true,
+    )
+    for
+      (updates, transaction) in [
+        (implicit_head + branch, false),
+        (implicit_head, true),
+        (implicit_head + "\{sha} \{sha} refs/heads/master\n", true),
+        (implicit_head + "\{zero} \{sha} refs/tags/v1\n", true),
+      ] {
+      try
+        check_received_ref_rules(
+          pool,
+          scope,
+          updates,
+          ref_transaction=transaction,
+        )
+      catch {
+        @domain.Forbidden(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("accepted an unmatched or client-supplied HEAD update")
+      }
+    }
     check_received_ref_rules(pool, scope, "\{sha} \{sha} refs/heads/master\n")
     save_branch_rule(pool, scope, git_dir, alice, "master", true, 1L)
+    try
+      check_received_ref_rules(
+        pool,
+        scope,
+        implicit_head + branch,
+        ref_transaction=true,
+      )
+    catch {
+      @domain.Forbidden(message~) =>
+        assert_true(message.contains("branch 'master' is protected"))
+      err => raise err
+    } noraise {
+      _ => fail("implicit HEAD bypassed the protected branch")
+    }
     for
       update in [
         "\{sha} \{sha} refs/heads/master\n",

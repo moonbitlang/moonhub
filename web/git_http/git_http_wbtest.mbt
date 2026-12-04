@@ -8,6 +8,13 @@ async test "native Git clones and pushes over TLS with repository authorization 
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let scope = @repository.repository_scope(pool, alice, repo)
       let git_dir = repo.git_dir(root)
+      @repository.create_managed_repository(
+        pool,
+        root,
+        { owner: "alice", name: "empty-https", },
+        "private",
+        false,
+      )
       let (clone_code, out) = @process.collect_output_merged("git", [
         "clone",
         "--bare",

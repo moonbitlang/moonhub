@@ -71,6 +71,7 @@ pub async fn http_receive_hook(
       pool,
       @repository.repository_scope(pool, actor, repo),
       updates,
+      ref_transaction=phase != "check",
     )
   }
   if phase != "check" {

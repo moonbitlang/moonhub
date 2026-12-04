@@ -16,7 +16,7 @@ pub fn approve_merge_checks(@database.Database, @repository.RepositoryScope, @do
 
 pub fn branch_rules(@database.Database, @repository.RepositoryScope) -> Array[BranchRule] raise
 
-pub fn check_received_ref_rules(@database.Database, @repository.RepositoryScope, String) -> Unit raise
+pub fn check_received_ref_rules(@database.Database, @repository.RepositoryScope, String, ref_transaction? : Bool) -> Unit raise
 
 pub fn closing_issue_numbers(String) -> Array[Int64]
 
