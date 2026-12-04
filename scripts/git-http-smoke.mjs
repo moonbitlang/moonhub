@@ -66,6 +66,7 @@ subjectAltName = IP:127.0.0.1
   const base = `https://127.0.0.1:${proxy.address().port}/alice`;
   const privateRepo = `${base}/demo.git`;
   const publicRepo = `${base}/public.git`;
+  const emptyRepo = `${base}/empty-https.git`;
 
   async function git(args, token = '', { username = 'alice', reject = false } = {}) {
     try {
@@ -145,7 +146,11 @@ subjectAltName = IP:127.0.0.1
   });
   assert.equal(postWithoutCredentials.status, 401);
 
-  await fs.writeFile(path.join(root, 'work', 'pack.bin'), randomBytes(1024 * 1024));
+  await git(['-C', 'work', 'push', emptyRepo, 'HEAD:refs/heads/main'], config.write);
+  const initialized = await git(['ls-remote', emptyRepo, 'HEAD'], config.read);
+  assert.equal(initialized, `${await git(['-C', 'work', 'rev-parse', 'HEAD'])}\tHEAD`);
+
+  await fs.writeFile(path.join(root, 'work', 'pack.bin'), randomBytes(3 * 1024 * 1024));
   await git(['-C', 'work', 'add', 'pack.bin']);
   await git(['-C', 'work', 'commit', '-qm', 'HTTPS push fixture']);
   const featurePush = ['-C', 'work', '-c', 'http.postBuffer=65536', 'push', privateRepo,
