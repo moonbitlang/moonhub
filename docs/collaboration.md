@@ -86,15 +86,17 @@ withdrawal. Authors cannot approve their own work unless the target branch
 explicitly permits self-approval; see [branch protection](#protection-and-concurrency).
 Only team owners/admins or site administrators can merge.
 
-Source and target commit IDs identify each comparison version. Refreshing an
-open MR reads actual refs; changes on either side create a new version. Reviews
-apply only to that version. Inactive users and former contributors do not count
+Source and target commit IDs identify each comparison version. Branch updates
+schedule a background comparison for each affected open MR. The page keeps the
+saved comparison, discussion and checks available while the worker compares the
+latest branch tips. Reviews apply only to the saved version and require its SHAs
+to match the live branches. Inactive users and former contributors do not count
 toward approval. Internal refs under `refs/moonhub/` retain reviewed objects and
 are hidden from SSH clients. Draft and reopen transitions clear prior approvals.
 
 Diffs compare the merge base to the source. Mergeability is cached per version
-using Git's native merge algorithm. The worker recalculates and verifies it
-before merging. Resolve conflicts locally and push again. The initial release
+using Git's native merge algorithm. The worker prepares a commit from the saved
+tree and verifies the live branch tips and merge gate before publishing it. Resolve conflicts locally and push again. The initial release
 uses two-parent merge commits and retains source branches. Required Pipeline
 checks are available through opt-in branch protection, with optional automatic
 `pull_request` workflows discovered from the pinned candidate merged commit; see

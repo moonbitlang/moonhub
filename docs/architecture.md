@@ -143,8 +143,8 @@ provider; use the dedicated Compose overlay or standalone controller. See
 MR checks add a one-way dependency from `pipeline` to `collaboration`.
 Collaboration owns required workflow policies, execution approval, versioned
 check records and the merge gate; it does not import Pipeline or the workflow
-parser. Pipeline refreshes eligible MRs under the repository write lock, creates
-immutable merged-tree runs and cancels obsolete work. The baseline schema links
+parser. Pipeline prepares workflows from saved revisions and publishes eligible
+immutable merged-tree runs under the repository write lock. The schema links
 each run to its check and propagates the latest linked run's state
 transactionally through a SQLite trigger. Web owns the check worker lifetime.
 The two feature page packages use business APIs and link to each other by URL,
@@ -389,9 +389,11 @@ Collaboration owns review requests, subscriptions, event fan-out and Inbox
 queries. Database triggers create notifications and optional email outbox rows
 transactionally with activity; the mail worker rechecks current
 access/preferences at claim time. `web/views/notifications` owns Inbox routes
-and HTTP tests. Web starts the review request refresh worker independently of
-Pipeline so ready MRs without CI refresh in the background. Shared subscription
-rendering lives in `web/ui`.
+and HTTP tests. Web starts the comparison worker independently of Pipeline.
+Repository ref transactions schedule comparisons for affected open MRs, including
+drafts. Collaboration captures and pins branch tips under the write lock, compares
+them under the repository lifetime lock and publishes only the current generation.
+Shared subscription rendering lives in `web/ui`.
 
 The remote CLI uses `/-/api/v1`, mounted separately from browser cookie/login
 middleware and Runner credentials. Identity owns scoped, expiring access tokens;

@@ -119,16 +119,20 @@ async function main() {
   assert.notEqual(repoId(), originalId);
   assert.equal(fs.statSync(lockPath).ino, inode, 'cleanup replaced the control inode');
 
-  // Hold the current control inode while SSH captures its identity and queues.
-  // The fixture publishes a replacement inside that same critical section.
+  // Hold the lock each SSH operation takes after resolving its repository ID.
+  // The fixture publishes a replacement while admission waits.
+  const readerPath = id => path.join(repos, '.locks/repository-readers', `${id}.lock`);
   for (const service of ['git-receive-pack', 'git-upload-pack']) {
+    const admission = service === 'git-upload-pack' ? readerPath(repoId()) : lockPath;
+    fs.mkdirSync(path.dirname(admission), { recursive: true, mode: 0o700 });
+    fs.closeSync(fs.openSync(admission, 'a', 0o600));
     const holder = child('python3', ['-u', '-c',
-      'import fcntl,sys\nf=open(sys.argv[1],"r+")\nfcntl.flock(f,fcntl.LOCK_EX)\nprint("held",flush=True)\nsys.stdin.read(1)\n', lockPath]);
+      'import fcntl,sys\nf=open(sys.argv[1],"r+")\nfcntl.flock(f,fcntl.LOCK_EX)\nprint("held",flush=True)\nsys.stdin.read(1)\n', admission]);
     await until(() => holder.output.includes('held'), 'control lock holder');
     fs.rmSync(ready, { force: true });
     const stale = child(binary, ['ssh-serve', credential], { SSH_ORIGINAL_COMMAND: `${service} 'root/demo.git'`, MOONHUB_GIT: git });
     stale.stdin.end();
-    await until(() => opened(stale.pid, lockPath), 'old SSH request did not queue');
+    await until(() => opened(stale.pid, admission), 'old SSH request did not queue');
     db(c => {
       c.exec('BEGIN IMMEDIATE');
       c.prepare('DELETE FROM repository WHERE id=?').run(repoId());
@@ -161,7 +165,6 @@ async function main() {
   run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path.join(temp, 'reader-key')]);
   const readerCredential = run(binary, ['ssh-key-add', 'reader'], { input: fs.readFileSync(path.join(temp, 'reader-key.pub')) }).split('\t')[0];
   const readId = repoId();
-  const readerPath = id => path.join(repos, '.locks/repository-readers', `${id}.lock`);
   const canLock = (target, shared = false) => run('python3', ['-c',
     'import fcntl,sys\nf=open(sys.argv[1],"r+")\ntry:\n fcntl.flock(f,(fcntl.LOCK_SH if sys.argv[2]=="shared" else fcntl.LOCK_EX)|fcntl.LOCK_NB)\n print("free")\nexcept BlockingIOError:\n print("busy")\n',
     target, shared ? 'shared' : 'exclusive']) === 'free';

@@ -64,9 +64,11 @@ pub async fn save_secret(@database.Database, String, @domain.CurrentUser, @repos
 
 pub fn save_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, Int64) -> Unit raise
 
+pub async fn source_archive_needs_freeze(String, String, @workflow.Workflow) -> Bool
+
 pub fn validate_workflow_path(String) -> Unit raise
 
-pub async fn[A] with_source_archive(@database.Database, String, String, String, @workflow.Workflow, () -> (A, Bool) raise) -> A
+pub async fn[A] with_source_archive(@database.Database, String, String, String, @workflow.Workflow, () -> (A, Bool) raise, freeze? : Bool) -> A
 
 pub fn workflow_run_history(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run]) raise
 

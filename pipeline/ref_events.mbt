@@ -5,7 +5,7 @@ pub async fn run_next_ref_event(
 ) -> Bool {
   let row = pool.with_client(client => {
     client.query_opt(
-      "SELECT e.id, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= CAST(strftime('%s', 'now') AS INTEGER) ORDER BY e.id LIMIT 1",
+      "SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = 1 AND e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= CAST(strftime('%s', 'now') AS INTEGER) ORDER BY e.id LIMIT 1",
     )
   })
   guard row is Some(row) else { return false }
@@ -26,11 +26,22 @@ pub async fn run_next_ref_event(
     team_id: row.get_name("team_id"),
     repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
   }
-  let lock = @repository.repository_write_lock(root, scope.repo)
-  defer lock.close()
+  guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
+    defer_busy_ref_event(pool, id)
+    return true
+  }
+  defer lifetime.close()
   @repository.require_current_scope(pool, scope)
   let git_dir = @repository.resolve_repository_dir(root, scope.repo)
-  @repository.recover_ref_events_locked(pool, scope, git_dir)
+  if (row.get_name("state") : String) != "ready" {
+    guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+      defer_busy_ref_event(pool, id)
+      return true
+    }
+    defer lock.close()
+    @repository.require_current_scope(pool, scope)
+    @repository.recover_ref_events_locked(pool, scope, git_dir)
+  }
   let row = pool.with_client(client => {
     client.query_one(
       "SELECT e.*, u.name_key AS actor_name, r.pipeline_push_enabled FROM repository_ref_event e JOIN \"user\" u ON u.id = e.actor_id JOIN repository r ON r.id = e.repository_id WHERE e.id = ?",
@@ -42,10 +53,8 @@ pub async fn run_next_ref_event(
   let mut error = ""
   if release_branch is Some(_) || (row.get_name("pipeline_push_enabled") : Bool) {
     try {
-      let actor = @identity.active_user_by_name(
-        pool,
-        row.get_name("actor_name"),
-      )
+      let actor_name = row.get_name("actor_name")
+      let actor = @identity.active_user_by_name(pool, actor_name)
       ignore(@runtime.require_run_author(pool, actor, scope.repo))
       let sha : String = row.get_name("new_sha")
       let (commit_code, commit) = @gitops.merge_git_command(git_dir, [
@@ -208,37 +217,75 @@ pub async fn run_next_ref_event(
             id.to_string() +
             "/" +
             @identity.hash_token(path)
+          let freeze = @runtime.source_archive_needs_freeze(
+            git_dir, sha, definition,
+          )
+          guard @repository.try_repository_write_lock(root, scope.repo)
+            is Some(lock) else {
+            defer_busy_ref_event(pool, id)
+            return true
+          }
+          defer lock.close()
+          @repository.require_current_scope(pool, scope)
+          let actor = @identity.active_user_by_name(pool, actor_name)
+          ignore(@runtime.require_run_author(pool, actor, scope.repo))
+          guard ref_event_eligible(pool, scope.id, id) else {
+            error = "Automatic push workflows are disabled."
+            break
+          }
+          let published = pool.with_client(client => {
+            client.query_opt(
+              "SELECT id FROM pipeline_run WHERE trigger_event_id = ? AND workflow_path = ?",
+              params=[id, path],
+            )
+            is Some(_)
+          })
+          if published {
+            continue
+          }
           ignore(
             @gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]),
           )
-          @runtime.with_source_archive(pool, git_dir, pin, sha, definition, () => {
-            ignore(@runtime.require_run_author(pool, actor, scope.repo))
-            pool.with_client(client => {
-              client.with_transaction(tx => {
-                ignore(
-                  insert_run_snapshot(
-                    tx,
-                    scope.id,
-                    actor.id,
-                    path,
-                    if definition.name.is_empty() {
-                      path
-                    } else {
-                      definition.name
-                    },
-                    branch,
-                    sha,
-                    pin,
-                    source,
-                    definition,
-                    context=Some(context),
-                    event_id=id,
-                  ),
-                )
+          @runtime.with_source_archive(
+            pool,
+            git_dir,
+            pin,
+            sha,
+            definition,
+            () => {
+              @repository.require_current_scope(pool, scope)
+              ignore(@runtime.require_run_author(pool, actor, scope.repo))
+              if !ref_event_eligible(pool, scope.id, id) {
+                return ((), false)
+              }
+              pool.with_client(client => {
+                client.with_transaction(tx => {
+                  ignore(
+                    insert_run_snapshot(
+                      tx,
+                      scope.id,
+                      actor.id,
+                      path,
+                      if definition.name.is_empty() {
+                        path
+                      } else {
+                        definition.name
+                      },
+                      branch,
+                      sha,
+                      pin,
+                      source,
+                      definition,
+                      context=Some(context),
+                      event_id=id,
+                    ),
+                  )
+                })
               })
-            })
-            ((), true)
-          })
+              ((), true)
+            },
+            freeze~,
+          )
         } catch {
           @workflow.InvalidWorkflow(message) | @domain.BadRequest(message~) =>
             if error.is_empty() {
@@ -260,12 +307,39 @@ pub async fn run_next_ref_event(
   pool.with_client(client => {
     ignore(
       client.execute(
-        "UPDATE repository_ref_event SET state = 'processed', last_error = ? WHERE id = ?",
+        "UPDATE repository_ref_event SET state = 'processed', last_error = ? WHERE id = ? AND state = 'ready'",
         params=[error, id],
       ),
     )
   })
   true
+}
+
+///|
+fn defer_busy_ref_event(pool : @database.Database, id : Int64) -> Unit raise {
+  pool.with_client(client => {
+    ignore(
+      client.execute(
+        "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS INTEGER) + 1 WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
+        params=[id],
+      ),
+    )
+  })
+}
+
+///|
+fn ref_event_eligible(
+  pool : @database.Database,
+  repository_id : Int64,
+  id : Int64,
+) -> Bool raise {
+  pool.with_client(client => {
+    client.query_opt(
+      "SELECT e.id FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id WHERE e.id = ? AND r.id = ? AND r.ready = 1 AND e.state = 'ready' AND (e.release_branch IS NOT NULL OR r.pipeline_push_enabled = 1)",
+      params=[id, repository_id],
+    )
+    is Some(_)
+  })
 }
 
 ///|

@@ -53,19 +53,37 @@ async test "comparison worker coalesces a push burst without publishing or consu
     }
     assert_eq(captured.length(), 1)
     assert_eq(captured[0].source_sha, a)
-    let (state, revision) = compare_input(dir, captured[0])
-    assert_true(revision is Some(_))
-    let c = {
-      let lock = @repository.repository_write_lock(root, repo)
-      defer lock.close()
-      let b = @test_support.merge_test_commit(dir, "feature", a, "B\n")
-      record_comparison_test_push(pool, scope, alice, "feature", a, b)
-      let c = @test_support.merge_test_commit(dir, "feature", b, "C\n")
-      record_comparison_test_push(pool, scope, alice, "feature", b, c)
+    let comparing = @async.Semaphore(1, initial_value=0)
+    let continue_comparison = @async.Semaphore(1, initial_value=0)
+    let c = @async.with_task_group(group => {
+      let comparison = group.spawn(() => {
+        guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
+          fail("comparison work lock was busy")
+        }
+        defer work.close()
+        comparing.release()
+        continue_comparison.acquire()
+        let (state, revision) = compare_input(dir, captured[0])
+        assert_true(revision is Some(_))
+        let lock = @repository.repository_write_lock(root, repo)
+        defer lock.close()
+        publish_comparisons(pool, scope, dir, [(captured[0], state, revision)])
+      })
+      comparing.acquire()
+      let c = {
+        let lock = @repository.repository_write_lock(root, repo)
+        defer lock.close()
+        let b = @test_support.merge_test_commit(dir, "feature", a, "B\n")
+        record_comparison_test_push(pool, scope, alice, "feature", a, b)
+        let c = @test_support.merge_test_commit(dir, "feature", b, "C\n")
+        record_comparison_test_push(pool, scope, alice, "feature", b, c)
+        c
+      }
       assert_false(refresh_next_merge_request(pool, root))
-      publish_comparisons(pool, scope, dir, [(captured[0], state, revision)])
+      continue_comparison.release()
+      comparison.wait()
       c
-    }
+    })
     let pending = require_merge_request(pool, scope, mr.number)
     assert_eq(pending.version, 1L)
     assert_eq(pending.comparison_requested, 3L)

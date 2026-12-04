@@ -36,7 +36,7 @@ fn finish_comparison(
 ) -> Unit raise {
   ignore(
     tx.execute(
-      "UPDATE merge_request SET comparison_processed = ?, comparison_state = ?, comparison_poll_after = unixepoch() + 60, workflow_event_pending = CASE WHEN ? = 'current' THEN 0 ELSE workflow_event_pending END, checks_poll_after = CASE WHEN comparison_state <> ? OR comparison_requested <> comparison_processed THEN 0 ELSE checks_poll_after END WHERE id = ?",
+      "UPDATE merge_request SET comparison_processed = ?, comparison_state = ?, comparison_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 60, workflow_event_pending = CASE WHEN ? = 'current' THEN 0 ELSE workflow_event_pending END, checks_poll_after = CASE WHEN comparison_state <> ? OR comparison_requested <> comparison_processed THEN 0 ELSE checks_poll_after END WHERE id = ?",
       params=[mr.comparison_requested, state, state, state, mr.id],
     ),
   )
@@ -97,7 +97,7 @@ async fn capture_comparisons(
   let requests = pool.with_client(client => {
     client
     .query_all(
-      "\{merge_request_select} WHERE m.repository_id = ? AND m.status = 'open' AND m.comparison_poll_after <= unixepoch() AND COALESCE(j.status, '') NOT IN ('pending', 'running') ORDER BY (m.comparison_requested > m.comparison_processed) DESC, m.comparison_poll_after, m.id LIMIT 8",
+      "\{merge_request_select} WHERE m.repository_id = ? AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS INTEGER) AND COALESCE(j.status, '') NOT IN ('pending', 'running') ORDER BY (m.comparison_requested > m.comparison_processed) DESC, m.comparison_poll_after, m.id LIMIT 8",
       params=[scope.id],
     )
     .map(MergeRequest::from_row)
@@ -110,7 +110,7 @@ async fn capture_comparisons(
       for mr in requests {
         ignore(
           tx.execute(
-            "UPDATE merge_request SET comparison_poll_after = unixepoch() + 5 WHERE id = ?",
+            "UPDATE merge_request SET comparison_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 5 WHERE id = ?",
             params=[mr.id],
           ),
         )
@@ -272,7 +272,9 @@ async fn refresh_repository_comparisons(
     return false
   }
   defer work.close()
-  let lifetime = @repository.repository_reader_lock(root, scope.id)
+  guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
+    return false
+  }
   defer lifetime.close()
   let (dir, inputs) = {
     guard @repository.try_repository_write_lock(root, scope.repo)
@@ -313,7 +315,7 @@ pub async fn refresh_next_merge_request(
           #|WITH due AS (
           #|  SELECT m.repository_id FROM merge_request m
           #|  LEFT JOIN merge_job j ON j.merge_request_id = m.id
-          #|  WHERE m.repository_id > ? AND m.status = 'open' AND m.comparison_poll_after <= unixepoch()
+          #|  WHERE m.repository_id > ? AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS INTEGER)
           #|    AND COALESCE(j.status, '') NOT IN ('pending', 'running')
           #|  UNION SELECT repository_id FROM merge_comparison_ref_intent WHERE repository_id > ?
           #|  UNION SELECT repository_id FROM merge_comparison_work WHERE repository_id > ?

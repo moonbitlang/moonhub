@@ -67,6 +67,8 @@ pub async fn revision_comparison(String, Revision, String?) -> RevisionCompariso
 
 pub async fn run_git(String, Array[String], object_mode? : GitObjectMode) -> String
 
+pub async fn saved_merge_tree(String, Revision) -> String
+
 pub async fn try_file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock?
 
 pub fn valid_commit_sha(String) -> Bool

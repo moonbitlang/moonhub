@@ -348,6 +348,31 @@ async fn store_source_archive(
 }
 
 ///|
+/// Work based only on the immutable tree can be done before the write lock.
+pub async fn source_archive_needs_freeze(
+  git_dir : String,
+  sha : String,
+  definition : @workflow.Workflow,
+) -> Bool {
+  if !definition.jobs.any(needs_implicit_archive) ||
+    !archive_has_substitutions(git_dir, sha) {
+    return false
+  }
+  // Ineligible source trees still queue so checkout can report the error.
+  try {
+    @async.with_timeout(30000, () => validate_archive_tree(git_dir, sha))
+    true
+  } catch {
+    @domain.BadRequest(_) | @gitops.GitOperationError::Failure(_) => false
+    @async.TimeoutError =>
+      raise @domain.BadRequest(
+        message="pipeline source archive tree validation timed out",
+      )
+    err => raise err
+  }
+}
+
+///|
 // The caller holds the repository write lock. Only the operation that owns a
 // new archive ref can roll it back. The publisher returns false when no run
 // was committed, for example when a merge check was superseded.
@@ -358,6 +383,7 @@ pub async fn[A] with_source_archive(
   sha : String,
   definition : @workflow.Workflow,
   publish : () -> (A, Bool) raise,
+  freeze? : Bool,
 ) -> A {
   let reference = source_archive_ref(pin, "source-archives")
   let mut rollback = false
@@ -370,21 +396,12 @@ pub async fn[A] with_source_archive(
       _ => println("pipeline source archive cleanup failed for \{pin}")
     }
   })
-  if definition.jobs.any(needs_implicit_archive) &&
-    archive_object(git_dir, reference) is None &&
-    archive_has_substitutions(git_dir, sha) {
-    // Ineligible source trees still queue. A runner requesting that archive
-    // receives the checkout error without the server storing unusable bytes.
-    let eligible = try {
-      @async.with_timeout(30000, () => validate_archive_tree(git_dir, sha))
-      true
-    } catch {
-      @domain.BadRequest(_) | @gitops.GitOperationError::Failure(_) => false
-      @async.TimeoutError =>
-        raise @domain.BadRequest(
-          message="pipeline source archive tree validation timed out",
-        )
-      err => raise err
+  if freeze != Some(false) &&
+    definition.jobs.any(needs_implicit_archive) &&
+    archive_object(git_dir, reference) is None {
+    let eligible = match freeze {
+      Some(value) => value
+      None => source_archive_needs_freeze(git_dir, sha, definition)
     }
     if eligible {
       rollback = true

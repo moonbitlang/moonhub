@@ -295,8 +295,15 @@ async test "pull request types filter opening and fire on source update and reop
 ///|
 async fn poll_merge_checks(pool : @database.Database, root : String) -> Unit {
   pool.with_client(client => {
-    ignore(client.execute("UPDATE merge_request SET checks_poll_after = 0"))
+    ignore(
+      client.execute(
+        "UPDATE merge_request SET comparison_poll_after = 0, checks_poll_after = 0",
+      ),
+    )
   })
+  while @collaboration.refresh_next_merge_request(pool, root) {
+
+  }
   assert_true(run_next_merge_check(pool, root))
 }
 

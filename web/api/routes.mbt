@@ -764,6 +764,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
         scope,
         git_dir,
       ) => {
+        let actor = api_actor(pool, req, permission)
         let current = @collaboration.require_merge_request(pool, scope, id)
         if action == "merge" ||
           action == "approve-checks" ||
@@ -774,6 +775,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
             current,
             number(field(body, "version")),
           )
+          ignore(api_actor(pool, req, permission))
         }
         let mut reply_id : Int64? = None
         let mut created_discussion : Int64? = None

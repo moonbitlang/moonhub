@@ -538,3 +538,24 @@ pub async fn branch_shas(
   }
   found
 }
+
+///|
+/// Earlier comparisons may predate the tree pin. Recreate any collected tree
+/// from the historical commits and verify it against the recorded result.
+pub async fn saved_merge_tree(git_dir : String, revision : Revision) -> String {
+  let (code, kind) = merge_git_command(git_dir, [
+    "cat-file",
+    "-t",
+    revision.merge_tree,
+  ])
+  if code == 0 && kind.trim() == "tree" {
+    return revision.merge_tree
+  }
+  let tree = merged_tree(git_dir, revision)
+  guard tree == revision.merge_tree else {
+    raise Failure(
+      message="merge result changed; refresh the comparison before continuing",
+    )
+  }
+  tree
+}

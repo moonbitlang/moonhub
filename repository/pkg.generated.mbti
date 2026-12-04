@@ -137,6 +137,8 @@ pub fn team_repositories(@database.Database, @identity.TeamSummary) -> Array[Tea
 
 pub async fn transfer_repository(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String) -> @domain.RepoId
 
+pub async fn try_repository_reader_lock(String, Int64) -> @filelock.FileLock?
+
 pub async fn try_repository_work_lock(String, Int64) -> @filelock.FileLock?
 
 pub async fn try_repository_write_lock(String, @domain.RepoId) -> @filelock.FileLock?

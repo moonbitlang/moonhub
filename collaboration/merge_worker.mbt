@@ -119,23 +119,7 @@ async fn prepare_merge_commit(
   revision : MergeRevision,
   actor : @domain.CurrentUser,
 ) -> String {
-  // Older comparisons may predate the tree pin. Recreate a collected tree
-  // from the historical input SHAs and verify that it matches the saved tree.
-  let (found, kind) = @gitops.merge_git_command(git_dir, [
-    "cat-file",
-    "-t",
-    revision.merge_tree,
-  ])
-  let tree = if found == 0 && kind.trim() == "tree" {
-    revision.merge_tree
-  } else {
-    @gitops.merged_tree(git_dir, revision)
-  }
-  guard tree == revision.merge_tree else {
-    raise @domain.BadRequest(
-      message="merge result changed; refresh the comparison before merging",
-    )
-  }
+  let tree = @gitops.saved_merge_tree(git_dir, revision)
   let (code, output) = @gitops.merge_git_command(
     git_dir,
     ["commit-tree", tree, "-p", revision.target_sha, "-p", revision.source_sha],
@@ -197,7 +181,9 @@ pub async fn run_next_merge_job(
     return false
   }
   defer work.close()
-  let lifetime = @repository.repository_reader_lock(root, scope.id)
+  guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
+    return false
+  }
   defer lifetime.close()
   let number = row.get_name("number")
   let (git_dir, mr, actor_id, version) = {
