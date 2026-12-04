@@ -1,5 +1,7 @@
 // Exercise the real SSH forced command and Git receive-pack without an sshd.
 // The pre-receive hook waits on a FIFO while SSH owns the name write lock.
+// Set MOONHUB_BASELINE_BINARY for 20 samples per build and system call traces.
+// Set MOONHUB_BENCHMARK_BROWSER=1 to time the visible MR heading with Playwright.
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('node:child_process');
 const { createHash, randomBytes } = require('node:crypto');
@@ -13,6 +15,7 @@ const root = path.resolve(__dirname, '..');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/moonhub.exe');
 const baseline = process.env.MOONHUB_BASELINE_BINARY;
 const samples = baseline ? 20 : 1;
+const measureBrowser = process.env.MOONHUB_BENCHMARK_BROWSER === '1';
 const workers = new Set();
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const quote = s => "'" + s.replaceAll("'", "'\\''") + "'";
@@ -172,6 +175,8 @@ if test "$1" = committed; then date +%s%N >> ${quote(committed)}; fi
     launch(executable, webArgs, env);
   const detail = '/root/demo/merge-requests/1';
   const windows = { burstStart: Infinity, burstEnd: 0, pages: [] };
+  let browser;
+  let browserPage;
   const firstView = [];
   const freshness = [];
   let reportGate;
@@ -223,17 +228,33 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
     assert.equal(created.status, 303, web.output || created.body.slice(0, 500));
     assert.deepEqual(current(), Object.assign(Object.create(null), { version: 1, sha: initial }));
 
+    if (measureBrowser) {
+      const { chromium } = require(require.resolve('playwright', { paths: [path.join(root, 'js')] }));
+      browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+      browserPage = await browser.newPage();
+      const separator = cookie.indexOf('=');
+      await browserPage.context().addCookies([{
+        name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: `http://127.0.0.1:${port}`,
+      }]);
+    }
+
     const push = () => launch('git', ['-C', checkout, 'push', 'origin', 'feature'], env);
     const commits = [];
     const lastReceipt = () => Number(fs.readFileSync(committed, 'utf8').trim().split('\n').at(-1)) / 1e6;
     const view = async () => {
       const start = performance.timeOrigin + performance.now();
-      const result = await request(detail);
+      if (browserPage) {
+        const result = await browserPage.goto(`http://127.0.0.1:${port}` + detail, { waitUntil: 'domcontentloaded' });
+        assert.equal(result.status(), 200, web.output);
+        await browserPage.locator('h1').filter({ hasText: 'Fixture comparison' }).waitFor();
+      } else {
+        const result = await request(detail);
+        assert.equal(result.status, 200, web.output || result.body.slice(0, 500));
+        assert.match(result.body, /Fixture comparison/);
+      }
       const end = performance.timeOrigin + performance.now();
       firstView.push(end - start);
       windows.pages.push([start, end]);
-      assert.equal(result.status, 200, web.output || result.body.slice(0, 500));
-      assert.match(result.body, /Fixture comparison/);
     };
     for (let index = 0; index < samples; index++) {
       const sha = change('measured push ' + index);
@@ -307,7 +328,7 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
       'an eligible push did not get its own pipeline run');
     assert.deepEqual(db(c => c.prepare('SELECT commit_sha AS sha FROM pipeline_run WHERE trigger_event_id IS NOT NULL ORDER BY trigger_event_id').all().map(row => row.sha)), commits);
     windows.burstEnd = Date.now();
-    const report = { label, firstViewSamples: firstView.length, firstViewP95Ms: p95(firstView),
+    const report = { label, firstViewMode: measureBrowser ? 'visible_heading' : 'html_response', firstViewSamples: firstView.length, firstViewP95Ms: p95(firstView),
       freshnessSamples: freshness.length, refReceiptToVisibleP95Ms: p95(freshness), peak,
       gatedPagesMs: Number(reportGate.toFixed(1)), eligiblePushes: commits.length, pipelineRuns: commits.length };
     if (baseline) {
@@ -316,6 +337,7 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
     }
     console.log(JSON.stringify(report));
   } finally {
+    await browser?.close();
     for (const child of workers) {
       try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
     }
