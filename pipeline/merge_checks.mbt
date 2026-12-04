@@ -270,6 +270,8 @@ pub async fn run_next_merge_check(
       @collaboration.merge_comparison_status(mr) != "current" {
       return true
     }
+    let git_dir = @repository.resolve_repository_dir(root, scope.repo)
+    @repository.recover_pipeline_ref_events_locked(pool, scope, git_dir)
     let event : String = pool.with_client(client => {
       client
       .query_one("SELECT workflow_event FROM merge_request WHERE id = ?", params=[
@@ -277,7 +279,7 @@ pub async fn run_next_merge_check(
       ])
       .get_name("workflow_event")
     })
-    (@repository.resolve_repository_dir(root, scope.repo), mr, event)
+    (git_dir, mr, event)
   }
   let workflows : Array[String] = []
   let revision = @collaboration.merge_revision(pool, mr)

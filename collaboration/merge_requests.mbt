@@ -743,8 +743,10 @@ pub async fn require_current_merge_comparison(
   }
   let revision = merge_revision(pool, mr)
   let heads = @gitops.branch_shas(git_dir, [mr.source, mr.target])
-  guard heads.get(mr.source) == Some(revision.source_sha) &&
-    heads.get(mr.target) == Some(revision.target_sha) &&
+  let source = heads.get(mr.source)
+  let target = heads.get(mr.target)
+  guard source == Some(revision.source_sha) &&
+    target == Some(revision.target_sha) &&
     revision.target_branch == mr.target else {
     pool.with_client(client => {
       ignore(
@@ -754,6 +756,12 @@ pub async fn require_current_merge_comparison(
         ),
       )
     })
+    if source is None || target is None {
+      let branch = if source is None { mr.source } else { mr.target }
+      raise @domain.BadRequest(
+        message="branch '\{branch}' is missing or has no commits",
+      )
+    }
     raise @domain.StaleVersion(
       message="the branches changed; reload and review the current version",
     )

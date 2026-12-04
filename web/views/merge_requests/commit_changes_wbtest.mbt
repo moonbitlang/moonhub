@@ -28,10 +28,8 @@ async test "MR Changes selects a commit in context and preserves historical revi
       "two\n",
       preserve_files=true,
     )
-    ignore(
-      @collaboration.create_merge_request(
-        pool, scope, git_dir, alice, "Commit review", "", "feature", "master", false,
-      ),
+    let mr = @collaboration.create_merge_request(
+      pool, scope, git_dir, alice, "Commit review", "", "feature", "master", false,
     )
     let url = "/alice/demo/merge-requests/1"
     let (status, html) = @web_testkit.http_get_path_with_cookie(
@@ -87,6 +85,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
     let third = @test_support.merge_test_commit(
       git_dir, "feature", second, "three\n",
     )
+    reconcile_direct_branch_change(pool, root, mr.id)
     let (status, old) = @web_testkit.http_get_path_with_cookie(
       port,
       url + "?tab=changes&version=1&commit=" + second,

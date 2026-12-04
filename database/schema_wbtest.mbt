@@ -14,8 +14,8 @@ async test "empty database initializes the complete baseline and repeats safely"
       )
       for
         (kind, count) in [
-          ("table", 113L),
-          ("index", 81L),
+          ("table", 115L),
+          ("index", 85L),
           ("view", 12L),
           ("trigger", 70L),
         ] {
@@ -143,6 +143,23 @@ async test "schema 38 upgrades atomically and preserves existing data" {
 }
 
 ///|
+fn revert_comparison_schema(client : DbClient) -> Unit raise {
+  client.batch_execute(
+    (
+      #|DROP TABLE merge_comparison_work;
+      #|DROP TABLE merge_comparison_ref_intent;
+      #|DROP INDEX merge_request_comparison_queue;
+      #|DROP INDEX merge_request_comparison_source;
+      #|DROP INDEX merge_request_comparison_target;
+      #|ALTER TABLE merge_request DROP COLUMN comparison_requested;
+      #|ALTER TABLE merge_request DROP COLUMN comparison_processed;
+      #|ALTER TABLE merge_request DROP COLUMN comparison_state;
+      #|ALTER TABLE merge_request DROP COLUMN comparison_poll_after;
+    ),
+  )
+}
+
+///|
 async test "workflow run number migration ranks original runs and copies their number to reruns" {
   let runner_group_migration = @fs.read_file(
     "db/migrations/049_runner_groups.sql",
@@ -152,6 +169,7 @@ async test "workflow run number migration ranks original runs and copies their n
     .unwrap()
   @test_support.with_ssh_test_db(pool => {
     pool.with_client(client => {
+      revert_comparison_schema(client)
       client.batch_execute(
         "DROP VIEW pipeline_provider_job_environment;" + legacy_views.to_owned(),
       )

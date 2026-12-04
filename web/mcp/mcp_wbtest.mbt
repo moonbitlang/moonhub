@@ -934,6 +934,8 @@ async test "MCP merge requests preserve version guards discussions and execution
       "version": Json("1"),
     })
     assert_true(data is { "result": { "isError": True, .. }, .. })
+    assert_eq(@collaboration.require_merge_request(pool, scope, 1L).version, 1L)
+    assert_true(@collaboration.refresh_next_merge_request(pool, root))
     assert_eq(@collaboration.require_merge_request(pool, scope, 1L).version, 2L)
     let (_, data) = mcp_tool(port, write, "moonhub_get_merge_request_diff", {
       "repository": Json("alice/demo"),
