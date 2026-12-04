@@ -688,7 +688,8 @@ async fn invoke_tool(
               page=page.to_int(),
               file_id=string_arg(args, "file_id", fallback=""),
             )
-            @repository.authorize_repository(pool, actor, repo, Read)
+            ignore(@identity.authenticate_access_token(pool, token, "read"))
+            @repository.require_repository_read(pool, Some(actor), scope)
             if result is Object(fields) {
               fields.set("version", Json(version.to_string()))
             }
@@ -705,7 +706,8 @@ async fn invoke_tool(
             comparison.head_sha,
             "--",
           ])
-          @repository.authorize_repository(pool, actor, repo, Read)
+          ignore(@identity.authenticate_access_token(pool, token, "read"))
+          @repository.require_repository_read(pool, Some(actor), scope)
           {
             "version": version.to_string(),
             "target": revision.target_branch,
@@ -960,6 +962,17 @@ async fn invoke_tool(
             dir,
             mr,
             decimal(string_arg(args, "version")),
+          )
+          ignore(
+            @identity.authenticate_access_token(
+              pool,
+              token,
+              if name == "moonhub_approve_merge_checks" {
+                "execute"
+              } else {
+                "merge"
+              },
+            ),
           )
         }
         match name {

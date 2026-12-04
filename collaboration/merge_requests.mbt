@@ -221,12 +221,15 @@ pub async fn create_merge_request(
       params=[scope.id, number],
     )
   })
-  let created = refresh_merge_request(
-    pool,
-    scope,
-    git_dir,
-    require_merge_request(pool, scope, number),
-  )
+  let mr = require_merge_request(pool, scope, number)
+  let revision = prepare_merge_revision(git_dir, mr, comparison)
+  pool.with_client(client => {
+    client.with_transaction(tx => {
+      record_merge_revision(tx, mr, revision, false)
+      finish_comparison(tx, mr, "current")
+    })
+  })
+  let created = require_merge_request(pool, scope, number)
   if authorize_checks {
     prepare_merge_checks(pool, scope, created, actor~)
   } else {

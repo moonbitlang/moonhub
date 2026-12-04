@@ -33,7 +33,7 @@ fn cancel_obsolete_merge_checks(
 }
 
 ///|
-// Discovery and execution share one candidate pinned under the repository lock.
+// Construct the candidate from the saved comparison outside the write lock.
 async fn merge_check_snapshot(
   git_dir : String,
   mr : @collaboration.MergeRequest,
@@ -57,12 +57,7 @@ async fn merge_check_snapshot(
     }
     return sha
   }
-  let tree = @gitops.merged_tree(git_dir, revision)
-  guard tree == revision.merge_tree else {
-    raise @domain.BadRequest(
-      message="Merge comparison changed; refresh the merge request.",
-    )
-  }
+  let tree = @gitops.saved_merge_tree(git_dir, revision)
   let sha = @gitops.merge_git(
       git_dir,
       [
@@ -82,19 +77,56 @@ async fn merge_check_snapshot(
       message="Could not create the merge check snapshot.",
     )
   }
-  ignore(
-    @gitops.merge_git(
-      git_dir,
-      ["update-ref", "--no-deref", "--stdin"],
-      input="create \{pin} \{sha}\n",
-    ),
-  )
   sha
+}
+
+///|
+async fn pin_merge_check_snapshot(
+  git_dir : String,
+  mr : @collaboration.MergeRequest,
+  sha : String,
+) -> Bool {
+  let candidate = "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate"
+  let (status, saved) = @gitops.merge_git_command(git_dir, [
+    "rev-parse", "--verify", "--quiet", candidate,
+  ])
+  if status == 0 && saved.trim() != sha {
+    return false
+  }
+  if status != 0 {
+    ignore(
+      @gitops.merge_git(
+        git_dir,
+        ["update-ref", "--no-deref", "--stdin"],
+        input="create \{candidate} \{sha}\n",
+      ),
+    )
+  }
+  true
+}
+
+///|
+fn merge_check_input_current(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : @collaboration.MergeRequest,
+) -> Bool raise {
+  let live = @collaboration.require_merge_request(pool, scope, mr.number)
+  live.id == mr.id &&
+  live.status == "open" &&
+  !live.draft &&
+  live.job_status != "pending" &&
+  live.job_status != "running" &&
+  live.version == mr.version &&
+  live.check_generation == mr.check_generation &&
+  live.comparison_requested == mr.comparison_requested &&
+  @collaboration.merge_comparison_status(live) == "current"
 }
 
 ///|
 async fn create_merge_check_run(
   pool : @database.Database,
+  root : String,
   scope : @repository.RepositoryScope,
   git_dir : String,
   mr : @collaboration.MergeRequest,
@@ -120,44 +152,71 @@ async fn create_merge_check_run(
     event: None,
   }
   let definition = @workflow.resolve_context(definition, context)
+  let freeze = @runtime.source_archive_needs_freeze(git_dir, sha, definition)
+  guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+    return
+  }
+  defer lock.close()
+  @repository.require_current_scope(pool, scope)
+  guard merge_check_input_current(pool, scope, mr) else { return }
+  @collaboration.require_current_merge_comparison(pool, git_dir, mr, mr.version)
+  let actor = @identity.active_user_by_name(pool, actor_name)
+  ignore(@runtime.require_run_author(pool, actor, scope.repo))
+  let eligible = pool.with_client(client => {
+    client.query_opt(
+      "SELECT id FROM merge_check WHERE id = ? AND state = 'pending' AND run_number IS NULL AND requested_by_user_id = ?",
+      params=[check_id, actor.id],
+    )
+    is Some(_)
+  })
+  guard eligible else { return }
   let pin = "refs/moonhub/pipelines/mr-" + check_id.to_string()
   ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
-  @runtime.with_source_archive(pool, git_dir, pin, sha, definition, () => {
-    ignore(@runtime.require_run_author(pool, actor, scope.repo))
-    let committed = pool.with_client(client => {
-      client.with_transaction(tx => {
-        guard tx.query_opt(
-            "SELECT c.id FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.id = ? AND c.state = 'pending' AND c.run_number IS NULL AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation",
-            params=[check_id],
+  @runtime.with_source_archive(
+    pool,
+    git_dir,
+    pin,
+    sha,
+    definition,
+    () => {
+      @repository.require_current_scope(pool, scope)
+      ignore(@runtime.require_run_author(pool, actor, scope.repo))
+      let committed = pool.with_client(client => {
+        client.with_transaction(tx => {
+          guard tx.query_opt(
+              "SELECT c.id FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.id = ? AND c.state = 'pending' AND c.run_number IS NULL AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation AND c.requested_by_user_id = ? AND m.comparison_requested = m.comparison_processed AND m.comparison_state = 'current'",
+              params=[check_id, actor.id],
+            )
+            is Some(_) else {
+            return false
+          }
+          ignore(
+            insert_run_snapshot(
+              tx,
+              scope.id,
+              actor.id,
+              workflow_path,
+              if definition.name.is_empty() {
+                workflow_path
+              } else {
+                definition.name
+              },
+              mr.source,
+              sha,
+              pin,
+              source,
+              definition,
+              context=Some(context),
+              merge_check_id=check_id,
+            ),
           )
-          is Some(_) else {
-          return false
-        }
-        ignore(
-          insert_run_snapshot(
-            tx,
-            scope.id,
-            actor.id,
-            workflow_path,
-            if definition.name.is_empty() {
-              workflow_path
-            } else {
-              definition.name
-            },
-            mr.source,
-            sha,
-            pin,
-            source,
-            definition,
-            context=Some(context),
-            merge_check_id=check_id,
-          ),
-        )
-        true
+          true
+        })
       })
-    })
-    ((), committed)
-  })
+      ((), committed)
+    },
+    freeze~,
+  )
 }
 
 ///|
@@ -187,47 +246,38 @@ pub async fn run_next_merge_check(
     team_id: row.get_name("team_id"),
     repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
   }
-  let lock = @repository.repository_write_lock(root, scope.repo)
-  defer lock.close()
-  @repository.require_current_scope(pool, scope)
-  let git_dir = @repository.resolve_repository_dir(root, scope.repo)
-  @repository.recover_ref_events_locked(pool, scope, git_dir)
-  let mut mr = @collaboration.require_merge_request(
-    pool,
-    scope,
-    row.get_name("number"),
-  )
-  try {
-    mr = @collaboration.refresh_merge_request(pool, scope, git_dir, mr)
-  } catch {
-    @domain.BadRequest(_) | @gitops.Failure(_) => {
-      pool.with_client(client => {
-        client.with_transaction(tx => {
-          for
-            run in tx.query_all(
-              "SELECT p.id FROM pipeline_run p JOIN merge_check c ON c.id = p.merge_check_id WHERE c.merge_request_id = ? AND p.status <> 'completed'",
-              params=[id],
-            ) {
-            @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
-          }
-          ignore(
-            tx.execute(
-              "UPDATE merge_check SET state = 'error', last_error = 'Branches unavailable; restore the branches and approve checks again.' WHERE merge_request_id = ? AND state IN ('pending', 'awaiting_approval')",
-              params=[id],
-            ),
-          )
-        })
-      })
+  guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
+    return true
+  }
+  defer lifetime.close()
+  let (git_dir, mr, event) = {
+    guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
       return true
     }
-    err => raise err
-  }
-  cancel_obsolete_merge_checks(pool, mr)
-  if mr.job_status == "pending" || mr.job_status == "running" {
-    return true
-  }
-  if mr.status != "open" || mr.draft {
-    return true
+    defer lock.close()
+    @repository.require_current_scope(pool, scope)
+    let mr = @collaboration.require_merge_request(
+      pool,
+      scope,
+      row.get_name("number"),
+    )
+    cancel_obsolete_merge_checks(pool, mr)
+    if mr.job_status == "pending" ||
+      mr.job_status == "running" ||
+      mr.status != "open" ||
+      mr.draft ||
+      mr.version == 0L ||
+      @collaboration.merge_comparison_status(mr) != "current" {
+      return true
+    }
+    let event : String = pool.with_client(client => {
+      client
+      .query_one("SELECT workflow_event FROM merge_request WHERE id = ?", params=[
+        mr.id,
+      ])
+      .get_name("workflow_event")
+    })
+    (@repository.resolve_repository_dir(root, scope.repo), mr, event)
   }
   let workflows : Array[String] = []
   let revision = @collaboration.merge_revision(pool, mr)
@@ -240,13 +290,6 @@ pub async fn run_next_merge_check(
     sha => (sha, "")
   }
   if snapshot_error.is_empty() {
-    let event : String = pool.with_client(client => {
-      client
-      .query_one("SELECT workflow_event FROM merge_request WHERE id = ?", params=[
-        mr.id,
-      ])
-      .get_name("workflow_event")
-    })
     let output = @gitops.merge_git(git_dir, [
       "ls-tree", sha, ".github/workflows/",
     ])
@@ -296,13 +339,25 @@ pub async fn run_next_merge_check(
       }
     }
   }
-  @collaboration.prepare_merge_checks(pool, scope, mr, workflows~)
-  let checks = pool.with_client(client => {
-    client.query_all(
-      "SELECT c.id, c.workflow_path, u.name_key FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id JOIN \"user\" u ON u.id = c.requested_by_user_id WHERE m.id = ? AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation AND c.state = 'pending' AND c.retry_after <= CAST(strftime('%s', 'now') AS INTEGER) ORDER BY c.id LIMIT 16",
-      params=[mr.id],
-    )
-  })
+  let checks = {
+    guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+      return true
+    }
+    defer lock.close()
+    @repository.require_current_scope(pool, scope)
+    guard merge_check_input_current(pool, scope, mr) else { return true }
+    if snapshot_error.is_empty() && !pin_merge_check_snapshot(git_dir, mr, sha) {
+      // Another worker already prepared this version's immutable candidate.
+      return true
+    }
+    @collaboration.prepare_merge_checks(pool, scope, mr, workflows~)
+    pool.with_client(client => {
+      client.query_all(
+        "SELECT c.id, c.workflow_path, c.requested_by_user_id, u.name_key FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id JOIN \"user\" u ON u.id = c.requested_by_user_id WHERE m.id = ? AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation AND c.state = 'pending' AND c.retry_after <= CAST(strftime('%s', 'now') AS INTEGER) ORDER BY c.id LIMIT 16",
+        params=[mr.id],
+      )
+    })
+  }
   for check in checks {
     let check_id : Int64 = check.get_name("id")
     try {
@@ -311,6 +366,7 @@ pub async fn run_next_merge_check(
       }
       create_merge_check_run(
         pool,
+        root,
         scope,
         git_dir,
         mr,
@@ -320,7 +376,15 @@ pub async fn run_next_merge_check(
         check.get_name("workflow_path"),
       )
     } catch {
+      err if @async.is_being_cancelled() => raise err
       err => {
+        guard @repository.try_repository_write_lock(root, scope.repo)
+          is Some(lock) else {
+          return true
+        }
+        defer lock.close()
+        @repository.require_current_scope(pool, scope)
+        guard merge_check_input_current(pool, scope, mr) else { return true }
         let message = match err {
           @workflow.InvalidWorkflow(message)
           | @domain.BadRequest(message~)
@@ -334,8 +398,12 @@ pub async fn run_next_merge_check(
         pool.with_client(client => {
           ignore(
             client.execute(
-              "UPDATE merge_check SET state = 'error', last_error = ? WHERE id = ? AND state = 'pending'",
-              params=[message, check_id],
+              "UPDATE merge_check SET state = 'error', last_error = ? WHERE id = ? AND state = 'pending' AND requested_by_user_id = ?",
+              params=[
+                message,
+                check_id,
+                (check.get_name("requested_by_user_id") : Int64),
+              ],
             ),
           )
         })

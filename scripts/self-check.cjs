@@ -131,6 +131,7 @@ async function main() {
   await run('Native tests', 'moon', ['test', '--target', 'native', '--strip', '-j', '1', '--deny-warn'], 1200000);
   await run('Repository CLI integration', process.execPath, ['scripts/cli-smoke.cjs', '--repository-only'], 120000);
   await run('Repository deletion concurrency', process.execPath, ['scripts/repository-deletion-smoke.cjs'], 120000);
+  await run('Merge comparison concurrency', process.execPath, ['scripts/mr-write-locks-smoke.cjs'], 120000);
   await run('S3 storage integration', process.execPath, ['scripts/storage-s3-smoke.mjs'], 300000);
   await run('Managed runner lifecycle', process.execPath, ['scripts/managed-runner-smoke.cjs'], 240000);
   await run('Single-use Linux CI lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs'], 180000);

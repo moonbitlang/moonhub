@@ -142,10 +142,13 @@ same source, but always creates a fresh candidate and fresh check results.
 
 ## Lifecycle and Recovery
 
-The Web process polls eligible MRs with a persisted five-second per-MR cursor.
-It refreshes refs, prepares checks, and cancels superseded runs under the shared
-repository write lock. New versions, draft/closed state, and changed required
-workflow lists invalidate old work. Claims and live attempts also verify the
+The comparison worker publishes saved MR versions independently of Pipeline. The
+check worker polls eligible saved versions with a persisted five-second per-MR
+cursor. It resolves workflow files and path filters under the repository lifetime
+lock. Publication rechecks the version, check generation and execution permission
+under the write lock. Source archive content that depends on live refs is frozen
+at publication. New versions, draft/closed state, and changed required workflow
+lists invalidate old work. Claims and live attempts also verify the
 current MR version/generation and requirement, so known obsolete work cannot
 be newly claimed while waiting for cleanup. Running processes stop through the
 existing cancellation/lease protocol, not an unbounded synchronous wait.

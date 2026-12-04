@@ -100,3 +100,14 @@ pub async fn try_repository_work_lock(
   )
   @gitops.try_file_lock(path)
 }
+
+///|
+pub async fn try_repository_reader_lock(
+  root : String,
+  repository_id : Int64,
+) -> @filelock.FileLock? {
+  @gitops.try_file_lock(
+    repository_reader_lock_path(root, repository_id),
+    mode=Shared,
+  )
+}

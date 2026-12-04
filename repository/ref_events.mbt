@@ -211,7 +211,26 @@ pub async fn recover_ref_events_locked(
       }
     }
     let pin = "refs/moonhub/push-events/" + id.to_string()
-    ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
+    let old : String = row.get_name("old_sha")
+    let reference : String = row.get_name("reference")
+    if reference.has_prefix("refs/heads/") &&
+      @gitops.valid_commit_sha(old) &&
+      !old.iter().all(ch => ch == '0') {
+      // Force pushes can orphan the previous tip needed for path filters.
+      // Pin both inputs before detaching workflow discovery from this lock.
+      let (code, _) = @gitops.merge_git_command(
+        git_dir,
+        ["update-ref", "--no-deref", "--stdin"],
+        input="update \{pin} \{sha}\nupdate refs/moonhub/push-bases/\{id} \{old}\n",
+      )
+      if code != 0 {
+        ignore(
+          @gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]),
+        )
+      }
+    } else {
+      ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
+    }
     pool.with_client(client => {
       ignore(
         client.execute(

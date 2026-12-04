@@ -14,6 +14,10 @@ Deployment retains the shared `moonhub-production` concurrency group with
 and OIDC permission is scoped to the deployment job. Production images are built
 on EC2 and published to ECR. GitHub invokes SSM with the checked SHA.
 
+The release that introduces schema 63 must upgrade Web and the SSH receive
+hooks together. The hooks enqueue comparison refreshes when public refs change.
+The Web worker reconciles open merge requests after the migration.
+
 ## Retired outbound mirror
 
 Disable this repository's MoonHub outbound mirror to
