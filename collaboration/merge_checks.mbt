@@ -185,6 +185,11 @@ pub fn approve_merge_checks(
   guard mr.status == "open" && !mr.draft else {
     raise @domain.BadRequest(message=reload_message)
   }
+  guard merge_comparison_status(mr) == "current" else {
+    raise @domain.BadRequest(
+      message="Wait for the branch comparison to be current before approving checks.",
+    )
+  }
   prepare_merge_checks(pool, scope, mr, actor~)
   pool.with_client(client => {
     client.with_transaction(tx => {

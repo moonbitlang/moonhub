@@ -44,8 +44,16 @@ async test "review requests are versioned idempotent and separate from the merge
       git_dir, "review", first, "second\n",
     )
     record_comparison_test_push(pool, scope, alice, "review", first, second)
-    assert_true(refresh_next_merge_request(pool, root))
-    assert_true(!refresh_next_merge_request(pool, root))
+    assert_true(
+      refresh_next_merge_request(pool, root, request_run_cancellation=(_, _) => {
+        ()
+      }),
+    )
+    assert_true(
+      !refresh_next_merge_request(pool, root, request_run_cancellation=(_, _) => {
+        ()
+      }),
+    )
     let latest = require_merge_request(pool, scope, mr.number)
     assert_eq(latest.version, 2L)
     assert_eq(review_requests(pool, alice, scope, latest)[0].version, 2L)

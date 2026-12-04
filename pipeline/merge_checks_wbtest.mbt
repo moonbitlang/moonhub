@@ -76,6 +76,7 @@ async fn with_merge_check_fixture(
   ) -> Unit,
   workflow~ : String = @test_support.single_job_workflow,
   source_workflow~ : String? = None,
+  extra_workflows~ : Array[(String, String)] = [],
   required~ : Bool = true,
   authorize~ : Bool = true,
 ) -> Unit {
@@ -87,9 +88,14 @@ async fn with_merge_check_fixture(
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", base]))
     // Ordinary source edits retain workflows; deletion is tested explicitly.
     ignore(
-      merge_check_commit(dir, "feature", base, "MR source\n", workflows=[
-        ("build.yml", source_workflow.unwrap_or(workflow)),
-      ]),
+      merge_check_commit(
+        dir,
+        "feature",
+        base,
+        "MR source\n",
+        workflows=[("build.yml", source_workflow.unwrap_or(workflow))] +
+          extra_workflows,
+      ),
     )
     if required {
       @collaboration.save_branch_rule(
@@ -301,7 +307,11 @@ async fn poll_merge_checks(pool : @database.Database, root : String) -> Unit {
       ),
     )
   })
-  while @collaboration.refresh_next_merge_request(pool, root) {
+  while @collaboration.refresh_next_merge_request(
+          pool,
+          root,
+          request_run_cancellation=request_merge_check_run_cancellation,
+        ) {
 
   }
   assert_true(run_next_merge_check(pool, root))
@@ -482,6 +492,333 @@ fn finish_merge_check(
   let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
   ignore(coordinator.runtime.start(id, token, 1))
   ignore(coordinator.runtime.complete(id, token, completion(conclusion=result)))
+}
+
+///|
+fn record_merge_check_ref_update(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  branch : String,
+  previous : String,
+  next : String,
+) -> Unit raise {
+  let key = @identity.random_hex(16)
+  for phase in ["prepared", "committed"] {
+    @repository.record_received_transaction(
+      pool,
+      actor,
+      protocol_repo,
+      key,
+      phase,
+      "\{previous} \{next} refs/heads/\{branch}\n",
+      workflow_events=false,
+    )
+  }
+}
+
+///|
+fn second_merge_check_provider(
+  coordinator : PipelineFixture,
+  actor : @domain.CurrentUser,
+) -> String raise {
+  let token = @identity.random_hex(32)
+  ignore(
+    coordinator.runtime.create_provider(
+      actor,
+      "mr-second-provider",
+      token,
+      ["self-hosted", "linux"],
+      [protocol_repo],
+    ),
+  )
+  token
+}
+
+///|
+async test "publishing an unavailable MR comparison stops claims and renewals before Pipeline cleanup" {
+  for unavailable in ["source", "target", "unrelated"] {
+    with_merge_check_fixture(
+      (pool, root, scope, actor, mr) => {
+        let dir = protocol_repo.git_dir(root)
+        poll_merge_checks(pool, root)
+        let coordinator = merge_check_provider(pool)
+        let second_provider = second_merge_check_provider(
+          coordinator,
+          @identity.active_user_by_name(pool, "admin"),
+        )
+        let branch = if unavailable == "target" { mr.target } else { mr.source }
+        let previous = @gitops.branch_sha(dir, branch)
+        let next = if unavailable == "unrelated" {
+          let tree = @gitops.merge_git(dir, ["rev-parse", previous + "^{tree}"])
+            .trim()
+            .to_owned()
+          let unrelated = @gitops.merge_git(dir, [
+              "commit-tree", tree, "-m", "An unrelated root",
+            ])
+            .trim()
+            .to_owned()
+          ignore(
+            @gitops.merge_git(dir, [
+              "update-ref",
+              "refs/heads/" + branch,
+              unrelated,
+            ]),
+          )
+          unrelated
+        } else {
+          ignore(
+            @gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/" + branch]),
+          )
+          "0".repeat(previous.length())
+        }
+        record_merge_check_ref_update(pool, actor, branch, previous, next)
+        let pending = @collaboration.require_merge_request(
+          pool,
+          scope,
+          mr.number,
+        )
+        assert_eq(@collaboration.merge_comparison_status(pending), "pending")
+        let (assignment, token) = claim_dag_attempt(
+          coordinator, provider_secret,
+        )
+        let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        assert_false(
+          coordinator.runtime.start(attempt, token, 1).cancel_requested,
+        )
+        assert_false(
+          coordinator.runtime.heartbeat(attempt, token, 1).cancel_requested,
+        )
+
+        assert_true(
+          @collaboration.refresh_next_merge_request(
+            pool,
+            root,
+            request_run_cancellation=request_merge_check_run_cancellation,
+          ),
+        )
+        let missing = @collaboration.require_merge_request(
+          pool,
+          scope,
+          mr.number,
+        )
+        assert_eq(
+          @collaboration.merge_comparison_status(missing),
+          if unavailable == "unrelated" {
+            "comparison_unavailable"
+          } else {
+            "branches_unavailable"
+          },
+        )
+        assert_eq(missing.version, mr.version)
+        assert_true(
+          @runtime.get_run(pool, actor, protocol_repo, 2L).state is Queued,
+        )
+        assert_true(
+          coordinator.runtime.claim(second_provider, claim_request()) is None,
+        )
+        assert_true(
+          coordinator.runtime.heartbeat(attempt, token, 1).cancel_requested,
+        )
+
+        if unavailable == "unrelated" {
+          let restored_sha = merge_check_commit(
+            dir, branch, previous, "A new source\n",
+          )
+          record_merge_check_ref_update(pool, actor, branch, next, restored_sha)
+          poll_merge_checks(pool, root)
+          let restored = @collaboration.require_merge_request(
+            pool,
+            scope,
+            mr.number,
+          )
+          assert_eq(@collaboration.merge_comparison_status(restored), "current")
+          assert_eq(restored.version, mr.version + 1L)
+          assert_eq(
+            @collaboration.merge_revision(pool, restored).source_sha,
+            restored_sha,
+          )
+          assert_eq(
+            @collaboration.merge_revision(pool, restored, version=mr.version).source_sha,
+            previous,
+          )
+          assert_true(
+            @runtime.get_run(pool, actor, protocol_repo, 2L).conclusion
+            is Some(Cancelled),
+          )
+        }
+      },
+      extra_workflows=[("optional.yml", pull_request_workflow)],
+    )
+  }
+}
+
+///|
+async test "same-SHA recovery fences old runs and requires fresh approval for unstarted checks" {
+  for legacy in [false, true] {
+    with_merge_check_fixture(
+      (pool, root, scope, actor, mr) => {
+        let dir = protocol_repo.git_dir(root)
+        poll_merge_checks(pool, root)
+        let coordinator = merge_check_provider(pool)
+        let second_provider = second_merge_check_provider(
+          coordinator,
+          @identity.active_user_by_name(pool, "admin"),
+        )
+        finish_merge_check(coordinator)
+        let (assignment, token) = claim_dag_attempt(
+          coordinator, provider_secret,
+        )
+        let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        ignore(coordinator.runtime.start(attempt, token, 1))
+        pool.with_client(client => {
+          for
+            (path, state) in [
+              (".github/workflows/pending.yml", "pending"),
+              (".github/workflows/approval.yml", "awaiting_approval"),
+            ] {
+            ignore(
+              client.execute(
+                "INSERT INTO merge_check (merge_request_id, version, generation, workflow_path, state, automatic) VALUES (?, ?, ?, ?, ?, 1)",
+                params=[mr.id, mr.version, mr.check_generation, path, state],
+              ),
+            )
+          }
+        })
+
+        let revision = @collaboration.merge_revision(pool, mr)
+        let sha = revision.source_sha
+        let zero = "0".repeat(sha.length())
+        ignore(
+          @gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/" + mr.source]),
+        )
+        record_merge_check_ref_update(pool, actor, mr.source, sha, zero)
+        if legacy {
+          // Simulate publication by an older process, before cancellation
+          // requests and preparation errors were written with the state.
+          pool.with_client(client => {
+            ignore(
+              client.execute(
+                "UPDATE merge_request SET comparison_state = 'branches_unavailable', comparison_processed = comparison_requested WHERE id = ?",
+                params=[mr.id],
+              ),
+            )
+          })
+          assert_true(
+            coordinator.runtime.claim(second_provider, claim_request()) is None,
+          )
+          assert_true(
+            coordinator.runtime.heartbeat(attempt, token, 1).cancel_requested,
+          )
+        } else {
+          assert_true(
+            @collaboration.refresh_next_merge_request(
+              pool,
+              root,
+              request_run_cancellation=request_merge_check_run_cancellation,
+            ),
+          )
+        }
+
+        ignore(
+          @gitops.merge_git(dir, ["update-ref", "refs/heads/" + mr.source, sha]),
+        )
+        record_merge_check_ref_update(pool, actor, mr.source, zero, sha)
+        try
+          @collaboration.approve_merge_checks(
+            pool,
+            scope,
+            actor,
+            mr,
+            mr.version,
+          )
+        catch {
+          @domain.BadRequest(_) => ()
+          err => raise err
+        } noraise {
+          _ => fail("check approval accepted before comparison recovery")
+        }
+        try rerun_run(pool, root, actor, protocol_repo, 1L) catch {
+          @domain.BadRequest(_) => ()
+          err => raise err
+        } noraise {
+          _ => fail("check rerun accepted before comparison recovery")
+        }
+        assert_true(
+          @collaboration.refresh_next_merge_request(
+            pool,
+            root,
+            request_run_cancellation=request_merge_check_run_cancellation,
+          ),
+        )
+        let restored = @collaboration.require_merge_request(
+          pool,
+          scope,
+          mr.number,
+        )
+        assert_eq(@collaboration.merge_comparison_status(restored), "current")
+        assert_eq(restored.version, mr.version)
+        assert_eq(@collaboration.merge_revision(pool, restored).source_sha, sha)
+        assert_true(
+          @runtime.get_run(pool, actor, protocol_repo, 3L).state is Queued,
+        )
+        assert_true(
+          coordinator.runtime.claim(second_provider, claim_request()) is None,
+        )
+        assert_true(
+          coordinator.runtime.heartbeat(attempt, token, 1).cancel_requested,
+        )
+        {
+          let lock = @repository.repository_write_lock(root, protocol_repo)
+          defer lock.close()
+          assert_true(run_next_merge_check(pool, root))
+          assert_true(
+            @runtime.get_run(pool, actor, protocol_repo, 3L).conclusion
+            is Some(Cancelled),
+          )
+        }
+        ignore(coordinator.runtime.complete(attempt, token, completion()))
+        assert_true(
+          @runtime.get_run(pool, actor, protocol_repo, 2L).conclusion
+          is Some(Cancelled),
+        )
+        assert_true(
+          @runtime.get_run(pool, actor, protocol_repo, 1L).conclusion
+          is Some(Success),
+        )
+
+        poll_merge_checks(pool, root)
+        let unstarted = @collaboration.merge_checks(pool, restored).filter(check => {
+          check.run_number is None
+        })
+        assert_eq(unstarted.length(), 2)
+        for check in unstarted {
+          assert_eq(check.state, "error")
+          assert_true(check.error.contains("Approve checks again"))
+        }
+        @collaboration.approve_merge_checks(
+          pool,
+          scope,
+          actor,
+          restored,
+          restored.version,
+        )
+        assert_true(
+          @collaboration.merge_checks(pool, restored)
+          .filter(check => check.run_number is None)
+          .all(check => check.state == "pending"),
+        )
+        assert_true(
+          rerun_run(pool, root, actor, protocol_repo, 1L).state is Queued,
+        )
+      },
+      extra_workflows=[
+        ("running.yml", pull_request_workflow),
+        ("queued.yml", pull_request_workflow),
+        ("approval.yml", @test_support.single_job_workflow),
+        ("pending.yml", @test_support.single_job_workflow),
+      ],
+    )
+  }
 }
 
 ///|

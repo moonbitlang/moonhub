@@ -59,7 +59,13 @@ async test "failed review keeps its body and a missing branch leaves the pull re
     assert_true(review_page.contains("&lt;draft&gt;</textarea>"))
     assert_true(review_page.contains("name=\"version\" value=\"1\""))
     assert_true(review_page.contains("Updating branch comparison."))
-    assert_true(@collaboration.refresh_next_merge_request(pool, root))
+    assert_true(
+      @collaboration.refresh_next_merge_request(
+        pool,
+        root,
+        request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+      ),
+    )
     let before = @collaboration.require_merge_request(pool, scope, 1L)
     let (closed, _) = @web_testkit.http_post_path_with_cookie(
       port,
@@ -425,7 +431,13 @@ async test "MR workflow settings and execution approval require current authoriz
       ).0.code,
       400,
     )
-    assert_true(@collaboration.refresh_next_merge_request(pool, root))
+    assert_true(
+      @collaboration.refresh_next_merge_request(
+        pool,
+        root,
+        request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+      ),
+    )
     let (_, historical) = @web_testkit.http_get_path_with_cookie(
       port,
       detail + "?version=1",

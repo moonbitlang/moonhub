@@ -45,7 +45,12 @@ pub async fn serve(config : Config) -> Unit {
       addresses~,
     )
     @collaboration.start_merge_worker(pool, config.root, group)
-    @collaboration.start_merge_comparison_worker(pool, config.root, group)
+    @collaboration.start_merge_comparison_worker(
+      pool,
+      config.root,
+      group,
+      request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+    )
     let oidc = if @config.env_value("MOONHUB_OIDC_CONFIG") is Some(path) {
       Some(
         @oidc.OidcIssuer::load(

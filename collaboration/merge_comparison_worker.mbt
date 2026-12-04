@@ -209,6 +209,7 @@ async fn publish_comparisons(
   scope : @repository.RepositoryScope,
   dir : String,
   results : Array[(ComparisonInput, String, MergeRevision?)],
+  request_run_cancellation : (@database.DbTransaction, Int64) -> Unit raise,
 ) -> Unit {
   @repository.require_current_scope(pool, scope)
   @repository.recover_comparison_refs_locked(pool, scope)
@@ -244,6 +245,17 @@ async fn publish_comparisons(
     pool.with_client(client => {
       client.with_transaction(tx => {
         @repository.require_current_scope_tx(tx, scope)
+        // A restored branch can reuse the same version. Fence its old runs
+        // before publishing either unavailability or recovery from it.
+        if state != "current" || mr.comparison_state != "current" {
+          ignore(
+            tx.execute(
+              "UPDATE merge_check SET state = 'error', last_error = 'Branch comparison unavailable. Approve checks again after it is restored.' WHERE merge_request_id = ? AND state IN ('pending', 'awaiting_approval')",
+              params=[mr.id],
+            ),
+          )
+          request_run_cancellation(tx, mr.id)
+        }
         if revision is Some(revision) {
           record_merge_revision(
             tx,
@@ -275,6 +287,7 @@ async fn refresh_repository_comparisons(
   pool : @database.Database,
   root : String,
   scope : @repository.RepositoryScope,
+  request_run_cancellation : (@database.DbTransaction, Int64) -> Unit raise,
 ) -> Bool {
   guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
     return false
@@ -315,7 +328,7 @@ async fn refresh_repository_comparisons(
     return false
   }
   defer writer.close()
-  publish_comparisons(pool, scope, dir, results)
+  publish_comparisons(pool, scope, dir, results, request_run_cancellation)
   true
 }
 
@@ -323,6 +336,7 @@ async fn refresh_repository_comparisons(
 pub async fn refresh_next_merge_request(
   pool : @database.Database,
   root : String,
+  request_run_cancellation~ : (@database.DbTransaction, Int64) -> Unit raise,
 ) -> Bool {
   for after = 0L {
     let scopes = pool.with_client(client => {
@@ -356,7 +370,9 @@ pub async fn refresh_next_merge_request(
       return false
     }
     for scope in scopes {
-      let processed = refresh_repository_comparisons(pool, root, scope) catch {
+      let processed = refresh_repository_comparisons(
+        pool, root, scope, request_run_cancellation,
+      ) catch {
         err if @async.is_being_cancelled() => raise err
         err => {
           println("merge comparison worker for repository \{scope.id}: \{err}")
@@ -376,10 +392,15 @@ pub fn start_merge_comparison_worker(
   pool : @database.Database,
   root : String,
   group : @async.TaskGroup[Unit],
+  request_run_cancellation~ : (@database.DbTransaction, Int64) -> Unit raise,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {
-      let processed = refresh_next_merge_request(pool, root) catch {
+      let processed = refresh_next_merge_request(
+        pool,
+        root,
+        request_run_cancellation~,
+      ) catch {
         err if @async.is_being_cancelled() => raise err
         err => {
           println("merge comparison worker: \{err}")
