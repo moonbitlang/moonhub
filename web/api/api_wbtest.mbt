@@ -280,8 +280,27 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     assert_true(
       checks is { "merge_readiness": { "status": String("ready"), .. }, .. },
     )
-    ignore(
-      @test_support.merge_test_commit(git_dir, "api", base, "moved source\n"),
+    let prior = @gitops.branch_sha(git_dir, "api")
+    let advanced = @test_support.merge_test_commit(
+      git_dir, "api", base, "moved source\n",
+    )
+    let key = @identity.random_hex(16)
+    let updates = "\{prior} \{advanced} refs/heads/api\n"
+    @repository.record_received_transaction(
+      pool,
+      alice,
+      scope.repo,
+      key,
+      "prepared",
+      updates,
+    )
+    @repository.record_received_transaction(
+      pool,
+      alice,
+      scope.repo,
+      key,
+      "committed",
+      updates,
     )
     let (_, checks) = api_test_request(port, checks_path, read, None)
     assert_true(
@@ -307,6 +326,31 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       .trim()
       .to_owned()
     ignore(@gitops.merge_git(git_dir, ["update-ref", "refs/heads/api", orphan]))
+    let key = @identity.random_hex(16)
+    let updates = "\{advanced} \{orphan} refs/heads/api\n"
+    @repository.record_received_transaction(
+      pool,
+      alice,
+      scope.repo,
+      key,
+      "prepared",
+      updates,
+    )
+    @repository.record_received_transaction(
+      pool,
+      alice,
+      scope.repo,
+      key,
+      "committed",
+      updates,
+    )
+    assert_true(
+      @collaboration.refresh_next_merge_request(
+        pool,
+        root,
+        request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+      ),
+    )
     let (_, checks) = api_test_request(port, checks_path, read, None)
     assert_true(
       checks
@@ -584,6 +628,26 @@ async test "API reopen observes closed source updates before a later push synchr
       closed_source,
       "changed after reopening\n",
       preserve_files=true,
+    )
+    let key = @identity.random_hex(16)
+    let updates = "\{closed_source} \{next} refs/heads/api\n"
+    for phase in ["prepared", "committed"] {
+      @repository.record_received_transaction(
+        pool,
+        actor,
+        repo,
+        key,
+        phase,
+        updates,
+        workflow_events=false,
+      )
+    }
+    assert_true(
+      @collaboration.refresh_next_merge_request(
+        pool,
+        root,
+        request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+      ),
     )
     assert_true(@pipeline.run_next_merge_check(pool, root))
     let latest = @collaboration.require_merge_request(pool, scope, 1L)

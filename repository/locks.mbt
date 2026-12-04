@@ -45,7 +45,7 @@ async fn repository_lock_path(root : String, repo : @domain.RepoId) -> String {
 }
 
 ///|
-// Readers acquire this after the name control lock and keep it until Git exits.
+// Physical removal and transfer require this lock exclusively.
 pub async fn repository_reader_lock(
   root : String,
   repository_id : Int64,
@@ -75,4 +75,39 @@ async fn mirror_lock_path(root : String, id : Int64) -> String {
     raise @domain.BadRequest(message="invalid mirror identity")
   }
   control_lock_path(root, "mirrors", id.to_string())
+}
+
+///|
+pub async fn try_repository_write_lock(
+  root : String,
+  repo : @domain.RepoId,
+) -> @filelock.FileLock? {
+  @gitops.try_file_lock(repository_lock_path(root, repo))
+}
+
+///|
+pub async fn try_repository_work_lock(
+  root : String,
+  repository_id : Int64,
+) -> @filelock.FileLock? {
+  guard repository_id > 0L else {
+    raise @domain.BadRequest(message="invalid repository identity")
+  }
+  let path = control_lock_path(
+    root,
+    "repository-work",
+    repository_id.to_string(),
+  )
+  @gitops.try_file_lock(path)
+}
+
+///|
+pub async fn try_repository_reader_lock(
+  root : String,
+  repository_id : Int64,
+) -> @filelock.FileLock? {
+  @gitops.try_file_lock(
+    repository_reader_lock_path(root, repository_id),
+    mode=Shared,
+  )
 }

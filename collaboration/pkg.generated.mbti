@@ -60,6 +60,8 @@ pub fn merge_check_details(@database.Database, @repository.RepositoryScope, Merg
 
 pub fn merge_checks(@database.Database, MergeRequest, version? : Int64) -> Array[MergeCheck] raise
 
+pub fn merge_comparison_status(MergeRequest) -> String
+
 pub fn merge_conversation(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, before~ : Int64?, filter~ : String, selected~ : Int64?, reply_page~ : Int64) -> Array[(MergeActivity, MergeDiscussion?)] raise
 
 pub fn merge_conversation_count(@database.Database, MergeRequest) -> Int64 raise
@@ -82,7 +84,7 @@ pub fn notification_email_enabled(@database.Database, @domain.CurrentUser) -> Bo
 
 pub fn notification_label(String) -> String
 
-pub async fn observe_merge_checks(@database.Database, String, @domain.CurrentUser, @repository.RepositoryScope, Int64) -> (Int64, Array[MergeCheck], MergeReadiness)
+pub fn observe_merge_checks(@database.Database, @domain.CurrentUser, @repository.RepositoryScope, Int64) -> (Int64, Array[MergeCheck], MergeReadiness) raise
 
 pub async fn prepare_anchored_merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, String, Int64, String?, String, String, Int64, Int64, String, structured? : (@gitops.DiffExecutor, @gitops.DiffSelection)) -> PreparedDiscussion
 
@@ -90,13 +92,15 @@ pub fn prepare_merge_checks(@database.Database, @repository.RepositoryScope, Mer
 
 pub async fn refresh_merge_request(@database.Database, @repository.RepositoryScope, String, MergeRequest) -> MergeRequest
 
-pub async fn refresh_next_requested_review(@database.Database, String) -> Bool
+pub async fn refresh_next_merge_request(@database.Database, String, request_run_cancellation~ : (@database.DbTransaction, Int64) -> Unit raise) -> Bool
 
 pub fn reply_merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, String) -> Int64 raise
 
 pub fn repository_open_counts(@database.Database, @repository.RepositoryScope) -> (Int64, Int64) raise
 
 pub fn request_merge_review(@database.Database, @domain.CurrentUser, @repository.RepositoryScope, MergeRequest, Int64, Int64) -> Unit raise
+
+pub async fn require_current_merge_comparison(@database.Database, String, MergeRequest, Int64) -> Unit
 
 pub fn require_issue(@database.Database, @repository.RepositoryScope, Int64) -> Issue raise
 
@@ -122,9 +126,9 @@ pub fn set_notification_email(@database.Database, @domain.CurrentUser, Bool) -> 
 
 pub fn set_thread_subscription(@database.Database, @domain.CurrentUser, Int64, Bool) -> String raise
 
-pub fn start_merge_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+pub fn start_merge_comparison_worker(@database.Database, String, @async.TaskGroup[Unit], request_run_cancellation~ : (@database.DbTransaction, Int64) -> Unit raise) -> Unit
 
-pub fn start_review_requests_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+pub fn start_merge_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 
 pub fn submit_merge_review(@database.Database, @domain.CurrentUser, MergeRequest, Int64, String, String) -> Unit raise
 
@@ -286,6 +290,10 @@ pub struct MergeRequest {
   job_error : String
   issue_number : Int64
   edit_version : Int64
+  check_generation : Int64
+  comparison_requested : Int64
+  comparison_processed : Int64
+  comparison_state : String
 }
 
 pub struct PreparedDiscussion {

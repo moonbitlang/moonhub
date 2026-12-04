@@ -173,6 +173,7 @@ async test "conversation cursor pages chronological roots and preserves old repl
         dir, "feature", source, "Another revision\n",
       ),
     )
+    reconcile_direct_branch_change(pool, root, mr.id)
     let url = "/alice/demo/merge-requests/1"
     let (_, newest) = @web_testkit.http_get_path_with_cookie(port, url, cookie)
     assert_true(
@@ -199,4 +200,28 @@ async test "conversation cursor pages chronological roots and preserves old repl
     assert_true(linked.contains("id=\"comment-\{reply}\""))
     assert_true(linked.contains("No description provided."))
   })
+}
+
+///|
+// Raw fixture writes bypass receive hooks. Make the MR due for reconciliation.
+async fn reconcile_direct_branch_change(
+  pool : @database.Database,
+  root : String,
+  mr_id : Int64,
+) -> Unit {
+  pool.with_client(client => {
+    ignore(
+      client.execute(
+        "UPDATE merge_request SET comparison_poll_after = 0 WHERE id = ?",
+        params=[mr_id],
+      ),
+    )
+  })
+  assert_true(
+    @collaboration.refresh_next_merge_request(
+      pool,
+      root,
+      request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+    ),
+  )
 }

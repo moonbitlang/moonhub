@@ -78,22 +78,32 @@ pub fn require_current_scope_tx(
 }
 
 ///|
-/// Admit a Git reader without holding the name lock for the duration of the read.
-/// The caller must close the returned lifetime lock after the last Git operation.
+/// Recheck both permission and repository identity before serving a result.
+pub fn require_repository_read(
+  pool : @database.Database,
+  actor : @domain.CurrentUser?,
+  scope : RepositoryScope,
+) -> Unit raise {
+  let current = readable_repository_scope(pool, actor, scope.repo)
+  guard current.id == scope.id && current.team_id == scope.team_id else {
+    raise @domain.NotFound(message="repository has changed")
+  }
+}
+
+///|
+/// The caller holds the returned lifetime lock until the last Git operation.
 pub async fn open_repository_read(
   pool : @database.Database,
   root : String,
   actor : @domain.CurrentUser?,
   scope : RepositoryScope,
 ) -> (@filelock.FileLock, String) {
-  let admission = repository_read_lock(root, scope.repo)
-  defer admission.close()
-  let current = readable_repository_scope(pool, actor, scope.repo)
-  guard current.id == scope.id && current.team_id == scope.team_id else {
-    raise @domain.NotFound(message="repository has changed")
-  }
+  let reader = repository_reader_lock(root, scope.id)
+  errdefer reader.close()
+  require_repository_read(pool, actor, scope)
   let dir = resolve_repository_dir(root, scope.repo)
-  (repository_reader_lock(root, scope.id), dir)
+  require_repository_read(pool, actor, scope)
+  (reader, dir)
 }
 
 ///|

@@ -13,11 +13,15 @@ import {
 // Values
 pub async fn branch_sha(String, String) -> String
 
+pub async fn branch_shas(String, Array[String]) -> Map[String, String]
+
 pub async fn commit_at_ref(String, String, object_mode? : GitObjectMode) -> String?
 
 pub async fn commit_comparison(String, String, object_mode? : GitObjectMode) -> (String, String)
 
 pub async fn compare_branches(String, String, String) -> Revision
+
+pub async fn compare_commits(String, String, String, String) -> Revision
 
 pub async fn default_ref(String) -> String
 
@@ -62,6 +66,8 @@ pub async fn revision_commits(String, Revision, Int64) -> Array[CommitInfo]
 pub async fn revision_comparison(String, Revision, String?) -> RevisionComparison
 
 pub async fn run_git(String, Array[String], object_mode? : GitObjectMode) -> String
+
+pub async fn saved_merge_tree(String, Revision) -> String
 
 pub async fn try_file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock?
 

@@ -69,6 +69,10 @@ pub fn record_merged_ref(@database.DbTransaction, Int64, Int64, Int64, String, S
 
 pub fn record_received_transaction(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String, workflow_events? : Bool) -> Unit raise
 
+pub fn recover_comparison_refs_locked(@database.Database, RepositoryScope) -> Unit raise
+
+pub async fn recover_pipeline_ref_events_locked(@database.Database, RepositoryScope, String) -> Unit
+
 pub async fn recover_ref_events_locked(@database.Database, RepositoryScope, String) -> Unit
 
 pub async fn recover_webhook_refs_locked(@database.Database, RepositoryScope, String) -> Unit
@@ -101,6 +105,8 @@ pub fn require_repository_job(@database.Database, @identity.TeamSummary, String)
 
 pub fn require_repository_manager(@database.Database, @domain.CurrentUser, @identity.TeamSummary) -> Unit raise
 
+pub fn require_repository_read(@database.Database, @domain.CurrentUser?, RepositoryScope) -> Unit raise
+
 pub async fn resolve_repository_dir(String, @domain.RepoId) -> String
 
 pub fn resolve_repository_import_source(@database.Database, @domain.CurrentUser, String, SshAddressConfig) -> ResolvedRepoImport raise
@@ -132,6 +138,12 @@ pub async fn team_import_credentials(RepoImportConfig, String) -> TeamImportCred
 pub fn team_repositories(@database.Database, @identity.TeamSummary) -> Array[TeamRepository] raise
 
 pub async fn transfer_repository(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String) -> @domain.RepoId
+
+pub async fn try_repository_reader_lock(String, Int64) -> @filelock.FileLock?
+
+pub async fn try_repository_work_lock(String, Int64) -> @filelock.FileLock?
+
+pub async fn try_repository_write_lock(String, @domain.RepoId) -> @filelock.FileLock?
 
 pub async fn visible_repositories(@database.Database, String, @domain.CurrentUser?) -> Array[@domain.RepoId]
 

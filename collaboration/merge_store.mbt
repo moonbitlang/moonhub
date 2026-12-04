@@ -18,6 +18,10 @@ pub struct MergeRequest {
   job_error : String
   issue_number : Int64
   edit_version : Int64
+  check_generation : Int64
+  comparison_requested : Int64
+  comparison_processed : Int64
+  comparison_state : String
 }
 
 ///|
@@ -50,6 +54,10 @@ fn MergeRequest::from_row(row : @database.DbRow) -> MergeRequest raise {
     job_error: row.get_name("job_error"),
     issue_number: row.get_name("issue_number"),
     edit_version: row.get_name("edit_version"),
+    check_generation: row.get_name("check_generation"),
+    comparison_requested: row.get_name("comparison_requested"),
+    comparison_processed: row.get_name("comparison_processed"),
+    comparison_state: row.get_name("comparison_state"),
   }
 }
 

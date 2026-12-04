@@ -136,6 +136,7 @@ pub fn record_deploy_key_webhook_transaction(
         )
       }
       check_release_tag_updates(tx, scope.id, phase, updates)
+      record_comparison_refs(tx, scope.id, source_key, phase, updates)
       record_mirror_refs(tx, scope.id, source_key, phase, updates)
       record_webhook_refs(
         tx,

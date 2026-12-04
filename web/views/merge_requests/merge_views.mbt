@@ -292,7 +292,7 @@ fn render_merge_detail(
   approved : Int64,
   requested_changes : Int64,
   required : Int64,
-  comparison_stale : Bool,
+  comparison_notice : String,
   allow_self_approval : Bool,
   contributor : Bool,
   manager : Bool,
@@ -395,6 +395,10 @@ fn render_merge_detail(
       if version != mr.version {
         b <+
           "<p class=\"settings-notice\" role=\"status\">Viewing an older version. Reviews apply only to the latest version.</p>"
+      }
+      if !comparison_notice.is_empty() {
+        b <+
+          "<p class=\"settings-notice\" role=\"status\">\{comparison_notice}</p>"
       }
       if action_error is Some(message) && (edit_mode.is_empty() || !editable) {
         b <+ "\{@web_ui.form_error(message)}"
@@ -582,6 +586,7 @@ fn render_merge_detail(
         mr.status == "open" &&
         !mr.draft &&
         !busy &&
+        comparison_notice.is_empty() &&
         version == mr.version
       if tab == "checks" {
         b <+
@@ -589,7 +594,7 @@ fn render_merge_detail(
       }
       if tab == "discussion" {
         b <+
-          "\{render_merge_box(scope.repo, base, csrf, mr, revision, blocker, comparison_stale, approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks)}"
+          "\{render_merge_box(scope.repo, base, csrf, mr, revision, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks)}"
       }
       if tab == "discussion" {
         b <+

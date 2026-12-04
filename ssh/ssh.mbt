@@ -214,19 +214,13 @@ pub async fn serve_git_ssh(
   let lock = if request.operation == @repository.Write {
     @repository.repository_write_lock(root, scope.repo)
   } else {
-    @repository.repository_read_lock(root, scope.repo)
+    @repository.repository_reader_lock(root, scope.id)
   }
   defer lock.close()
   ignore(
     authorize_git_operation(pool, credential, request.repo, request.operation),
   )
   @repository.require_current_scope(pool, scope)
-  let reader = if request.operation == @repository.Read {
-    Some(@repository.repository_reader_lock(root, scope.id))
-  } else {
-    None
-  }
-  defer (if reader is Some(reader) { reader.close() })
   let git_dir = @repository.resolve_repository_dir(root, scope.repo)
   if request.operation == @repository.Write {
     @repository.recover_ref_events_locked(pool, scope, git_dir)
@@ -294,6 +288,14 @@ pub async fn serve_git_ssh(
         @async.with_task_group(group => {
           group.spawn_bg(no_wait=true, () => {
             for ;; {
+              ignore(
+                authorize_git_operation(
+                  pool,
+                  credential,
+                  request.repo,
+                  request.operation,
+                ),
+              )
               @repository.require_current_scope(pool, scope)
               @async.sleep(1000)
             }
@@ -309,7 +311,6 @@ pub async fn serve_git_ssh(
             stderr=@stdio.stderr,
             cancel_handler=@process.graceful_cancel(timeout=5000),
           )
-          lock.close()
           process.wait()
         })
       },

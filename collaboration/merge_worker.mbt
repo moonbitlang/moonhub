@@ -82,14 +82,14 @@ async fn recover_merge(
 }
 
 ///|
-async fn execute_merge(
+async fn validate_merge_job(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   git_dir : String,
   mr : MergeRequest,
   actor_id : Int64,
   version : Int64,
-) -> Unit {
+) -> (@domain.CurrentUser, MergeRevision) {
   let actor_name : String = pool.with_client(client => {
     let row = client.query_opt(
       "SELECT name_key FROM \"user\" WHERE id = ? AND status = 'active'",
@@ -105,49 +105,52 @@ async fn execute_merge(
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="merge permission was revoked")
   }
-  guard version == mr.version else {
-    raise @domain.BadRequest(message="merge request version changed")
-  }
+  require_current_merge_comparison(pool, git_dir, mr, version)
   let revision = merge_revision(pool, mr)
-  let source_sha = @gitops.branch_sha(git_dir, mr.source)
-  let target_sha = @gitops.branch_sha(git_dir, mr.target)
-  guard source_sha == revision.source_sha && target_sha == revision.target_sha else {
-    raise @domain.BadRequest(
-      message="branches changed; reload and review the new version",
-    )
-  }
   let blocker = merge_blocker(pool, scope, mr, revision)
   guard blocker.is_empty() else { raise @domain.BadRequest(message=blocker) }
-  let tree = @gitops.merged_tree(git_dir, revision)
-  guard tree == revision.merge_tree else {
-    raise @domain.BadRequest(
-      message="merge result changed; refresh the comparison before merging",
-    )
-  }
+  (actor, revision)
+}
+
+///|
+async fn prepare_merge_commit(
+  git_dir : String,
+  mr : MergeRequest,
+  revision : MergeRevision,
+  actor : @domain.CurrentUser,
+) -> String {
+  let tree = @gitops.saved_merge_tree(git_dir, revision)
   let (code, output) = @gitops.merge_git_command(
     git_dir,
-    ["commit-tree", tree, "-p", target_sha, "-p", source_sha],
+    ["commit-tree", tree, "-p", revision.target_sha, "-p", revision.source_sha],
     input="Merge request !\{mr.number}: \{mr.title}\n\nMerged by \{actor.name_key}.\n",
   )
   let result = output.trim().to_owned()
   guard code == 0 && @gitops.valid_commit_sha(result) else {
     raise @domain.BadRequest(message="could not create merge commit")
   }
-  // The intent is durable before Git changes. The hidden marker is committed
-  // atomically with the target, so recovery survives later pushes to that target.
+  result
+}
+
+///|
+async fn publish_merge_commit(
+  pool : @database.Database,
+  git_dir : String,
+  mr : MergeRequest,
+  actor_id : Int64,
+  revision : MergeRevision,
+  result : String,
+) -> Unit {
+  // The intent precedes Git. Commit the marker and target update atomically so
+  // recovery survives a crash followed by another push to the target.
   pool.with_client(client => {
     let _ = client.execute(
       "UPDATE merge_job SET result_sha = ?, updated_at = datetime('now') WHERE merge_request_id = ?",
       params=[result, mr.id],
     )
   })
-  let actor = @identity.active_user_by_name(pool, actor_name)
-  @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
-  guard @identity.can_manage_team(pool, actor, scope.team_id) else {
-    raise @domain.Forbidden(message="merge permission was revoked")
-  }
-  let blocker = merge_blocker(pool, scope, mr, revision)
-  guard blocker.is_empty() else { raise @domain.BadRequest(message=blocker) }
+  let source_sha = revision.source_sha
+  let target_sha = revision.target_sha
   ignore(
     @gitops.merge_git(
       git_dir,
@@ -174,41 +177,87 @@ pub async fn run_next_merge_job(
     team_id: row.get_name("team_id"),
     repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
   }
-  let lock = @repository.repository_write_lock(root, scope.repo)
-  defer lock.close()
-  @repository.require_current_scope(pool, scope)
-  let git_dir = @repository.resolve_repository_dir(root, scope.repo)
-  @repository.recover_ref_events_locked(pool, scope, git_dir)
-  let mr = require_merge_request(pool, scope, row.get_name("number"))
-  if mr.job_status != "pending" && mr.job_status != "running" {
+  guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
     return false
   }
-  let job = pool.with_client(client => {
-    client
-    .query_opt(
-      "SELECT actor_id, version, COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = ?",
-      params=[mr.id],
-    )
-    .unwrap()
-  })
-  let actor_id : Int64 = job.get_name("actor_id")
-  let version : Int64 = job.get_name("version")
-  let previous : String = job.get_name("result_sha")
-  if recover_merge(pool, git_dir, mr, actor_id, previous) {
-    return true
+  defer work.close()
+  guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
+    return false
   }
-  pool.with_client(client => {
-    let _ = client.execute(
-      "UPDATE merge_job SET status = 'running', updated_at = datetime('now') WHERE merge_request_id = ?",
-      params=[mr.id],
+  defer lifetime.close()
+  let number = row.get_name("number")
+  let (git_dir, mr, actor_id, version) = {
+    guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+      return false
+    }
+    defer lock.close()
+    @repository.require_current_scope(pool, scope)
+    let git_dir = @repository.resolve_repository_dir(root, scope.repo)
+    @repository.recover_ref_events_locked(pool, scope, git_dir)
+    let mr = require_merge_request(pool, scope, number)
+    if mr.job_status != "pending" && mr.job_status != "running" {
+      return false
+    }
+    let job = pool.with_client(client => {
+      client
+      .query_opt(
+        "SELECT actor_id, version, COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = ?",
+        params=[mr.id],
+      )
+      .unwrap()
+    })
+    let actor_id : Int64 = job.get_name("actor_id")
+    let version : Int64 = job.get_name("version")
+    let previous : String = job.get_name("result_sha")
+    if recover_merge(pool, git_dir, mr, actor_id, previous) {
+      return true
+    }
+    pool.with_client(client => {
+      let _ = client.execute(
+        "UPDATE merge_job SET status = 'running', updated_at = datetime('now') WHERE merge_request_id = ?",
+        params=[mr.id],
+      )
+    })
+    (git_dir, mr, actor_id, version)
+  }
+  try {
+    let (actor, revision) = {
+      guard @repository.try_repository_write_lock(root, scope.repo)
+        is Some(lock) else {
+        return false
+      }
+      defer lock.close()
+      @repository.require_current_scope(pool, scope)
+      validate_merge_job(pool, scope, git_dir, mr, actor_id, version)
+    }
+    let result = prepare_merge_commit(git_dir, mr, revision, actor)
+    guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+      return false
+    }
+    defer lock.close()
+    @repository.require_current_scope(pool, scope)
+    @repository.recover_ref_events_locked(pool, scope, git_dir)
+    let current = require_merge_request(pool, scope, number)
+    guard current.id == mr.id &&
+      current.edit_version == mr.edit_version &&
+      current.job_status == "running" else {
+      raise @domain.StaleVersion(
+        message="merge request changed before publication",
+      )
+    }
+    let (_, live) = validate_merge_job(
+      pool, scope, git_dir, current, actor_id, version,
     )
-  })
-  execute_merge(pool, scope, git_dir, mr, actor_id, version) catch {
+    publish_merge_commit(pool, git_dir, current, actor_id, live, result)
+  } catch {
     err if @async.is_being_cancelled() => {
       @async.pause()
       raise err
     }
     err => {
+      let lock = @repository.repository_write_lock(root, scope.repo)
+      defer lock.close()
+      @repository.require_current_scope(pool, scope)
       println("merge request \{mr.id} failed: \{err}")
       let result : String = pool.with_client(client => {
         client
@@ -222,6 +271,7 @@ pub async fn run_next_merge_job(
       if !recover_merge(pool, git_dir, mr, actor_id, result) {
         let message = match err {
           @domain.BadRequest(message~)
+          | @domain.StaleVersion(message~)
           | @gitops.Failure(message~)
           | @domain.NotFound(message~)
           | @domain.Forbidden(message~)

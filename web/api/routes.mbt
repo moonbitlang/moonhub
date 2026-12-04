@@ -618,7 +618,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
           file_id=req.query().get("file_id").unwrap_or(""),
         )
         ignore(api_actor(pool, req, "read"))
-        @repository.authorize_repository(pool, actor, scope.repo, Read)
+        @repository.require_repository_read(pool, Some(actor), scope)
         if result is Object(fields) {
           fields.set("version", Json(selected.to_string()))
           fields.set("source_sha", Json(revision.source_sha))
@@ -641,7 +641,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
         comparison.head_sha,
         "--",
       ])
-      @repository.authorize_repository(pool, actor, scope.repo, Read)
+      @repository.require_repository_read(pool, Some(actor), scope)
       {
         "version": selected.to_string(),
         "source_sha": revision.source_sha,
@@ -673,7 +673,6 @@ pub let api_module : @moonback.Module = Module(ctx => {
       )
       let (version, checks, readiness) = @collaboration.observe_merge_checks(
         pool,
-        root,
         actor,
         scope,
         number(@web_context.required_param(req, "number", "MR")),
@@ -765,14 +764,18 @@ pub let api_module : @moonback.Module = Module(ctx => {
         scope,
         git_dir,
       ) => {
-        let mr = @collaboration.require_merge_request(pool, scope, id)
-        let current = if [
-            "comment", "edit", "delete-comment", "restore-comment", "reply", "resolve-discussion",
-            "reopen-discussion", "inline-comment",
-          ].contains(action) {
-          mr
-        } else {
-          @collaboration.refresh_merge_request(pool, scope, git_dir, mr)
+        let actor = api_actor(pool, req, permission)
+        let current = @collaboration.require_merge_request(pool, scope, id)
+        if action == "merge" ||
+          action == "approve-checks" ||
+          (action == "review" && field(body, "decision") != "comment") {
+          @collaboration.require_current_merge_comparison(
+            pool,
+            git_dir,
+            current,
+            number(field(body, "version")),
+          )
+          ignore(api_actor(pool, req, permission))
         }
         let mut reply_id : Int64? = None
         let mut created_discussion : Int64? = None
