@@ -104,6 +104,8 @@ pub fn require_repository_job(@database.Database, @identity.TeamSummary, String)
 
 pub fn require_repository_manager(@database.Database, @domain.CurrentUser, @identity.TeamSummary) -> Unit raise
 
+pub fn require_repository_read(@database.Database, @domain.CurrentUser?, RepositoryScope) -> Unit raise
+
 pub async fn resolve_repository_dir(String, @domain.RepoId) -> String
 
 pub fn resolve_repository_import_source(@database.Database, @domain.CurrentUser, String, SshAddressConfig) -> ResolvedRepoImport raise

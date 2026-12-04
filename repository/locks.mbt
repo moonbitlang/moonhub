@@ -45,7 +45,7 @@ async fn repository_lock_path(root : String, repo : @domain.RepoId) -> String {
 }
 
 ///|
-// Readers acquire this after the name control lock and keep it until Git exits.
+// Physical removal and transfer require this lock exclusively.
 pub async fn repository_reader_lock(
   root : String,
   repository_id : Int64,

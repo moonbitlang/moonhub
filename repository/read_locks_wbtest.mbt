@@ -186,3 +186,20 @@ async test "cancelling a read holder or queued read releases its control handle"
     })
   })
 }
+
+///|
+async test "Git read admission bypasses a held repository name write lock" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = repository_scope(pool, actor, repo)
+    let writer = repository_write_lock(root, repo)
+    defer writer.close()
+    @async.with_timeout(2000, () => {
+      let (reader, dir) = open_repository_read(pool, root, Some(actor), scope)
+      defer reader.close()
+      assert_eq(dir, repo.git_dir(root))
+      require_repository_read(pool, Some(actor), scope)
+    })
+  })
+}

@@ -48,7 +48,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       page=@web_context.diff_page(req),
       file_id=req.query().get("file_id").unwrap_or(""),
     )
-    @repository.authorize_repository(pool, actor, scope.repo, Read)
+    @repository.require_repository_read(pool, Some(actor), scope)
     reader.close()
     res.send_json(result, headers={ "Cache-Control": "no-store" })
   })
@@ -309,7 +309,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             err => raise err
           }
         }
-        @repository.authorize_repository(pool, actor, scope.repo, Read)
+        @repository.require_repository_read(pool, Some(actor), scope)
         if req.query().get("tab") != Some("changes") ||
           req.query().get("discussion") != Some(id.to_string()) ||
           req.query().get("version") != Some(discussion.version.to_string()) ||
@@ -515,7 +515,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         }
       }
     }
-    @repository.authorize_repository(pool, actor, scope.repo, Read)
+    @repository.require_repository_read(pool, Some(actor), scope)
     let blocker = if !stale.is_empty() {
       stale
     } else if tab == "discussion" &&
@@ -613,7 +613,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     } else {
       []
     }
-    @repository.authorize_repository(pool, actor, scope.repo, Read)
+    @repository.require_repository_read(pool, Some(actor), scope)
     reader.close()
     let headers = @web_context.private_page_headers(
       refresh=action_error is None &&

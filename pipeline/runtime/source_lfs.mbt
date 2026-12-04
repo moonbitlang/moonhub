@@ -156,14 +156,11 @@ pub async fn Coordinator::stream_dependency_lfs(
   @async.with_timeout(
     60000,
     () => {
-      let (lifetime, git_dir) = {
-        let admission = @repository.repository_read_lock(root, repo)
-        defer admission.close()
-        check_scope()
-        let git_dir = @repository.resolve_repository_dir(root, repo)
-        (@repository.repository_reader_lock(root, repository_id), git_dir)
-      }
+      let lifetime = @repository.repository_reader_lock(root, repository_id)
       defer lifetime.close()
+      check_scope()
+      let git_dir = @repository.resolve_repository_dir(root, repo)
+      check_scope()
       let objects = lfs_source_objects(git_dir, sha)
       let manifest = @utf8.encode(
         Json::array(
