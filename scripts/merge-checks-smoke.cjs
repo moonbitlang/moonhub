@@ -7,6 +7,7 @@ const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { DatabaseSync } = require('node:sqlite');
+const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(__dirname, '../js')] }));
 
 const root = path.resolve(__dirname, '..');
@@ -225,6 +226,7 @@ async function main() {
   const failingTree = tree([`040000 tree ${candidateGithub(proposedWorkflow)}\t.github`, `100644 blob ${blob('FAIL\n')}\tREADME.md`]);
   source = git(['commit-tree', failingTree, '-p', old, '-m', 'Fail required check']);
   git(['update-ref', 'refs/heads/feature', source]);
+  await reconcileMergeVersion(database, 1, 2);
   await page.reload();
   assert.equal(await page.getByRole('button', { name: 'Merge pull request', exact: true }).count(), 0);
   await page.getByRole('button', { name: 'Approve and run checks', exact: true }).click();
@@ -265,6 +267,7 @@ async function main() {
   const fixedTree = tree([`040000 tree ${candidateGithub(proposedWorkflow)}\t.github`, `100644 blob ${blob('PASS\n')}\tREADME.md`]);
   const fixed = git(['commit-tree', fixedTree, '-p', source, '-m', 'Fix required check']);
   git(['update-ref', 'refs/heads/feature', fixed]);
+  await reconcileMergeVersion(database, 1, 3);
   await page.goto(base + '/root/demo/merge-requests/1');
   await page.getByRole('button', { name: 'Approve and run checks', exact: true }).click();
   await until(() => query('SELECT id FROM pipeline_run').length === 4, 'fixed check not queued');

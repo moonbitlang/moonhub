@@ -8,6 +8,7 @@ const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { DatabaseSync } = require('node:sqlite');
+const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { fillMarkdown, pressMarkdown } = require('./markdown-browser-helpers.cjs');
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, '_build/cli-smoke');
@@ -386,6 +387,7 @@ async function main() {
   await page.screenshot({ path: path.join(commitReviewDir, 'mobile.png'), fullPage: true });
   const newer = git(['commit-tree', featureTree, '-p', followUp, '-m', 'New revision']);
   git(['update-ref', 'refs/heads/commit-review', newer]);
+  await reconcileMergeVersion(database, Number(commitMr.number), 2);
   await page.reload();
   await page.getByText('Viewing an older version.', { exact: false }).waitFor();
   assert.equal(await page.locator('#mr-commit').inputValue(), followUp);

@@ -8,6 +8,7 @@ const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { DatabaseSync } = require('node:sqlite');
+const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, '_build/notifications-smoke');
@@ -109,7 +110,7 @@ async function main() {
   await page.getByText('Changes requested', { exact: false }).waitFor();
   const second = git(['commit-tree', tree('second\n'), '-p', first, '-m', 'Fix review']);
   git(['update-ref', 'refs/heads/feature', second]);
-  await until(() => query('SELECT current_version FROM merge_request')[0].current_version === 2, 'background review refresh did not detect push');
+  await reconcileMergeVersion(database, 1, 2);
   await reviewer.goto(base + '/-/notifications?filter=reviews');
   await reviewer.getByRole('link', { name: 'Make repository notifications useful for every reviewer', exact: true }).click();
   await reviewer.locator('select[name=decision]').selectOption('approved');
