@@ -517,6 +517,83 @@ fn record_merge_check_ref_update(
 }
 
 ///|
+async test "busy repository write lock promptly retries the current merge check" {
+  with_merge_check_fixture((pool, root, scope, actor, mr) => {
+    poll_merge_checks(pool, root)
+    let dir = protocol_repo.git_dir(root)
+    let previous = @gitops.branch_sha(dir, mr.source)
+    let next = merge_check_commit(dir, mr.source, previous, "New source\n")
+    record_merge_check_ref_update(pool, actor, mr.source, previous, next)
+    assert_true(
+      @collaboration.refresh_next_merge_request(
+        pool,
+        root,
+        request_run_cancellation=request_merge_check_run_cancellation,
+      ),
+    )
+    let current = @collaboration.require_merge_request(pool, scope, mr.number)
+    assert_eq(current.version, mr.version + 1L)
+    assert_eq(@collaboration.merge_revision(pool, current).source_sha, next)
+    @collaboration.approve_merge_checks(
+      pool,
+      scope,
+      actor,
+      current,
+      current.version,
+    )
+    {
+      let lock = @repository.repository_write_lock(root, protocol_repo)
+      defer lock.close()
+      assert_true(run_next_merge_check(pool, root))
+      pool.with_client(client => {
+        let row = client.query_one(
+          "SELECT checks_poll_after, CAST(strftime('%s', 'now') AS INTEGER) AS now FROM merge_request WHERE id = ?",
+          params=[mr.id],
+        )
+        let deadline : Int64 = row.get_name("checks_poll_after")
+        let now : Int64 = row.get_name("now")
+        assert_true(deadline > 0L && deadline <= now + 1L)
+      })
+      assert_true(
+        @collaboration.merge_checks(pool, current)[0].run_number is None,
+      )
+    }
+
+    @async.with_timeout(5000, () => {
+      while !run_next_merge_check(pool, root) {
+        @async.sleep(25)
+      }
+    })
+    let checks = @collaboration.merge_checks(pool, current)
+    assert_eq(checks.length(), 1)
+    assert_true(checks[0].run_number is Some(_))
+    assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
+  })
+}
+
+///|
+async test "busy merge check retry preserves a newer approval's immediate polling" {
+  with_merge_check_fixture((pool, _, scope, actor, mr) => {
+    let attempt = pool.with_client(client => {
+      client.query_one(
+        "UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 5 WHERE id = ? RETURNING id, current_version, check_generation, comparison_requested, checks_poll_after",
+        params=[mr.id],
+      )
+    })
+    @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
+    defer_busy_merge_check(pool, attempt)
+    pool.with_client(client => {
+      let deadline : Int64 = client
+        .query_one("SELECT checks_poll_after FROM merge_request WHERE id = ?", params=[
+          mr.id,
+        ])
+        .get_name("checks_poll_after")
+      assert_eq(deadline, 0L)
+    })
+  })
+}
+
+///|
 fn second_merge_check_provider(
   coordinator : PipelineFixture,
   actor : @domain.CurrentUser,
