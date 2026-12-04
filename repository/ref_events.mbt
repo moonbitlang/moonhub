@@ -74,6 +74,7 @@ pub fn record_received_transaction(
   pool.with_client(client => {
     client.with_transaction(tx => {
       check_release_tag_updates(tx, scope.id, phase, updates)
+      record_comparison_refs(tx, scope.id, source_key, phase, updates)
       record_mirror_refs(tx, scope.id, source_key, phase, updates)
       record_webhook_refs(tx, scope, actor.id, source_key, phase, updates)
       let enabled : Bool = tx
@@ -150,6 +151,7 @@ pub fn record_merged_ref(
   branch : String,
   sha : String,
 ) -> Unit raise {
+  request_comparisons_for_ref(tx, repository_id, "refs/heads/" + branch)
   ignore(
     tx.execute(
       "INSERT OR IGNORE INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, ?, ?, ?, '', ?, ?, 'ready' FROM repository WHERE id = ? AND (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open'))",
@@ -171,6 +173,7 @@ pub async fn recover_ref_events_locked(
   scope : RepositoryScope,
   git_dir : String,
 ) -> Unit {
+  recover_comparison_refs_locked(pool, scope)
   recover_mirror_refs_locked(pool, scope, git_dir)
   recover_webhook_refs_locked(pool, scope, git_dir)
   let rows = pool.with_client(client => {

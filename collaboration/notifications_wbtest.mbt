@@ -40,11 +40,12 @@ async test "review requests are versioned idempotent and separate from the merge
     assert_eq(merge_review_counts(pool, scope, mr).1, 1L)
     request_merge_review(pool, alice, scope, mr, admin.id, 1L)
     assert_eq(merge_review_counts(pool, scope, mr).1, 1L)
-    ignore(
-      @test_support.merge_test_commit(git_dir, "review", first, "second\n"),
+    let second = @test_support.merge_test_commit(
+      git_dir, "review", first, "second\n",
     )
-    assert_true(refresh_next_requested_review(pool, root))
-    assert_true(!refresh_next_requested_review(pool, root))
+    record_comparison_test_push(pool, scope, alice, "review", first, second)
+    assert_true(refresh_next_merge_request(pool, root))
+    assert_true(!refresh_next_merge_request(pool, root))
     let latest = require_merge_request(pool, scope, mr.number)
     assert_eq(latest.version, 2L)
     assert_eq(review_requests(pool, alice, scope, latest)[0].version, 2L)

@@ -207,17 +207,13 @@ pub enum MergeReadiness {
 }
 
 ///|
-pub async fn observe_merge_checks(
+pub fn observe_merge_checks(
   pool : @database.Database,
-  root : String,
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   number : Int64,
-) -> (Int64, Array[MergeCheck], MergeReadiness) {
-  let lock = @repository.repository_read_lock(root, scope.repo)
-  defer lock.close()
-  @repository.authorize_repository(pool, actor, scope.repo, Read)
-  @repository.require_current_scope(pool, scope)
+) -> (Int64, Array[MergeCheck], MergeReadiness) raise {
+  @repository.require_repository_read(pool, Some(actor), scope)
   let mr = require_merge_request(pool, scope, number)
   let revision = if mr.version == 0L {
     None
@@ -226,31 +222,10 @@ pub async fn observe_merge_checks(
   }
   let readiness = if mr.job_status == "pending" || mr.job_status == "running" {
     Blocked("merge_in_progress", "A merge is already queued or running.")
-  } else if mr.status == "open" && !mr.draft && revision is Some(revision) {
-    let dir = @repository.resolve_repository_dir(root, scope.repo)
-    try {
-      let source = @gitops.branch_sha(dir, mr.source)
-      let target = @gitops.branch_sha(dir, mr.target)
-      if source == revision.source_sha && target == revision.target_sha {
-        merge_readiness(pool, scope, mr, Some(revision))
-      } else {
-        // The worker cannot record a revision for an invalid branch comparison.
-        ignore(@gitops.compare_branches(dir, mr.source, mr.target))
-        Waiting(
-          "comparison_pending", "Waiting for the updated branch comparison.",
-        )
-      }
-    } catch {
-      @domain.BadRequest(_) | @gitops.Failure(_) =>
-        Blocked(
-          "comparison_unavailable", "Cannot compare the current branches.",
-        )
-      err => raise err
-    }
   } else {
     merge_readiness(pool, scope, mr, revision)
   }
-  @repository.authorize_repository(pool, actor, scope.repo, Read)
+  @repository.require_repository_read(pool, Some(actor), scope)
   (mr.version, merge_checks(pool, mr), readiness)
 }
 

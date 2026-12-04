@@ -591,7 +591,7 @@ async fn invoke_tool(
     }
     "moonhub_get_merge_request_checks" => {
       let (version, checks, readiness) = @collaboration.observe_merge_checks(
-        pool, root, actor, scope, id,
+        pool, actor, scope, id,
       )
       @dto.merge_checks_json(version, checks, readiness)
     }
@@ -903,12 +903,15 @@ async fn invoke_tool(
       }
       @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
         let mr = @collaboration.require_merge_request(pool, scope, id)
-        let mr = if [
-            "moonhub_approve_merge_checks", "moonhub_merge_merge_request",
-          ].contains(name) {
-          @collaboration.refresh_merge_request(pool, scope, dir, mr)
-        } else {
-          mr
+        if ["moonhub_approve_merge_checks", "moonhub_merge_merge_request"].contains(
+            name,
+          ) {
+          @collaboration.require_current_merge_comparison(
+            pool,
+            dir,
+            mr,
+            decimal(string_arg(args, "version")),
+          )
         }
         match name {
           "moonhub_comment_merge_request" =>

@@ -22,12 +22,7 @@ pub async fn refresh_merge_request(
       // refs are unchanged. A later push must become synchronize independently
       // of when the Pipeline worker next discovers workflows.
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE merge_request SET workflow_event_pending = 0 WHERE id = ? AND workflow_event_pending = 1",
-            params=[mr.id],
-          ),
-        )
+        client.with_transaction(tx => finish_comparison(tx, mr, "current"))
       })
       return mr
     }
@@ -36,6 +31,7 @@ pub async fn refresh_merge_request(
   pool.with_client(client => {
     client.with_transaction(tx => {
       record_merge_revision(tx, mr, revision, source_changed)
+      finish_comparison(tx, mr, "current")
     })
   })
   require_merge_request(pool, scope, mr.number)
@@ -76,18 +72,27 @@ async fn prepare_merge_revision(
   mr : MergeRequest,
   comparison : @gitops.Revision,
 ) -> MergeRevision {
+  let revision = calculate_merge_revision(git_dir, mr, comparison)
+  pin_merge_revision(git_dir, mr, revision)
+  revision
+}
+
+///|
+async fn calculate_merge_revision(
+  git_dir : String,
+  mr : MergeRequest,
+  comparison : @gitops.Revision,
+) -> MergeRevision {
   let (tree, reason) = (@gitops.merged_tree(git_dir, comparison), "") catch {
     @domain.BadRequest(message~) | @gitops.Failure(message~) => ("", message)
     err => raise err
   }
-  let revision = {
+  {
     ..comparison,
     version: mr.version + 1L,
     merge_tree: tree,
     block_reason: reason,
   }
-  pin_merge_revision(git_dir, mr, revision)
-  revision
 }
 
 ///|
@@ -97,11 +102,16 @@ async fn pin_merge_revision(
   mr : MergeRequest,
   revision : MergeRevision,
 ) -> Unit {
+  let tree = if revision.merge_tree.is_empty() {
+    ""
+  } else {
+    "update refs/moonhub/mr/\{mr.id}/\{revision.version}/tree \{revision.merge_tree}\n"
+  }
   ignore(
     @gitops.merge_git(
       git_dir,
       ["update-ref", "--stdin"],
-      input="start\nverify refs/heads/\{mr.source} \{revision.source_sha}\nverify refs/heads/\{revision.target_branch} \{revision.target_sha}\nupdate refs/moonhub/mr/\{mr.id}/\{revision.version}/source \{revision.source_sha}\nupdate refs/moonhub/mr/\{mr.id}/\{revision.version}/target \{revision.target_sha}\nprepare\ncommit\n",
+      input="start\nverify refs/heads/\{mr.source} \{revision.source_sha}\nverify refs/heads/\{revision.target_branch} \{revision.target_sha}\nupdate refs/moonhub/mr/\{mr.id}/\{revision.version}/source \{revision.source_sha}\nupdate refs/moonhub/mr/\{mr.id}/\{revision.version}/target \{revision.target_sha}\n\{tree}prepare\ncommit\n",
     ),
   )
 }
@@ -352,6 +362,7 @@ pub async fn update_merge_request(
         )
       }
       insert_merge_revision(tx, current, revision)
+      finish_comparison(tx, current, "current")
       @attachments.replace_references(
         tx,
         scope.id,
@@ -450,14 +461,8 @@ pub async fn activate_merge_request(
           previous is Some(previous) &&
           previous.source_sha != comparison.source_sha,
         )
-      } else {
-        ignore(
-          tx.execute(
-            "UPDATE merge_request SET workflow_event_pending = 0 WHERE id = ? AND workflow_event_pending = 1",
-            params=[mr.id],
-          ),
-        )
       }
+      finish_comparison(tx, mr, "current")
     })
   })
   require_merge_request(pool, scope, mr.number)
@@ -706,6 +711,53 @@ pub fn merge_blocker(
 }
 
 ///|
+/// Report the background comparison state alongside the saved revision.
+pub fn merge_comparison_status(mr : MergeRequest) -> String {
+  if mr.status != "open" {
+    "current"
+  } else if mr.comparison_requested != mr.comparison_processed {
+    "pending"
+  } else {
+    mr.comparison_state
+  }
+}
+
+///|
+/// Called under the repository write lock before a version-bound decision.
+pub async fn require_current_merge_comparison(
+  pool : @database.Database,
+  git_dir : String,
+  mr : MergeRequest,
+  expected : Int64,
+) -> Unit {
+  guard mr.version > 0L && expected == mr.version else {
+    raise @domain.StaleVersion(
+      message="the branches changed; reload and review the current version",
+    )
+  }
+  if mr.status != "open" {
+    return
+  }
+  let revision = merge_revision(pool, mr)
+  let heads = @gitops.branch_shas(git_dir, [mr.source, mr.target])
+  guard heads.get(mr.source) == Some(revision.source_sha) &&
+    heads.get(mr.target) == Some(revision.target_sha) &&
+    revision.target_branch == mr.target else {
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE merge_request SET comparison_requested = MAX(comparison_requested, comparison_processed + 1), comparison_poll_after = 0 WHERE id = ? AND status = 'open'",
+          params=[mr.id],
+        ),
+      )
+    })
+    raise @domain.StaleVersion(
+      message="the branches changed; reload and review the current version",
+    )
+  }
+}
+
+///|
 fn merge_readiness(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
@@ -717,6 +769,17 @@ fn merge_readiness(
   }
   if mr.draft {
     return Blocked("draft", "Draft: mark ready before merging.")
+  }
+  match merge_comparison_status(mr) {
+    "pending" =>
+      return Waiting("comparison_pending", "Updating branch comparison.")
+    "branches_unavailable" =>
+      return Blocked("comparison_unavailable", "Branches are unavailable.")
+    "comparison_unavailable" =>
+      return Blocked(
+        "comparison_unavailable", "Cannot compare the current branches.",
+      )
+    _ => ()
   }
   guard revision is Some(revision) else {
     return Waiting("comparison_pending", "Waiting for the branch comparison.")
