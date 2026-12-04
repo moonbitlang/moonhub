@@ -13,7 +13,7 @@ fn token_page(
     assets,
     Html(b => {
       b <+
-        "<h1>Access tokens</h1><p class=\"page-subtitle\">Connect the Moonhub CLI and scripts to your account.</p>"
+        "<h1>Access tokens</h1><p class=\"page-subtitle\">Use access tokens with Git over HTTPS, the Moonhub CLI, and scripts.</p>"
       if error is Some(error) {
         b <+ "<p class=\"flash-error\" role=\"alert\">\{error}</p>"
       }
@@ -43,6 +43,7 @@ fn token_page(
           ("execute", "Collaboration writes and CI execution"),
           ("merge", "Collaboration writes and merge submission"),
           ("ssh", "Repository read and account SSH key management"),
+          ("git:write", "Git over HTTPS read and push"),
         ] {
         b <+ "<option value=\"\{value}\""
         if submitted.get("permission").unwrap_or("read") == value {

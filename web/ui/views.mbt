@@ -123,16 +123,24 @@ pub fn render_repo_nav(
   repo : @domain.RepoId,
   rev : String,
   clone_url : String?,
+  https_url~ : String? = None,
   controls? : @moonback.Html,
 ) -> @moonback.Html {
   let clone_menu : @moonback.Html = Html(b => {
     b <+
       "<details class=\"repo-clone\" data-dismissable><summary><span class=\"ui-icon\" data-icon=\"code\" aria-hidden=\"true\"></span>Code<span class=\"ui-icon\" data-icon=\"chevron-down\" data-clone-icon=\"chevron\" aria-hidden=\"true\"></span></summary><div class=\"repo-clone-panel\">"
-    if clone_url is Some(url) {
-      b <+
-        "<label class=\"repo-clone-label\" for=\"repo-clone-url\">Clone with SSH</label><div class=\"repo-clone-field\"><input id=\"repo-clone-url\" class=\"path\" data-clone-url value=\"\{url}\" readonly spellcheck=\"false\"><button type=\"button\" class=\"repo-copy-button\" data-clone-copy title=\"Copy SSH URL\" aria-label=\"Copy SSH URL\" disabled><span class=\"ui-icon\" data-icon=\"copy\" data-clone-icon=\"copy\" aria-hidden=\"true\"></span></button></div><p class=\"repo-clone-status\" data-clone-status role=\"status\" aria-live=\"polite\"></p>"
-    } else {
+    for (protocol, address) in [("HTTPS", https_url), ("SSH", clone_url)] {
+      if address is Some(url) {
+        let id = "repo-clone-url-" + protocol.to_lower()
+        b <+
+          "<div data-clone-address=\"\{protocol}\"><label class=\"repo-clone-label\" for=\"\{id}\">Clone with \{protocol}</label><div class=\"repo-clone-field\"><input id=\"\{id}\" class=\"path\" data-clone-url value=\"\{url}\" readonly spellcheck=\"false\"><button type=\"button\" class=\"repo-copy-button\" data-clone-copy command=\"--copy\" commandfor=\"\{id}\" title=\"Copy \{protocol} URL\" aria-label=\"Copy \{protocol} URL\" disabled><span class=\"ui-icon\" data-icon=\"copy\" data-clone-icon=\"copy\" aria-hidden=\"true\"></span></button></div></div>"
+      }
+    }
+    if clone_url is None && https_url is None {
       b <+ "<p class=\"muted\">SSH clone address is not configured.</p>"
+    } else {
+      b <+
+        "<p class=\"repo-clone-status\" data-clone-status role=\"status\"></p>"
     }
     b <+ "</div></details>"
   })

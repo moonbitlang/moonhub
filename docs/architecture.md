@@ -17,6 +17,7 @@ unchanged.
 | `database` | SQLite connection/transaction adapter, schema initialization and migrations |
 | `filelock` | Ownership of open lock files, shared/exclusive acquisition, timeout/cancellation cleanup and explicit idempotent release; only async filesystem dependencies |
 | `gitops` | Git reads, bounded merge operations, revision parsing and safe lock paths with repository timeout policy |
+| `git_transport` | Shared Git process protections, receive hook input, and authenticated user HTTP receive hooks |
 | `diff/protocol` | Versioned worker/data protocol and resource limits; no Git, Web or database dependency |
 | `diff/compute` | Pure MoonDiff calculation and original-file coordinate projection |
 | `cmd/moonhub-diff-worker` | One-request isolated diff executable; protocol IO and pure calculation only |
@@ -42,6 +43,7 @@ unchanged.
 | `ssh` | SSH keys, authentication, Git transport and trusted receive hook entry points |
 | `web` | Application composition, dependency providers and server lifecycle |
 | `web/api` | Bearer-authenticated collaboration JSON API, request validation, error mapping and HTTP tests |
+| `web/git_http` | Git Smart HTTP discovery and RPC, Basic token authentication, and bounded transfers |
 | `web/dto` | Shared REST/MCP business-object JSON serialization; no direct Moonback, HTTP or database dependency |
 | `web/pipeline_api` | Runner machine API, Artifact/Cache RPC, Blob and OIDC HTTP endpoints and execution integration tests |
 | `web/mcp` | Stateless MCP 2026-07-28 HTTP transport, tool catalog, business-service adapters and HTTP tests |
@@ -207,8 +209,8 @@ Inline comment preparation happens before repository locking, then the write
 section rechecks authorization and immutable revision identity. See
 [Structured diff](moondiff.md) for the protocol, limits and runtime configuration.
 
-Repository ref-update events are below Pipeline in the dependency graph. SSH
-hooks and the merge worker record them without importing Pipeline. The Pipeline
+Repository ref-update events are below Pipeline in the dependency graph. SSH and
+HTTP hooks and the merge worker record them without importing Pipeline. The Pipeline
 worker consumes their immutable commit IDs under the repository write lock and
 creates deduplicated workflow runs. Recovery of prepared Git updates happens
 before subsequent managed writes, independently of workflow parsing. Web owns

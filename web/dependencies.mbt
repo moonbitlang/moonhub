@@ -60,6 +60,10 @@ let services_module : @moonback.Module = Module(ctx => {
   ctx.provide(@web_context.config_db_pool, pool)
   ctx.provide(@web_context.config_ssh_addresses, addresses)
   ctx.provide(
+    @web_context.git_https_origin_key,
+    config.get_custom(@web_context.git_https_origin_key).unwrap_or(None),
+  )
+  ctx.provide(
     @web_context.config_mirror,
     config
     .get_custom(@web_context.config_mirror)
@@ -105,16 +109,21 @@ let services_module : @moonback.Module = Module(ctx => {
 })
 
 ///|
-let user_api_dependencies_module : @moonback.Module = Module(ctx => {
+let git_hook_dependencies_module : @moonback.Module = Module(ctx => {
   ctx.provide(
-    @web_context.job_git_binary_key,
+    @web_context.git_hook_binary_key,
     ctx
     .config()
-    .get_custom(@web_context.job_git_binary_key)
+    .get_custom(@web_context.git_hook_binary_key)
     .unwrap_or_else(() => {
       @config.env_value("MOONHUB_BIN").unwrap_or("/usr/local/bin/moonhub")
     }),
   )
+})
+
+///|
+let user_api_dependencies_module : @moonback.Module = Module(ctx => {
+  ctx.use_(git_hook_dependencies_module)
   ctx.use_(diff_dependencies_module)
   guard ctx.config().get_custom(@web_context.config_db_pool) is Some(pool) else {
     raise @domain.BadRequest(message="missing moonhub.db_pool")

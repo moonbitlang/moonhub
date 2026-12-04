@@ -13,6 +13,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/async/fs",
   "hackwaly/moonhub/gitops",
+  "hackwaly/moonhub/git_transport",
   "hackwaly/moonhub/identity",
   "moonbitstack/moondb",
   "hackwaly/moonhub/repository",

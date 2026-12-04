@@ -2,6 +2,12 @@
 pub let app_module : @moonback.Module = Module(ctx => {
   let config = ctx.config()
   ctx.use_(pipeline_dependencies_module)
+  guard config.get_custom(@web_context.config_db_pool) is Some(pool) else {
+    raise @domain.BadRequest(message="missing moonhub.db_pool")
+  }
+  ctx.provide(@web_context.config_db_pool, pool)
+  ctx.use_(git_hook_dependencies_module)
+  ctx.use_(@git_http.git_http_module)
   ctx.use_(@pipeline_api.oidc_module)
   ctx.mount("/\{@domain.PUBLIC_ASSETS_OWNER}", App(assets_module, config~))
   ctx.mount("/-/api/v1", App(user_api_module, config~))

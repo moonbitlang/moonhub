@@ -273,10 +273,10 @@ For an organization repository, first create the team in the web UI. For another
 user's personal repository, first activate that user's account. The owner segment
 must match the corresponding team's `name_key`.
 
-Use `--visibility public` to allow every active moonhub user to read a repository.
-Both SSH and the web UI still require authentication; public does not currently
-mean anonymous access. Team `owner`, `admin`, and `member` roles may fetch and
-push; site administrators may access all registered repositories.
+Use `--visibility public` to allow anonymous Web browsing and Git over HTTPS
+reads once the repository is ready. SSH uses registered keys. Team `owner`,
+`admin`, and `member` roles may fetch and push. Site administrators may access
+all registered repositories.
 
 To import an existing bare repository, place it at
 `/data/repos/<owner>/<name>.git`, owned by UID/GID `10001:10001`, then register it:
@@ -401,6 +401,31 @@ Set Compose interpolation variables in your shell or in the project's `.env`:
 MOONHUB_HTTP_PORT=8090 MOONHUB_SSH_PORT=2223 docker compose up -d --wait
 ```
 
+### Git over HTTPS
+
+Set `MOONHUB_GIT_HTTPS_ORIGIN=https://moonhub.example.com` in the Compose
+environment and recreate the web container to show HTTPS clone URLs in the
+repository **Code** menu. Keep the HTTP upstream bound to loopback or a
+trusted private network. Terminate TLS at the reverse proxy and forward the
+repository's `*.git/info/refs`, `*.git/git-upload-pack` and
+`*.git/git-receive-pack` requests to the web service.
+
+```sh
+git clone https://moonhub.example.com/team/repository.git
+```
+
+Anyone can clone a public, ready repository. For a private repository, enter
+your MoonHub username and use a personal access token as the password when Git
+prompts. For pushes, create a token with **Git over HTTPS read and push**
+permission in **Access tokens**. Your account also needs write access to the
+repository. Branch protection applies to HTTPS and SSH pushes.
+
+Forward the `Authorization` and `Git-Protocol` headers and disable caching for
+these routes. Support chunked uploads and streamed download responses. Align the
+proxy body limit with the application limit of 1 GiB per push request and allow
+enough time for the upload and Git processing. The Web service uses temporary
+disk space for up to four simultaneous push uploads.
+
 ### Public SSH Address
 
 Site administrators can open **Site settings** from the **Administration**
@@ -446,7 +471,7 @@ per-repository role overrides are not part of this version.
 
 Repository pages include **Issues** and **Merge Requests**. Team administrators
 configure exact-name branch protection from the MR list. Protection is enforced
-by the deployment-owned SSH receive hook, including for administrator pushes.
+by MoonHub's receive hooks, including for administrator pushes.
 Use the same image version for web and SSH when upgrading. See
 [collaboration behavior and architecture](../docs/collaboration.md) for review,
 merge recovery, limits and permissions.

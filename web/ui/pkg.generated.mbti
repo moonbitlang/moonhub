@@ -34,7 +34,7 @@ pub fn render_diff_options(@protocol.Options, String) -> @moonback.Html
 
 pub fn render_error(Int32, String, Map[String, String], current_user? : @domain.CurrentUser?) -> @moonback.Html
 
-pub fn render_repo_nav(@domain.RepoId, String, String?, controls? : @moonback.Html) -> @moonback.Html
+pub fn render_repo_nav(@domain.RepoId, String, String?, https_url? : String?, controls? : @moonback.Html) -> @moonback.Html
 
 pub fn render_secret_variable_tabs(@domain.RepoId, String, Bool) -> @moonback.Html
 

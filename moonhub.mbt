@@ -211,6 +211,7 @@ async fn main {
       "ssh-authorized-key"
       | "ssh-serve"
       | "job-git-hook"
+      | "git-http-hook"
       | "ssh-pre-receive"
       | "ssh-ref-transaction"
       | "ssh-key-add"
@@ -234,6 +235,7 @@ async fn main {
             | @gitops.Failure(message~) => message
             _ =>
               if command == Some("job-git-hook") ||
+                command == Some("git-http-hook") ||
                 command == Some("ssh-serve") ||
                 command == Some("ssh-pre-receive") ||
                 command == Some("ssh-ref-transaction") {

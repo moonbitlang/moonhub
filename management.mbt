@@ -24,6 +24,10 @@ fn management_command() -> @argparse.Command {
         PositionArg("context-file"),
         PositionArg("phase"),
       ]),
+      @argparse.Command("git-http-hook", hidden=true, positionals=[
+        PositionArg("context-file"),
+        PositionArg("phase"),
+      ]),
       @argparse.Command("ssh-authorized-key", hidden=true, positionals=[
         PositionArg("system-user"),
         PositionArg("type"),
@@ -240,6 +244,12 @@ async fn run_management_cli(args : ArrayView[String]) -> Int32 {
       )
     }
     match command {
+      "git-http-hook" =>
+        @git_transport.http_receive_hook(
+          pool,
+          cli_value(options, "context-file"),
+          cli_value(options, "phase"),
+        )
       "job-git-hook" =>
         @pipeline.job_git_hook(
           pool,

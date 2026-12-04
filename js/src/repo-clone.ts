@@ -1,38 +1,48 @@
 export function mountRepoClone(signal: AbortSignal) {
   for (const details of document.querySelectorAll<HTMLDetailsElement>("details.repo-clone")) {
     const summary = details.querySelector<HTMLElement>("summary")!;
-    const input = details.querySelector<HTMLInputElement>("[data-clone-url]");
-    const copy = details.querySelector<HTMLButtonElement>("[data-clone-copy]");
     const status = details.querySelector<HTMLElement>("[data-clone-status]");
-    let reset: ReturnType<typeof setTimeout> | undefined;
-    signal.addEventListener("abort", () => clearTimeout(reset), { once: true });
-    if (input && copy && status) {
+    let copyAttempt = 0;
+    for (const address of details.querySelectorAll<HTMLElement>("[data-clone-address]")) {
+      const input = address.querySelector<HTMLInputElement>("[data-clone-url]")!;
+      const copy = address.querySelector<HTMLButtonElement>("[data-clone-copy]")!;
       const copyIcon = copy.querySelector<HTMLElement>("[data-clone-icon]")!;
+      const copyTitle = copy.title;
+      let reset: ReturnType<typeof setTimeout> | undefined;
+      signal.addEventListener("abort", () => clearTimeout(reset), { once: true });
       copy.disabled = false;
       input.addEventListener("click", () => input.select(), { signal });
-      copy.addEventListener("click", async () => {
+      async function copyAddress() {
+        if (!status) return;
         clearTimeout(reset);
-        copy.disabled = true;
+        const attempt = ++copyAttempt;
+        copyIcon.dataset.icon = "copy";
+        copy.title = copyTitle;
+        status.textContent = "";
         try {
           if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
           await navigator.clipboard.writeText(input.value);
+          if (signal.aborted || copyAttempt !== attempt) return;
           copyIcon.dataset.icon = "check";
           copy.title = "Copied";
-          status.textContent = "SSH URL copied.";
+          status.textContent = `${address.dataset.cloneAddress} URL copied.`;
         } catch {
+          if (signal.aborted || copyAttempt !== attempt) return;
           input.focus();
           input.select();
           status.textContent = "Clipboard unavailable. Address selected.";
-        } finally {
-          copy.disabled = false;
-          if (signal.aborted) return;
-          reset = setTimeout(() => {
-            copyIcon.dataset.icon = "copy";
-            copy.title = "Copy SSH URL";
-            status.textContent = "";
-          }, 2500);
         }
-      }, { signal });
+        reset = setTimeout(() => {
+          copyIcon.dataset.icon = "copy";
+          copy.title = copyTitle;
+          if (attempt === copyAttempt) status.textContent = "";
+        }, 2500);
+      }
+      if ("CommandEvent" in window) {
+        input.addEventListener("command", copyAddress, { signal });
+      } else {
+        copy.addEventListener("click", copyAddress, { signal });
+      }
     }
     document.addEventListener("click", event => {
       if (details.open && event.target instanceof Node && !details.contains(event.target)) details.open = false;

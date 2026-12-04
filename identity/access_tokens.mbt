@@ -26,7 +26,9 @@ pub fn create_access_token(
   guard !name.trim().is_empty() &&
     name.length() <= 100 &&
     name.iter().all(ch => ch.to_int() >= 32 && ch.to_int() != 127) &&
-    ["read", "write", "execute", "merge", "ssh"].contains(permission) &&
+    ["read", "write", "execute", "merge", "ssh", "git:write"].contains(
+      permission,
+    ) &&
     days >= 1 &&
     days <= 365 else {
     raise @domain.BadRequest(message="invalid token name, permission or expiry")
@@ -135,9 +137,53 @@ pub fn authenticate_access_token_tx(
   guard valid_access_token(token) else {
     raise @domain.Unauthorized(message="valid access token required")
   }
+  access_token_user(tx, hash_token(token), required, touch=true, permission => {
+    permission != "git:write" &&
+    (
+      required == "read" ||
+      permission == required ||
+      (required == "write" && ["execute", "merge"].contains(permission))
+    )
+  })
+}
+
+///|
+// The HTTP transport and trusted receive hooks identify the token by its stored
+// hash. Rechecks during a transfer do not repeatedly write last_used_at.
+pub fn authenticate_git_token(
+  pool : @database.Database,
+  token_hash : String,
+  write~ : Bool,
+  touch~ : Bool,
+) -> @domain.CurrentUser raise {
+  pool.with_client(client => {
+    client.with_transaction(tx => {
+      access_token_user(
+        tx,
+        token_hash,
+        if write {
+          "git:write"
+        } else {
+          "read"
+        },
+        touch~,
+        permission => !write || permission == "git:write",
+      )
+    })
+  })
+}
+
+///|
+fn access_token_user(
+  tx : @database.DbTransaction,
+  token_hash : String,
+  required : String,
+  touch~ : Bool,
+  allows : (String) -> Bool,
+) -> @domain.CurrentUser raise {
   let row = tx.query_opt(
     "SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id, a.permission FROM access_token a JOIN \"user\" u ON u.id = a.user_id WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now') AND u.status = 'active'",
-    params=[hash_token(token)],
+    params=[token_hash],
   )
   guard row is Some(row) else {
     raise @domain.Unauthorized(
@@ -145,17 +191,17 @@ pub fn authenticate_access_token_tx(
     )
   }
   let permission : String = row.get_name("permission")
-  guard required == "read" ||
-    permission == required ||
-    (required == "write" && ["execute", "merge"].contains(permission)) else {
+  guard allows(permission) else {
     raise @domain.Forbidden(message="access token lacks \{required} permission")
   }
-  ignore(
-    tx.execute(
-      "UPDATE access_token SET last_used_at = datetime('now') WHERE id = ?",
-      params=[(row.get_name("token_id") : Int64)],
-    ),
-  )
+  if touch {
+    ignore(
+      tx.execute(
+        "UPDATE access_token SET last_used_at = datetime('now') WHERE id = ?",
+        params=[(row.get_name("token_id") : Int64)],
+      ),
+    )
+  }
   {
     id: row.get_name("id"),
     name_key: row.get_name("name_key"),

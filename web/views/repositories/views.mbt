@@ -177,23 +177,30 @@ fn render_first_push(
   branch : String,
   current_user : @domain.CurrentUser?,
   clone_url : String?,
+  https_url : String?,
 ) -> @moonback.Html raise {
   let can_push = current_user is Some(actor) &&
     @repository.can_access_repository(pool, actor, repo, @repository.Write)
+  let push_url = if clone_url is Some(_) { clone_url } else { https_url }
   Html(b => {
     b <+
       "<section class=\"repository-first-push content-stack\"><h2>This repository is empty</h2>"
     if !can_push {
       b <+ "<p>Waiting for the first commit.</p>"
-    } else if clone_url is Some(url) {
+    } else if push_url is Some(url) {
       let refspec = if branch == "HEAD" {
         "HEAD"
       } else {
         "HEAD:refs/heads/" + branch
       }
       let command = "git push -- \{quote_shell_argument(url)} \{quote_shell_argument(refspec)}"
-      b <+
-        "<p>Add a key in <a href=\"/-/settings/ssh-keys\">SSH keys</a>, then run this command from your local repository with a commit ready to push.</p>"
+      if clone_url is Some(_) {
+        b <+
+          "<p>Add a key in <a href=\"/-/settings/ssh-keys\">SSH keys</a>, then run this command from your local repository with a commit ready to push.</p>"
+      } else {
+        b <+
+          "<p>Create an <a href=\"/-/settings/tokens\">access token</a> with Git over HTTPS read and push permission. Run this command from your local repository, then enter your username and use the token as your password.</p>"
+      }
       if branch == "HEAD" {
         b <+ "<p>This command pushes your current local branch.</p>"
       }
@@ -217,6 +224,7 @@ async fn render_tree(
   tree_history~ : @gitops.TreeHistory,
   home~ : Bool = false,
   clone_url~ : String? = None,
+  https_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
@@ -249,7 +257,7 @@ async fn render_tree(
   let link_rev = revision.link_rev
   let base = "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}"
   let first_push = if pinned is None {
-    Some(render_first_push(pool, repo, rev, current_user, clone_url))
+    Some(render_first_push(pool, repo, rev, current_user, clone_url, https_url))
   } else {
     None
   }
@@ -286,7 +294,8 @@ async fn render_tree(
     repo.path(),
     asset_path_map,
     Html(b => {
-      b <+ "\{@web_ui.render_repo_nav(repo, rev, clone_url, controls?)}"
+      b <+
+        "\{@web_ui.render_repo_nav(repo, rev, clone_url, https_url~, controls?)}"
       if path.is_empty() {
         b <+ "<div class=\"repository-home\">"
       }
@@ -427,6 +436,7 @@ async fn render_blob(
   revision~ : @gitops.BrowseRevision,
   tree_history~ : @gitops.TreeHistory,
   clone_url~ : String? = None,
+  https_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
@@ -469,7 +479,7 @@ async fn render_blob(
     asset_path_map,
     Html(b => {
       b <+
-        "\{@web_ui.render_repo_nav(repo, rev, clone_url, controls=render_code_controls(repo, scope.id, revision, history=true))}"
+        "\{@web_ui.render_repo_nav(repo, rev, clone_url, https_url~, controls=render_code_controls(repo, scope.id, revision, history=true))}"
       b <+
         "\{render_file_breadcrumbs(repo, link_rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
       for entry in siblings {
@@ -533,6 +543,7 @@ async fn render_commits(
   repo~ : @domain.RepoId,
   revision~ : @gitops.BrowseRevision,
   clone_url~ : String? = None,
+  https_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
@@ -549,7 +560,8 @@ async fn render_commits(
     "\{repo.path()} commits",
     asset_path_map,
     Html(b => {
-      b <+ "\{@web_ui.render_repo_nav(repo, revision.rev, clone_url)}"
+      b <+
+        "\{@web_ui.render_repo_nav(repo, revision.rev, clone_url, https_url~)}"
       b <+
         "<div class=\"content-stack\"><h2>Commits</h2><div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th></tr></thead><tbody>"
       for commit in commits {

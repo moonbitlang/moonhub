@@ -6,6 +6,7 @@ pub async fn with_repository_test_app(
   job_git_binary~ : String = "/usr/local/bin/moonhub",
   diff_executor? : @gitops.DiffExecutor,
   release_origin~ : String = "https://moonhub.test",
+  git_https_origin~ : String? = None,
   body_read_started? : @async.Semaphore,
 ) -> Unit {
   @test_support.with_ssh_test_db(
@@ -58,10 +59,13 @@ pub async fn with_repository_test_app(
           }),
           config=@moonback.Config(custom=[
             @moonback.Config::custom(
-              @web_context.job_git_binary_key, job_git_binary,
+              @web_context.git_hook_binary_key, job_git_binary,
             ),
             @moonback.Config::custom(
               @web_context.release_origin_key, release_origin,
+            ),
+            @moonback.Config::custom(
+              @web_context.git_https_origin_key, git_https_origin,
             ),
             @moonback.Config::custom(@web_context.diff_enabled_key, moondiff),
             @moonback.Config::custom(

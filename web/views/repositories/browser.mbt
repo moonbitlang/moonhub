@@ -21,6 +21,10 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let access = ctx.require(@web_context.browser_access_key)
   let clone_url = access.clone_url
+  let https_origin = ctx.require(@web_context.git_https_origin_key)
+  let https_url = (repo : @domain.RepoId) => {
+    https_origin.map(origin => "\{origin}/\{repo.path()}.git")
+  }
   let manager = access.manager
   let root = ctx.require(@web_context.config_root)
   let pool = ctx.require(@web_context.config_db_pool)
@@ -100,6 +104,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
         revision~,
         home=repository_home && selected is None,
         clone_url=clone_url(scope.repo),
+        https_url=https_url(scope.repo),
         current_user=@web_context.current_user_from_request(req),
         manager=manager(req, scope.repo),
       )
@@ -220,6 +225,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
         revision~,
         tree_history~,
         clone_url=clone_url(scope.repo),
+        https_url=https_url(scope.repo),
         current_user=@web_context.current_user_from_request(req),
         manager=manager(req, scope.repo),
       )
@@ -239,6 +245,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
         revision~,
         current_user=@web_context.current_user_from_request(req),
         clone_url=clone_url(repo),
+        https_url=https_url(repo),
         manager=manager(req, repo),
       )
     })
