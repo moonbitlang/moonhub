@@ -586,6 +586,7 @@ fn render_merge_detail(
         mr.status == "open" &&
         !mr.draft &&
         !busy &&
+        comparison_notice.is_empty() &&
         version == mr.version
       if tab == "checks" {
         b <+

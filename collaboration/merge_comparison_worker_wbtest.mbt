@@ -67,7 +67,13 @@ async test "comparison worker coalesces a push burst without publishing or consu
         assert_true(revision is Some(_))
         let lock = @repository.repository_write_lock(root, repo)
         defer lock.close()
-        publish_comparisons(pool, scope, dir, [(captured[0], state, revision)])
+        publish_comparisons(
+          pool,
+          scope,
+          dir,
+          [(captured[0], state, revision)],
+          (_, _) => (),
+        )
       })
       comparing.acquire()
       let c = {
@@ -79,7 +85,11 @@ async test "comparison worker coalesces a push burst without publishing or consu
         record_comparison_test_push(pool, scope, alice, "feature", b, c)
         c
       }
-      assert_false(refresh_next_merge_request(pool, root))
+      assert_false(
+        refresh_next_merge_request(pool, root, request_run_cancellation=(_, _) => {
+          ()
+        }),
+      )
       continue_comparison.release()
       comparison.wait()
       c
@@ -89,14 +99,22 @@ async test "comparison worker coalesces a push burst without publishing or consu
     assert_eq(pending.comparison_requested, 3L)
     assert_eq(pending.comparison_processed, 0L)
     assert_eq(merge_comparison_status(pending), "pending")
-    assert_true(refresh_next_merge_request(pool, root))
+    assert_true(
+      refresh_next_merge_request(pool, root, request_run_cancellation=(_, _) => {
+        ()
+      }),
+    )
     let latest = require_merge_request(pool, scope, mr.number)
     assert_eq(latest.version, 2L)
     assert_eq(latest.comparison_processed, 3L)
     assert_eq(merge_revision(pool, latest).source_sha, c)
     assert_eq(merge_revision(pool, latest, version=1L).source_sha, first)
     assert_true(merge_checks(pool, latest).is_empty())
-    assert_false(refresh_next_merge_request(pool, root))
+    assert_false(
+      refresh_next_merge_request(pool, root, request_run_cancellation=(_, _) => {
+        ()
+      }),
+    )
   })
 }
 
@@ -143,7 +161,11 @@ async test "comparison worker recovers temporary pins and preserves saved versio
     let zero = "0".repeat(first.length())
     ignore(@gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/feature"]))
     record_comparison_test_push(pool, scope, alice, "feature", second, zero)
-    assert_true(refresh_next_merge_request(pool, root))
+    assert_true(
+      refresh_next_merge_request(pool, root, request_run_cancellation=(_, _) => {
+        ()
+      }),
+    )
     let missing = require_merge_request(pool, scope, mr.number)
     assert_eq(merge_comparison_status(missing), "branches_unavailable")
     assert_eq(missing.version, 1L)
@@ -164,7 +186,10 @@ async test "comparison worker recovers temporary pins and preserves saved versio
       )
       let (state, revision) = compare_input(dir, captured[0])
       assert_true(revision is None)
-      publish_comparisons(pool, scope, dir, [(captured[0], state, revision)])
+      publish_comparisons(pool, scope, dir, [(captured[0], state, revision)], (
+        _,
+        _,
+      ) => ())
     }
     let restored = require_merge_request(pool, scope, mr.number)
     assert_eq(merge_comparison_status(restored), "current")
@@ -178,7 +203,11 @@ async test "comparison worker recovers temporary pins and preserves saved versio
       second,
       confirmation="aborted",
     )
-    assert_false(refresh_next_merge_request(pool, root))
+    assert_false(
+      refresh_next_merge_request(pool, root, request_run_cancellation=(_, _) => {
+        ()
+      }),
+    )
     assert_eq(
       require_merge_request(pool, scope, mr.number).comparison_requested,
       restored.comparison_requested,

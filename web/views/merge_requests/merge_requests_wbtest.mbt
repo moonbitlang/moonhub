@@ -217,5 +217,11 @@ async fn reconcile_direct_branch_change(
       ),
     )
   })
-  assert_true(@collaboration.refresh_next_merge_request(pool, root))
+  assert_true(
+    @collaboration.refresh_next_merge_request(
+      pool,
+      root,
+      request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+    ),
+  )
 }

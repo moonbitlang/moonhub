@@ -344,7 +344,13 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       "committed",
       updates,
     )
-    assert_true(@collaboration.refresh_next_merge_request(pool, root))
+    assert_true(
+      @collaboration.refresh_next_merge_request(
+        pool,
+        root,
+        request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+      ),
+    )
     let (_, checks) = api_test_request(port, checks_path, read, None)
     assert_true(
       checks
@@ -636,7 +642,13 @@ async test "API reopen observes closed source updates before a later push synchr
         workflow_events=false,
       )
     }
-    assert_true(@collaboration.refresh_next_merge_request(pool, root))
+    assert_true(
+      @collaboration.refresh_next_merge_request(
+        pool,
+        root,
+        request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
+      ),
+    )
     assert_true(@pipeline.run_next_merge_check(pool, root))
     let latest = @collaboration.require_merge_request(pool, scope, 1L)
     assert_eq(latest.version, 3L)

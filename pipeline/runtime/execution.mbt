@@ -1,25 +1,37 @@
 ///|
+// Refreshes can be pending while the last published comparison stays valid.
+let merge_check_execution_allowed : String =
+  #|(r.merge_check_id IS NULL OR EXISTS (
+  #|  SELECT 1 FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id
+  #|  WHERE c.id = r.merge_check_id AND m.status = 'open' AND m.draft = 0 AND m.comparison_state = 'current'
+  #|    AND c.version = m.current_version AND c.generation = m.check_generation AND c.run_number = r.number
+  #|    AND (c.automatic = 1 OR EXISTS (
+  #|      SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path
+  #|    ))
+  #|))
+
+///|
 let eligible_provider_jobs : String =
-  #|SELECT j.id, j.run_id FROM pipeline_job j JOIN pipeline_run r ON r.id = j.run_id
-  #|JOIN pipeline_provider provider ON provider.id = ?
-  #|JOIN repository repo ON repo.id = r.repository_id JOIN "user" u ON u.id = r.requested_by_user_id
-  #|LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = repo.team_id
-  #|WHERE j.status = 'queued' AND r.status IN ('queued', 'running') AND r.cancel_requested = 0 AND repo.ready = 1
-  #|AND (NOT EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=j.id) OR EXISTS (SELECT 1 FROM pipeline_deployment_admission d WHERE d.job_id=j.id))
-  #|AND (j.requires_containers=0 OR (provider.mode='asg' AND json_extract(provider.config_json,'$.execution_mode')='linux-ci'))
-  #|AND r.definition_version IN (1, 2, 3, 4, 5, 6, 7, 8, ?)
-  #|AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_slot s WHERE s.run_id=r.id AND (s.job_id IS NULL OR s.job_id=j.id) AND s.admitted=0)
-  #|AND (j.matrix_group='' OR (SELECT COUNT(*) FROM pipeline_job siblings WHERE siblings.run_id=j.run_id AND siblings.matrix_group=j.matrix_group AND siblings.status IN ('leased','running')) < j.max_parallel)
-  #|AND (r.merge_check_id IS NULL OR EXISTS (SELECT 1 FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.id = r.merge_check_id AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation AND c.run_number = r.number AND (c.automatic = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path))))
-  #|AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin'))
-  #|AND (provider.repository_scope = 'all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id = provider.id AND g.repository_id = r.repository_id))
-  #|AND ((EXISTS (SELECT 1 FROM pipeline_job_runner_group g WHERE g.job_id=j.id)
-  #|  AND NOT EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label IN ('linux','windows','macos')))
-  #|OR EXISTS (SELECT 1 FROM pipeline_provider_label os WHERE os.provider_id=provider.id AND os.label=
-  #|  CASE WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='windows') THEN 'windows'
-  #|  WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='macos') THEN 'macos' ELSE 'linux' END))
-  #|AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate
-  #|  WHERE candidate.job_id=j.id AND candidate.provider_id=?)
+  $|SELECT j.id, j.run_id FROM pipeline_job j JOIN pipeline_run r ON r.id = j.run_id
+  $|JOIN pipeline_provider provider ON provider.id = ?
+  $|JOIN repository repo ON repo.id = r.repository_id JOIN "user" u ON u.id = r.requested_by_user_id
+  $|LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = repo.team_id
+  $|WHERE j.status = 'queued' AND r.status IN ('queued', 'running') AND r.cancel_requested = 0 AND repo.ready = 1
+  $|AND (NOT EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=j.id) OR EXISTS (SELECT 1 FROM pipeline_deployment_admission d WHERE d.job_id=j.id))
+  $|AND (j.requires_containers=0 OR (provider.mode='asg' AND json_extract(provider.config_json,'$.execution_mode')='linux-ci'))
+  $|AND r.definition_version IN (1, 2, 3, 4, 5, 6, 7, 8, ?)
+  $|AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_slot s WHERE s.run_id=r.id AND (s.job_id IS NULL OR s.job_id=j.id) AND s.admitted=0)
+  $|AND (j.matrix_group='' OR (SELECT COUNT(*) FROM pipeline_job siblings WHERE siblings.run_id=j.run_id AND siblings.matrix_group=j.matrix_group AND siblings.status IN ('leased','running')) < j.max_parallel)
+  $|AND \{merge_check_execution_allowed}
+  $|AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin'))
+  $|AND (provider.repository_scope = 'all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id = provider.id AND g.repository_id = r.repository_id))
+  $|AND ((EXISTS (SELECT 1 FROM pipeline_job_runner_group g WHERE g.job_id=j.id)
+  $|  AND NOT EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label IN ('linux','windows','macos')))
+  $|OR EXISTS (SELECT 1 FROM pipeline_provider_label os WHERE os.provider_id=provider.id AND os.label=
+  $|  CASE WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='windows') THEN 'windows'
+  $|  WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='macos') THEN 'macos' ELSE 'linux' END))
+  $|AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate
+  $|  WHERE candidate.job_id=j.id AND candidate.provider_id=?)
 
 ///|
 let attempt_select : String =
@@ -130,7 +142,7 @@ fn attempt_authorized(
     return false
   }
   guard tx.query_opt(
-      "SELECT r.id FROM pipeline_run r WHERE r.id = ? AND (r.merge_check_id IS NULL OR EXISTS (SELECT 1 FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.id = r.merge_check_id AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation AND c.run_number = r.number AND (c.automatic = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path))))",
+      "SELECT r.id FROM pipeline_run r WHERE r.id = ? AND \{merge_check_execution_allowed}",
       params=[run_id],
     )
     is Some(_) else {

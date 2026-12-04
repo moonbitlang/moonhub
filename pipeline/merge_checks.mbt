@@ -1,4 +1,17 @@
 ///|
+pub fn request_merge_check_run_cancellation(
+  tx : @database.DbTransaction,
+  merge_request_id : Int64,
+) -> Unit raise {
+  ignore(
+    tx.execute(
+      "UPDATE pipeline_run SET cancel_requested = 1, updated_at = datetime('now') WHERE merge_check_id IN (SELECT id FROM merge_check WHERE merge_request_id = ?) AND status <> 'completed' AND cancel_requested = 0",
+      params=[merge_request_id],
+    ),
+  )
+}
+
+///|
 fn cancel_obsolete_merge_checks(
   pool : @database.Database,
   mr : @collaboration.MergeRequest,
@@ -226,19 +239,42 @@ pub async fn run_next_merge_check(
 ) -> Bool {
   let row = pool.with_client(client => {
     client.query_opt(
-      "SELECT m.id, m.number, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner FROM merge_request m JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = 1 AND m.checks_poll_after <= CAST(strftime('%s', 'now') AS INTEGER) AND ((m.status = 'open' AND m.draft = 0) OR EXISTS (SELECT 1 FROM merge_check c WHERE c.merge_request_id = m.id AND c.state IN ('pending', 'queued', 'running', 'awaiting_approval'))) ORDER BY m.checks_poll_after, m.id LIMIT 1",
+      (
+        #|SELECT m.id, m.number, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner
+        #|FROM merge_request m JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id
+        #|WHERE r.ready = 1 AND m.checks_poll_after <= CAST(strftime('%s', 'now') AS INTEGER)
+        #|  AND ((m.status = 'open' AND m.draft = 0) OR EXISTS (
+        #|    SELECT 1 FROM merge_check c WHERE c.merge_request_id = m.id
+        #|      AND (c.state IN ('pending', 'queued', 'running', 'awaiting_approval') OR EXISTS (
+        #|        SELECT 1 FROM pipeline_run p WHERE p.merge_check_id = c.id AND p.status <> 'completed' AND p.cancel_requested = 1
+        #|      ))
+        #|  ))
+        #|ORDER BY m.checks_poll_after, m.id LIMIT 1
+      ),
     )
   })
   guard row is Some(row) else { return false }
   let id : Int64 = row.get_name("id")
-  // Persist the polling cursor before awaiting Git: a broken repo must not
-  // starve other requests, including after a process restart.
+  // Persist the polling cursor before awaiting Git so a broken repo cannot
+  // starve other requests. Cancellation also needs no access to the Git repo.
   pool.with_client(client => {
     ignore(
       client.execute(
         "UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 5 WHERE id = ?",
         params=[id],
       ),
+    )
+    client.with_transaction(
+      tx => {
+        for
+          run in tx.query_all(
+            "SELECT p.id FROM merge_check c JOIN pipeline_run p ON p.merge_check_id = c.id WHERE c.merge_request_id = ? AND p.status <> 'completed' AND p.cancel_requested = 1",
+            params=[id],
+          ) {
+          @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
+        }
+      },
+      immediate=true,
     )
   })
   let scope : @repository.RepositoryScope = {
@@ -499,6 +535,11 @@ async fn validate_merge_check_rerun_refs(
   guard branches_match else {
     raise @domain.BadRequest(
       message="The source or target branch changed. Open the pull request and run checks for its current version.",
+    )
+  }
+  guard @collaboration.merge_comparison_status(mr) == "current" else {
+    raise @domain.BadRequest(
+      message="Wait for the branch comparison to be current before rerunning checks.",
     )
   }
 }
