@@ -44,10 +44,11 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     req : @moonback.Request,
     scope : @repository.RepositoryScope,
   ) => {
-    let current = read_scope(req)
-    guard current.id == scope.id && current.team_id == scope.team_id else {
-      raise @domain.NotFound(message="repository has changed")
-    }
+    @repository.require_repository_read(
+      pool,
+      @web_context.current_user_from_request(req),
+      scope,
+    )
   }
   let open_repo = async fn(
     req : @moonback.Request,

@@ -618,7 +618,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
           file_id=req.query().get("file_id").unwrap_or(""),
         )
         ignore(api_actor(pool, req, "read"))
-        @repository.authorize_repository(pool, actor, scope.repo, Read)
+        @repository.require_repository_read(pool, Some(actor), scope)
         if result is Object(fields) {
           fields.set("version", Json(selected.to_string()))
           fields.set("source_sha", Json(revision.source_sha))
@@ -641,7 +641,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
         comparison.head_sha,
         "--",
       ])
-      @repository.authorize_repository(pool, actor, scope.repo, Read)
+      @repository.require_repository_read(pool, Some(actor), scope)
       {
         "version": selected.to_string(),
         "source_sha": revision.source_sha,
