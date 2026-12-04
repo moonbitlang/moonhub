@@ -137,6 +137,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
     ignore(
       @gitops.merge_git(git_dir, ["update-ref", "refs/heads/feature", merge]),
     )
+    reconcile_direct_branch_change(pool, root, mr.id)
     let (status, html) = @web_testkit.http_get_path_with_cookie(
       port,
       url + "?tab=changes&commit=" + merge,
