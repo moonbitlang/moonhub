@@ -27,7 +27,11 @@ Python 3, curl, OpenSSL, AWS CLI v2 and SSM Agent. Use the EC2 instance role, no
 copied personal AWS credentials. Provision dedicated ASGs, worker instance profile
 and scoped controller IAM as described in [standalone runner](../docs/standalone-runner.md).
 Keep ASG minimum zero, maximum one initially, desired zero and scale-in protection
-enabled. Workers need outbound network access and no inbound management ports.
+enabled. Set the provider's runtime worker limit in **Execution settings**. The
+controller uses its existing `autoscaling:UpdateAutoScalingGroup` permission to
+raise the dedicated ASGs' `MaxSize` as needed. For `asg-vm-pool.yml` stacks,
+the `MaxWorkers` parameter supplies the initial AWS ceiling. Workers need
+outbound network access and no inbound management ports.
 
 Copy `deploy/production.env.example` to the Git-ignored `deploy/production.env`
 and restrict it to mode 0600. Set the real launch-template ID and preserve the

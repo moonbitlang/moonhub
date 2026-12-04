@@ -125,7 +125,10 @@ async function main() {
   execFileSync(binary, ['pipeline-provider-create', '--name', 'dind', '--token-file', tokenFile, '--admin', 'root'], { cwd: temp, env, stdio: 'pipe' });
   // Run the real CLI against the real MoonHub server; only AWS is simulated.
   const cloudState = path.join(temp, 'cloud.json');
-  fs.writeFileSync(cloudState, JSON.stringify({ configurations: [] }));
+  fs.writeFileSync(cloudState, JSON.stringify({
+    configurations: [],
+    maxima: { 'local-on-demand': 2, 'local-spot': 1 },
+  }));
   const adapter = path.join(temp, 'aws-adapter');
   fs.writeFileSync(adapter, `#!${process.execPath}
 const fs = require('node:fs'), assert = require('node:assert/strict');
@@ -136,7 +139,14 @@ if (args[0] === 'ec2' && args[1] === 'describe-instance-types') result = [{cpus:
 else if (args[0] === 'ec2' && args[1] === 'describe-launch-template-versions') result = [{image:'ami-local',tokens:'required',hop:1,disks:[{Encrypted:true,DeleteOnTermination:true}]}];
 else if (args[0] === 'ec2' && args[1] === 'describe-images') result = [{ architecture: 'x86_64', platform: null }];
 else if (args[0] === 'autoscaling' && args[1] === 'describe-auto-scaling-groups') {
-  result = [{name:args[args.indexOf('--auto-scaling-group-names')+1],min:0,max:3,desired:0,instances:[]}];
+  const name = args[args.indexOf('--auto-scaling-group-names') + 1];
+  result = [{ name, min: 0, max: state.maxima[name], desired: 0, instances: [] }];
+} else if (args[0] === 'autoscaling' && args[1] === 'update-auto-scaling-group' && args.includes('--max-size')) {
+  const name = args[args.indexOf('--auto-scaling-group-name') + 1];
+  const maximum = Number(args[args.indexOf('--max-size') + 1]);
+  assert.ok(maximum > state.maxima[name], 'shrinking the AWS maximum can force scale-in');
+  state.maxima[name] = maximum;
+  fs.writeFileSync(file, JSON.stringify(state));
 } else if (args[0] === 'autoscaling' && args[1] === 'update-auto-scaling-group') {
   const input = args[args.indexOf('--cli-input-json')+1];
   const request = JSON.parse(fs.readFileSync(input.slice(7)));
@@ -144,7 +154,9 @@ else if (args[0] === 'autoscaling' && args[1] === 'describe-auto-scaling-groups'
   state.configurations.push(request.MixedInstancesPolicy.LaunchTemplate.Overrides[0].InstanceType);
   fs.writeFileSync(file, JSON.stringify(state));
 } else if (args[0] === 'autoscaling' && args[1] === 'set-desired-capacity') {
-  state.requested = Number(args[args.indexOf('--desired-capacity')+1]);
+  const name = args[args.indexOf('--auto-scaling-group-name') + 1];
+  state.requested = Number(args[args.indexOf('--desired-capacity') + 1]);
+  assert.ok(state.requested <= state.maxima[name], 'desired capacity exceeds the AWS maximum');
   fs.writeFileSync(file, JSON.stringify(state));
 } else throw Error('Unexpected AWS command: '+args.slice(0,2).join(' '));
 if (result !== null) console.log(JSON.stringify(result));
@@ -180,18 +192,22 @@ if (result !== null) console.log(JSON.stringify(result));
   await capture(page,'settings');
   await page.getByLabel('CPU limit per task',{exact:true}).fill('1');
   await page.getByLabel('Instance type',{exact:true}).selectOption('c6a.large');
-  await page.getByLabel('Standby workers', {exact:true}).fill('1');
+  await page.getByLabel('Maximum workers', { exact: true }).fill('6');
+  await page.getByLabel('Standby workers', { exact: true }).fill('6');
   await page.getByRole('button',{name:'Save configuration',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Configuration 2'}).waitFor();
   assert.equal(await page.getByLabel('CPU limit per task',{exact:true}).inputValue(),'1');
   assert.equal(await page.getByLabel('Instance type',{exact:true}).inputValue(),'c6a.large');
-  assert.equal(await page.getByLabel('Standby workers', {exact:true}).inputValue(),'1');
+  assert.equal(await page.getByLabel('Maximum workers', { exact: true }).inputValue(), '6');
+  assert.equal(await page.getByLabel('Standby workers', { exact: true }).inputValue(), '6');
   await until(() => JSON.parse(fs.readFileSync(cloudState)).configurations.filter(type => type === 'c6a.large').length >= 2, 'Saved configuration never reached both ASGs');
   await until(async () => {
     await page.reload();
-    return /Configuration 2 · observed 2 · applied 2/.test(await page.getByRole('status').innerText());
+    return /Configuration 2 · observed 2 · applied 2 · applied\./.test(await page.getByRole('status').innerText());
   }, 'Runner never acknowledged revision 2');
-  await until(() => JSON.parse(fs.readFileSync(cloudState)).requested === 1, 'Standby capacity was not requested for the empty queue');
+  const expanded = JSON.parse(fs.readFileSync(cloudState));
+  assert.deepEqual(expanded.maxima, { 'local-on-demand': 6, 'local-spot': 6 });
+  assert.equal(expanded.requested, 6, 'standby capacity was limited by the old ASG maximum');
   // Seed only this isolated test database; production identities are untouched.
   execFileSync('python3', ['-c', `
 import sqlite3,sys,time
@@ -249,6 +265,17 @@ db.commit()
   await page.getByRole('alert').waitFor();
   assert.equal(await page.locator('invalid').count(),0);
   assert.equal(await configuration.getByLabel('Runner image', { exact: true }).getAttribute('value'), '<invalid>'+String.fromCharCode(10));
+  await page.goto(base + route);
+  await page.getByLabel('Maximum workers', { exact: true }).fill('1');
+  await page.getByRole('button', { name: 'Save configuration', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: 'Configuration 3' }).waitFor();
+  await until(async () => {
+    await page.reload();
+    return /Configuration 3 · observed 3 · applied 3 · applied\./.test(await page.getByRole('status').innerText());
+  }, 'Runner never acknowledged the lower worker limit');
+  const reduced = JSON.parse(fs.readFileSync(cloudState));
+  assert.equal(reduced.requested, 1);
+  assert.deepEqual(reduced.maxima, expanded.maxima);
   const localRegistration = randomBytes(32).toString('hex');
   const localToken = randomBytes(32).toString('hex');
   const localTokenFile = path.join(temp, 'local-registration');

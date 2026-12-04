@@ -58,8 +58,12 @@ schema using generic text, integer and choice fields. No AWS credentials are sto
 - ASG: instance type from the local allowlist, total worker limit, standby worker
   count, idle timeout, numeric launch-template version, purchase policy and Spot
   wait timeout. Standby workers are kept idle in addition to active and queued
-  work; total workers remain capped by Maximum workers. The default standby count
-  is zero, and pausing the provider scales all workers down.
+  work; total workers remain capped by Maximum workers. The controller raises
+  `MaxSize` of each configured ASG when needed to support that limit, even if
+  an infrastructure update has lowered the AWS value. A lower Maximum workers
+  takes effect in MoonHub and excess workers drain through the regular lifecycle.
+  The default standby count is zero, and pausing the provider scales all workers
+  down.
 
 Saves use compare-and-swap revisions. Desired, observed and applied revisions appear
 with controller status. Configuration changes apply between jobs. New claims require

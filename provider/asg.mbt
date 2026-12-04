@@ -150,6 +150,34 @@ async fn set_capacity(
 }
 
 ///|
+async fn ensure_group_maximum(
+  options : ManagedOptions,
+  group : CloudGroup,
+  maximum : Int32,
+) -> CloudGroup {
+  if group.max >= maximum {
+    return group
+  }
+  // Lowering MaxSize can trigger AWS scale-in. The controller drains excess
+  // workers through its regular lifecycle when the scheduling limit decreases.
+  ignore(
+    aws_request(options, [
+      "autoscaling",
+      "update-auto-scaling-group",
+      "--auto-scaling-group-name",
+      group.name,
+      "--max-size",
+      maximum.to_string(),
+    ]),
+  )
+  let updated = cloud_group(options, group.name)
+  guard updated.max >= maximum else {
+    raise InvalidConfiguration("Waiting for the ASG maximum to update.")
+  }
+  updated
+}
+
+///|
 async fn configure_group(
   options : ManagedOptions,
   name : String,
@@ -161,10 +189,6 @@ async fn configure_group(
     raise InvalidConfiguration("Instance type is outside the local allowlist.")
   }
   let version = config.get("template_version").unwrap_or("")
-  let group = cloud_group(options, name)
-  guard group.max >= number(config, "max_workers") else {
-    raise InvalidConfiguration("Requested workers exceed the ASG maximum.")
-  }
   if options.base.macos_vm {
     // EC2 Mac uses the instance type and Dedicated Host placement pinned in
     // the launch template. Do not install a mixed purchase policy.
@@ -893,18 +917,18 @@ async fn run_asg(
           is Some(message) {
           raise InvalidConfiguration(message)
         }
-        if applied.val != observed.val {
-          runner_os.val = validate_cloud_configuration(options, snapshot.config)
-          configure_group(options, options.asg, snapshot.config, false)
-          if !options.spot_asg.is_empty() {
-            configure_group(options, options.spot_asg, snapshot.config, true)
-          }
-        }
         let on_demand = cloud_group(options, options.asg)
         let spot = if options.spot_asg.is_empty() {
           None
         } else {
           Some(cloud_group(options, options.spot_asg))
+        }
+        if applied.val != observed.val {
+          runner_os.val = validate_cloud_configuration(options, snapshot.config)
+          configure_group(options, on_demand.name, snapshot.config, false)
+          if spot is Some(spot) {
+            configure_group(options, spot.name, snapshot.config, true)
+          }
         }
         let desired = desired_workers(snapshot)
         let actual = on_demand.instances.length() +
@@ -942,9 +966,20 @@ async fn run_asg(
         }
         // Termination decrements desired capacity. Always refresh before scaling
         // so a stale count cannot recreate the instance just retired.
-        let fresh_on = cloud_group(options, options.asg)
+        let maximum = number(snapshot.config, "max_workers")
+        let fresh_on = ensure_group_maximum(
+          options,
+          cloud_group(options, on_demand.name),
+          maximum,
+        )
         let fresh_spot = if spot is Some(spot) {
-          Some(cloud_group(options, spot.name))
+          Some(
+            ensure_group_maximum(
+              options,
+              cloud_group(options, spot.name),
+              maximum,
+            ),
+          )
         } else {
           None
         }
