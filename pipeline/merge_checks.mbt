@@ -137,7 +137,8 @@ fn merge_check_input_current(
 }
 
 ///|
-async fn create_merge_check_run(
+// Return false when publication needs to retry a busy repository lock.
+async fn try_create_merge_check_run(
   pool : @database.Database,
   root : String,
   scope : @repository.RepositoryScope,
@@ -147,7 +148,7 @@ async fn create_merge_check_run(
   check_id : Int64,
   actor_name : String,
   workflow_path : String,
-) -> Unit {
+) -> Bool {
   let actor = @identity.active_user_by_name(pool, actor_name)
   ignore(@runtime.require_run_author(pool, actor, scope.repo))
   @runtime.validate_workflow_path(workflow_path)
@@ -167,11 +168,11 @@ async fn create_merge_check_run(
   let definition = @workflow.resolve_context(definition, context)
   let freeze = @runtime.source_archive_needs_freeze(git_dir, sha, definition)
   guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
-    return
+    return false
   }
   defer lock.close()
   @repository.require_current_scope(pool, scope)
-  guard merge_check_input_current(pool, scope, mr) else { return }
+  guard merge_check_input_current(pool, scope, mr) else { return true }
   @collaboration.require_current_merge_comparison(pool, git_dir, mr, mr.version)
   let actor = @identity.active_user_by_name(pool, actor_name)
   ignore(@runtime.require_run_author(pool, actor, scope.repo))
@@ -182,7 +183,7 @@ async fn create_merge_check_run(
     )
     is Some(_)
   })
-  guard eligible else { return }
+  guard eligible else { return true }
   let pin = "refs/moonhub/pipelines/mr-" + check_id.to_string()
   ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
   @runtime.with_source_archive(
@@ -230,6 +231,32 @@ async fn create_merge_check_run(
     },
     freeze~,
   )
+  true
+}
+
+///|
+fn defer_busy_merge_check(
+  pool : @database.Database,
+  attempt : @database.DbRow,
+) -> Unit raise {
+  let id : Int64 = attempt.get_name("id")
+  let version : Int64 = attempt.get_name("current_version")
+  let generation : Int64 = attempt.get_name("check_generation")
+  let requested : Int64 = attempt.get_name("comparison_requested")
+  let deadline : Int64 = attempt.get_name("checks_poll_after")
+  pool.with_client(client => {
+    ignore(
+      client.execute(
+        (
+          #|UPDATE merge_request
+          #|SET checks_poll_after = MIN(checks_poll_after, CAST(strftime('%s', 'now') AS INTEGER) + 1)
+          #|WHERE id = ? AND current_version = ? AND check_generation = ?
+          #|  AND comparison_requested = ? AND checks_poll_after = ?
+        ),
+        params=[id, version, generation, requested, deadline],
+      ),
+    )
+  })
 }
 
 ///|
@@ -257,13 +284,18 @@ pub async fn run_next_merge_check(
   let id : Int64 = row.get_name("id")
   // Persist the polling cursor before awaiting Git so a broken repo cannot
   // starve other requests. Cancellation also needs no access to the Git repo.
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 5 WHERE id = ?",
+  let attempt = pool.with_client(client => {
+    guard client.query_opt(
+        (
+          #|UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 5
+          #|WHERE id = ? AND checks_poll_after <= CAST(strftime('%s', 'now') AS INTEGER)
+          #|RETURNING id, current_version, check_generation, comparison_requested, checks_poll_after
+        ),
         params=[id],
-      ),
-    )
+      )
+      is Some(attempt) else {
+      return None
+    }
     client.with_transaction(
       tx => {
         for
@@ -276,18 +308,22 @@ pub async fn run_next_merge_check(
       },
       immediate=true,
     )
+    Some(attempt)
   })
+  guard attempt is Some(attempt) else { return true }
   let scope : @repository.RepositoryScope = {
     id: row.get_name("repository_id"),
     team_id: row.get_name("team_id"),
     repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
   }
   guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
+    defer_busy_merge_check(pool, attempt)
     return true
   }
   defer lifetime.close()
   let (git_dir, mr, event) = {
     guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+      defer_busy_merge_check(pool, attempt)
       return true
     }
     defer lock.close()
@@ -379,6 +415,7 @@ pub async fn run_next_merge_check(
   }
   let checks = {
     guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+      defer_busy_merge_check(pool, attempt)
       return true
     }
     defer lock.close()
@@ -402,7 +439,7 @@ pub async fn run_next_merge_check(
       guard snapshot_error.is_empty() else {
         raise @domain.BadRequest(message=snapshot_error)
       }
-      create_merge_check_run(
+      try_create_merge_check_run(
         pool,
         root,
         scope,
@@ -418,6 +455,7 @@ pub async fn run_next_merge_check(
       err => {
         guard @repository.try_repository_write_lock(root, scope.repo)
           is Some(lock) else {
+          defer_busy_merge_check(pool, attempt)
           return true
         }
         defer lock.close()
@@ -446,6 +484,12 @@ pub async fn run_next_merge_check(
           )
         })
       }
+    } noraise {
+      handled =>
+        if !handled {
+          defer_busy_merge_check(pool, attempt)
+          return true
+        }
     }
   }
   true
