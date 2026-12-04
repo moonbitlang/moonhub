@@ -8,7 +8,13 @@ async test "structured commit view pins the current file while pagination clears
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let dir = repo.git_dir(root)
       let (base, head) = @test_support.structured_diff_fixture(dir)
-      let manifest = executor.manifest(dir, base, head, page=2)
+      let manifest = executor.manifest(
+        dir,
+        base,
+        head,
+        page=2,
+        object_mode=RawObjects,
+      )
       let file = manifest.files
         .iter()
         .find_first(f => f.new_path == "z-add.txt")
@@ -52,6 +58,125 @@ async test "structured commit view pins the current file while pagination clears
         )
         assert_true(html.contains("</nav></div></moonhub-structured-diff>"))
       }
+    },
+    moondiff=true,
+    diff_executor=executor,
+  )
+}
+
+///|
+async test "commit diff pages and JSON bypass replacement-aware manifest and file caches" {
+  let executor = @gitops.DiffExecutor::new(
+    worker="_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
+  )
+  @web_testkit.with_repository_test_app(
+    (port, _, root, cookie, _) => {
+      let dir = root + "/alice/demo.git"
+      let (base, head) = @test_support.structured_diff_fixture(dir)
+      let blob = @gitops.run_git(dir, ["rev-parse", head + ":z-add.txt"])
+        .trim()
+        .to_owned()
+      let replacement_blob = @gitops.merge_git(
+          dir,
+          ["hash-object", "-w", "--stdin"],
+          input="Replacement source\n",
+        )
+        .trim()
+        .to_owned()
+      let head_entries = @gitops.run_git(dir, ["ls-tree", head])
+      let replacement_tree = @gitops.merge_git(
+          dir,
+          ["mktree"],
+          input=head_entries + "100644 blob \{blob}\tz-replacement-only.txt\n",
+        )
+        .trim()
+        .to_owned()
+      let replacement = @gitops.merge_git(dir, [
+          "commit-tree", replacement_tree, "-m", "Replacement commit",
+        ])
+        .trim()
+        .to_owned()
+      ignore(@gitops.run_git(dir, ["replace", head, replacement]))
+      ignore(@gitops.run_git(dir, ["replace", blob, replacement_blob]))
+
+      let cached = executor.manifest(dir, base, head, page=2)
+      assert_true(
+        cached.files.iter().any(f => f.new_path == "z-replacement-only.txt"),
+      )
+      let id = cached.files
+        .iter()
+        .find_first(f => f.new_path == "z-add.txt")
+        .unwrap().id
+      let cached_file = executor.file(dir, cached, id, @gitops.diff_options())
+      assert_true(Json(cached_file).stringify().contains("Replacement source"))
+
+      let url = "/alice/demo/commit/\{head}"
+      let selected = "&file_id=" + id
+      let (response, html) = @web_testkit.http_get_path_with_cookie(
+        port,
+        url + "?fixed=1&page=2" + selected,
+        cookie,
+      )
+      assert_eq(response.code, 200, msg=html)
+      assert_true(html.contains("Paged head"))
+      assert_true(html.contains(">after<"))
+      assert_false(html.contains("Replacement"))
+      assert_false(html.contains("z-replacement-only.txt"))
+      let html_manifest = @web_testkit.extract_attr(
+        html, "moonhub-structured-diff", "data-manifest=\"",
+      )
+      let html_file = @web_testkit.extract_attr(
+        html, "moonhub-structured-diff", "data-selected=\"",
+      )
+      for page in [1, 2] {
+        let (response, body) = @web_testkit.http_get_path_with_cookie(
+          port,
+          url + "/diff?fixed=1&page=\{page}",
+          cookie,
+        )
+        assert_eq(response.code, 200, msg=body)
+        let manifest : @gitops.DiffManifest = @json.from_json(@json.parse(body))
+        assert_eq(manifest.base_sha, base)
+        assert_eq(manifest.head_sha, head)
+        assert_eq(manifest.page, page)
+        assert_false(
+          manifest.files.iter().any(f => f.new_path == "z-replacement-only.txt"),
+        )
+        assert_true(manifest.comparison_id != cached.comparison_id)
+        assert_true(html_manifest.contains(manifest.comparison_id))
+        assert_true(html_file.contains(manifest.comparison_id))
+      }
+      let (response, body) = @web_testkit.http_get_path_with_cookie(
+        port,
+        url + "/diff?fixed=1&page=2" + selected,
+        cookie,
+      )
+      assert_eq(response.code, 200, msg=body)
+      guard @json.parse(body)
+        is {
+          "comparison_id": String(comparison_id),
+          "document_id": String(document_id),
+          "file": { "id": String(file_id), .. },
+          "error": Null,
+          "document": Object(_),
+          ..
+        } else {
+        fail("missing structured file document")
+      }
+      assert_eq(file_id, id)
+      assert_true(body.contains("\"text\":\"after\""))
+      assert_false(body.contains("Replacement source"))
+      assert_true(document_id != cached_file.document_id)
+      assert_true(html_manifest.contains(comparison_id))
+      assert_true(html_file.contains(document_id))
+      assert_eq(
+        executor.manifest(dir, base, head, page=2).comparison_id,
+        cached.comparison_id,
+      )
+      assert_eq(
+        Json(executor.file(dir, cached, id, @gitops.diff_options())),
+        Json(cached_file),
+      )
     },
     moondiff=true,
     diff_executor=executor,

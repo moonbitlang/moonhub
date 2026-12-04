@@ -148,24 +148,45 @@ async fn parse_diff_files(raw : Bytes) -> Array[DiffFile] {
 }
 
 ///|
+fn diff_comparison_id(
+  git_dir : String,
+  base_sha : String,
+  head_sha : String,
+  object_mode : GitObjectMode,
+) -> String {
+  match object_mode {
+    RespectReplacements => diff_identity([git_dir, base_sha, head_sha])
+    RawObjects => diff_identity([git_dir, base_sha, head_sha, "raw-objects"])
+  }
+}
+
+///|
 async fn DiffExecutor::manifest_files(
   self : DiffExecutor,
   git_dir : String,
   base_sha : String,
   head_sha : String,
+  object_mode : GitObjectMode,
 ) -> Array[DiffFile] {
   guard valid_commit_sha(base_sha) && valid_commit_sha(head_sha) else {
     raise @domain.BadRequest(message="fixed comparison SHAs are required")
   }
   let key = "manifest:" +
-    diff_identity([@diff_protocol.protocol_version, git_dir, base_sha, head_sha])
+    diff_identity([
+      @diff_protocol.protocol_version,
+      diff_comparison_id(git_dir, base_sha, head_sha, object_mode),
+    ])
   let value = self.compute_cached(key, "manifest", () => {
     let raw = bounded_process(
       "git",
-      git_args(git_dir, [
-        "diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--find-renames",
-        base_sha, head_sha, "--",
-      ]),
+      git_args(
+        git_dir,
+        [
+          "diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv",
+          "--find-renames", base_sha, head_sha, "--",
+        ],
+        object_mode~,
+      ),
       "",
       16777216,
     )
@@ -186,7 +207,7 @@ pub async fn DiffExecutor::changed_file_count(
   base_sha : String,
   head_sha : String,
 ) -> Int32 {
-  self.manifest_files(git_dir, base_sha, head_sha).length()
+  self.manifest_files(git_dir, base_sha, head_sha, RespectReplacements).length()
 }
 
 ///|
@@ -196,12 +217,13 @@ fn manifest_page(
   head_sha : String,
   files : Array[DiffFile],
   page : Int32,
+  object_mode : GitObjectMode,
 ) -> DiffManifest {
   let start = (page - 1) * 100
   {
     protocol: @diff_protocol.protocol_version,
     engine: @diff_protocol.engine_version,
-    comparison_id: diff_identity([git_dir, base_sha, head_sha]),
+    comparison_id: diff_comparison_id(git_dir, base_sha, head_sha, object_mode),
     base_sha,
     head_sha,
     page,
@@ -226,12 +248,13 @@ pub async fn DiffExecutor::manifest(
   base_sha : String,
   head_sha : String,
   page~ : Int32 = 1,
+  object_mode~ : GitObjectMode = RespectReplacements,
 ) -> DiffManifest {
   guard page > 0 && page <= 100000 else {
     raise @domain.BadRequest(message="a positive diff page is required")
   }
-  let files = self.manifest_files(git_dir, base_sha, head_sha)
-  manifest_page(git_dir, base_sha, head_sha, files, page)
+  let files = self.manifest_files(git_dir, base_sha, head_sha, object_mode)
+  manifest_page(git_dir, base_sha, head_sha, files, page, object_mode)
 }
 
 ///|
@@ -250,7 +273,12 @@ pub async fn DiffExecutor::locate_anchor(
   guard !path.is_empty() && (anchor.side == "old" || anchor.side == "new") else {
     return None
   }
-  let files = self.manifest_files(git_dir, anchor.base_sha, anchor.head_sha)
+  let files = self.manifest_files(
+    git_dir,
+    anchor.base_sha,
+    anchor.head_sha,
+    RespectReplacements,
+  )
   for i, file in files {
     if i % 256 == 0 {
       @async.sleep(0)
@@ -266,6 +294,7 @@ pub async fn DiffExecutor::locate_anchor(
             anchor.head_sha,
             files,
             i / 100 + 1,
+            RespectReplacements,
           ),
           file.id,
         ),

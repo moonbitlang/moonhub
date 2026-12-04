@@ -309,10 +309,11 @@ textarea { resize: vertical; }
 .repo-clone summary { list-style: none; }
 .repo-clone [data-clone-icon] { display: inline-flex; width: 16px; height: 16px; flex: 0 0 16px; }
 .repo-clone-panel { position: fixed; z-index: 45; inset: 0; margin: auto; width: min(440px, calc(100vw - 40px)); height: fit-content; max-height: calc(100dvh - 16px); overflow: auto; padding: 18px; border-radius: 6px; background: var(--color-surface); box-shadow: var(--shadow-menu); }
+.repo-clone-panel [data-clone-address] + [data-clone-address] { margin-block-start: 10px; }
 .repo-clone-label { display: block; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
 .repo-clone-field { display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: center; gap: 8px; }
 .repo-clone-field input { min-width: 0; font-size: 12px; }
-.repo-copy-button { width: 38px; height: 38px; padding: 0; }
+.repo-copy-button { min-inline-size: 38px; min-block-size: 38px; padding: 0; }
 .repo-clone-status { min-height: 18px; margin: 10px 0 0; color: var(--color-muted); font-size: 12px; }
 .file-breadcrumbs { font: 13px/1.5 var(--font-mono); }
 .file-breadcrumbs h2 { min-width: 0; margin: 0; font: inherit; }
@@ -1021,6 +1022,8 @@ body:has(.repository-shell) .mr-comment { padding-top: 12px; }
     position-area: block-end span-all;
     justify-self: anchor-center;
     position-try-fallbacks: flip-block;
+    position-try-order: most-block-size;
+    max-height: min(calc(100dvh - 16px), calc(100% - 16px));
   }
   .file-finder > summary { anchor-name: --file-finder-trigger; }
   .file-finder-panel {

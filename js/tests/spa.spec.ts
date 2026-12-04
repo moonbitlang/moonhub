@@ -225,7 +225,8 @@ test('a rejected reply stays available after its thread leaves the current filte
   await reply.locator('summary').click();
   const draft = '\nKeep my reply [file](/alice/demo/attachments/missing)';
   const body = reply.locator('textarea[name=body]');
-  await reply.getByRole('textbox').fill(draft);
+  await reply.locator('.CodeMirror').click();
+  await page.keyboard.insertText(draft);
   await expect(body).toHaveValue(draft);
 
   const resolved = await page.request.post(detail + '/resolve-discussion', {

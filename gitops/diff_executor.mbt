@@ -80,6 +80,7 @@ async fn bounded_process(
   args : Array[String],
   input : String,
   limit : Int32,
+  keep_prefix~ : Bool = false,
 ) -> Bytes {
   let (stdin, writer) = @process.write_to_process()
   defer writer.close()
@@ -119,6 +120,10 @@ async fn bounded_process(
     let bytes : Array[Byte] = []
     while reader.read_some(max_len=8192) is Some(chunk) {
       guard bytes.length() + chunk.length() <= limit else {
+        if keep_prefix {
+          bytes.append(chunk[:limit - bytes.length()].to_array())
+          group.return_immediately(Bytes::from_array(bytes))
+        }
         raise DiffFailure("output limit exceeded")
       }
       bytes.append(chunk.to_array())

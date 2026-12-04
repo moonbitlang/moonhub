@@ -47,9 +47,10 @@ remain usable through native links and forms when JavaScript is unavailable.
 See [SSR, hydration and browser tests](docs/frontend.md) for the current migration
 boundary and development workflow.
 
-## Docker and Git SSH
+## Docker and Git access
 
-Run HTTP and Git-over-SSH services with Docker Compose. See
+Run the Web and Git-over-SSH services with Docker Compose. The Web service
+also serves Git Smart HTTP behind the TLS proxy. See
 [Docker deployment](deploy/README.md) for bootstrap secrets, key registration,
 repository creation/import, persistence, and the end-to-end smoke test.
 
@@ -59,6 +60,8 @@ commit history and diffs, plus repository listings on the home and namespace pag
 Private repositories stay hidden from anonymous visitors. Repository writes,
 collaboration features, account settings and team administration require login.
 SSH access continues to require an authenticated identity and repository permission.
+Git over HTTPS allows anonymous clones of public repositories and accepts access
+tokens for private reads and pushes. See [Git over HTTPS](deploy/README.md#git-over-https).
 Signed-in users can add, inspect, and revoke their own SSH keys from the
 **SSH keys** link in the site header (`/-/settings/ssh-keys`), and change their
 display name from **Profile** (`/-/settings/profile`). Usernames identify

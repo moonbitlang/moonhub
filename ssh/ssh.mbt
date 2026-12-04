@@ -236,7 +236,7 @@ pub async fn serve_git_ssh(
     @repository.Write => "receive-pack"
   }
   let environment = { "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8" }
-  let protected_args = ["-c", "transfer.hideRefs=refs/moonhub/"]
+  let protected_args = @git_transport.restricted_git_args()
   if request.operation == @repository.Write {
     // The directory is deployment-owned, never a hook supplied by a repository.
     let hooks = @env.get_env_var("MOONHUB_HOOKS_PATH").unwrap_or(
@@ -282,10 +282,7 @@ pub async fn serve_git_ssh(
   })
   @signal.set_global_cancellation_signals([SIGINT, SIGTERM, SIGHUP])
   let git = @env.get_env_var("MOONHUB_GIT").unwrap_or("git")
-  let args = [
-    "-c", "receive.fsckObjects=true", "-c", "receive.maxInputSize=1073741824", ..protected_args,
-    git_command,
-  ]
+  let args = [..protected_args, git_command]
   if request.operation == @repository.Read {
     args.push("--timeout=\{read_idle_timeout_seconds}")
     args.push(git_dir)

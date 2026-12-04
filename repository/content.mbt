@@ -192,7 +192,9 @@ async fn resolve_content_ref(
       )
       is Some(_)
     })
-    if recorded && @gitops.commit_at_ref(git_dir, value) == Some(value) {
+    if recorded &&
+      @gitops.commit_at_ref(git_dir, value, object_mode=RawObjects) ==
+      Some(value) {
       return Some(value)
     }
   }

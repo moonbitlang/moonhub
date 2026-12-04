@@ -5,7 +5,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
   let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
-  let git_binary = ctx.require(@web_context.job_git_binary_key)
+  let git_binary = ctx.require(@web_context.git_hook_binary_key)
   for advertise in [true, false] {
     let handler : @moonback.Handler = (req, res) => {
       let bytes = try {

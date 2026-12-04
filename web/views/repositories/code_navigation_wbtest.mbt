@@ -38,13 +38,17 @@ async test "code navigation bounds paths and distinguishes a branch from its sam
         input=references.to_string(),
       ),
     )
-    let navigation = code_navigation(dir, head, head)
-    assert_eq(navigation.paths.length(), 5000)
-    assert_true(navigation.truncated)
+    let browser = @gitops.TreeHistory::new()
+    let navigation = browser.revision(dir, Some(head))
+    let summary = browser.summary(1L, dir, head)
+    let (paths, truncated) = browser.files(1L, dir, summary.tree)
+    assert_eq(paths.length(), 5000)
+    assert_true(truncated)
     assert_true(navigation.refs.contains((head, "Branch: feature/files")))
     assert_true(navigation.refs.contains((original, "Tag: feature/files")))
-    let small = code_navigation(dir, original, original)
-    assert_true(!small.truncated)
-    assert_true(small.paths.contains("README.md"))
+    let small = browser.summary(1L, dir, original)
+    let (paths, truncated) = browser.files(1L, dir, small.tree)
+    assert_false(truncated)
+    assert_true(paths.contains("README.md"))
   })
 }

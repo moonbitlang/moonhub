@@ -15,9 +15,9 @@ export function mountTimes(signal: AbortSignal) {
   try { absolute = formatter(zone); }
   catch { zone = 'UTC'; absolute = formatter(zone); }
   const relative = new Intl.RelativeTimeFormat(locales, { numeric: 'auto' });
-  const elements = [...document.querySelectorAll<HTMLTimeElement>('time[data-local-time]')];
+  const times = () => document.querySelectorAll<HTMLTimeElement>('time[data-local-time]');
   function update() {
-    for (const element of elements) {
+    for (const element of times()) {
       const instant = Date.parse(element.dateTime);
       if (!Number.isFinite(instant)) continue;
       const exact = `${absolute.format(instant)} (${zone})`;
@@ -32,7 +32,8 @@ export function mountTimes(signal: AbortSignal) {
     }
   }
   update();
-  if (elements.some(element => element.hasAttribute('data-relative-time'))) {
+  document.addEventListener('moonhub:times-added', update, { signal });
+  if (document.querySelector('time[data-relative-time], [data-browse-history]')) {
     const timer = setInterval(update, 60000);
     signal.addEventListener('abort', () => clearInterval(timer), { once: true });
   }

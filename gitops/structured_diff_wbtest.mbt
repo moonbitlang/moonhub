@@ -270,6 +270,10 @@ async test "root comparison file failures are isolated and manifest pagination i
       .to_owned()
     let (empty, head) = commit_comparison(dir, commit)
     assert_eq(head, commit)
+    assert_eq(
+      commit_comparison(dir, commit, object_mode=RawObjects),
+      (empty, head),
+    )
     let executor = DiffExecutor::new(
       worker="_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
     )

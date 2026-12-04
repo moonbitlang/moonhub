@@ -18,6 +18,8 @@ pub fn authenticate_access_token(@database.Database, String, String) -> @domain.
 
 pub fn authenticate_access_token_tx(@database.DbTransaction, String, String) -> @domain.CurrentUser raise
 
+pub fn authenticate_git_token(@database.Database, String, write~ : Bool, touch~ : Bool) -> @domain.CurrentUser raise
+
 pub fn authenticate_user(@database.Database, String, String) -> LoginResult? raise
 
 pub fn can_manage_team(@database.Database, @domain.CurrentUser, Int64) -> Bool raise

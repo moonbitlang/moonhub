@@ -21,6 +21,10 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let access = ctx.require(@web_context.browser_access_key)
   let clone_url = access.clone_url
+  let https_origin = ctx.require(@web_context.git_https_origin_key)
+  let https_url = (repo : @domain.RepoId) => {
+    https_origin.map(origin => "\{origin}/\{repo.path()}.git")
+  }
   let manager = access.manager
   let root = ctx.require(@web_context.config_root)
   let pool = ctx.require(@web_context.config_db_pool)
@@ -36,107 +40,137 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       @web_context.repo_param(req),
     )
   }
-  let open_repo = async fn(req : @moonback.Request) {
-    let scope = read_scope(req)
-    let (reader, git_dir) = @repository.open_repository_read(
+  let check_scope = (
+    req : @moonback.Request,
+    scope : @repository.RepositoryScope,
+  ) => {
+    let current = read_scope(req)
+    guard current.id == scope.id && current.team_id == scope.team_id else {
+      raise @domain.NotFound(message="repository has changed")
+    }
+  }
+  let open_repo = async fn(
+    req : @moonback.Request,
+    scope : @repository.RepositoryScope,
+  ) {
+    @repository.open_repository_read(
       pool,
       root,
       @web_context.current_user_from_request(req),
       scope,
     )
-    (scope.repo, reader, git_dir)
   }
   let respond_page = async fn(
     req : @moonback.Request,
     res : @moonback.Responder,
-    render : async (@domain.RepoId, String) -> @moonback.Html,
+    render : async (@repository.RepositoryScope, String) -> @moonback.Html,
   ) {
     let page = {
-      let (repo, reader, git_dir) = open_repo(req)
+      let scope = read_scope(req)
+      let (reader, git_dir) = open_repo(req, scope)
       defer reader.close()
-      let page = render(repo, git_dir)
-      ignore(read_scope(req))
+      let page = render(scope, git_dir)
+      check_scope(req, scope)
       page
     }
     res.send_html(page)
   }
-  ctx.get("/:owner/:repo", async fn(req, res) {
-    respond_page(req, res, (repo, git_dir) => {
-      let selected_rev = @web_context.query_rev(req)
-      let rev = @gitops.resolve_ref(git_dir, selected_rev)
+  let tree_page = async fn(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    repository_home : Bool,
+  ) {
+    respond_page(req, res, (scope, git_dir) => {
+      let selected = if repository_home {
+        @web_context.query_rev(req)
+      } else if req.params.get("rev") is Some(_) {
+        Some(@web_context.rev_param(req))
+      } else {
+        None
+      }
+      let path = if req.params.get("path") is Some(_) {
+        @web_context.path_param(req)
+      } else {
+        ""
+      }
+      let revision = tree_history.revision(git_dir, selected, path~)
       render_tree(
         pool~,
         release_service~,
         tree_history~,
         git_dir~,
         asset_path_map~,
-        repo~,
-        rev~,
-        path="",
-        home=selected_rev is None,
-        clone_url=clone_url(repo),
+        scope~,
+        revision~,
+        home=repository_home && selected is None,
+        clone_url=clone_url(scope.repo),
+        https_url=https_url(scope.repo),
         current_user=@web_context.current_user_from_request(req),
-        manager=manager(req, repo),
+        manager=manager(req, scope.repo),
       )
     })
-  })
-  ctx.get("/:owner/:repo/tree", async fn(req, res) {
-    respond_page(req, res, (repo, git_dir) => {
-      let rev = @gitops.resolve_ref(git_dir, None)
-      render_tree(
-        pool~,
-        release_service~,
-        tree_history~,
-        git_dir~,
-        asset_path_map~,
-        repo~,
-        rev~,
-        path="",
-        clone_url=clone_url(repo),
-        current_user=@web_context.current_user_from_request(req),
-        manager=manager(req, repo),
+  }
+  ctx.get("/:owner/:repo", (req, res) => tree_page(req, res, true))
+  for
+    route in [
+      "/:owner/:repo/tree", "/:owner/:repo/tree/:rev", "/:owner/:repo/tree/:rev/*path",
+    ] {
+    ctx.get(route, (req, res) => tree_page(req, res, false))
+  }
+  ctx.get("/:owner/:repo/-/browse/:sha/:query", async fn(req, res) {
+    let headers = @web_context.private_page_headers().to_mut()
+    headers.set("Cache-Control", "private, no-store")
+    let result = try {
+      let scope = read_scope(req)
+      guard req.query().get("repo_id") == Some(scope.id.to_string()) else {
+        raise @domain.NotFound(message="repository has changed")
+      }
+      let (reader, git_dir) = open_repo(req, scope)
+      defer reader.close()
+      let result = browse_response(
+        req, scope, tree_history, git_dir, asset_path_map,
       )
-    })
-  })
-  ctx.get("/:owner/:repo/tree/:rev", async fn(req, res) {
-    respond_page(req, res, (repo, git_dir) => {
-      let rev = @gitops.resolve_ref(git_dir, Some(@web_context.rev_param(req)))
-      render_tree(
-        pool~,
-        release_service~,
-        tree_history~,
-        git_dir~,
-        asset_path_map~,
-        repo~,
-        rev~,
-        path="",
-        clone_url=clone_url(repo),
-        current_user=@web_context.current_user_from_request(req),
-        manager=manager(req, repo),
-      )
-    })
-  })
-  ctx.get("/:owner/:repo/tree/:rev/*path", async fn(req, res) {
-    respond_page(req, res, (repo, git_dir) => {
-      let (rev, path) = @gitops.resolve_ref_path(
-        git_dir,
-        @web_context.rev_param(req),
-        @web_context.path_param(req),
-      )
-      render_tree(
-        pool~,
-        release_service~,
-        tree_history~,
-        git_dir~,
-        asset_path_map~,
-        repo~,
-        rev~,
-        path~,
-        clone_url=clone_url(repo),
-        current_user=@web_context.current_user_from_request(req),
-        manager=manager(req, repo),
-      )
-    })
+      check_scope(req, scope)
+      result
+    } catch {
+      err => {
+        if @async.is_being_cancelled() {
+          raise err
+        }
+        let (status, code, message) = match @web_context.client_error(err) {
+          Some(error) if error.0 != 503 => error
+          _ => {
+            println("browse query failed: \{err}")
+            (
+              503, "browse_unavailable", "Repository data is temporarily unavailable. Try again.",
+            )
+          }
+        }
+        if req.query().get("view") == Some("page") {
+          res.send_html(
+            @web_ui.render_error(
+              status,
+              message,
+              asset_path_map,
+              current_user=@web_context.current_user_from_request(req),
+            ),
+            status~,
+            headers~,
+          )
+        } else {
+          res.send_json(
+            { "error": { "code": code, "message": message } },
+            status~,
+            headers~,
+          )
+        }
+        return
+      }
+    }
+    match result {
+      BrowseJson(data) => res.send_json(data, headers~)
+      BrowsePage(page) => res.send_html(page, headers~)
+    }
   })
   ctx.get("/:owner/:repo/blob", (req, _res) => {
     ignore(read_scope(req))
@@ -148,71 +182,70 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     raise @domain.NotFound(message="file not found")
   })
   ctx.get("/:owner/:repo/blob/:rev/*path", async fn(req, res) {
+    let scope = read_scope(req)
     let download = req.query().get("download") == Some("1")
     if download {
-      ignore(read_scope(req))
       @async.with_timeout(30000, () => blob_downloads.acquire())
     }
     defer (if download { blob_downloads.release() })
-    let page = {
-      let (repo, reader, git_dir) = open_repo(req)
-      defer reader.close()
-      let (rev, path) = @gitops.resolve_ref_path(
-        git_dir,
-        @web_context.rev_param(req),
-        @web_context.path_param(req),
-      )
-      guard !path.is_empty() &&
-        @gitops.commit_at_ref(git_dir, rev) is Some(sha) &&
+    let (reader, git_dir) = open_repo(req, scope)
+    defer reader.close()
+    let revision = tree_history.revision(
+      git_dir,
+      Some(@web_context.rev_param(req)),
+      path=@web_context.path_param(req),
+    )
+    if download {
+      let path = revision.path
+      guard revision.sha is Some(sha) &&
         @gitops.lookup_blob(git_dir, sha, path) is Some(blob) else {
         raise @domain.NotFound(message="file not found")
       }
-      if download {
-        ignore(read_scope(req))
-        let filename = path.split("/").last().unwrap().to_owned()
-        let writer = res.respond(headers={
-          "Content-Type": "application/octet-stream",
-          "Content-Length": blob.size.to_string(),
-          "Content-Disposition": @web_context.attachment_disposition(
-            filename,
-            inline=false,
-          ),
-          "Cache-Control": "private, no-store",
-          "X-Content-Type-Options": "nosniff",
-        })
-        blob.stream(bytes => {
-          ignore(read_scope(req))
-          @async.with_timeout(30000, () => writer.write(bytes))
-        })
-        return
-      }
+      check_scope(req, scope)
+      let filename = path.split("/").last().unwrap().to_owned()
+      let writer = res.respond(headers={
+        "Content-Type": "application/octet-stream",
+        "Content-Length": blob.size.to_string(),
+        "Content-Disposition": @web_context.attachment_disposition(
+          filename,
+          inline=false,
+        ),
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      })
+      blob.stream(bytes => {
+        check_scope(req, scope)
+        @async.with_timeout(30000, () => writer.write(bytes))
+      })
+    } else {
       let page = render_blob(
         git_dir~,
         asset_path_map~,
-        repo~,
-        rev~,
-        sha~,
-        blob~,
-        path~,
-        clone_url=clone_url(repo),
+        scope~,
+        revision~,
+        tree_history~,
+        clone_url=clone_url(scope.repo),
+        https_url=https_url(scope.repo),
         current_user=@web_context.current_user_from_request(req),
-        manager=manager(req, repo),
+        manager=manager(req, scope.repo),
       )
-      ignore(read_scope(req))
-      page
+      check_scope(req, scope)
+      reader.close()
+      res.send_html(page)
     }
-    res.send_html(page)
   })
   ctx.get("/:owner/:repo/commits", async fn(req, res) {
-    respond_page(req, res, (repo, git_dir) => {
-      let rev = @gitops.resolve_ref(git_dir, @web_context.query_rev(req))
+    respond_page(req, res, (scope, git_dir) => {
+      let repo = scope.repo
+      let revision = tree_history.revision(git_dir, @web_context.query_rev(req))
       render_commits(
         git_dir~,
         asset_path_map~,
         repo~,
-        rev~,
+        revision~,
         current_user=@web_context.current_user_from_request(req),
         clone_url=clone_url(repo),
+        https_url=https_url(repo),
         manager=manager(req, repo),
       )
     })
@@ -222,11 +255,13 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     raise @domain.NotFound(message="commit not found")
   })
   ctx.get("/:owner/:repo/commit/:commit/diff", async fn(req, res) {
-    let (_, reader, dir) = open_repo(req)
+    let scope = read_scope(req)
+    let (reader, dir) = open_repo(req, scope)
     defer reader.close()
     let (base, head) = @gitops.commit_comparison(
       dir,
       @web_context.commit_param(req),
+      object_mode=RawObjects,
     )
     let result = diff_executor.structured(
       dir,
@@ -235,31 +270,47 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       @web_context.structured_diff_options(req),
       page=@web_context.diff_page(req),
       file_id=req.query().get("file_id").unwrap_or(""),
+      object_mode=RawObjects,
     )
-    ignore(read_scope(req))
+    check_scope(req, scope)
     reader.close()
     res.send_json(result, headers={ "Cache-Control": "no-store" })
   })
   ctx.get("/:owner/:repo/commit/:commit", async fn(req, res) {
-    let (repo, reader, git_dir) = open_repo(req)
+    let scope = read_scope(req)
+    let repo = scope.repo
+    let (reader, git_dir) = open_repo(req, scope)
     defer reader.close()
     let commit = @web_context.commit_param(req)
     let (diff_view, diff_toolbar) = if diff_enabled {
-      let (base, head) = @gitops.commit_comparison(git_dir, commit)
+      let (base, head) = @gitops.commit_comparison(
+        git_dir,
+        commit,
+        object_mode=RawObjects,
+      )
       let options = @web_context.structured_diff_options(req)
       let manifest = diff_executor.manifest(
         git_dir,
         base,
         head,
         page=@web_context.diff_page(req),
+        object_mode=RawObjects,
       )
       let selected = if req.query().get("file_id").filter(id => !id.is_empty())
         is Some(id) {
-        Some(diff_executor.file(git_dir, manifest, id, options))
+        Some(
+          diff_executor.file(
+            git_dir,
+            manifest,
+            id,
+            options,
+            object_mode=RawObjects,
+          ),
+        )
       } else {
         None
       }
-      ignore(read_scope(req))
+      check_scope(req, scope)
       let url = "\{@web_ui.repo_link(repo)}/commit/\{head}"
       let view_url = url +
         "?fixed=1&page=\{manifest.page}" +
@@ -296,7 +347,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       current_user=@web_context.current_user_from_request(req),
       manager=manager(req, repo),
     )
-    ignore(read_scope(req))
+    check_scope(req, scope)
     // The commit body streams Git output directly; bound the reader's lifetime
     // even if the client stops consuming the response.
     @async.with_timeout(30000, () => res.send_html(page))

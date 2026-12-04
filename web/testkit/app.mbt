@@ -58,6 +58,7 @@ pub let browser_app_module : @moonback.Module = Module(ctx => {
         })
         ctx.add_middleware(@web_context.app_error_middleware(asset_path_map))
         ctx.use_(@repository_views.index_module)
+        ctx.provide(@web_context.git_https_origin_key, None)
         ctx.use_(@repository_views.repo_browser_module)
       }),
       config~,

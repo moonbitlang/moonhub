@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 
+const issueCreatedAt = '.issue-workspace .discussion-description time';
+
 async function signIn(page: Page, hydrate = true) {
   await page.goto('/-/login');
   await page.locator('[name=name_key]').fill('alice');
@@ -30,14 +32,14 @@ test('account time zones survive SPA navigation and a second device, then reset 
   await page.getByRole('button', { name: 'Create issue', exact: true }).click();
   await expect(page).toHaveURL(/\/issues\/\d+$/);
   const issueURL = page.url();
-  const activity = page.locator('.mr-timeline time').first();
-  await expect(activity).toHaveAttribute('datetime', /T.*Z$/);
-  await expect(activity).toContainText('(Asia/Kathmandu)');
-  await expect(activity).toHaveAttribute('title', /Asia\/Kathmandu/);
+  const createdAt = page.locator(issueCreatedAt);
+  await expect(createdAt).toHaveAttribute('datetime', /T.*Z$/);
+  await expect(createdAt).toHaveAttribute('title', /\(Asia\/Kathmandu\)$/);
+  const displayedTime = await createdAt.getAttribute('title');
   const second = await browser.newContext({ baseURL, locale: 'en-GB', timezoneId: 'Europe/Berlin', storageState: await context.storageState() });
   const other = await second.newPage();
   await other.goto(issueURL);
-  await expect(other.locator('.mr-timeline time').first()).toHaveText(await activity.textContent() ?? '');
+  await expect(other.locator(issueCreatedAt)).toHaveAttribute('title', displayedTime ?? '');
   await second.close();
   await page.goto('/-/settings/profile');
   await expect(zone).toHaveValue('Asia/Kathmandu');
@@ -55,7 +57,7 @@ test('account time zones survive SPA navigation and a second device, then reset 
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.locator('main')).toHaveAttribute('data-time-zone', '');
   await page.goto(issueURL);
-  await expect(activity).toContainText('(America/Los_Angeles)');
+  await expect(createdAt).toHaveAttribute('title', /\(America\/Los_Angeles\)$/);
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -113,7 +115,7 @@ test('native profile settings save preferences and timestamp fallbacks remain ex
   await page.goto('/alice/demo/issues/new');
   await page.getByLabel('Title', { exact: true }).fill('UTC fallback without JavaScript');
   await page.getByRole('button', { name: 'Create issue', exact: true }).click();
-  await expect(page.locator('.mr-timeline time').first()).toHaveText(/ UTC$/);
+  await expect(page.locator(issueCreatedAt)).toHaveText(/ UTC$/);
   await page.goto('/-/settings/profile');
   await zone.selectOption('');
   await page.getByRole('button', { name: 'Save profile' }).click();

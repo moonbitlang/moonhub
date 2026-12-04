@@ -26,7 +26,8 @@ test('Code aligns with its row and the clone menu stays inside the viewport', as
     { path: '/alice/empty', repo: 'empty', hasToolbar: false },
     { path: '/alice/demo', repo: 'demo', hasToolbar: true },
   ]) {
-    const url = `ssh://git@ssh.example.test:2222/alice/${repo}.git`;
+    const sshUrl = `ssh://git@ssh.example.test:2222/alice/${repo}.git`;
+    const httpsUrl = `https://git.example.test/alice/${repo}.git`;
     await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
     const row = page.locator(hasToolbar ? '.code-toolbar' : '.repo-heading');
@@ -49,10 +50,16 @@ test('Code aligns with its row and the clone menu stays inside the viewport', as
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(height);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expect(panel.getByLabel('Clone with SSH')).toHaveValue(url);
+      await expect(panel.getByLabel('Clone with HTTPS')).toHaveValue(httpsUrl);
+      await expect(panel.getByLabel('Clone with SSH')).toHaveValue(sshUrl);
+      const httpsCopy = panel.getByRole('button', { name: 'Copy HTTPS URL' });
+      await httpsCopy.press('Enter');
+      await expect(httpsCopy).toBeFocused();
+      await expect(panel.getByText('HTTPS URL copied.', { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(httpsUrl);
       await panel.getByRole('button', { name: 'Copy SSH URL' }).click();
-      await expect(panel.getByRole('status')).toHaveText('SSH URL copied.');
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+      await expect(panel.getByText('SSH URL copied.', { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sshUrl);
       await page.keyboard.press('Escape');
       await expect(panel).toBeHidden();
       await expect(trigger).toBeFocused();
@@ -658,6 +665,8 @@ test('repository code controls and native line anchors work without JavaScript',
   }
   await native.goBack();
   await native.locator('[data-file-finder] > summary').click();
+  await native.getByRole('searchbox', { name: 'Find a file' }).fill('readme');
+  await native.getByRole('button', { name: 'Search files', exact: true }).click();
   await native.locator('[data-file-result]').getByRole('link', { name: 'README.md', exact: true }).click();
   await expect(native.locator('[data-file-preview]')).toBeVisible();
   await native.getByRole('link', { name: 'Line 1', exact: true }).click();

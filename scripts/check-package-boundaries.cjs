@@ -12,7 +12,7 @@ assert.equal(graph.status, 'success', JSON.stringify(graph.error));
 assert.ok([2, 3].includes(graph.version), 'Update this check for the new moon tree schema');
 
 const allowed = {
-  '': ['config', 'domain', 'database', 'identity', 'gitops', 'repository', 'ssh', 'web', 'runner', 'pipeline', 'provider', 'pipeline/protocol', 'cli', 'runner/cli', 'storage', 'pipeline/runtime', 'pipeline/oidc'],
+  '': ['config', 'domain', 'database', 'identity', 'gitops', 'git_transport', 'repository', 'ssh', 'web', 'runner', 'pipeline', 'provider', 'pipeline/protocol', 'cli', 'runner/cli', 'storage', 'pipeline/runtime', 'pipeline/oidc'],
   cli: ['domain', 'diff/protocol'],
   domain: [],
   config: [],
@@ -21,6 +21,7 @@ const allowed = {
   releases: ["domain", "database", "identity", "repository", "gitops", "storage"],
   database: ['domain'],
   gitops: ['filelock', 'domain', 'diff/protocol'],
+  git_transport: ['collaboration', 'database', 'domain', 'identity', 'repository'],
   'diff/protocol': [],
   'diff/compute': ['diff/protocol'],
   'cmd/moonhub-diff-worker': ['diff/protocol', 'diff/compute'],
@@ -44,15 +45,16 @@ const allowed = {
   provider: ['filelock', 'pipeline/protocol', 'pipeline/environment', 'runner/platform'],
   'runner/platform': [],
   'pipeline/workflow': ['pipeline/actions', 'pipeline/environment'],
-  ssh: ['domain', 'database', 'identity', 'gitops', 'repository', 'collaboration'],
+  ssh: ['domain', 'database', 'identity', 'gitops', 'git_transport', 'repository', 'collaboration'],
   web: [
     'gitops', 'storage', 'releases', 'web/views/releases',
     'domain', 'config', 'database', 'identity', 'repository', 'collaboration', 'mail', 'pipeline', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc', 'attachments', 'webhooks',
-    'web/assets', 'web/api', 'web/mcp', 'web/pipeline_api', 'web/context', 'web/views/auth', 'web/views/account',
+    'web/assets', 'web/api', 'web/git_http', 'web/mcp', 'web/pipeline_api', 'web/context', 'web/views/auth', 'web/views/account',
     'web/views/namespaces', 'web/views/repositories', 'web/views/issues',
     'web/views/merge_requests', 'web/views/settings', 'web/views/pipelines', 'web/views/notifications', 'web/views/attachments',
   ],
   'web/views/releases': ['releases','domain','repository','web/context','web/ui'],
+  'web/git_http': ['database', 'domain', 'git_transport', 'identity', 'repository', 'web/context'],
   'web/api': ['pipeline/results', 'releases', 'webhooks', 'domain', 'database', 'identity', 'repository', 'ssh', 'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/context'],
   'web/mcp': ['domain', 'database', 'identity', 'repository', 'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/context'],
   'web/dto': ['domain', 'collaboration', 'pipeline/runtime'],

@@ -4,22 +4,23 @@ pub async fn resolve_content_commit(
   revision : String?,
 ) -> String? {
   guard revision is Some(revision) else {
-    return commit_at_ref(git_dir, "HEAD")
+    return commit_at_ref(git_dir, "HEAD", object_mode=RawObjects)
   }
   if valid_commit_sha(revision) {
-    guard commit_at_ref(git_dir, revision) == Some(revision) else {
+    guard commit_at_ref(git_dir, revision, object_mode=RawObjects) ==
+      Some(revision) else {
       return None
     }
     let (code, containing) = merge_git_command(
       git_dir,
-      [
+      RawObjects.args([
         "for-each-ref",
         "--count=1",
         "--format=%(objectname)",
         "--contains=" + revision,
         "refs/heads/",
         "refs/tags/",
-      ],
+      ]),
       limit=8192,
     )
     guard code == 0 else {
@@ -28,15 +29,16 @@ pub async fn resolve_content_commit(
     return if containing.is_empty() { None } else { Some(revision) }
   }
   if revision.has_prefix("refs/heads/") || revision.has_prefix("refs/tags/") {
-    return commit_at_ref(git_dir, revision)
+    return commit_at_ref(git_dir, revision, object_mode=RawObjects)
   }
   if revision.has_prefix("refs/") {
     return None
   }
-  if commit_at_ref(git_dir, "refs/heads/" + revision) is Some(sha) {
+  if commit_at_ref(git_dir, "refs/heads/" + revision, object_mode=RawObjects)
+    is Some(sha) {
     return Some(sha)
   }
-  commit_at_ref(git_dir, "refs/tags/" + revision)
+  commit_at_ref(git_dir, "refs/tags/" + revision, object_mode=RawObjects)
 }
 
 ///|
@@ -59,7 +61,7 @@ pub async fn content_tree(
   let spec = if path.is_empty() { sha } else { "\{sha}:\{path}" }
   let (code, object_type) = merge_git_command(
     git_dir,
-    ["cat-file", "-t", spec],
+    RawObjects.args(["cat-file", "-t", spec]),
     limit=8192,
   )
   guard code == 0 && (object_type.trim() == "tree" || path.is_empty()) else {
@@ -68,7 +70,11 @@ pub async fn content_tree(
   let output = @async.with_timeout(5000, () => {
     bounded_process(
       "git",
-      git_args(git_dir, ["ls-tree", "-z", "--full-tree", spec, "--"]),
+      git_args(
+        git_dir,
+        ["ls-tree", "-z", "--full-tree", spec, "--"],
+        object_mode=RawObjects,
+      ),
       "",
       2097152,
     )
@@ -87,17 +93,20 @@ pub async fn content_log(
   offset : Int64,
   count : Int32,
 ) -> Array[CommitInfo] {
-  let output = merge_git(git_dir, [
-    "log",
-    "--skip=\{offset}",
-    "-n",
-    count.to_string(),
-    "--date=iso-strict",
-    "--format=%H%x00%s%x00%an%x00%ad",
-    "-z",
-    sha,
-    "--",
-  ])
+  let output = merge_git(
+    git_dir,
+    RawObjects.args([
+      "log",
+      "--skip=\{offset}",
+      "-n",
+      count.to_string(),
+      "--date=iso-strict",
+      "--format=%H%x00%s%x00%an%x00%ad",
+      "-z",
+      sha,
+      "--",
+    ]),
+  )
   let fields = output.split("\u{0}").collect()
   let commits = []
   for index in 0..<(fields.length() / 4) {

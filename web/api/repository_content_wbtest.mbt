@@ -55,6 +55,25 @@ async test "repository content API reads pinned commits with read tokens" {
         tip == later
       }),
     )
+    let alternate = @test_support.merge_test_commit(
+      dir, "alternate", base, "alternate content\n",
+    )
+    ignore(@gitops.run_git(dir, ["replace", later, alternate]))
+    ignore(@gitops.run_git(dir, ["replace", head, alternate]))
+    let original_blob = @gitops.run_git(
+        dir,
+        ["rev-parse", head + ":README.md"],
+        object_mode=RawObjects,
+      )
+      .trim()
+      .to_owned()
+    let alternate_blob = @gitops.run_git(dir, [
+        "rev-parse",
+        alternate + ":README.md",
+      ])
+      .trim()
+      .to_owned()
+    ignore(@gitops.run_git(dir, ["replace", original_blob, alternate_blob]))
     let query = "ref=release%2Fstable&path=src"
     let (status, tree) = api_test_request(
       port,
@@ -107,7 +126,14 @@ async test "repository content API reads pinned commits with read tokens" {
     assert_true(
       commits
       is {
-        "items": [{ "sha": String(first), .. }, { "sha": String(second), .. }],
+        "items": [
+          {
+            "sha": String(first),
+            "subject": String("Update release/stable: pinned source"),
+            ..
+          },
+          { "sha": String(second), .. },
+        ],
         "has_more": False,
         ..
       } &&

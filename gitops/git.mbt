@@ -1,10 +1,27 @@
 ///|
-pub fn git_args(git_dir : String, args : Array[String]) -> Array[String] {
-  let full_args = ["--no-pager", "--git-dir=\{git_dir}"]
-  for arg in args {
-    full_args.push(arg)
+pub(all) enum GitObjectMode {
+  RespectReplacements
+  RawObjects
+}
+
+///|
+fn GitObjectMode::args(
+  self : GitObjectMode,
+  args : Array[String],
+) -> Array[String] {
+  match self {
+    RespectReplacements => args
+    RawObjects => ["--no-replace-objects", ..args]
   }
-  full_args
+}
+
+///|
+pub fn git_args(
+  git_dir : String,
+  args : Array[String],
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> Array[String] {
+  ["--no-pager", "--git-dir=\{git_dir}", ..object_mode.args(args)]
 }
 
 ///|
@@ -19,8 +36,12 @@ pub impl Show for GitError with fn output(self, logger) {
 }
 
 ///|
-pub async fn run_git(git_dir : String, args : Array[String]) -> String {
-  let full_args = git_args(git_dir, args)
+pub async fn run_git(
+  git_dir : String,
+  args : Array[String],
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> String {
+  let full_args = git_args(git_dir, args, object_mode~)
   let (code, output) = @process.collect_output_merged("git", full_args)
   let output = output.text() catch {
     _ => output.binary().to_unchecked_string()
@@ -48,16 +69,24 @@ pub async fn is_unborn_default_ref(git_dir : String, rev : String) -> Bool {
 }
 
 ///|
-pub async fn commit_at_ref(git_dir : String, rev : String) -> String? {
+pub async fn commit_at_ref(
+  git_dir : String,
+  rev : String,
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> String? {
   let (code, output, diagnostic) = @process.collect_output(
     "git",
-    git_args(git_dir, [
-      "rev-parse",
-      "--verify",
-      "--quiet",
-      "--end-of-options",
-      rev + "^{commit}",
-    ]),
+    git_args(
+      git_dir,
+      [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        rev + "^{commit}",
+      ],
+      object_mode~,
+    ),
   )
   if code == 1 {
     return None
@@ -233,6 +262,12 @@ pub async fn list_tree(
     )
   }
   let entries = parse_tree_entries(output.binary())
+  sort_tree_entries(entries)
+  entries
+}
+
+///|
+fn sort_tree_entries(entries : Array[TreeEntry]) -> Unit {
   entries.sort_by((left, right) => {
     if left.kind == "tree" && right.kind != "tree" {
       -1
@@ -242,7 +277,6 @@ pub async fn list_tree(
       left.name.lexical_compare(right.name)
     }
   })
-  entries
 }
 
 ///|
@@ -265,50 +299,66 @@ pub async fn find_blob_paths(
   git_dir : String,
   sha : String,
 ) -> (Array[String], Bool) {
-  let paths : Array[String] = []
+  let paths = []
   let truncated = @async.with_timeout(5000, () => {
-    let (reader, stdout) = @process.read_from_process()
-    defer reader.close()
-    @async.with_task_group(group => {
-      let child = @process.spawn(
-        group,
-        "git",
-        git_args(git_dir, ["ls-tree", "-r", "-z", sha, "--"]),
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout~,
-        stderr=@process.redirect_to_file("/dev/null"),
-        cancel_handler=@process.hard_cancel(),
-      )
-      let record : Array[Byte] = []
-      let mut remaining = 2097152
-      while reader.read_some(max_len=8192) is Some(chunk) {
-        for byte in chunk {
-          if remaining == 0 {
-            group.return_immediately(true)
-          }
-          remaining -= 1
-          if byte != 0 {
-            record.push(byte)
-            continue
-          }
-          if parse_tree_entry(Bytes::from_array(record)[:]) is Some(entry) &&
-            entry.kind == "blob" &&
-            entry.path_is_utf8 &&
-            @domain.valid_repo_path(entry.name) {
-            if paths.length() == 5000 {
-              group.return_immediately(true)
-            }
-            paths.push(entry.name)
-          }
-          record.clear()
-        }
-      }
-      child.wait() != 0
-    })
+    scan_blob_paths(git_dir, sha, paths)
   }) catch {
     _ => true
   }
   (paths, truncated)
+}
+
+///|
+async fn scan_blob_paths(
+  git_dir : String,
+  tree : String,
+  paths : Array[String],
+) -> Bool {
+  let (reader, stdout) = @process.read_from_process()
+  defer reader.close()
+  @async.with_task_group(group => {
+    let child = @process.spawn(
+      group,
+      "git",
+      git_args(
+        git_dir,
+        ["ls-tree", "-r", "-z", tree, "--"],
+        object_mode=RawObjects,
+      ),
+      stdin=@process.redirect_from_file("/dev/null"),
+      stdout~,
+      stderr=@process.redirect_to_file("/dev/null"),
+      cancel_handler=@process.hard_cancel(),
+    )
+    let record : Array[Byte] = []
+    let mut remaining = 2097152
+    while reader.read_some(max_len=8192) is Some(chunk) {
+      for byte in chunk {
+        if remaining == 0 {
+          group.return_immediately(true)
+        }
+        remaining -= 1
+        if byte != 0 {
+          record.push(byte)
+          continue
+        }
+        if parse_tree_entry(Bytes::from_array(record)[:]) is Some(entry) &&
+          entry.kind == "blob" &&
+          entry.path_is_utf8 &&
+          @domain.valid_repo_path(entry.name) {
+          if paths.length() == 5000 {
+            group.return_immediately(true)
+          }
+          paths.push(entry.name)
+        }
+        record.clear()
+      }
+    }
+    guard child.wait() == 0 else {
+      raise InternalFailure(details="Git file index failed")
+    }
+    false
+  })
 }
 
 ///|
@@ -332,11 +382,19 @@ pub fn parse_commit_line(line : String) -> CommitInfo? {
 }
 
 ///|
-pub async fn list_commits(git_dir : String, rev : String) -> Array[CommitInfo] {
-  let out = run_git(git_dir, [
-    "log", "--date=short", "--pretty=format:%H%x1f%s%x1f%an%x1f%ad", "-n", "50",
-    rev,
-  ])
+pub async fn list_commits(
+  git_dir : String,
+  rev : String,
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> Array[CommitInfo] {
+  let out = run_git(
+    git_dir,
+    [
+      "log", "--date=short", "--pretty=format:%H%x1f%s%x1f%an%x1f%ad", "-n", "50",
+      rev, "--",
+    ],
+    object_mode~,
+  )
   let commits : Array[CommitInfo] = []
   for line in @domain.split_lines(out) {
     if parse_commit_line(line) is Some(commit) {

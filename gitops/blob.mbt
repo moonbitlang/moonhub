@@ -16,10 +16,10 @@ pub async fn lookup_blob(
   }
   let (code, output) = merge_git_command(
     git_dir,
-    [
+    RawObjects.args([
       "--literal-pathspecs", "ls-tree", "-z", "--long", "--full-tree", sha, "--",
       path,
-    ],
+    ]),
     limit=8192,
   )
   guard code == 0 &&
@@ -41,15 +41,21 @@ pub async fn Blob::preview(
   line_limit : Int32,
 ) -> String? {
   guard self.size <= byte_limit.to_int64() else { return None }
-  let bytes = self.read_bytes(byte_limit)
+  decode_blob_preview(self.read_bytes(byte_limit), Some(line_limit))
+}
+
+///|
+fn decode_blob_preview(bytes : Bytes, line_limit : Int32?) -> String? {
   let mut lines = 1
   for byte in bytes {
-    if byte == b'\x00' {
+    if byte == b'\x00' && line_limit is Some(_) {
       return None
     }
     if byte == b'\n' {
       lines += 1
-      guard lines <= line_limit else { return None }
+      if line_limit is Some(maximum) && lines > maximum {
+        return None
+      }
     }
   }
   Some(@utf8.decode(bytes)) catch {
@@ -62,7 +68,11 @@ pub async fn Blob::read_bytes(self : Blob, byte_limit : Int32) -> Bytes {
   @async.with_timeout(5000, () => {
     bounded_process(
       "git",
-      git_args(self.git_dir, ["cat-file", "blob", self.object_id]),
+      git_args(
+        self.git_dir,
+        ["cat-file", "blob", self.object_id],
+        object_mode=RawObjects,
+      ),
       "",
       byte_limit,
     )
@@ -77,7 +87,11 @@ pub async fn Blob::stream(self : Blob, consume : async (Bytes) -> Unit) -> Unit 
     let child = @process.spawn(
       group,
       "git",
-      git_args(self.git_dir, ["cat-file", "blob", self.object_id]),
+      git_args(
+        self.git_dir,
+        ["cat-file", "blob", self.object_id],
+        object_mode=RawObjects,
+      ),
       stdin=@process.redirect_from_file("/dev/null"),
       stdout~,
       stderr=@process.redirect_to_file("/dev/null"),

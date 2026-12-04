@@ -4,6 +4,16 @@ pub async fn serve(config : Config) -> Unit {
     println(event.stringify())
   })
   @signal.set_global_cancellation_signals([SIGINT, SIGTERM])
+  let executable = @env.args()[0]
+  let git_hook_binary = if @config.env_value("MOONHUB_BIN") is Some(binary) {
+    binary
+  } else if executable.contains("/") {
+    @fs.realpath(executable) catch {
+      _ => "/usr/local/bin/moonhub"
+    }
+  } else {
+    "/usr/local/bin/moonhub"
+  }
   let diff_enabled = @config.env_value("MOONHUB_WEB_MOONDIFF").unwrap_or("true") !=
     "false"
   if diff_enabled {
@@ -75,6 +85,23 @@ pub async fn serve(config : Config) -> Unit {
         )
       }
     }
+    let git_https_origin = @config.env_value("MOONHUB_GIT_HTTPS_ORIGIN").map(origin => {
+      let invalid = @domain.BadRequest(
+        message="MOONHUB_GIT_HTTPS_ORIGIN requires an HTTPS origin",
+      )
+      guard origin.strip_prefix("https://") is Some(authority) &&
+        !authority.is_empty() &&
+        authority
+        .iter()
+        .all(ch => {
+          ch.is_ascii_alphabetic() ||
+          ch.is_ascii_digit() ||
+          ".-:[]".contains(ch.to_string())
+        }) else {
+        raise invalid
+      }
+      origin
+    })
     group.spawn_bg(no_wait=true, () => {
       for ;; {
         releases.cleanup() catch {
@@ -110,6 +137,12 @@ pub async fn serve(config : Config) -> Unit {
       @moonback.Config::custom(@web_context.pipeline_oidc_key, oidc_service),
       @moonback.Config::custom(@web_context.release_service_key, releases),
       @moonback.Config::custom(@web_context.release_origin_key, release_origin),
+      @moonback.Config::custom(
+        @web_context.git_hook_binary_key, git_hook_binary,
+      ),
+      @moonback.Config::custom(
+        @web_context.git_https_origin_key, git_https_origin,
+      ),
       @moonback.Config::custom(@web_context.diff_executor_key, diff_executor),
       @moonback.Config::custom(@web_context.diff_enabled_key, diff_enabled),
       @moonback.Config::custom(

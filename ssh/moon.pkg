@@ -6,6 +6,7 @@ import {
   "moonbitlang/x/crypto",
   "hackwaly/moonhub/database",
   "hackwaly/moonhub/domain",
+  "hackwaly/moonhub/git_transport",
   "moonbitlang/core/env",
   "moonbitlang/async/fs",
   "moonbitlang/async/process",
@@ -13,7 +14,6 @@ import {
   "moonbitlang/async/signal",
   "moonbitlang/async/stdio",
   "moonbitlang/core/string",
-  "moonbitlang/core/encoding/utf8",
 }
 
 import {
