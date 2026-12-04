@@ -211,6 +211,19 @@ pub async fn compare_branches(
   }
   let source_sha = branch_sha(git_dir, source)
   let target_sha = branch_sha(git_dir, target)
+  compare_commits(git_dir, source_sha, target_sha, target)
+}
+
+///|
+pub async fn compare_commits(
+  git_dir : String,
+  source_sha : String,
+  target_sha : String,
+  target : String,
+) -> Revision {
+  guard valid_commit_sha(source_sha) && valid_commit_sha(target_sha) else {
+    raise Failure(message="invalid comparison commits")
+  }
   let (code, bases) = merge_git_command(git_dir, [
     "merge-base", "--all", target_sha, source_sha,
   ])
@@ -492,4 +505,36 @@ pub async fn revision_commit_count(
     "\{revision.target_sha}..\{revision.source_sha}",
   ])
   @string.parse_int64(count.trim().to_owned())
+}
+
+///|
+/// Resolve known branch names in a single Git process. Git's ref patterns can
+/// match descendants, so only accept exact names and direct commit refs.
+pub async fn branch_shas(
+  git_dir : String,
+  branches : Array[String],
+) -> Map[String, String] {
+  let output = merge_git(
+    git_dir,
+    [
+      "for-each-ref",
+      "--format=%(refname:strip=2) %(objectname) %(objecttype) %(symref)",
+      "--",
+      ..branches.map(branch => "refs/heads/" + branch),
+    ],
+  )
+  let found : Map[String, String] = Map([])
+  for line in split_lines(output) {
+    let fields = line
+      .trim_end()
+      .split(" ")
+      .map(part => part.to_owned())
+      .collect()
+    if fields is [name, sha, "commit"] &&
+      branches.contains(name) &&
+      valid_commit_sha(sha) {
+      found[name] = sha
+    }
+  }
+  found
 }

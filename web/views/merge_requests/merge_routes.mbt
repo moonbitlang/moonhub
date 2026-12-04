@@ -238,32 +238,13 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     edit_mode : String,
     edit_values : Map[String, String],
   ) -> Unit {
-    let mut mr = @collaboration.require_merge_request(pool, scope, number)
-    let mut stale = ""
-    if mr.status == "open" {
-      try {
-        let lock = @repository.repository_write_lock(root, scope.repo)
-        defer lock.close()
-        @repository.authorize_repository(
-          pool,
-          actor,
-          scope.repo,
-          @repository.Read,
-        )
-        @repository.require_current_scope(pool, scope)
-        let git_dir = @repository.resolve_repository_dir(root, scope.repo)
-        mr = @collaboration.refresh_merge_request(
-          pool,
-          scope,
-          git_dir,
-          @collaboration.require_merge_request(pool, scope, number),
-        )
-        @collaboration.prepare_merge_checks(pool, scope, mr)
-      } catch {
-        @domain.BadRequest(message~) | @gitops.Failure(message~) =>
-          stale = message
-        err => raise err
-      }
+    let mr = @collaboration.require_merge_request(pool, scope, number)
+    let comparison_status = @collaboration.merge_comparison_status(mr)
+    let stale = match comparison_status {
+      "pending" => "Updating branch comparison."
+      "branches_unavailable" => "Branches are unavailable."
+      "comparison_unavailable" => "Cannot compare the current branches."
+      _ => ""
     }
     let (reader, git_dir) = @repository.open_repository_read(
       pool,
@@ -355,6 +336,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               comment.map(id => "#comment-\{id}").unwrap_or("#discussion-\{id}"),
             )
           }
+          @repository.require_repository_read(pool, Some(actor), scope)
           reader.close()
           res.send_void(
             status=303,
@@ -617,7 +599,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     reader.close()
     let headers = @web_context.private_page_headers(
       refresh=action_error is None &&
-        (mr.job_status == "pending" || mr.job_status == "running"),
+        (
+          comparison_status == "pending" ||
+          mr.job_status == "pending" ||
+          mr.job_status == "running"
+        ),
     ).to_mut()
     let detail = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{number}"
     if discussion_recovery is Some((id, _)) {
@@ -664,7 +650,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         approved,
         requested_changes,
         @collaboration.required_merge_approvals(pool, scope, mr.target),
-        !stale.is_empty(),
+        stale,
         @collaboration.merge_self_approval_allowed(pool, mr),
         @repository.can_access_repository(
           pool,
@@ -894,14 +880,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             ),
           )
         } else if action == "request-review" {
-          let current = @collaboration.refresh_merge_request(
-            pool, scope, git_dir, mr,
-          )
           @collaboration.request_merge_review(
             pool,
             actor,
             scope,
-            current,
+            mr,
             @web_context.positive_resource_number(
               form.get("reviewer").unwrap_or(""),
             ),
@@ -912,15 +895,15 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         } else if action == "review" ||
           action == "merge" ||
           action == "approve-checks" {
-          let mr = if action == "review" &&
-            form.get("decision") == Some("comment") {
-            mr
-          } else {
-            @collaboration.refresh_merge_request(pool, scope, git_dir, mr)
-          }
           let version = @web_context.positive_resource_number(
             form.get("version").unwrap_or(""),
           )
+          if action != "review" ||
+            form.get("decision").unwrap_or("comment") != "comment" {
+            @collaboration.require_current_merge_comparison(
+              pool, git_dir, mr, version,
+            )
+          }
           if action == "merge" {
             @collaboration.enqueue_merge(
               pool,

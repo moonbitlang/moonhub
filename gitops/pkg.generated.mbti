@@ -13,11 +13,15 @@ import {
 // Values
 pub async fn branch_sha(String, String) -> String
 
+pub async fn branch_shas(String, Array[String]) -> Map[String, String]
+
 pub async fn commit_at_ref(String, String, object_mode? : GitObjectMode) -> String?
 
 pub async fn commit_comparison(String, String, object_mode? : GitObjectMode) -> (String, String)
 
 pub async fn compare_branches(String, String, String) -> Revision
+
+pub async fn compare_commits(String, String, String, String) -> Revision
 
 pub async fn content_branches(String) -> Array[(String, String)]
 

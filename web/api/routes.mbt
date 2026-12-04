@@ -673,7 +673,6 @@ pub let api_module : @moonback.Module = Module(ctx => {
       )
       let (version, checks, readiness) = @collaboration.observe_merge_checks(
         pool,
-        root,
         actor,
         scope,
         number(@web_context.required_param(req, "number", "MR")),
@@ -765,14 +764,16 @@ pub let api_module : @moonback.Module = Module(ctx => {
         scope,
         git_dir,
       ) => {
-        let mr = @collaboration.require_merge_request(pool, scope, id)
-        let current = if [
-            "comment", "edit", "delete-comment", "restore-comment", "reply", "resolve-discussion",
-            "reopen-discussion", "inline-comment",
-          ].contains(action) {
-          mr
-        } else {
-          @collaboration.refresh_merge_request(pool, scope, git_dir, mr)
+        let current = @collaboration.require_merge_request(pool, scope, id)
+        if action == "merge" ||
+          action == "approve-checks" ||
+          (action == "review" && field(body, "decision") != "comment") {
+          @collaboration.require_current_merge_comparison(
+            pool,
+            git_dir,
+            current,
+            number(field(body, "version")),
+          )
         }
         let mut reply_id : Int64? = None
         let mut created_discussion : Int64? = None

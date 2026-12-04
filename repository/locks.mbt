@@ -76,3 +76,27 @@ async fn mirror_lock_path(root : String, id : Int64) -> String {
   }
   control_lock_path(root, "mirrors", id.to_string())
 }
+
+///|
+pub async fn try_repository_write_lock(
+  root : String,
+  repo : @domain.RepoId,
+) -> @filelock.FileLock? {
+  @gitops.try_file_lock(repository_lock_path(root, repo))
+}
+
+///|
+pub async fn try_repository_work_lock(
+  root : String,
+  repository_id : Int64,
+) -> @filelock.FileLock? {
+  guard repository_id > 0L else {
+    raise @domain.BadRequest(message="invalid repository identity")
+  }
+  let path = control_lock_path(
+    root,
+    "repository-work",
+    repository_id.to_string(),
+  )
+  @gitops.try_file_lock(path)
+}
