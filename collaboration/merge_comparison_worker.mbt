@@ -43,6 +43,19 @@ fn finish_comparison(
 }
 
 ///|
+fn retry_comparison(
+  tx : @database.DbTransaction,
+  mr : MergeRequest,
+) -> Unit raise {
+  ignore(
+    tx.execute(
+      "UPDATE merge_request SET comparison_poll_after = 0 WHERE id = ? AND comparison_requested = ? AND status = 'open'",
+      params=[mr.id, mr.comparison_requested],
+    ),
+  )
+}
+
+///|
 async fn remove_comparison_refs(
   pool : @database.Database,
   dir : String,
@@ -221,12 +234,7 @@ async fn publish_comparisons(
       // The newer request can already be due. Only change its scheduling
       // cursor if this capture is still responsible for the retry delay.
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE merge_request SET comparison_poll_after = 0 WHERE id = ? AND comparison_requested = ? AND status = 'open'",
-            params=[original.id, original.comparison_requested],
-          ),
-        )
+        client.with_transaction(tx => retry_comparison(tx, original))
       })
       continue
     }
@@ -295,6 +303,15 @@ async fn refresh_repository_comparisons(
     results.push((input, state, revision))
   }
   guard @repository.try_repository_write_lock(root, scope.repo) is Some(writer) else {
+    // The capture delay is for interrupted or failed Git work. A busy
+    // publisher should be eligible again at the next queue poll.
+    pool.with_client(client => {
+      client.with_transaction(tx => {
+        for input in inputs {
+          retry_comparison(tx, input.mr)
+        }
+      })
+    })
     return false
   }
   defer writer.close()
