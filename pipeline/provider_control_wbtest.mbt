@@ -619,3 +619,124 @@ async test "Windows prepared workspaces require explicit drain acknowledgement" 
     )
   })
 }
+
+///|
+async test "ASG claims honor a lower worker limit while active jobs finish" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let runtime = test_services(pool).runtime
+    let provider = runtime.create_provider(
+      admin,
+      "managed",
+      "a".repeat(64),
+      ["self-hosted", "linux"],
+      [protocol_repo],
+    )
+    let registration = control_registration(mode="asg")
+    let config = {
+      "image": "runner:v1",
+      "execution_mode": "linux-ci",
+      "max_workers": "2",
+    }
+    ignore(
+      runtime.register_runner("a".repeat(64), {
+        ..registration,
+        defaults: config,
+        schema: registration.schema +
+        [
+          {
+            ..registration.schema[0],
+            name: "execution_mode",
+            kind: "choice",
+            choices: ["linux-ci"],
+          },
+          {
+            ..registration.schema[0],
+            name: "max_workers",
+            kind: "integer",
+            minimum: 1,
+            maximum: 20,
+          },
+        ],
+      }),
+    )
+    let token = registration.provider_token
+    let sync : @protocol.ProviderSyncRequest = {
+      version: 1,
+      controller_id: "manager",
+      observed_revision: "1",
+      applied_revision: "1",
+      status: "applied",
+      schema: None,
+      defaults: None,
+      environment_protocol: None,
+    }
+    ignore(runtime.sync_provider(token, sync))
+    ignore(
+      @test_support.workflow_commit(
+        protocol_repo.git_dir(root),
+        @test_support.single_job_workflow,
+      ),
+    )
+    for _ in 0..<3 {
+      ignore(
+        create_run(
+          pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+        ),
+      )
+    }
+    let ready : @protocol.WorkerSyncRequest = {
+      version: 1,
+      state: "ready",
+      applied_revision: "1",
+      environments: None,
+    }
+    let worker_tokens = ["c".repeat(64), "d".repeat(64), "e".repeat(64)]
+    let worker_ids = worker_tokens.mapi((index, worker_token) => {
+      let worker = runtime.register_worker(token, {
+        version: 1,
+        key: "worker-" + index.to_string(),
+        token: worker_token,
+      })
+      let id = @protocol.parse_decimal(worker.id).unwrap()
+      runtime.arm_ci_worker(token, sync.controller_id, id, 1L)
+      ignore(runtime.sync_worker(worker_token, ready))
+      id
+    })
+    let first = claim_request(id="1", secret="1".repeat(64))
+    let second = claim_request(id="2", secret="2".repeat(64))
+    let waiting = claim_request(id="3", secret="3".repeat(64))
+    let first_attempt = runtime.claim(worker_tokens[0], first).unwrap()
+    let second_attempt = runtime.claim(worker_tokens[1], second).unwrap()
+    assert_true(runtime.claim(worker_tokens[2], waiting) is None)
+
+    config["max_workers"] = "1"
+    runtime.save_provider_config(admin, provider.id, 1L, config)
+    ignore(
+      runtime.sync_provider(token, {
+        ..sync,
+        observed_revision: "2",
+        applied_revision: "2",
+      }),
+    )
+    runtime.arm_ci_worker(token, sync.controller_id, worker_ids[2], 2L)
+    ignore(
+      runtime.sync_worker(worker_tokens[2], { ..ready, applied_revision: "2", }),
+    )
+    assert_true(runtime.claim(worker_tokens[2], waiting) is None)
+    assert_eq(
+      runtime.claim(worker_tokens[0], first).unwrap().attempt_id,
+      first_attempt.attempt_id,
+    )
+
+    let first_id = @protocol.parse_decimal(first_attempt.attempt_id).unwrap()
+    ignore(runtime.start(first_id, first.attempt_token, 1))
+    ignore(runtime.complete(first_id, first.attempt_token, completion()))
+    assert_true(runtime.claim(worker_tokens[2], waiting) is None)
+    let second_id = @protocol.parse_decimal(second_attempt.attempt_id).unwrap()
+    ignore(runtime.start(second_id, second.attempt_token, 1))
+    ignore(runtime.complete(second_id, second.attempt_token, completion()))
+    assert_true(runtime.claim(worker_tokens[2], waiting) is Some(_))
+  })
+}

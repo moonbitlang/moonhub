@@ -483,6 +483,21 @@ pub fn Coordinator::claim(
             is Some(_) {
             return None
           }
+          // Workers prepared at the prior limit can outlive a scale-down.
+          // Check active attempts in the same transaction that leases the job.
+          if single_use &&
+            @json.parse((provider.get_name("config_json") : String))
+            is { "max_workers": String(value), .. } &&
+            @protocol.parse_decimal(value) is Some(limit) &&
+            limit > 0L {
+            let active : Int64 = tx
+              .query_one(
+                "SELECT count(*) AS active FROM pipeline_job_attempt WHERE provider_id = ? AND status <> 'completed'",
+                params=[provider_id],
+              )
+              .get_name("active")
+            guard active < limit else { return None }
+          }
           let job = tx.query_opt(
             eligible_provider_jobs +
             " AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate WHERE candidate.provider_id=provider.id AND candidate.job_id=j.id AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)))) ORDER BY j.id LIMIT 1",
