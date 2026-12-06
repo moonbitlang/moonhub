@@ -549,11 +549,7 @@ async test "last shared worker cancellation waits for process reaping and permit
   @test_support.with_git_test_repo((root, _) => {
     let script = "\{root}/shared-cpu-worker"
     let pid_file = "\{root}/shared-pid"
-    @fs.write_file(
-      script,
-      "#!/bin/sh\necho $$ > '\{pid_file}'\nwhile :; do :; done\n",
-    )
-    @fs.chmod(script, 0o700)
+    write_cpu_worker_fixture(script, pid_file)
     for cancel_first in [true, false] {
       let joined = @async.Semaphore(1, initial_value=0)
       let executor = DiffExecutor::new(worker=script, observe=event => {

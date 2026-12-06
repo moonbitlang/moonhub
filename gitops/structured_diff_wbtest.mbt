@@ -1,4 +1,18 @@
 ///|
+// Reaping the fixture writer guarantees that none of its writable descriptors
+// can survive into the worker timeout/cancellation checks.
+async fn write_cpu_worker_fixture(script : String, pid_file : String) -> Unit {
+  let (code, output) = @process.collect_output_merged("sh", [
+    "-c",
+    "printf '%s' \"$2\" > \"$1\" && chmod 700 \"$1\"",
+    "cpu-worker-fixture",
+    script,
+    "#!/bin/sh\necho $$ > '\{pid_file}'\nwhile :; do :; done\n",
+  ])
+  assert_eq(code, 0, msg=output.text())
+}
+
+///|
 fn diff_test_request() -> @diff_protocol.Request {
   {
     protocol: @diff_protocol.protocol_version,
@@ -70,11 +84,7 @@ async test "noncooperative CPU worker does not block event loop and is reaped on
   @test_support.with_git_test_repo((root, _) => {
     let script = "\{root}/cpu-worker"
     let pid_file = "\{root}/pid"
-    @fs.write_file(
-      script,
-      "#!/bin/sh\necho $$ > '\{pid_file}'\nwhile :; do :; done\n",
-    )
-    @fs.chmod(script, 0o700)
+    write_cpu_worker_fixture(script, pid_file)
     for phase in ["file", "manifest"] {
       let executor = DiffExecutor::new(worker=script, deadline_ms=1000)
       let run = async fn(key) {

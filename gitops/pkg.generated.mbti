@@ -31,7 +31,7 @@ pub async fn content_tree(String, String, String) -> Array[TreeEntry]?
 
 pub async fn default_ref(String) -> String
 
-pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : String) -> @protocol.Options raise
+pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : String, context_lines? : Int32) -> @protocol.Options raise
 
 pub async fn file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock
 
@@ -168,6 +168,7 @@ pub async fn DiffExecutor::file(Self, String, DiffManifest, String, @protocol.Op
 pub async fn DiffExecutor::locate_anchor(Self, String, DiffAnchor) -> (DiffManifest, String)?
 pub async fn DiffExecutor::manifest(Self, String, String, String, page? : Int32, object_mode? : GitObjectMode) -> DiffManifest
 pub fn DiffExecutor::new(worker? : String, concurrency? : Int32, deadline_ms? : Int32, observe? : (@json.Json) -> Unit, cache_limit_bytes? : Int64) -> Self raise
+pub fn DiffExecutor::retry_unavailable_statistics(Self, String, String, String, object_mode? : GitObjectMode) -> Bool
 pub async fn DiffExecutor::structured(Self, String, String, String, @protocol.Options, page? : Int32, file_id? : String, object_mode? : GitObjectMode) -> @json.Json
 pub async fn DiffExecutor::validate_anchor(Self, String, Revision, String?, DiffSelection, String, String, Int64, Int64) -> DiffAnchor
 pub async fn DiffExecutor::verify(Self) -> Unit
@@ -183,6 +184,9 @@ pub struct DiffFile {
   old_blob : String
   new_blob : String
   path_error : String?
+  additions : Int32?
+  deletions : Int32?
+  stats_status : String?
 }
 pub fn DiffFile::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn DiffFile::to_json(Self) -> @json.Json
@@ -196,6 +200,7 @@ pub struct DiffManifest {
   head_sha : String
   page : Int32
   has_more : Bool
+  total_files : Int32?
   files : Array[DiffFile]
 }
 pub fn DiffManifest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError

@@ -14,8 +14,8 @@ async test "empty database initializes the complete baseline and repeats safely"
       )
       for
         (kind, count) in [
-          ("table", 115L),
-          ("index", 85L),
+          ("table", 116L),
+          ("index", 87L),
           ("view", 12L),
           ("trigger", 70L),
         ] {
@@ -146,6 +146,8 @@ async test "schema 38 upgrades atomically and preserves existing data" {
 fn revert_comparison_schema(client : DbClient) -> Unit raise {
   client.batch_execute(
     (
+      #|DROP INDEX merge_discussion_file_cursor;
+      #|DROP TABLE merge_viewed_file;
       #|DROP TABLE merge_comparison_work;
       #|DROP TABLE merge_comparison_ref_intent;
       #|DROP INDEX merge_request_comparison_queue;

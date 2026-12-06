@@ -605,10 +605,13 @@ async fn render_commit(
     "\{repo.path()} \{commit}",
     asset_path_map,
     Html(b => {
+      if diff_toolbar is Some(toolbar) {
+        b <+ "\{toolbar}"
+      }
       stream_commit_detail(b, git_dir, commit, structured_view=diff_view)
     }),
     head_end=@web_assets.repository_assets_head(asset_path_map, code_view=true),
-    header_content=diff_toolbar,
+    header_content=None,
     current_user~,
     navigation=@web_ui.RepositoryNavigation(repo, "commits", manager),
   )

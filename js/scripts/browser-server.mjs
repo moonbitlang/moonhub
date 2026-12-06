@@ -50,6 +50,8 @@ try {
   const diffHead = git(['commit-tree', diffTree('fn b() { 3 }\n\n///|\nfn a() { 1 }\n'), '-p', diffBase, '-m', 'MoonDiff reordered declarations']);
   git(['update-ref', 'refs/heads/moondiff-base', diffBase]);
   git(['update-ref', 'refs/heads/moondiff-feature', diffHead]);
+  git(['update-ref', 'refs/heads/workspace-base', diffBase]);
+  git(['update-ref', 'refs/heads/workspace-feature', diffHead]);
   const singleTree = (files) => git(['mktree'], Object.entries(files).map(([name, value]) =>
     `${name === 'metadata.txt' && value.startsWith('after') ? '100755' : '100644'} blob ${git(['hash-object', '-w', '--stdin'], value)}\t${JSON.stringify(name)}\n`).join(''));
   const historyTree = (guide, child, flags) => {
@@ -177,6 +179,8 @@ try {
   const reviewHead = git(['commit-tree', singleTree({ 'main.mbt': reviewSource(1), 'other.txt': 'after\n' }), '-p', reviewBase, '-m', 'Inline review long file']);
   git(['update-ref', 'refs/heads/moondiff-review-base', reviewBase]);
   git(['update-ref', 'refs/heads/moondiff-review', reviewHead]);
+  git(['update-ref', 'refs/heads/workspace-review-base', reviewBase]);
+  git(['update-ref', 'refs/heads/workspace-review', reviewHead]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(repos, 'alice/demo.git'), join(repos, 'alice/public.git')]);
   cpSync(join(root, 'db'), join(directory, 'db'), { recursive: true });
   server = spawn(join(root, '_build/native/debug/build/moonhub.exe'), [repos,

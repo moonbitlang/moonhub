@@ -1,19 +1,22 @@
 import type { ImageInsertion, MarkdownCommand, MarkdownSource } from './markdown-source';
 
-export function mountMarkdownEditors(signal: AbortSignal) {
+export function mountMarkdownEditors(signal: AbortSignal, root: ParentNode = document) {
 
   const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
   const maximumImageBytes = 5 * 1024 * 1024;
   const maximumAttachmentBytes = 25 * 1024 * 1024;
   let sourceModule: Promise<typeof import('./markdown-source')> | undefined;
 
-  for (const textarea of document.querySelectorAll<HTMLTextAreaElement>('textarea[name=body], textarea[name=description]')) {
+  for (const textarea of root.querySelectorAll<HTMLTextAreaElement>('textarea[name=body], textarea[name=description]')) {
+    if (textarea.dataset.markdownMounted) continue;
     const form = textarea.form;
     if (!form) continue;
     const action = new URL(form.action, location.href);
     const match = action.pathname.match(/^\/([^/]+)\/([^/]+)\/(issues|merge-requests)(?:\/|$)/);
     const token = form.querySelector<HTMLInputElement>('input[name=csrf_token]')?.value;
     if (!match || !token || action.origin !== location.origin) continue;
+    textarea.dataset.markdownMounted = 'true';
+    signal.addEventListener('abort', () => { delete textarea.dataset.markdownMounted; }, { once: true });
     const base = '/' + match[1] + '/' + match[2];
     const headers = { 'X-CSRF-Token': token, 'X-CSRF-Scope': match[3] };
     const editor = document.createElement('div');

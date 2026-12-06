@@ -7,6 +7,251 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
   let addresses = ctx.require(@web_context.config_ssh_addresses)
   let diff_executor = ctx.require(@web_context.diff_executor_key)
   let diff_enabled = ctx.require(@web_context.diff_enabled_key)
+  let workspace_comparison = async fn(req : @moonback.Request) {
+    let actor = @web_context.require_current_user(req)
+    let scope = @repository.repository_scope(
+      pool,
+      actor,
+      @web_context.repo_param(req),
+    )
+    let mr = @collaboration.require_merge_request(
+      pool,
+      scope,
+      @web_context.positive_resource_number(
+        @web_context.required_param(req, "number", "MR"),
+      ),
+    )
+    let revision = @collaboration.merge_revision(
+      pool,
+      mr,
+      version=@web_context.positive_resource_number(
+        req.query().get("version").unwrap_or(mr.version.to_string()),
+      ),
+    )
+    let (reader, dir) = @repository.open_repository_read(
+      pool,
+      root,
+      Some(actor),
+      scope,
+    )
+    defer reader.close()
+    let comparison = @gitops.revision_comparison(
+      dir,
+      revision,
+      req.query().get("commit").filter(s => !s.is_empty()),
+    )
+    if req.query().get("retry_stats") == Some("true") {
+      ignore(
+        diff_executor.retry_unavailable_statistics(
+          dir,
+          comparison.base_sha,
+          comparison.head_sha,
+        ),
+      )
+    }
+    let manifest = diff_executor.manifest(
+      dir,
+      comparison.base_sha,
+      comparison.head_sha,
+      page=@web_context.diff_page(req),
+    )
+    @repository.require_repository_read(pool, Some(actor), scope)
+    (actor, scope, mr, revision.version, manifest)
+  }
+  ctx.get("/:owner/:repo/merge-requests/:number/diff/files", async fn(
+    req,
+    res,
+  ) {
+    let (actor, scope, mr, version, manifest) = workspace_comparison(req)
+    let progress = @collaboration.merge_file_progress(
+      pool, scope, actor, mr, manifest,
+    )
+    @repository.require_repository_read(pool, Some(actor), scope)
+    res.send_json(
+      {
+        "manifest": manifest.to_json(),
+        "version": Json(version),
+        "progress": progress,
+      },
+      headers={ "Cache-Control": "no-store" },
+    )
+  })
+  ctx.get("/:owner/:repo/merge-requests/:number/diff/discussions", async fn(
+    req,
+    res,
+  ) {
+    let (actor, scope, mr, _, manifest) = workspace_comparison(req)
+    guard manifest.files
+      .iter()
+      .find_first(file => file.id == req.query().get("file_id").unwrap_or(""))
+      is Some(file) &&
+      file.path_error is None else {
+      raise @domain.NotFound(message="file is not on this comparison page")
+    }
+    let cursor = req
+      .query()
+      .get("after")
+      .map(@web_context.positive_resource_number)
+      .unwrap_or(0L)
+    let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}"
+    let csrf = @web_context.request_form_token(req, "merge-requests")
+    let contributor = @repository.can_access_repository(
+      pool,
+      actor,
+      scope.repo,
+      Write,
+    )
+    let manager = @identity.can_manage_team(pool, actor, scope.team_id)
+    let fragments : Array[@moonback.Html] = []
+    let mut next : Int64? = None
+    if req.query().get("discussion") is Some(value) {
+      let id = @web_context.positive_resource_number(value)
+      let thread = @collaboration.merge_discussion(pool, scope, actor, mr, id)
+      guard thread.anchor is Some(anchor) &&
+        anchor.base_sha == manifest.base_sha &&
+        anchor.head_sha == manifest.head_sha &&
+        anchor.old_path == file.old_path &&
+        anchor.new_path == file.new_path else {
+        raise @domain.NotFound(message="discussion is not on this file")
+      }
+      let replies = @collaboration.merge_discussion_replies_after(
+        pool, scope, actor, mr, id, cursor,
+      )
+      for i, reply in replies {
+        if i < 50 {
+          fragments.push(
+            render_discussion_comment(
+              scope.repo,
+              base,
+              csrf,
+              actor,
+              reply,
+              id,
+              contributor,
+              manager,
+              None,
+              mr.version,
+            ),
+          )
+        }
+      }
+      if replies.length() > 50 {
+        next = Some(replies[49].id)
+      }
+    } else {
+      let threads = @collaboration.merge_file_discussions(
+        pool,
+        scope,
+        actor,
+        mr,
+        manifest,
+        file,
+        after=cursor,
+      )
+      for i, thread in threads {
+        if i < 50 {
+          fragments.push(
+            render_merge_discussion(
+              scope.repo,
+              base,
+              csrf,
+              actor,
+              thread,
+              contributor,
+              manager,
+              true,
+              1L,
+            ),
+          )
+        }
+      }
+      if threads.length() > 50 {
+        next = Some(threads[49].id)
+      }
+    }
+    @repository.require_repository_read(pool, Some(actor), scope)
+    res.send_html(
+      @moonback.Html(b => {
+        b <+
+          "<div data-discussion-page data-comparison=\"\{manifest.comparison_id}\" data-next=\"\{next.map(n => n.to_string()).unwrap_or("")}\">"
+        for fragment in fragments {
+          b <+ "\{fragment}"
+        }
+        b <+ "</div>"
+      }),
+      headers={ "Cache-Control": "no-store" },
+    )
+  })
+  ctx.post("/:owner/:repo/merge-requests/:number/viewed", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = @repository.repository_scope(
+      pool,
+      actor,
+      @web_context.repo_param(req),
+    )
+    let mr = @collaboration.require_merge_request(
+      pool,
+      scope,
+      @web_context.positive_resource_number(
+        @web_context.required_param(req, "number", "MR"),
+      ),
+    )
+    let form = @web_context.protected_form(req, "merge-requests")
+    let version = @web_context.positive_resource_number(
+      form.get("version").unwrap_or(""),
+    )
+    let page = @string.parse_int(form.get("page").unwrap_or("1")) catch {
+      _ => raise @domain.BadRequest(message="invalid diff page")
+    }
+    let context = @string.parse_int(form.get("context_lines").unwrap_or("3")) catch {
+      _ => raise @domain.BadRequest(message="invalid context lines")
+    }
+    let options = @gitops.diff_options(
+      mode=form.get("mode").unwrap_or("lexical"),
+      ignore_comments=form.get("ignore_comments").unwrap_or("true"),
+      ignore_tests=form.get("ignore_tests").unwrap_or("true"),
+      context_lines=context,
+    )
+    let state = form.get("viewed").unwrap_or("")
+    guard state == "true" || state == "false" else {
+      raise @domain.BadRequest(message="invalid Viewed state")
+    }
+    let commit = form.get("commit").filter(s => !s.is_empty())
+    let file_id = form.get("file_id").unwrap_or("")
+    let (reader, dir) = @repository.open_repository_read(
+      pool,
+      root,
+      Some(actor),
+      scope,
+    )
+    defer reader.close()
+    @collaboration.set_merge_file_viewed_from_comparison(
+      pool,
+      scope,
+      actor,
+      mr,
+      dir,
+      diff_executor,
+      version,
+      commit,
+      page,
+      file_id,
+      state == "true",
+    )
+    @repository.require_repository_read(pool, Some(actor), scope)
+    if form.get("format") == Some("json") {
+      res.send_json({ "file_id": file_id, "viewed": state == "true" }, headers={
+        "Cache-Control": "no-store",
+      })
+    } else {
+      res.send_void(
+        status=303,
+        headers=@web_context.private_page_headers(
+          location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}?tab=changes&version=\{version}&commit=\{commit.unwrap_or("")}&page=\{page}&file_id=\{file_id}&mode=\{options.mode}&ignore_comments=\{options.ignore_comments.to_string()}&ignore_tests=\{options.ignore_tests.to_string()}&context_lines=\{context}#diff-code",
+        ),
+      )
+    }
+  })
   ctx.get("/:owner/:repo/merge-requests/:number/diff", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let scope = @repository.repository_scope(
@@ -432,6 +677,15 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           try {
             if diff_enabled {
               let options = @web_context.structured_diff_options(req)
+              if req.query().get("retry_stats") == Some("true") {
+                ignore(
+                  diff_executor.retry_unavailable_statistics(
+                    git_dir,
+                    selected.base_sha,
+                    selected.head_sha,
+                  ),
+                )
+              }
               let manifest = diff_executor.manifest(
                 git_dir,
                 selected.base_sha,
@@ -467,6 +721,13 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                   page_url,
                   view_url~,
                   toolbar_target="mr-diff-toolbar",
+                  progress=@collaboration.merge_file_progress(
+                    pool, scope, actor, mr, manifest,
+                  ),
+                  viewed_url=base + "/viewed",
+                  csrf=@web_context.request_form_token(req, "merge-requests"),
+                  version=revision.version.to_string(),
+                  commit=selected_commit.unwrap_or(""),
                 ),
               )
               diff_toolbar = Some(

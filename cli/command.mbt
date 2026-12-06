@@ -46,9 +46,10 @@ fn command_option_names() -> Array[String] {
     "server", "token-file", "repo", "page", "status", "filter", "title", "body-file",
     "file", "delivery", "source", "target", "version", "edit-version", "decision",
     "reviewer", "comment", "format", "file-id", "mode", "ignore-comments", "ignore-tests",
-    "document-id", "hunk-id", "diff-page", "commit", "path", "side", "start-line",
-    "end-line", "discussion", "state-version", "assignee", "workflow", "inputs-file",
-    "jobs", "runner-group", "branch", "attempt", "after", "visibility", "key-file",
+    "context-lines", "document-id", "hunk-id", "diff-page", "commit", "path", "side",
+    "start-line", "end-line", "discussion", "state-version", "assignee", "workflow",
+    "inputs-file", "jobs", "runner-group", "branch", "attempt", "after", "visibility",
+    "key-file",
   ]
 }
 
@@ -100,7 +101,7 @@ fn action_options(group : String, action : String) -> Array[String] {
     ("mr", "diff") =>
       [
         "version", "commit", "format", "file-id", "page", "mode", "ignore-comments",
-        "ignore-tests",
+        "ignore-tests", "context-lines",
       ]
     ("mr", "comment") => ["version", "body-file"]
     ("mr", "review") => ["version", "decision", "body-file"]
@@ -116,7 +117,7 @@ fn action_options(group : String, action : String) -> Array[String] {
       [
         "version", "commit", "path", "side", "start-line", "end-line", "body-file",
         "document-id", "file-id", "hunk-id", "diff-page", "mode", "ignore-comments",
-        "ignore-tests",
+        "ignore-tests", "context-lines",
       ]
     ("mr", "reply") => ["discussion", "body-file"]
     ("mr", "resolve-discussion" | "reopen-discussion") =>

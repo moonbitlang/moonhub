@@ -13,7 +13,7 @@ unless `format=structured` is explicit. Semantic options never affect patches.
 
 Structured requests accept `version`, optional `commit`, `page` (1-based),
 `mode=lexical|ast|line`, `ignore_comments=true|false` and
-`ignore_tests=true|false`. A manifest contains protocol/engine versions,
+`ignore_tests=true|false`, and optional `context_lines=0..20000` (default 3). A manifest contains protocol/engine versions,
 `comparison_id`, fixed `base_sha`/`head_sha`, MR `version`, up to 100 `files`
 and `has_more`. Generated interface files sort first, then paths sort lexically.
 Filtering never removes files from this list. Git records are parsed as bounded
@@ -40,7 +40,8 @@ moonhub mr diff 12 --version 3 --format structured --json
 moonhub mr diff 12 --version 3 --format structured --file-id FILE_ID --mode ast --ignore-tests false
 ```
 
-`--page` selects the file page. Without `--json`, the CLI prints the file list or
+`--page` selects the file page; `--context-lines` selects bounded context for
+structured diffs and inline comments (MCP uses `context_lines`). Without `--json`, the CLI prints the file list or
 declarations and original file line numbers, with terminal control characters
 removed. `moonhub_get_merge_request_diff` accepts the same optional snake-case
 parameters. Calling the MCP tool with its original parameters retains its patch
@@ -59,7 +60,7 @@ newline metadata are independent of hunks, as are Git modes and renames. An
 empty hunk list does not mean that a file did not change.
 
 Structured inline comments submit `document_id`, `file_id`, `hunk_id`,
-`diff_page`, `mode`, `ignore_comments`, `ignore_tests`, plus the existing
+`diff_page`, `mode`, `ignore_comments`, `ignore_tests`, `context_lines`, plus the existing
 `version`, optional `commit`, `path`, `side`, `start_line`, `end_line` and `body`.
 Use the **effective options** from the file response. CLI flags use hyphens.
 MCP's `moonhub_comment_merge_request` accepts these fields too; specifying
@@ -112,7 +113,7 @@ does not import MoonDiff's computation packages.
 | Retained stderr | 64 KiB, then continue draining |
 | Shared manifest / file LRU | Capacity budget only; no entry-count limit |
 | Git manifest output | 16 MiB |
-| Context / graph budget | 3 / 3,000,000 |
+| Default context / graph budget | 3 / 3,000,000 |
 
 Compose forwards all five environment settings to the Web container. For the
 production deployment, set overrides in the operator-owned
@@ -182,7 +183,7 @@ counted repeatedly. The estimates are:
 | --- | --- |
 | String `s`, written `S(s)` below | `32 + 2 × s.length()` (UTF-16 code units) |
 | Serialized diff document | `S(document)` |
-| Manifest | `64 + 8 × array.capacity()`, plus `128` per file and `S(s)` for every string field, including a present `path_error` |
+| Manifest | `64 + 8 × array.capacity()`, plus `192` per file and `S(s)` for every string field, including present `path_error` and `stats_status` |
 | Cache entry | `128 + S(key) + value estimate` |
 | Nonempty hash index | `64 + 16 × reserved entry count`, allowing for unused buckets |
 | Empty cache | Zero; reset to a map reserving four entries |
@@ -217,7 +218,14 @@ be retained, including when caching is disabled; replacement is not an eviction.
 No persistent process pool is used.
 
 Browser files load when expanded and near the viewport, with at most two active
-requests per view. Mode changes and disconnection abort the old generation;
+body requests per view. The directory loads all manifest pages internally, while
+server and no-JavaScript URLs retain their 100-file pagination. The body order
+keeps generated `.mbti` files first; the directory groups paths in folders.
+Search includes both rename paths. Directory loading and failures remain visible
+until the comparison index is complete. Outside the viewport, file bodies release
+their documents and syntax tokens, retaining a measured-height placeholder.
+Selection, active editors, uploads and unsent replies keep their bodies mounted.
+The browser document LRU has a conservative 32 MiB retained-memory budget. Mode changes and disconnection abort the old generation;
 obsolete results cannot replace it. React owns the custom element's appended
 subtree; Rabbita owns page navigation. Shiki coloring runs in a browser worker
 and preserves the server's row alignment and changed spans. SSR provides linked
@@ -241,3 +249,50 @@ capacity measurements. The noncooperative worker regression additionally checks
 that another Git operation completes while the CPU-bound worker is still running
 and that timeout/cancellation leave no live process. Keep the conservative
 single-task default until larger representative repositories have been measured.
+
+## Files changed workspace
+
+The Changes and commit pages share a file tree, continuous diff, local toolbar,
+sticky file headers, Unified/Split layout, and automatic line wrapping. Narrow
+screens use a file drawer; Escape closes it and returns focus. File and change
+navigation stop at comparison boundaries. Copied links carry fixed comparison,
+file page and opaque file identity; refresh and browser history restore them.
+
+`GET …/diff/files?page=N` in each feature returns `manifest`, with `total_files`
+and original Git numstat counts. Statistics use a bounded, NUL-delimited read
+inside the shared manifest budget/deadline and match byte-exact rename paths.
+They describe **raw text changes**, independently of algorithm and filters.
+`stats_status` distinguishes `text`, `binary`, and `unavailable`; absent counts
+are never displayed as zero. The PR response also includes current-user
+`progress`, which is never stored in shared Git caches.
+
+PR `POST …/viewed` accepts CSRF token, `version`, optional `commit`, `page`,
+`file_id`, and `viewed=true|false`. This personal operation requires repository
+read access. It resolves the file from the authorized comparison before an
+idempotent insert/delete. Marks follow the same path/mode/blob identity across
+PR versions; algorithm and filter changes do not invalidate them. Only explicit
+marks count. A successful mark collapses a clean file; drafts and uploads keep
+the editor. Failed saves restore the prior state. Native forms work without JS.
+Commit workspaces do not offer Viewed or PR reviews.
+
+PR `GET …/diff/discussions` pins version/commit/page/file and accepts an `after`
+thread-ID cursor. It returns a server-rendered fragment with comparison identity
+and a continuation cursor, in ascending discussion ID order, up to 50 threads.
+`discussion=ID&after=REPLY_ID` pages replies independently in batches of 50.
+Existing forms, permissions, Markdown, drafts and upload behavior remain active
+when discussions are moved into source rows. Hidden/unmatched contexts retain a
+separate entry. Deep links can reveal files hidden by personal Viewed filters.
+
+Context expansion adds 20 lines or requests the full bounded source, preserving
+algorithm and filters. Context participates in worker requests, effective options,
+document identity, caches, comment forms and anchor validation. Token declarations
+already shown in full have no ineffective expansion control. Failed expansion
+retains readable content. An unsent draft always keeps its original identity and
+coordinates even when the surrounding view changes. Worker startup probes this
+capability; old requests retain three context lines and existing stored anchors.
+
+Statistics have their own timeout (at most two seconds, within the manifest
+execution deadline), so an unavailable count can still return a navigable index.
+`retry_stats=true` on file-index or page reads evicts only a manifest with
+unavailable statistics, accounting for its retained memory before recomputing.
+Complete manifests remain cached. Both enhanced and native views offer a retry.

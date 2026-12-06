@@ -192,7 +192,7 @@ async test "queued inline diff leaves ordinary HTTP requests and repository writ
         dir,
         manifest,
         file.id,
-        @gitops.diff_options(mode="line"),
+        @gitops.diff_options(mode="line", context_lines=23),
       )
       let document = reference.document.unwrap()
       let body : Json = {
@@ -208,6 +208,7 @@ async test "queued inline diff leaves ordinary HTTP requests and repository writ
         "mode": "line",
         "ignore_comments": "false",
         "ignore_tests": "false",
+        "context_lines": "23",
       }
       executor.slots.acquire()
       let mut held = true

@@ -68,7 +68,7 @@ jobs:
         run: |
           specs=()
           if [ "$REPOSITORY_NAVIGATION_ONLY" = true ]; then
-            specs=(tests/repository-tree-history.spec.ts tests/repository-ux.spec.ts)
+            specs=(tests/repository-tree-history.spec.ts tests/repository-ux.spec.ts tests/structured-diff.spec.ts tests/files-workspace.spec.ts)
           fi
           node js/scripts/browser-server.mjs > "$RUNNER_TEMP/moonhub-browser-fixture.log" 2>&1 &
           fixture_pid=$!

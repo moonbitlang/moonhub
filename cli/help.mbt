@@ -56,6 +56,8 @@ fn option_description(name : String, group~ : String = "") -> String {
       "Structured diff filter, explicit true or false (not a flag)."
     "ignore-tests" =>
       "Structured diff filter, explicit true or false (not a flag)."
+    "context-lines" =>
+      "Structured diff context lines: 0–20000 (default 3); retain this value for inline comments."
     "document-id" =>
       "Document ID from a structured file diff; retain its effective options."
     "hunk-id" => "Hunk ID from the structured file diff being commented on."

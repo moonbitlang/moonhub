@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub/gitops",
   "hackwaly/moonhub/repository",
   "moonbitlang/async",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -70,6 +71,12 @@ pub fn merge_discussion(@database.Database, @repository.RepositoryScope, @domain
 
 pub fn merge_discussion_comment_page(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64) -> Int64 raise
 
+pub fn merge_discussion_replies_after(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64) -> Array[MergeActivity] raise
+
+pub fn merge_file_discussions(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @gitops.DiffManifest, @gitops.DiffFile, after? : Int64) -> Array[MergeDiscussion] raise
+
+pub fn merge_file_progress(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @gitops.DiffManifest) -> @json.Json raise
+
 pub fn merge_list_metadata(@database.Database, @repository.RepositoryScope, Array[MergeRequest]) -> Map[Int64, MergeListMeta] raise
 
 pub fn merge_review_counts(@database.Database, @repository.RepositoryScope, MergeRequest) -> (Int64, Int64) raise
@@ -121,6 +128,10 @@ pub async fn save_branch_rule(@database.Database, @repository.RepositoryScope, S
 pub fn set_merge_comment_deleted(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64, Bool) -> Unit raise
 
 pub fn set_merge_discussion_resolved(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64, Bool) -> Unit raise
+
+pub fn set_merge_file_viewed(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @gitops.DiffFile, Bool) -> Unit raise
+
+pub async fn set_merge_file_viewed_from_comparison(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, String, @gitops.DiffExecutor, Int64, String?, Int32, String, Bool) -> Unit
 
 pub fn set_notification_email(@database.Database, @domain.CurrentUser, Bool) -> Unit raise
 

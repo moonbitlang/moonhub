@@ -10,6 +10,9 @@ pub struct DiffFile {
   old_blob : String
   new_blob : String
   path_error : String?
+  additions : Int32?
+  deletions : Int32?
+  stats_status : String?
 }
 
 ///|
@@ -28,6 +31,7 @@ pub struct DiffManifest {
   head_sha : String
   page : Int32
   has_more : Bool
+  total_files : Int32?
   files : Array[DiffFile]
 }
 
@@ -81,8 +85,11 @@ pub fn diff_options(
   mode~ : String = "lexical",
   ignore_comments~ : String = "true",
   ignore_tests~ : String = "true",
+  context_lines~ : Int32 = 3,
 ) -> @diff_protocol.Options raise {
-  guard ["lexical", "ast", "line"].contains(mode) &&
+  guard context_lines >= 0 &&
+    context_lines <= @diff_protocol.line_limit &&
+    ["lexical", "ast", "line"].contains(mode) &&
     ["true", "false"].contains(ignore_comments) &&
     ["true", "false"].contains(ignore_tests) else {
     raise @domain.BadRequest(message="invalid structured diff options")
@@ -91,6 +98,7 @@ pub fn diff_options(
     mode~,
     ignore_comments=ignore_comments == "true",
     ignore_tests=ignore_tests == "true",
+    context_lines~,
   )
 }
 
@@ -146,6 +154,7 @@ pub async fn DiffExecutor::file(
       mode="line",
       ignore_comments=false,
       ignore_tests=false,
+      context_lines=options.context_lines.unwrap_or(3),
     )
   } else {
     options

@@ -112,3 +112,36 @@ test "UTF-8 byte size is bounded separately from the line count" {
   })
   assert_true(response.error == Some("source limit exceeded"))
 }
+
+///|
+test "expanded context retains source coordinates and default semantic options" {
+  let old = Array::makei(80, i => "line \{i}").join("\n")
+  let new = old.replace(old="line 40", new="changed 40")
+  let calculate = (context : Int32) => {
+    @compute.compute({
+      protocol: @protocol.protocol_version,
+      old_path: "a.txt",
+      new_path: "a.txt",
+      old_source: Some(old),
+      new_source: Some(new),
+      options: @protocol.Options::new(context_lines=context),
+    }).document.unwrap()
+  }
+  let compact = calculate(3)
+  let expanded = calculate(23)
+  let full = calculate(20000)
+  assert_eq(compact.sections[0].hunks[0].rows.length(), 7)
+  assert_eq(expanded.sections[0].hunks[0].rows.length(), 47)
+  assert_eq(full.sections[0].hunks[0].rows.length(), 80)
+  assert_eq(expanded.sections[0].hunks[0].rows[0].old.unwrap().number, 18)
+  let defaults = @protocol.Options::new()
+  assert_eq(defaults.mode, "lexical")
+  assert_true(defaults.ignore_comments && defaults.ignore_tests)
+  assert_eq(defaults.context_lines.unwrap_or(3), 3)
+  let legacy : @protocol.Options = @json.from_json({
+    "mode": "lexical",
+    "ignore_comments": true,
+    "ignore_tests": true,
+  })
+  assert_true(defaults == legacy)
+}

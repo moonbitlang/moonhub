@@ -36,6 +36,7 @@ pub fn structured_diff_options(
     mode=req.query().get("mode").unwrap_or("lexical"),
     ignore_comments=req.query().get("ignore_comments").unwrap_or("true"),
     ignore_tests=req.query().get("ignore_tests").unwrap_or("true"),
+    context_lines=diff_context_lines(req.query().get("context_lines")),
   )
 }
 
@@ -88,6 +89,18 @@ pub fn diff_selection(
       mode=form.get("mode").unwrap_or("lexical"),
       ignore_comments=form.get("ignore_comments").unwrap_or("true"),
       ignore_tests=form.get("ignore_tests").unwrap_or("true"),
+      context_lines=diff_context_lines(form.get("context_lines")),
     ),
   })
+}
+
+///|
+fn diff_context_lines(value : String?) -> Int32 raise {
+  let count = @string.parse_int(value.unwrap_or("3")) catch {
+    _ => raise @domain.BadRequest(message="invalid context lines")
+  }
+  guard count >= 0 && count <= 20000 else {
+    raise @domain.BadRequest(message="invalid context lines")
+  }
+  count
 }

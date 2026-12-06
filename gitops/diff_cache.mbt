@@ -24,8 +24,8 @@ async fn DiffCacheValue::retained_bytes(self : DiffCacheValue) -> Int64 {
         if i % 256 == 0 {
           @async.sleep(0)
         }
-        // File/option overhead: 128 bytes, plus every retained string field.
-        size += 128L +
+        // File/option overhead: 192 bytes, plus every retained string field.
+        size += 192L +
           diff_string_bytes(file.id) +
           diff_string_bytes(file.status) +
           diff_string_bytes(file.old_path) +
@@ -34,6 +34,9 @@ async fn DiffCacheValue::retained_bytes(self : DiffCacheValue) -> Int64 {
           diff_string_bytes(file.new_mode) +
           diff_string_bytes(file.old_blob) +
           diff_string_bytes(file.new_blob)
+        if file.stats_status is Some(status) {
+          size += diff_string_bytes(status)
+        }
         if file.path_error is Some(message) {
           size += diff_string_bytes(message)
         }

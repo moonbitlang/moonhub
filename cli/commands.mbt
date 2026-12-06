@@ -448,7 +448,9 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
         option(matches, "commit")
         .map(commit => "&commit=" + escape(commit))
         .unwrap_or("") +
-        ["format", "file-id", "mode", "ignore-comments", "ignore-tests"]
+        [
+          "format", "file-id", "mode", "ignore-comments", "ignore-tests", "context-lines",
+        ]
         .iter()
         .filter_map(name => {
           option(matches, name).map(value => {
@@ -495,7 +497,7 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
       for
         key in [
           "document-id", "file-id", "hunk-id", "diff-page", "mode", "ignore-comments",
-          "ignore-tests",
+          "ignore-tests", "context-lines",
         ] {
         if option(matches, key) is Some(value) {
           fields.set(key.replace(old="-", new="_"), Json(value))

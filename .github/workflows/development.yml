@@ -52,10 +52,12 @@ jobs:
           npm ci --prefix js --no-audit --no-fund
           npm run build --prefix js
           npm run check --prefix js
+      - name: Build diff worker for Web test fixtures
+        run: moon build --target native --strip -j 1 --deny-warn cmd/moonhub-diff-worker
       - name: Test core Linux packages
         run: |
           moon test --target native --strip -j 1 --deny-warn \
-            cli domain filelock repository pipeline/protocol pipeline/workflow \
+            cli domain filelock repository database collaboration gitops diff/compute pipeline/protocol pipeline/workflow \
             runner/platform web/context web/views/auth
       - name: Test CI and tooling scripts
         run: |
@@ -69,8 +71,6 @@ jobs:
           npm ci --prefix runner/actions --ignore-scripts --no-audit --no-fund
           moon test --target native --strip -j 1 --deny-warn runner --filter 'implicit checkout*'
           moon test --target native --strip -j 1 --deny-warn gitops --filter 'tree history*'
-      - name: Build diff worker for Web test fixtures
-        run: moon build --target native --strip -j 1 --deny-warn cmd/moonhub-diff-worker
       - name: Test repository and pipeline Web routes
         run: |
           node --test runner/actions/dependencies.test.mjs

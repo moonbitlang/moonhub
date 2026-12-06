@@ -146,19 +146,22 @@ async test "UTF16 strings and manifest allocated capacity are counted without JS
     new_mode: "100755",
     old_blob: "a".repeat(40),
     new_blob: "b".repeat(40),
+    additions: None,
+    deletions: None,
+    stats_status: None,
     path_error: Some("错误😀"),
   }
   let files : Array[DiffFile] = Array(capacity=32)
   files.push(file)
   // Eight strings: 256 + 2 * 98. Optional error: 32 + 2 * 4.
-  assert_eq(Manifest(files).retained_bytes(), 64L + 256L + 128L + 452L + 40L)
+  assert_eq(Manifest(files).retained_bytes(), 64L + 256L + 192L + 452L + 40L)
   let compact = [file]
   assert_eq(
     Manifest(files).retained_bytes() - Manifest(compact).retained_bytes(),
     8L * (files.capacity() - compact.capacity()).to_int64(),
   )
   files[0] = { ..file, path_error: None, }
-  assert_eq(Manifest(files).retained_bytes(), 64L + 256L + 128L + 452L)
+  assert_eq(Manifest(files).retained_bytes(), 64L + 256L + 192L + 452L)
 }
 
 ///|
@@ -230,6 +233,9 @@ async test "manifest memory accounting yields and remains inside the execution d
     new_mode: "100644",
     old_blob: "",
     new_blob: "",
+    additions: None,
+    deletions: None,
+    stats_status: None,
     path_error: None,
   }
   let files = Array::make(100000, file)

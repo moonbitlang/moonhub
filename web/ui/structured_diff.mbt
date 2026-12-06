@@ -1,5 +1,9 @@
 ///|
 fn diff_option_query(options : @diff_protocol.Options) -> String {
+  let context = options.context_lines
+    .map(n => "&context_lines=" + n.to_string())
+    .unwrap_or("")
+  context +
   "&mode=\{options.mode}&ignore_comments=\{(options.ignore_comments).to_string()}&ignore_tests=\{(options.ignore_tests).to_string()}"
 }
 
@@ -103,14 +107,17 @@ pub fn render_diff_options(
   options : @diff_protocol.Options,
   view_url : String,
 ) -> @moonback.Html {
+  let context = options.context_lines
+    .map(n => "&context_lines=" + n.to_string())
+    .unwrap_or("")
   Html(b => {
     b <+ "<nav aria-label=\"Diff options\">"
     for mode in ["lexical", "ast", "line"] {
       b <+
-        "<a href=\"\{view_url}&amp;mode=\{mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}#diff-code\">\{mode}</a> "
+        "<a href=\"\{view_url}&amp;mode=\{mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}\{context}#diff-code\">\{mode}</a> "
     }
     b <+
-      "<a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(!options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}#diff-code\">Ignore comments: \{(options.ignore_comments).to_string()}</a> <a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(!options.ignore_tests).to_string()}#diff-code\">Ignore tests: \{(options.ignore_tests).to_string()}</a></nav>"
+      "<a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(!options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}\{context}#diff-code\">Ignore comments: \{(options.ignore_comments).to_string()}</a> <a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(!options.ignore_tests).to_string()}\{context}#diff-code\">Ignore tests: \{(options.ignore_tests).to_string()}</a></nav>"
   })
 }
 
@@ -125,11 +132,16 @@ pub fn render_structured_diff(
   page_url : String,
   view_url~ : String,
   toolbar_target~ : String = "",
+  progress~ : Json = {},
+  viewed_url~ : String = "",
+  csrf~ : String = "",
+  version~ : String = "",
+  commit~ : String = "",
 ) -> @moonback.Html {
   let query = diff_option_query(options)
   Html(b => {
     b <+
-      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
+      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{progress.stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-version=\"\{version}\" data-commit=\"\{commit}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
     if toolbar_target.is_empty() {
       b <+ "\{render_diff_options(options, view_url)}"
     }
@@ -138,6 +150,30 @@ pub fn render_structured_diff(
       let single = file.status == "A" || file.status == "D"
       b <+
         "<li><a href=\"\{page_url}&amp;file_id=\{file.id}&amp;page=\{manifest.page.to_string()}\{query}#diff-code\">\{if single { "" } else { file.status + ": " }}\{if file.new_path.is_empty() { file.old_path } else { file.new_path }}</a>"
+      if file.stats_status == Some("text") {
+        b <+
+          " <span title=\"Raw text changes\">+\{(file.additions.unwrap_or(0)).to_string()} −\{(file.deletions.unwrap_or(0)).to_string()}</span>"
+      } else {
+        b <+
+          " <span>Raw text changes: \{file.stats_status.unwrap_or("unavailable")}</span>"
+        if file.stats_status == Some("unavailable") {
+          b <+
+            " <a href=\"\{view_url}&amp;retry_stats=true#diff-code\">Retry statistics</a>"
+        }
+      }
+      if !viewed_url.is_empty() {
+        let viewed = match progress {
+          Object(entries) =>
+            match entries.get(file.id) {
+              Some(Object(fields)) =>
+                fields.get("viewed") == Some(Json::boolean(true))
+              _ => false
+            }
+          _ => false
+        }
+        b <+
+          "<form method=\"post\" action=\"\{viewed_url}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version}\"><input type=\"hidden\" name=\"commit\" value=\"\{commit}\"><input type=\"hidden\" name=\"page\" value=\"\{manifest.page.to_string()}\"><input type=\"hidden\" name=\"file_id\" value=\"\{file.id}\"><input type=\"hidden\" name=\"mode\" value=\"\{options.mode}\"><input type=\"hidden\" name=\"ignore_comments\" value=\"\{options.ignore_comments.to_string()}\"><input type=\"hidden\" name=\"ignore_tests\" value=\"\{options.ignore_tests.to_string()}\"><input type=\"hidden\" name=\"context_lines\" value=\"\{options.context_lines.unwrap_or(3).to_string()}\"><input type=\"hidden\" name=\"viewed\" value=\"\{(!viewed).to_string()}\"><button type=\"submit\">\{if viewed { "Mark unviewed" } else { "Mark viewed" }}</button></form>"
+      }
       if !single && file.old_mode != file.new_mode {
         b <+ " · Mode: \{file.old_mode} → \{file.new_mode}"
       }

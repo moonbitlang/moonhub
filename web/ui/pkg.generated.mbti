@@ -8,6 +8,7 @@ import {
   "hackwaly/moonhub/gitops",
   "hackwaly/moonhub/identity",
   "hackwaly/moonhub/repository",
+  "moonbitlang/core/json",
   "moonbitlang/moonback",
 }
 
@@ -38,7 +39,7 @@ pub fn render_repo_nav(@domain.RepoId, String, String?, https_url? : String?, co
 
 pub fn render_secret_variable_tabs(@domain.RepoId, String, Bool) -> @moonback.Html
 
-pub fn render_structured_diff(@gitops.DiffManifest, @gitops.FileDiff?, @protocol.Options, String, String, view_url~ : String, toolbar_target? : String) -> @moonback.Html
+pub fn render_structured_diff(@gitops.DiffManifest, @gitops.FileDiff?, @protocol.Options, String, String, view_url~ : String, toolbar_target? : String, progress? : @json.Json, viewed_url? : String, csrf? : String, version? : String, commit? : String) -> @moonback.Html
 
 pub fn render_team_repositories(@identity.TeamSummary, Array[@repository.TeamRepository], Bool) -> @moonback.Html
 

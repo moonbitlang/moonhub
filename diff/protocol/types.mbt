@@ -40,6 +40,7 @@ pub(all) struct Options {
   mode : String
   ignore_comments : Bool
   ignore_tests : Bool
+  context_lines : Int32?
 }
 
 ///|
@@ -47,8 +48,18 @@ pub fn Options::new(
   mode~ : String = "lexical",
   ignore_comments~ : Bool = true,
   ignore_tests~ : Bool = true,
+  context_lines~ : Int32 = 3,
 ) -> Options {
-  { mode, ignore_comments, ignore_tests, }
+  {
+    mode,
+    ignore_comments,
+    ignore_tests,
+    context_lines: if context_lines == 3 {
+      None
+    } else {
+      Some(context_lines)
+    },
+  }
 }
 
 ///|

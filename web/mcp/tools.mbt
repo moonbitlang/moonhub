@@ -235,7 +235,7 @@ fn tool_catalog() -> Array[Tool] {
       required: ["repository", "number"],
       optional: [
         "version", "commit", "format", "file_id", "page", "mode", "ignore_comments",
-        "ignore_tests",
+        "ignore_tests", "context_lines",
       ],
     },
     {
@@ -350,7 +350,7 @@ fn tool_catalog() -> Array[Tool] {
       required: ["repository", "number", "version", "body"],
       optional: [
         "commit", "path", "side", "start_line", "end_line", "document_id", "file_id",
-        "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests",
+        "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests", "context_lines",
       ],
     },
     {
@@ -684,6 +684,11 @@ async fn invoke_tool(
                   fallback="true",
                 ),
                 ignore_tests=string_arg(args, "ignore_tests", fallback="true"),
+                context_lines=@string.parse_int(
+                  string_arg(args, "context_lines", fallback="3"),
+                ) catch {
+                  _ => raise @domain.BadRequest(message="invalid context lines")
+                },
               ),
               page=page.to_int(),
               file_id=string_arg(args, "file_id", fallback=""),
@@ -908,7 +913,7 @@ async fn invoke_tool(
         for
           key in [
             "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments",
-            "ignore_tests",
+            "ignore_tests", "context_lines",
           ] {
           if args.contains(key) {
             fields.set(key, string_arg(args, key))

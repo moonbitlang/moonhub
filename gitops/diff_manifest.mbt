@@ -65,7 +65,10 @@ async fn sort_diff_files(files : Array[DiffFile]) -> Array[DiffFile] {
 }
 
 ///|
-async fn parse_diff_files(raw : Bytes) -> Array[DiffFile] {
+async fn parse_diff_files(
+  raw : Bytes,
+  stats~ : Map[String, (Int32?, Int32?, String)] = Map([]),
+) -> Array[DiffFile] {
   let fields : Array[BytesView] = []
   let mut start = 0
   for i in 0..<raw.length() {
@@ -103,6 +106,10 @@ async fn parse_diff_files(raw : Bytes) -> Array[DiffFile] {
       new_bytes = fields[i]
       i += 1
     }
+    let stat_key = @crypto.bytes_to_hex_string(old_bytes.to_owned()) +
+      ":" +
+      @crypto.bytes_to_hex_string(new_bytes.to_owned())
+    let stat = stats.get(stat_key).unwrap_or((None, None, "unavailable"))
     let old_bytes = if status == "A" { b""[:] } else { old_bytes }
     let new_bytes = if status == "D" { b""[:] } else { new_bytes }
     let (old_path, old_error) = display_git_path(old_bytes)
@@ -142,6 +149,9 @@ async fn parse_diff_files(raw : Bytes) -> Array[DiffFile] {
       old_blob: meta[2],
       new_blob: meta[3],
       path_error,
+      additions: stat.0,
+      deletions: stat.1,
+      stats_status: Some(stat.2),
     })
   }
   sort_diff_files(files)
@@ -171,12 +181,9 @@ async fn DiffExecutor::manifest_files(
   guard valid_commit_sha(base_sha) && valid_commit_sha(head_sha) else {
     raise @domain.BadRequest(message="fixed comparison SHAs are required")
   }
-  let key = "manifest:" +
-    diff_identity([
-      @diff_protocol.protocol_version,
-      diff_comparison_id(git_dir, base_sha, head_sha, object_mode),
-    ])
+  let key = manifest_cache_key(git_dir, base_sha, head_sha, object_mode)
   let value = self.compute_cached(key, "manifest", () => {
+    let started = @async.now()
     let raw = bounded_process(
       "git",
       git_args(
@@ -191,7 +198,41 @@ async fn DiffExecutor::manifest_files(
       16777216,
     )
     self.output_bytes += raw.length().to_int64()
-    let files = parse_diff_files(raw)
+    // Both reads share the manifest execution permit and deadline. A numstat
+    // failure leaves navigable metadata with explicit unavailable statistics.
+    // Reserve the final quarter for parsing, sorting and cache accounting.
+    let stats_budget = self.deadline_ms -
+      (@async.now() - started).to_int() -
+      (self.deadline_ms / 4).max(1)
+    let stats = if stats_budget <= 0 {
+      Map([])
+    } else {
+      @async.with_timeout(
+        stats_budget.min(2000),
+        () => {
+          let output = bounded_process(
+            "git",
+            git_args(
+              git_dir,
+              [
+                "diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--find-renames",
+                base_sha, head_sha, "--",
+              ],
+              object_mode~,
+            ),
+            "",
+            16777216,
+          )
+          self.output_bytes += output.length().to_int64()
+          parse_diff_numstat(output)
+        },
+        error=DiffFailure("statistics unavailable"),
+      ) catch {
+        DiffFailure(_) | Failure(_) => Map([])
+        err => raise err
+      }
+    }
+    let files = parse_diff_files(raw, stats~)
     Manifest(files)
   })
   guard value is Manifest(files) else {
@@ -228,6 +269,7 @@ fn manifest_page(
     head_sha,
     page,
     has_more: files.length() > start + 100,
+    total_files: Some(files.length()),
     files: if start >= files.length() {
       []
     } else {
@@ -302,4 +344,113 @@ pub async fn DiffExecutor::locate_anchor(
     }
   }
   None
+}
+
+///|
+// Only the two counts are text. Paths stay byte-exact through NUL parsing,
+// including rename records whose first path is empty after the second tab.
+async fn parse_diff_numstat(
+  raw : Bytes,
+) -> Map[String, (Int32?, Int32?, String)] {
+  let fields : Array[BytesView] = []
+  let mut start = 0
+  for i in 0..<raw.length() {
+    if i % 65536 == 0 {
+      @async.sleep(0)
+    }
+    if raw[i] == 0 {
+      fields.push(raw[start:i])
+      start = i + 1
+    }
+  }
+  guard start == raw.length() else {
+    raise DiffFailure("invalid Git statistics")
+  }
+  let stats = Map([])
+  let mut i = 0
+  while i < fields.length() {
+    if i % 256 == 0 {
+      @async.sleep(0)
+    }
+    let record = fields[i]
+    let tabs : Array[Int32] = []
+    for j in 0..<record.length() {
+      if record[j] == 9 {
+        tabs.push(j)
+      }
+      if tabs.length() == 2 {
+        break
+      }
+    }
+    guard tabs.length() == 2 else {
+      raise DiffFailure("invalid Git statistics")
+    }
+    let added = diff_text(record[:tabs[0]])
+    let removed = diff_text(record[tabs[0] + 1:tabs[1]])
+    let mut old_path = record[tabs[1] + 1:]
+    let mut new_path = old_path
+    i += 1
+    if old_path.length() == 0 {
+      guard i + 1 < fields.length() else {
+        raise DiffFailure("invalid Git rename statistics")
+      }
+      old_path = fields[i]
+      new_path = fields[i + 1]
+      i += 2
+    }
+    let key = @crypto.bytes_to_hex_string(old_path.to_owned()) +
+      ":" +
+      @crypto.bytes_to_hex_string(new_path.to_owned())
+    stats[key] = if added == "-" || removed == "-" {
+      (None, None, "binary")
+    } else {
+      let a = @string.parse_int(added) catch {
+        _ => raise DiffFailure("invalid Git statistics")
+      }
+      let d = @string.parse_int(removed) catch {
+        _ => raise DiffFailure("invalid Git statistics")
+      }
+      guard a >= 0 && d >= 0 else {
+        raise DiffFailure("invalid Git statistics")
+      }
+      (Some(a), Some(d), "text")
+    }
+  }
+  stats
+}
+
+///|
+fn manifest_cache_key(
+  git_dir : String,
+  base_sha : String,
+  head_sha : String,
+  object_mode : GitObjectMode,
+) -> String {
+  "manifest:" +
+  diff_identity([
+    @diff_protocol.protocol_version,
+    diff_comparison_id(git_dir, base_sha, head_sha, object_mode),
+  ])
+}
+
+///|
+// Only incomplete statistics can be invalidated by a read-side retry. Complete
+// immutable manifests retain their normal shared cache and coalescing policy.
+pub fn DiffExecutor::retry_unavailable_statistics(
+  self : DiffExecutor,
+  git_dir : String,
+  base_sha : String,
+  head_sha : String,
+  object_mode~ : GitObjectMode = RespectReplacements,
+) -> Bool {
+  let key = manifest_cache_key(git_dir, base_sha, head_sha, object_mode)
+  guard self.cache.get(key) is Some((Manifest(files), size)) &&
+    files.any(file => file.stats_status == Some("unavailable")) else {
+    return false
+  }
+  self.cache.remove(key)
+  self.cache_bytes -= size
+  self.cache_evictions += 1
+  self.shrink_cache()
+  true
 }

@@ -169,3 +169,8 @@ task and verifies enrollment, task execution, cleanup and identity-preserving
 reinstallation without AWS. Windows 11/Hyper-V policy and fail-closed readiness
 are covered by deterministic tests; physical Windows 11 acceptance remains a
 separate deployment check documented in `windows-runner.md`.
+
+The Development required gate includes the structured-diff and Files changed
+workspace Playwright suites (including the 3,000-file fixture), and native
+migration, Viewed, Git index and pure diff regressions. The diff worker is built
+before the native suites that exercise its protocol and context capabilities.

@@ -1499,6 +1499,7 @@ async test "MCP structured diff and inline comments use the same fixed document"
       "version": Json("1"),
       "format": Json("structured"),
       "file_id": Json(file_id),
+      "context_lines": Json("23"),
     })
     guard result
       is {
@@ -1537,6 +1538,7 @@ async test "MCP structured diff and inline comments use the same fixed document"
       "mode": Json("line"),
       "ignore_comments": Json("false"),
       "ignore_tests": Json("false"),
+      "context_lines": Json("23"),
     }
     let (status, stale) = mcp_tool(
       port, token, "moonhub_comment_merge_request", args,

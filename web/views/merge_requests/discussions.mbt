@@ -122,7 +122,12 @@ fn render_merge_discussion(
       b <+
         "<li>\{render_discussion_comment(repo, base, csrf, user, reply, id, contributor, manager, conversation, latest)}</li>"
     }
-    b <+ "</ol><div class=\"mr-actions discussion-controls\">"
+    b <+ "</ol>"
+    if selected && discussion.reply_count > page * 50L {
+      b <+
+        "<button type=\"button\" class=\"secondary-button\" data-replies-more data-discussion=\"\{id.to_string()}\" data-after=\"\{discussion.replies.last().map(reply => reply.id.to_string()).unwrap_or("0")}\">Load more replies</button>"
+    }
+    b <+ "<div class=\"mr-actions discussion-controls\">"
     if discussion.can_resolve {
       let action = if discussion.resolved {
         "reopen-discussion"

@@ -509,6 +509,9 @@ fn render_merge_detail(
               b <+
                 "\{render_inline_composer(base, csrf, version.to_string(), comparison.commit.map(c => c.hash).unwrap_or(""), Map([]), None)}"
             }
+            if diff_toolbar is Some(toolbar) {
+              b <+ "\{toolbar}"
+            }
             b <+ "\{view}"
           } else if patch.is_empty() {
             b <+ "<p class=\"muted\">No file changes in this comparison.</p>"
@@ -613,8 +616,14 @@ fn render_merge_detail(
         }
         b <+ "</div>"
       }
+      if tab == "changes" {
+        b <+
+          "</div><details class=\"workspace-pr-details\"><summary>Pull request details</summary>"
+      } else {
+        b <+ "</div>"
+      }
       b <+
-        "</div><aside class=\"mr-sidebar\" aria-label=\"Pull request details\"><section class=\"mr-reviewers mr-sidebar-section\" aria-labelledby=\"mr-reviewers-heading\"><h2 id=\"mr-reviewers-heading\">Reviewers</h2>"
+        "<aside class=\"mr-sidebar\" aria-label=\"Pull request details\"><section class=\"mr-reviewers mr-sidebar-section\" aria-labelledby=\"mr-reviewers-heading\"><h2 id=\"mr-reviewers-heading\">Reviewers</h2>"
       if editable &&
         mr.status == "open" &&
         !mr.draft &&
@@ -658,13 +667,17 @@ fn render_merge_detail(
         b <+
           "<section class=\"mr-sidebar-section\"><h2>Related issue</h2><a href=\"\{@web_ui.repo_link(scope.repo)}/issues/\{mr.issue_number.to_string()}\">#\{mr.issue_number.to_string()}</a></section>"
       }
-      b <+ "</aside></div>"
+      b <+ "</aside>"
+      if tab == "changes" {
+        b <+ "</details>"
+      }
+      b <+ "</div>"
     }),
     head_end=@web_assets.repository_assets_head(
       assets,
       code_view=tab == "changes",
     ),
-    header_content=diff_toolbar,
+    header_content=None,
     current_user=Some(user),
     navigation=@web_ui.RepositoryNavigation(
       scope.repo,

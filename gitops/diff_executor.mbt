@@ -143,13 +143,16 @@ pub async fn DiffExecutor::verify(self : DiffExecutor) -> Unit {
     new_path: "",
     old_source: None,
     new_source: None,
-    options: @diff_protocol.Options::new(mode="line"),
+    options: @diff_protocol.Options::new(mode="line", context_lines=23),
   }
-  let _ = @async.with_timeout(
+  let document = @async.with_timeout(
     self.deadline_ms,
     () => self.run_worker(request),
     error=DiffFailure("diff worker startup timed out"),
   )
+  guard document.options.context_lines == Some(23) else {
+    raise DiffFailure("diff worker does not support configurable context")
+  }
 }
 
 ///|

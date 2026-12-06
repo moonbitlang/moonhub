@@ -75,10 +75,11 @@ pub(all) struct Options {
   mode : String
   ignore_comments : Bool
   ignore_tests : Bool
+  context_lines : Int32?
 }
 pub fn Options::equal(Self, Self) -> Bool
 pub fn Options::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn Options::new(mode? : String, ignore_comments? : Bool, ignore_tests? : Bool) -> Self
+pub fn Options::new(mode? : String, ignore_comments? : Bool, ignore_tests? : Bool, context_lines? : Int32) -> Self
 pub fn Options::not_equal(Self, Self) -> Bool
 pub fn Options::to_json(Self) -> @json.Json
 

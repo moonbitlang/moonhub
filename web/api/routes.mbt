@@ -704,7 +704,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
             [
               "version", "commit", "path", "side", "start_line", "end_line", "body",
               "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments",
-              "ignore_tests",
+              "ignore_tests", "context_lines",
             ]
           "reply" => ["discussion", "body"]
           "resolve-discussion" | "reopen-discussion" =>
@@ -729,7 +729,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
         for
           key in [
             "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments",
-            "ignore_tests",
+            "ignore_tests", "context_lines",
           ] {
           if body.contains(key) {
             selection_fields.set(key, field(body, key))

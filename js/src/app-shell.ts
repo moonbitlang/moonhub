@@ -199,7 +199,7 @@ function installNavigation() {
   document.addEventListener('moonhub:replace-view-url', event => {
     if (event.defaultPrevented) return;
     const source = event.target;
-    const detail = (event as CustomEvent<{ url: string }>).detail;
+    const detail = (event as CustomEvent<{ url: string; push?: boolean }>).detail;
     if (!event.cancelable || !(source instanceof HTMLElement) || !source.isConnected ||
         source !== document.querySelector('main moonhub-structured-diff') ||
         request || submitting || committing || restoringHistory !== undefined ||
@@ -212,7 +212,10 @@ function installNavigation() {
       if (url.origin !== currentURL.origin || url.pathname !== currentURL.pathname) {
         event.preventDefault(); return;
       }
-      history.replaceState(history.state, '', url);
+      if (detail.push) {
+        positions.set(historyIndex, [scrollX, scrollY]);
+        historyIndex++; history.pushState({ ...history.state, moonhub: historyIndex }, '', url);
+      } else history.replaceState(history.state, '', url);
       currentURL = url;
     } catch { event.preventDefault(); }
   });

@@ -45,11 +45,7 @@ async test "last browse waiter cancels and reaps the subprocess before returning
   @test_support.with_git_test_repo((root, _) => {
     let pid_path = root + "/process-id"
     let script = root + "/wait"
-    @fs.write_file(
-      script,
-      "#!/bin/sh\necho $$ > '\{pid_path}'\nwhile :; do :; done\n",
-    )
-    @fs.chmod(script, 0o700)
+    write_cpu_worker_fixture(script, pid_path)
     let browser = TreeHistory::new()
     let key = Count(1L, "retry")
     @async.with_task_group(group => {

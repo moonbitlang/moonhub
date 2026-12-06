@@ -24,16 +24,16 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   await commitPage(page);
   const commit = page.url();
   const header = page.locator('.site-header');
-  const algorithm = header.getByRole('group', { name: 'Diff algorithm', exact: true });
-  const layout = header.getByRole('group', { name: 'Diff layout', exact: true });
+  const algorithm = page.locator('.workspace-toolbar').getByRole('group', { name: 'Diff algorithm', exact: true });
+  const layout = page.locator('.workspace-toolbar').getByRole('group', { name: 'Diff layout', exact: true });
   await expect(algorithm.getByRole('button')).toHaveText(['Line', 'Token', 'AST']);
   await expect(layout.getByRole('button')).toHaveText(['Unified', 'Split']);
   await expect(algorithm.getByRole('button', { name: 'Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(layout.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
-  await expect(header.locator('.structured-toolbar')).toHaveCount(1);
-  await expect(page.locator('main .structured-toolbar')).toHaveCount(0);
-  await expect(header.locator('.brand-area, .breadcrumbs, .header-inbox')).toHaveCount(0);
+  await expect(page.locator('main .structured-toolbar')).toHaveCount(1);
+  await expect(header.locator('.structured-toolbar')).toHaveCount(0);
+  await expect(header.locator('.brand-area, .breadcrumbs, .header-inbox')).toHaveCount(3);
   await expect(header.getByRole('link', { name: 'moonhub home' })).toHaveAttribute('href', '/');
   await expect(header.locator('.brand [data-icon=moon]')).toBeVisible();
   await expect(header.getByLabel('Account menu', { exact: true })).toBeVisible();
@@ -67,8 +67,8 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   await expect(header.locator('.structured-toolbar')).toHaveCount(0);
   await expect(header.locator('.brand-area, .breadcrumbs, .header-inbox')).toHaveCount(3);
   await page.goBack();
-  await expect(header.locator('.structured-toolbar')).toHaveCount(1);
-  await expect(header.getByRole('button', { name: 'Line', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('main .structured-toolbar')).toHaveCount(1);
+  await expect(page.locator('.workspace-toolbar').getByRole('button', { name: 'Line', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.goto(commit);
   await expect(page.locator('.structured-toolbar')).toHaveCount(1);
   await expect(source.getByText(/Declaration order changed:/)).toBeVisible();
@@ -86,8 +86,8 @@ test('selected file remains readable without JavaScript', async ({ page, browser
   const native = await context.newPage();
   await native.goto(url.href);
   await expect(native.locator('[data-diff-fallback]')).toContainText('new 1: fn b() { 3 }');
-  await expect(native.locator('.site-header').getByRole('link', { name: 'line', exact: true })).toBeVisible();
-  await expect(native.locator('.site-header .brand-area, .site-header .breadcrumbs, .site-header .header-inbox')).toHaveCount(0);
+  await expect(native.locator('main').getByRole('link', { name: 'line', exact: true })).toBeVisible();
+  await expect(native.locator('.site-header .brand-area, .site-header .breadcrumbs, .site-header .header-inbox')).toHaveCount(3);
   await expect(native.locator('.site-header .brand [data-icon=moon]')).toBeVisible();
   await expect(native.locator('[data-diff-fallback] nav[aria-label="Diff options"]')).toHaveCount(0);
   await context.close();
@@ -122,15 +122,15 @@ test('MR inline drafts keep their document and source coordinates across mode ch
   await expect(page).toHaveURL(/\/merge-requests\/\d+$/);
   await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
   const header = page.locator('.site-header');
-  await expect(header.locator('.structured-toolbar')).toHaveCount(1);
-  await expect(page.locator('main .structured-toolbar')).toHaveCount(0);
-  await expect(header.locator('.brand-area, .breadcrumbs, .header-inbox')).toHaveCount(0);
+  await expect(page.locator('main .structured-toolbar')).toHaveCount(1);
+  await expect(header.locator('.structured-toolbar')).toHaveCount(0);
+  await expect(header.locator('.brand-area, .breadcrumbs, .header-inbox')).toHaveCount(3);
   await expect(header.getByLabel('Account menu', { exact: true })).toBeVisible();
   const native = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
   const nativePage = await native.newPage();
   await nativePage.goto(page.url());
-  await expect(nativePage.locator('.site-header').getByRole('navigation', { name: 'Diff options', exact: true })).toBeVisible();
-  await expect(nativePage.locator('.site-header .breadcrumbs, main nav[aria-label="Diff options"]')).toHaveCount(0);
+  await expect(nativePage.locator('main').getByRole('navigation', { name: 'Diff options', exact: true })).toBeVisible();
+  await expect(nativePage.locator('main nav[aria-label="Diff options"]')).toHaveCount(1);
   await native.close();
   await page.getByRole('button', { name: 'new line 1', exact: true }).click();
   const form = page.locator('[data-inline-form]');
@@ -148,7 +148,7 @@ test('MR inline drafts keep their document and source coordinates across mode ch
   await expect(header.locator('.structured-toolbar')).toHaveCount(0);
   await expect(header.locator('.breadcrumbs')).toHaveCount(1);
   await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
-  await expect(header.locator('.structured-toolbar')).toHaveCount(1);
+  await expect(page.locator('main .structured-toolbar')).toHaveCount(1);
   await expect(form.locator('textarea[name=body]')).toHaveValue('Keep this original location');
   await expect(form.locator('[name=document_id]')).toHaveValue(document);
   await page.locator('#inline-composer > summary').click();
@@ -226,6 +226,7 @@ for (const width of [1440, 390]) for (const layout of ['Split', 'Unified']) test
 test('inline review preserves drafts through layout changes, cancel, mode changes and submission', async ({ page }) => {
   await reviewPage(page);
   const file = diffFile(page, 'main.mbt');
+  await file.scrollIntoViewIfNeeded();
   const line = file.getByRole('button', { name: 'new line 95', exact: true });
   const form = page.locator('[data-inline-form]');
   await line.click();
@@ -260,6 +261,7 @@ test('inline review preserves drafts through layout changes, cancel, mode change
 test('inline review rejects oversized ranges and resets selection across files', async ({ page }) => {
   await reviewPage(page);
   const file = diffFile(page, 'main.mbt');
+  await file.scrollIntoViewIfNeeded();
   const form = page.locator('[data-inline-form]');
   await file.getByRole('button', { name: 'new line 3', exact: true }).click();
   await file.getByRole('button', { name: 'new line 103', exact: true }).click({ modifiers: ['Shift'] });
@@ -267,6 +269,7 @@ test('inline review rejects oversized ranges and resets selection across files',
   await expect(form.locator('[name=end_line]')).toHaveValue('3');
   await expect(file.locator('.structured-inline-composer')).toContainText('Select 1–100 consecutive lines');
   const other = diffFile(page, 'other.txt');
+  await other.scrollIntoViewIfNeeded();
   await other.getByRole('button', { name: 'old line 1', exact: true }).click({ modifiers: ['Shift'] });
   await expect(file.locator('.is-selected')).toHaveCount(0);
   await expect(other.locator('.structured-inline-composer')).toBeVisible();
@@ -290,7 +293,7 @@ test('inline review rejects oversized ranges and resets selection across files',
 });
 
 function diffFile(page: Page, path: string) {
-  return page.locator('.structured-file').filter({ has: page.locator(':scope > summary', { hasText: new RegExp(`(?:^| · )${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: · |$)`) }) });
+  return page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: new RegExp(`(?:^| → )${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: → |$)`) }) });
 }
 
 for (const width of [1440, 390]) for (const mode of ['line', 'lexical']) test(`split long lines stay contained and scroll independently at ${width}px in ${mode} mode`, async ({ page }) => {
@@ -301,6 +304,7 @@ for (const width of [1440, 390]) for (const mode of ['line', 'lexical']) test(`s
   await page.goto(`${href}?mode=${mode}`);
   await page.getByRole('button', { name: 'Split', exact: true }).click();
   const file = diffFile(page, 'long-lines.mbt');
+  await file.scrollIntoViewIfNeeded();
   const row = file.locator('table.split tr').filter({ has: page.locator('.diff-source.old', { hasText: 'END-before' }) });
   await expect(row.locator('.diff-source.new')).toContainText('END-after');
   await page.getByLabel('Wrap lines', { exact: true }).uncheck();
@@ -395,6 +399,7 @@ for (const width of [1440, 390]) test(`split block scrollbars share offsets acro
   });
   await blockScrollPage(page);
   const file = diffFile(page, 'grouped.mbt');
+  await file.scrollIntoViewIfNeeded();
   const blocks = file.locator('.structured-scroll-block');
   await expect(blocks).toHaveCount(2);
   const first = blocks.first();
@@ -450,6 +455,7 @@ test('split block scrolling handles wheel, keyboard, collapse, zoom, resize and 
   await page.setViewportSize({ width: 1200, height: 1000 });
   await blockScrollPage(page);
   const file = diffFile(page, 'grouped.mbt');
+  await file.scrollIntoViewIfNeeded();
   const block = file.locator('.structured-scroll-block').first();
   const old = block.locator('.structured-scrollbar.old');
   const next = block.locator('.structured-scrollbar.new');
@@ -470,9 +476,9 @@ test('split block scrolling handles wheel, keyboard, collapse, zoom, resize and 
   await declaration.locator(':scope > summary').click();
   await expect(old).toBeVisible();
   await expect.poll(() => old.evaluate(node => node.scrollLeft)).toBe(200);
-  await file.locator(':scope > summary').click();
+  await file.locator('.workspace-collapse').click();
   await expect(old).toBeHidden();
-  await file.locator(':scope > summary').click();
+  await file.locator('.workspace-collapse').click();
   await expect.poll(() => old.evaluate(node => node.scrollLeft)).toBe(200);
   await page.evaluate(() => { document.documentElement.style.zoom = '1.25'; });
   await expect.poll(() => old.evaluate(node => node.scrollLeft)).toBe(200);
@@ -504,8 +510,10 @@ test('split block scrolling handles a horizontal touch swipe while preserving ve
   try {
     await blockScrollPage(page);
     const block = diffFile(page, 'grouped.mbt').locator('.structured-scroll-block').first();
+    await block.scrollIntoViewIfNeeded();
     const cell = block.locator('.diff-source.new').first();
     await cell.scrollIntoViewIfNeeded();
+    await cell.evaluate(node => node.scrollIntoView({ block: "center" }));
     const box = (await cell.boundingBox())!;
     const session = await context.newCDPSession(page);
     const x = box.x + box.width - 8, y = box.y + 10;
@@ -547,6 +555,7 @@ test('split client preserves scrolled selection, editor placement and draft coor
   });
   await page.getByLabel('Wrap lines', { exact: true }).uncheck();
   const file = diffFile(page, 'grouped.mbt');
+  await file.scrollIntoViewIfNeeded();
   const block = file.locator('.structured-scroll-block').first();
   const bar = block.locator('.structured-scrollbar.new');
   await expect(bar).toBeVisible();
@@ -576,7 +585,7 @@ test('split client preserves scrolled selection, editor placement and draft coor
     const host = document.querySelector('moonhub-structured-diff')!;
     const manifest = JSON.parse(host.getAttribute('data-manifest')!);
     const discussion = document.createElement('div');
-    discussion.id = 'discussion-scroll-fixture'; discussion.dataset.discussionAnchor = '';
+    discussion.id = 'discussion-scroll-fixture'; discussion.dataset.discussionAnchor = ''; discussion.textContent = 'Scrolled code discussion';
     discussion.dataset.anchor = JSON.stringify({ base_sha: manifest.base_sha, head_sha: manifest.head_sha, new_path: 'grouped.mbt', old_path: 'grouped.mbt', side: 'new', start_line: 3, end_line: 4, context: 'Scrolled code discussion' });
     host.after(discussion);
     const url = new URL(location.href); url.searchParams.set('code', 'scroll-fixture'); history.replaceState(history.state, '', url);
@@ -584,13 +593,14 @@ test('split client preserves scrolled selection, editor placement and draft coor
     for (const attribute of host.attributes) replacement.setAttribute(attribute.name, attribute.value);
     host.replaceWith(replacement);
   });
-  await expect(file.getByRole('link', { name: 'Discussion: new L3–4', exact: true })).toBeVisible();
+  await expect(file.locator('.structured-inline-thread #discussion-scroll-fixture')).toBeVisible();
   await expect(file.getByRole('button', { name: 'new line 4', exact: true })).toBeInViewport();
 });
 
 test('MR split block scroll keeps line selection, spanning editor, drafts and discussion coordinates', async ({ page }) => {
   await blockScrollPage(page, 'MR');
   const file = diffFile(page, 'grouped.mbt');
+  await file.scrollIntoViewIfNeeded();
   const block = file.locator('.structured-scroll-block').first();
   const bar = block.locator('.structured-scrollbar.new');
   await bar.evaluate(node => { node.scrollLeft = 180; });
@@ -627,6 +637,7 @@ for (const width of [1440, 390]) for (const mode of ['line', 'lexical', 'ast']) 
   await page.goto(`${href}?mode=${mode}`);
   await page.getByRole('button', { name: 'Unified', exact: true }).click();
   const file = diffFile(page, 'long-lines.mbt');
+  await file.scrollIntoViewIfNeeded();
   const table = file.locator('table.unified');
   const before = `  let message = "${'before long message '.repeat(20)}END-before"`;
   const after = `  let message = "${'after long message '.repeat(20)}END-after"`;
@@ -793,6 +804,7 @@ for (const action of ['mode', 'navigate'] as const) test(`delayed grammar import
   await syntaxPage(page);
   await expect.poll(() => started).toBe(true);
   const file = diffFile(page, 'another.js');
+  await file.scrollIntoViewIfNeeded();
   await expect(file.locator('.diff-source.new code')).toHaveText(['// after comment', 'const message = "after";']);
   if (action === 'mode') {
     await page.getByRole('button', { name: 'Token', exact: true }).click();
@@ -825,7 +837,7 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
       const file = diffFile(page, path);
       await file.scrollIntoViewIfNeeded();
       await expect(file.locator('table').first()).toHaveClass(`single-side ${side}`);
-      await expect(file.locator('summary')).toHaveText(path);
+      await expect(file.locator('.workspace-file-path')).toHaveText(path);
       await expect(file.locator('.structured-declaration, .structured-metadata')).toHaveCount(0);
       await expect(file).not.toContainText(/∅|Changes|Fallback:|Mode:|Line endings:|Final newline:|Declaration order changed/);
       const rows = await file.locator('tr').evaluateAll(nodes => nodes.map(row => {
@@ -854,15 +866,17 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
   }
   // Syntax color survives removal of character-level backgrounds.
   const added = diffFile(page, 'added.mbt');
+  await added.scrollIntoViewIfNeeded();
   await expect(added.locator('code span[style]').first()).toHaveAttribute('style', /color:/);
   await page.getByLabel('Wrap lines', { exact: true }).uncheck();
   const long = diffFile(page, 'added.txt');
+  await long.scrollIntoViewIfNeeded();
   expect(await long.locator('.structured-hunk').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
   for (const path of ['empty-added.txt']) {
     const file = diffFile(page, path);
     await file.scrollIntoViewIfNeeded();
     await expect(file.locator('[role=status]')).toHaveCount(0);
-    await expect(file.locator('summary')).toHaveText(path);
+    await expect(file.locator('.workspace-file-path')).toHaveText(path);
     await expect(file.locator('table, .structured-declaration, .structured-metadata')).toHaveCount(0);
   }
   const filtered = diffFile(page, 'added_test.mbt');
@@ -874,7 +888,7 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
   await page.getByRole('button', { name: 'Next change', exact: true }).click();
   await expect(page.locator('[data-change]:focus')).toHaveCount(1);
   await page.getByRole('button', { name: 'Previous change', exact: true }).click();
-  await expect(page.locator('[data-change]:focus')).toHaveCount(1);
+  await expect(page.getByText('First change reached.', { exact: true })).toBeVisible();
 });
 
 test('one-sided file loading errors keep a retry action', async ({ page }) => {
@@ -888,7 +902,7 @@ test('one-sided file loading errors keep a retry action', async ({ page }) => {
   const added = diffFile(page, 'added.mbt');
   await added.scrollIntoViewIfNeeded();
   await expect(added.getByRole('alert')).toContainText('Unable to load this file');
-  await expect(added.locator('summary')).toHaveText('added.mbt');
+  await expect(added.locator('.workspace-file-path')).toHaveText('added.mbt');
   fail = false;
   await added.getByRole('button', { name: 'Retry file' }).click();
   await expect(added.locator('table.single-side.new').first()).toBeVisible();
@@ -931,7 +945,8 @@ test('deleted empty files have only a filename with and without JavaScript', asy
   await page.goto('/alice/demo/commits?rev=moondiff-empty-delete');
   await page.getByRole('row').filter({ hasText: 'MoonDiff deleted empty file' }).getByRole('link').click();
   const file = diffFile(page, 'empty-added.txt');
-  await expect(file.locator('summary')).toHaveText('empty-added.txt');
+  await file.scrollIntoViewIfNeeded();
+  await expect(file.locator('.workspace-file-path')).toHaveText('empty-added.txt');
   await expect(file.locator('[role=status]')).toHaveCount(0);
   await expect(file.locator('table, .structured-declaration, .structured-metadata')).toHaveCount(0);
   const manifest = JSON.parse((await page.locator('moonhub-structured-diff').getAttribute('data-manifest'))!);
@@ -981,6 +996,7 @@ test('one-sided line selection keeps original coordinates and opens saved discus
   url.searchParams.set('code', id!.replace('discussion-', ''));
   await page.goto(url.href);
   const file = diffFile(page, 'declarations.mbt');
+  await file.scrollIntoViewIfNeeded();
   await expect(file.getByRole('button', { name: 'new line 6', exact: true })).toBeInViewport();
 });
 
@@ -990,19 +1006,19 @@ test('commit header stays usable on narrow screens and retains the account menu'
   await login(page);
   await commitPage(page);
   const header = page.locator('.site-header');
-  await expect(header.locator('.structured-toolbar')).toHaveCount(1);
-  const layout = header.getByRole('group', { name: 'Diff layout', exact: true });
+  await expect(page.locator('main .structured-toolbar')).toHaveCount(1);
+  const layout = page.locator('.workspace-toolbar').getByRole('group', { name: 'Diff layout', exact: true });
   await expect(layout.getByRole('button', { name: 'Unified', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await layout.getByRole('button', { name: 'Split', exact: true }).click();
   await expect(layout.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(header.getByLabel('Account menu', { exact: true })).toBeInViewport();
   await expect(header.getByRole('link', { name: 'moonhub home' })).toBeInViewport();
-  expect(await header.locator('moonhub-diff-toolbar').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
-  await header.getByRole('button', { name: 'Next change', exact: true }).click();
+  expect(await page.locator('.workspace-toolbar').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.locator('.workspace-toolbar').getByRole('button', { name: 'Next change', exact: true }).click();
   await expect(page.locator('[data-change]:focus')).toHaveCount(1);
   await expect(header.getByLabel('Account menu', { exact: true })).toBeInViewport();
-  await header.getByRole('button', { name: 'AST', exact: true }).click();
-  await expect(header.getByRole('button', { name: 'AST', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.workspace-toolbar').getByRole('button', { name: 'AST', exact: true }).click();
+  await expect(page.locator('.workspace-toolbar').getByRole('button', { name: 'AST', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await header.getByLabel('Account menu', { exact: true }).click();
   await expect(header.getByRole('link', { name: 'Profile', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1045,7 +1061,7 @@ test('byte-only paths stay isolated and later-page comments survive source links
   const valid = manifest.files.find((f: { new_path: string; path_error?: string }) => f.new_path === '"bad-\\xff"' && !f.path_error);
   expect(valid).toBeTruthy();
   expect(invalid.some((f: { id: string; new_path: string }) => f.new_path === valid.new_path && f.id !== valid.id)).toBe(true);
-  await page.getByRole('link', { name: 'Next files', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /z-add.txt/ }).click();
   await expectFilePage(page, 2);
   const file = diffFile(page, 'z-add.txt');
   await file.scrollIntoViewIfNeeded();
@@ -1073,7 +1089,7 @@ test('byte-only paths stay isolated and later-page comments survive source links
   }
   expect(new URL(page.url()).hash).toBe(anchored.hash);
   const anchoredAST = page.url();
-  await page.getByRole('navigation', { name: 'Files', exact: true }).getByRole('link', { name: 'z-delete.txt', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /z-delete.txt/ }).click();
   expect(new URL(page.url()).searchParams.has('code')).toBe(false);
   const otherFile = new URL(page.url()).searchParams.get('file_id');
   expect(otherFile).not.toBe(anchored.searchParams.get('file_id'));
@@ -1081,10 +1097,10 @@ test('byte-only paths stay isolated and later-page comments survive source links
   expect(new URL(page.url()).searchParams.get('file_id')).toBe(otherFile);
   await page.goto(anchoredAST);
   await expect(page.getByRole('button', { name: 'AST', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('link', { name: 'Previous files', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /a-100.txt/ }).click();
   await expectFilePage(page, 1);
   expect(new URL(page.url()).searchParams.has('code')).toBe(false);
-  expect(new URL(page.url()).searchParams.has('file_id')).toBe(false);
+  expect(new URL(page.url()).searchParams.get('file_id')).toHaveLength(64);
   expect(new URL(page.url()).searchParams.get('discussion')).toBe(anchored.searchParams.get('discussion'));
   await expect(page.getByRole('button', { name: 'AST', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const context = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
@@ -1096,7 +1112,7 @@ test('byte-only paths stay isolated and later-page comments survive source links
   await native.getByRole('link', { name: 'ast', exact: true }).click();
   expect(new URL(native.url()).searchParams.get('code')).toBe(anchored.searchParams.get('code'));
   await expect(native.locator('[data-diff-fallback] .structured-diff')).toContainText('added source');
-  await native.getByRole('link', { name: 'z-delete.txt', exact: true }).click();
+  await native.getByRole('link', { name: /z-delete.txt/ }).click();
   expect(new URL(native.url()).searchParams.has('code')).toBe(false);
   expect(new URL(native.url()).searchParams.get('file_id')).toBe(otherFile);
   await native.getByRole('link', { name: 'Previous files', exact: true }).click();
@@ -1140,7 +1156,7 @@ async function pagedPage(page: Page, kind: 'commit' | 'MR') {
 async function expectFilePage(page: Page, number: number) {
   await expect(page).toHaveURL(url => url.searchParams.get('page') === String(number));
   await expect(page.locator('html')).not.toHaveAttribute('aria-busy');
-  await expect.poll(async () => JSON.parse((await page.locator('moonhub-structured-diff').getAttribute('data-manifest'))!).page).toBe(number);
+  await expect(page.locator('moonhub-structured-diff')).toBeVisible();
 }
 
 function expectQuery(url: string, values: Record<string, string>) {
@@ -1178,7 +1194,7 @@ for (const kind of ['commit', 'MR'] as const) test(`${kind} pagination retains o
   await page.getByLabel('Ignore tests', { exact: true }).uncheck();
   const options = { mode: 'ast', ignore_comments: 'false', ignore_tests: 'false' };
   const beforeAnchor = pageRequests;
-  await page.getByRole('navigation', { name: 'Files', exact: true }).getByRole('link', { name: 'a-100.txt', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /a-100.txt/ }).click();
   await expect(page).toHaveURL(/#diff-file-/);
   expect(pageRequests).toBe(beforeAnchor);
   const chosen = manifest.files.find((file: { new_path: string }) => file.new_path === 'a-100.txt');
@@ -1191,15 +1207,15 @@ for (const kind of ['commit', 'MR'] as const) test(`${kind} pagination retains o
   await page.getByRole('link', { name: 'Skip to content' }).press('Enter');
   await expect(page).toHaveURL(/#main-content$/);
   expect(pageRequests).toBe(beforeAnchor);
-  const href = await page.getByRole('link', { name: 'Next files', exact: true }).getAttribute('href');
+  const href = await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /z-add.txt/ }).getAttribute('href');
   expectQuery(href!, { ...identity, ...options, page: '2' });
-  expect(new URL(href!).hash).toBe('');
+  expect(new URL(href!).hash).toMatch(/^#diff-file-/);
   const copied = await context.newPage();
   await copied.goto(href!);
   await expect(copied.getByRole('button', { name: 'AST', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await copied.close();
   fileRequests.length = 0;
-  await page.getByRole('link', { name: 'Next files', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /z-add.txt/ }).click();
   await expectFilePage(page, 2);
   const file = diffFile(page, 'z-add.txt');
   await file.scrollIntoViewIfNeeded();
@@ -1216,7 +1232,7 @@ for (const kind of ['commit', 'MR'] as const) test(`${kind} pagination retains o
       ['body', 'document_id', 'file_id', 'hunk_id', 'diff_page', 'mode', 'ignore_comments', 'ignore_tests', 'side', 'start_line', 'end_line'].includes(key))) as Record<string, string>);
     await page.getByRole('button', { name: 'Line', exact: true }).click();
   }
-  await page.getByRole('link', { name: 'Previous files', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /a-100.txt/ }).click();
   await expectFilePage(page, 1);
   await page.goBack();
   await expectFilePage(page, 2);

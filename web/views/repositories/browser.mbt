@@ -255,6 +255,37 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     ignore(read_scope(req))
     raise @domain.NotFound(message="commit not found")
   })
+  ctx.get("/:owner/:repo/commit/:commit/diff/files", async fn(req, res) {
+    let scope = read_scope(req)
+    let (reader, dir) = open_repo(req, scope)
+    defer reader.close()
+    let (base, head) = @gitops.commit_comparison(
+      dir,
+      @web_context.commit_param(req),
+      object_mode=RawObjects,
+    )
+    if req.query().get("retry_stats") == Some("true") {
+      ignore(
+        diff_executor.retry_unavailable_statistics(
+          dir,
+          base,
+          head,
+          object_mode=RawObjects,
+        ),
+      )
+    }
+    let manifest = diff_executor.manifest(
+      dir,
+      base,
+      head,
+      page=@web_context.diff_page(req),
+      object_mode=RawObjects,
+    )
+    check_scope(req, scope)
+    res.send_json({ "manifest": manifest.to_json() }, headers={
+      "Cache-Control": "no-store",
+    })
+  })
   ctx.get("/:owner/:repo/commit/:commit/diff", async fn(req, res) {
     let scope = read_scope(req)
     let (reader, dir) = open_repo(req, scope)
@@ -290,6 +321,16 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
         object_mode=RawObjects,
       )
       let options = @web_context.structured_diff_options(req)
+      if req.query().get("retry_stats") == Some("true") {
+        ignore(
+          diff_executor.retry_unavailable_statistics(
+            git_dir,
+            base,
+            head,
+            object_mode=RawObjects,
+          ),
+        )
+      }
       let manifest = diff_executor.manifest(
         git_dir,
         base,

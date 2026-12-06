@@ -218,3 +218,25 @@ test "failed-only rerun flag is available on CI rerun" {
     command().parse_outcome(argv=["ci", "cancel", "9", "--failed"]) is Failed(_),
   )
 }
+
+///|
+test "structured diff and inline comments accept the same bounded context option" {
+  for
+    args in [
+      [
+        "mr", "diff", "1", "--version", "1", "--format", "structured", "--context-lines",
+        "23",
+      ],
+      [
+        "mr", "inline-comment", "1", "--version", "1", "--path", "a.txt", "--side",
+        "new", "--start-line", "1", "--body-file", "comment.md", "--context-lines",
+        "23",
+      ],
+    ] {
+    let parsed = command().parse(argv=args)
+    assert_eq(option(parsed, "context-lines"), Some("23"))
+    let (_, group) = parsed.subcommand.unwrap()
+    let (_, action) = group.subcommand.unwrap()
+    assert_eq(option(action, "context-lines"), Some("23"))
+  }
+}
