@@ -266,14 +266,24 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
     return () => { current = false; };
   }, [result, loader, file]);
   useEffect(() => {
-    const targetId = new URL(location.href).searchParams.get("code");
-    const thread = threads.find(t => t.id === `discussion-${targetId}` && t.path === (t.side === "old" ? file.old_path : file.new_path));
-    if (!result?.document || !thread) return;
-    const button = details.current?.querySelector<HTMLElement>(`[data-source-side="${thread.side}"][data-source-line="${thread.end}"]`);
-    if (!button) { details.current?.scrollIntoView({ block: "center" }); return; }
-    for (let parent = button.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
-    button.scrollIntoView({ block: "center" });
-  }, [result, threads, file]);
+    if (!result?.document) return;
+    const scroll = () => {
+      if (!details.current?.isConnected || loader.controller.signal.aborted) return;
+      const targetId = new URL(location.href).searchParams.get("code");
+      const thread = threads.find(t => t.id === `discussion-${targetId}` && t.path === (t.side === "old" ? file.old_path : file.new_path));
+      if (!thread) return;
+      const button = details.current.querySelector<HTMLElement>(`[data-source-side="${thread.side}"][data-source-line="${thread.end}"]`);
+      if (!button) { details.current.scrollIntoView({ block: "center" }); return; }
+      for (let parent = button.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
+      button.scrollIntoView({ block: "center" });
+    };
+    scroll();
+    // Native fragment positioning and SPA history restoration can run after
+    // the source rows mount. Reapply an explicit source link once they finish.
+    window.addEventListener("load", scroll);
+    document.addEventListener("moonhub:navigated", scroll);
+    return () => { window.removeEventListener("load", scroll); document.removeEventListener("moonhub:navigated", scroll); };
+  }, [result, threads, file, loader]);
   useLayoutEffect(() => { if (result) onReady(); }, [result]);
   const doc = result?.document;
   const fileSide = file.status === "A" ? "new" : file.status === "D" ? "old" : undefined;
@@ -736,7 +746,10 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     setTarget(item.file.id); setActive(item.file.id); setDrawer(false);
     // Metadata is present before navigation; the generation validates content
     // before scrolling to the destination. Failures retain a retryable file.
-    try { if (!item.file.path_error) await loader?.file(item.file.id, item.page); }
+    try {
+      const requested = item.file.path_error ? undefined : await loader?.file(item.file.id, item.page);
+      if (loader) await waitForFile(host, item.file.id, requested?.document_id, loader.controller.signal);
+    }
     catch { if (!loader?.controller.signal.aborted && navigationTarget.current === item.file.id) setNotice("Unable to load the target file. Use Retry file to try again."); if (!updateURL) throw new Error("Unable to load the next change."); }
     requestAnimationFrame(() => { if (navigationTarget.current !== item.file.id || loader?.controller.signal.aborted) return; const node = nodes.current.get(item.file.id); if (node) scrollTarget(node); });
   };

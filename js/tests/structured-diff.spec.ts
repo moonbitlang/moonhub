@@ -64,6 +64,8 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   await expect(page.locator('.structured-diff')).toHaveClass(/nowrap/);
   await page.getByRole('button', { name: 'Next change', exact: true }).click();
   await page.locator('.repository-tabs').getByRole('link', { name: 'Code', exact: true }).click();
+  await expect(page).toHaveURL(/\/alice\/demo$/);
+  await expect(page.locator('html')).not.toHaveAttribute('aria-busy', 'true');
   await expect(header.locator('.structured-toolbar')).toHaveCount(0);
   await expect(header.locator('.brand-area, .breadcrumbs, .header-inbox')).toHaveCount(3);
   await page.goBack();
