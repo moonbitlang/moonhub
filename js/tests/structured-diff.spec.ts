@@ -243,6 +243,7 @@ test('inline review preserves drafts through layout changes, cancel, mode change
     await expect(line).toHaveAttribute('aria-pressed', 'true');
   }
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(line).toBeFocused();
   await expect(page.locator('.structured-inline-composer')).toHaveCount(0);
   await line.click();
   await expect(file.locator('.structured-inline-composer')).toBeVisible();
@@ -629,6 +630,12 @@ test('MR split block scroll keeps line selection, spanning editor, drafts and di
   url.searchParams.set('code', (await discussion.getAttribute('id'))!.replace('discussion-', ''));
   await page.goto(url.href);
   await expect(file.getByRole('button', { name: 'new line 4', exact: true })).toBeInViewport();
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByLabel('Wrap lines', { exact: true }).uncheck();
+  const before = (await discussion.boundingBox())!.x;
+  await bar.evaluate(node => { node.scrollLeft = 320; });
+  await expect.poll(() => bar.evaluate(node => node.scrollLeft)).toBe(320);
+  expect((await discussion.boundingBox())!.x).toBe(before);
 });
 
 for (const width of [1440, 390]) for (const mode of ['line', 'lexical', 'ast']) test(`unified context appears once with both source coordinates at ${width}px in ${mode} mode`, async ({ page }) => {
@@ -981,6 +988,8 @@ test('one-sided line selection keeps original coordinates and opens saved discus
     await expect(form.locator('[name=start_line]')).toHaveValue(String(first));
     await expect(form.locator('[name=end_line]')).toHaveValue(String(last));
     await expect(file.locator('.structured-inline-composer')).toBeVisible();
+    const annotation = file.locator('.structured-inline-composer').locator('..');
+    expect(await annotation.evaluate(node => node.getBoundingClientRect().width / node.closest('table')!.getBoundingClientRect().width)).toBeCloseTo(1, 2);
     await expect(file.locator(`.diff-source.${side}.is-selected`)).toHaveCount(last - first + 1);
     await expect(file.locator(`.diff-source.${side}.is-selected`).first()).toHaveCSS('background-color', 'rgb(255, 248, 197)');
     await expect(form.locator('[name=document_id]')).toHaveValue(/[a-f0-9]{64}/);

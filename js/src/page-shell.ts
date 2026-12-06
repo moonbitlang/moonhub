@@ -94,7 +94,7 @@ export function mountShell(signal: AbortSignal) {
       event.preventDefault();
     }
   }, { signal });
-  const menus = [...document.querySelectorAll<HTMLDetailsElement>("[data-dismissable]")];
+  const menus = () => [...document.querySelectorAll<HTMLDetailsElement>("[data-dismissable]")];
   globalMenu?.addEventListener('toggle', () => {
     if (main) main.inert = globalMenu.open;
     if (sidebar) sidebar.inert = globalMenu.open || mobile.matches && !root.hasAttribute('data-navigation-open');
@@ -110,21 +110,21 @@ export function mountShell(signal: AbortSignal) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }, { signal });
 
-  for (const menu of menus) {
-    menu.addEventListener("toggle", () => {
-      if (menu.open) {
-        menus.filter(other => other !== menu).forEach(other => { other.open = false; });
-        const panel = menu.querySelector<HTMLElement>(".row-menu-panel");
-        if (panel) {
-          menu.removeAttribute("data-open-up");
-          menu.toggleAttribute("data-open-up", panel.getBoundingClientRect().bottom > innerHeight - 12);
-        }
-      }
-    }, { signal });
-  }
+  // Capture native toggle events so fetched comment menus follow the same
+  // dismissal and viewport policy as menus in the initial document.
+  document.addEventListener("toggle", event => {
+    const menu = event.target;
+    if (!(menu instanceof HTMLDetailsElement) || !menu.matches("[data-dismissable]") || !menu.open) return;
+    menus().filter(other => other !== menu).forEach(other => { other.open = false; });
+    const panel = menu.querySelector<HTMLElement>(".row-menu-panel");
+    if (panel) {
+      menu.removeAttribute("data-open-up");
+      menu.toggleAttribute("data-open-up", panel.getBoundingClientRect().bottom > innerHeight - 12);
+    }
+  }, { signal, capture: true });
   document.addEventListener("click", event => {
     if (!(event.target instanceof Node)) return;
-    for (const menu of menus) if (menu.open && !menu.contains(event.target)) menu.open = false;
+    for (const menu of menus()) if (menu.open && !menu.contains(event.target)) menu.open = false;
   }, { signal });
 
   for (const list of document.querySelectorAll<HTMLElement>("[data-filter-list]")) {
@@ -236,6 +236,20 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
     if (form.dataset.draftMounted) continue;
     form.dataset.draftMounted = 'true';
     signal.addEventListener('abort', () => { delete form.dataset.draftMounted; }, { once: true });
+    const cancelReply = form.querySelector<HTMLButtonElement>('[data-reply-cancel]');
+    const reply = form.closest<HTMLDetailsElement>('.discussion-reply');
+    if (cancelReply && reply) {
+      cancelReply.hidden = false;
+      cancelReply.addEventListener('click', () => {
+        reply.open = false;
+        reply.querySelector('summary')?.focus();
+      }, { signal });
+      reply.addEventListener('toggle', () => {
+        if (!reply.open) return;
+        const textarea = form.querySelector<HTMLTextAreaElement>('textarea[name=body]');
+        if (textarea && textarea.dispatchEvent(new Event('markdown-focus', { cancelable: true }))) textarea.focus({ preventScroll: true });
+      }, { signal });
+    }
     const releaseDraft = form.hasAttribute('data-release-draft');
     const contentFields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name=tag], input[name=title], textarea[name=description], textarea[name=body]')];
     const fields: (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[] = [...contentFields, ...(form.hasAttribute('data-inline-form') ? form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name=path], input[name=start_line], input[name=end_line], select[name=side], input[name=document_id], input[name=file_id], input[name=hunk_id], input[name=diff_page], input[name=mode], input[name=ignore_comments], input[name=ignore_tests], input[name=context_lines]') : [])];

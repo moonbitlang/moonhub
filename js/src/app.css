@@ -1377,8 +1377,7 @@ moonhub-structured-diff { --workspace-top: 56px; --workspace-toolbar-height: 106
 .workspace-diff .structured-declaration > summary { background: var(--color-surface-subtle); color: var(--color-muted); padding: 7px 12px; font: 11px/18px var(--font-mono); }
 .workspace-diff .structured-hunk { margin: 0; border: 0; }
 .workspace-diff .structured-file [data-change], .workspace-diff [data-source-line], .workspace-diff .mr-discussion { scroll-margin-top: var(--workspace-scroll-offset); }
-.structured-discussion-row > td { padding: 12px 20px; background: var(--color-surface); }
-.structured-inline-thread { max-width: 880px; margin-inline: auto; font: 13px/1.5 var(--font-sans); }
+.structured-inline-thread { font: 13px/1.5 var(--font-sans); }
 .structured-inline-thread .mr-discussion { margin: 0; border-radius: 6px; }
 .structured-inline-thread .anchor-context { display: none; }
 .structured-detached-thread { padding: 12px; background: var(--color-surface-subtle); }
@@ -1413,7 +1412,6 @@ body:has(.workspace-pr-details) .mr-main { grid-row: 2; }
   .workspace-file-path { font-size: 10px; }
   .workspace-stats, .workspace-viewed { font-size: 10px; }
   .workspace-file-header .workspace-copy { display: none; }
-  .structured-discussion-row > td { padding: 8px; }
   body:has(.mr-workspace[data-view="changes"]) .mr-sidebar { display: block; }
 }
 .workspace-comparison-controls { display: flex; flex-wrap: wrap; flex-basis: 100%; align-items: center; gap: 8px 18px; }
@@ -1421,3 +1419,69 @@ body:has(.workspace-pr-details) .mr-main { grid-row: 2; }
 .workspace-comparison-control .mr-version-form label { font-size: 11px; }
 .workspace-comparison-control .mr-version-form select { width: auto; max-width: 300px; min-height: 28px; padding: 3px 24px 3px 7px; font-size: 11px; }
 @media (max-width: 800px) { .workspace-comparison-controls { gap: 8px; } .workspace-comparison-control .mr-version-form select { max-width: 150px; } }
+
+/* Inline review presentation. Conversation and Issue cards retain their layout. */
+.structured-hunk .structured-discussion-row > td { padding: 0; background: var(--color-surface-subtle); }
+.structured-annotation { min-width: 0; padding: 10px; }
+@media (min-width: 801px) {
+  .split .structured-annotation { width: 50%; }
+  .split .structured-annotation.new { margin-left: 50%; }
+}
+.structured-inline-thread { max-width: none; margin: 0; }
+.structured-inline-thread .inline-thread { margin: 0; }
+.structured-annotation .discussion-anchor, .structured-annotation .anchor-context { display: none; }
+.inline-thread { padding: 0; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); font: 13px/1.5 var(--font-sans); overflow-wrap: anywhere; }
+.inline-thread > summary { padding: 8px 12px; gap: 6px 12px; font-size: 12px; color: var(--color-muted); }
+.inline-thread[open] > summary { border-bottom: 1px solid var(--color-border-muted); }
+.inline-thread[open] > summary :is(.discussion-author, .discussion-preview) { display: none; }
+.inline-thread:not([open]) .inline-thread-toggle { display: none; }
+.inline-thread .discussion-preview { padding-left: 20px; }
+.inline-thread .discussion-content { padding: 0; }
+.inline-thread .discussion-content > :is(p, pre, a, button) { margin: 12px; }
+.inline-thread .discussion-content > .discussion-anchor { margin-bottom: 8px; }
+.inline-thread .discussion-comment { padding: 0; }
+body:has(.repository-shell) .inline-comment .mr-event-heading { display: flex; flex-wrap: nowrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--color-border-muted); background: var(--color-surface-subtle); }
+.inline-comment .avatar { width: 24px; height: 24px; flex-basis: 24px; font-size: 11px; }
+.inline-comment .mr-event-heading strong { min-width: 0; overflow-wrap: anywhere; }
+.inline-comment .mr-event-heading time { margin: 0; width: auto; font-size: 12px; }
+.inline-comment-menu { margin-left: auto; flex: none; }
+.inline-comment-menu > summary { padding: 0; align-items: center; justify-content: center; border-radius: 4px; font: 600 20px/1 var(--font-sans); }
+.inline-comment-menu > summary::marker { content: ""; }
+.inline-comment-menu > summary::-webkit-details-marker { display: none; }
+.inline-comment-menu > summary:hover { background: var(--color-surface-hover); }
+.inline-comment-menu .row-menu-panel { font: 13px/1.5 var(--font-sans); color: var(--color-text); }
+.inline-comment-menu .row-menu-panel a { display: block; padding: 8px 10px; color: inherit; border-radius: 4px; }
+.inline-comment-menu .row-menu-panel a:hover { background: var(--color-surface-subtle); text-decoration: none; }
+.inline-comment-menu form { margin: 0; }
+body:has(.repository-shell) .inline-comment .mr-comment { margin: 0; padding: 12px; max-width: none; white-space: normal; }
+.inline-comment .markdown-body > :last-child { margin-bottom: 0; }
+.inline-comment > .muted { margin: 0; padding: 12px; }
+.inline-thread .discussion-replies { margin: 0; padding: 0; border: 0; }
+.inline-thread .discussion-replies > li { border-top: 1px solid var(--color-border); }
+.inline-thread .discussion-replies:empty { display: none; }
+.inline-thread .discussion-controls { padding: 10px 12px; border-top: 1px solid var(--color-border-muted); margin: 0; }
+.inline-thread .discussion-controls:empty { display: none; }
+.inline-thread .discussion-reply { margin: 0; padding: 12px; background: var(--color-surface-subtle); border-top: 1px solid var(--color-border-muted); border-radius: 0 0 6px 6px; }
+.inline-thread .discussion-reply > summary { display: block; padding: 7px 12px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-muted); font-weight: 400; list-style: none; }
+.inline-thread .discussion-reply > summary::-webkit-details-marker { display: none; }
+[data-ui-enhanced] .inline-thread .discussion-reply[open] > summary { display: none; }
+.inline-thread .discussion-reply form { margin: 0; }
+.inline-thread .discussion-reply .field > span, .inline-review-editor .field:has(textarea[name=body]) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.structured-inline-composer { padding: 0; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); }
+.structured-inline-composer > header { padding: 10px 12px; border-bottom: 1px solid var(--color-border-muted); background: var(--color-surface-subtle); border-radius: 6px 6px 0 0; font-size: 12px; }
+.structured-inline-composer > p:empty { display: none; }
+.structured-inline-composer > p { padding-inline: 12px; }
+.structured-inline-composer .inline-review-editor form { margin: 0; padding: 12px; }
+:is(.inline-thread, .inline-review-editor) .inline-editor-actions { justify-content: flex-end; }
+.inline-review-editor .inline-editor-actions .text-button { margin-left: 0; margin-right: auto; }
+:is(.inline-thread, .inline-review-editor) .markdown-editor-help { padding: 8px 10px; margin: 0; border: 1px solid var(--color-border); border-top: 1px dashed var(--color-border); border-radius: 0 0 6px 6px; background: var(--color-surface-subtle); }
+:is(.inline-thread, .inline-review-editor) .markdown-editor .CodeMirror, :is(.inline-thread, .inline-review-editor) .markdown-editor-preview { border-radius: 0; border-bottom: 0; }
+/* Diff code styles must not transform or enlarge Markdown code inside a card. */
+.structured-hunk :is(.inline-thread, .inline-review-editor) code { display: inline; min-height: 0; width: auto; min-width: 0; transform: none; font: 85%/1.5 var(--font-mono); white-space: break-spaces; }
+.structured-hunk :is(.inline-thread, .inline-review-editor) pre code { display: block; white-space: pre; }
+@media (max-width: 800px) {
+  .structured-annotation { padding: 8px; }
+  .inline-thread .discussion-reply, .structured-inline-composer .inline-review-editor form { padding: 8px; }
+  .inline-comment .mr-event-heading { gap: 6px; }
+  .inline-comment .mr-event-heading time { font-size: 11px; }
+}

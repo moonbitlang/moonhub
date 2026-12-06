@@ -181,6 +181,7 @@ try {
   git(['update-ref', 'refs/heads/moondiff-review', reviewHead]);
   git(['update-ref', 'refs/heads/workspace-review-base', reviewBase]);
   git(['update-ref', 'refs/heads/workspace-review', reviewHead]);
+  git(['update-ref', 'refs/heads/inline-cards', reviewHead]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(repos, 'alice/demo.git'), join(repos, 'alice/public.git')]);
   cpSync(join(root, 'db'), join(directory, 'db'), { recursive: true });
   server = spawn(join(root, '_build/native/debug/build/moonhub.exe'), [repos,

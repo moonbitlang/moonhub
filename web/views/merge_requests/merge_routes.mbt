@@ -131,6 +131,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               manager,
               None,
               mr.version,
+              presentation=Inline,
             ),
           )
         }
@@ -161,6 +162,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               manager,
               true,
               1L,
+              presentation=Inline,
             ),
           )
         }

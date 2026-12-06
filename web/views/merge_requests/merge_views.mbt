@@ -559,7 +559,7 @@ fn render_merge_detail(
             if i < 50 {
               let selected = selected_discussion == Some(discussion.id)
               b <+
-                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, reply_body=if selected { reply_body } else { None })}"
+                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, presentation=Inline, reply_body=if selected { reply_body } else { None })}"
             }
           }
           if selected_discussion is Some(id) {

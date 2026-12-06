@@ -118,6 +118,9 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       )
       assert_eq(threads.code, 200)
       assert_true(fragments.contains("data-discussion-page"))
+      assert_true(fragments.contains("inline-thread"))
+      assert_true(fragments.contains("inline-comment-menu"))
+      assert_true(fragments.contains("data-relative-time"))
       assert_true(fragments.contains("data-replies-more"))
       assert_true(fragments.contains("Reply 49"))
       assert_false(fragments.contains("Reply 50"))
@@ -131,6 +134,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       )
       assert_eq(replies.code, 200)
       assert_true(more.contains("Reply 50"))
+      assert_true(more.contains("inline-comment-menu"))
       assert_true(more.contains("Reply 52"))
       let (empty, none) = @web_testkit.http_get_path_with_cookie(
         port,

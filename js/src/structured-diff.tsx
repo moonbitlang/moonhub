@@ -227,7 +227,7 @@ function InlineComposer({ node, selection, path, notice }: { node: HTMLDetailsEl
     return () => { placeholder.replaceWith(node); };
   }, [node]);
   useLayoutEffect(() => {
-    const button = mount.current?.closest("tr")?.previousElementSibling?.querySelector<HTMLElement>(`[data-source-side="${selection.side}"][data-source-line="${Math.max(selection.start, selection.end)}"]`);
+    const button = mount.current?.closest("table")?.querySelector<HTMLElement>(`[data-source-side="${selection.side}"][data-source-line="${Math.max(selection.start, selection.end)}"]`);
     button?.scrollIntoView({ block: "center" });
     const body = node.querySelector<HTMLTextAreaElement>('textarea[name=body]');
     if (body && body.dispatchEvent(new Event("markdown-focus", { cancelable: true }))) body.focus({ preventScroll: true });
@@ -318,15 +318,20 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
               }
               return [<tr key={index} data-change={row.kind === "change" && (index === 0 || hunk.rows[index - 1].kind !== "change") ? "" : undefined} tabIndex={-1}>{lineNumber("old", row.old)}{source("old", row.old)}{lineNumber("new", row.new)}{source("new", row.new)}</tr>];
             })();
-            if (composer && selection && selected(selection.side, row[selection.side]) && row[selection.side]!.number === Math.max(selection.start, selection.end)) {
-              // In Unified, changed old/new rows need the editor after the
-              // selected side's row, rather than after both sides.
-              const position = unified && !side && rows.length === 2 && selection.side === "old" ? 1 : rows.length;
-              rows.splice(position, 0, <tr key="composer"><td colSpan={side ? 2 : unified ? 3 : 4}><InlineComposer node={composer} selection={selection} path={selection.side === "old" ? file.old_path : file.new_path} notice={notice} /></td></tr>);
-            }
+            // Keep the spanning table row stationary while its inner container
+            // aligns with the selected side. Unified annotations follow the
+            // matching old/new source row, including multiple threads per line.
             const inline = threads.filter(t => row[t.side]?.number === t.end && hunk.rows.findIndex(r => r[t.side]?.number === t.end) === index);
-            for (const thread of inline) rows.push(<tr key={thread.id} className="structured-discussion-row"><td colSpan={side ? 2 : unified ? 3 : 4}><ServerNode node={thread.node} /></td></tr>);
-            return rows;
+            const oldRows: ReactNode[] = [], newRows: ReactNode[] = [];
+            for (const thread of inline) {
+              (thread.side === "old" ? oldRows : newRows).push(<tr key={thread.id} className="structured-discussion-row"><td colSpan={side ? 2 : unified ? 3 : 4}><div className={`structured-annotation ${thread.side}`}><ServerNode node={thread.node} /></div></td></tr>);
+            }
+            let editor: ReactNode;
+            if (composer && selection && selected(selection.side, row[selection.side]) && row[selection.side]!.number === Math.max(selection.start, selection.end)) {
+              editor = <tr key="composer" className="structured-discussion-row"><td colSpan={side ? 2 : unified ? 3 : 4}><div className={`structured-annotation ${selection.side}`}><InlineComposer node={composer} selection={selection} path={selection.side === "old" ? file.old_path : file.new_path} notice={notice} /></div></td></tr>;
+            }
+            if (unified && !side && rows.length === 2) return [rows[0], selection?.side === "old" && editor, ...oldRows, rows[1], selection?.side === "new" && editor, ...newRows];
+            return [...rows, editor, ...oldRows, ...newRows];
           })}</tbody></table>
         </div>;
         const label = `${file.new_path || file.old_path} · ${section.new_context || section.old_context || "Changes"}`;
@@ -623,7 +628,11 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const cancel = form.querySelector<HTMLButtonElement>("[data-inline-cancel]");
     const discard = form.querySelector<HTMLButtonElement>("[data-inline-discard]");
     if (cancel) cancel.hidden = false; if (discard) discard.hidden = false;
-    const close = () => { if (composer) composer.open = false; setComposerOpen(false); };
+    const close = () => {
+      form.closest("table")?.querySelector<HTMLElement>(`[data-source-side="${CSS.escape(saved("side"))}"][data-source-line="${CSS.escape(saved("end_line"))}"]`)?.focus({ preventScroll: true });
+      if (composer) composer.open = false;
+      setComposerOpen(false);
+    };
     const clear = () => {
       const body = form.elements.namedItem("body") as HTMLTextAreaElement | null;
       if (body?.dataset.imageUploadPending === "true") { body.dispatchEvent(new Event("markdown-upload-blocked")); return; }
@@ -672,6 +681,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       } while (cursor);
       const storage = host.closest(".mr-main")?.querySelector(".inline-discussions");
       if (storage && fragmentController.current) { mountDraftForms(fragmentController.current.signal, storage); mountMarkdownEditors(fragmentController.current.signal, storage); }
+      document.dispatchEvent(new Event("moonhub:times-added"));
       discussionLoaded.current.add(id); absorbThreads();
     } catch (error) { if (!indexController.current?.signal.aborted) setNotice(error instanceof Error ? error.message : "Unable to load discussions."); }
     finally { discussionRequests.current.delete(id); }
@@ -702,6 +712,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
           const li = document.createElement("li"); li.append(reply); list?.append(li);
         }
         sortReplies(list);
+        document.dispatchEvent(new Event("moonhub:times-added"));
         if (page.dataset.next) button.dataset.after = page.dataset.next;
         else button.remove();
         if (fragmentController.current) { mountDraftForms(fragmentController.current.signal, thread); mountMarkdownEditors(fragmentController.current.signal, thread); }
