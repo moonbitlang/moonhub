@@ -2,6 +2,9 @@
 async test "a site registration code is required and is redeemed only after email verification" {
   @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
     let code = @test_support.seed_registration_code(pool)
+    let (login, page) = @web_testkit.http_get_path(port, "/-/login")
+    assert_eq(login.code, 200)
+    assert_true(page.contains("href=\"/-/register\">Create an account</a>"))
     let (start, page) = @web_testkit.http_get_path(port, "/-/register")
     assert_eq(start.code, 200)
     assert_eq(start.headers.get("cache-control"), Some("no-store"))

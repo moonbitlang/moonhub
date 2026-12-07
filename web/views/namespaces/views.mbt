@@ -158,12 +158,12 @@ fn render_team_detail(
           $|<p id="team-invite-help">Enter the email address or username of a registered MoonHub user.</p>
           $|<div class="invite-fields">
           $|<label class="field" for="team-invite-email"><span>Email or username</span><input id="team-invite-email" name="email" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="team-invite-help" value="\{invitation_form.get("email").unwrap_or("")}" required></label>
-          $|<label class="field" for="team-invite-role"><span>Role</span><select id="team-invite-role" name="role"><option value="member">Member</option><option value="admin"
+          $|<div class="field"><label for="team-invite-role">Role</label><select id="team-invite-role" name="role"><option value="member">Member</option><option value="admin"
         if invitation_form.get("role") == Some("admin") {
           b <+ " selected"
         }
         b <+
-          ">Admin</option></select></label></div><div class=\"form-actions\"><button type=\"submit\"><span class=\"ui-icon\" data-icon=\"send\" aria-hidden=\"true\"></span>Send invite</button><a class=\"secondary-button button-link\" href=\"/\{team.name_key}?tab=invitations\">Cancel</a></div></form>"
+          ">Admin</option></select></div></div><div class=\"form-actions\"><button type=\"submit\"><span class=\"ui-icon\" data-icon=\"send\" aria-hidden=\"true\"></span>Send invite</button><a class=\"secondary-button button-link\" href=\"/\{team.name_key}?tab=invitations\">Cancel</a></div></form>"
       }
       b <+
         "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"invitations-table\"><thead><tr><th>Email</th><th>User</th><th>Role</th><th>Status</th><th>Delivery</th><th><span class=\"sr-only\">Actions</span></th></tr></thead><tbody>"
