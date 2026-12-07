@@ -47,11 +47,11 @@ async function capture(page, name) {
 }
 
 async function activate(page, base, username, initial, replacement) {
-  await page.goto(base + '/login');
+  await page.goto(base + '/-/login');
   await page.locator('[name=name_key]').fill(username);
   await page.locator('[name=password]').fill(initial);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(base + '/change-password');
+  await page.waitForURL(base + '/-/change-password');
   await page.locator('[name=new_password]').fill(replacement);
   await page.locator('[name=confirm_password]').fill(replacement);
   await page.getByRole('button', { name: 'Set password', exact: true }).click();
@@ -67,31 +67,50 @@ async function main() {
   const errors = [];
   owner.on('pageerror', error => errors.push(error.message));
   await activate(owner, base, 'root', password, password);
-  await owner.goto(base + '/teams');
+  await owner.goto(base + '/-/teams');
   await owner.getByRole('link', { name: 'New team', exact: true }).click();
   await owner.locator('[name=name_key]').fill('engineering');
   await owner.locator('[name=display_name]').fill('Engineering');
   await owner.getByRole('button', { name: 'Create team', exact: true }).click();
   await owner.waitForURL(base + '/engineering');
-  await owner.goto(base + '/engineering?tab=invitations&invite=1');
-  await owner.locator('[name=email]').fill('reviewer@example.com');
-  await owner.locator('[name=name_key]').fill('reviewer');
-  await owner.locator('[name=display_name]').fill('Reviewer');
-  await owner.locator('[name=role]').selectOption('member');
-  await owner.locator('form[action$="/invitations"] button[type=submit]').click();
-  const mailPath = '/data/mail_outbox';
-  let mail = '';
-  for (let i = 0; i < 50; i++) {
-    const files = compose(['exec', '-T', 'web', 'ls', mailPath]).split('\n').filter(Boolean);
-    for (const file of files) mail += compose(['exec', '-T', 'web', 'cat', `${mailPath}/${file}`]);
-    if (mail.includes('One-time password: ')) break;
-    await new Promise(resolve => setTimeout(resolve, 200));
-  }
-  const invited = mail.match(/One-time password: ([^\s]+)/)?.[1];
-  assert(invited, 'invitation email missing');
+  await owner.goto(base + '/-/admin/settings/registration-codes');
+  await owner.getByRole('link', { name: 'Generate codes', exact: true }).click();
+  await owner.getByLabel('Number of codes').fill('1');
+  await owner.getByRole('button', { name: 'Generate codes', exact: true }).click();
+  const code = await owner.locator('.registration-code-row code').first().textContent();
   const reviewer = await browser.newPage();
   reviewer.on('pageerror', error => errors.push(error.message));
-  await activate(reviewer, base, 'reviewer', invited, password);
+  await reviewer.goto(base + '/-/register');
+  await reviewer.getByLabel('Invitation code', { exact: true }).fill(code);
+  await reviewer.getByLabel('Email', { exact: true }).fill('reviewer@example.com');
+  await reviewer.getByRole('button', { name: 'Send verification email', exact: true }).click();
+  await reviewer.waitForURL(base + '/-/register/verify');
+  const mailPath = '/data/mail_outbox';
+  let verificationCode;
+  for (let i = 0; i < 50 && !verificationCode; i++) {
+    const files = compose(['exec', '-T', 'web', 'ls', mailPath]).split('\n').filter(Boolean);
+    for (const file of files) {
+      const mail = compose(['exec', '-T', 'web', 'cat', `${mailPath}/${file}`]);
+      verificationCode = mail.match(/code is ([a-f0-9]{32})/)?.[1];
+      if (verificationCode) break;
+    }
+    if (!verificationCode) await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  assert(verificationCode, 'registration verification email missing');
+  await reviewer.getByLabel('Email verification code', { exact: true }).fill(verificationCode);
+  await reviewer.getByLabel('Username', { exact: true }).fill('reviewer');
+  await reviewer.getByLabel('Display name', { exact: true }).fill('Reviewer');
+  await reviewer.getByLabel('Password', { exact: true }).fill(password);
+  await reviewer.getByRole('button', { name: 'Create account', exact: true }).click();
+  await reviewer.waitForURL(base + '/-/teams');
+
+  await owner.goto(base + '/engineering?tab=invitations&invite=1');
+  await owner.getByLabel('Email or username', { exact: true }).fill('reviewer');
+  await owner.getByRole('button', { name: 'Send invite', exact: true }).click();
+  await owner.getByText('Invitation created.', { exact: true }).waitFor();
+  await reviewer.reload();
+  await reviewer.getByRole('button', { name: 'Accept invitation', exact: true }).click();
+  await reviewer.waitForURL(base + '/engineering?tab=members');
 
   const key = path.join(temporary, 'key');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);

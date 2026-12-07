@@ -93,6 +93,7 @@ async function seed() {
   const admin = db.prepare('SELECT id,password_hash FROM user WHERE name_key=?').get(username);
   const team = db.prepare('SELECT id FROM team WHERE name_key=?').get('moonhub');
   db.prepare('UPDATE user SET display_name=? WHERE id=?').run('Preview administrator', admin.id);
+  db.prepare('INSERT INTO user(name_key,display_name,email,password_hash) VALUES(?,?,?,?)').run('new_member', 'New Member', 'new-member@example.test', admin.password_hash);
   const members = [['alex', 'Alex Chen', 'admin'], ['mina', 'Mina Park', 'member'], ['sam', 'Sam Rivera', 'member']];
   for (const [name, display, role] of members) {
     const user = db.prepare('INSERT INTO user(name_key,display_name,email,password_hash) VALUES(?,?,?,?) RETURNING id').get(name, display, `${name}@example.test`, admin.password_hash);
@@ -252,22 +253,17 @@ async function verify(page) {
 
   await page.setViewportSize(desktop);
   await page.goto(`${url}/moonhub?tab=invitations&invite=1`);
-  await page.getByLabel('Email', { exact: true }).fill('new-member@example.test');
-  await page.getByLabel('Username', { exact: true }).fill('INVALID');
-  await page.getByLabel('Display name', { exact: true }).fill('New member <Preview>');
+  await page.getByLabel('Email or username', { exact: true }).fill('unknown@example.test');
   await page.getByLabel('Role', { exact: true }).selectOption('admin');
   const invalidResponse = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/invitations'));
   await page.getByRole('button', { name: 'Send invite', exact: true }).click();
   assert.equal((await invalidResponse).status(), 400);
   await page.getByRole('alert').waitFor();
-  assert.equal(await page.getByLabel('Email', { exact: true }).inputValue(), 'new-member@example.test');
-  assert.equal(await page.getByLabel('Display name', { exact: true }).inputValue(), 'New member <Preview>');
+  assert.equal(await page.getByLabel('Email or username', { exact: true }).inputValue(), 'unknown@example.test');
   assert.equal(await page.getByLabel('Role', { exact: true }).inputValue(), 'admin');
   await capture(page, 'desktop-invite-validation', desktop);
   await capture(page, 'mobile-invite-validation', mobile);
-  const unique = `guest_${randomBytes(4).toString('hex')}`;
-  await page.getByLabel('Username', { exact: true }).fill(unique);
-  await page.getByLabel('Email', { exact: true }).fill(`${unique}@example.test`);
+  await page.getByLabel('Email or username', { exact: true }).fill('new-member@example.test');
   await page.getByRole('button', { name: 'Send invite', exact: true }).click();
   await page.getByText('Invitation created.', { exact: true }).waitFor();
   assert(await page.locator('.invite-form').evaluate(element => element.hidden));

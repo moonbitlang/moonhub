@@ -24,8 +24,6 @@ pub async fn http_head(Int32, String) -> @http.Response
 
 pub async fn http_post_path_with_cookie(Int32, String, String, @http.Cookie) -> (@http.Response, String)
 
-pub fn invited_admin_password_from_outbox(@database.Database) -> String raise
-
 pub fn latest_invited_admin_outbox_id(@database.Database) -> Int64 raise
 
 pub async fn login_test_user(Int32, String, String) -> @http.Cookie

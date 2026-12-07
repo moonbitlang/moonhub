@@ -3,9 +3,14 @@ async test "deleted invitations never deliver orphaned invitation credentials" {
   @test_support.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
-    let id = @identity.invite_team_member(
-      pool, actor, team, "guest@example.com", "guest", "Guest", "member",
-    )
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE user SET email = 'bob@example.com' WHERE name_key = 'bob'",
+        ),
+      )
+    })
+    let id = @identity.invite_team_member(pool, actor, team, "bob", "member")
     pool.with_client(client => {
       let _ = client.execute("DELETE FROM invitation WHERE id = ?", params=[id])
       assert_true(
@@ -30,9 +35,14 @@ async test "mail claims exclude in-flight deliveries and recover stale claims" {
   @test_support.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
-    let id = @identity.invite_team_member(
-      pool, actor, team, "guest@example.com", "guest", "Guest", "member",
-    )
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE user SET email = 'bob@example.com' WHERE name_key = 'bob'",
+        ),
+      )
+    })
+    let id = @identity.invite_team_member(pool, actor, team, "bob", "member")
     let message = claim_next_email(pool, "first-worker").unwrap()
     assert_true(claim_next_email(pool, "second-worker") is None)
     pool.with_client(client => {

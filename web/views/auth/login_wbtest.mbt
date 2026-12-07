@@ -85,8 +85,11 @@ async test "HTTP email login for invitations still requires activation" {
     )
     assert_eq(response.code, 303)
     assert_true(response.headers.get("location") is Some("/-/change-password"))
+    let code = @test_support.seed_registration_code(pool)
     let (response, _) = @web_testkit.http_post_path_with_cookie(
-      port, "/-/change-password", "new_password=PermanentPassword123&confirm_password=PermanentPassword123",
+      port,
+      "/-/change-password",
+      "new_password=PermanentPassword123&confirm_password=PermanentPassword123&registration_code=\{code}",
       cookie,
     )
     assert_eq(response.code, 303)

@@ -272,6 +272,50 @@ textarea { resize: vertical; }
 .form-page > .panel, .repository-form, .mr-form, .ssh-settings--form { max-width: 720px; }
 .panel { padding: 0; background: transparent; }
 .panel > .form-stack { margin-top: 0; }
+.registration-code-directory { border: 1px solid var(--color-border); border-radius: 6px; }
+.registration-code-filters { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(8rem, 11rem) auto; align-items: end; gap: 12px; padding: 16px; background: var(--color-surface-subtle); border-radius: 6px 6px 0 0; }
+.registration-code-filters small, .registration-code-editor small { color: var(--color-muted); font-size: 12px; font-weight: 400; }
+.registration-filter-actions, .registration-code-actions { display: flex; align-items: center; gap: 10px; }
+.registration-code-list { margin: 0; padding: 0; list-style: none; }
+.registration-code-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem minmax(0, .85fr) 7.5rem; align-items: center; gap: 14px 20px; padding: 14px 16px; border-top: 1px solid var(--color-border-muted); }
+.registration-code-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.registration-code-identity strong { font-size: 14px; font-weight: 600; }
+.registration-code-value { font: 12px/1.6 var(--font-mono); color: var(--color-muted); overflow-wrap: anywhere; }
+.registration-code-status[data-status="used"] { background: var(--color-accent-soft); color: var(--color-accent); }
+.registration-code-meta { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(4.5rem, .65fr); gap: 12px; margin: 0; }
+.registration-code-meta dt { color: var(--color-muted); font-size: 12px; }
+.registration-code-meta dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.registration-code-actions { justify-content: end; }
+.registration-code-actions .icon-button { width: 34px; min-height: 34px; padding: 0; }
+.registration-code-copy { display: inline-flex; position: relative; }
+.registration-copy-feedback:not(:empty) { position: absolute; z-index: 1; inset-block-end: calc(100% + 6px); inset-inline-end: 0; width: max-content; max-width: 10rem; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 12px; }
+.registration-code-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--color-border-muted); padding: 12px 16px; }
+.registration-code-footer p, .registration-code-empty p, .registration-code-revoke p { margin: 0; }
+.registration-code-footer nav { display: flex; gap: 8px; }
+.registration-code-empty { padding: 28px 16px; text-align: center; }
+.registration-code-empty h2, .registration-code-revoke h2 { margin: 0 0 6px; font-size: 16px; }
+.registration-code-empty p, .registration-code-revoke p { color: var(--color-muted); }
+.registration-code-editor { max-width: 600px; }
+.registration-code-back { margin: 0 0 12px; }
+.registration-code-count input { max-width: 8rem; }
+.registration-code-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; border-block: 1px solid var(--color-border-muted); padding: 12px 0; }
+.registration-code-detail .registration-code-value { color: var(--color-text); }
+.registration-code-revoke { border-top: 1px solid var(--color-border); margin-top: 28px; padding-top: 16px; }
+.registration-code-revoke p { margin-bottom: 12px; }
+@media (max-width: 1120px) {
+  .registration-code-row { grid-template-columns: minmax(0, 1fr) max-content; }
+  .registration-code-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .registration-code-filters { grid-template-columns: minmax(0, 1fr); }
+  .registration-code-filters input, .registration-code-filters select, .registration-code-editor input { min-block-size: 44px; font-size: 16px; }
+  .registration-code-row { padding: 14px; gap: 12px; }
+  .registration-code-identity { grid-column: 1 / -1; }
+  .registration-code-state { grid-column: 1; }
+  .registration-code-meta { grid-column: 1 / -1; grid-row: 3; }
+  .registration-code-actions { grid-column: 2; grid-row: 2; }
+  .registration-code-actions .icon-button { width: 44px; min-height: 44px; }
+}
 .invite-form { margin-bottom: 28px; padding: 20px; border: 1px solid var(--color-border); border-radius: 6px; background: #fbfcfe; }
 .invite-fields { display: grid; grid-template-columns: minmax(160px, 1.4fr) minmax(110px, 1fr) minmax(120px, 1fr) minmax(100px, .75fr); gap: 16px; }
 .invite-form .form-actions { margin-top: 20px; }

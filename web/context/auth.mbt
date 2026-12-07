@@ -189,6 +189,8 @@ pub fn require_login_middleware() -> @moonback.Middleware {
     (req, res) => {
       if req.path == "/-/login" ||
         req.path == "/-/forgot-password" ||
+        req.path == "/-/register" ||
+        req.path == "/-/register/verify" ||
         req.path == "/-/reset-password" {
         next(req, res)
       } else if current_invitation_from_request(req) is Some(_) {

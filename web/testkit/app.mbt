@@ -254,30 +254,6 @@ pub async fn with_production_test_app(
 }
 
 ///|
-pub fn invited_admin_password_from_outbox(
-  pool : @database.Database,
-) -> String raise {
-  let body : String = pool.with_client(client => {
-    let row = client.query_one(
-      (
-        #|SELECT body
-        #|FROM email_outbox
-        #|WHERE to_email = 'invited-admin@example.com'
-        #|ORDER BY id DESC
-        #|LIMIT 1
-      ),
-    )
-    row.get_name("body")
-  })
-  let marker = "One-time password: "
-  let start = body.find(marker).unwrap() + marker.length()
-  let end = body[start:]
-    .find("\n")
-    .map_or(body.length(), offset => start + offset)
-  body[start:end].to_owned()
-}
-
-///|
 pub fn latest_invited_admin_outbox_id(pool : @database.Database) -> Int64 raise {
   pool.with_client(client => {
     let row = client.query_one(

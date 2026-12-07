@@ -13,8 +13,14 @@ async test "accepting an invitation cannot mark another invitation accepted for 
     })
     let login = accept_invitation(
       pool,
-      { id: 1L, name_key: "guest", display_name: "Guest", },
+      {
+        id: 1L,
+        name_key: "guest",
+        display_name: "Guest",
+        requires_registration_code: true,
+      },
       "AcceptedPassword123",
+      registration_code=@test_support.seed_registration_code(pool),
     ).unwrap()
     let guest = lookup_session_user(pool, login.token).unwrap()
     assert_eq(guest.id, 4L)
@@ -55,7 +61,15 @@ async test "failed invitation acceptance rolls back and the same invitation can 
       client.with_transaction(tx => create_invitation_session_token(tx, 4L))
     })
     let invitation = lookup_invitation_session(pool, token).unwrap()
-    try accept_invitation(pool, invitation, "AcceptedPassword123") catch {
+    let code = @test_support.seed_registration_code(pool)
+    try
+      accept_invitation(
+        pool,
+        invitation,
+        "AcceptedPassword123",
+        registration_code=code,
+      )
+    catch {
       @moondb.QueryError(message) =>
         assert_true(message.contains("forced acceptance failure"))
       err => raise err
@@ -83,7 +97,12 @@ async test "failed invitation acceptance rolls back and the same invitation can 
       assert_true((row.get_name("accepted_user_id") : Int64?) is None)
       client.batch_execute("DROP TRIGGER reject_acceptance")
     })
-    let login = accept_invitation(pool, invitation, "AcceptedPassword123").unwrap()
+    let login = accept_invitation(
+      pool,
+      invitation,
+      "AcceptedPassword123",
+      registration_code=code,
+    ).unwrap()
     assert_eq(lookup_session_user(pool, login.token).unwrap().name_key, "guest")
     assert_true(lookup_invitation_session(pool, token) is None)
   })

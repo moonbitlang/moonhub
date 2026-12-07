@@ -62,8 +62,7 @@ async test "a personal namespace is not a team anywhere in the product" {
     assert_eq(credentials.code, 404)
     // The same endpoints keep working for an organization team.
     let (org_invite, _) = @web_testkit.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=guest@example.com&name_key=guest&display_name=Guest&role=member",
-      alice,
+      port, "/workshop/-/invitations", "email=bob&role=member", alice,
     )
     assert_eq(org_invite.code, 303)
   })

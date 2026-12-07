@@ -21,6 +21,8 @@ pub fn ref_events(@database.Database, @repository.RepositoryScope) -> Array[RefE
 
 pub async fn run_one_message_smtp_server(@socket.TcpServer, TestSmtpTranscript) -> Unit
 
+pub fn seed_registration_code(@database.Database) -> String raise
+
 pub let single_job_workflow : String
 
 pub async fn structured_diff_fixture(String) -> (String, String)

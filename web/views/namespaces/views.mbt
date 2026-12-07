@@ -3,7 +3,8 @@ fn render_teams(
   asset_path_map : Map[String, String],
   user : @domain.CurrentUser,
   teams : Array[@identity.TeamSummary],
-  message : String?,
+  invitations : Array[@identity.PendingTeamInvitation],
+  csrf : String,
 ) -> @moonback.Html {
   @web_ui.layout(
     "Teams",
@@ -12,13 +13,19 @@ fn render_teams(
       b <+
         #|<section class="page-heading page-heading--actions">
         #|<div class="heading-title"><h1>Teams</h1></div>
-      if user.is_site_admin {
-        b <+
-          "<a class=\"button-link\" href=\"/-/teams/new\"><span class=\"ui-icon\" data-icon=\"plus\" aria-hidden=\"true\"></span>New team</a>"
-      }
-      b <+ "</section>"
-      if message is Some(message) {
-        b <+ "<p class=\"flash-error\">\{message}</p>"
+        #|<a class="button-link" href="/-/teams/new"><span class="ui-icon" data-icon="plus" aria-hidden="true"></span>New team</a>
+        #|</section>
+      if !invitations.is_empty() {
+        b <+ "<section class=\"panel\"><h2>Pending invitations</h2><ul>"
+        for invitation in invitations {
+          let id = invitation.id.to_string()
+          b <+
+            $|<li><form aria-labelledby="team-invitation-\{id}" method="post" action="/-/teams/invitations/\{id}/accept">
+            $|<input type="hidden" name="csrf_token" value="\{csrf}">
+            $|<span id="team-invitation-\{id}"><strong>\{invitation.team_display_name}</strong> (\{invitation.team_name_key}) · \{invitation.role}</span>
+            $|<button type="submit" class="secondary-button">Accept invitation</button></form></li>
+        }
+        b <+ "</ul></section>"
       }
       if teams.is_empty() {
         b <+
@@ -139,16 +146,19 @@ fn render_team_detail(
       b <+ "</div>"
       if can_manage {
         b <+
-          "<form class=\"invite-form\" method=\"post\" action=\"/\{team.name_key}/-/invitations\""
+          "<form class=\"invite-form\" aria-labelledby=\"team-invite-title\" method=\"post\" action=\"/\{team.name_key}/-/invitations\""
         if !invite_open {
           b <+ " hidden"
         }
-        b <+ "><h3>Invite member</h3>"
+        b <+ "><h3 id=\"team-invite-title\">Invite member</h3>"
         if message is Some(message) {
           b <+ "<p class=\"flash-error\" role=\"alert\">\{message}</p>"
         }
         b <+
-          "<div class=\"invite-fields\"><label class=\"field\"><span>Email</span><input type=\"email\" name=\"email\" autocomplete=\"email\" value=\"\{invitation_form.get("email").unwrap_or("")}\" required></label><label class=\"field\"><span>Username</span><input name=\"name_key\" autocomplete=\"off\" value=\"\{invitation_form.get("name_key").unwrap_or("")}\" required></label><label class=\"field\"><span>Display name</span><input name=\"display_name\" autocomplete=\"name\" value=\"\{invitation_form.get("display_name").unwrap_or("")}\" required></label><label class=\"field\"><span>Role</span><select name=\"role\" aria-label=\"Role\"><option value=\"member\">Member</option><option value=\"admin\""
+          $|<p id="team-invite-help">Enter the email address or username of a registered MoonHub user.</p>
+          $|<div class="invite-fields">
+          $|<label class="field" for="team-invite-email"><span>Email or username</span><input id="team-invite-email" name="email" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="team-invite-help" value="\{invitation_form.get("email").unwrap_or("")}" required></label>
+          $|<label class="field" for="team-invite-role"><span>Role</span><select id="team-invite-role" name="role"><option value="member">Member</option><option value="admin"
         if invitation_form.get("role") == Some("admin") {
           b <+ " selected"
         }
@@ -162,6 +172,7 @@ fn render_team_detail(
       } else {
         for invitation in invitations {
           let invitation_id = invitation.id.to_string()
+          let recipient = invitation.email.unwrap_or(invitation.name_key)
           let role = invitation.role.unwrap_or("")
           let delivery_status = invitation.email_status.unwrap_or("not queued")
           let status_label = match invitation.status {
@@ -177,7 +188,12 @@ fn render_team_detail(
             _ => "Not queued"
           }
           b <+
-            "<tr><td>\{invitation.email}</td><td><span class=\"repo-name\">\{invitation.display_name}</span><div class=\"cell-secondary\">\{invitation.name_key}</div></td><td><span class=\"role-label\">\{role}</span></td><td><span class=\"status-badge\" data-status=\"\{invitation.status}\">\{status_label}</span></td><td><span class=\"delivery-state\" data-delivery=\"\{delivery_status}\">\{delivery_label}</span>"
+            "<tr><td>\{invitation.email.unwrap_or("—")}</td><td><span class=\"repo-name\">\{invitation.display_name}</span>"
+          if !invitation.for_existing_account || invitation.email is None {
+            b <+ "<div class=\"cell-secondary\">\{invitation.name_key}</div>"
+          }
+          b <+
+            "</td><td><span class=\"role-label\">\{role}</span></td><td><span class=\"status-badge\" data-status=\"\{invitation.status}\">\{status_label}</span></td><td><span class=\"delivery-state\" data-delivery=\"\{delivery_status}\">\{delivery_label}</span>"
           if invitation.email_sent_at is Some(sent_at) {
             b <+ "<div class=\"muted\">\{@web_ui.timestamp(sent_at)}</div>"
           }
@@ -198,8 +214,10 @@ fn render_team_detail(
           }
           if (can_manage || user.is_site_admin) && invitation.status == "sent" {
             b <+
-              "<details class=\"row-menu\" data-dismissable><summary class=\"icon-button\" aria-label=\"Invitation actions for \{invitation.email}\" title=\"More actions\"><span class=\"ui-icon\" data-icon=\"ellipsis\" aria-hidden=\"true\"></span></summary><div class=\"row-menu-panel\">"
-            if user.is_site_admin && invitation.email_status is Some(_) {
+              "<details class=\"row-menu\" data-dismissable><summary class=\"icon-button\" aria-label=\"Invitation actions for \{recipient}\" title=\"More actions\"><span class=\"ui-icon\" data-icon=\"ellipsis\" aria-hidden=\"true\"></span></summary><div class=\"row-menu-panel\">"
+            if user.is_site_admin &&
+              !invitation.for_existing_account &&
+              invitation.email_status is Some(_) {
               b <+
                 "<form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/invitations/\{invitation_id}/credentials\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{invitation_credentials_csrf}\"><button class=\"secondary-button\" type=\"submit\">View sign-in details</button></form>"
             }

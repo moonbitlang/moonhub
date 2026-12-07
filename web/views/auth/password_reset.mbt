@@ -2,18 +2,20 @@
 let recovery_cookie_name = "moonhub_recovery"
 
 ///|
-fn recovery_form_context(
+fn anonymous_form_context(
   req : @moonback.Request,
+  cookie_name : String,
+  scope : String,
 ) -> (String, @moonback.Headers) {
   let secret = req
     .cookie()
-    .get(recovery_cookie_name)
+    .get(cookie_name)
     .unwrap_or_else(() => @identity.random_hex(32))
   let headers = @web_context.private_page_headers().to_mut()
   headers.set("referrer-policy", "no-referrer")
   headers.add_set_cookie(
     @http.Cookie(
-      recovery_cookie_name,
+      cookie_name,
       secret,
       path="/-/",
       max_age=1800,
@@ -21,28 +23,36 @@ fn recovery_form_context(
       extensions=["SameSite=Strict"],
     ),
   )
-  (
-    @web_context.form_csrf_token(secret, "password-recovery"),
-    headers.to_immut(),
-  )
+  (@web_context.form_csrf_token(secret, scope), headers.to_immut())
 }
 
 ///|
-async fn read_recovery_form(req : @moonback.Request) -> Map[String, String] {
+async fn protected_anonymous_form(
+  req : @moonback.Request,
+  cookie_name : String,
+  scope : String,
+) -> (String, Map[String, String]) {
   guard req.headers.get("Sec-Fetch-Site") != Some("cross-site") else {
     raise @domain.Forbidden(message="cross-site request rejected")
   }
   let form = @web_context.read_form(req)
-  guard req.cookie().get(recovery_cookie_name) is Some(secret) &&
+  guard req.cookie().get(cookie_name) is Some(secret) &&
     @web_context.valid_form_token(
-      @web_context.form_csrf_token(secret, "password-recovery"),
+      @web_context.form_csrf_token(secret, scope),
       form.get("csrf_token").unwrap_or(""),
     ) else {
     raise @domain.Forbidden(
       message="invalid request token; reload the page and try again",
     )
   }
-  form
+  (secret, form)
+}
+
+///|
+fn recovery_form_context(
+  req : @moonback.Request,
+) -> (String, @moonback.Headers) {
+  anonymous_form_context(req, recovery_cookie_name, "password-recovery")
 }
 
 ///|
@@ -54,7 +64,9 @@ let password_recovery_module : @moonback.Module = Module(ctx => {
     res.send_html(render_forgot_password(assets, csrf, "", None), headers~)
   })
   ctx.post("/-/forgot-password", async fn(req, res) {
-    let form = read_recovery_form(req)
+    let (_, form) = protected_anonymous_form(
+      req, recovery_cookie_name, "password-recovery",
+    )
     let email = @domain.normalize_email(form.get("email").unwrap_or(""))
     let (csrf, headers) = recovery_form_context(req)
     if !@domain.valid_email(email) || email.length() > 254 {
@@ -84,7 +96,9 @@ let password_recovery_module : @moonback.Module = Module(ctx => {
     )
   })
   ctx.post("/-/reset-password", async fn(req, res) {
-    let form = read_recovery_form(req)
+    let (_, form) = protected_anonymous_form(
+      req, recovery_cookie_name, "password-recovery",
+    )
     let email = @domain.normalize_email(form.get("email").unwrap_or(""))
     let code = form.get("code").unwrap_or("").trim().to_owned()
     let password = form.get("new_password").unwrap_or("")

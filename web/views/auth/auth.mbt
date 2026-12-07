@@ -1,6 +1,7 @@
 ///|
 pub let auth_module : @moonback.Module = Module(ctx => {
   ctx.use_(password_recovery_module)
+  ctx.use_(registration_module)
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
   ctx.get("/-/login", async fn(req, res) {
@@ -74,8 +75,27 @@ pub let auth_module : @moonback.Module = Module(ctx => {
       )
     } else if @web_context.current_invitation_from_request(req)
       is Some(invitation_session) {
-      if @identity.accept_invitation(pool, invitation_session, new_password)
-        is Some(login) {
+      let result = @identity.accept_invitation(
+        pool,
+        invitation_session,
+        new_password,
+        registration_code=form.get("registration_code").unwrap_or(""),
+      ) catch {
+        @domain.BadRequest(message~) => {
+          res.send_html(
+            render_invitation_password(
+              asset_path_map,
+              invitation_session,
+              Some(message),
+            ),
+            status=400,
+            headers=@web_context.private_page_headers(),
+          )
+          return
+        }
+        err => raise err
+      }
+      if result is Some(login) {
         res.send_void(
           status=303,
           headers=@web_context.login_headers(login.token, "/"),

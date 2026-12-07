@@ -1,5 +1,5 @@
 ///|
-async test "root invitation creates team and revoked team invitation cannot sign in" {
+async test "root invitation creates team and revoked membership invitations cannot be accepted" {
   @web_testkit.with_production_test_app(async fn(_app, port, pool) {
     let root_invitation_cookie = @web_testkit.login_test_user(
       port, @web_testkit.test_auth_name_key, @web_testkit.test_auth_password,
@@ -28,7 +28,16 @@ async test "root invitation creates team and revoked team invitation cannot sign
       create_response.headers.get("location") is Some("/moonhub_test_team"),
     )
 
-    let invite_body = "email=invited-admin%40example.com&name_key=moonhub_invited_admin&display_name=Invited%20Admin&role=admin"
+    let invitee_password = "ExistingAccountPassword123"
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "INSERT INTO user (name_key, display_name, email, password_hash) VALUES ('moonhub_invited_admin', 'Invited Admin', 'invited-admin@example.com', ?)",
+          params=[@identity.hash_password(invitee_password)],
+        ),
+      )
+    })
+    let invite_body = "email=invited-admin%40example.com&role=admin"
     let (invite_response, _) = @web_testkit.http_post_path_with_cookie(
       port, "/moonhub_test_team/-/invitations", invite_body, root_cookie,
     )
@@ -40,9 +49,6 @@ async test "root invitation creates team and revoked team invitation cannot sign
     assert_true(pending_page_body.contains("<th>Delivery</th>"))
     assert_true(pending_page_body.contains("data-delivery=\"pending\">Queued"))
     assert_true(pending_page_body.contains("Awaiting acceptance"))
-    let one_time_password = @web_testkit.invited_admin_password_from_outbox(
-      pool,
-    )
     let outbox_id = @web_testkit.latest_invited_admin_outbox_id(pool)
     assert_true(
       @mail.deliver_next_email(
@@ -73,7 +79,7 @@ async test "root invitation creates team and revoked team invitation cannot sign
       "\{@test_support.test_mail_outbox_dir}/\{outbox_id}.eml",
     ).text()
     assert_true(mail_text.contains("To: invited-admin@example.com"))
-    assert_true(mail_text.contains("One-time password: \{one_time_password}"))
+    assert_true(!mail_text.contains("One-time password:"))
     let invitation_row = pool.with_client(client => {
       client.query_one(
         (
@@ -163,14 +169,19 @@ async test "root invitation creates team and revoked team invitation cannot sign
     })
     assert_eq((revoked_row.get_name("status") : String), "revoked")
 
-    let client = @http.Client("http://127.0.0.1:\{port}")
-    defer client.close()
-    let denied = client.post(
-      "/-/login",
-      "name_key=moonhub_invited_admin&password=\{one_time_password}",
-      extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
+    let invitee = @web_testkit.login_test_user(
+      port, "moonhub_invited_admin", invitee_password,
     )
-    client.skip_response_body()
-    assert_eq(denied.code, 401)
+    let token = @web_context.form_csrf_token(
+      invitee.value,
+      "accept-team-invitation",
+    )
+    let (denied, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      "/-/teams/invitations/\{invitation_id}/accept",
+      "csrf_token=\{token}",
+      invitee,
+    )
+    assert_eq(denied.code, 404)
   })
 }

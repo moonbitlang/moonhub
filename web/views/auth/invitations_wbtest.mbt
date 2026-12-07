@@ -23,8 +23,16 @@ async test "team invitations accepted out of order reference the correct users" 
       pool,
       second_cookie.value,
     ).unwrap()
-    let (accepted, body) = @web_testkit.http_post_path_with_cookie(
+    let code = @test_support.seed_registration_code(pool)
+    let (missing_code, _) = @web_testkit.http_post_path_with_cookie(
       port, "/-/change-password", "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123",
+      second_cookie,
+    )
+    assert_eq(missing_code.code, 400)
+    let (accepted, body) = @web_testkit.http_post_path_with_cookie(
+      port,
+      "/-/change-password",
+      "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123&registration_code=\{code}",
       second_cookie,
     )
     assert_eq(accepted.code, 303, msg=body)
@@ -73,8 +81,11 @@ async test "team invitations accepted out of order reference the correct users" 
       @identity.lookup_session_user(pool, second_login.token).unwrap().id,
       4L,
     )
+    let code = @test_support.seed_registration_code(pool)
     let (accepted, body) = @web_testkit.http_post_path_with_cookie(
-      port, "/-/change-password", "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123",
+      port,
+      "/-/change-password",
+      "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123&registration_code=\{code}",
       first_cookie,
     )
     assert_eq(accepted.code, 303, msg=body)
@@ -145,11 +156,17 @@ async test "root activation records acceptance when user and invitation sequence
 async test "accepting an invitation whose identity was claimed returns a public error" {
   for field in ["email", "name_key"] {
     @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
-      let actor = @identity.active_user_by_name(pool, "alice")
-      let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
-      let id = @identity.invite_team_member(
-        pool, actor, team, "guest@example.com", "guest", "Guest", "member",
-      )
+      let id : Int64 = pool.with_client(client => {
+        client
+        .query_one(
+          (
+            #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, team_id, team_role, invited_by_user_id)
+            #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', 'test', 3, 'member', 1)
+            #|RETURNING id
+          ),
+        )
+        .get_name("id")
+      })
       let cookie = pool.with_client(client => {
         client.with_transaction(tx => {
           @web_context.session_cookie(
@@ -166,8 +183,11 @@ async test "accepting an invitation whose identity was claimed returns a public 
           },
         )
       })
+      let code = @test_support.seed_registration_code(pool)
       let (response, body) = @web_testkit.http_post_path_with_cookie(
-        port, "/-/change-password", "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123",
+        port,
+        "/-/change-password",
+        "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123&registration_code=\{code}",
         cookie,
       )
       assert_eq(response.code, 400)

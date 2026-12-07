@@ -20,7 +20,8 @@ fn render_login(
         #|<label class="field"><span>Password</span><input type="password" name="password" autocomplete="current-password" required></label>
         #|<p class="form-actions"><button type="submit">Sign in</button></p>
         #|</form>
-        #|<p><a href="/-/forgot-password">Forgot password?</a></p></section>
+        #|<p><a href="/-/forgot-password">Forgot password?</a></p>
+        #|<p><a href="/-/register">Create an account</a></p></section>
     }),
     body_class="auth-main",
   )
@@ -78,6 +79,11 @@ fn render_invitation_password(
       }
       b <+
         #|<form class="form-stack" method="post" action="/-/change-password">
+      if invitation.requires_registration_code {
+        b <+
+          #|<label class="field"><span>Registration invitation code</span><input name="registration_code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+      }
+      b <+
         #|<label class="field"><span>New password</span><input type="password" name="new_password" autocomplete="new-password" minlength="8" required></label>
         #|<label class="field"><span>Confirm new password</span><input type="password" name="confirm_password" autocomplete="new-password" minlength="8" required></label>
         #|<p class="form-actions"><button type="submit">Set password</button></p>

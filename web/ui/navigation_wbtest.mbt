@@ -295,8 +295,6 @@ async test "invalid invitation forms retain entered values in the invitations vi
     assert_eq(response.code, 400)
     assert_true(body.contains("title=\"Invitations\" aria-current=\"page\""))
     assert_true(body.contains("value=\"guest@example.com\""))
-    assert_true(body.contains("value=\"INVALID\""))
-    assert_true(body.contains("value=\"&lt;Guest&gt;\""))
     assert_true(body.contains("value=\"admin\" selected"))
     assert_true(body.contains("role=\"alert\""))
     let (missing, missing_body) = @web_testkit.http_post_path_with_cookie(
@@ -305,16 +303,24 @@ async test "invalid invitation forms retain entered values in the invitations vi
     )
     assert_eq(missing.code, 400)
     assert_true(missing_body.contains("value=\"guest@example.com\""))
-    assert_true(missing_body.contains("missing display name"))
+    assert_true(
+      missing_body.contains(
+        "No active account matches this email address or username.",
+      ),
+    )
   })
 }
 
 ///|
 async test "successful invitation submission returns to its list with distinct acceptance and delivery states" {
-  @web_testkit.with_ssh_settings_app((port, _, alice, _, _) => {
+  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
+    pool.with_client(client => {
+      ignore(
+        client.execute("UPDATE user SET email = 'bob@example.com' WHERE id = 2"),
+      )
+    })
     let (response, _) = @web_testkit.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=guest@example.com&name_key=guest&display_name=Guest",
-      alice,
+      port, "/workshop/-/invitations", "email=bob@example.com", alice,
     )
     assert_eq(response.code, 303)
     assert_true(

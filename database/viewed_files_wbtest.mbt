@@ -6,6 +6,7 @@ async test "Viewed migration upgrades schema 64 identically to fresh initializat
         "SELECT sql FROM sqlite_schema WHERE name='merge_viewed_file'",
       )
       let sql : String = row.get_name("sql")
+      revert_team_membership_invitation_schema(client)
       client.batch_execute(
         "DROP INDEX merge_discussion_file_cursor; DROP TABLE merge_viewed_file; PRAGMA user_version=64;",
       )

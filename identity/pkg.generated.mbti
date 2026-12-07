@@ -8,7 +8,9 @@ import {
 }
 
 // Values
-pub fn accept_invitation(@database.Database, InvitationSession, String) -> LoginResult? raise
+pub fn accept_invitation(@database.Database, InvitationSession, String, registration_code? : String) -> LoginResult? raise
+
+pub fn accept_team_invitation(@database.Database, @domain.CurrentUser, Int64) -> String raise
 
 pub fn access_tokens(@database.Database, @domain.CurrentUser) -> Array[AccessToken] raise
 
@@ -36,6 +38,10 @@ pub fn display_time_zones() -> Array[String]
 
 pub fn ensure_root_invitation(@database.Database, RootUserConfig) -> Unit raise
 
+pub fn generate_registration_codes(@database.Database, @domain.CurrentUser, Int32, String) -> Unit raise
+
+pub fn get_registration_code(@database.Database, @domain.CurrentUser, Int64) -> RegistrationCode raise
+
 pub fn get_team_by_name_key(@database.Database, String) -> TeamSummary? raise
 
 pub fn grant_site_admin(@database.Database, @domain.CurrentUser, Int64) -> String raise
@@ -46,9 +52,11 @@ pub fn hash_token(String) -> String
 
 pub fn invitation_credentials(@database.Database, @domain.CurrentUser, Int64, Int64) -> InvitationCredentials raise
 
-pub fn invite_team_member(@database.Database, @domain.CurrentUser, TeamSummary, String, String, String, String) -> Int64 raise
+pub fn invite_team_member(@database.Database, @domain.CurrentUser, TeamSummary, String, String) -> Int64 raise
 
 pub fn list_invitations(@database.Database, TeamSummary) -> Array[InvitationSummary] raise
+
+pub fn list_registration_codes(@database.Database, @domain.CurrentUser, query? : String, status? : String, page? : Int64) -> RegistrationCodePage raise
 
 pub fn list_team_members(@database.Database, TeamSummary) -> Array[TeamMemberSummary] raise
 
@@ -60,11 +68,19 @@ pub fn lookup_session_user(@database.Database, String) -> @domain.CurrentUser? r
 
 pub fn new_password_error(String) -> String?
 
+pub fn pending_team_invitations(@database.Database, @domain.CurrentUser) -> Array[PendingTeamInvitation] raise
+
 pub fn personal_namespace(@database.Database, @domain.CurrentUser) -> TeamSummary? raise
 
 pub fn random_hex(Int32) -> String
 
+pub fn register_user(@database.Database, String, String, String, String, String) -> String raise
+
+pub fn registration_email(@database.Database, String) -> String? raise
+
 pub fn request_password_reset(@database.Database, String) -> Unit raise
+
+pub fn request_registration_email(@database.Database, String, String, String) -> Unit raise
 
 pub fn require_team_member_access(@database.Database, @domain.CurrentUser, TeamSummary) -> Unit raise
 
@@ -76,7 +92,11 @@ pub fn revoke_access_token(@database.Database, @domain.CurrentUser, Int64) -> Un
 
 pub fn revoke_invitation(@database.Database, @domain.CurrentUser, Int64, Int64) -> Bool raise
 
+pub fn revoke_registration_code(@database.Database, @domain.CurrentUser, Int64) -> Unit raise
+
 pub fn revoke_session(@database.Database, String) -> Unit raise
+
+pub fn set_registration_code_mnemonic(@database.Database, @domain.CurrentUser, Int64, String) -> Unit raise
 
 pub fn team_role(@database.Database, @domain.CurrentUser, Int64) -> String? raise
 
@@ -119,15 +139,17 @@ pub struct InvitationSession {
   id : Int64
   name_key : String
   display_name : String
+  requires_registration_code : Bool
 }
 
 pub struct InvitationSummary {
   id : Int64
-  email : String
+  email : String?
   name_key : String
   display_name : String
   role : String?
   status : String
+  for_existing_account : Bool
   email_status : String?
   email_sent_at : String?
   email_last_error : String?
@@ -136,6 +158,31 @@ pub struct InvitationSummary {
 pub struct LoginResult {
   token : String
   invitation : InvitationLogin?
+}
+
+pub struct PendingTeamInvitation {
+  id : Int64
+  team_name_key : String
+  team_display_name : String
+  role : String
+}
+
+pub struct RegistrationCode {
+  id : Int64
+  code : String
+  mnemonic : String
+  created_at : String
+  expires_at : String
+  status : String
+  redeemed_by : String?
+}
+
+pub struct RegistrationCodePage {
+  codes : Array[RegistrationCode]
+  total : Int64
+  first : Int64
+  page : Int64
+  pages : Int64
 }
 
 pub(all) struct RootUserConfig {

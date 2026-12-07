@@ -15,20 +15,24 @@ pub let teams_module : @moonback.Module = Module(ctx => {
   ctx.get("/-/teams", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let teams = @identity.list_teams(pool, actor)
-    res.send_html(render_teams(asset_path_map, actor, teams, None))
+    let invitations = @identity.pending_team_invitations(pool, actor)
+    res.send_html(
+      render_teams(
+        asset_path_map,
+        actor,
+        teams,
+        invitations,
+        @web_context.request_form_token(req, "accept-team-invitation"),
+      ),
+      headers=@web_context.private_page_headers(),
+    )
   })
   ctx.get("/-/teams/new", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
-    guard actor.is_site_admin else {
-      raise @domain.Unauthorized(message="site admin required")
-    }
     res.send_html(render_new_team(asset_path_map, actor, None))
   })
   ctx.post("/-/teams", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
-    guard actor.is_site_admin else {
-      raise @domain.Unauthorized(message="site admin required")
-    }
     let form = @web_context.read_form(req)
     let name_key = @web_context.required_form_value(
       form, "name_key", "team name_key",
@@ -53,6 +57,21 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       )
     }
   })
+  ctx.post("/-/teams/invitations/:invitation/accept", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let _ = @web_context.protected_form(req, "accept-team-invitation")
+    let name_key = @identity.accept_team_invitation(
+      pool,
+      actor,
+      require_invitation_id(req),
+    )
+    res.send_void(
+      status=303,
+      headers=@web_context.private_page_headers(
+        location="/\{name_key}?tab=members",
+      ),
+    )
+  })
   ctx.post("/:owner/-/invitations", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let team = @web_context.require_organization_namespace(pool, req)
@@ -60,16 +79,12 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       raise @domain.Forbidden(message="team admin required")
     }
     let form = @web_context.read_form(req)
-    let email = @domain.normalize_email(form.get("email").unwrap_or(""))
-    let name_key = form.get("name_key").unwrap_or("")
-    let display_name = form.get("display_name").unwrap_or("")
+    let recipient = form.get("email").unwrap_or("")
     let role = @web_context.optional_form_value(form, "role").unwrap_or(
       "member",
     )
     let bad_message = try {
-      let _ = @identity.invite_team_member(
-        pool, actor, team, email, name_key, display_name, role,
-      )
+      let _ = @identity.invite_team_member(pool, actor, team, recipient, role)
       None
     } catch {
       @domain.BadRequest(message~) => Some(message)

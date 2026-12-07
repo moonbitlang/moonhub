@@ -89,7 +89,12 @@ async test "email login respects invitation activation revocation and expiry" {
     }
     let login = authenticate_user(pool, "guest+team@example.com", password).unwrap()
     let invitation = lookup_invitation_session(pool, login.token).unwrap()
-    let accepted = accept_invitation(pool, invitation, "PermanentPassword123").unwrap()
+    let accepted = accept_invitation(
+      pool,
+      invitation,
+      "PermanentPassword123",
+      registration_code=@test_support.seed_registration_code(pool),
+    ).unwrap()
     let user = lookup_session_user(pool, accepted.token).unwrap()
     let email_login = authenticate_user(
       pool, "GUEST+TEAM@EXAMPLE.COM", "PermanentPassword123",

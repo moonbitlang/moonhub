@@ -14,8 +14,8 @@ async test "empty database initializes the complete baseline and repeats safely"
       )
       for
         (kind, count) in [
-          ("table", 116L),
-          ("index", 87L),
+          ("table", 118L),
+          ("index", 90L),
           ("view", 12L),
           ("trigger", 70L),
         ] {
@@ -162,6 +162,66 @@ fn revert_comparison_schema(client : DbClient) -> Unit raise {
 }
 
 ///|
+fn revert_team_membership_invitation_schema(client : DbClient) -> Unit raise {
+  client.batch_execute(
+    (
+      #|ALTER TABLE email_outbox DROP COLUMN registration_verification_id;
+      #|DROP TABLE registration_email_verification;
+      #|DROP TABLE registration_code;
+      #|DROP INDEX invitation_sent_team_user_index;
+      #|DROP INDEX invitation_sent_name_key_index;
+      #|DROP INDEX invitation_sent_email_index;
+      #|ALTER TABLE invitation DROP COLUMN invited_user_id;
+      #|CREATE UNIQUE INDEX invitation_sent_name_key_index ON invitation (name_key) WHERE status = 'sent';
+      #|CREATE UNIQUE INDEX invitation_sent_email_index ON invitation (email) WHERE status = 'sent';
+    ),
+  )
+}
+
+///|
+async test "team membership migration preserves an outstanding account invitation" {
+  @test_support.with_ssh_test_db(pool => {
+    pool.with_client(client => {
+      revert_team_membership_invitation_schema(client)
+      client.batch_execute(
+        (
+          #|PRAGMA user_version=65;
+          #|INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, team_id, team_role, invited_by_user_id)
+          #|VALUES (1, 'team_member', 'guest@example.com', 'guest', 'Guest', 'password-hash', 3, 'member', 1);
+          #|INSERT INTO invitation_session (invitation_id, token_hash, expires_at)
+          #|VALUES (1, 'invitation-session', datetime('now', '+2 hours'));
+          #|INSERT INTO email_outbox (invitation_id, to_email, subject, body, template)
+          #|VALUES (1, 'guest@example.com', 'Invitation', 'Message', 'team_invitation');
+        ),
+      )
+    })
+    initialize_db(pool)
+    pool.with_client(client => {
+      let invitation = client.query_one(
+        (
+          #|SELECT i.status, i.name_key, i.password_hash, i.invited_user_id, s.token_hash, e.to_email
+          #|FROM invitation i JOIN invitation_session s ON s.invitation_id = i.id
+          #|JOIN email_outbox e ON e.invitation_id = i.id WHERE i.id = 1
+        ),
+      )
+      assert_eq((invitation.get_name("status") : String), "sent")
+      assert_eq((invitation.get_name("name_key") : String), "guest")
+      assert_eq(
+        (invitation.get_name("password_hash") : String),
+        "password-hash",
+      )
+      assert_eq((invitation.get_name("invited_user_id") : Int64?), None)
+      assert_eq(
+        (invitation.get_name("token_hash") : String),
+        "invitation-session",
+      )
+      assert_eq((invitation.get_name("to_email") : String), "guest@example.com")
+      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+    })
+  })
+}
+
+///|
 async test "workflow run number migration ranks original runs and copies their number to reruns" {
   let runner_group_migration = @fs.read_file(
     "db/migrations/049_runner_groups.sql",
@@ -172,6 +232,7 @@ async test "workflow run number migration ranks original runs and copies their n
   @test_support.with_ssh_test_db(pool => {
     pool.with_client(client => {
       revert_comparison_schema(client)
+      revert_team_membership_invitation_schema(client)
       client.batch_execute(
         "DROP VIEW pipeline_provider_job_environment;" + legacy_views.to_owned(),
       )

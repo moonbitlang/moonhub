@@ -219,14 +219,33 @@ http://127.0.0.1:8080/alice/demo/commit/<commit-hash>
 
 Press `Ctrl-C` in the terminal running `moon run` to stop the server.
 
+## Registration and invitations
+
+Any signed-in user can create an organization from **Teams > New team** and
+becomes its owner. Team owners and admins can invite people from **Members**.
+Enter the username or email address of an active MoonHub account. The recipient
+signs in and accepts under **Teams > Pending invitations**, including when they
+already belong to another team.
+
+New users choose **Create an account** on the sign-in page and enter an invitation
+code from a site administrator. After verifying their email address, they choose
+their own username, display name, and password. The username becomes the
+account's personal repository namespace.
+
+In **Site settings > Registration codes**, site administrators can generate
+1–100 codes at once. Each code expires after seven days and can be redeemed once.
+The list shows each code, its optional editable mnemonic, its status, and the
+account that used it. Administrators can revoke available codes.
+
 ## Email Delivery
 
 Sign in using either your username or full account email address. Email matching
 ignores case and surrounding whitespace; passwords remain case-sensitive and are
-not trimmed. Pending invitees can also sign in with their invitation email and
-one-time password, then set a permanent password to activate the account.
+not trimmed.
 
-When an invitee cannot receive email, a site administrator can
+For a team account invitation sent before registration codes were introduced,
+the recipient can still use the original one-time password and enter a registration
+code at activation. A site administrator can
 open **Teams > team > Invitations > View sign-in details** to retrieve the
 original invitation email, including its one-time password and expiry time.
 Team owners, team admins, and members cannot view these credentials. Only

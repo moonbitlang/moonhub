@@ -1,11 +1,33 @@
 ///|
+fn seed_legacy_invitation_credentials(pool : @database.Database) -> Int64 raise {
+  let password = "LegacyInvitation123"
+  pool.with_client(client => {
+    client.with_transaction(tx => {
+      let row = tx.query_one(
+        (
+          #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, team_id, team_role, invited_by_user_id)
+          #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', ?, 3, 'member', 3) RETURNING id
+        ),
+        params=[@identity.hash_password(password)],
+      )
+      let id : Int64 = row.get_name("id")
+      ignore(
+        tx.execute(
+          "INSERT INTO email_outbox (invitation_id, to_email, subject, body, template) VALUES (?, 'guest@example.com', 'Invitation', ?, 'team_invitation')",
+          params=[id, "One-time password: \{password}\nSign in to accept."],
+        ),
+      )
+      id
+    })
+  })
+}
+
+///|
 async test "only site administrators can reveal invitation emails without exposing them in lists" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, bob, admin) => {
     let actor = @identity.active_user_by_name(pool, "admin")
     let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
-    let id = @identity.invite_team_member(
-      pool, actor, team, "guest@example.com", "guest", "Guest", "member",
-    )
+    let id = seed_legacy_invitation_credentials(pool)
     let path = "/workshop/-/invitations/\{id}/credentials"
     let email = @identity.invitation_credentials(pool, actor, team.id, id)
     for cookie in [alice, admin] {
@@ -94,8 +116,11 @@ async test "only site administrators can reveal invitation emails without exposi
     let end = start + email.body[start:].find("\n").unwrap()
     let password = email.body[start:end].to_owned()
     let guest_cookie = @web_testkit.login_test_user(port, "guest", password)
+    let code = @test_support.seed_registration_code(pool)
     let (accepted, _) = @web_testkit.http_post_path_with_cookie(
-      port, "/-/change-password", "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123",
+      port,
+      "/-/change-password",
+      "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123&registration_code=\{code}",
       guest_cookie,
     )
     assert_eq(accepted.code, 303)
@@ -114,11 +139,7 @@ async test "only site administrators can reveal invitation emails without exposi
 ///|
 async test "revealing invitation credentials requires an active admin session and scoped CSRF token" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, admin) => {
-    let actor = @identity.active_user_by_name(pool, "admin")
-    let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
-    let id = @identity.invite_team_member(
-      pool, actor, team, "guest@example.com", "guest", "Guest", "member",
-    )
+    let id = seed_legacy_invitation_credentials(pool)
     let path = "/workshop/-/invitations/\{id}/credentials"
     let csrf = @web_context.form_csrf_token(
       admin.value,
@@ -204,11 +225,7 @@ async test "revealing invitation credentials requires an active admin session an
 ///|
 async test "invitation credentials reject mismatched teams and unavailable invitations" {
   @web_testkit.with_ssh_settings_app((port, pool, _, _, admin) => {
-    let actor = @identity.active_user_by_name(pool, "admin")
-    let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
-    let id = @identity.invite_team_member(
-      pool, actor, team, "guest@example.com", "guest", "Guest", "member",
-    )
+    let id = seed_legacy_invitation_credentials(pool)
     for
       (name, team_id, invitation_id) in [("bob", 2L, id), ("alice", 1L, 99999L)] {
       let (response, body) = @web_testkit.http_post_path_with_cookie(
@@ -267,9 +284,7 @@ async test "invitation detail uses the latest invitation email and escapes all m
   @web_testkit.with_ssh_settings_app((port, pool, _, _, admin) => {
     let actor = @identity.active_user_by_name(pool, "admin")
     let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
-    let id = @identity.invite_team_member(
-      pool, actor, team, "guest@example.com", "guest", "Guest", "member",
-    )
+    let id = seed_legacy_invitation_credentials(pool)
     let original = @identity.invitation_credentials(pool, actor, team.id, id).body
     pool.with_client(client => {
       let _ = client.execute(

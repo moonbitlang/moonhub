@@ -16,8 +16,15 @@ async test "accepting a team invitation also provisions the member's personal na
       id: 9L,
       name_key: "newcomer",
       display_name: "Newcomer",
+      requires_registration_code: true,
     }
-    guard accept_invitation(pool, invitation, "AcceptedPassword123") is Some(_) else {
+    guard accept_invitation(
+        pool,
+        invitation,
+        "AcceptedPassword123",
+        registration_code=@test_support.seed_registration_code(pool),
+      )
+      is Some(_) else {
       fail("invitation was not accepted")
     }
     let newcomer = active_user_by_name(pool, "newcomer")
