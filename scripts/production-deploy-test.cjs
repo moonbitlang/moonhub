@@ -173,7 +173,6 @@ else if(a[0]==='buildx' && a[1]==='bake'){
  const b=JSON.parse(fs.readFileSync(bakeFile));
  assert.ok(a.includes('--allow=fs.read='+b.target.web.context));
  assert.deepEqual(b.group.default.targets,['web','runner','controller']);
- assert.deepEqual(b.group.ci.targets,['default','runner-environment']);
  assert.equal(b.target.web.labels['org.opencontainers.image.revision'],process.env.TEST_REVISION);
  assert.equal(b.target.web.tags[0],'moonhub:'+process.env.TEST_REVISION.slice(0,12));
  assert.notEqual(path.dirname(bakeFile),b.target.web.context);

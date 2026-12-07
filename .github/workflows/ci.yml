@@ -55,7 +55,7 @@ jobs:
         run: |
           builder=$(docker buildx create --driver docker-container)
           trap 'docker buildx rm "$builder"' EXIT
-          bash deploy/build-production-images.sh "$builder" ci
+          bash deploy/build-production-images.sh "$builder"
       - name: Exercise the production Web and SSH image
         env:
           MOONHUB_SMOKE_SKIP_BUILD: '1'
@@ -78,7 +78,7 @@ jobs:
           jq -e '.architecture == "x64" and (.os_release | split("\n") |
             index("ID=ubuntu") != null and index("VERSION_ID=\"22.04\"") != null)' <<< "$probe"
           bash scripts/linux-runner-tools-smoke.sh \
-            moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04 moonhub-runner-tools:debian
+            moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04 "moonhub-runner:${GITHUB_SHA:0:12}"
 
   windows-runner:
     name: Windows runner (${{ matrix.os }})

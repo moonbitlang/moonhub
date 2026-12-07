@@ -34,9 +34,9 @@ the native diff worker. A new run for the same PR cancels its earlier run.
 with `--strip -j 1`, followed by storage, Docker and runner lifecycle integration
 tests. `Docker SSH` builds the Linux AMD64 Web/SSH, runner and controller images
 from the candidate's Git archive with the same Bake recipe as production. It
-tests HTTP and Git SSH using the resulting Web/SSH image and checks the Ubuntu
-and Debian runner environments, including job-local Docker. The candidate
-images are loaded into the CI runner's local Docker store.
+loads those images into the CI runner's local Docker store, tests HTTP and Git
+SSH on the Web/SSH image, and checks the tools in the Debian runner image. It
+also checks the Ubuntu runner environments, including job-local Docker.
 
 `Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
 the Windows worker and legacy task image and verify shells, Actions, process

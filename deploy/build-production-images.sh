@@ -25,10 +25,7 @@ jq -n --arg context "$context" --arg revision "$revision" --arg release "$releas
     labels: {"org.opencontainers.image.revision": $revision}
   };
   {
-    group: {
-      default: {targets: ["web", "runner", "controller"]},
-      ci: {targets: ["default", "runner-environment"]}
-    },
+    group: {default: {targets: ["web", "runner", "controller"]}},
     target: {
       "dependency-base": {
         context: $context, dockerfile: "deploy/base.Dockerfile", platforms: ["linux/amd64"],
@@ -36,8 +33,7 @@ jq -n --arg context "$context" --arg revision "$revision" --arg release "$releas
       },
       web: app("runtime"; "moonhub:" + $release),
       runner: app("runner"; "moonhub-runner:" + $release),
-      controller: app("runner-controller"; "moonhub-controller:" + $release),
-      "runner-environment": app("runner-environment"; "moonhub-runner-tools:debian")
+      controller: app("runner-controller"; "moonhub-controller:" + $release)
     }
   }' > "$stage/bake.json"
 docker buildx bake --allow="fs.read=$context" --builder "$builder" --file "$stage/bake.json" --progress plain "$@"
