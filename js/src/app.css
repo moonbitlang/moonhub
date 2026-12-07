@@ -941,10 +941,6 @@ moonhub-diff-toolbar .structured-toolbar { flex-wrap: nowrap; justify-content: f
 moonhub-diff-toolbar .structured-toolbar-group { flex-wrap: nowrap; flex-shrink: 0; }
 moonhub-diff-toolbar [data-toolbar-fallback] nav { display: flex; justify-content: flex-end; gap: 1rem; align-items: center; width: max-content; min-width: 100%; min-height: 44px; white-space: nowrap; font-size: 13px; }
 .site-header--diff .account-menu { margin-left: 20px; }
-.diff-navigation { margin-bottom: 12px; }
-@media (min-width: 901px) {
-  .diff-navigation { display: none; }
-}
 
 .release-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; line-height: 1.7; }
 .release-digest { overflow-wrap: anywhere; white-space: normal; }

@@ -23,6 +23,8 @@ pub fn layout(
       "files-root"
       | "files"
       | "commits"
+      | "pull-detail"
+      | "issues-detail"
       | "pipeline-variables",
       _,
     ))

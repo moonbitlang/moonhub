@@ -130,7 +130,15 @@ fn render_issue_form(
         "</select></label><div class=\"mr-actions\"><button type=\"submit\">\{if issue is Some(_) { "Save changes" } else { "Create issue" }}</button><a href=\"\{base}\">Cancel</a></div></form>"
     }),
     current_user=Some(user),
-    navigation=@web_ui.RepositoryNavigation(scope.repo, "issues", manager),
+    navigation=@web_ui.RepositoryNavigation(
+      scope.repo,
+      if issue is Some(_) {
+        "issues-detail"
+      } else {
+        "issues"
+      },
+      manager,
+    ),
   )
 }
 
@@ -235,6 +243,10 @@ fn render_issue_detail(
     }),
     head_end=@web_assets.repository_assets_head(assets),
     current_user=Some(user),
-    navigation=@web_ui.RepositoryNavigation(scope.repo, "issues", manager),
+    navigation=@web_ui.RepositoryNavigation(
+      scope.repo,
+      "issues-detail",
+      manager,
+    ),
   )
 }

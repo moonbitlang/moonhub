@@ -1312,7 +1312,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           current_user=Some(actor),
           navigation=@web_ui.RepositoryNavigation(
             scope.repo,
-            "merge-requests",
+            "pull-detail",
             @identity.can_manage_team(pool, actor, scope.team_id),
           ),
         ),

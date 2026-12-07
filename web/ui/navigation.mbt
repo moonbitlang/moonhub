@@ -183,8 +183,8 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
       let base = repo_link(repo)
       let (label, suffix) = match active {
         "commits" => ("Commits", "/commits")
-        "issues" | "issues-assigned" => ("Issues", "/issues")
-        "merge-requests" | "pull-author" | "pull-reviews" =>
+        "issues" | "issues-assigned" | "issues-detail" => ("Issues", "/issues")
+        "merge-requests" | "pull-author" | "pull-reviews" | "pull-detail" =>
           ("Pull requests", "/merge-requests")
         "pipelines"
         | "pipeline-runs"

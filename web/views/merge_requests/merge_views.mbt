@@ -333,10 +333,6 @@ fn render_merge_detail(
     "!\{mr.number} \{mr.title}",
     assets,
     Html(b => {
-      if diff_toolbar is Some(_) {
-        b <+
-          "<button class=\"icon-button mobile-menu-button diff-navigation\" type=\"button\" data-sidebar-open aria-label=\"Open navigation\" title=\"Open navigation\" aria-controls=\"app-sidebar\" aria-expanded=\"false\" hidden inert><span class=\"ui-icon\" data-icon=\"menu\" aria-hidden=\"true\"></span></button>"
-      }
       b <+
         "<div class=\"mr-page-heading pr-page-heading\"><h1 class=\"mr-title\">\{mr.title} <span class=\"muted\">!\{mr.number.to_string()}</span></h1>"
       if editable && edit_mode != "header" {
@@ -679,11 +675,7 @@ fn render_merge_detail(
     ),
     header_content=None,
     current_user=Some(user),
-    navigation=@web_ui.RepositoryNavigation(
-      scope.repo,
-      "merge-requests",
-      manager,
-    ),
+    navigation=@web_ui.RepositoryNavigation(scope.repo, "pull-detail", manager),
   )
 }
 

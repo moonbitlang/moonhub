@@ -149,12 +149,13 @@ test('a stale review from Files changed restores its comment after reload', asyn
   const composer = page.locator('details.review-composer');
   const version = composer.locator('input[name=version]');
   const body = composer.locator('textarea[name=body]');
-  const editor = composer.getByRole('textbox', { name: 'Comment', exact: true });
+  const editor = composer.locator('.CodeMirror');
   const submit = composer.getByRole('button', { name: 'Submit review' });
   await expect(version).toHaveValue('1');
   await composer.locator('summary').click();
   const comment = '评'.repeat(20000);
-  await editor.fill(comment, { timeout: 5000 });
+  await expect(editor).toBeVisible();
+  await editor.evaluate((node: any, value) => node.CodeMirror.setValue(value), comment);
   await expect(body).toHaveValue(comment);
 
   let interrupted = 0;

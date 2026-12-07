@@ -396,7 +396,7 @@ test('body cache evicts documents beyond its budget and virtualized files reload
   for (let i = 100; i < 112; i++) {
     await navigation.getByRole('link', { name: new RegExp(`a-${i}\\.txt$`) }).click();
     await expect(file(page, `a-${i}.txt`).locator('.structured-file-body')).toBeVisible();
-    await expect(file(page, `a-${i}.txt`).locator('[data-source-line]').first()).toBeVisible({ timeout: 15000 });
+    await expect(file(page, `a-${i}.txt`).locator('[data-source-line]').first()).toBeInViewport({ timeout: 15000 });
     expect(await page.locator('.structured-file-body').count()).toBeLessThan(10);
   }
   const first = await navigation.getByRole('link', { name: /a-100\.txt$/ }).getAttribute('href');
