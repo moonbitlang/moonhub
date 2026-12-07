@@ -254,13 +254,15 @@ test('Viewed persists per account, collapses explicitly, rolls back failures and
   await page.getByLabel('Hide viewed', { exact: true }).check();
   await expect(file(page, 'main.mbt')).toHaveCount(0);
   await page.getByLabel('Hide viewed', { exact: true }).uncheck();
+  // A failed save restores the checked state, so uncheck() would race its
+  // post-click assertion against the intentional rollback.
   await page.route('**/merge-requests/*/viewed', route => route.fulfill({ status: 503, body: 'temporary failure' }));
-  await file(page, 'main.mbt').getByLabel('Viewed', { exact: true }).uncheck();
+  await file(page, 'main.mbt').getByLabel('Viewed', { exact: true }).click();
   await expect(file(page, 'main.mbt').getByLabel('Viewed', { exact: true })).toBeChecked();
   await expect(file(page, 'main.mbt').getByRole('status')).toContainText('previous state was restored');
   await page.unroute('**/merge-requests/*/viewed');
   await page.route('**/merge-requests/*/viewed', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Sign in</h1>' }));
-  await file(page, 'main.mbt').getByLabel('Viewed', { exact: true }).uncheck();
+  await file(page, 'main.mbt').getByLabel('Viewed', { exact: true }).click();
   await expect(file(page, 'main.mbt').getByLabel('Viewed', { exact: true })).toBeChecked();
   await expect(file(page, 'main.mbt').getByRole('status')).toContainText('previous state was restored');
   await page.unroute('**/merge-requests/*/viewed');

@@ -249,6 +249,7 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
   const [loading, setLoading] = useState(false);
   const [colors, setColors] = useState<Map<string, Token[]>>(new Map());
   const details = useRef<HTMLDetailsElement>(null);
+  const focusedSource = useRef<string | null>(null);
   useEffect(() => {
     if (file.path_error || !visible || !open) return;
     setLoading(true);
@@ -276,6 +277,12 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
       if (!button) { details.current.scrollIntoView({ block: "center" }); return; }
       for (let parent = button.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
       button.scrollIntoView({ block: "center" });
+      // Focus makes the source row the browser's scroll anchor while earlier
+      // directory pages and nearby virtualized file bodies change height.
+      if (focusedSource.current !== targetId) {
+        button.focus({ preventScroll: true });
+        focusedSource.current = targetId;
+      }
     };
     scroll();
     // Native fragment positioning and SPA history restoration can run after

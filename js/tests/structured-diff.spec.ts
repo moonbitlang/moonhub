@@ -1056,6 +1056,7 @@ test('commit header stays usable on narrow screens and retains the account menu'
 });
 
 test('byte-only paths stay isolated and later-page comments survive source links, refresh and no JavaScript', async ({ page, browser }) => {
+  test.setTimeout(60000);
   await login(page);
   await page.goto('/alice/demo/merge-requests/new');
   await page.getByLabel('Compare branch', { exact: true }).selectOption('moondiff-paged');
@@ -1099,11 +1100,30 @@ test('byte-only paths stay isolated and later-page comments survive source links
   const sourceURL = new URL((await source.getAttribute('href'))!, mrURL);
   // Legacy source URLs lack a file page. Even an explicit stale page must be corrected.
   sourceURL.searchParams.set('page', '1');
+  // Insert earlier files only after the source line is visible, on a slower
+  // renderer where adjacent virtualized bodies settle across several frames.
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  let releaseDirectory!: () => void;
+  const directory = new Promise<void>(resolve => { releaseDirectory = resolve; });
+  await page.route('**/diff/files?**', async route => {
+    await directory;
+    await route.continue();
+  });
   await page.goto(sourceURL.href);
   await expectFilePage(page, 2);
   await expect(diffFile(page, 'z-add.txt').getByRole('button', { name: 'new line 1', exact: true })).toBeInViewport();
+  releaseDirectory();
+  await expect(page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link')).toHaveCount(manifest.total_files);
+  await expect(diffFile(page, 'z-add.txt').getByRole('button', { name: 'new line 1', exact: true })).toBeInViewport();
+  await page.unroute('**/diff/files?**');
   await page.reload();
   await expect(diffFile(page, 'z-add.txt').getByRole('button', { name: 'new line 1', exact: true })).toBeInViewport();
+  await expect(diffFile(page, 'z-add.txt').getByRole('button', { name: 'new line 1', exact: true })).toBeFocused();
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await diffFile(page, 'z-add.txt').getByRole('button', { name: 'new line 1', exact: true }).click();
+  await expect(form.locator('.CodeMirror-focused')).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   const anchored = new URL(page.url());
   await page.getByRole('button', { name: 'AST', exact: true }).click();
   for (const key of ['version', 'commit', 'page', 'file_id', 'discussion', 'code']) {
