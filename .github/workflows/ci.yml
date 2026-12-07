@@ -51,8 +51,19 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Build and exercise HTTP and Git SSH
-        run: bash scripts/docker-smoke.sh
+      - name: Build production images
+        run: |
+          builder=$(docker buildx create --driver docker-container)
+          trap 'docker buildx rm "$builder"' EXIT
+          bash deploy/build-production-images.sh "$builder" ci
+      - name: Exercise the production Web and SSH image
+        env:
+          MOONHUB_SMOKE_SKIP_BUILD: '1'
+        run: |
+          export MOONHUB_IMAGE="moonhub:${GITHUB_SHA:0:12}"
+          revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MOONHUB_IMAGE")
+          test "$revision" = "$GITHUB_SHA"
+          bash scripts/docker-smoke.sh
       - name: Build single-use Linux CI image
         run: docker build -f deploy/ubuntu/Dockerfile --target ci-runner -t moonhub-runner:linux-ci-dev .
       - name: Exercise sudo and job-local Docker
@@ -66,8 +77,6 @@ jobs:
           probe=$(docker run --rm --network none moonhub-runner-tools:ubuntu-22.04 --probe-environment)
           jq -e '.architecture == "x64" and (.os_release | split("\n") |
             index("ID=ubuntu") != null and index("VERSION_ID=\"22.04\"") != null)' <<< "$probe"
-          docker build --platform linux/amd64 --target runner-environment \
-            --build-arg MOONHUB_BASE_IMAGE=moonhub-base:local -t moonhub-runner-tools:debian .
           bash scripts/linux-runner-tools-smoke.sh \
             moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04 moonhub-runner-tools:debian
 

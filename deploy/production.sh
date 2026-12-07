@@ -25,7 +25,6 @@ AWS=${MOONHUB_AWS_CLI:-/usr/local/bin/aws}
 BUILDER=${MOONHUB_BUILD_CONTAINER:-$PROJECT-buildkit}
 CACHE=${MOONHUB_BUILD_CACHE:-$PROJECT-buildkit-cache}
 BUILDER_LABEL=${MOONHUB_BUILD_OWNER:-$PROJECT}
-BUILD_STAGE=''
 CONTROLLER_STAGE=''
 PROVIDER_STATE_FILE=''
 RESTORE_PROVIDER=0
@@ -36,7 +35,6 @@ cleanup() {
   local result=$?
   if [ "$BUILD_STARTED" = 1 ]; then docker stop "$BUILDER" >/dev/null 2>&1 || true; fi
   if [ -n "$BUILDX" ]; then docker buildx rm "$BUILDX" >/dev/null 2>&1 || true; fi
-  if [ -n "$BUILD_STAGE" ]; then rm -rf -- "$BUILD_STAGE"; fi
   if [ -n "$CONTROLLER_STAGE" ]; then rm -rf -- "$CONTROLLER_STAGE"; fi
   if [ "$RESTORE_PROVIDER" = 1 ] && ! restore_provider; then
     printf 'Provider pause state could not be restored; recovery journal: %s\n' "$PROVIDER_STATE_FILE" >&2
@@ -72,10 +70,8 @@ build() {
   if matching_images; then printf 'Matching committed images already exist: %s\n' "$REVISION"; return; fi
   local platform
   platform=$(docker info --format '{{.OSType}}/{{.Architecture}}')
-  case "$platform" in linux/x86_64|linux/amd64) platform=linux/amd64 ;; *) printf 'Production ASG build currently requires x86_64 Linux.\n' >&2; return 1 ;; esac
+  case "$platform" in linux/x86_64|linux/amd64) ;; *) printf 'Production ASG build currently requires x86_64 Linux.\n' >&2; return 1 ;; esac
   [ "$(df -Pk "$ROOT" | awk 'NR == 2 {print $4}')" -ge 12582912 ] || { printf 'Need 12 GiB free build/backup headroom.\n' >&2; return 1; }
-  BUILD_STAGE=$(mktemp -d /tmp/moonhub-production-build.XXXXXX)
-  git archive HEAD | tar -xf - -C "$BUILD_STAGE"
   if docker inspect "$BUILDER" >/dev/null 2>&1; then
     docker inspect "$BUILDER" | jq -e --arg owner "$BUILDER_LABEL" '
       .[0] | .Config.Labels["io.moonhub.builder"] == $owner and
@@ -97,17 +93,7 @@ build() {
   BUILDX=$PROJECT-production-$$
   docker buildx create --name "$BUILDX" --driver remote "docker-container://$BUILDER" >/dev/null
   docker buildx inspect "$BUILDX" --bootstrap >/dev/null
-  jq -n --arg context "$BUILD_STAGE" --arg platform "$platform" --arg revision "$REVISION" \
-    --arg web "$WEB_IMAGE" --arg runner "$LOCAL_RUNNER_IMAGE" --arg controller "$CONTROLLER_IMAGE" \
-    --arg cn "${MOONHUB_USE_CN_MIRRORS:-0}" --arg moon "${MOONBIT_VERSION:-1.0.0-rc1+3c0520448}" '
-    def app($target; $tag): {context: $context, dockerfile: "Dockerfile", target: $target,
-      contexts: {"moonhub-base:local": "target:dependency-base"}, args: {MOONHUB_BASE_IMAGE: "moonhub-base:local"},
-      platforms: [$platform], tags: [$tag], output: ["type=docker"], labels: {"org.opencontainers.image.revision": $revision}};
-    {group: {default: {targets: ["web", "runner", "controller"]}}, target: {
-      "dependency-base": {context: $context, dockerfile: "deploy/base.Dockerfile", platforms: [$platform],
-        args: {MOONHUB_USE_CN_MIRRORS: $cn, MOONBIT_VERSION: $moon}},
-      web: app("runtime"; $web), runner: app("runner"; $runner), controller: app("runner-controller"; $controller)}}' > "$BUILD_STAGE/bake.json"
-  docker buildx bake --allow="fs.read=$BUILD_STAGE" --builder "$BUILDX" --file "$BUILD_STAGE/bake.json" --progress plain
+  bash "$ROOT/deploy/build-production-images.sh" "$BUILDX"
   matching_images
   docker stop "$BUILDER" >/dev/null
   BUILD_STARTED=0

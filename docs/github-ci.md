@@ -32,7 +32,11 @@ the native diff worker. A new run for the same PR cancels its earlier run.
 `Self-check` selects Node 24, installs the exact MoonBit pin and runs
 `node scripts/self-check.cjs`. The script runs the checks, native tests and build
 with `--strip -j 1`, followed by storage, Docker and runner lifecycle integration
-tests. `Docker SSH` runs the separate HTTP, Git SSH and runner image smokes.
+tests. `Docker SSH` builds the Linux AMD64 Web/SSH, runner and controller images
+from the candidate's Git archive with the same Bake recipe as production. It
+tests HTTP and Git SSH using the resulting Web/SSH image and checks the Ubuntu
+and Debian runner environments, including job-local Docker. The candidate
+images are loaded into the CI runner's local Docker store.
 
 `Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
 the Windows worker and legacy task image and verify shells, Actions, process

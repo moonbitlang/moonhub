@@ -110,7 +110,7 @@ e['MOONHUB_SPOT_ASG']='spot'; assert '--spot-asg' in m.render(e)
   fs.writeFileSync(path.join(fixture,'deploy/production.sh'), fs.readFileSync('deploy/production.sh','utf8')
     .replaceAll('/etc/systemd/system/',installed+'/')
     .replaceAll('/usr/local/bin/moonhub-runner',installedBinary));
-  for (const name of ['production-provider-state.cjs','production-readiness.cjs','controller-unit.py','production-dind-state.cjs','production-dind.sh']) {
+  for (const name of ['build-production-images.sh','production-provider-state.cjs','production-readiness.cjs','controller-unit.py','production-dind-state.cjs','production-dind.sh']) {
     fs.writeFileSync(path.join(fixture,'deploy',name),fs.readFileSync('deploy/'+name,'utf8').replaceAll('/etc/systemd/system/',installed+'/'));
   }
   // The policy helper is exercised against a stateful Docker fixture separately.
@@ -169,10 +169,14 @@ else if(a[0]==='exec' && a.includes('node')){
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exit(r.status ?? 1);
 }
 else if(a[0]==='buildx' && a[1]==='bake'){
- const b=JSON.parse(fs.readFileSync(a[a.indexOf('--file')+1]));
+ const bakeFile=a[a.indexOf('--file')+1];
+ const b=JSON.parse(fs.readFileSync(bakeFile));
  assert.ok(a.includes('--allow=fs.read='+b.target.web.context));
  assert.deepEqual(b.group.default.targets,['web','runner','controller']);
+ assert.deepEqual(b.group.ci.targets,['default','runner-environment']);
  assert.equal(b.target.web.labels['org.opencontainers.image.revision'],process.env.TEST_REVISION);
+ assert.equal(b.target.web.tags[0],'moonhub:'+process.env.TEST_REVISION.slice(0,12));
+ assert.notEqual(path.dirname(bakeFile),b.target.web.context);
  assert.ok(!fs.existsSync(path.join(b.target.web.context,'private-secret')));
  assert.ok(!fs.existsSync(path.join(b.target.web.context,'deploy/production.env')));
  if(process.env.TEST_BUILD_FAIL==='1')process.exit(7);
