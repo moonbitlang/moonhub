@@ -57,13 +57,11 @@ jobs:
           trap 'docker buildx rm "$builder"' EXIT
           bash deploy/build-production-images.sh "$builder"
       - name: Exercise the production Web and SSH image
-        env:
-          MOONHUB_SMOKE_SKIP_BUILD: '1'
         run: |
           export MOONHUB_IMAGE="moonhub:${GITHUB_SHA:0:12}"
           revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MOONHUB_IMAGE")
           test "$revision" = "$GITHUB_SHA"
-          bash scripts/docker-smoke.sh
+          MOONHUB_SMOKE_SKIP_BUILD=1 bash scripts/docker-smoke.sh
       - name: Build single-use Linux CI image
         run: docker build -f deploy/ubuntu/Dockerfile --target ci-runner -t moonhub-runner:linux-ci-dev .
       - name: Exercise sudo and job-local Docker
