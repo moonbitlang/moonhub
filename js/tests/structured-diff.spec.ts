@@ -900,22 +900,33 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
   await expect(page.getByText('First change reached.', { exact: true })).toBeVisible();
 });
 
-test('one-sided file loading errors keep a retry action', async ({ page }) => {
+for (const failure of ['HTTP 503', 'computation error', 'missing document'] as const) test(`one-sided ${failure} keeps an uncached retry action`, async ({ page }) => {
   await login(page);
   let fail = true;
+  const requests = new Map<string, number>();
   await page.route('**/commit/*/diff?*', async route => {
-    if (fail) await route.fulfill({ status: 503, body: 'temporarily unavailable' });
-    else await route.continue();
+    const id = new URL(route.request().url()).searchParams.get('file_id')!;
+    requests.set(id, (requests.get(id) ?? 0) + 1);
+    if (!fail) return route.continue();
+    if (failure === 'HTTP 503') return route.fulfill({ status: 503, body: 'temporarily unavailable' });
+    const response = await route.fetch();
+    const result = await response.json();
+    if (failure === 'computation error') result.error = 'Unable to load this file: computation failed.';
+    else result.document = null;
+    await route.fulfill({ response, json: result });
   });
   await singlePage(page);
   const added = diffFile(page, 'added.mbt');
   await added.scrollIntoViewIfNeeded();
   await expect(added.getByRole('alert')).toContainText('Unable to load this file');
   await expect(added.locator('.workspace-file-path')).toHaveText('added.mbt');
+  const id = (await added.getAttribute('data-file-id'))!;
+  const before = requests.get(id)!;
   fail = false;
   await added.getByRole('button', { name: 'Retry file' }).click();
   await expect(added.locator('table.single-side.new').first()).toBeVisible();
   await expect(added.getByRole('alert')).toHaveCount(0);
+  expect(requests.get(id)).toBe(before + 1);
 });
 
 test('one-sided files and declarations remain clean without JavaScript', async ({ page, browser }) => {

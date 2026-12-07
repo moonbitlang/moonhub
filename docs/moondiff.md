@@ -287,7 +287,18 @@ Context expansion adds 20 lines or requests the full bounded source, preserving
 algorithm and filters. Context participates in worker requests, effective options,
 document identity, caches, comment forms and anchor validation. Token declarations
 already shown in full have no ineffective expansion control. Failed expansion
-retains readable content. An unsent draft always keeps its original identity and
+retains readable content. Failed file results, including HTTP 200 computation
+errors and responses without a document, are not cached; Retry file requests
+the selected context again. Successful results retain the bounded cache and
+in-flight request sharing.
+
+Each file keeps its selected context across collapse, virtualized remounts and
+algorithm changes within the comparison page. Refreshing or changing comparisons
+resets it to the page's configured context (three lines by default). File and
+change navigation request that same context and wait for its document to render;
+if context changes during the wait, navigation follows the latest selection.
+Changing the algorithm cancels navigation waiting on the previous loader.
+An unsent draft always keeps its original identity and
 coordinates even when the surrounding view changes. Worker startup probes this
 capability; old requests retain three context lines and existing stored anchors.
 

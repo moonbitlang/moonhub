@@ -80,6 +80,7 @@ class Loader {
       if (!response.ok) throw new Error("Unable to load this file. Retry or select Line mode.");
       const result: FileResult & { comparison_id: string; protocol: string } = await response.json();
       if (result.protocol !== "moonhub-diff/1" || result.comparison_id !== this.manifest.comparison_id || result.file.id !== id) throw new Error("Comparison changed. Refresh this page.");
+      if (result.error || !result.document) throw new Error(result.error || "Unable to load this file. Retry or select Line mode.");
       return result;
     } finally { this.active--; this.queue.shift()?.(); }
   }
@@ -239,13 +240,12 @@ function InlineComposer({ node, selection, path, notice }: { node: HTMLDetailsEl
   </section>;
 }
 
-function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, onReady }: { page: number; onReady: () => void; selection?: Selection; composer?: HTMLDetailsElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
+function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onReady }: { page: number; context: number; setContext: (context: number) => void; onReady: () => void; selection?: Selection; composer?: HTMLDetailsElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
   const [result, setResult] = useState<FileResult | undefined>(initial);
   const [error, setError] = useState("");
   const visible = true; // VirtualFile owns viewport admission and unloading.
   const [open, setOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const [context, setContext] = useState(loader.options.context_lines ?? 3);
   const [loading, setLoading] = useState(false);
   const [colors, setColors] = useState<Map<string, Token[]>>(new Map());
   const details = useRef<HTMLDetailsElement>(null);
@@ -349,7 +349,7 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
         </details>;
       })}
       {context < 20000 && (result.options.mode === "line" || doc.kind === "whole" || result.options.mode === "ast") && <div className="structured-context-controls">
-        <button type="button" disabled={loading || context >= 20000} onClick={() => setContext(c => Math.min(20000, c + 20))}>Show 20 more context lines</button>
+        <button type="button" disabled={loading || context >= 20000} onClick={() => setContext(Math.min(20000, context + 20))}>Show 20 more context lines</button>
         <button type="button" disabled={loading || context >= 20000} onClick={() => setContext(20000)}>Show full context</button>
       </div>}
     </>}
@@ -386,20 +386,29 @@ function scrollTarget(node: HTMLElement) {
 }
 // Navigation waits for the requested document's committed DOM, including files
 // remounted from cache. A frame delay alone can skip virtualized destinations.
-function waitForFile(host: HTMLElement, id: string, documentId: string | undefined, signal: AbortSignal): Promise<void> {
+function waitForFile(host: HTMLElement, id: string, request: Promise<FileResult | undefined>, signal: AbortSignal, isCurrent: () => boolean): Promise<boolean> {
   return new Promise((resolve, reject) => {
+    let fetched = false, settled = false;
+    let documentId: string | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const mounted = () => {
       const node = host.querySelector<HTMLElement>(`#diff-file-${id}`);
-      return !!node && (!documentId || node.querySelector<HTMLElement>(".structured-file-body")?.dataset.documentId === documentId);
+      return fetched && !!node && (!documentId || node.querySelector<HTMLElement>(".structured-file-body")?.dataset.documentId === documentId);
     };
-    if (signal.aborted) { reject(signal.reason); return; }
-    if (mounted()) { resolve(); return; }
-    const cleanup = () => { observer.disconnect(); clearTimeout(timer); signal.removeEventListener("abort", abort); };
+    const cleanup = () => { settled = true; observer.disconnect(); clearTimeout(timer); signal.removeEventListener("abort", abort); };
     const abort = () => { cleanup(); reject(signal.reason); };
-    const observer = new MutationObserver(() => { if (mounted()) { cleanup(); resolve(); } });
-    const timer = setTimeout(() => { cleanup(); reject(new Error("The file did not finish rendering. Retry navigation.")); }, 5000);
-    observer.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-document-id"] });
+    const check = () => { const current = isCurrent(); if (!current || mounted()) { cleanup(); resolve(current); } };
+    const observer = new MutationObserver(check);
+    observer.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-document-id", "data-context-lines"] });
     signal.addEventListener("abort", abort, { once: true });
+    // Context changes release the wait even if the old fetch is still pending.
+    // Its completion remains handled and may populate the successful body cache.
+    request.then(result => {
+      if (settled) return;
+      fetched = true; documentId = result?.document_id; check();
+      if (!settled) timer = setTimeout(() => { cleanup(); reject(new Error("The file did not finish rendering. Retry navigation.")); }, 5000);
+    }, error => { if (!settled) { const current = isCurrent(); cleanup(); if (current) reject(error); else resolve(false); } });
+    if (signal.aborted) abort(); else check();
   });
 }
 
@@ -432,11 +441,12 @@ function FileTree({ files, active, link, jump, progress }: { files: IndexedFile[
   return <nav aria-label="Changed files">{render(root)}</nav>;
 }
 
-function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, host, force, onReady, onActive, register, unregister, link, retryStats }: {
+function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, host, force, context, setContext, onReady, onActive, register, unregister, link, retryStats }: {
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
   threads: Thread[]; selection?: Selection; composer?: HTMLDetailsElement; notice: string;
   progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; host: HTMLElement; force: boolean;
+  context: number; setContext: (context: number) => void;
   onReady: (id: string) => void; onActive: (id: string) => void; register: (id: string, node: HTMLElement) => void; unregister: (id: string) => void; link: string;
 }) {
   const file = item.file;
@@ -483,7 +493,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     catch (error) { setOpen(wasOpen); setError(error instanceof Error ? error.message : "Unable to save Viewed. Retry."); }
     finally { setSaving(false); }
   };
-  return <article className={`structured-file${viewedValue ? " is-viewed" : ""}`} id={`diff-file-${file.id}`} ref={node} data-file-id={file.id}>
+  return <article className={`structured-file${viewedValue ? " is-viewed" : ""}`} id={`diff-file-${file.id}`} ref={node} data-file-id={file.id} data-context-lines={context}>
     <header className="workspace-file-header" data-change={file.path_error || file.stats_status === "binary" || file.status.startsWith("R") || (file.status === "A" || file.status === "D") && file.additions === 0 && file.deletions === 0 ? "" : undefined} tabIndex={-1}>
       <button type="button" className="workspace-collapse" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${pathOf(file)}`} onClick={() => { if (!dirty(node.current)) setOpen(value => !value); else setError("Send or discard this draft before collapsing the file."); }}>{open ? "▾" : "▸"}</button>
       <span className={`workspace-file-status status-${file.status[0]}`} title={file.status}>{file.status[0]}</span>
@@ -496,7 +506,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
-      {mounted && <FileView file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} onReady={() => onReady(file.id)} />}
+      {mounted && <FileView file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onReady={() => onReady(file.id)} />}
     </div>}
   </article>;
 }
@@ -509,6 +519,10 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const [indexError, setIndexError] = useState("");
   const [indexAttempt, setIndexAttempt] = useState(0);
   const [options, setOptions] = useState(initialOptions);
+  const [contexts, setContexts] = useState(new Map<string, number>());
+  const contextsRef = useRef(contexts);
+  useLayoutEffect(() => { contextsRef.current = contexts; }, [contexts]);
+  const contextFor = (id: string) => contextsRef.current.get(id) ?? initialOptions.context_lines ?? 3;
   const [unified, setUnified] = useState(() => matchMedia("(max-width: 800px)").matches);
   const [wrap, setWrap] = useState(true);
   const [query, setQuery] = useState("");
@@ -750,19 +764,34 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     }
   };
   const jumpFile = async (item: IndexedFile, updateURL = true) => {
+    if (!loader) return false;
     const url = fileURL(host, options, item);
-    if (updateURL && !host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: url.href, push: true } }))) return;
+    if (updateURL && !host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: url.href, push: true } }))) return false;
     navigationTarget.current = item.file.id;
     ready.current.delete(`scrolled:${item.file.id}`);
     setTarget(item.file.id); setActive(item.file.id); setDrawer(false);
     // Metadata is present before navigation; the generation validates content
     // before scrolling to the destination. Failures retain a retryable file.
     try {
-      const requested = item.file.path_error ? undefined : await loader?.file(item.file.id, item.page);
-      if (loader) await waitForFile(host, item.file.id, requested?.document_id, loader.controller.signal);
+      while (navigationTarget.current === item.file.id) {
+        loader.controller.signal.throwIfAborted();
+        const context = contextFor(item.file.id);
+        const isCurrent = () => context === contextFor(item.file.id) && navigationTarget.current === item.file.id;
+        const requested = item.file.path_error ? Promise.resolve(undefined) : loader.file(item.file.id, item.page, context);
+        // Expansion can supersede either the fetch or the DOM wait. Restart
+        // against the latest context instead of waiting for an obsolete ID.
+        if (!await waitForFile(host, item.file.id, requested, loader.controller.signal, isCurrent) || !isCurrent()) continue;
+        if (updateURL) requestAnimationFrame(() => { if (!isCurrent() || loader.controller.signal.aborted) return; const node = nodes.current.get(item.file.id); if (node) scrollTarget(node); });
+        return true;
+      }
     }
-    catch { if (!loader?.controller.signal.aborted && navigationTarget.current === item.file.id) setNotice("Unable to load the target file. Use Retry file to try again."); if (!updateURL) throw new Error("Unable to load the next change."); }
-    requestAnimationFrame(() => { if (navigationTarget.current !== item.file.id || loader?.controller.signal.aborted) return; const node = nodes.current.get(item.file.id); if (node) scrollTarget(node); });
+    catch {
+      if (!loader.controller.signal.aborted && navigationTarget.current === item.file.id) {
+        setNotice("Unable to load the target file. Use Retry file to try again.");
+        const node = nodes.current.get(item.file.id); if (node) scrollTarget(node);
+      }
+    }
+    return false;
   };
   const select = (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => {
     const form = document.querySelector<HTMLFormElement>('[data-inline-form]');
@@ -801,9 +830,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       let position = changeTarget.current?.position ?? (direction > 0 ? -1 : Number.MAX_SAFE_INTEGER);
       while (index >= 0 && index < ordered.length) {
         const item = ordered[index];
-        await jumpFile(item, false);
-        const document = item.file.path_error ? undefined : await loader.file(item.file.id, item.page);
-        await waitForFile(host, item.file.id, document?.document_id, loader.controller.signal);
+        if (!await jumpFile(item, false)) return;
         if (navigationTarget.current !== item.file.id || loader.controller.signal.aborted) return;
         const targets = [...(nodes.current.get(item.file.id)?.querySelectorAll<HTMLElement>("[data-change]") ?? [])];
         const next = direction > 0 ? position + 1 : Math.min(position - 1, targets.length - 1);
@@ -882,7 +909,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       <div className="workspace-code">
         <div className="workspace-file-navigation" role="group" aria-label="File navigation"><button type="button" disabled={!complete || activeIndex <= 0} onClick={() => { if (activeIndex > 0) void jumpFile(ordered[activeIndex - 1]); }}>Previous file</button><span>{activeIndex >= 0 ? `${activeIndex + 1} / ${manifest.total_files ?? ordered.length}` : ""}</span><button type="button" disabled={!complete || activeIndex < 0 || activeIndex >= ordered.length - 1} onClick={() => { if (ordered[activeIndex + 1]) void jumpFile(ordered[activeIndex + 1]); }}>Next file</button></div>
         <p className="workspace-raw-label">Raw text change counts · independent of semantic filters</p>
-        {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader} initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap} select={select} threads={threads} selection={selection} composer={composerOpen ? composer : undefined} notice={notice} progress={progress} viewed={markViewed} host={host} retryStats={retryStats} force={target === item.file.id} onReady={onReady} onActive={onActive} register={register} unregister={unregister} link={fileURL(host, options, item).href} />)}
+        {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader} initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap} select={select} threads={threads} selection={selection} composer={composerOpen ? composer : undefined} notice={notice} progress={progress} viewed={markViewed} host={host} retryStats={retryStats} force={target === item.file.id} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? 3} setContext={context => setContexts(previous => new Map(previous).set(item.file.id, context))} onReady={onReady} onActive={onActive} register={register} unregister={unregister} link={fileURL(host, options, item).href} />)}
       </div>
     </div>
   </section>;
