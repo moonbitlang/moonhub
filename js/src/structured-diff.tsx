@@ -788,7 +788,15 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         // Expansion can supersede either the fetch or the DOM wait. Restart
         // against the latest context instead of waiting for an obsolete ID.
         if (!await waitForFile(host, item.file.id, requested, loader.controller.signal, isCurrent) || !isCurrent()) continue;
-        if (updateURL) requestAnimationFrame(() => { if (!isCurrent() || loader.controller.signal.aborted) return; const node = nodes.current.get(item.file.id); if (node) scrollTarget(node); });
+        if (updateURL) requestAnimationFrame(() => {
+          if (!isCurrent() || loader.controller.signal.aborted) return;
+          const node = nodes.current.get(item.file.id);
+          if (!node) return;
+          scrollTarget(node);
+          // Keep the destination anchored as neighboring bodies mount or
+          // unload, including when this file was evicted from the cache.
+          (node.querySelector<HTMLElement>("[data-source-line]") ?? node.querySelector<HTMLElement>(".workspace-file-header"))?.focus({ preventScroll: true });
+        });
         return true;
       }
     }

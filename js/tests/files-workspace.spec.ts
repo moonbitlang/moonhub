@@ -404,9 +404,12 @@ test('body cache evicts documents beyond its budget and virtualized files reload
   const first = await navigation.getByRole('link', { name: /a-100\.txt$/ }).getAttribute('href');
   const id = new URL(first!).searchParams.get('file_id')!;
   const before = requests.get(id) ?? 0;
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 6 });
   await navigation.getByRole('link', { name: /a-100\.txt$/ }).click();
   await expect.poll(() => requests.get(id) ?? 0).toBeGreaterThan(before);
   await expect(file(page, 'a-100.txt').locator('[data-source-line]').first()).toBeInViewport({ timeout: 15000 });
+  await expect(file(page, 'a-100.txt').locator('[data-source-line]').first()).toBeFocused();
   await page.unrouteAll({ behavior: 'wait' });
 });
 
