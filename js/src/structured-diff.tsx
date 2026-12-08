@@ -250,6 +250,7 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
   const [colors, setColors] = useState<Map<string, Token[]>>(new Map());
   const details = useRef<HTMLDetailsElement>(null);
   const focusedSource = useRef<string | null>(null);
+  const followingSource = useRef(false);
   useEffect(() => {
     if (file.path_error || !visible || !open) return;
     setLoading(true);
@@ -275,21 +276,33 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
       if (!thread) return;
       const button = details.current.querySelector<HTMLElement>(`[data-source-side="${thread.side}"][data-source-line="${thread.end}"]`);
       if (!button) { details.current.scrollIntoView({ block: "center" }); return; }
+      if (focusedSource.current === targetId && (!followingSource.current || document.activeElement !== button)) return;
       for (let parent = button.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
       button.scrollIntoView({ block: "center" });
-      // Focus makes the source row the browser's scroll anchor while earlier
-      // directory pages and nearby virtualized file bodies change height.
       if (focusedSource.current !== targetId) {
         button.focus({ preventScroll: true });
         focusedSource.current = targetId;
+        followingSource.current = true;
       }
     };
     scroll();
+    // Earlier directory pages and virtualized bodies can settle over several
+    // frames. Keep the linked row visible until the user takes over navigation.
+    const observer = new ResizeObserver(() => { if (followingSource.current) scroll(); });
+    const column = details.current?.closest(".workspace-code");
+    if (column) observer.observe(column);
+    const stop = () => { followingSource.current = false; };
+    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"];
+    inputs.forEach(type => window.addEventListener(type, stop, true));
     // Native fragment positioning and SPA history restoration can run after
     // the source rows mount. Reapply an explicit source link once they finish.
     window.addEventListener("load", scroll);
     document.addEventListener("moonhub:navigated", scroll);
-    return () => { window.removeEventListener("load", scroll); document.removeEventListener("moonhub:navigated", scroll); };
+    return () => {
+      observer.disconnect();
+      inputs.forEach(type => window.removeEventListener(type, stop, true));
+      window.removeEventListener("load", scroll); document.removeEventListener("moonhub:navigated", scroll);
+    };
   }, [result, threads, file, loader]);
   useLayoutEffect(() => { if (result) onReady(); }, [result]);
   const doc = result?.document;
