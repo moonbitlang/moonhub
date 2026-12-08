@@ -66,6 +66,8 @@ async test "single-use CI claims require the outside controller and remain consu
     let w = c.runtime.register_worker("b".repeat(64), registration)
     let wid = @protocol.parse_decimal(w.id).unwrap()
     let ready : @protocol.WorkerSyncRequest = {
+      historical_environment_after: None,
+      environment_protocol: None,
       environments: None,
       version: 1,
       state: "ready",

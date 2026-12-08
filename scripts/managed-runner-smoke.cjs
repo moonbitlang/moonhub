@@ -119,7 +119,7 @@ if (result !== null) console.log(typeof result === 'string' ? result : JSON.stri
         result = snapshot();
       } else if (route === '/providers/sync') {
         assert.equal(req.headers.authorization, 'Bearer ' + providerToken);
-        if(environmentMode) assert.equal(body.environment_protocol,1);
+        if(environmentMode) assert.equal(body.environment_protocol,2);
         observed = body.observed_revision; applied = body.applied_revision;
         if (mode === 'asg' && state().booted) queued = 0;
         result = snapshot();
@@ -277,4 +277,4 @@ if (result !== null) console.log(typeof result === 'string' ? result : JSON.stri
     fs.rmSync(root,{recursive:true,force:true});
   }
 }
-(async () => {if(process.argv.includes('--environments')) {await scenario('docker',false,false,false,false,'multiple');await scenario('docker',false,false,false,false,'mismatch');return;}if(process.argv.includes('--asg-boot')) {await scenario('asg');return;}if(process.argv.includes('--claim-race')) {await scenario('docker',false,false,false,true);return;}if(process.argv.includes('--terminal')) {await scenario('docker',false,false,true);return;}await scenario('docker'); await scenario('docker',true); await scenario('asg'); await scenario('asg',false,true);await scenario('docker',false,false,true);await scenario('docker',false,false,false,true);await scenario('docker',false,false,false,false,'multiple');await scenario('docker',false,false,false,false,'mismatch');})().catch(e => {console.error(e);process.exitCode=1;});
+(async () => {if(process.argv.includes('--environments')) {await scenario('docker',false,false,false,false,'multiple');await scenario('docker',false,false,false,false,'mismatch');await require('./managed-runner-history-smoke.cjs')();return;}if(process.argv.includes('--asg-boot')) {await scenario('asg');return;}if(process.argv.includes('--claim-race')) {await scenario('docker',false,false,false,true);return;}if(process.argv.includes('--terminal')) {await scenario('docker',false,false,true);return;}await scenario('docker'); await scenario('docker',true); await scenario('asg'); await scenario('asg',false,true);await scenario('docker',false,false,true);await scenario('docker',false,false,false,true);await scenario('docker',false,false,false,false,'multiple');await scenario('docker',false,false,false,false,'mismatch');await require('./managed-runner-history-smoke.cjs')();})().catch(e => {console.error(e);process.exitCode=1;});

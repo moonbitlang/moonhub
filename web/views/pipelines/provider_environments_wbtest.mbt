@@ -32,7 +32,7 @@ async test "environment forms preserve authorization revisions defaults and inva
       }),
     )
     let sync : @protocol.ProviderSyncRequest = {
-      environment_protocol: Some(1),
+      environment_protocol: Some(2),
       version: 1,
       controller_id: "controller",
       observed_revision: "1",
@@ -117,6 +117,7 @@ async test "environment forms preserve authorization revisions defaults and inva
       .iter()
       .find_first(p => p.environment.name == "ubuntu")
       .unwrap().id
+    assert_eq(debian_id, first.id)
     let prefix = "csrf_token=" + csrf + "&revision=3&profile_id="
     assert_eq(
       @web_testkit.http_post_path_with_cookie(

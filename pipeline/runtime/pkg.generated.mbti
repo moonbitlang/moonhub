@@ -140,7 +140,7 @@ pub fn Coordinator::revoke_provider(Self, @domain.CurrentUser, Int64) -> Unit ra
 pub fn Coordinator::runner_groups(Self, @domain.CurrentUser) -> Array[RunnerGroup] raise
 pub fn Coordinator::save_deployment_environment(Self, @domain.CurrentUser, @domain.RepoId, String, Int64, Array[Int64], expected_environment_id? : Int64) -> Unit raise
 pub fn Coordinator::save_provider_config(Self, @domain.CurrentUser, Int64, Int64, Map[String, String]) -> Unit raise
-pub fn Coordinator::save_provider_environments(Self, @domain.CurrentUser, Int64, Int64, Array[@environment.Definition], String) -> Unit raise
+pub fn Coordinator::save_provider_environments(Self, @domain.CurrentUser, Int64, Int64, Array[@environment.Definition], String, profile_ids? : Array[String?]) -> Unit raise
 pub fn Coordinator::save_runner_group(Self, @domain.CurrentUser, String, Int64, Array[Int64], Array[@domain.RepoId]) -> Unit raise
 pub fn Coordinator::set_provider_labels(Self, @domain.CurrentUser, Int64, Array[String]) -> Unit raise
 pub fn Coordinator::set_provider_paused(Self, @domain.CurrentUser, Int64, Bool) -> Unit raise

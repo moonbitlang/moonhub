@@ -366,7 +366,7 @@ pub fn Coordinator::claim(
   check_version(request.version)
   check_token(request.attempt_token)
   let prepared = request.environments.unwrap_or([])
-  guard prepared.length() <= 8 &&
+  guard prepared.length() <= 9 &&
     prepared.all(id => @protocol.parse_decimal(id) is Some(value) && value > 0L) else {
     raise @domain.BadRequest(message="Invalid prepared environments.")
   }
@@ -455,6 +455,29 @@ pub fn Coordinator::claim(
         } else {
           if worker_id is Some(_) {
             let w = authenticate_worker(tx, token)
+            if (w.get_name("environment_protocol") : Int64) >= 2L {
+              let acknowledged : Array[String] = @json.from_json(
+                @json.parse((w.get_name("prepared_environments_json") : String)),
+              )
+              guard prepared.all(id => acknowledged.contains(id)) else {
+                raise Conflict(
+                  "Claim environments have not been prepared and acknowledged.",
+                )
+              }
+            } else if prepared.length() > 8 ||
+              prepared.any(id => {
+                tx.query_opt(
+                  "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND current_environment_id IS NOT NULL",
+                  params=[
+                    parse_protocol_int64(id, "Invalid environment identity."),
+                  ],
+                )
+                is Some(_)
+              }) {
+              raise @domain.BadRequest(
+                message="Version 1 supports at most eight environments.",
+              )
+            }
             guard !(w.get_name("draining") : Bool) &&
               (
                 !single_use ||

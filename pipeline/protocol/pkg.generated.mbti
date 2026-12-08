@@ -395,6 +395,8 @@ pub fn WorkerRegistration::to_json(Self) -> @json.Json
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct WorkerSnapshot {
+  historical_environment_after : String?
+  historical_environment : @environment.Profile?
   environments : Array[@environment.Profile]?
   version : Int32
   provider_id : String
@@ -411,6 +413,8 @@ pub fn WorkerSnapshot::to_repr(Self) -> @debug.Repr
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct WorkerSyncRequest {
+  historical_environment_after : String?
+  environment_protocol : Int32?
   environments : Array[String]?
   version : Int32
   state : String

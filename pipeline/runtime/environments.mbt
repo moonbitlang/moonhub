@@ -97,7 +97,7 @@ fn provider_environments(
 ) -> Array[@environment.Profile] raise {
   tx
   .query_all(
-    "SELECT id,environment_json,is_default FROM pipeline_provider_environment WHERE provider_id=? ORDER BY id",
+    "SELECT id,environment_json,is_default FROM pipeline_provider_environment WHERE provider_id=? AND current_environment_id IS NULL ORDER BY ordinal,id",
     params=[provider_id],
   )
   .map(row => {
@@ -153,6 +153,7 @@ pub fn Coordinator::save_provider_environments(
   revision : Int64,
   values : Array[@environment.Definition],
   default_name : String,
+  profile_ids? : Array[String?],
 ) -> Unit raise {
   require_provider_admin(self.pool, actor)
   if @environment.validate_set(values, default_name) is Some(message) {
@@ -177,7 +178,7 @@ pub fn Coordinator::save_provider_environments(
           )
         }
         guard values.is_empty() ||
-          (row.get_name("environment_protocol") : Int64) == 1L else {
+          (row.get_name("environment_protocol") : Int64) >= 1L else {
           raise @domain.BadRequest(
             message="Update and connect moonhub-runner before configuring multiple environments.",
           )
@@ -195,7 +196,11 @@ pub fn Coordinator::save_provider_environments(
           }
         }
         let previous = provider_environments(tx, provider_id)
-        if previous.length() == values.length() &&
+        if (
+            profile_ids is None ||
+            profile_ids == Some(previous.map(profile => Some(profile.id)))
+          ) &&
+          previous.length() == values.length() &&
           previous
           .iter()
           .zip(values.iter())
@@ -205,25 +210,107 @@ pub fn Coordinator::save_provider_environments(
           }) {
           return
         }
+        let ids = match profile_ids {
+          Some(ids) => {
+            guard ids.length() == values.length() else {
+              raise @domain.BadRequest(
+                message="Invalid environment identities.",
+              )
+            }
+            ids
+          }
+          None =>
+            values.map(value => {
+              previous
+              .iter()
+              .find_first(profile => profile.environment.name == value.name)
+              .map(profile => profile.id)
+            })
+        }
+        let retained : Map[String, Bool] = Map([])
+        for id in ids {
+          if id is Some(id) {
+            guard !retained.contains(id) &&
+              previous.any(profile => profile.id == id) else {
+              raise Conflict(
+                "Environment identity changed. Reload before saving.",
+              )
+            }
+            retained[id] = true
+          }
+        }
+        for profile in previous {
+          if !retained.contains(profile.id) {
+            ignore(
+              tx.execute(
+                "DELETE FROM pipeline_provider_environment WHERE id=? AND provider_id=?",
+                params=[
+                  parse_protocol_int64(
+                    profile.id,
+                    "Invalid environment identity.",
+                  ),
+                  provider_id,
+                ],
+              ),
+            )
+          }
+        }
+        // Clear unique names/defaults before applying renames and reordering.
         ignore(
           tx.execute(
-            "DELETE FROM pipeline_provider_environment WHERE provider_id=?",
+            "UPDATE pipeline_provider_environment SET name='__editing_' || id,is_default=0 WHERE provider_id=? AND current_environment_id IS NULL",
             params=[provider_id],
           ),
         )
-        for value in values {
-          ignore(
-            tx.execute(
-              "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default) VALUES(?,?,?,?,?)",
-              params=[
-                provider_id,
-                value.name,
-                ToJson::to_json(value).stringify(),
-                ToJson::to_json(value.effective_labels()).stringify(),
-                value.name == default_name,
-              ],
-            ),
-          )
+        for ordinal = 0; ordinal < values.length(); ordinal = ordinal + 1 {
+          let value = values[ordinal]
+          let definition = ToJson::to_json(value).stringify()
+          let labels = ToJson::to_json(value.effective_labels()).stringify()
+          match ids[ordinal] {
+            Some(id) => {
+              let id = parse_protocol_int64(id, "Invalid environment identity.")
+              let old = previous
+                .iter()
+                .find_first(profile => profile.id == id.to_string())
+                .unwrap()
+              if old.environment != value {
+                ignore(
+                  tx.execute(
+                    "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal,current_environment_id,release_json) SELECT provider_id,?,environment_json,labels_json,0,ordinal,id,release_json FROM pipeline_provider_environment WHERE id=?",
+                    params=[old.environment.name, id],
+                  ),
+                )
+              }
+              ignore(
+                tx.execute(
+                  "UPDATE pipeline_provider_environment SET name=?,environment_json=?,labels_json=?,is_default=?,ordinal=?,release_json=CASE WHEN ? THEN release_json ELSE NULL END WHERE id=?",
+                  params=[
+                    value.name,
+                    definition,
+                    labels,
+                    value.name == default_name,
+                    ordinal.to_int64(),
+                    old.environment == value,
+                    id,
+                  ],
+                ),
+              )
+            }
+            None =>
+              ignore(
+                tx.execute(
+                  "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal) VALUES(?,?,?,?,?,?)",
+                  params=[
+                    provider_id,
+                    value.name,
+                    definition,
+                    labels,
+                    value.name == default_name,
+                    ordinal.to_int64(),
+                  ],
+                ),
+              )
+          }
         }
         ignore(
           tx.execute(

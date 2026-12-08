@@ -82,7 +82,7 @@ fn render_provider_environments(
       b <+
         "<p class=\"flash-error\" role=\"alert\" tabindex=\"-1\" autofocus>\{message}</p>"
     }
-    if control.environment_protocol != 1 {
+    if control.environment_protocol < 1 {
       b <+
         "<p class=\"settings-notice\">Connect an updated moonhub-runner to configure Linux environments. Tasks continue to use the configured runner image.</p>"
     } else {

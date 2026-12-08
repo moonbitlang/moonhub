@@ -15,9 +15,9 @@ async test "empty database initializes the complete baseline and repeats safely"
       for
         (kind, count) in [
           ("table", 118L),
-          ("index", 90L),
+          ("index", 92L),
           ("view", 12L),
-          ("trigger", 70L),
+          ("trigger", 73L),
         ] {
         assert_eq(
           (
@@ -163,6 +163,9 @@ fn revert_comparison_schema(client : DbClient) -> Unit raise {
 
 ///|
 fn revert_team_membership_invitation_schema(client : DbClient) -> Unit raise {
+  client.batch_execute(
+    "DROP TRIGGER pipeline_provider_environment_history_immutable; DROP TRIGGER pipeline_provider_environment_history_owner; DROP TRIGGER pipeline_provider_environment_limit; DROP INDEX pipeline_provider_environment_name; DROP INDEX pipeline_provider_environment_history; ALTER TABLE pipeline_worker DROP COLUMN environment_protocol; ALTER TABLE pipeline_worker DROP COLUMN prepared_environments_json;",
+  )
   client.batch_execute(
     (
       #|ALTER TABLE email_outbox DROP COLUMN registration_verification_id;

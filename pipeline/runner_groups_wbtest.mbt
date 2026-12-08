@@ -210,6 +210,8 @@ async test "Windows VM group-only routing intersects grants and requires default
         })
         ignore(
           c.sync_worker(worker_token, {
+            historical_environment_after: None,
+            environment_protocol: None,
             version: 1,
             state: "ready",
             applied_revision: "1",

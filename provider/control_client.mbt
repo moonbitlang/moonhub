@@ -113,10 +113,13 @@ async fn run_backend_worker(
   let claiming = Ref(false)
   let applied = Ref("0")
   let environments : Ref[Array[@environment.Profile]] = Ref([])
+  let historical_after = Ref("0")
   let latest : Ref[@protocol.WorkerSnapshot?] = Ref(None)
   @platform.private_directory(base.workspace_root)
   errdefer (@async.protect_from_cancel(() => {
     let request : @protocol.WorkerSyncRequest = {
+      historical_environment_after: Some(historical_after.val),
+      environment_protocol: Some(2),
       environments: None,
       version: 1,
       state: "failed",
@@ -138,6 +141,8 @@ async fn run_backend_worker(
     group.spawn_bg(() => {
       for ;; {
         let request : @protocol.WorkerSyncRequest = {
+          historical_environment_after: Some(historical_after.val),
+          environment_protocol: Some(2),
           environments: Some(environments.val.map(profile => profile.id)),
           version: 1,
           state: state.val,
@@ -182,7 +187,8 @@ async fn run_backend_worker(
         state.val = "starting"
         break
       }
-      if snapshot.paused {
+      if snapshot.paused &&
+        !(backend.os == "linux" && base.execution_mode() is None) {
         state.val = "starting"
         if prepared.val {
           (backend.cleanup)()
@@ -191,16 +197,22 @@ async fn run_backend_worker(
         @async.sleep(base.poll_ms)
         continue
       }
-      if !prepared.val || applied.val != snapshot.config_revision {
+      let profiles = snapshot.environments.unwrap_or([])
+      if !prepared.val ||
+        applied.val != snapshot.config_revision ||
+        profiles.map(profile => profile.id) !=
+        environments.val
+        .filter(profile => profiles.any(value => value.id == profile.id))
+        .map(profile => profile.id) {
         state.val = "starting"
         current.val = configured_options(base, snapshot.config)
-        let profiles = snapshot.environments.unwrap_or([])
         if !profiles.is_empty() {
           guard backend.os == "linux" && base.execution_mode() is None else {
             raise InvalidConfiguration(
               "Multiple environments require standard Linux containers.",
             )
           }
+          let ready_profiles = []
           for profile in profiles {
             let selected = {
               ..current.val,
@@ -208,13 +220,39 @@ async fn run_backend_worker(
             }
             (backend.prepare)(selected)
             verify_linux_environment(selected, profile.environment)
+            ready_profiles.push(profile)
           }
+          environments.val = ready_profiles
         } else {
+          environments.val = []
           (backend.prepare)(current.val)
         }
-        environments.val = profiles
         applied.val = snapshot.config_revision
         prepared.val = true
+      }
+      let mut historical_failed = false
+      // Background heartbeats can arrive after a preparation advanced the
+      // cursor. Only consume candidates selected for the current cursor.
+      if (
+          snapshot.historical_environment_after is None ||
+          snapshot.historical_environment_after == Some(historical_after.val)
+        ) &&
+        snapshot.historical_environment is Some(profile) {
+        if !environments.val.any(value => value.id == profile.id) {
+          state.val = "starting"
+          let selected = {
+            ..current.val,
+            runner_image: profile.environment.image,
+          }
+          try {
+            (backend.prepare)(selected)
+            verify_linux_environment(selected, profile.environment)
+            environments.val = profiles + [profile]
+          } catch {
+            _ => historical_failed = true
+          }
+        }
+        historical_after.val = profile.id
       }
       if (base.windows_vm || base.macos_vm) &&
         snapshot.isolation_revision != Some(applied.val) {
@@ -227,6 +265,8 @@ async fn run_backend_worker(
       state.val = "ready"
       // Acknowledge readiness only after both cleanup and configuration finish.
       let request : @protocol.WorkerSyncRequest = {
+        historical_environment_after: Some(historical_after.val),
+        environment_protocol: Some(2),
         environments: Some(environments.val.map(profile => profile.id)),
         version: 1,
         state: "ready",
@@ -334,6 +374,9 @@ async fn run_backend_worker(
         if backend.fresh_each_job {
           prepared.val = false
         }
+        if historical_failed {
+          @async.sleep(base.poll_ms)
+        }
       } else {
         @async.sleep(base.poll_ms)
       }
@@ -341,6 +384,8 @@ async fn run_backend_worker(
     (backend.cleanup)()
     state.val = "drained"
     let request : @protocol.WorkerSyncRequest = {
+      historical_environment_after: Some(historical_after.val),
+      environment_protocol: Some(2),
       environments: None,
       version: 1,
       state: state.val,

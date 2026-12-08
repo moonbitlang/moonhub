@@ -68,6 +68,8 @@ fn environment_ready(
   profiles : Array[@environment.Profile],
 ) -> @protocol.WorkerSyncRequest {
   {
+    historical_environment_after: None,
+    environment_protocol: None,
     environments: Some(profiles.map(profile => profile.id)),
     version: 1,
     state: "ready",
@@ -278,7 +280,7 @@ async test "generic jobs pin the default image and reruns cannot silently switch
     )
     assert_eq(
       c.runtime.provider_control(admin, provider.id).snapshot.queued_jobs,
-      0,
+      1,
     )
     c.runtime.save_provider_environments(
       admin,
@@ -545,5 +547,431 @@ async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs
         assert_eq(candidates, ["debian", "older", "slim", "slim_version"])
       }
     }
+  })
+}
+
+///|
+async test "version 2 prepares saved history on demand and deleting its current identity revokes replay" {
+  with_environment_fixture(@test_support.single_job_workflow, fixture => {
+    let { c, pool, root, repo, provider, admin, actor, } = fixture
+    let old = fixture_environment("debian", "debian-12", "a")
+    let others = ["2", "3", "4", "5", "6", "7", "8"].map(value => {
+      fixture_environment("other" + value, "debian-12", value)
+    })
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      1L,
+      [old] + others,
+      "debian",
+    )
+    let profiles = c.runtime.sync_provider("b".repeat(64), {
+      ..environment_sync(2L),
+      environment_protocol: Some(2),
+    }).environments.unwrap()
+    ignore(
+      c.runtime.register_worker("b".repeat(64), {
+        version: 1,
+        key: "history",
+        token: "c".repeat(64),
+      }),
+    )
+    let ready = {
+      ..environment_ready(2L, profiles),
+      environment_protocol: Some(2),
+      historical_environment_after: Some("0"),
+    }
+    ignore(c.runtime.sync_worker("c".repeat(64), ready))
+    let original = create_run(
+      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let assignment = c.runtime
+      .claim("c".repeat(64), {
+        ..claim_request(secret="e".repeat(64)),
+        environments: ready.environments,
+      })
+      .unwrap()
+    let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    ignore(c.runtime.start(attempt, "e".repeat(64), 1))
+    ignore(c.runtime.complete(attempt, "e".repeat(64), completion()))
+    let updated = {
+      ..old,
+      name: "renamed",
+      image: "registry.example/runner@sha256:" + "b".repeat(64),
+    }
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      2L,
+      [updated] + others,
+      "renamed",
+      profile_ids=profiles.map(profile => Some(profile.id)),
+    )
+    let current = c.runtime.sync_provider("b".repeat(64), {
+      ..environment_sync(3L),
+      environment_protocol: Some(2),
+    }).environments.unwrap()
+    assert_eq(current[0].id, profiles[0].id)
+    let rerun = rerun_run(pool, root, actor, repo, original.number)
+    let snapshot = c.runtime.sync_worker("c".repeat(64), {
+      ..ready,
+      state: "starting",
+      applied_revision: "3",
+      environments: Some([]),
+    })
+    let history = snapshot.historical_environment.unwrap()
+    assert_eq(history.environment, old)
+    assert_true(history.id != current[0].id)
+    assert_eq(snapshot.environments.unwrap().length(), 8)
+    let request = {
+      ..claim_request(id="2", secret="f".repeat(64)),
+      environments: Some(current.map(profile => profile.id) + [history.id]),
+    }
+    try
+      c.runtime.sync_worker("c".repeat(64), {
+        ..ready,
+        applied_revision: "3",
+        environments: Some(
+          current.map(profile => profile.id) + [history.id, history.id],
+        ),
+      })
+    catch {
+      @domain.BadRequest(_) => ()
+      error => raise error
+    } noraise {
+      _ => fail("acknowledged more than nine environments")
+    }
+    ignore(
+      c.runtime.sync_worker("c".repeat(64), {
+        ..ready,
+        applied_revision: "3",
+        environments: Some(current.map(profile => profile.id)),
+      }),
+    )
+    try c.runtime.claim("c".repeat(64), request) catch {
+      @runtime.Conflict(_) => ()
+      error => raise error
+    } noraise {
+      _ => fail("claimed a history image before readiness acknowledgement")
+    }
+    assert_true(
+      c.runtime.queue_reasons(actor, repo, rerun.number)["build"]
+      is EnvironmentUnavailable,
+    )
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "DELETE FROM pipeline_provider_repository WHERE provider_id=?",
+          params=[provider.id],
+        ),
+      )
+    })
+    let unauthorized = c.runtime.sync_worker("c".repeat(64), {
+      ..ready,
+      state: "starting",
+      applied_revision: "3",
+      environments: Some(current.map(profile => profile.id)),
+    })
+    assert_true(unauthorized.historical_environment is None)
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "INSERT INTO pipeline_provider_repository(provider_id,repository_id) SELECT ?,id FROM repository WHERE name='demo'",
+          params=[provider.id],
+        ),
+      )
+    })
+    c.runtime.set_provider_paused(admin, provider.id, true)
+    ignore(
+      c.runtime.sync_worker("c".repeat(64), {
+        ..ready,
+        applied_revision: "3",
+        environments: request.environments,
+      }),
+    )
+    assert_true(c.runtime.claim("c".repeat(64), request) is None)
+    c.runtime.set_provider_paused(admin, provider.id, false)
+    let replay = c.runtime.claim("c".repeat(64), request).unwrap()
+    assert_eq(replay.environment, Some(old))
+    let replay_attempt = @protocol.parse_decimal(replay.attempt_id).unwrap()
+    ignore(c.runtime.start(replay_attempt, "f".repeat(64), 1))
+    ignore(c.runtime.complete(replay_attempt, "f".repeat(64), completion()))
+    c.runtime.save_provider_environments(admin, provider.id, 3L, [], "")
+    let deleted = c.runtime.sync_worker("c".repeat(64), {
+      ..ready,
+      state: "starting",
+      applied_revision: "4",
+      environments: Some([]),
+      historical_environment_after: Some(history.id),
+    })
+    assert_true(deleted.historical_environment is None)
+    pool.with_client(client => {
+      assert_eq(
+        (
+          client
+          .query_one(
+            "SELECT count(*) AS n FROM pipeline_provider_environment WHERE provider_id=?",
+            params=[provider.id],
+          )
+          .get_name("n") : Int64),
+        0L,
+      )
+    })
+  })
+}
+
+///|
+async test "changing the default preserves known release provenance across JSON key ordering" {
+  with_environment_fixture(@test_support.single_job_workflow, fixture => {
+    let { c, pool, provider, admin, .. } = fixture
+    let debian = fixture_environment("debian", "debian-12", "a")
+    let ubuntu = fixture_environment("ubuntu", "ubuntu-24.04", "b")
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      1L,
+      [debian, ubuntu],
+      "debian",
+    )
+    let before = c.runtime.provider_control(admin, provider.id).snapshot.environments
+      .unwrap()
+      .map(profile => profile.id)
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE pipeline_provider_environment SET environment_json=json_object('architecture',json_extract(environment_json,'$.architecture'),'image',json_extract(environment_json,'$.image'),'labels',json_extract(environment_json,'$.labels'),'name',name,'selector',json_extract(environment_json,'$.selector')),release_json='{\"source_sha\":\"known-release\"}' WHERE provider_id=?",
+          params=[provider.id],
+        ),
+      )
+    })
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      2L,
+      [debian, ubuntu],
+      "ubuntu",
+    )
+    assert_eq(
+      c.runtime.provider_control(admin, provider.id).snapshot.environments
+      .unwrap()
+      .map(profile => profile.id),
+      before,
+    )
+    pool.with_client(client => {
+      assert_eq(
+        (
+          client
+          .query_one(
+            "SELECT COUNT(*) AS n FROM pipeline_provider_environment WHERE provider_id=? AND release_json IS NOT NULL AND current_environment_id IS NULL",
+            params=[provider.id],
+          )
+          .get_name("n") : Int64),
+        2L,
+      )
+      assert_eq(
+        (
+          client
+          .query_one(
+            "SELECT COUNT(*) AS n FROM pipeline_provider_environment WHERE provider_id=? AND current_environment_id IS NOT NULL",
+            params=[provider.id],
+          )
+          .get_name("n") : Int64),
+        0L,
+      )
+    })
+  })
+}
+
+///|
+async test "historical cursors rotate by environment ID while claims retain queue order and readiness fencing" {
+  with_environment_fixture(@test_support.single_job_workflow, fixture => {
+    let { c, pool, root, repo, provider, admin, actor, } = fixture
+    let definitions = ["1", "2", "3", "4"].map(digest => {
+      fixture_environment("debian", "debian-12", digest)
+    })
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      1L,
+      [definitions[0]],
+      "debian",
+    )
+    ignore(
+      c.runtime.register_worker("b".repeat(64), {
+        version: 1,
+        key: "rotation",
+        token: "c".repeat(64),
+      }),
+    )
+    let originals : Array[Int64] = []
+    for index in 0..<3 {
+      let revision = index.to_int64() + 2L
+      let profiles = c.runtime.sync_provider("b".repeat(64), {
+        ..environment_sync(revision),
+        environment_protocol: Some(2),
+      }).environments.unwrap()
+      ignore(
+        c.runtime.sync_worker("c".repeat(64), {
+          ..environment_ready(revision, profiles),
+          environment_protocol: Some(2),
+        }),
+      )
+      let run = create_run(
+        pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+      )
+      originals.push(run.number)
+      let secret = ["d", "e", "f"][index].repeat(64)
+      let assignment = c.runtime
+        .claim("c".repeat(64), {
+          ..claim_request(id=(index + 1).to_string(), secret~),
+          environments: Some(profiles.map(profile => profile.id)),
+        })
+        .unwrap()
+      let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      ignore(c.runtime.start(attempt, secret, 1))
+      ignore(c.runtime.complete(attempt, secret, completion()))
+      c.runtime.save_provider_environments(
+        admin,
+        provider.id,
+        revision,
+        [definitions[index + 1]],
+        "debian",
+        profile_ids=profiles.map(profile => Some(profile.id)),
+      )
+    }
+    let current = c.runtime.sync_provider("b".repeat(64), {
+      ..environment_sync(5L),
+      environment_protocol: Some(2),
+    }).environments.unwrap()
+    // The oldest queued job deliberately uses the highest historical ID.
+    ignore(rerun_run(pool, root, actor, repo, originals[2]))
+    let first = rerun_run(pool, root, actor, repo, originals[0])
+    let second = rerun_run(pool, root, actor, repo, originals[0])
+    ignore(rerun_run(pool, root, actor, repo, originals[1]))
+    let ready = {
+      ..environment_ready(5L, current),
+      environment_protocol: Some(2),
+      historical_environment_after: Some("0"),
+    }
+    let initial = c.runtime.sync_worker("c".repeat(64), ready)
+    let oldest = initial.historical_environment.unwrap()
+    assert_eq(initial.historical_environment_after, Some("0"))
+    assert_eq(oldest.environment, definitions[0])
+    let middle = c.runtime.sync_worker("c".repeat(64), {
+      ..ready,
+      historical_environment_after: Some(oldest.id),
+    }).historical_environment.unwrap()
+    let newest = c.runtime.sync_worker("c".repeat(64), {
+      ..ready,
+      historical_environment_after: Some(middle.id),
+    }).historical_environment.unwrap()
+    assert_eq(middle.environment, definitions[1])
+    assert_eq(newest.environment, definitions[2])
+    for cursor in [newest.id, "9223372036854775807"] {
+      assert_eq(
+        c.runtime.sync_worker("c".repeat(64), {
+          ..ready,
+          historical_environment_after: Some(cursor),
+        }).historical_environment.map(profile => profile.id),
+        Some(oldest.id),
+      )
+    }
+    assert_eq(
+      c.runtime.sync_worker("c".repeat(64), {
+        ..ready,
+        historical_environment_after: None,
+      }).historical_environment.map(profile => profile.id),
+      Some(newest.id),
+    )
+    assert_true(
+      c.runtime.sync_worker("c".repeat(64), {
+        ..ready,
+        environment_protocol: Some(1),
+      }).historical_environment
+      is None,
+    )
+    for cursor in ["-1", "01", "9223372036854775808", ""] {
+      try
+        c.runtime.sync_worker("c".repeat(64), {
+          ..ready,
+          historical_environment_after: Some(cursor),
+        })
+      catch {
+        @domain.BadRequest(_) => ()
+        error => raise error
+      } noraise {
+        _ => fail("accepted an invalid history cursor")
+      }
+    }
+    // Advancing the candidate does not invalidate an acknowledged image.
+    let prepared = Some(current.map(profile => profile.id) + [oldest.id])
+    ignore(
+      c.runtime.sync_worker("c".repeat(64), {
+        ..ready,
+        environments: prepared,
+        historical_environment_after: Some(oldest.id),
+      }),
+    )
+    for index, run in [first, second] {
+      let secret = ["4", "5"][index].repeat(64)
+      let assignment = c.runtime
+        .claim("c".repeat(64), {
+          ..claim_request(id=(index + 4).to_string(), secret~),
+          environments: prepared,
+        })
+        .unwrap()
+      assert_eq(assignment.run_id, run.id.to_string())
+      let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      ignore(c.runtime.start(attempt, secret, 1))
+      ignore(c.runtime.complete(attempt, secret, completion()))
+      ignore(
+        c.runtime.sync_worker("c".repeat(64), {
+          ..ready,
+          environments: prepared,
+        }),
+      )
+    }
+    // A cursor remains useful after its environment has no eligible jobs.
+    assert_eq(
+      c.runtime.sync_worker("c".repeat(64), {
+        ..ready,
+        historical_environment_after: Some(oldest.id),
+      }).historical_environment.map(profile => profile.id),
+      Some(middle.id),
+    )
+    try
+      c.runtime.sync_worker("c".repeat(64), {
+        ..ready,
+        environments: Some(
+          current.map(profile => profile.id) + [middle.id, newest.id],
+        ),
+      })
+    catch {
+      @runtime.Conflict(_) => ()
+      error => raise error
+    } noraise {
+      _ => fail("acknowledged two historical environments")
+    }
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE pipeline_worker SET last_seen_ms=0 WHERE provider_id=?",
+          params=[provider.id],
+        ),
+      )
+    })
+    ignore(
+      c.runtime.sync_provider("b".repeat(64), {
+        ..environment_sync(5L),
+        environment_protocol: Some(2),
+      }),
+    )
+    assert_true(
+      c.runtime.claim("c".repeat(64), {
+        ..claim_request(id="6", secret="6".repeat(64)),
+        environments: ready.environments,
+      })
+      is None,
+    )
   })
 }

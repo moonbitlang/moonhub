@@ -15,8 +15,9 @@ they do not select a different host kernel.
 ## Configure environments
 
 Upgrade the Web service, controller, workers and task images together. The
-controller advertises environment protocol 1. Older controllers cannot apply
-a provider with named environments, and older workers cannot claim its tasks.
+controller and worker advertise environment protocol 2. Controllers without
+environment protocol support cannot apply a provider with named environments,
+and workers without that support cannot claim its tasks.
 Existing providers without environments keep their current behavior and image.
 
 Open **Site settings → Pipeline providers → Execution settings → Linux
@@ -46,8 +47,8 @@ Each image is prepared and inspected on the worker before readiness. The
 controller/worker must acknowledge the new configuration revision before new
 claims. A probe runs the actual runner in a non-root, read-only, networkless
 container, reports environment protocol support, and checks `/etc/os-release`
-and executable architecture. A failed image or mismatched declaration prevents
-that worker from accepting jobs. A prepared task independently verifies the
+and executable architecture. A failed current image or mismatched declaration
+prevents that worker from accepting jobs. A prepared task independently verifies the
 selected distribution and architecture before executing repository code.
 
 For ASG workers, keep the host worker executable and bootstrap image compatible
@@ -108,6 +109,26 @@ diagnostic. Restore a matching environment or create a fresh run to adopt a new
 image. A renamed environment can still run a saved generic/distribution job
 when its image and other requirements match. Jobs that explicitly requested
 the old environment name continue to require that label.
+
+Updates preserve immutable historical image definitions under the current
+environment identity. Protocol 2 workers prepare at most eight current
+environments plus one historical environment needed by eligible queued jobs.
+They send the optional decimal `historical_environment_after` cursor on worker
+syncs, starting at `"0"`; the response echoes that cursor and selects the next
+historical environment by ascending ID, wrapping to the smallest eligible ID.
+Workers advance the cursor after each preparation attempt and ignore historical
+candidates returned for an earlier cursor. Jobs using the same image retain
+their existing queue order.
+
+A missing or invalid historical image leaves its jobs queued while the worker
+tries other historical environments. Failed historical preparations wait at
+least the normal polling interval before another attempt, so a restored image
+can succeed without restarting the worker. Current environment failures still
+fail the worker. Candidate changes allow claims for prepared, acknowledged
+environments; every claim still checks readiness, configuration revision, pause
+state and current authorization. Removing the current environment identity
+also removes its history and revokes replay. A sync without the cursor retains
+the oldest-job selection behavior; protocol 1 workers only use current images.
 
 Pipeline detail and the run JSON API expose the selected environment and image.
 No registry credentials or other providers' authorization grants are included.

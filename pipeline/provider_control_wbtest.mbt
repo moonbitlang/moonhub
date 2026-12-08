@@ -193,6 +193,8 @@ async test "worker identities share grants but claim independently and drain ato
       }),
     )
     let ready : @protocol.WorkerSyncRequest = {
+      historical_environment_after: None,
+      environment_protocol: None,
       environments: None,
       version: 1,
       state: "ready",
@@ -353,6 +355,8 @@ async test "expired workers are terminal and enrollment retries outlive bounded 
     assert_true(snapshot.workers[0].draining)
     try
       c.runtime.sync_worker("c".repeat(64), {
+        historical_environment_after: None,
+        environment_protocol: None,
         environments: None,
         version: 1,
         state: "ready",
@@ -535,6 +539,8 @@ async test "prepared VM workers acknowledge drain only after explicit cleanup" {
       token: "c".repeat(64),
     })
     let ready : @protocol.WorkerSyncRequest = {
+      historical_environment_after: None,
+      environment_protocol: None,
       environments: None,
       version: 1,
       state: "ready",
@@ -586,6 +592,8 @@ async test "Windows prepared workspaces require explicit drain acknowledgement" 
       token: "c".repeat(64),
     })
     let ready : @protocol.WorkerSyncRequest = {
+      historical_environment_after: None,
+      environment_protocol: None,
       environments: None,
       version: 1,
       state: "ready",
@@ -687,6 +695,8 @@ async test "ASG claims honor a lower worker limit while active jobs finish" {
       )
     }
     let ready : @protocol.WorkerSyncRequest = {
+      historical_environment_after: None,
+      environment_protocol: None,
       version: 1,
       state: "ready",
       applied_revision: "1",

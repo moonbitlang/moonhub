@@ -86,6 +86,8 @@ async test "macOS ASG routes only matching Mac jobs and consumes each isolated w
     })
     let worker_id = @protocol.parse_decimal(register.id).unwrap()
     let ready : @protocol.WorkerSyncRequest = {
+      historical_environment_after: None,
+      environment_protocol: None,
       version: 1,
       state: "ready",
       applied_revision: "1",

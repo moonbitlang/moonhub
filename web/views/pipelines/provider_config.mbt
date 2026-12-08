@@ -178,7 +178,27 @@ let provider_config_module : @moonback.Module = Module(ctx => {
       }
       let (values, default_name) = updated_environment_values(control, form)
       coordinator.save_provider_environments(
-        actor, id, revision, values, default_name,
+        actor,
+        id,
+        revision,
+        values,
+        default_name,
+        profile_ids=if form.get("environment_action") == Some("remove") {
+          control.snapshot.environments
+          .unwrap_or([])
+          .filter(profile => profile.id != target)
+          .map(profile => Some(profile.id))
+        } else if form.get("environment_action") == Some("save") &&
+          target == "new" {
+          control.snapshot.environments
+          .unwrap_or([])
+          .map(profile => Some(profile.id)) +
+          [None]
+        } else {
+          control.snapshot.environments
+          .unwrap_or([])
+          .map(profile => Some(profile.id))
+        },
       )
     } catch {
       @runtime.Conflict(message) => {
