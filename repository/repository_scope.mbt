@@ -15,6 +15,24 @@ pub async fn repository_scope(
 }
 
 ///|
+pub async fn repository_scope_tx(
+  tx : @database.DbTransaction,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+) -> RepositoryScope {
+  guard query_accessible_repository_scope(
+      (sql, params) => tx.query_opt(sql, params~),
+      actor,
+      repo,
+      Read,
+    )
+    is Some(scope) else {
+    raise @domain.NotFound(message="repository not found or access denied")
+  }
+  scope
+}
+
+///|
 pub async fn readable_repository_scope(
   pool : @database.Database,
   actor : @domain.CurrentUser?,

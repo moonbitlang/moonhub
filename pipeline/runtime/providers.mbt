@@ -86,7 +86,9 @@ async fn require_provider_admin(
 
 ///|
 async fn provider_from_row(
-  client : @database.DbClient,
+  query_all : async (String, Array[&@database.DbParam]) -> Array[
+    @database.DbRow,
+  ],
   row : @database.DbRow,
   now : Int64,
 ) -> Provider {
@@ -99,12 +101,10 @@ async fn provider_from_row(
     paused: row.get_name("paused"),
     revoked: row.get_name("revoked"),
     scope: ProviderScope::parse(row.get_name("repository_scope")),
-    repositories: client
-    .query_all(
+    repositories: query_all(
       "SELECT t.name_key AS owner, r.name FROM pipeline_provider_repository g JOIN repository r ON r.id = g.repository_id JOIN team t ON t.id = r.team_id WHERE g.provider_id = ? ORDER BY t.name_key, r.name",
-      params=[id],
-    )
-    .map(repo => {
+      [id],
+    ).map(repo => {
       let owner : String = repo.get_name("owner")
       let name : String = repo.get_name("name")
       owner + "/" + name
@@ -113,12 +113,10 @@ async fn provider_from_row(
     online: seen is Some(seen) &&
     seen <= now &&
     now - seen < provider_contact_window_ms,
-    labels: client
-    .query_all(
+    labels: query_all(
       "SELECT label FROM pipeline_provider_label WHERE provider_id = ? ORDER BY label",
-      params=[id],
-    )
-    .map(label => label.get_name("label")),
+      [id],
+    ).map(label => label.get_name("label")),
   }
 }
 
@@ -186,7 +184,7 @@ pub async fn Coordinator::create_provider(
           )
         }
         provider_from_row(
-          client,
+          (sql, params) => tx.query_all(sql, params~),
           tx.query_one("SELECT * FROM pipeline_provider WHERE id = ?", params=[
             id,
           ]),
@@ -326,7 +324,11 @@ pub async fn Coordinator::ensure_provider(
             raise Conflict("provider is revoked")
           }
           if preserve_existing {
-            return provider_from_row(client, row, (self.clock)())
+            return provider_from_row(
+              (sql, params) => tx.query_all(sql, params~),
+              row,
+              (self.clock)(),
+            )
           }
         }
         let labels = normalize_provider_labels(labels)
@@ -337,7 +339,7 @@ pub async fn Coordinator::ensure_provider(
         }
         let repository_ids = [
           for repo in repositories => {
-            @repository.repository_scope(self.pool, actor, repo).id
+            @repository.repository_scope_tx(tx, actor, repo).id
           }
         ]
         let row = if existing is Some(row) {
@@ -387,7 +389,7 @@ pub async fn Coordinator::ensure_provider(
           cancel_unscoped_attempts(tx, id, (self.clock)())
         }
         provider_from_row(
-          client,
+          (sql, params) => tx.query_all(sql, params~),
           tx.query_one("SELECT * FROM pipeline_provider WHERE id = ?", params=[
             id,
           ]),
@@ -408,7 +410,13 @@ pub async fn Coordinator::list_providers(
   self.pool.with_client(client => {
     let rows = client.query_all("SELECT * FROM pipeline_provider ORDER BY id")
     [
-      for row in rows => provider_from_row(client, row, (self.clock)())
+      for row in rows => {
+        provider_from_row(
+          (sql, params) => client.query_all(sql, params~),
+          row,
+          (self.clock)(),
+        )
+      }
     ]
   })
 }

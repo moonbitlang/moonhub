@@ -117,7 +117,7 @@ async fn merge_activity(
 ) -> Unit {
   let id : Int64 = tx
     .query_one(
-      "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version) VALUES (?, NULLIF(?, 0), ?, ?, ?) RETURNING id",
+      "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version) VALUES (?, NULLIF(CAST(? AS BIGINT), 0), ?, ?, ?) RETURNING id",
       params=[mr.id, actor, kind, body, mr.version],
     )
     .get_name("id")
@@ -160,7 +160,7 @@ pub async fn list_merge_requests(
   pool.with_client(client => {
     client
     .query_all(
-      "\{merge_request_select} WHERE m.repository_id = ? AND m.status = ? AND instr(lower(m.title), lower(?)) > 0 AND (? = 0 OR m.author_id = ?) AND (? = 0 OR EXISTS (SELECT 1 FROM merge_review_request q WHERE q.merge_request_id = m.id AND q.user_id = ? AND q.pending = 1)) ORDER BY m.number DESC LIMIT 51 OFFSET ?",
+      "\{merge_request_select} WHERE m.repository_id = ? AND m.status = ? AND instr(lower(m.title), lower(?)) > 0 AND (CAST(? AS BIGINT) = 0 OR m.author_id = ?) AND (CAST(? AS BIGINT) = 0 OR EXISTS (SELECT 1 FROM merge_review_request q WHERE q.merge_request_id = m.id AND q.user_id = ? AND q.pending = 1)) ORDER BY m.number DESC LIMIT 51 OFFSET ?",
       params=[
         scope.id,
         status,

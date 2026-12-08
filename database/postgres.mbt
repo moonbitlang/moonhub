@@ -158,12 +158,14 @@ pub async fn[G] open_configured_database(
       let port : Int32 = @json.from_json(
         config.get("port").unwrap_or(Json::number(5432)),
       )
-      let password : String? = @json.from_json(
-        config.get("password").unwrap_or(Json::null()),
-      )
-      let root_certificate : String? = @json.from_json(
-        config.get("root_certificate").unwrap_or(Json::null()),
-      )
+      let password : String? = match config.get("password") {
+        None | Some(Null) => None
+        Some(value) => Some(@json.from_json(value))
+      }
+      let root_certificate : String? = match config.get("root_certificate") {
+        None | Some(Null) => None
+        Some(value) => Some(@json.from_json(value))
+      }
       let use_tls : Bool = @json.from_json(
         config.get("tls").unwrap_or(Json::boolean(true)),
       )

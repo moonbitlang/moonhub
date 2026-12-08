@@ -107,7 +107,7 @@ async fn load_merge_discussions(
       )
     } else {
       client.query_all(
-        "\{discussion_select} WHERE d.merge_request_id = ? AND (? = 'all' OR d.resolved = ?) AND (? = 0 OR (d.version = ? AND json_extract(d.anchor, '$.base_sha') = ? AND json_extract(d.anchor, '$.head_sha') = ? AND json_extract(d.anchor, '$.commit_sha') = ?)) ORDER BY d.id DESC LIMIT 51 OFFSET ?",
+        "\{discussion_select} WHERE d.merge_request_id = ? AND (? = 'all' OR d.resolved = ?) AND (CAST(? AS BIGINT) = 0 OR (d.version = ? AND json_extract(d.anchor, '$.base_sha') = ? AND json_extract(d.anchor, '$.head_sha') = ? AND json_extract(d.anchor, '$.commit_sha') = ?)) ORDER BY d.id DESC LIMIT 51 OFFSET ?",
         params=[
           mr.id,
           filter,
@@ -266,8 +266,8 @@ pub async fn merge_conversation(
     #|LEFT JOIN merge_discussion d ON d.id = a.id
     #|WHERE a.merge_request_id = ? AND a.kind <> 'opened'
     #|AND (a.discussion_id IS NULL OR a.discussion_id = a.id)
-    #|AND (? = 0 OR a.id < ?)
-    #|AND (? = 0 OR a.id <= ?)
+    #|AND (CAST(? AS BIGINT) = 0 OR a.id < ?)
+    #|AND (CAST(? AS BIGINT) = 0 OR a.id <= ?)
     #|AND (? = 'all' OR d.resolved = ? OR a.id = ?)
     #|ORDER BY a.id DESC LIMIT 51
   let cursor = before.unwrap_or(0L)

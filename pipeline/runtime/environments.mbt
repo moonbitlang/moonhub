@@ -21,12 +21,12 @@ pub async fn rerun_environment_change(
     #|  SELECT j.id AS job_id, route.use_saved_environment,
     #|    ROW_NUMBER() OVER (PARTITION BY j.id, p.id, route.use_saved_environment
     #|      ORDER BY route.is_default DESC, route.environment_id) AS preference,
-    #|    COALESCE(
+    #|    CASE WHEN
     #|      json_extract(route.environment_json,'$.image')=json_extract(j.environment_json,'$.image')
     #|      AND json_extract(route.environment_json,'$.selector')=json_extract(j.environment_json,'$.selector')
-    #|      AND json_extract(route.environment_json,'$.architecture')=json_extract(j.environment_json,'$.architecture'),
-    #|      0
-    #|    ) AS same_environment
+    #|      AND json_extract(route.environment_json,'$.architecture')=json_extract(j.environment_json,'$.architecture')
+    #|      THEN 1 ELSE 0
+    #|    END AS same_environment
     #|  FROM pinned_jobs j
     #|  JOIN pipeline_provider_job_routing_by_policy route ON route.job_id=j.id
     #|  JOIN pipeline_provider p ON p.id=route.provider_id

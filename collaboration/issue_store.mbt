@@ -104,7 +104,7 @@ pub async fn list_issues(
   pool.with_client(client => {
     client
     .query_all(
-      "\{issue_select} WHERE i.repository_id = ? AND i.status = ? AND (? = 0 OR i.assignee_id = ?) AND (? = '' OR instr(lower(i.title), lower(?)) > 0) ORDER BY i.number DESC LIMIT 51 OFFSET ?",
+      "\{issue_select} WHERE i.repository_id = ? AND i.status = ? AND (CAST(? AS BIGINT) = 0 OR i.assignee_id = ?) AND (? = '' OR instr(lower(i.title), lower(?)) > 0) ORDER BY i.number DESC LIMIT 51 OFFSET ?",
       params=[scope.id, status, mine, actor_id, query, query, (page - 1L) * 50L],
     )
     .map(Issue::from_row)

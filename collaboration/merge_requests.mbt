@@ -189,7 +189,7 @@ pub async fn create_merge_request(
       let number : Int64 = row.get_name("number")
       let id : Int64 = tx
         .query_one(
-          "INSERT INTO merge_request (repository_id, number, author_id, title, description, source_branch, target_branch, draft, issue_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0)) RETURNING id",
+          "INSERT INTO merge_request (repository_id, number, author_id, title, description, source_branch, target_branch, draft, issue_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(CAST(? AS BIGINT), 0)) RETURNING id",
           params=[
             scope.id,
             number,

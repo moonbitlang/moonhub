@@ -92,6 +92,8 @@ pub async fn repository_reader_lock(String, Int64) -> @filelock.FileLock
 
 pub async fn repository_scope(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositoryScope
 
+pub async fn repository_scope_tx(@database.DbTransaction, @domain.CurrentUser, @domain.RepoId) -> RepositoryScope
+
 pub async fn repository_settings(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositorySettings
 
 pub async fn repository_transfer_targets(@database.Database, @domain.CurrentUser, Int64) -> Array[(Int64, String)]

@@ -737,12 +737,19 @@ async test "changing the default preserves known release provenance across JSON 
       .unwrap()
       .map(profile => profile.id)
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_provider_environment SET environment_json=json_object('architecture',json_extract(environment_json,'$.architecture'),'image',json_extract(environment_json,'$.image'),'labels',json_extract(environment_json,'$.labels'),'name',name,'selector',json_extract(environment_json,'$.selector')),release_json='{\"source_sha\":\"known-release\"}' WHERE provider_id=?",
-          params=[provider.id],
-        ),
-      )
+      for environment in [debian, ubuntu] {
+        let image = environment.image
+        let name = environment.name
+        let selector = environment.selector
+        let reordered =
+          $|{"architecture":"x64","image":"\{image}","labels":[],"name":"\{name}","selector":"\{selector}"}
+        ignore(
+          client.execute(
+            "UPDATE pipeline_provider_environment SET environment_json=?,release_json='{\"source_sha\":\"known-release\"}' WHERE provider_id=? AND name=?",
+            params=[reordered, provider.id, name],
+          ),
+        )
+      }
     })
     c.runtime.save_provider_environments(
       admin,

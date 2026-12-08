@@ -138,7 +138,7 @@ async fn reserve_concurrency(
     is Some(_)
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_concurrency_slot(run_id,job_id,repository_id,group_key,admitted) VALUES(?,NULLIF(?,0),?,?,?)",
+      "INSERT INTO pipeline_concurrency_slot(run_id,job_id,repository_id,group_key,admitted) VALUES(?,NULLIF(CAST(? AS BIGINT),0),?,?,?)",
       params=[run.id, job_id.unwrap_or(0L), run.repository_id, key, !active],
     ),
   )

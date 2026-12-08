@@ -94,7 +94,7 @@ pub async fn save_dependency_grant(
         if !delete {
           let revision : Int64 = tx
             .query_one(
-              "INSERT INTO pipeline_dependency_grant(repository_id,kind,target,reference,source_repository_id,credential,version) VALUES(?,?,?,?,NULLIF(?,0),NULLIF(?,''),1) RETURNING id",
+              "INSERT INTO pipeline_dependency_grant(repository_id,kind,target,reference,source_repository_id,credential,version) VALUES(?,?,?,?,NULLIF(CAST(? AS BIGINT),0),NULLIF(?,''),1) RETURNING id",
               params=[
                 scope.id,
                 kind,

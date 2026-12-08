@@ -13,29 +13,44 @@ async fn accessible_repository_scope(
   operation : RepoOperation,
 ) -> RepositoryScope? {
   pool.with_client(client => {
-    let row = client.query_opt(
-      (
-        #|SELECT repository.id, repository.team_id, repository.visibility, actor.is_site_admin, team_member.role
-        #|FROM repository
-        #|JOIN team ON team.id = repository.team_id
-        #|JOIN "user" AS actor ON actor.id = ? AND actor.status = 'active'
-        #|LEFT JOIN team_member ON team_member.team_id = team.id
-        #|  AND team_member.user_id = actor.id
-        #|WHERE team.name_key = ? AND repository.name = ? AND repository.ready = 1
-      ),
-      params=[actor.id, repo.owner, repo.name],
+    query_accessible_repository_scope(
+      (sql, params) => client.query_opt(sql, params~),
+      actor,
+      repo,
+      operation,
     )
-    guard row is Some(row) else { return None }
-    let is_admin : Bool = row.get_name("is_site_admin")
-    let role : String? = row.get_name("role")
-    let visibility : String = row.get_name("visibility")
-    guard is_admin ||
-      role is Some("owner" | "admin" | "member") ||
-      (operation == Read && visibility == "public") else {
-      return None
-    }
-    Some({ id: row.get_name("id"), team_id: row.get_name("team_id"), repo, })
   })
+}
+
+///|
+async fn query_accessible_repository_scope(
+  query_opt : async (String, Array[&@database.DbParam]) -> @database.DbRow?,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+  operation : RepoOperation,
+) -> RepositoryScope? {
+  let row = query_opt(
+    (
+      #|SELECT repository.id, repository.team_id, repository.visibility, actor.is_site_admin, team_member.role
+      #|FROM repository
+      #|JOIN team ON team.id = repository.team_id
+      #|JOIN "user" AS actor ON actor.id = ? AND actor.status = 'active'
+      #|LEFT JOIN team_member ON team_member.team_id = team.id
+      #|  AND team_member.user_id = actor.id
+      #|WHERE team.name_key = ? AND repository.name = ? AND repository.ready = 1
+    ),
+    [actor.id, repo.owner, repo.name],
+  )
+  guard row is Some(row) else { return None }
+  let is_admin : Bool = row.get_name("is_site_admin")
+  let role : String? = row.get_name("role")
+  let visibility : String = row.get_name("visibility")
+  guard is_admin ||
+    role is Some("owner" | "admin" | "member") ||
+    (operation == Read && visibility == "public") else {
+    return None
+  }
+  Some({ id: row.get_name("id"), team_id: row.get_name("team_id"), repo, })
 }
 
 ///|

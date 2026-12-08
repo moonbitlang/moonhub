@@ -49,7 +49,7 @@ pub async fn create_issue(
       )
       let number : Int64 = row.get_name("number")
       let row = tx.query_one(
-        "INSERT INTO issue (repository_id, number, author_id, title, description, assignee_id) VALUES (?, ?, ?, ?, ?, NULLIF(?, 0)) RETURNING id",
+        "INSERT INTO issue (repository_id, number, author_id, title, description, assignee_id) VALUES (?, ?, ?, ?, ?, NULLIF(CAST(? AS BIGINT), 0)) RETURNING id",
         params=[scope.id, number, actor.id, title, description, assignee],
       )
       let id : Int64 = row.get_name("id")
@@ -130,7 +130,7 @@ pub async fn mutate_issue(
           validate_issue_content(title, description)
           validate_issue_assignee(tx, scope, assignee)
           tx.execute(
-            "UPDATE issue SET title = ?, description = ?, assignee_id = NULLIF(?, 0), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND edit_version = ?",
+            "UPDATE issue SET title = ?, description = ?, assignee_id = NULLIF(CAST(? AS BIGINT), 0), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND edit_version = ?",
             params=[title, description, assignee, issue.id, expected],
           )
         } else {

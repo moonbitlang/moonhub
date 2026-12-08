@@ -28,7 +28,7 @@ async fn record_webhook_refs(
     if phase == "prepared" {
       ignore(
         tx.execute(
-          "INSERT INTO webhook_ref_intent(repository_id,actor_id,deploy_key_id,source_key,reference,old_sha,new_sha,state) SELECT ?,NULLIF(?,0),NULLIF(?,0),?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_webhook WHERE repository_id=? AND active=1 AND instr(',' || events || ',',',push,')>0) ON CONFLICT DO NOTHING",
+          "INSERT INTO webhook_ref_intent(repository_id,actor_id,deploy_key_id,source_key,reference,old_sha,new_sha,state) SELECT ?,NULLIF(CAST(? AS BIGINT),0),NULLIF(CAST(? AS BIGINT),0),?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_webhook WHERE repository_id=? AND active=1 AND instr(',' || events || ',',',push,')>0) ON CONFLICT DO NOTHING",
           params=[
             scope.id,
             actor_id,

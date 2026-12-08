@@ -742,7 +742,7 @@ async fn next_historical_environment(
   after : Int64?,
 ) -> @environment.Profile? {
   let row = tx.query_opt(
-    "SELECT e.id,e.environment_json,e.is_default FROM (\{eligible_provider_jobs}) eligible JOIN pipeline_provider_job_routing route ON route.job_id=eligible.id AND route.provider_id=? JOIN pipeline_provider_environment e ON e.id=route.environment_id WHERE e.current_environment_id IS NOT NULL ORDER BY CASE WHEN ?<0 THEN eligible.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END,e.id LIMIT 1",
+    "SELECT e.id,e.environment_json,e.is_default FROM (\{eligible_provider_jobs}) eligible JOIN pipeline_provider_job_routing route ON route.job_id=eligible.id AND route.provider_id=? JOIN pipeline_provider_environment e ON e.id=route.environment_id WHERE e.current_environment_id IS NOT NULL ORDER BY CASE WHEN CAST(? AS BIGINT)<0 THEN eligible.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END,e.id LIMIT 1",
     params=[
       provider_id,
       @workflow.format_version.to_int64(),

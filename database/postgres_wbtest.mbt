@@ -1,16 +1,13 @@
 ///|
 async test "PostgreSQL bound parameters, row types and transaction rollback" {
-  guard @env.get_env_var("MOONHUB_TEST_POSTGRES_PORT") is Some(port) else {
+  guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(config) else {
     return
   }
   @async.with_task_group(group => {
-    let db = open_postgres(
+    let db = open_configured_database(
       group,
-      host="127.0.0.1",
-      port=@string.parse_int(port),
-      user="postgres",
-      database="moonhub",
-      use_tls=false,
+      { path: ":memory:", },
+      postgres_config=config,
     )
     defer db.close()
     db.with_client(client => {

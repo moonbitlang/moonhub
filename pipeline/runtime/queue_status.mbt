@@ -137,7 +137,24 @@ pub async fn Coordinator::queue_reasons(
         }) {
         NoRecentProviderContact
       } else if client.query_opt(
-          "SELECT 1 FROM pipeline_provider_job_routing route JOIN pipeline_provider_environment e ON e.id=route.environment_id JOIN pipeline_provider p ON p.id=route.provider_id WHERE route.job_id=? AND p.revoked=0 AND p.paused=0 AND (p.repository_scope='all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository grant_ WHERE grant_.provider_id=p.id AND grant_.repository_id=?)) GROUP BY route.job_id HAVING MAX(e.current_environment_id IS NOT NULL)=1 AND MAX(EXISTS (SELECT 1 FROM pipeline_worker w JOIN json_each(w.prepared_environments_json) ready ON CAST(ready.value AS INTEGER)=e.id WHERE w.provider_id=p.id AND w.state='ready' AND w.draining=0 AND w.applied_revision=p.config_revision AND w.last_seen_ms>?))=0",
+          (
+            #|SELECT 1
+            #|FROM pipeline_provider_job_routing route
+            #|JOIN pipeline_provider_environment e ON e.id=route.environment_id
+            #|JOIN pipeline_provider p ON p.id=route.provider_id
+            #|WHERE route.job_id=? AND p.revoked=0 AND p.paused=0
+            #|  AND (p.repository_scope='all' OR EXISTS (
+            #|    SELECT 1 FROM pipeline_provider_repository grant_
+            #|    WHERE grant_.provider_id=p.id AND grant_.repository_id=?))
+            #|GROUP BY route.job_id
+            #|HAVING MAX(CASE WHEN e.current_environment_id IS NOT NULL THEN 1 ELSE 0 END)=1
+            #|  AND MAX(CASE WHEN EXISTS (
+            #|    SELECT 1 FROM pipeline_worker w
+            #|    JOIN json_each(w.prepared_environments_json) ready ON CAST(ready.value AS BIGINT)=e.id
+            #|    WHERE w.provider_id=p.id AND w.state='ready' AND w.draining=0
+            #|      AND w.applied_revision=p.config_revision AND w.last_seen_ms>?
+            #|  ) THEN 1 ELSE 0 END)=0
+          ),
           params=[job_id, run.repository_id, now - provider_contact_window_ms],
         )
         is Some(_) {
