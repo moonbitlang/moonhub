@@ -702,7 +702,10 @@ the current release. See [database upgrade guidance](../db/README.md).
 ### Standard Restores
 
 Backups made by the recovery-enabled wrapper are self-contained: no source
-checkout, MoonBit, Node, registry or live MoonHub is needed to restore. The host
+checkout, MoonBit, Node, registry or live MoonHub is needed to restore. If the
+deployment used PostgreSQL, restore its separate database backup first and pass
+`--postgres-config-dir` with the recovered database's configuration directory.
+See [PostgreSQL recovery](../db/postgres/README.md). The host
 needs Bash, Docker/Compose, `jq` and `sha256sum`/`shasum`, on the same CPU
 architecture as the saved images. Use only trusted backups: checksums detect
 accidental corruption, not tampering by someone who can rewrite the bundle.

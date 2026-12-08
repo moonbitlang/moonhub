@@ -10,6 +10,7 @@ def volume_key($service; $target):
   else error("Unsupported volume destination: " + $service + ":" + $target) end;
 def binding_allowed($service; $target):
   ($service == "web" and (["/run/secrets/root_password", "/run/secrets/ssh-import", "/run/secrets/workflow_oidc", "/run/secrets/blob_storage", "/run/secrets/storage_aws"] | index($target)) != null)
+  or (($service == "web" or $service == "ssh") and $target == "/run/secrets/moonhub-postgres")
   or ($service == "pipeline-provider" and $target == "/run/secrets/provider_token");
 def mounts:
   . as $container | role as $service |

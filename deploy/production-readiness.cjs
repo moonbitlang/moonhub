@@ -1,7 +1,7 @@
 // Read only: the controller must be stopped before the final readiness check.
 const { DatabaseSync } = require('node:sqlite');
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
-const postgres = config && require(require('node:path').join(__dirname,
+const postgres = config && require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
 async function main() {
   let db;

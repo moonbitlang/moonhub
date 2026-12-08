@@ -33,8 +33,13 @@ The initial PostgreSQL backend preserves existing read-modify-write ordering
 with a transaction-scoped advisory lock shared by MoonHub and the deployment
 commands. SQLite remains available while preparing the cutover. PostgreSQL
 support requires a separate database backup and restore procedure in addition
-to the Docker data volume. Production should remain on SQLite until the
-dataset and recovery procedure have been rehearsed.
+to the Docker data volume. Take a PostgreSQL backup at the same recovery point
+as the Web and SSH volume backup. Restore PostgreSQL into a database dedicated
+to the recovered instance before running the volume restore. Pass
+`--postgres-config-dir /private/path/to/restored-postgres` to the restore
+command with the same file layout as the Compose configuration directory.
+Production should remain on SQLite until the dataset and recovery procedure
+have been rehearsed.
 
 Run the PostgreSQL integration checks with `bash scripts/postgres-backend-test.sh`.
 

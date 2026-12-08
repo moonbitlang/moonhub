@@ -46,6 +46,12 @@ if (process.env.TEST_OIDC === '1') {
   containers[0].Mounts.push(bind('/run/secrets/workflow_oidc'));
   containers[0].Config.Env.push('MOONHUB_OIDC_CONFIG=/run/secrets/workflow_oidc');
 }
+if (process.env.TEST_POSTGRES === '1') {
+  for (const container of containers.filter(c => ['web-id', 'ssh-id'].includes(c.Id))) {
+    container.Mounts.push(bind('/run/secrets/moonhub-postgres'));
+    container.Config.Env.push('MOONHUB_POSTGRES_CONFIG=/run/moonhub/postgres.json');
+  }
+}
 if (process.env.TEST_STORAGE_CONFIG === '1') {
   containers[0].Mounts.push(bind('/run/secrets/blob_storage'));
   containers[0].Config.Env.push('MOONHUB_STORAGE_CONFIG=/run/secrets/blob_storage');

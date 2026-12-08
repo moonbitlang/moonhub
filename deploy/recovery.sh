@@ -128,10 +128,15 @@ prepare_backup() {
   fi
   jq --arg runner "$runner" --slurpfile networks "$BACKUP_DIR/networks.json" \
     -f "$RECOVERY_TOOLS/recovery.jq" "$BACKUP_DIR/containers.json" > "$BACKUP_DIR/compose.json"
+  if jq -e 'any(.services.web.environment[]?; startswith("MOONHUB_POSTGRES_CONFIG="))' "$BACKUP_DIR/compose.json" >/dev/null; then
+    printf 'Back up PostgreSQL data separately from the Web and SSH volumes.\n'
+  fi
   while IFS=$'\t' read -r id service index destination; do
     docker cp "$id:$destination" "$BACKUP_DIR/bindings/$service-$index"
   done < <(jq -r '.[] | .Id as $id | .Config.Labels["com.docker.compose.service"] as $service |
-    .Mounts | to_entries[] | select(.value.Type == "bind") | [$id, $service, .key, .value.Destination] | @tsv' "$BACKUP_DIR/containers.json")
+    .Mounts | to_entries[] |
+    select(.value.Type == "bind" and .value.Destination != "/run/secrets/moonhub-postgres") |
+    [$id, $service, .key, .value.Destination] | @tsv' "$BACKUP_DIR/containers.json")
   [ -z "$(find "$BACKUP_DIR/bindings" -type l -print -quit)" ] || {
     printf 'Recovery bindings must not contain symbolic links\n' >&2; return 1;
   }
@@ -203,18 +208,22 @@ quiesce_provider() {
 
 restore_backup() {
   recovery_requirements
-  local source=${1:?Usage: recovery.sh restore BACKUP [--replace] [--project NAME --http-port PORT --ssh-port PORT --pipeline-prefix A.B.C]}
+  local source=${1:?Usage: recovery.sh restore BACKUP [--replace] [--project NAME --http-port PORT --ssh-port PORT --pipeline-prefix A.B.C] [--postgres-config-dir DIR]}
   shift
   source=$(CDPATH='' cd -- "$source" && pwd)
-  local replace=0 project='' http='' ssh='' prefix='' option
+  local replace=0 project='' http='' ssh='' prefix='' postgres='' option
   while [ "$#" -gt 0 ]; do
     option=$1; shift
     case "$option" in
       --replace) replace=1 ;;
-      --project|--http-port|--ssh-port|--pipeline-prefix)
+      --project|--http-port|--ssh-port|--pipeline-prefix|--postgres-config-dir)
         [ "$#" -gt 0 ] || { printf 'Missing value for %s\n' "$option" >&2; return 1; }
         case "$option" in
-          --project) project=$1 ;; --http-port) http=$1 ;; --ssh-port) ssh=$1 ;; --pipeline-prefix) prefix=$1 ;;
+          --project) project=$1 ;;
+          --http-port) http=$1 ;;
+          --ssh-port) ssh=$1 ;;
+          --pipeline-prefix) prefix=$1 ;;
+          --postgres-config-dir) postgres=$1 ;;
         esac
         shift ;;
       *) printf 'Unknown restore option: %s\n' "$option" >&2; return 1 ;;
@@ -224,6 +233,16 @@ restore_backup() {
   # No checksum paths may escape the bundle. Backups are trusted operator input,
   # but corrupt or partially copied files must fail before touching services.
   verify_backup_bundle "$source"
+  if jq -e 'any(.services.web.environment[]?; startswith("MOONHUB_POSTGRES_CONFIG="))' "$source/compose.json" >/dev/null; then
+    [ -n "$postgres" ] && [ -f "$postgres/postgres.json" ] || {
+      printf 'Restore PostgreSQL separately, then pass --postgres-config-dir for the recovered database.\n' >&2
+      return 1
+    }
+    postgres=$(CDPATH='' cd -- "$postgres" && pwd)
+  elif [ -n "$postgres" ]; then
+    printf '--postgres-config-dir requires a PostgreSQL recovery bundle.\n' >&2
+    return 1
+  fi
   if jq -e '[.services[].cgroup_parent // ""] | any(. != "")' "$source/compose.json" >/dev/null; then
     printf 'This shared-host backup needs a provisioned resource slice and fresh bounded DinD storage; automatic generic restore is refused.\n' >&2
     return 1
@@ -290,9 +309,18 @@ restore_backup() {
   printf 'Preparing restored volumes; failure artifacts remain at %s\n' "$state"
   cp -R "$source/bindings" "$state/bindings"
   cp "$source/manifest.json" "$state/manifest.json"
+  if [ -n "$postgres" ]; then
+    mkdir "$state/postgres"
+    cp "$postgres/postgres.json" "$state/postgres/postgres.json"
+    if [ -f "$postgres/root.crt" ]; then cp "$postgres/root.crt" "$state/postgres/root.crt"; fi
+  fi
   jq --arg project "$project" --arg original "$original" --arg http "$http" --arg ssh "$ssh" \
-    --arg prefix "$prefix" --arg suffix "$suffix" --argjson images "$resolved_images" '
+    --arg prefix "$prefix" --arg suffix "$suffix" --arg postgres "$postgres" --argjson images "$resolved_images" '
     .services |= with_entries(.value.image = $images[.value.image]) |
+    if $postgres != "" then
+      (.services.web.volumes[], .services.ssh.volumes[] |
+        select(.target == "/run/secrets/moonhub-postgres") | .source) = "./postgres"
+    else . end |
     .volumes |= with_entries(.value = {name: ($suffix + "_" + .key)}) |
     if $http != "" then .services.web.ports = [{target: 8080, published: $http, host_ip: "127.0.0.1", protocol: "tcp"}] else . end |
     if $ssh != "" then .services.ssh.ports = [{target: 2222, published: $ssh, host_ip: "127.0.0.1", protocol: "tcp"}] else . end |
@@ -354,6 +382,9 @@ restore_backup() {
       else {} end)
     + (if any(.services.web.volumes[]; .target == "/run/secrets/storage_aws") then {
        MOONHUB_STORAGE_AWS_DIR: binding("web"; "/run/secrets/storage_aws")}
+      else {} end)
+    + (if any(.services.web.volumes[]; .target == "/run/secrets/moonhub-postgres") then {
+       MOONHUB_POSTGRES_CONFIG_DIR: binding("web"; "/run/secrets/moonhub-postgres")}
       else {} end)
     + (if .services["pipeline-provider"] then {
        MOONHUB_PROVIDER_TOKEN_FILE: binding("pipeline-provider"; "/run/secrets/provider_token"),
