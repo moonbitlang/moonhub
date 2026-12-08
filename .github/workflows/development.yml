@@ -59,8 +59,6 @@ jobs:
           moon test --target native --strip -j 1 --deny-warn \
             cli domain filelock repository database collaboration gitops diff/compute pipeline/protocol pipeline/workflow \
             runner/platform web/context web/views/auth
-      - name: Test PostgreSQL backend
-        run: bash scripts/postgres-backend-test.sh
       - name: Test CI and tooling scripts
         run: |
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
@@ -90,6 +88,34 @@ jobs:
       - name: Test merge request Web routes
         run: moon test --target native --strip -j 1 --deny-warn web/views/merge_requests
 
+  postgres:
+    name: Development PostgreSQL tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install and verify pinned MoonBit
+        run: |
+          pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+          [[ -n "$pin" && "$pin" != *$'\n'* ]]
+          sh deploy/install-moonbit.sh "$pin"
+          actual=$("$HOME/.moon/bin/moonc" -v | awk '{print $1}')
+          test "$actual" = "v$pin"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Resolve MoonBit dependencies
+        run: |
+          moon update
+          node scripts/resolve-dependencies.cjs
+      - name: Test PostgreSQL backend
+        run: bash scripts/postgres-backend-test.sh
+      - name: Test deployment recovery
+        run: node --test scripts/deploy-script-test.cjs
+
   frontend:
     uses: ./.github/workflows/frontend-checks.yml
     with:
@@ -103,16 +129,18 @@ jobs:
   required:
     name: Development required
     if: ${{ always() }}
-    needs: [linux, frontend, managed-images]
+    needs: [linux, postgres, frontend, managed-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require Linux and browser tests to succeed
+      - name: Require all development checks to succeed
         env:
           LINUX_RESULT: ${{ needs.linux.result }}
+          POSTGRES_RESULT: ${{ needs.postgres.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           MANAGED_IMAGES_RESULT: ${{ needs.managed-images.result }}
         run: |
           test "$LINUX_RESULT" = success
+          test "$POSTGRES_RESULT" = success
           test "$FRONTEND_RESULT" = success
           test "$MANAGED_IMAGES_RESULT" = success

@@ -263,7 +263,9 @@ test('required MoonHub CI does not execute openseek application workflows', () =
 test('managed-image acceptance is path-triggered on PRs and included in the existing release checks',()=>{
   assert.match(development,/moon build --target native --strip -j 1 --deny-warn cmd\/moonhub-runner\n\s+node scripts\/managed-runner-smoke.cjs --environments/);
   assert.match(development,/managed-images:\n    uses: \.\/\.github\/workflows\/managed-dind-images.yml\n    with:\n      changed-only: true/);
-  assert.match(development,/needs: \[linux, frontend, managed-images\]/);
+  assert.match(development,/needs: \[linux, postgres, frontend, managed-images\]/);
+  assert.match(development,/POSTGRES_RESULT: \$\{\{ needs\.postgres\.result \}\}/);
+  assert.match(development,/test "\$POSTGRES_RESULT" = success/);
   assert.match(development,/test "\$MANAGED_IMAGES_RESULT" = success/);
   const workflow=fs.readFileSync(path.join(root,'.github/workflows/managed-dind-images.yml'),'utf8');
   assert.match(workflow,/git diff --name-only "\$BASE_SHA" HEAD/);
