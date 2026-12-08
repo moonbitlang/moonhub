@@ -37,3 +37,48 @@ to the Docker data volume. Production should remain on SQLite until the
 dataset and recovery procedure have been rehearsed.
 
 Run the PostgreSQL integration checks with `bash scripts/postgres-backend-test.sh`.
+
+## Manual SQLite import
+
+1. For the cutover, pause Runner intake and drain active work. Stop all
+   SQLite writers, including Web, SSH and Git hooks. Keep a full backup of the
+   deployment and its Git and file stores. Create a consistent SQLite snapshot
+   using SQLite's backup command. If the deployed SQLite schema is earlier
+   than 68, upgrade a separate copy with the matching MoonHub initializer
+   before importing it.
+2. Create an empty PostgreSQL database owned by the MoonHub database role.
+   Leave Web and SSH stopped until the migration commits. From the checkout,
+   with Node.js 24 and the destination configuration above, run:
+
+   ```sh
+   npm ci --prefix deploy
+   umask 077
+   node - /path/to/moonhub.db /private/backup/moonhub.sqlite <<'JS'
+   const fs = require('node:fs');
+   const { DatabaseSync, backup } = require('node:sqlite');
+   const [, , source, destination] = process.argv;
+   fs.closeSync(fs.openSync(destination, 'wx', 0o600));
+   const db = new DatabaseSync(source, {readOnly: true});
+   backup(db, destination).finally(() => db.close()).catch(error => {
+     console.error(error.message);
+     process.exitCode = 1;
+   });
+   JS
+   node scripts/migrate-sqlite-to-postgres.cjs /private/backup/moonhub.sqlite /private/config/postgres.json
+   ```
+
+   Protect the backup and its parent directory from other users. The importer
+   reads the SQLite snapshot in a read transaction and checks its integrity,
+   version and foreign keys. It checks the table and column names, the stored
+   values and the row counts. It installs foreign keys, indexes, views and
+   triggers and publishes the schema version only after all data is loaded.
+   A failure before commit leaves the destination empty and safe to retry.
+3. Use the import summary and validate the running application on the imported
+   data. Exercise Web login, SSH authentication and clone, a test push, and a
+   Runner claim. Use a network-isolated copy for rehearsal with real production
+   secrets so its background workers cannot send mail or webhooks, contact
+   mirrors, or receive production Runner traffic.
+4. Enable writes after the application and data checks pass. Before that
+   point, the old Web and SSH containers and the SQLite backup can be restored
+   as a unit. After PostgreSQL accepts writes, recover PostgreSQL or reconcile
+   those writes before returning to SQLite.

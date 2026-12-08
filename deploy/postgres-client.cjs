@@ -1,7 +1,7 @@
 const { readFileSync } = require('node:fs');
 const { Client } = require('pg');
 
-async function openPostgres(configPath) {
+async function openPostgres(configPath, { statementTimeout = 15000 } = {}) {
   const config = JSON.parse(readFileSync(configPath, 'utf8'));
   const client = new Client({
     host: config.host,
@@ -14,7 +14,7 @@ async function openPostgres(configPath) {
       ca: config.root_certificate ? readFileSync(config.root_certificate) : undefined,
     },
     connectionTimeoutMillis: 5000,
-    statement_timeout: 15000,
+    statement_timeout: statementTimeout,
     application_name: 'moonhub-deploy',
   });
   try {
