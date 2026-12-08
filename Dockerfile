@@ -52,7 +52,7 @@ COPY LICENSE /usr/share/doc/moonhub/LICENSE
 COPY LICENSE /usr/share/doc/moonhub/rabbita-LICENSE
 ENTRYPOINT ["/usr/local/bin/moonhub-runner", "execute"]
 
-COPY --chmod=0644 scripts/managed-image-acceptance.cjs /usr/local/lib/moonhub/acceptance/managed-image.cjs
+COPY scripts/managed-image-acceptance.cjs /usr/local/lib/moonhub/acceptance/managed-image.cjs
 
 FROM runner AS runner-selfhost
 
