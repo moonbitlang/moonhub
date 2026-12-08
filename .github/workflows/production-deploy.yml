@@ -47,11 +47,17 @@ jobs:
               --jq '.jobs[] | select(.name == "CI required" and .conclusion == "success") | .name')
             [ "$checks" = "CI required" ] || continue
             if [ "${PRODUCTION_IMAGE_SOURCE:-ec2}" = ci ]; then
-              # A partial rerun can keep the publisher from a previous attempt.
+              # GitHub can copy a retained job into a later attempt with a new ID.
+              # Its execution timestamps stay the same. Use its original attempt.
               jobs=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
-                -f filter=all --jq '.jobs[] | select(.name == "Publish release images") | [.run_attempt,
-                  (.conclusion == "success" and any(.steps[]; .name == "Publish release images to ECR" and .conclusion == "success"))] | @tsv')
-              latest=$(sort -k1,1nr <<< "$jobs" | sed -n '1p')
+                -f filter=all)
+              latest=$(jq -sr '[.[].jobs[] | select(.name == "Publish release images")]
+                | group_by([.started_at, .completed_at, .conclusion])
+                | map(min_by(.run_attempt)) | max_by(.run_attempt) | select(. != null)
+                | [.run_attempt, (.started_at != null and .completed_at != null and
+                    .conclusion == "success" and any(.steps[];
+                      .name == "Publish release images to ECR" and .conclusion == "success"))]
+                | @tsv' <<< "$jobs")
               read -r attempt published <<< "$latest"
               [[ "$published" = true && "$attempt" =~ ^[1-9][0-9]*$ ]] && [ "$attempt" -le "$successful_attempt" ] || continue
               # Check that the run was not restarted while we inspected its jobs.

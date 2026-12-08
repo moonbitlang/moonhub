@@ -85,6 +85,13 @@ test('production verifies the exact SHA through successful CI runs and a success
   assert.ok(script);
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-release-ci-'));
   try {
+    const publisher = (attempt, { execution = attempt, conclusion = 'success' } = {}) => ({
+      name: 'Publish release images', run_attempt: attempt, conclusion,
+      started_at: `2026-12-08T09:1${execution}:00Z`,
+      completed_at: `2026-12-08T09:1${execution}:30Z`,
+      steps: [{ name: 'Publish release images to ECR', conclusion }],
+    });
+    const jobs = (...entries) => JSON.stringify({ jobs: entries });
     fs.writeFileSync(path.join(fixture, 'gh'), `#!/bin/sh
 case "$*" in
   *actions/workflows/ci.yml/runs*)
@@ -99,12 +106,14 @@ case "$*" in
   *actions/runs/123/jobs*'name == "CI required" and .conclusion == "success"'*)
     [ "$PROBE" = failed-job ] || echo "CI required"
     ;;
-  *actions/runs/123/jobs*'filter=all'*'Publish release images to ECR'*)
+  *actions/runs/123/jobs*'filter=all'*)
     case "$PROBE" in
-      ci-missing) ;;
-      ci-future) printf '3\\ttrue\\n' ;;
-      ci-replaced) printf '1\\ttrue\\n2\\tfalse\\n' ;;
-      *) printf '1\\ttrue\\n' ;;
+      ci-missing) echo '${jobs()}' ;;
+      ci-future) echo '${jobs(publisher(3))}' ;;
+      ci-replaced) echo '${jobs(publisher(1), publisher(2, { conclusion: 'failure' }))}' ;;
+      ci-reused) printf '%s\\n' '${jobs(publisher(2, { execution: 1 }))}' '${jobs(publisher(1))}' ;;
+      ci-republished) echo '${jobs(publisher(1), publisher(2))}' ;;
+      *) echo '${jobs(publisher(1))}' ;;
     esac
     ;;
   *actions/runs/123*)
@@ -114,7 +123,8 @@ case "$*" in
 esac
 `, { mode: 0o755 });
     const output = path.join(fixture, 'output');
-    for (const probe of ['success', 'empty', 'failed-job', 'api-error', 'ci-success', 'ci-missing', 'ci-future', 'ci-replaced', 'ci-restarted']) {
+    const imageSets = { 'ci-success': '123-1', 'ci-reused': '123-1', 'ci-republished': '123-2' };
+    for (const probe of ['success', 'empty', 'failed-job', 'api-error', 'ci-success', 'ci-missing', 'ci-future', 'ci-replaced', 'ci-reused', 'ci-republished', 'ci-restarted']) {
       fs.writeFileSync(output, '');
       const { status } = spawnSync('bash', ['-c', script], {
         env: {
@@ -123,8 +133,9 @@ esac
           PRODUCTION_IMAGE_SOURCE: probe.startsWith('ci-') ? 'ci' : 'ec2',
         },
       });
-      assert.equal(status === 0, ['success', 'ci-success'].includes(probe), probe);
-      assert.equal(fs.readFileSync(output, 'utf8'), probe === 'ci-success' ? 'image_set=123-1\n' : '');
+      const imageSet = imageSets[probe];
+      assert.equal(status === 0, probe === 'success' || Boolean(imageSet), probe);
+      assert.equal(fs.readFileSync(output, 'utf8'), imageSet ? `image_set=${imageSet}\n` : '');
     }
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
