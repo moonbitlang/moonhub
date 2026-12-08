@@ -110,7 +110,7 @@ def from_images(revision, image_set, preflight, images):
         records.append({'selector': selector, 'architecture': 'x64', 'platform': 'linux/amd64',
                         'image': reference, 'local_image': local, 'source_sha': revision,
                         'build_arguments': dict(arguments, **({'UBUNTU_VERSION': selector.removeprefix('ubuntu-')} if selector.startswith('ubuntu-') else {})),
-                        'runner_sha256': runner, 'step_sha256': step, 'image_id': source['Id']})
+                        'runner_sha256': runner, 'step_sha256': step})
     return {'format': 1, 'source_sha': revision, 'image_set': image_set, 'build_arguments': arguments, 'variants': records}
 
 
@@ -141,7 +141,7 @@ def manifest(revision, repository, preflight):
     records = []
     for selector in sorted(set(variants(preflight)) | {'debian-12'}):
         image = tag(revision, selector)
-        source = verify_source(image, revision, selector=selector)
+        verify_source(image, revision, selector=selector)
         remote = repository + ':' + revision[:12] + '-' + selector
         # The registry's digest comes from a completed push, never a guessed tag.
         docker('tag', image, remote)
@@ -153,8 +153,7 @@ def manifest(revision, repository, preflight):
         runner, step = checksums(image)
         records.append({'selector': selector, 'architecture': 'x64', 'platform': 'linux/amd64',
                         'image': digests[0], 'local_image': image, 'source_sha': revision,
-                        'build_arguments': dict(build_arguments(), **({'UBUNTU_VERSION': selector.removeprefix('ubuntu-')} if selector.startswith('ubuntu-') else {})), 'runner_sha256': runner, 'step_sha256': step,
-                        'image_id': source['Id']})
+                        'build_arguments': dict(build_arguments(), **({'UBUNTU_VERSION': selector.removeprefix('ubuntu-')} if selector.startswith('ubuntu-') else {})), 'runner_sha256': runner, 'step_sha256': step})
     return {'format': 1, 'source_sha': revision, 'build_arguments': build_arguments(), 'variants': records}
 
 
@@ -195,7 +194,9 @@ def verify_release(release, host):
         if value['source_sha'] != release['source_sha'] or value['build_arguments'] != expected_arguments:
             raise ValueError('Inconsistent release provenance')
         source = verify_source(value['image'], release['source_sha'], host, value['selector'], release['build_arguments'])
-        if source['Id'] != value['image_id'] or checksums(value['image'], host) != [value['runner_sha256'], value['step_sha256']]:
+        # Containerd and the classic image store expose different local IDs for
+        # the same registry manifest. The pinned digest is stable across stores.
+        if value['image'] not in (source.get('RepoDigests') or []) or checksums(value['image'], host) != [value['runner_sha256'], value['step_sha256']]:
             raise ValueError('DinD image content differs from release manifest')
 
 

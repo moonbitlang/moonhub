@@ -74,6 +74,19 @@ class ReleaseTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'content differs'):
                 release.verify_release(value, 'unix:///real-dind.sock')
 
+    def test_pinned_digest_matches_across_image_stores_with_different_local_ids(self):
+        mapping = self.ci_images()
+        with patch.object(release, 'docker', self.docker):
+            value = release.from_images(self.sha, '123-2', self.preflight, mapping)
+            for variant in value['variants']:
+                image = self.images[variant['image']]
+                variant['image_id'] = image['Id']  # An existing format-1 manifest.
+                self.images[variant['image']] = dict(image, Id='sha256:' + 'e' * 64)
+            release.verify_release(value, 'unix:///dind.sock')
+            self.images[value['variants'][0]['image']]['RepoDigests'] = [self.repository + '@sha256:' + 'f' * 64]
+            with self.assertRaisesRegex(ValueError, 'content differs'):
+                release.verify_release(value, 'unix:///dind.sock')
+
     def test_missing_wrong_architecture_userspace_source_or_arguments_never_pass_cache(self):
         image = release.tag(self.sha, 'ubuntu-22.04')
         original = copy.deepcopy(self.images[image])
