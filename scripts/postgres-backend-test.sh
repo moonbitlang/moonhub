@@ -20,3 +20,4 @@ moon test --strip -j 1 --deny-warn identity --filter 'API token scope*'
 moon test --strip -j 1 --deny-warn pipeline --filter 'PostgreSQL serializes competing pipeline claims'
 moon test --strip -j 1 --deny-warn pipeline/environments_wbtest.mbt pipeline/provider_scope_wbtest.mbt
 moon test --strip -j 1 --deny-warn pipeline/merge_checks_wbtest.mbt --filter 'MR worker and merge worker reject changed target and revoked permissions'
+moon test --strip -j 1 --deny-warn collaboration webhooks

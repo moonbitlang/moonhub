@@ -8,6 +8,22 @@ pub let test_ssh_public_key : String = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEB
 pub let database_test_slot : @async.Semaphore = @async.Semaphore(1)
 
 ///|
+pub fn postgres_test_configured() -> Bool {
+  @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(path) &&
+  !path.is_empty()
+}
+
+///|
+pub async fn assert_foreign_keys_valid(pool : @database.Database) -> Unit {
+  let sql = if postgres_test_configured() {
+    "SELECT conname FROM pg_constraint WHERE contype='f' AND connamespace=current_schema()::regnamespace AND NOT convalidated"
+  } else {
+    "PRAGMA foreign_key_check"
+  }
+  pool.with_client(client => assert_true(client.query_all(sql).is_empty()))
+}
+
+///|
 pub async fn with_ssh_test_db(
   f : async (@database.Database) -> Unit,
   persistent~ : Bool = false,
