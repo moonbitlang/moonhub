@@ -110,9 +110,11 @@ e['MOONHUB_SPOT_ASG']='spot'; assert '--spot-asg' in m.render(e)
   fs.writeFileSync(path.join(fixture,'deploy/production.sh'), fs.readFileSync('deploy/production.sh','utf8')
     .replaceAll('/etc/systemd/system/',installed+'/')
     .replaceAll('/usr/local/bin/moonhub-runner',installedBinary));
-  for (const name of ['build-production-images.sh','production-provider-state.cjs','production-readiness.cjs','controller-unit.py','production-dind-state.cjs','production-dind.sh']) {
+  for (const name of ['build-production-images.sh','production-provider-state.cjs','production-readiness.cjs','controller-unit.py','production-dind-state.cjs','production-dind.sh','production-dind-release.py']) {
     fs.writeFileSync(path.join(fixture,'deploy',name),fs.readFileSync('deploy/'+name,'utf8').replaceAll('/etc/systemd/system/',installed+'/'));
   }
+  fs.mkdirSync(path.join(fixture,'scripts'),{recursive:true});
+  fs.writeFileSync(path.join(fixture,'scripts/managed-image-acceptance.py'),"import os,json\nwith open(os.environ['TEST_LOG'],'a') as output: output.write(json.dumps(['image-acceptance'])+'\\n')\n");
   // The policy helper is exercised against a stateful Docker fixture separately.
   // Keep this integration fixture focused on upgrade ordering and failure recovery.
   fs.writeFileSync(path.join(fixture,'deploy/production-dind-images.py'),`import os, sys, json
@@ -149,10 +151,14 @@ MOONHUB_ECR_REPOSITORY=123456789012.dkr.ecr.us-west-2.amazonaws.com/runner
   fs.writeFileSync(path.join(root,'bin/docker'),`#!${process.execPath}
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process');
 let a=process.argv.slice(2);fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(a)+String.fromCharCode(10));
+const fingerprint=require('node:crypto').createHash('sha256').update(JSON.stringify({MOONBIT_VERSION:'1.0.0-rc1+3c0520448',MOONHUB_USE_CN_MIRRORS:'0'}).replaceAll(':',': ').replaceAll(',',', ')).digest('hex');
+const image=ref=>({Id:'sha256:'+'d'.repeat(64),Architecture:'amd64',Os:'linux',RepoTags:[ref],RepoDigests:['123456789012.dkr.ecr.us-west-2.amazonaws.com/runner@sha256:'+(process.env.TEST_DIND_DIGEST||'e').repeat(64)],Config:{Labels:{'org.opencontainers.image.revision':process.env.TEST_REVISION,'io.moonhub.build.arguments':fingerprint,'io.moonhub.runner.environment':'debian-12'}}});
+const checksums=()=>console.log(require('node:crypto').createHash('sha256').update(process.env.TEST_CONTROLLER||'controller').digest('hex')+'  /usr/local/bin/moonhub-runner'+String.fromCharCode(10)+'f'.repeat(64)+'  /usr/local/bin/moonhub-runner-step');
 if(a[0]==='-H'){
  a=a.slice(2);
  if(a[0]==='load')fs.readFileSync(0);
- else if(a[0]==='image')console.log(process.env.TEST_DIND_IMAGE_MISMATCH==='1'?'old-release':process.env.TEST_REVISION);
+ else if(a[0]==='image'){const data=image(a[a.length-1]);if(process.env.TEST_DIND_IMAGE_MISMATCH==='1')data.Config.Labels['org.opencontainers.image.revision']='old-release';console.log(JSON.stringify([data]));}
+ else if(a[0]==='run')checksums();
  else if(a[0]==='ps' && process.env.TEST_DIND_BUSY==='1')console.log('task-container');
  process.exit(0);
 }
@@ -164,13 +170,21 @@ else if(a[0]==='image'){
  if(a.at(-1).includes('@sha256:')){
   if(!a.includes('-f'))process.exit(1);
   console.log('linux/amd64 '+(process.env.TEST_RELEASE_MISMATCH==='1'?'wrong-revision':process.env.TEST_REVISION));
- }else if(fs.existsSync(process.env.TEST_BUILT))console.log(process.env.TEST_REVISION);else process.exit(1);
+ }else{
+  if(!fs.existsSync(process.env.TEST_BUILT))process.exit(1);
+  console.log(a.includes('-f')?(a.some(value=>value.includes('io.moonhub.build.arguments'))?fingerprint:process.env.TEST_REVISION):JSON.stringify([image(a[a.length-1])]));
+ }
 }
+else if(a[0]==='run' && a.includes('sha256sum'))checksums();
 else if(a[0]==='info')console.log('linux/x86_64');
 else if(a[0]==='inspect')process.exit(1);
 else if(a[0]==='create')console.log('controller-extract');
 else if(a[0]==='cp'){fs.writeFileSync(a[2],process.env.TEST_CONTROLLER || 'controller');}
 else if(a[0]==='login'){fs.readFileSync(0);}
+else if(a[0]==='push') {
+ if(process.env.TEST_DIND_UNIT_EDIT==='1')fs.appendFileSync(process.env.TEST_DIND_UNIT,'# operator changed unit'+String.fromCharCode(10));
+ if(process.env.TEST_DIND_BINARY_EDIT==='1')fs.appendFileSync(process.env.TEST_DIND_BINARY,'operator changed binary');
+}
 else if(a[0]==='exec' && a.includes('node')){
  const at=a.indexOf('node');
  if(a.includes('restore') && process.env.TEST_RESTORE_FAIL==='1')process.exit(8);
@@ -236,12 +250,13 @@ if(a[0]==='cat' && a[1]==='moonhub-dind-controller.service')process.exit(fs.exis
 if(a.includes('DropInPaths'))process.exit(0);
 if(a.includes('moonhub-dind-controller.service')){
  if(a[0]==='start'){
+  if(process.env.TEST_DIND_INTERRUPT==='1'){process.kill(process.ppid,'SIGKILL');process.exit(0);}
   const db=new DatabaseSync(process.env.TEST_DB);
   if(process.env.TEST_DIND_NOT_READY!=='1'){
    const p=db.prepare("SELECT * FROM pipeline_provider WHERE name='dind'").get();
    const owner='controller-'+process.pid;
-   db.prepare("UPDATE pipeline_provider SET observed_revision=config_revision,applied_revision=CASE WHEN paused=0 THEN config_revision ELSE applied_revision END,control_status=CASE WHEN paused=0 THEN 'applied' ELSE 'pending' END,controller_id=?,controller_until_ms=? WHERE id=?").run(owner,Date.now()+60000,p.id);
-   db.prepare("INSERT INTO pipeline_worker(state,provider_id,worker_key,applied_revision,draining,last_seen_ms) VALUES(?,?,?,?,0,?)").run(p.paused?'starting':'ready',p.id,'docker-'+owner,p.config_revision,Date.now());
+   db.prepare("UPDATE pipeline_provider SET observed_revision=config_revision,applied_revision=config_revision,control_status='applied',controller_id=?,controller_until_ms=? WHERE id=?").run(owner,Date.now()+60000,p.id);
+   db.prepare("INSERT INTO pipeline_worker(state,provider_id,worker_key,applied_revision,draining,last_seen_ms) VALUES(?,?,?,?,0,?)").run('ready',p.id,'docker-'+owner,p.config_revision,Date.now());
   }
   db.close();
  }
@@ -380,6 +395,10 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
     ALTER TABLE pipeline_worker ADD COLUMN applied_revision INTEGER DEFAULT 1;
     ALTER TABLE pipeline_worker ADD COLUMN draining INTEGER DEFAULT 0;
     ALTER TABLE pipeline_worker ADD COLUMN last_seen_ms INTEGER DEFAULT 0;
+    ALTER TABLE pipeline_worker ADD COLUMN environment_protocol INTEGER DEFAULT 2;
+    ALTER TABLE pipeline_worker ADD COLUMN prepared_environments_json TEXT DEFAULT '[]';
+    ALTER TABLE pipeline_provider ADD COLUMN environment_protocol INTEGER DEFAULT 2;
+    CREATE TABLE pipeline_provider_environment(id INTEGER PRIMARY KEY,provider_id INTEGER,name TEXT,environment_json TEXT,labels_json TEXT,is_default INTEGER,ordinal INTEGER,current_environment_id INTEGER,release_json TEXT);
     UPDATE pipeline_provider SET config_json='{"runner_image":"moonhub-runner:old","cpus":"2","memory_mib":"3584"}',paused=0;
     UPDATE pipeline_worker SET state='ready' WHERE provider_id=2;`);
   const dindDirectory=path.join(root,'dind');fs.mkdirSync(dindDirectory);
@@ -399,6 +418,12 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   assert.notEqual(upgraded.status,0,'loaded an image from another release');
   assert.ok(!upgraded.calls.some(a=>a.includes('pause-all')),'bad image paused production');
   assert.equal(dindPaused(),0);
+  upgraded=runUpgrade({...dindEnv,TEST_DIND_UNIT_EDIT:'1'});
+  assert.notEqual(upgraded.status,0,'overwrote a controller unit changed during publication');
+  assert.ok(!upgraded.calls.some(a=>a[0]==='web-upgrade'));
+  assert.equal(dindPaused(),1,'bootstrap conflict resumed DinD claims');
+  fs.writeFileSync(dindUnit,originalDindUnit);
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=0 WHERE id=2');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_BUSY:'1'});
   assert.notEqual(upgraded.status,0,'retired a worker with a remaining task container');
   assert.ok(!upgraded.calls.some(a=>a[0]==='web-upgrade'));
@@ -408,20 +433,20 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   upgraded=runUpgrade(dindEnv);
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(fs.readFileSync(dindBinary,'utf8'),'changed','independent controller was skipped');
-  assert.match(fs.readFileSync(dindUnit,'utf8'),new RegExp('moonhub-runner:'+revision.slice(0,12)));
+  assert.match(fs.readFileSync(dindUnit,'utf8'),/@sha256:/);
   assert.ok(fs.readFileSync(dindUnit,'utf8').includes('MemoryMax=256M\nCPUQuota=25%'));
   assert.equal(fs.readFileSync(path.join(dindState,'provider-token'),'utf8'),'preserved-private-state');
   const dindConfig=JSON.parse(upgradeDb.prepare('SELECT config_json FROM pipeline_provider WHERE id=2').get().config_json);
-  assert.deepEqual(dindConfig,{runner_image:'moonhub-runner:'+revision.slice(0,12),cpus:'2',memory_mib:'3584'});
+  assert.deepEqual(dindConfig,{runner_image:'123456789012.dkr.ecr.us-west-2.amazonaws.com/runner@sha256:'+'e'.repeat(64),cpus:'2',memory_mib:'3584'});
   assert.equal(dindPaused(),0);
   assert.ok(upgraded.calls.findIndex(a=>a[0]==='dind-images' && a[1]==='prepare')<upgraded.calls.findIndex(a=>a.includes('pause-all')));
   assert.ok(!upgraded.calls.some(a=>a.includes('load')),'reimported the already verified target image');
-  const retainedAt=upgraded.calls.findIndex(a=>a[0]==='dind-images' && a[1]==='commit');
-  assert.ok(retainedAt>upgraded.calls.findIndex(a=>a[0]==='systemctl' && a[1]==='start' && a[2]==='moonhub-dind-controller.service'));
+  assert.ok(fs.existsSync(path.join(dindState,'current-release.json')));
+  assert.ok(!fs.existsSync(path.join(dindState,'pending-release.json')));
   assert.ok(upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='stop'&&a[2]==='moonhub-dind-controller.service')<upgraded.calls.findIndex(a=>a.includes('retire')));
-  assert.ok(upgraded.calls.findIndex(a=>a.includes('restore'))<upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='start'&&a[2]==='moonhub-dind-controller.service'));
-  const dindJournals=fs.readdirSync(upgradeEnv.MOONHUB_BACKUP_DIR).map(n=>path.join(upgradeEnv.MOONHUB_BACKUP_DIR,n,'dind','image.json')).filter(p=>fs.existsSync(p));
-  assert.equal(JSON.parse(fs.readFileSync(dindJournals[0],'utf8')).previous_image,'moonhub-runner:old');
+  assert.ok(upgraded.calls.findIndex(a=>a.includes('restore'))>upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='start'&&a[2]==='moonhub-dind-controller.service'));
+  const dindJournals=fs.readdirSync(upgradeEnv.MOONHUB_BACKUP_DIR).map(n=>path.join(upgradeEnv.MOONHUB_BACKUP_DIR,n,'dind','journal.json')).filter(p=>fs.existsSync(p));
+  assert.equal(JSON.parse(fs.readFileSync(dindJournals[0],'utf8')).before.config.runner_image,'moonhub-runner:old');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_NOT_READY:'1'});
   assert.notEqual(upgraded.status,0,'reported success before the replacement controller acknowledged its release');
   assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='commit'),'failed verification advanced image retention');
@@ -429,6 +454,40 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   assert.match(upgraded.stderr,/recovery backup:/);
   upgraded=runUpgrade(dindEnv);
   assert.equal(upgraded.status,0,upgraded.stderr);
+  assert.equal(dindPaused(),0,'retry did not recover the provider original pause state');
+  upgraded=runUpgrade({...dindEnv,TEST_DIND_INTERRUPT:'1',TEST_CONTROLLER:'interrupted-candidate',TEST_DIND_DIGEST:'c'});
+  assert.equal(upgraded.signal,'SIGKILL','did not interrupt the installed candidate before verification');
+  assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='commit'),'failed verification advanced image retention');
+  assert.equal(dindPaused(),1);
+  assert.equal(fs.readFileSync(dindBinary,'utf8'),'interrupted-candidate');
+  assert.ok(fs.readFileSync(dindUnit,'utf8').includes('@sha256:'+'c'.repeat(64)));
+  upgraded=runUpgrade(dindEnv);
+  assert.equal(upgraded.status,0,upgraded.stderr);
+  assert.match(upgraded.stdout,/Recovered DinD bindings and controller/);
+  assert.equal(dindPaused(),0,'recovery retry did not finish the new deployment');
+  assert.ok(!fs.existsSync(path.join(dindState,'pending-release.json')));
+  const recoveredPrepare=upgraded.calls.find(a=>a[0]==='dind-images' && a[1]==='prepare');
+  assert.equal(recoveredPrepare[recoveredPrepare.indexOf('--startup')+1],dindConfig.runner_image,'preparation used the interrupted startup image');
+  upgraded=runUpgrade({...dindEnv,TEST_DIND_INTERRUPT:'1',TEST_CONTROLLER:'interrupted-candidate',TEST_DIND_DIGEST:'c'});
+  assert.equal(upgraded.signal,'SIGKILL');
+  upgraded=runUpgrade({...dindEnv,TEST_DIND_UNIT_EDIT:'1'});
+  assert.notEqual(upgraded.status,0,'recovery hid a subsequent operator unit edit');
+  assert.match(upgraded.stdout,/Recovered DinD bindings and controller/);
+  assert.match(upgraded.stderr,/Controller unit or binary changed after preflight/);
+  assert.equal(fs.readFileSync(dindBinary,'utf8'),'changed','did not restore the previous controller');
+  assert.equal(dindPaused(),1);
+  fs.writeFileSync(dindUnit,fs.readFileSync(dindUnit,'utf8').replace('# operator changed unit\n',''));
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=0 WHERE id=2');
+  upgraded=runUpgrade({...dindEnv,TEST_DIND_BINARY_EDIT:'1',TEST_DIND_BINARY:dindBinary});
+  assert.notEqual(upgraded.status,0,'overwrote a binary edited after recovery');
+  assert.match(upgraded.stderr,/Controller unit or binary changed after preflight/);
+  fs.writeFileSync(dindBinary,'changed');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=0 WHERE id=2');
+  upgraded=runUpgrade(dindEnv);
+  assert.equal(upgraded.status,0,upgraded.stderr);
+  assert.equal(dindPaused(),0,'retry did not recover the provider original pause state');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=1 WHERE id=2');
+  upgraded=runUpgrade(dindEnv);assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(dindPaused(),1,'resumed an operator-paused Docker provider');
   const status=()=>spawnSync('bash',['deploy/production.sh','status'],{cwd:fixture,env:{...upgradeEnv,...dindEnv},encoding:'utf8'});
   assert.equal(status().status,0,'matching paused controller failed status verification');

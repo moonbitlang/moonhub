@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "provider": {"id": "REPLACE_FROM_INVENTORY", "name": "REPLACE_FROM_INVENTORY"},
+  "environments": [
+    {"name": "debian", "selector": "debian-12", "architecture": "x64"},
+    {"name": "ubuntu22", "selector": "ubuntu-22.04", "architecture": "x64"},
+    {"name": "ubuntu24", "selector": "ubuntu-24.04", "architecture": "x64"}
+  ]
+}

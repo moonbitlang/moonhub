@@ -102,3 +102,8 @@ else: raise AssertionError('accepted a multiline image')
 `],{encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);
 });
+
+test('managed release manifests verify every variant, provenance and partial-publication recovery',()=>{
+  const result=spawnSync('python3',['scripts/production-dind-release-test.py'],{encoding:'utf8'});
+  assert.equal(result.status,0,result.stdout+result.stderr);
+});

@@ -44,13 +44,19 @@ RESTORE_PROVIDER=0
 BUILDX=''
 BUILD_STARTED=0
 RESTART_CONTROLLER=0
+DIND_PREFLIGHT=''
+DIND_MANIFEST=''
 cleanup() {
   local result=$?
   if [ "$BUILD_STARTED" = 1 ]; then docker stop "$BUILDER" >/dev/null 2>&1 || true; fi
   if [ -n "$BUILDX" ]; then docker buildx rm "$BUILDX" >/dev/null 2>&1 || true; fi
+  if [ -n "$DIND_PREFLIGHT" ]; then rm -f -- "$DIND_PREFLIGHT"; fi
   if [ -n "$CONTROLLER_STAGE" ]; then rm -rf -- "$CONTROLLER_STAGE"; fi
   if [ -n "$IMAGE_AUTH_DIR" ]; then rm -rf -- "$IMAGE_AUTH_DIR"; fi
   if [ -n "$IMAGE_RECEIPT_STAGE" ]; then rm -f -- "$IMAGE_RECEIPT_STAGE"; fi
+  if [ "$DIND_KEEP_PAUSED" = 1 ] && [ -n "$DIND_BACKUP" ] && [ -f "$DIND_STATE/pending-release.json" ]; then
+    recover_dind || result=1
+  fi
   if [ "$RESTORE_PROVIDER" = 1 ] && ! restore_provider; then
     printf 'Provider pause state could not be restored; recovery journal: %s\n' "$PROVIDER_STATE_FILE" >&2
     result=1
@@ -75,13 +81,19 @@ clean_checkout() {
   [ -z "$(git status --porcelain --untracked-files=normal)" ] || { printf 'Refusing dirty source checkout.\n' >&2; return 1; }
 }
 matching_images() {
-  local image
+  local image fingerprint
+  fingerprint=$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint)
   for image in "$WEB_IMAGE" "$LOCAL_RUNNER_IMAGE" "$CONTROLLER_IMAGE"; do
     [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)" = "$REVISION" ] || return 1
+    [ "$(docker image inspect -f '{{index .Config.Labels "io.moonhub.build.arguments"}}' "$image" 2>/dev/null)" = "$fingerprint" ] || return 1
   done
+  if [ -n "$DIND_PREFLIGHT" ]; then
+    python3 "$ROOT/deploy/production-dind-release.py" cache --revision "$REVISION" --preflight "$DIND_PREFLIGHT" || return 1
+  fi
 }
 build() {
   clean_checkout
+  preflight_dind
   if matching_images; then printf 'Matching committed images already exist: %s\n' "$REVISION"; return; fi
   local platform
   platform=$(docker info --format '{{.OSType}}/{{.Architecture}}')
@@ -108,17 +120,22 @@ build() {
   BUILDX=$PROJECT-production-$$
   docker buildx create --name "$BUILDX" --driver remote "docker-container://$BUILDER" >/dev/null
   docker buildx inspect "$BUILDX" --bootstrap >/dev/null
-  bash "$ROOT/deploy/build-production-images.sh" "$BUILDX"
+  MOONHUB_DIND_PREFLIGHT="$DIND_PREFLIGHT" bash "$ROOT/deploy/build-production-images.sh" "$BUILDX"
   matching_images
   docker stop "$BUILDER" >/dev/null
   BUILD_STARTED=0
 }
 publish() {
+  preflight_dind
   matching_images
   local registry=${MOONHUB_ECR_REPOSITORY%%/*}
   "$AWS" ecr get-login-password --region "$MOONHUB_AWS_REGION" | docker login --username AWS --password-stdin "$registry"
   docker tag "$LOCAL_RUNNER_IMAGE" "$TASK_IMAGE"
   docker push "$TASK_IMAGE"
+  if [ "$DIND_ENABLED" = 1 ]; then
+    DIND_MANIFEST=$DIND_STATE/release-$REVISION-$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint).json
+    python3 "$ROOT/deploy/production-dind-release.py" publish --revision "$REVISION" --repository "$MOONHUB_ECR_REPOSITORY" --preflight "$DIND_PREFLIGHT" --output "$DIND_MANIFEST"
+  fi
 }
 pull_release() {
   local prefix=${MOONHUB_RELEASE_ECR_PREFIX:?Set the release ECR prefix in production.env}
@@ -215,7 +232,12 @@ stop_controller() {
 }
 restore_provider() {
   if [ -s "$PROVIDER_STATE_FILE" ]; then
-    docker exec -i --user git "$PROJECT-web-1" node --no-warnings - restore "$(cat "$PROVIDER_STATE_FILE")" < "$ROOT/deploy/production-provider-state.cjs" || return 1
+    local states
+    states=$(cat "$PROVIDER_STATE_FILE")
+    if [ "$DIND_KEEP_PAUSED" = 1 ] && [ "$DIND_VERIFIED" = 0 ]; then
+      states=$(jq --arg name "$DIND_NAME" '.providers |= map(select(.name != $name))' <<< "$states")
+    fi
+    docker exec -i --user git "$PROJECT-web-1" node --no-warnings - restore "$states" < "$ROOT/deploy/production-provider-state.cjs" || return 1
   fi
   RESTORE_PROVIDER=0
 }
@@ -258,7 +280,6 @@ upgrade() {
   fi
   prepare_controller
   web_deploy check-oidc
-  discover_dind
   prepare_dind
   local backup unchanged=0
   local drain_timeout=${MOONHUB_PRODUCTION_DRAIN_TIMEOUT:-600}
@@ -313,9 +334,13 @@ upgrade() {
   install_dind
   # Restore claims before starting an unchanged controller so its first sync
   # does not retire the workers just because of the temporary deployment pause.
-  restore_provider
-  if [ "$unchanged" = 1 ]; then systemctl start "$SERVICE"; fi
   start_dind
+  restore_provider
+  if [ "$DIND_ENABLED" = 1 ]; then
+    rm -f "$DIND_STATE/pending-release.json"
+    DIND_KEEP_PAUSED=0
+  fi
+  if [ "$unchanged" = 1 ]; then systemctl start "$SERVICE"; fi
   RESTART_CONTROLLER=0
   printf 'Production checkout %s; task image %s; controller backup %s\n' "$REVISION" "$TASK_IMAGE" "$backup"
 }
@@ -341,17 +366,20 @@ case "${1:-help}" in
   pull-release) [ -n "$IMAGE_SET" ] || exit 2; pull_release ;;
   controller) install_controller ;;
   upgrade) upgrade ;;
+  inventory)
+    discover_dind
+    [ "$DIND_ENABLED" = 1 ] || { printf 'No local DinD controller installed.\n' >&2; exit 1; }
+    dind_state inventory
+    ;;
   status)
     web_deploy status
     systemctl show "$SERVICE" -p ActiveState -p SubState
     discover_dind
     if [ "$DIND_ENABLED" = 1 ]; then
-      prepare_controller
-      verify_dind
-      python3 "$ROOT/deploy/production-dind-images.py" check \
-        --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$LOCAL_RUNNER_IMAGE" \
-        --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json"
+      DIND_MANIFEST=$DIND_STATE/release-$REVISION-$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint).json
+      [ ! -f "$DIND_STATE/pending-release.json" ] || { printf 'Unfinished DinD recovery: %s/pending-release.json\n' "$DIND_STATE" >&2; exit 1; }
+      verify_dind_status
     fi
     ;;
-  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | status [IMAGE_SET]\n';;
+  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | inventory | status [IMAGE_SET]\n';;
 esac

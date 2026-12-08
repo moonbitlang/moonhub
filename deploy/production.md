@@ -136,70 +136,93 @@ identity, dedicated socket, private paths and resource limits. Set
 ExecStart values and systemd drop-ins are rejected before pausing production;
 use a literal unit so the managed binary and socket can be verified.
 
-Before pausing claims, the script loads the commit-tagged task image into the
-dedicated DinD daemon and verifies its revision label. After the atomic pause,
-it stops the local controller, refuses leftover task containers and retires that
-stopped controller's workers and lease. It backs up the unit, binary and private
-state under `controller-TIMESTAMP-COMMIT/dind`. The switch installs the matching
-controller binary, updates both the unit's image default and the enrolled
-provider's saved `runner_image`, preserving other execution settings and grants.
-The original pause state is restored before the new controller starts.
+Configure image ownership once, before the first managed deployment:
 
-DinD release images have a separate retention policy from
-`MOONHUB_BACKUP_KEEP` (which limits complete backup bundles). After successful
-controller verification, the deployment records the current and previous
-successful image in the controller state's private `deployed-images.json` and
-removes older `moonhub-runner:COMMIT` tags from that dedicated daemon. Revision
-labels must match the tags. Images referenced by any container, the saved current
-image and the controller's startup image are protected even if this temporarily
-keeps more than two images. Other repositories, volumes, workspaces and host
-recovery images are never pruned by this policy. An idempotent retry preserves
-the previous successful image; a failed import or switch never advances the journal.
+1. Run `deploy/production.sh inventory`. This reads the existing provider ID,
+   names, selectors, architectures, image bindings and protected historical
+   references without reading credentials or changing configuration.
+2. Copy `deploy/dind-environments.example.json` to an operator-owned private
+   file, such as `/etc/moonhub/dind-environments.json`, with mode `0600`. Replace
+   its provider identity and environment declarations with exact inventory values.
+3. Set `MOONHUB_DIND_ENVIRONMENTS_FILE` in the private production settings.
+   Only listed environments are managed. To keep every named environment pinned,
+   use the correct provider identity with `"environments": []`; this also keeps
+   an unnamed legacy default image pinned. A missing policy
+   with existing named environments fails preflight; names never imply ownership.
+4. Confirm registry retention preserves current, rollback and task-referenced
+   release digests. This change adds no historical-image cleanup policy.
 
-Before importing, matching retention state also permits removal of obsolete
-releases while preserving both successful versions and any already loaded
-candidate. The first upgrade without a journal, or after an operator changes
-the saved image, conservatively keeps existing recovery images until a new
-release succeeds. Repeating the current release without a journal does not
-guess which previous image can be removed.
+Managed images support Debian 12, Ubuntu 22.04 and Ubuntu 24.04 on x64. A declared
+ARM64 environment fails before any image build or production pause. Other
+providers, disposable ASG images, launch templates and unlisted environments retain
+their existing settings and grants. When the named default is pinned, its image
+and the provider's saved default stay pinned too.
 
-The import preflight resolves the daemon's actual data directory through its host
-container mount, including a bounded loop filesystem. Root-disk free space alone
-is not sufficient. It requires twice the candidate image's uncompressed size
-(temporary archive plus extraction), another 1 GiB of task headroom, and 65,536
-free inodes. Uncompressed size is the sum of byte sizes from
-`docker image history --no-trunc --human=false`; containerd's `image inspect`
-`Size` may also include compressed blobs and must not be used as an unpacked
-size estimate. Unavailable or invalid layer sizes refuse the import. An already
-loaded matching release is reused and only needs the
-headroom reserve. It logs the actual path, available space and requirements;
-insufficient capacity stops before claims are paused or Web is changed. If
-protected images or task data still prevent an import, explicitly enlarge that
-dedicated filesystem or perform scoped operator cleanup; do not bypass the check
-or use an account-wide Docker/volume prune. `production.sh status` also reports
-and checks this storage reserve without deleting any images.
+Builds use one clean Git archive. Cache validation covers every required variant,
+full source SHA, build arguments, userspace label and platform. Before pausing
+production, deployment pushes every variant, records its registry digest, source
+SHA, actual build arguments and runner/step-launcher SHA-256 checksums in a private
+release manifest, and pulls those exact digests into the actual DinD daemon.
+It verifies all image contents and runs `scripts/managed-image-acceptance.py` for
+each variant. Acceptance uses an isolated non-root PID 1 runner, temporary
+workspace, one-use credential and an in-container loopback service with networking
+disabled. It checks userspace, runner startup, real step execution, source delivery,
+reports and descendant cleanup; no production repository or queue is involved.
 
-Legacy hosts may still have an 8 GiB `/srv/moonhub/dind.ext4` even though
-`setup-shared-host.sh` provisions 12 GiB for new installs. The first retained-image
-upgrade has no successful-release journal, so it cannot safely guess which old
-image is the previous successful release. If its capacity check fails, inspect
-the exact DinD mount and image sizes before retrying. Existing root-disk capacity
-does not enlarge a loop filesystem. An operator can grow the backing file and
-its associated loop device, then grow the mounted ext4 filesystem to the documented
-12 GiB, after verifying their association and leaving at least 20 GiB of root
-headroom. Preserve existing contents; never rerun `mkfs` on that backing file.
-Afterward dispatch `Production deployment` on `production`. The successful upgrade
-initializes retention from the saved running image and prunes older releases.
+The import preflight resolves the daemon's actual mounted data filesystem, then
+reserves twice the aggregate uncompressed size of all required variants plus
+1 GiB of task headroom and 65,536 free inodes. It uses layer byte sizes from
+`docker image history --no-trunc --human=false`. Missing sizes, capacity or inode
+headroom stop deployment before pausing claims. Shared layers may be counted more
+than once, making this reservation conservative. Managed deployments preserve all
+existing images, including fixed bindings, historical versions and failed or
+rollback candidates; they never prune volumes or task data. Enlarge the dedicated
+filesystem or perform scoped operator cleanup if retention exhausts capacity.
 
-Upgrade and `status` check the installed binary, unit image, DinD image revision,
-controller lease and observed configuration. An unpaused provider must also have
-applied the new configuration and reported a ready or busy worker. Verification
-waits up to `MOONHUB_DIND_START_TIMEOUT` seconds (default 180, maximum 600).
-An operator-paused provider stays paused and only needs to observe the new
-configuration. If replacement or verification fails after stopping DinD, the
-script leaves that provider paused, restores the other providers' original pause
-states and reports the recovery backup. It must not resume an incompatible old
-controller against a newly upgraded Web server.
+After pausing providers and draining work, deployment backs up the DinD unit,
+binary and private state under `controller-TIMESTAMP-COMMIT/dind`. It durably writes
+`journal.json` and a private `pending-release.json` pointer before replacing the
+controller. One database transaction checks the captured provider identity,
+authorization, complete current definitions and configuration revision, archives
+changed definitions and changes all managed bindings and the managed default.
+It increments the revision once; repeating an identical target does not increment
+it. Current IDs, ordering, labels, default flags and grants stay stable.
+
+DinD stays paused until the replacement controller and version 2 worker acknowledge
+the exact revision and every current environment. An operator-paused provider also
+prepares its images but keeps claims paused. `current-release.json` records the
+verified release. The original provider pause states are restored only after that
+verification. `production.sh status` is read-only: it compares every named binding,
+worker readiness, controller lease, installed binary/unit and actual image content
+with the saved release and checks filesystem task headroom, rather than checking
+only the default image. It rejects
+an unfinished recovery journal. Verification uses `MOONHUB_DIND_START_TIMEOUT`
+(default 180 seconds, maximum 600).
+
+Failures after the recovery pointer is written attempt to restore old bindings and
+the matching binary and unit. Rollback archives the candidate definitions too;
+it does not restore the Web database. Recovery first checks the journal against
+the current identity, authorization, definitions and revision. Conflicting manual
+edits or failed recovery leave DinD paused and print the backup/journal location;
+other providers can recover their own pause states. The next `upgrade`, `build`
+or `publish` processes an unfinished journal before capturing another baseline.
+Do not delete that pointer to bypass a conflict. Inspect `journal.json`,
+`verification.log` and `recovery.log`, reconcile the conflicting configuration,
+and retry. A first upgrade can recover an older version 1 controller using its
+observed revision and preserved image bindings; an installation without earlier
+release provenance cannot pass the stronger release-status check until a managed
+release succeeds.
+
+Schema 68 preserves current environment IDs and immutable historical definitions.
+History does not count toward the eight-current-environment limit or appear in the
+editor. New jobs use current definitions. Saved jobs (including normal reruns,
+explicit MR replays and later dynamic/reusable expansions) can use retained exact
+images, subject to current provider authorization and pause/revocation. Version 2
+workers prepare all current environments and at most the oldest queued required
+historical environment; their acknowledged IDs/revision gate claims. Missing
+historical images keep those jobs queued with an environment-unavailable reason.
+Deleting a current environment also removes its retained execution history.
+Version 1 clients retain current-environment behavior and cannot claim history.
 
 When the controller binary or settings change, the script automatically pauses the
 provider and leaves the old controller running to drain workers and both ASGs to

@@ -77,6 +77,8 @@ USER 10001:10001
 WORKDIR /workspace
 ENTRYPOINT ["/usr/local/bin/moonhub-runner", "execute"]
 
+COPY --chmod=0644 scripts/managed-image-acceptance.cjs /usr/local/lib/moonhub/acceptance/managed-image.cjs
+
 FROM runner AS tools-sdk-check
 WORKDIR /work
 ENTRYPOINT ["node", "scripts/openseek-tools-sdk-smoke.mjs"]

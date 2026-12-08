@@ -17,13 +17,14 @@ mkdir "$context"
 git -c tar.umask=0022 archive "$revision" | (umask 022; tar -xf - -C "$context")
 
 jq -n --arg context "$context" --arg revision "$revision" --arg release "$release" \
+  --arg fingerprint "$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint)" \
   --arg cn "${MOONHUB_USE_CN_MIRRORS:-0}" --arg moon "${MOONBIT_VERSION:-}" '
   def app($target; $tag): {
     context: $context, dockerfile: "Dockerfile", target: $target,
     contexts: {"moonhub-base:local": "target:dependency-base"},
     args: {MOONHUB_BASE_IMAGE: "moonhub-base:local"},
     platforms: ["linux/amd64"], tags: [$tag], output: ["type=docker"],
-    labels: {"org.opencontainers.image.revision": $revision}
+    labels: {"org.opencontainers.image.revision": $revision, "io.moonhub.build.arguments": $fingerprint}
   };
   {
     group: {default: {targets: ["web", "runner", "controller"]}},
@@ -37,4 +38,11 @@ jq -n --arg context "$context" --arg revision "$revision" --arg release "$releas
       controller: app("runner-controller"; "moonhub-controller:" + $release)
     }
   }' > "$stage/bake.json"
+if [ -n "${MOONHUB_DIND_PREFLIGHT:-}" ]; then
+  python3 "$ROOT/deploy/production-dind-release.py" bake --context "$context" --revision "$revision" \
+    --preflight "$MOONHUB_DIND_PREFLIGHT" > "$stage/managed-bake.json"
+  jq -s '.[0] * .[1] | .group.default.targets += (.["target"] | keys | map(select(startswith("ubuntu-"))))' \
+    "$stage/bake.json" "$stage/managed-bake.json" > "$stage/bake-complete.json"
+  mv "$stage/bake-complete.json" "$stage/bake.json"
+fi
 docker buildx bake --allow="fs.read=$context" --builder "$builder" --file "$stage/bake.json" --progress plain "$@"
