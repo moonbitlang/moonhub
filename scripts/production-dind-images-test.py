@@ -40,9 +40,11 @@ class RetentionTest(unittest.TestCase):
         self.race = False
         self.history_size = str(2 * GIB)
         self.history_calls = 0
-        self.enterContext(patch.object(images, 'docker', self.docker))
-        self.enterContext(patch.object(images.os, 'statvfs', self.statvfs))
-        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(images, 'docker', self.docker))
+        stack.enter_context(patch.object(images.os, 'statvfs', self.statvfs))
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
 
     def add_image(self, number, loaded=True, tag=None, revision=None):
         revision = revision or f'{number:040x}'
@@ -249,6 +251,36 @@ class RetentionTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_policy('prepare')
         self.assertFalse(self.removed)
+
+    def test_digest_import_is_reused_without_requiring_the_host_tag_in_dind(self):
+        image = self.host_images[self.target].copy()
+        image['RepoTags'] = []
+        reference = 'registry.example/runner@sha256:' + 'a' * 64
+        self.inner[reference] = image
+        self.free = GIB
+        images.check_space(self.host,self.target,str(self.data))
+        self.assertEqual(self.history_calls,0)
+
+    def test_managed_batch_reserves_space_for_all_variants_and_preserves_history(self):
+        second = self.add_image(9, loaded=False, tag='moonhub-runner:ubuntu-22.04')
+        obsolete = self.add_image(8)
+        original = self.docker
+        def batch_docker(args, host=None):
+            if host is None and args[:2] == ['image', 'history'] and args[-1] == second:
+                return self.history_size
+            return original(args, host)
+        self.free = 6 * GIB
+        with patch.object(images, 'docker', batch_docker):
+            images.check_space(self.host,self.target,str(self.data))
+            with self.assertRaisesRegex(ValueError, 'Insufficient'):
+                images.check_space(self.host,self.target,str(self.data),[self.target,second])
+        images.save_state(str(self.state),self.current,self.previous)
+        protect = self.root / 'inventory.json'
+        protect.write_text(json.dumps({'protected_images':[obsolete,self.current,self.previous]}))
+        self.free = 12 * GIB
+        with patch('sys.argv',['images','prepare','--socket',self.host,'--image',self.target,'--current',self.current,'--startup',self.startup,'--state',str(self.state),'--protect-file',str(protect)]):
+            images.main()
+        self.assertEqual(self.removed,[])
 
 
 if __name__ == '__main__':

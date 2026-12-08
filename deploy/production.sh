@@ -44,13 +44,19 @@ RESTORE_PROVIDER=0
 BUILDX=''
 BUILD_STARTED=0
 RESTART_CONTROLLER=0
+DIND_PREFLIGHT=''
+DIND_MANIFEST=''
 cleanup() {
   local result=$?
   if [ "$BUILD_STARTED" = 1 ]; then docker stop "$BUILDER" >/dev/null 2>&1 || true; fi
   if [ -n "$BUILDX" ]; then docker buildx rm "$BUILDX" >/dev/null 2>&1 || true; fi
+  if [ -n "$DIND_PREFLIGHT" ]; then rm -f -- "$DIND_PREFLIGHT"; fi
   if [ -n "$CONTROLLER_STAGE" ]; then rm -rf -- "$CONTROLLER_STAGE"; fi
   if [ -n "$IMAGE_AUTH_DIR" ]; then rm -rf -- "$IMAGE_AUTH_DIR"; fi
   if [ -n "$IMAGE_RECEIPT_STAGE" ]; then rm -f -- "$IMAGE_RECEIPT_STAGE"; fi
+  if [ "$DIND_KEEP_PAUSED" = 1 ] && [ -n "$DIND_BACKUP" ] && [ -f "$DIND_STATE/pending-release.json" ]; then
+    recover_dind || result=1
+  fi
   if [ "$RESTORE_PROVIDER" = 1 ] && ! restore_provider; then
     printf 'Provider pause state could not be restored; recovery journal: %s\n' "$PROVIDER_STATE_FILE" >&2
     result=1
@@ -75,13 +81,24 @@ clean_checkout() {
   [ -z "$(git status --porcelain --untracked-files=normal)" ] || { printf 'Refusing dirty source checkout.\n' >&2; return 1; }
 }
 matching_images() {
-  local image
+  if [ -n "$IMAGE_SET" ]; then
+    python3 "$ROOT/deploy/production-dind-release.py" sources --revision "$REVISION" \
+      --images "$(jq -nc --arg w "$WEB_IMAGE" --arg r "$LOCAL_RUNNER_IMAGE" --arg c "$CONTROLLER_IMAGE" '[$w,$r,$c]')" >/dev/null
+    return
+  fi
+  local image fingerprint
+  fingerprint=$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint)
   for image in "$WEB_IMAGE" "$LOCAL_RUNNER_IMAGE" "$CONTROLLER_IMAGE"; do
     [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)" = "$REVISION" ] || return 1
+    [ "$(docker image inspect -f '{{index .Config.Labels "io.moonhub.build.arguments"}}' "$image" 2>/dev/null)" = "$fingerprint" ] || return 1
   done
+  if [ -n "$DIND_PREFLIGHT" ]; then
+    python3 "$ROOT/deploy/production-dind-release.py" cache --revision "$REVISION" --preflight "$DIND_PREFLIGHT" || return 1
+  fi
 }
 build() {
   clean_checkout
+  preflight_dind
   if matching_images; then printf 'Matching committed images already exist: %s\n' "$REVISION"; return; fi
   local platform
   platform=$(docker info --format '{{.OSType}}/{{.Architecture}}')
@@ -108,69 +125,103 @@ build() {
   BUILDX=$PROJECT-production-$$
   docker buildx create --name "$BUILDX" --driver remote "docker-container://$BUILDER" >/dev/null
   docker buildx inspect "$BUILDX" --bootstrap >/dev/null
-  bash "$ROOT/deploy/build-production-images.sh" "$BUILDX"
+  MOONHUB_DIND_PREFLIGHT="$DIND_PREFLIGHT" bash "$ROOT/deploy/build-production-images.sh" "$BUILDX"
   matching_images
   docker stop "$BUILDER" >/dev/null
   BUILD_STARTED=0
 }
 publish() {
+  preflight_dind
   matching_images
   local registry=${MOONHUB_ECR_REPOSITORY%%/*}
   "$AWS" ecr get-login-password --region "$MOONHUB_AWS_REGION" | docker login --username AWS --password-stdin "$registry"
   docker tag "$LOCAL_RUNNER_IMAGE" "$TASK_IMAGE"
   docker push "$TASK_IMAGE"
+  if [ "$DIND_ENABLED" = 1 ]; then
+    DIND_MANIFEST=$DIND_STATE/release-$REVISION-$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint).json
+    python3 "$ROOT/deploy/production-dind-release.py" publish --revision "$REVISION" --repository "$MOONHUB_ECR_REPOSITORY" --preflight "$DIND_PREFLIGHT" --output "$DIND_MANIFEST"
+  fi
+}
+release_auth() {
+  [ -z "$IMAGE_AUTH_DIR" ] || return 0
+  IMAGE_AUTH_DIR=$(mktemp -d /tmp/moonhub-release-auth.XXXXXX)
+  "$AWS" ecr get-login-password --region "$MOONHUB_AWS_REGION" | \
+    docker --config "$IMAGE_AUTH_DIR" login --username AWS --password-stdin "$1"
 }
 pull_release() {
   local prefix=${MOONHUB_RELEASE_ECR_PREFIX:?Set the release ECR prefix in production.env}
   [[ "$prefix" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/moonhub-release$ ]] || {
     printf 'Invalid release ECR prefix.\n' >&2; return 1;
   }
+  clean_checkout
+  preflight_dind
   local registry=${prefix%%/*} repository_prefix=${prefix#*/}
   local receipt_dir=$STATE/release-images receipt tag=$REVISION-$IMAGE_SET
   receipt=$receipt_dir/$tag.json
-  local name digest reference local_image
-  local format='{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
+  install -d -m 700 "$receipt_dir"
+  IMAGE_RECEIPT_STAGE=$(mktemp "$receipt_dir/.release.XXXXXX")
+  if [ -f "$receipt" ]; then
+    jq -e --arg prefix "$prefix" --arg tag "$tag" \
+      'select(.prefix == $prefix and .tag == $tag and ((.environment_digests["debian-12"] // .digests.runner) == .digests.runner)) | .environment_digests //= {}' "$receipt" > "$IMAGE_RECEIPT_STAGE"
+  else
+    jq -n --arg prefix "$prefix" --arg tag "$tag" \
+      '{prefix:$prefix,tag:$tag,digests:{},environment_digests:{}}' > "$IMAGE_RECEIPT_STAGE"
+  fi
+  local name digest reference selector repository remote_tag i
+  local -a names=(web runner controller) selectors=('' debian-12 '')
   local -a references=() local_images=("$WEB_IMAGE" "$LOCAL_RUNNER_IMAGE" "$CONTROLLER_IMAGE")
-  clean_checkout
-  for name in web runner controller; do
-    if [ -f "$receipt" ]; then
-      digest=$(jq -er --arg prefix "$prefix" --arg tag "$tag" --arg name "$name" \
-        'select(.prefix == $prefix and .tag == $tag) | .digests[$name]' "$receipt")
+  if [ "$DIND_ENABLED" = 1 ]; then
+    local required_selectors
+    required_selectors=$(jq -r '. as $p | [.before.environments[] | select(.id as $id | $p.managed | index($id)) | .environment.selector] | unique[] | select(. != "debian-12")' "$DIND_PREFLIGHT")
+    while IFS= read -r selector; do
+      [ -n "$selector" ] || continue
+      names+=(runner)
+      selectors+=("$selector")
+      local_images+=("$LOCAL_RUNNER_IMAGE-$selector")
+    done <<< "$required_selectors"
+  fi
+  for i in "${!names[@]}"; do
+    name=${names[i]}; selector=${selectors[i]}; repository=$repository_prefix/$name; remote_tag=$tag
+    if [ "$i" -lt 3 ]; then
+      digest=$(jq -r --arg name "$name" '.digests[$name] // empty' "$IMAGE_RECEIPT_STAGE")
+      # An existing receipt must pin all original images; only variants may be backfilled.
+      [ ! -f "$receipt" ] || [ -n "$digest" ] || return 1
     else
+      remote_tag=$tag-$selector
+      digest=$(jq -r --arg selector "$selector" '.environment_digests[$selector] // empty' "$IMAGE_RECEIPT_STAGE")
+    fi
+    if [ -z "$digest" ]; then
       digest=$("$AWS" ecr describe-images --no-paginate --region "$MOONHUB_AWS_REGION" \
-        --registry-id "${registry%%.*}" --repository-name "$repository_prefix/$name" --image-ids "imageTag=$tag" \
+        --registry-id "${registry%%.*}" --repository-name "$repository" --image-ids "imageTag=$remote_tag" \
         --query 'imageDetails[0].imageDigest' --output text)
     fi
-    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf 'Invalid %s release digest.\n' "$name" >&2; return 1; }
+    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf 'Invalid %s release digest.\n' "$remote_tag" >&2; return 1; }
     reference=$prefix/$name@$digest
     if ! docker image inspect "$reference" >/dev/null 2>&1; then
-      if [ -z "$IMAGE_AUTH_DIR" ]; then
-        IMAGE_AUTH_DIR=$(mktemp -d /tmp/moonhub-release-auth.XXXXXX)
-        "$AWS" ecr get-login-password --region "$MOONHUB_AWS_REGION" | \
-          docker --config "$IMAGE_AUTH_DIR" login --username AWS --password-stdin "$registry"
-      fi
+      release_auth "$registry"
       docker --config "$IMAGE_AUTH_DIR" pull --platform linux/amd64 "$reference"
     fi
-    [ "$(docker image inspect -f "$format" "$reference")" = "linux/amd64 $REVISION" ] || {
-      printf 'Release image platform or source revision does not match: %s\n' "$reference" >&2; return 1;
-    }
     references+=("$reference")
+    local updated
+    updated=$(jq --arg name "$name" --arg selector "$selector" --arg digest "$digest" --argjson original "$((i < 3))" \
+      'if $original == 1 then .digests[$name]=$digest else . end | if $selector != "" then .environment_digests[$selector]=$digest else . end' "$IMAGE_RECEIPT_STAGE")
+    printf '%s\n' "$updated" > "$IMAGE_RECEIPT_STAGE"
   done
-  if [ ! -f "$receipt" ]; then
-    install -d -m 700 "$receipt_dir"
-    IMAGE_RECEIPT_STAGE=$(mktemp "$receipt_dir/.release.XXXXXX")
-    jq -n --arg prefix "$prefix" --arg tag "$tag" --arg web "${references[0]#*@}" \
-      --arg runner "${references[1]#*@}" --arg controller "${references[2]#*@}" \
-      '{prefix: $prefix, tag: $tag, digests: {web: $web, runner: $runner, controller: $controller}}' > "$IMAGE_RECEIPT_STAGE"
-    mv "$IMAGE_RECEIPT_STAGE" "$receipt"
-    IMAGE_RECEIPT_STAGE=''
-  fi
-  local i
+  python3 "$ROOT/deploy/production-dind-release.py" sources --revision "$REVISION" \
+    --images "$(printf '%s\n' "${references[@]}" | jq -Rsc 'split("\n")[:-1]')" >/dev/null
   for i in "${!references[@]}"; do
-    local_image=${local_images[i]}
-    docker tag "${references[i]}" "$local_image"
-    printf 'Prepared %s from %s\n' "$local_image" "${references[i]}"
+    docker tag "${references[i]}" "${local_images[i]}"
+    printf 'Prepared %s from %s\n' "${local_images[i]}" "${references[i]}"
   done
+  if [ "$DIND_ENABLED" = 1 ]; then
+    DIND_MANIFEST=$DIND_STATE/release-$REVISION-ci-$IMAGE_SET.json
+    python3 "$ROOT/deploy/production-dind-release.py" from-images --revision "$REVISION" --image-set "$IMAGE_SET" \
+      --preflight "$DIND_PREFLIGHT" --output "$DIND_MANIFEST" --images <(jq --arg prefix "$prefix" --arg local "$LOCAL_RUNNER_IMAGE" \
+      '.environment_digests | with_entries(.value={image:($prefix+"/runner@"+.value),local_image:($local+(if .key=="debian-12" then "" else "-"+.key end))})' "$IMAGE_RECEIPT_STAGE")
+  fi
+  python3 "$ROOT/deploy/production-dind-release.py" durable --output "$receipt" < "$IMAGE_RECEIPT_STAGE"
+  rm -f "$IMAGE_RECEIPT_STAGE"
+  IMAGE_RECEIPT_STAGE=''
   TASK_IMAGE=${references[1]}
 }
 web_deploy() {
@@ -215,7 +266,12 @@ stop_controller() {
 }
 restore_provider() {
   if [ -s "$PROVIDER_STATE_FILE" ]; then
-    docker exec -i --user git "$PROJECT-web-1" node --no-warnings - restore "$(cat "$PROVIDER_STATE_FILE")" < "$ROOT/deploy/production-provider-state.cjs" || return 1
+    local states
+    states=$(cat "$PROVIDER_STATE_FILE")
+    if [ "$DIND_KEEP_PAUSED" = 1 ] && [ "$DIND_VERIFIED" = 0 ]; then
+      states=$(jq --arg name "$DIND_NAME" '.providers |= map(select(.name != $name))' <<< "$states")
+    fi
+    docker exec -i --user git "$PROJECT-web-1" node --no-warnings - restore "$states" < "$ROOT/deploy/production-provider-state.cjs" || return 1
   fi
   RESTORE_PROVIDER=0
 }
@@ -258,7 +314,6 @@ upgrade() {
   fi
   prepare_controller
   web_deploy check-oidc
-  discover_dind
   prepare_dind
   local backup unchanged=0
   local drain_timeout=${MOONHUB_PRODUCTION_DRAIN_TIMEOUT:-600}
@@ -313,9 +368,13 @@ upgrade() {
   install_dind
   # Restore claims before starting an unchanged controller so its first sync
   # does not retire the workers just because of the temporary deployment pause.
-  restore_provider
-  if [ "$unchanged" = 1 ]; then systemctl start "$SERVICE"; fi
   start_dind
+  restore_provider
+  if [ "$DIND_ENABLED" = 1 ]; then
+    rm -f "$DIND_STATE/pending-release.json"
+    DIND_KEEP_PAUSED=0
+  fi
+  if [ "$unchanged" = 1 ]; then systemctl start "$SERVICE"; fi
   RESTART_CONTROLLER=0
   printf 'Production checkout %s; task image %s; controller backup %s\n' "$REVISION" "$TASK_IMAGE" "$backup"
 }
@@ -341,17 +400,19 @@ case "${1:-help}" in
   pull-release) [ -n "$IMAGE_SET" ] || exit 2; pull_release ;;
   controller) install_controller ;;
   upgrade) upgrade ;;
+  inventory)
+    discover_dind
+    [ "$DIND_ENABLED" = 1 ] || { printf 'No local DinD controller installed.\n' >&2; exit 1; }
+    dind_state inventory
+    ;;
   status)
     web_deploy status
     systemctl show "$SERVICE" -p ActiveState -p SubState
     discover_dind
     if [ "$DIND_ENABLED" = 1 ]; then
-      prepare_controller
-      verify_dind
-      python3 "$ROOT/deploy/production-dind-images.py" check \
-        --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$LOCAL_RUNNER_IMAGE" \
-        --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json"
+      [ ! -f "$DIND_STATE/pending-release.json" ] || { printf 'Unfinished DinD recovery: %s/pending-release.json\n' "$DIND_STATE" >&2; exit 1; }
+      verify_dind_status
     fi
     ;;
-  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | status [IMAGE_SET]\n';;
+  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | inventory | status [IMAGE_SET]\n';;
 esac

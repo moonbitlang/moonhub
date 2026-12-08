@@ -1,8 +1,9 @@
-# Sourced by production.sh: manage the independent local Docker controller too.
+# Sourced by production.sh. A private policy is the only source of image ownership.
 DIND_SERVICE=${MOONHUB_DIND_CONTROLLER_SERVICE:-moonhub-dind-controller.service}
 DIND_UNIT=/etc/systemd/system/$DIND_SERVICE
 DIND_ENABLED=0
 DIND_KEEP_PAUSED=0
+DIND_VERIFIED=0
 DIND_PREVIOUS_CONTROLLER=''
 DIND_BACKUP=''
 discover_dind() {
@@ -21,44 +22,96 @@ discover_dind() {
   DIND_SOCKET=$(jq -r .docker_host <<< "$metadata")
   DIND_STATE=$(jq -r .state_dir <<< "$metadata")
   DIND_STARTUP_IMAGE=$(jq -r .runner_image <<< "$metadata")
+  DIND_START_TIMEOUT=${MOONHUB_DIND_START_TIMEOUT:-180}
+  [[ "$DIND_START_TIMEOUT" =~ ^[0-9]+$ ]] && [ "$DIND_START_TIMEOUT" -le 600 ] || return 1
+  DIND_EXPECTED_UNIT=$(sha256sum "$DIND_UNIT" | cut -d ' ' -f 1)
+  DIND_EXPECTED_BINARY=$(sha256sum "$DIND_BINARY" | cut -d ' ' -f 1)
   DIND_ENABLED=1
+}
+dind_state() {
+  docker exec -i --user git "$PROJECT-web-1" node --no-warnings - "$1" "$DIND_NAME" "${2:-}" "${3:-}" < "$ROOT/deploy/production-dind-state.cjs"
+}
+preflight_dind() {
+  [ -z "$DIND_PREFLIGHT" ] || return 0
+  discover_dind
+  [ "$DIND_ENABLED" = 1 ] || return 0
+  # Recover an interrupted transaction before capturing another release's baseline.
+  if [ -f "$DIND_STATE/pending-release.json" ]; then
+    recover_dind
+    discover_dind
+  fi
+  local policy
+  policy=$(python3 "$ROOT/deploy/production-dind-release.py" policy --policy "${MOONHUB_DIND_ENVIRONMENTS_FILE:-}")
+  DIND_PREFLIGHT=$(mktemp /tmp/moonhub-dind-preflight.XXXXXX)
+  dind_state preflight "$policy" > "$DIND_PREFLIGHT"
+}
+dind_policy_matches() {
+  local current expected
+  current=$(python3 "$ROOT/deploy/production-dind-release.py" policy --policy "${MOONHUB_DIND_ENVIRONMENTS_FILE:-}" | jq -Sc .) || return 1
+  expected=$(jq -Sc .policy "$1") || return 1
+  [ "$current" = "$expected" ] || { printf 'DinD ownership policy changed; inspect recovery journal: %s\n' "$1" >&2; return 1; }
 }
 prepare_dind() {
   [ "$DIND_ENABLED" = 1 ] || return 0
-  DIND_START_TIMEOUT=${MOONHUB_DIND_START_TIMEOUT:-180}
-  [[ "$DIND_START_TIMEOUT" =~ ^[0-9]+$ ]] && [ "$DIND_START_TIMEOUT" -le 600 ] || {
-    printf 'Docker controller start timeout must be 0 through 600 seconds.\n' >&2; return 1;
+  local expected
+  expected=$(jq -er '.variants[] | select(.selector=="debian-12") | .runner_sha256' "$DIND_MANIFEST")
+  [ "$(sha256sum "$CONTROLLER_STAGE/moonhub-runner" | cut -d ' ' -f 1)" = "$expected" ] || {
+    printf 'Controller binary differs from the Debian release image.\n' >&2; return 1;
   }
-  python3 "$ROOT/deploy/controller-unit.py" --docker-render "$DIND_UNIT" "$LOCAL_RUNNER_IMAGE" > "$CONTROLLER_STAGE/dind.service"
-  DIND_CURRENT_IMAGE=$(docker exec -i --user git "$PROJECT-web-1" node --no-warnings - current-image "$DIND_NAME" < "$ROOT/deploy/production-dind-state.cjs")
+  python3 "$ROOT/deploy/production-dind-release.py" journal --preflight "$DIND_PREFLIGHT" --manifest "$DIND_MANIFEST" --output "$CONTROLLER_STAGE/dind-journal.json"
+  DIND_TARGET_IMAGE=$(jq -r .after.config.runner_image "$CONTROLLER_STAGE/dind-journal.json")
+  DIND_CURRENT_IMAGE=$(jq -r .before.config.runner_image "$CONTROLLER_STAGE/dind-journal.json")
+  python3 "$ROOT/deploy/controller-unit.py" --docker-render "$DIND_UNIT" "$DIND_TARGET_IMAGE" > "$CONTROLLER_STAGE/dind.service"
+  dind_state inventory > "$CONTROLLER_STAGE/dind-inventory.json"
+  jq '[.variants[].local_image]' "$DIND_MANIFEST" > "$CONTROLLER_STAGE/dind-imports.json"
   python3 "$ROOT/deploy/production-dind-images.py" prepare \
     --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$DIND_CURRENT_IMAGE" \
-    --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json"
-  # Load and verify before pausing claims; preserve the previous image for recovery.
-  if [ "$(docker -H "$DIND_SOCKET" image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$LOCAL_RUNNER_IMAGE" 2>/dev/null)" != "$REVISION" ]; then
-    docker save "$LOCAL_RUNNER_IMAGE" | docker -H "$DIND_SOCKET" load
-  fi
-  [ "$(docker -H "$DIND_SOCKET" image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$LOCAL_RUNNER_IMAGE")" = "$REVISION" ] || {
-    printf 'Local Docker task image does not match the production release.\n' >&2; return 1;
-  }
+    --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json" \
+    --images-file "$CONTROLLER_STAGE/dind-imports.json" --protect-file "$CONTROLLER_STAGE/dind-inventory.json"
+  while IFS= read -r image; do
+    if ! docker -H "$DIND_SOCKET" image inspect "$image" >/dev/null 2>&1; then
+      release_auth "${image%%/*}"
+      docker --config "$IMAGE_AUTH_DIR" -H "$DIND_SOCKET" pull "$image"
+    fi
+  done < <(jq -r '.variants[].image' "$DIND_MANIFEST")
+  python3 "$ROOT/deploy/production-dind-release.py" verify --manifest "$DIND_MANIFEST" --socket "$DIND_SOCKET"
+  # Local disposable services and credentials live inside each acceptance container.
+  while IFS= read -r variant; do
+    python3 "$ROOT/scripts/managed-image-acceptance.py" --socket "$DIND_SOCKET" \
+      --image "$(jq -r .image <<< "$variant")" --selector "$(jq -r .selector <<< "$variant")"
+  done < <(jq -c '.variants[]' "$DIND_MANIFEST")
 }
 stop_dind() {
   [ "$DIND_ENABLED" = 1 ] || return 0
   DIND_BACKUP=$backup/dind
   mkdir -m 700 "$DIND_BACKUP"
+  if [ "$(sha256sum "$DIND_UNIT" | cut -d ' ' -f 1)" != "$DIND_EXPECTED_UNIT" ] || [ "$(sha256sum "$DIND_BINARY" | cut -d ' ' -f 1)" != "$DIND_EXPECTED_BINARY" ]; then
+    DIND_KEEP_PAUSED=1
+    printf 'Controller unit or binary changed after preflight; DinD remains paused.\n' | tee "$DIND_BACKUP/bootstrap-conflict.log" >&2
+    return 1
+  fi
   cp -p "$DIND_UNIT" "$DIND_BACKUP/controller.service"
   cp -p "$DIND_BINARY" "$DIND_BACKUP/moonhub-runner"
   cp -a "$DIND_STATE" "$DIND_BACKUP/state"
+  cp "$CONTROLLER_STAGE/dind-journal.json" "$DIND_BACKUP/journal.json"
+  cp "$CONTROLLER_STAGE/moonhub-runner" "$DIND_BACKUP/candidate-runner"
+  cp "$CONTROLLER_STAGE/dind.service" "$DIND_BACKUP/candidate.service"
+  python3 "$ROOT/deploy/production-dind-release.py" sync-recovery --context "$DIND_BACKUP"
+  # Persist a recovery pointer before stopping the previous controller or changing bindings.
+  jq -n --arg backup "$DIND_BACKUP" --arg provider_state "$PROVIDER_STATE_FILE" \
+    '{format:1,backup:$backup,provider_state:$provider_state}' | \
+    python3 "$ROOT/deploy/production-dind-release.py" durable --output "$DIND_STATE/pending-release.json"
   DIND_KEEP_PAUSED=1
   systemctl stop "$DIND_SERVICE"
   [ -z "$(docker -H "$DIND_SOCKET" ps -aq --filter 'name=^moonhub-pipeline-')" ] || {
-    printf 'Local Docker task containers remain; refusing the production switch.\n' >&2; return 1;
+    printf 'Local Docker task containers remain; recovery must wait for cleanup.\n' >&2; return 1;
   }
-  DIND_PREVIOUS_CONTROLLER=$(docker exec -i --user git "$PROJECT-web-1" node --no-warnings - retire "$DIND_NAME" < "$ROOT/deploy/production-dind-state.cjs")
+  DIND_PREVIOUS_CONTROLLER=$(dind_state retire)
 }
 install_dind() {
   [ "$DIND_ENABLED" = 1 ] || return 0
-  docker exec -i --user git "$PROJECT-web-1" node --no-warnings - image "$DIND_NAME" "$LOCAL_RUNNER_IMAGE" < "$ROOT/deploy/production-dind-state.cjs" > "$backup/dind/image.json"
+  dind_policy_matches "$DIND_BACKUP/journal.json"
+  dind_state switch-release "$(cat "$DIND_BACKUP/journal.json")"
   install -m 755 "$CONTROLLER_STAGE/moonhub-runner" "$DIND_BINARY.new"
   mv "$DIND_BINARY.new" "$DIND_BINARY"
   install -m 644 "$CONTROLLER_STAGE/dind.service" "$DIND_UNIT.new"
@@ -66,34 +119,81 @@ install_dind() {
   systemctl daemon-reload
 }
 verify_dind() {
-  [ "$DIND_ENABLED" = 1 ] || return 0
-  cmp -s "$CONTROLLER_STAGE/moonhub-runner" "$DIND_BINARY" || {
-    printf 'Local Docker controller binary does not match the production release.\n' >&2; return 1;
-  }
-  local unit
-  unit=$(python3 "$ROOT/deploy/controller-unit.py" --docker-inspect "$DIND_UNIT")
-  [ "$(jq -r .runner_image <<< "$unit")" = "$LOCAL_RUNNER_IMAGE" ] || return 1
-  [ "$(docker -H "$DIND_SOCKET" image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$LOCAL_RUNNER_IMAGE")" = "$REVISION" ] || return 1
+  cmp -s "$CONTROLLER_STAGE/moonhub-runner" "$DIND_BINARY" || return 1
+  cmp -s "$CONTROLLER_STAGE/dind.service" "$DIND_UNIT" || return 1
   systemctl is-active --quiet "$DIND_SERVICE" || return 1
-  docker exec -i --user git "$PROJECT-web-1" node --no-warnings - verify "$DIND_NAME" "$LOCAL_RUNNER_IMAGE" "$DIND_PREVIOUS_CONTROLLER" < "$ROOT/deploy/production-dind-state.cjs"
+  dind_state verify-release "$(cat "$DIND_BACKUP/journal.json")" "$DIND_PREVIOUS_CONTROLLER"
 }
 start_dind() {
   [ "$DIND_ENABLED" = 1 ] || return 0
   systemctl start "$DIND_SERVICE"
   local deadline=$((SECONDS + DIND_START_TIMEOUT))
-  until verify_dind > "$backup/dind/verification.log" 2>&1; do
-    if [ "$SECONDS" -ge "$deadline" ]; then
-      cat "$backup/dind/verification.log" >&2
-      printf 'Local Docker controller failed release verification; recovery backup: %s/dind\n' "$backup" >&2
-      return 1
-    fi
+  until verify_dind > "$DIND_BACKUP/verification.log" 2>&1; do
+    if [ "$SECONDS" -ge "$deadline" ]; then cat "$DIND_BACKUP/verification.log" >&2; return 1; fi
     sleep 5
   done
+  python3 "$ROOT/deploy/production-dind-release.py" verify --manifest "$DIND_MANIFEST" --socket "$DIND_SOCKET"
+  cat "$DIND_BACKUP/verification.log"
+  cp "$DIND_BACKUP/journal.json" "$DIND_STATE/current-release.json.new"
+  python3 "$ROOT/deploy/production-dind-release.py" durable --output "$DIND_STATE/current-release.json" < "$DIND_STATE/current-release.json.new"
+  rm -f "$DIND_STATE/current-release.json.new"
+  DIND_VERIFIED=1
+}
+recover_dind() {
+  local pointer saved deadline image
+  pointer=$(cat "$DIND_STATE/pending-release.json")
+  DIND_BACKUP=$(jq -er '.backup | select(startswith("/"))' <<< "$pointer")
+  saved=$(jq -er '.provider_state | select(startswith("/"))' <<< "$pointer")
+  DIND_KEEP_PAUSED=1
+  DIND_VERIFIED=0
+  dind_state pause-recovery "$(cat "$DIND_BACKUP/journal.json")" || return 1
+  dind_policy_matches "$DIND_BACKUP/journal.json" || return 1
+  { cmp -s "$DIND_UNIT" "$DIND_BACKUP/controller.service" || cmp -s "$DIND_UNIT" "$DIND_BACKUP/candidate.service"; } || { printf 'Controller unit changed; inspect %s\n' "$DIND_BACKUP" >&2; return 1; }
+  { cmp -s "$DIND_BINARY" "$DIND_BACKUP/moonhub-runner" || cmp -s "$DIND_BINARY" "$DIND_BACKUP/candidate-runner"; } || { printf 'Controller binary changed; inspect %s\n' "$DIND_BACKUP" >&2; return 1; }
+  # Do not stop a controller or restore files until all journal CAS checks pass.
+  dind_state recovery-check "$(cat "$DIND_BACKUP/journal.json")" >/dev/null || return 1
+  systemctl stop "$DIND_SERVICE" || return 1
+  [ -z "$(docker -H "$DIND_SOCKET" ps -aq --filter 'name=^moonhub-pipeline-')" ] || return 1
+  dind_state retire >/dev/null || return 1
+  dind_state restore-release "$(cat "$DIND_BACKUP/journal.json")" > "$DIND_BACKUP/recovered.json" || return 1
+  install -m 755 "$DIND_BACKUP/moonhub-runner" "$DIND_BINARY.new" || return 1
+  mv "$DIND_BINARY.new" "$DIND_BINARY" || return 1
+  install -m 644 "$DIND_BACKUP/controller.service" "$DIND_UNIT.new" || return 1
+  mv "$DIND_UNIT.new" "$DIND_UNIT" || return 1
+  systemctl daemon-reload || return 1
+  systemctl start "$DIND_SERVICE" || return 1
+  deadline=$((SECONDS + DIND_START_TIMEOUT))
+  until dind_state verify-recovery "$(cat "$DIND_BACKUP/recovered.json")" > "$DIND_BACKUP/recovery.log" 2>&1; do
+    if [ "$SECONDS" -ge "$deadline" ]; then cat "$DIND_BACKUP/recovery.log" >&2; return 1; fi
+    sleep 5
+  done
+  while IFS= read -r image; do docker -H "$DIND_SOCKET" image inspect "$image" >/dev/null || return 1; done < <(jq -r '[.after.config.runner_image,.after.environments[].environment.image] | unique[]' "$DIND_BACKUP/recovered.json")
+  if [ -f "$DIND_BACKUP/state/current-release.json" ]; then
+    jq --slurpfile recovered "$DIND_BACKUP/recovered.json" '.after=$recovered[0].after' "$DIND_BACKUP/state/current-release.json" | \
+      python3 "$ROOT/deploy/production-dind-release.py" durable --output "$DIND_STATE/current-release.json" || return 1
+  else
+    rm -f "$DIND_STATE/current-release.json" || return 1
+  fi
+  # Restore each provider's original pause state only after recovery readiness.
+  docker exec -i --user git "$PROJECT-web-1" node --no-warnings - restore "$(cat "$saved")" < "$ROOT/deploy/production-provider-state.cjs" || return 1
+  rm -f "$DIND_STATE/pending-release.json"
   DIND_KEEP_PAUSED=0
-  cat "$backup/dind/verification.log"
-  # Only a verified replacement advances retention. Failed imports/switches keep
-  # both previously successful releases, including on an idempotent retry.
-  python3 "$ROOT/deploy/production-dind-images.py" commit \
-    --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$DIND_CURRENT_IMAGE" \
-    --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json"
+  printf 'Recovered DinD bindings and controller; journal: %s\n' "$DIND_BACKUP"
+}
+verify_dind_status() {
+  [ -f "$DIND_STATE/current-release.json" ] || { printf 'No verified release provenance; inspect recovery backup.\n' >&2; return 1; }
+  jq -e --arg revision "$REVISION" --arg image_set "$IMAGE_SET" \
+    '.release.source_sha == $revision and ($image_set == "" or .release.image_set == $image_set)' "$DIND_STATE/current-release.json" >/dev/null || {
+    printf 'Installed DinD release differs from the requested SHA or image set.\n' >&2; return 1;
+  }
+  python3 "$ROOT/deploy/production-dind-images.py" headroom \
+    --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$DIND_STARTUP_IMAGE" \
+    --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json" || return 1
+  dind_state verify-release "$(cat "$DIND_STATE/current-release.json")"
+  python3 "$ROOT/deploy/production-dind-release.py" verify --manifest <(jq .release "$DIND_STATE/current-release.json") --socket "$DIND_SOCKET"
+  local expected
+  expected=$(jq -er '.release.variants[] | select(.selector=="debian-12") | .runner_sha256' "$DIND_STATE/current-release.json")
+  [ "$(sha256sum "$DIND_BINARY" | cut -d ' ' -f 1)" = "$expected" ]
+  [ "$(python3 "$ROOT/deploy/controller-unit.py" --docker-inspect "$DIND_UNIT" | jq -r .runner_image)" = "$(jq -r .after.config.runner_image "$DIND_STATE/current-release.json")" ]
+  systemctl is-active --quiet "$DIND_SERVICE"
 }

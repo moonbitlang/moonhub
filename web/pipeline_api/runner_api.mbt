@@ -271,7 +271,8 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
     json_handler(req => {
       let token = bearer_token(req)
       let payload = request_json(req, [
-        "version", "state", "applied_revision", "environments",
+        "version", "state", "applied_revision", "environments", "environment_protocol",
+        "historical_environment_after",
       ])
       let request : @protocol.WorkerSyncRequest = @json.from_json(payload) catch {
         _ => raise @domain.BadRequest(message="Invalid worker sync.")

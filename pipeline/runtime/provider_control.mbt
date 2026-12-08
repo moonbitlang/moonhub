@@ -300,7 +300,7 @@ pub fn Coordinator::sync_provider(
 ) -> @protocol.ProviderSnapshot raise {
   check_version(request.version)
   guard request.environment_protocol is None ||
-    request.environment_protocol == Some(1) else {
+    [Some(1), Some(2)].contains(request.environment_protocol) else {
     raise @domain.BadRequest(message="Unsupported environment protocol.")
   }
   guard @domain.valid_segment(request.controller_id) &&
@@ -322,7 +322,7 @@ pub fn Coordinator::sync_provider(
       tx => {
         let row = authenticate_provider(tx, token)
         let id : Int64 = row.get_name("id")
-        guard request.environment_protocol == Some(1) ||
+        guard [Some(1), Some(2)].contains(request.environment_protocol) ||
           provider_environments(tx, id).is_empty() else {
           raise Conflict(
             "This provider requires a controller with multiple-environment support.",
@@ -531,6 +531,9 @@ pub fn Coordinator::sync_worker(
     request.applied_revision,
     "Invalid worker revision.",
   )
+  let historical_after = request.historical_environment_after.map(value => {
+    parse_protocol_int64(value, "Invalid historical environment cursor.")
+  })
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -544,14 +547,53 @@ pub fn Coordinator::sync_worker(
         guard applied <= revision else {
           raise @domain.BadRequest(message="Unknown worker revision.")
         }
+        let protocol = request.environment_protocol.unwrap_or(1)
+        guard protocol == 1 || protocol == 2 else {
+          raise @domain.BadRequest(message="Unsupported environment protocol.")
+        }
+        let historical = if protocol == 2 {
+          next_historical_environment(
+            tx,
+            (row.get_name("provider_id") : Int64),
+            historical_after,
+          )
+        } else {
+          None
+        }
+        let prepared = request.environments.unwrap_or([])
+        guard prepared.length() <= (if protocol == 2 { 9 } else { 8 }) &&
+          prepared.all(id => {
+            @protocol.parse_decimal(id) is Some(value) && value > 0L
+          }) else {
+          raise @domain.BadRequest(message="Invalid prepared environments.")
+        }
         if request.state == "ready" &&
           applied == revision &&
           !environments.is_empty() {
-          guard request.environments is Some(prepared) &&
-            prepared.length() == environments.length() &&
-            environments.all(profile => prepared.contains(profile.id)) else {
+          let seen : Map[String, Bool] = Map([])
+          for id in prepared {
+            seen[id] = true
+          }
+          guard seen.length() == prepared.length() &&
+            environments.all(profile => prepared.contains(profile.id)) &&
+            prepared.all(id => {
+              environments.any(profile => profile.id == id) ||
+              (
+                protocol == 2 &&
+                tx.query_opt(
+                  "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND provider_id=? AND current_environment_id IS NOT NULL",
+                  params=[
+                    parse_protocol_int64(id, "Invalid environment identity."),
+                    (row.get_name("provider_id") : Int64),
+                  ],
+                )
+                is Some(_)
+              )
+            }) &&
+            prepared.length() <=
+            environments.length() + (if protocol == 2 { 1 } else { 0 }) else {
             raise Conflict(
-              "Prepare every configured environment before reporting readiness.",
+              "Prepare every current environment and at most one historical environment before reporting readiness.",
             )
           }
         }
@@ -589,11 +631,21 @@ pub fn Coordinator::sync_worker(
         }
         ignore(
           tx.execute(
-            "UPDATE pipeline_worker SET state=?,last_seen_ms=?,applied_revision=?,idle_since_ms=? WHERE id=?",
-            params=[state, now, applied, idle, id],
+            "UPDATE pipeline_worker SET state=?,last_seen_ms=?,applied_revision=?,idle_since_ms=?,environment_protocol=?,prepared_environments_json=? WHERE id=?",
+            params=[
+              state,
+              now,
+              applied,
+              idle,
+              protocol.to_int64(),
+              ToJson::to_json(prepared).stringify(),
+              id,
+            ],
           ),
         )
         {
+          historical_environment_after: request.historical_environment_after,
+          historical_environment: historical,
           environments: if environments.is_empty() {
             None
           } else {
@@ -673,5 +725,31 @@ pub fn Coordinator::arm_ci_worker(
       },
       immediate=true,
     )
+  })
+}
+
+///|
+fn next_historical_environment(
+  tx : @database.DbTransaction,
+  provider_id : Int64,
+  after : Int64?,
+) -> @environment.Profile? raise {
+  let row = tx.query_opt(
+    "SELECT e.id,e.environment_json,e.is_default FROM (\{eligible_provider_jobs}) eligible JOIN pipeline_provider_job_routing route ON route.job_id=eligible.id AND route.provider_id=? JOIN pipeline_provider_environment e ON e.id=route.environment_id WHERE e.current_environment_id IS NOT NULL ORDER BY CASE WHEN ?<0 THEN eligible.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END,e.id LIMIT 1",
+    params=[
+      provider_id,
+      @workflow.format_version.to_int64(),
+      provider_id,
+      provider_id,
+      after.unwrap_or(-1L),
+      after.unwrap_or(-1L),
+    ],
+  )
+  row.map(row => {
+    id: (row.get_name("id") : Int64).to_string(),
+    environment: @json.from_json(
+      @json.parse((row.get_name("environment_json") : String)),
+    ),
+    is_default: false,
   })
 }

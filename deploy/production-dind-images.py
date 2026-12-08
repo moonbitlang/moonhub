@@ -100,29 +100,32 @@ def data_directory(host):
     return os.path.realpath(candidates[0])
 
 
-def check_space(host, image, directory):
+def check_space(host, image, directory, images=None):
     available = os.statvfs(directory)
     free_bytes = available.f_bavail * available.f_frsize
     free_inodes = available.f_favail
     # docker load can temporarily hold the archive and extracted layers together.
-    source = inspect_images([image])[0]
-    revision = (source.get('Config', {}).get('Labels') or {}).get('org.opencontainers.image.revision', '')
-    if not re.fullmatch(r'[0-9a-f]{40}', revision):
-        raise ValueError('Candidate image must have a full production revision label')
-    loaded = docker(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}'], host).splitlines()
-    matching = image in loaded and ((inspect_images([image], host)[0].get('Config', {}).get('Labels') or {})
-                                   .get('org.opencontainers.image.revision') == revision)
     size = 0
-    if not matching:
-        # Containerd's image-inspect Size includes compressed content as well as
-        # unpacked data. History reports each layer's uncompressed bytes on both
-        # image stores, so summing it avoids double-counting the source blobs.
-        sizes = docker(['image', 'history', '--no-trunc', '--human=false', '--format', '{{.Size}}', image]).splitlines()
-        if not sizes or any(not re.fullmatch(r'[0-9]+', value) for value in sizes):
-            raise ValueError('Cannot determine uncompressed image layer sizes')
-        size = sum(map(int, sizes))
-        if size <= 0:
-            raise ValueError('Candidate image must have positive uncompressed layer sizes')
+    for image in sorted(set([image] if images is None else images)):
+        source = inspect_images([image])[0]
+        revision = (source.get('Config', {}).get('Labels') or {}).get('org.opencontainers.image.revision', '')
+        if not re.fullmatch(r'[0-9a-f]{40}', revision):
+            raise ValueError('Candidate image must have a full production revision label')
+        loaded = docker(['image', 'ls', '-aq', '--no-trunc'], host).splitlines()
+        matching = source['Id'] in loaded and ((inspect_images([source['Id']], host)[0].get('Config', {}).get('Labels') or {})
+                                       .get('org.opencontainers.image.revision') == revision)
+        image_size = 0
+        if not matching:
+            # Containerd's image-inspect Size includes compressed content as well as
+            # unpacked data. History reports each layer's uncompressed bytes on both
+            # image stores, so summing it avoids double-counting the source blobs.
+            sizes = docker(['image', 'history', '--no-trunc', '--human=false', '--format', '{{.Size}}', image]).splitlines()
+            if not sizes or any(not re.fullmatch(r'[0-9]+', value) for value in sizes):
+                raise ValueError('Cannot determine uncompressed image layer sizes')
+            image_size = sum(map(int, sizes))
+            if image_size <= 0:
+                raise ValueError('Candidate image must have positive uncompressed layer sizes')
+        size += image_size
     required = 2 * size + RESERVE_BYTES
     print(f'DinD storage {directory}: {free_bytes} bytes and {free_inodes} inodes free; '
           f'uncompressed import size {size} bytes; require {required} bytes and {RESERVE_INODES} inodes.', flush=True)
@@ -132,20 +135,33 @@ def check_space(host, image, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['prepare', 'commit', 'check'])
+    parser.add_argument('operation', choices=['prepare', 'commit', 'check', 'headroom'])
     for name in ['socket', 'image', 'current', 'startup', 'state']:
         parser.add_argument('--' + name, required=True)
+    parser.add_argument('--images-file')
+    parser.add_argument('--protect-file')
     args = parser.parse_args()
+    if args.operation == 'headroom':
+        check_space(args.socket, None, data_directory(args.socket), [])
+        return
     state = load_state(args.state)
-    protected = [args.image, args.current, args.startup]
+    extra = []
+    if args.protect_file:
+        with open(args.protect_file) as source:
+            extra = json.load(source)['protected_images']
+    images = None
+    if args.images_file:
+        with open(args.images_file) as source:
+            images = json.load(source)
+    protected = [args.image, args.current, args.startup] + extra
     if args.operation in ['prepare', 'check']:
         directory = data_directory(args.socket)
-        if args.operation == 'prepare' and state and state['current'] == args.current:
+        if args.operation == 'prepare' and not args.protect_file and state and state['current'] == args.current:
             # The target may not exist yet; only inspect protected installed images.
             prune_images(args.socket, [args.current, args.startup, state['previous']], args.image)
         elif args.operation == 'prepare':
             print('No matching successful-release journal; preserving existing DinD recovery images.', flush=True)
-        check_space(args.socket, args.image, directory)
+        check_space(args.socket, args.image, directory, images)
     else:
         if args.current == args.image:
             if not state or state['current'] != args.image:
@@ -156,7 +172,8 @@ def main():
             previous = args.current
         # Persist before deleting anything, so interrupted cleanup is safe to retry.
         save_state(args.state, args.image, previous)
-        prune_images(args.socket, protected + [previous])
+        if not args.protect_file:
+            prune_images(args.socket, protected + [previous])
 
 
 if __name__ == '__main__':

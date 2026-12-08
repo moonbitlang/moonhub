@@ -69,6 +69,8 @@ jobs:
         run: docker build -f deploy/ubuntu/Dockerfile --target ci-runner -t moonhub-runner:linux-ci-dev .
       - name: Exercise sudo and job-local Docker
         run: node scripts/linux-ci-smoke.cjs
+      - name: Accept managed DinD images
+        run: MOONHUB_MANAGED_REUSE_DEBIAN=1 bash scripts/managed-images-ci.sh
       - name: Verify Ubuntu and Debian runner tools
         run: |
           docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
@@ -96,6 +98,7 @@ jobs:
           set -o pipefail
           release=${GITHUB_SHA:0:12}
           docker save "moonhub:$release" "moonhub-runner:$release" "moonhub-controller:$release" \
+            "moonhub-runner:$release-ubuntu-22.04" "moonhub-runner:$release-ubuntu-24.04" \
             | gzip -1 > "$RUNNER_TEMP/release-images.tar.gz"
           checksum=$(sha256sum "$RUNNER_TEMP/release-images.tar.gz")
           echo "checksum=${checksum%% *}" >> "$GITHUB_OUTPUT"
@@ -309,6 +312,8 @@ jobs:
             scripts/github-deploy-test.cjs \
             scripts/moonbit-install-test.cjs \
             scripts/production-deploy-test.cjs \
+            scripts/production-dind-test.cjs \
+            scripts/production-managed-dind-test.cjs \
             scripts/shared-build-test.cjs \
             scripts/shared-host-test.cjs
       - name: Test pipeline Compose configuration

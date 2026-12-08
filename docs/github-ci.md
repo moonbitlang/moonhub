@@ -37,6 +37,9 @@ from the candidate's Git archive with the same Bake recipe as production. It
 loads those images into the CI runner's local Docker store, tests HTTP and Git
 SSH on the Web/SSH image, and checks the tools in the Debian runner image. It
 also checks the Ubuntu runner environments, including job-local Docker.
+The managed-image acceptance step tests all three real distribution images and
+reuses the Debian production image. Release archives contain five images: Web,
+Controller, Debian 12 Runner and Ubuntu 22.04/24.04 Runners.
 With `RELEASE_IMAGE_PUBLISH=1`, a separate job in the protected `release-images`
 environment publishes the tested image archive to ECR. See
 [the rollout guide](../deploy/github-cd.md#opt-in-release-images-from-ci).
@@ -181,3 +184,13 @@ The Development required gate includes the structured-diff and Files changed
 workspace Playwright suites (including the 3,000-file fixture), and native
 migration, Viewed, Git index and pure diff regressions. The diff worker is built
 before the native suites that exercise its protocol and context capabilities.
+
+Managed DinD image changes also run `managed-dind-images.yml` on PRs. Its path
+check covers Dockerfiles, deployment scripts, Runner/Provider/Pipeline sources,
+standalone runner inputs and workflow configuration. The job succeeds without a
+container build when none of those paths changed; otherwise it builds and runs
+real Debian 12, Ubuntu 22.04 and Ubuntu 24.04 task acceptance, and its result gates
+`Development required`. Deployment regressions run in the Linux PR job. Release
+CI runs the same `scripts/managed-images-ci.sh` tool inside the existing Docker
+SSH check, preserving all six aggregate checks and exact development SHA
+verification. These tests never operate on production tasks or deploy a PR.

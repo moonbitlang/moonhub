@@ -17,9 +17,15 @@ FROM base AS build
 COPY . .
 COPY --from=assets /src/assets/ /src/assets/
 # Use Clang for large MoonBit-generated C translation units in release builds.
-RUN --network=none mkdir -p /out && cc -std=c11 -O2 -Wall -Wextra -Werror runner/step-launcher.c -o /out/moonhub-runner-step \
-    && MOON_CC=clang moon build --target native --release --deny-warn -j 1 \
-       . cmd/moonhub-runner cmd/moonhub-diff-worker
+RUN --network=none MOON_CC=clang moon build --target native --release --deny-warn -j 1 \
+    . cmd/moonhub-diff-worker
+
+# Runner and controller images compile only their standalone entry point.
+FROM base AS runner-build
+COPY . .
+RUN --network=none mkdir -p /out \
+    && cc -std=c11 -O2 -Wall -Wextra -Werror runner/step-launcher.c -o /out/moonhub-runner-step \
+    && MOON_CC=clang moon build --target native --release --deny-warn -j 1 cmd/moonhub-runner
 
 # Offline Linux runtime checks use the same dependency base as the runner.
 FROM base AS action-runtime-check
@@ -28,6 +34,7 @@ COPY runner/actions/*.mjs ./
 CMD ["node", "--test", "runtime.test.mjs"]
 
 FROM base AS runner-environment
+LABEL io.moonhub.runner.environment="debian-12"
 RUN groupadd --gid 10001 runner \
     && useradd --uid 10001 --gid runner --create-home runner \
     && mkdir /workspace && chown runner:runner /workspace
@@ -36,14 +43,16 @@ USER 10001:10001
 WORKDIR /workspace
 
 FROM runner-environment AS runner
-COPY --from=build /src/_build/native/release/build/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
-COPY --from=build /out/moonhub-runner-step /usr/local/bin/moonhub-runner-step
+COPY --from=runner-build /src/_build/native/release/build/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
+COPY --from=runner-build /out/moonhub-runner-step /usr/local/bin/moonhub-runner-step
 COPY --from=base /opt/moonhub-actions/node_modules /usr/local/lib/moonhub/actions/node_modules
 COPY runner/actions/*.mjs /usr/local/lib/moonhub/actions/
 
 COPY LICENSE /usr/share/doc/moonhub/LICENSE
 COPY LICENSE /usr/share/doc/moonhub/rabbita-LICENSE
 ENTRYPOINT ["/usr/local/bin/moonhub-runner", "execute"]
+
+COPY --chmod=0644 scripts/managed-image-acceptance.cjs /usr/local/lib/moonhub/acceptance/managed-image.cjs
 
 FROM runner AS runner-selfhost
 
@@ -61,7 +70,7 @@ ENTRYPOINT ["/usr/local/bin/moonhub-provider-entrypoint"]
 
 # Standalone Docker controller. ASG users additionally supply AWS CLI.
 FROM base AS runner-controller
-COPY --from=build /src/_build/native/release/build/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
+COPY --from=runner-build /src/_build/native/release/build/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
 COPY LICENSE /usr/share/doc/moonhub/LICENSE
 WORKDIR /var/lib/moonhub-runner
 ENTRYPOINT ["/usr/local/bin/moonhub-runner", "run"]

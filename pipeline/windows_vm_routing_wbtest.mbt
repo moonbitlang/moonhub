@@ -109,6 +109,8 @@ async test "Windows VM claims require isolation and route standard labels when e
     })
     let worker_id = @protocol.parse_decimal(worker.id).unwrap()
     let ready : @protocol.WorkerSyncRequest = {
+      historical_environment_after: None,
+      environment_protocol: None,
       version: 1,
       state: "ready",
       applied_revision: "1",

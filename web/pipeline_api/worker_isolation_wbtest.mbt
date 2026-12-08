@@ -114,12 +114,33 @@ async test "isolation HTTP acknowledgement requires the live outside controller 
       200,
     )
     let snapshot = c.runtime.sync_worker("c".repeat(64), {
+      historical_environment_after: None,
+      environment_protocol: None,
       environments: None,
       version: 1,
       state: "starting",
       applied_revision: "1",
     })
     assert_eq(snapshot.isolation_revision, Some("1"))
+    for protocol in [1, 2] {
+      let request : Json = {
+        "version": 1,
+        "state": "starting",
+        "applied_revision": "1",
+        "environment_protocol": ToJson::to_json(protocol),
+        "historical_environment_after": "0",
+      }
+      let (status, response) = @web_testkit.runner_post_json(
+        port,
+        "/workers/sync",
+        request.stringify(),
+        token="c".repeat(64),
+      )
+      assert_eq(status, 200)
+      let snapshot : @protocol.WorkerSnapshot = @json.from_json(response)
+      assert_eq(snapshot.historical_environment_after, Some("0"))
+      assert_true(snapshot.historical_environment is None)
+    }
     c.runtime.drain_worker(
       "b".repeat(64),
       @protocol.parse_decimal(worker.id).unwrap(),

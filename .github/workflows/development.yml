@@ -16,7 +16,7 @@ jobs:
   linux:
     name: Development Linux tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       MOONHUB_RELEASE_GH: '1'
     steps:
@@ -63,9 +63,14 @@ jobs:
         run: |
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
+            scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
       - name: Test pipeline scheduling
         run: moon test --target native --strip -j 1 --deny-warn pipeline pipeline/runtime
+      - name: Test managed runner environments
+        run: |
+          moon build --target native --strip -j 1 --deny-warn cmd/moonhub-runner
+          node scripts/managed-runner-smoke.cjs --environments
       - name: Test implicit checkout and Git tree history
         run: |
           npm ci --prefix runner/actions --ignore-scripts --no-audit --no-fund
@@ -88,10 +93,15 @@ jobs:
     with:
       repository-navigation-only: true
 
+  managed-images:
+    uses: ./.github/workflows/managed-dind-images.yml
+    with:
+      changed-only: true
+
   required:
     name: Development required
     if: ${{ always() }}
-    needs: [linux, frontend]
+    needs: [linux, frontend, managed-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -99,6 +109,8 @@ jobs:
         env:
           LINUX_RESULT: ${{ needs.linux.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
+          MANAGED_IMAGES_RESULT: ${{ needs.managed-images.result }}
         run: |
           test "$LINUX_RESULT" = success
           test "$FRONTEND_RESULT" = success
+          test "$MANAGED_IMAGES_RESULT" = success

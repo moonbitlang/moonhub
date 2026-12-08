@@ -39,18 +39,27 @@ production. Use the same ECR prefix in release CI and on the target host.
    `Docker SSH` job uploads the tested images as a seven-day artifact. The
    protected publisher verifies the archive checksum, loads the same images
    and pushes `SHA-RUN_ID-RUN_ATTEMPT` tags. Publication uses a new tag on a
-   rerun. Rerun all jobs if the archive expires. The release gate requires all
+   rerun. The five images are Web, Controller and the Debian 12, Ubuntu 22.04
+   and Ubuntu 24.04 runners. Ubuntu runners share the Runner repository and
+   append `-ubuntu-22.04` or `-ubuntu-24.04` to the batch tag. Debian acceptance
+   reuses the production image from Bake; it never rebuilds that tag.
+   Rerun all jobs if the archive expires. The release gate requires all
    six checks plus publication when enabled.
 3. On a deployment test host, give the instance role `ecr:GetAuthorizationToken`
    and `ecr:DescribeImages`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`
    on the release repositories. Configure `MOONHUB_RELEASE_ECR_PREFIX` in its
    `production.env`, check out the validated SHA, and exercise
    `deploy/production.sh pull-release RUN_ID-RUN_ATTEMPT`. The command resolves
-   the three immutable tags, pulls by digest, verifies Linux AMD64 and the full
-   revision, and records the set in the controller state's `release-images`
+   the three core tags plus the variants required by the installed DinD ownership
+   policy, always including Debian. It pulls by digest, verifies Linux AMD64,
+   the full revision and the actual build arguments recorded in image labels,
+   and records the set in the controller state's `release-images`
    directory. Retrying the same batch reuses its recorded digests. A newly
    verified batch for the same SHA gets its own record and local image tags.
    Keep this directory with controller state for recovery.
+   Receipts include `environment_digests`; older receipts are backfilled from
+   the same immutable batch tags. Missing or invalid variants fail before any
+   service pause. Host-local build settings do not describe CI artifacts.
 4. For the production cutover, grant the Web instance role the same ECR read
    access, configure its prefix, and install the updated root-owned host wrapper.
    Publish the tracked SSM document as version 2 and keep version 1 available.
@@ -59,6 +68,9 @@ production. Use the same ECR prefix in release CI and on the target host.
    forwards the successful publisher's run and attempt via SSM. The host pulls
    the full pinned set before waiting for tasks and performing the switch. To
    check that batch from the host, run `deploy/production.sh status RUN_ID-RUN_ATTEMPT`.
+   Installed DinD controllers use the same preflight, acceptance, transactional
+   switch and interrupted-release recovery as EC2 builds. Manifests and local
+   image tags distinguish batches; status checks the requested SHA and batch.
 
 CI image mode fails before the switch if publication or image verification is
 missing. Restore the EC2 build route by setting `PRODUCTION_IMAGE_SOURCE=ec2`

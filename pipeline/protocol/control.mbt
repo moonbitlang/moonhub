@@ -105,6 +105,8 @@ pub(all) struct WorkerRegistration {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct WorkerSyncRequest {
+  historical_environment_after : String?
+  environment_protocol : Int32?
   environments : Array[String]?
   version : Int32
   state : String
@@ -142,6 +144,8 @@ pub(all) struct ProviderSnapshot {
 ///|
 #derive(Debug, ToJson, FromJson)
 pub(all) struct WorkerSnapshot {
+  historical_environment_after : String?
+  historical_environment : @environment.Profile?
   environments : Array[@environment.Profile]?
   version : Int32
   provider_id : String

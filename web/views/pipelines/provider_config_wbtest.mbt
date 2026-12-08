@@ -173,6 +173,8 @@ async test "managed provider HTTP registration and runtime settings enforce sepa
     assert_true(error.contains("&lt;bad&gt;"))
     assert_true(!error.contains("<bad>"))
     let ready : @protocol.WorkerSyncRequest = {
+      historical_environment_after: None,
+      environment_protocol: None,
       environments: None,
       version: 1,
       state: "ready",
