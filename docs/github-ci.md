@@ -37,6 +37,8 @@ from the candidate's Git archive with the same Bake recipe as production. It
 loads those images into the CI runner's local Docker store, tests HTTP and Git
 SSH on the Web/SSH image, and checks the tools in the Debian runner image. It
 also checks the Ubuntu runner environments, including job-local Docker.
+The protected `release-images` environment can publish the tested images to ECR
+when `RELEASE_IMAGE_PUBLISH=1`. See [the rollout guide](../deploy/github-cd.md#opt-in-release-images-from-ci).
 
 `Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
 the Windows worker and legacy task image and verify shells, Actions, process

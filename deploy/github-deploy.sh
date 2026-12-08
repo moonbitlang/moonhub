@@ -2,8 +2,12 @@
 # Installed root-owned on moonhub-web; invoked only by the scoped SSM document.
 set -Eeuo pipefail
 umask 077
-[[ $# = 1 && $1 =~ ^[0-9a-f]{40}$ ]] || { printf 'Expected a full commit SHA.\n' >&2; exit 2; }
+[[ $# -ge 1 && $# -le 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { printf 'Expected a full commit SHA.\n' >&2; exit 2; }
 revision=$1
+shift
+if [ "$#" = 1 ]; then
+  [[ "$1" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || { printf 'Invalid release image set.\n' >&2; exit 2; }
+fi
 exec 9>/run/lock/moonhub-github-deploy.lock
 flock -w 3600 9
 mkdir -p /var/log/moonhub
@@ -41,9 +45,13 @@ git merge --ff-only "$revision"
 set -a
 . deploy/production.env
 set +a
-# Build the checked revision, then let active tasks finish before
+# Prepare images for the checked revision, then let active tasks finish before
 # the switch. The production script still checks atomically when pausing claims.
-./deploy/production.sh build
+if [ "$#" = 1 ]; then
+  ./deploy/production.sh pull-release "$1"
+else
+  ./deploy/production.sh build
+fi
 deadline=$((SECONDS + 1200))
 while :; do
   active=$(docker exec -i --user git "$MOONHUB_COMPOSE_PROJECT_NAME-web-1" node --no-warnings - < deploy/active-attempts.cjs)
@@ -53,12 +61,18 @@ while :; do
   printf 'Waiting for %s active pipeline attempts before switching.\n' "$active"
   sleep 15
 done
-./deploy/production.sh upgrade
+./deploy/production.sh upgrade "$@"
 ./deploy/production.sh status
 # Verify both application roles use images built from this exact commit.
+if [ "$#" = 1 ]; then
+  expected_image=$(docker image inspect --format '{{.Id}}' "moonhub:${revision:0:12}")
+fi
 for service in web ssh; do
   container=$MOONHUB_COMPOSE_PROJECT_NAME-$service-1
   [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$revision" ]
+  if [ "$#" = 1 ]; then
+    [ "$(docker inspect --format '{{.Image}}' "$container")" = "$expected_image" ]
+  fi
   [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ]
 done
 [ "$(systemctl is-active moonhub-runner-controller.service)" = active ]

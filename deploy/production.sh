@@ -26,6 +26,8 @@ BUILDER=${MOONHUB_BUILD_CONTAINER:-$PROJECT-buildkit}
 CACHE=${MOONHUB_BUILD_CACHE:-$PROJECT-buildkit-cache}
 BUILDER_LABEL=${MOONHUB_BUILD_OWNER:-$PROJECT}
 CONTROLLER_STAGE=''
+IMAGE_AUTH_DIR=''
+IMAGE_RECEIPT_STAGE=''
 PROVIDER_STATE_FILE=''
 RESTORE_PROVIDER=0
 BUILDX=''
@@ -36,6 +38,8 @@ cleanup() {
   if [ "$BUILD_STARTED" = 1 ]; then docker stop "$BUILDER" >/dev/null 2>&1 || true; fi
   if [ -n "$BUILDX" ]; then docker buildx rm "$BUILDX" >/dev/null 2>&1 || true; fi
   if [ -n "$CONTROLLER_STAGE" ]; then rm -rf -- "$CONTROLLER_STAGE"; fi
+  if [ -n "$IMAGE_AUTH_DIR" ]; then rm -rf -- "$IMAGE_AUTH_DIR"; fi
+  if [ -n "$IMAGE_RECEIPT_STAGE" ]; then rm -f -- "$IMAGE_RECEIPT_STAGE"; fi
   if [ "$RESTORE_PROVIDER" = 1 ] && ! restore_provider; then
     printf 'Provider pause state could not be restored; recovery journal: %s\n' "$PROVIDER_STATE_FILE" >&2
     result=1
@@ -104,6 +108,59 @@ publish() {
   "$AWS" ecr get-login-password --region "$MOONHUB_AWS_REGION" | docker login --username AWS --password-stdin "$registry"
   docker tag "$LOCAL_RUNNER_IMAGE" "$TASK_IMAGE"
   docker push "$TASK_IMAGE"
+}
+pull_release() {
+  local image_set=$1 prefix=${MOONHUB_RELEASE_ECR_PREFIX:?Set the release ECR prefix in production.env}
+  [[ "$image_set" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || { printf 'Invalid release image set.\n' >&2; return 1; }
+  [[ "$prefix" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/moonhub-release$ ]] || {
+    printf 'Invalid release ECR prefix.\n' >&2; return 1;
+  }
+  local registry=${prefix%%/*} repository_prefix=${prefix#*/}
+  local receipt_dir=$STATE/release-images receipt tag=$REVISION-$image_set
+  receipt=$receipt_dir/$REVISION.json
+  local name digest reference local_image
+  local format='{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
+  local -a references=() local_images=("$WEB_IMAGE" "$LOCAL_RUNNER_IMAGE" "$CONTROLLER_IMAGE")
+  clean_checkout
+  for name in web runner controller; do
+    if [ -f "$receipt" ]; then
+      digest=$(jq -er --arg prefix "$prefix" --arg name "$name" 'select(.prefix == $prefix) | .digests[$name]' "$receipt")
+    else
+      digest=$("$AWS" ecr describe-images --no-paginate --region "$MOONHUB_AWS_REGION" \
+        --registry-id "${registry%%.*}" --repository-name "$repository_prefix/$name" --image-ids "imageTag=$tag" \
+        --query 'imageDetails[0].imageDigest' --output text)
+    fi
+    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf 'Invalid %s release digest.\n' "$name" >&2; return 1; }
+    reference=$prefix/$name@$digest
+    if ! docker image inspect "$reference" >/dev/null 2>&1; then
+      if [ -z "$IMAGE_AUTH_DIR" ]; then
+        IMAGE_AUTH_DIR=$(mktemp -d /tmp/moonhub-release-auth.XXXXXX)
+        "$AWS" ecr get-login-password --region "$MOONHUB_AWS_REGION" | \
+          docker --config "$IMAGE_AUTH_DIR" login --username AWS --password-stdin "$registry"
+      fi
+      docker --config "$IMAGE_AUTH_DIR" pull --platform linux/amd64 "$reference"
+    fi
+    [ "$(docker image inspect -f "$format" "$reference")" = "linux/amd64 $REVISION" ] || {
+      printf 'Release image platform or source revision does not match: %s\n' "$reference" >&2; return 1;
+    }
+    references+=("$reference")
+  done
+  if [ ! -f "$receipt" ]; then
+    install -d -m 700 "$receipt_dir"
+    IMAGE_RECEIPT_STAGE=$(mktemp "$receipt_dir/.release.XXXXXX")
+    jq -n --arg prefix "$prefix" --arg tag "$tag" --arg web "${references[0]#*@}" \
+      --arg runner "${references[1]#*@}" --arg controller "${references[2]#*@}" \
+      '{prefix: $prefix, tag: $tag, digests: {web: $web, runner: $runner, controller: $controller}}' > "$IMAGE_RECEIPT_STAGE"
+    mv "$IMAGE_RECEIPT_STAGE" "$receipt"
+    IMAGE_RECEIPT_STAGE=''
+  fi
+  local i
+  for i in "${!references[@]}"; do
+    local_image=${local_images[i]}
+    docker tag "${references[i]}" "$local_image"
+    printf 'Prepared %s from %s\n' "$local_image" "${references[i]}"
+  done
+  TASK_IMAGE=${references[1]}
 }
 web_deploy() {
   local settings
@@ -182,8 +239,12 @@ install_controller() {
 }
 upgrade() {
   clean_checkout
-  build
-  publish
+  if [ "$#" = 1 ]; then
+    pull_release "$1"
+  else
+    build
+    publish
+  fi
   prepare_controller
   web_deploy check-oidc
   discover_dind
@@ -266,8 +327,9 @@ case "${1:-help}" in
     ;;
   build) build ;;
   publish) publish ;;
+  pull-release) [ "$#" = 2 ] || exit 2; pull_release "$2" ;;
   controller) install_controller ;;
-  upgrade) upgrade ;;
+  upgrade) shift; [ "$#" -le 1 ] || exit 2; upgrade "$@" ;;
   status)
     web_deploy status
     systemctl show "$SERVICE" -p ActiveState -p SubState
@@ -280,5 +342,5 @@ case "${1:-help}" in
         --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json"
     fi
     ;;
-  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | controller | upgrade | status\n';;
+  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | status\n';;
 esac

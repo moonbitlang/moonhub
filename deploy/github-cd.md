@@ -18,6 +18,49 @@ The release that introduces schema 63 must upgrade Web and the SSH receive
 hooks together. The hooks enqueue comparison refreshes when public refs change.
 The Web worker reconciles open merge requests after the migration.
 
+## Opt-in release images from CI
+
+The default `PRODUCTION_IMAGE_SOURCE=ec2` uses the existing EC2 build path and
+SSM document version 1. The registry path can be tested before enabling it for
+production. Use the same ECR prefix in release CI and on the target host.
+
+1. Provision three private ECR repositories with immutable tags under
+   `moonhub-release/web`, `moonhub-release/runner` and `moonhub-release/controller`.
+   Retain the deployed digests and the images needed for rollback. Keep the
+   existing `moonhub-runner` repository for the EC2 build mode.
+2. Create the GitHub environment `release-images` with selected release branch
+   policies and required reviewers, with self-review disabled. Bind a dedicated
+   AWS OIDC role to this repository's `release-images` environment subject and
+   `sts.amazonaws.com` audience. Allow `ecr:GetAuthorizationToken` and the ECR
+   layer upload, layer availability, `DescribeRepositories` and `PutImage` actions
+   scoped to the three release repositories. Configure `AWS_RELEASE_IMAGE_ROLE_ARN`,
+   `AWS_REGION` and `RELEASE_ECR_PREFIX` in that environment, then set the repository variable
+   `RELEASE_IMAGE_PUBLISH=1`. A successful `Docker SSH` job pushes the tested
+   images with `SHA-RUN_ID-RUN_ATTEMPT` tags after checking development ancestry.
+   A rerun that rebuilds the images uses a new tag. The aggregate gate still
+   requires all six checks.
+3. On a deployment test host, give the instance role `ecr:GetAuthorizationToken`
+   and `ecr:DescribeImages`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`
+   on the release repositories. Configure `MOONHUB_RELEASE_ECR_PREFIX` in its
+   `production.env`, check out the validated SHA, and exercise
+   `deploy/production.sh pull-release RUN_ID-RUN_ATTEMPT`. The command resolves
+   the three immutable tags, pulls by digest, verifies Linux AMD64 and the full
+   revision, and records the set in the controller state's `release-images`
+   directory. A retry of that SHA uses the recorded digests even if release CI
+   reruns. Keep this directory with controller state for recovery.
+4. For the production cutover, grant the Web instance role the same ECR read
+   access, configure its prefix, and install the updated root-owned host wrapper.
+   Publish the tracked SSM document as version 2 and keep version 1 available.
+   When enabling the repository variable `PRODUCTION_IMAGE_SOURCE=ci`, use a
+   SHA with successful release CI that includes the ECR publish step. The check
+   forwards the successful Docker job's run and attempt via SSM. The host pulls
+   the full pinned set before waiting for tasks and performing the switch.
+
+CI image mode fails before the switch if publication or image verification is
+missing. Restore the EC2 build route by setting `PRODUCTION_IMAGE_SOURCE=ec2`
+and dispatching a production retry. This selects SSM version 1. To roll back an
+already deployed release, use the existing Web and controller backups.
+
 ## Retired outbound mirror
 
 Disable this repository's MoonHub outbound mirror to
@@ -38,7 +81,8 @@ require separate verification; editing this documentation does not perform them.
 - GitHub environment `production`, allowing deployment from `production` only.
 - Environment variables `AWS_REGION`, `AWS_DEPLOY_INSTANCE_ID` and
   `AWS_DEPLOY_ROLE_ARN`; no stored AWS access keys.
-- SSM command document `MoonHub-Deploy`, pinned to version `1` in Actions.
+- SSM command document `MoonHub-Deploy`, pinned to version `1` for EC2 builds
+  and version `2` for CI-built images.
   The role can send only this document to this Web instance and read command
   invocation status. It cannot send arbitrary shell documents or modify IAM.
 - Root-owned `/usr/local/sbin/moonhub-github-deploy`, installed from
@@ -58,9 +102,10 @@ It verifies Web/SSH image revision labels and health, the controller and public
 login endpoint before reporting success. A deployment failure remains
 a failed Actions run; existing upgrade failure recovery still applies.
 
-After GitHub CI passes, the wrapper builds on EC2, then waits up to 20 minutes
-for active pipeline attempts (including other repositories) to finish before
-invoking the upgrade. The production script atomically refuses to switch if
+After GitHub CI passes, the wrapper builds on EC2 in the default mode or pulls
+the checked release images in CI image mode. It then waits up to 20 minutes for
+active pipeline attempts (including other repositories) to finish before invoking
+the upgrade. The production script atomically refuses to switch if
 another attempt started in the meantime. It then pauses every provider,
 including any Docker/DinD provider, waits for cleanup, and restores each original
 pause state on success or failure. Ready workers in unchanged secondary providers

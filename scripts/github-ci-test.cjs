@@ -64,7 +64,13 @@ test('only production pushes or manual retries can deploy after release verifica
   assert.match(production, /    uses: \.\/\.github\/workflows\/deploy.yml/);
   assert.match(ci, /on:\n  push:\n    branches: \['codex\/release\/\*\*'\]/);
   assert.match(ci, /Require a commit from development[\s\S]*compare\/\$GITHUB_SHA\.\.\.development/);
-  assert.doesNotMatch(ci, /id-token: write|uses: .*deploy\.yml/);
+  assert.doesNotMatch(ci, /uses: .*deploy\.yml/);
+  const docker = ci.match(/^  docker-ssh:\n([\s\S]*?)(?=^  windows-runner:)/m)?.[1];
+  assert.ok(docker);
+  assert.equal([...ci.matchAll(/id-token: write/g)].length, 1);
+  assert.match(docker, /environment: .*RELEASE_IMAGE_PUBLISH.*'release-images'.*'release-validation'/);
+  assert.match(docker, /id-token: write/);
+  assert.match(docker, /Verify Ubuntu and Debian runner tools[\s\S]*Check publication eligibility[\s\S]*Publish release images to ECR/);
   assert.match(deploy, /on:\n  workflow_call:/);
   assert.doesNotMatch(deploy, /^  (push|pull_request|workflow_dispatch):/m);
   assert.doesNotMatch(deploy, /^\s+ref:/m, 'deployment must check out the production push commit');
@@ -81,26 +87,86 @@ case "$*" in
     case "$*" in
       *"head_sha=$GITHUB_SHA"*"event=push"*"status=success"*'startswith("codex/release/")'*)
         [ "$PROBE" != api-error ] || exit 1
-        [ "$PROBE" = empty ] || echo 123
+        [ "$PROBE" = empty ] || printf '123\\t2\\n'
         ;;
       *) exit 1 ;;
     esac
     ;;
   *actions/runs/123/jobs*'name == "CI required" and .conclusion == "success"'*)
-    [ "$PROBE" != success ] || echo "CI required"
+    [ "$PROBE" = failed-job ] || echo "CI required"
+    ;;
+  *actions/runs/123/jobs*'filter=all'*'Publish release images to ECR'*)
+    case "$PROBE" in
+      ci-missing) ;;
+      ci-future) printf '3\\ttrue\\n' ;;
+      ci-replaced) printf '1\\ttrue\\n2\\tfalse\\n' ;;
+      *) printf '1\\ttrue\\n' ;;
+    esac
+    ;;
+  *actions/runs/123*)
+    [ "$PROBE" = ci-restarted ] || echo 2
     ;;
   *) exit 1 ;;
 esac
 `, { mode: 0o755 });
-    for (const probe of ['success', 'empty', 'failed-job', 'api-error']) {
+    const output = path.join(fixture, 'output');
+    for (const probe of ['success', 'empty', 'failed-job', 'api-error', 'ci-success', 'ci-missing', 'ci-future', 'ci-replaced', 'ci-restarted']) {
+      fs.writeFileSync(output, '');
       const { status } = spawnSync('bash', ['-c', script], {
         env: {
           ...process.env, PATH: fixture + ':' + process.env.PATH, PROBE: probe,
-          GITHUB_REPOSITORY: 'moonbitlang/moonhub', GITHUB_SHA: 'a'.repeat(40),
+          GITHUB_REPOSITORY: 'moonbitlang/moonhub', GITHUB_SHA: 'a'.repeat(40), GITHUB_OUTPUT: output,
+          PRODUCTION_IMAGE_SOURCE: probe.startsWith('ci-') ? 'ci' : 'ec2',
         },
       });
-      assert.equal(status === 0, probe === 'success', probe);
+      assert.equal(status === 0, ['success', 'ci-success'].includes(probe), probe);
+      assert.equal(fs.readFileSync(output, 'utf8'), probe === 'ci-success' ? 'image_set=123-1\n' : '');
     }
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('release publishing requires the tested checkout and uses one immutable tag per attempt', () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ecr-publish-'));
+  const log = path.join(fixture, 'docker.log');
+  try {
+    fs.writeFileSync(path.join(fixture, 'git'), '#!/bin/sh\nprintf "%s\\n" "$CHECKED_OUT_SHA"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(fixture, 'aws'), `#!/bin/sh
+case "$2" in
+  describe-repositories) printf '%s\n' "$IMMUTABLE_REPOS" ;;
+  get-login-password) printf '%s\n' fixture-password ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    fs.writeFileSync(path.join(fixture, 'docker'), `#!/bin/sh
+printf '%s\n' "$*" >> "$TEST_LOG"
+case "$1" in
+  image) printf 'linux/amd64 %s\n' "$BUILT_SHA" ;;
+  login) read -r password && [ "$password" = fixture-password ] ;;
+esac
+`, { mode: 0o755 });
+    const sha = 'a'.repeat(40);
+    const prefix = '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release';
+    const publish = (extra = {}) => {
+      fs.writeFileSync(log, '');
+      return spawnSync('bash', ['deploy/publish-release-images.sh'], { cwd: root, encoding: 'utf8', env: {
+        ...process.env, PATH: `${fixture}:${process.env.PATH}`, TEST_LOG: log, RELEASE_ECR_PREFIX: prefix,
+        GITHUB_SHA: sha, CHECKED_OUT_SHA: sha, BUILT_SHA: sha, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', IMMUTABLE_REPOS: '3', ...extra,
+      } });
+    };
+    for (const extra of [{ CHECKED_OUT_SHA: 'wrong' }, { BUILT_SHA: 'wrong' }, { RELEASE_ECR_PREFIX: 'other-registry.invalid' },
+      { GITHUB_RUN_ATTEMPT: 'bad' }, { IMMUTABLE_REPOS: '2' }]) {
+      const rejected = publish(extra);
+      assert.notEqual(rejected.status, 0, JSON.stringify(extra));
+      assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /(?:login|push) /);
+    }
+    const result = publish();
+    assert.equal(result.status, 0, result.stderr);
+    const commands = fs.readFileSync(log, 'utf8').trimEnd().split('\n');
+    assert.equal(commands.filter(line => line.startsWith('image inspect ')).length, 3);
+    assert.deepEqual(commands.filter(line => line.startsWith('push ')), ['web', 'runner', 'controller']
+      .map(role => `push ${prefix}/${role}:${sha}-123-2`));
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }

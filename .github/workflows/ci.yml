@@ -47,6 +47,10 @@ jobs:
     name: Docker SSH
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    environment: ${{ github.repository == 'moonbitlang/moonhub' && vars.RELEASE_IMAGE_PUBLISH == '1' && 'release-images' || 'release-validation' }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -77,6 +81,25 @@ jobs:
             index("ID=ubuntu") != null and index("VERSION_ID=\"22.04\"") != null)' <<< "$probe"
           bash scripts/linux-runner-tools-smoke.sh \
             moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04 "moonhub-runner:${GITHUB_SHA:0:12}"
+      - name: Check publication eligibility
+        id: publish
+        if: github.repository == 'moonbitlang/moonhub' && vars.RELEASE_IMAGE_PUBLISH == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...development" --jq .status)
+          test "$status" = ahead || test "$status" = identical
+          echo 'eligible=true' >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.publish.outputs.eligible == 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_IMAGE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Publish release images to ECR
+        if: steps.publish.outputs.eligible == 'true'
+        env:
+          RELEASE_ECR_PREFIX: ${{ vars.RELEASE_ECR_PREFIX }}
+        run: bash deploy/publish-release-images.sh
 
   windows-runner:
     name: Windows runner (${{ matrix.os }})

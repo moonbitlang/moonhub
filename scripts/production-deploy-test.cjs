@@ -156,7 +156,16 @@ if(a[0]==='-H'){
  else if(a[0]==='ps' && process.env.TEST_DIND_BUSY==='1')console.log('task-container');
  process.exit(0);
 }
-if(a[0]==='image'){if(fs.existsSync(process.env.TEST_BUILT))console.log(process.env.TEST_REVISION);else process.exit(1);}
+if(a[0]==='--config'){
+ if(a[2]==='login')fs.readFileSync(0);
+ if(a[2]==='pull' && a.at(-1).includes('/controller@') && process.env.TEST_PULL_FAIL==='1')process.exit(1);
+}
+else if(a[0]==='image'){
+ if(a.at(-1).includes('@sha256:')){
+  if(!a.includes('-f'))process.exit(1);
+  console.log('linux/amd64 '+(process.env.TEST_RELEASE_MISMATCH==='1'?'wrong-revision':process.env.TEST_REVISION));
+ }else if(fs.existsSync(process.env.TEST_BUILT))console.log(process.env.TEST_REVISION);else process.exit(1);
+}
 else if(a[0]==='info')console.log('linux/x86_64');
 else if(a[0]==='inspect')process.exit(1);
 else if(a[0]==='create')console.log('controller-extract');
@@ -245,16 +254,20 @@ if(a[0]==='start'||a[0]==='restart')fs.writeFileSync(process.env.TEST_SERVICE_ST
   fs.writeFileSync(path.join(root,'bin/aws'),`#!${process.execPath}
 const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite'),a=process.argv.slice(2);
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['aws',...a])+String.fromCharCode(10));
-if(a[0]==='ecr')console.log('fake-registry-password');
+if(a[0]==='ecr' && a[1]==='describe-images'){
+ const role=a[a.indexOf('--repository-name')+1].split('/')[1];
+ console.log('sha256:'+({web:'a',runner:'b',controller:'c'})[role].repeat(64));
+}
+else if(a[0]==='ecr')console.log('fake-registry-password');
 else if(a[0]==='autoscaling'){
  console.log(JSON.stringify({AutoScalingGroups:['on','spot'].map(name=>({AutoScalingGroupName:name,DesiredCapacity:process.env.TEST_ASG_BUSY==='1'?1:0,Instances:process.env.TEST_ASG_BUSY==='1'?[{InstanceId:'idle'}]:[]}))}));
 }
 `,{mode:0o755});
-  function runUpgrade(extra={}) {
+  function runUpgrade(extra={}, args=[]) {
     fs.writeFileSync(log,'');
     if(extra.TEST_SERVICE_INACTIVE==='1')fs.rmSync(serviceState,{force:true});
     else fs.writeFileSync(serviceState,extra.TEST_SERVICE_ACTIVATING==='1'?'activating':'active');
-    const result=spawnSync('bash',['deploy/production.sh','upgrade'],{cwd:fixture,env:{...upgradeEnv,...extra},encoding:'utf8',timeout:10000});
+    const result=spawnSync('bash',['deploy/production.sh','upgrade',...args],{cwd:fixture,env:{...upgradeEnv,...extra},encoding:'utf8',timeout:10000});
     return {...result,calls:fs.readFileSync(log,'utf8').trim().split(String.fromCharCode(10)).filter(Boolean).map(JSON.parse)};
   }
   const paused=()=>upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=1').get().paused;
@@ -272,6 +285,26 @@ else if(a[0]==='autoscaling'){
   assert.ok(pauseIndex>upgraded.calls.findIndex(a=>a[0]==='push'),'paused claims during image publication');
   assert.ok(pauseIndex>upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='stop'),'temporary pause retired idle workers');
   assert.ok(upgraded.calls.findIndex(a=>a.includes('restore'))<upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='start'));
+  const releaseEnv = {MOONHUB_RELEASE_ECR_PREFIX:'123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release'};
+  const receipt = path.join(controllerState,'release-images',revision+'.json');
+  for (const failure of [{TEST_PULL_FAIL:'1'}, {TEST_RELEASE_MISMATCH:'1'}]) {
+    const rejected = runUpgrade({...releaseEnv,...failure}, ['123-2']);
+    assert.notEqual(rejected.status,0);
+    assert.ok(!rejected.calls.some(a=>a.includes('pause-all') || a[0]==='web-upgrade' || a[0]==='tag'));
+    assert.ok(!fs.existsSync(receipt));
+  }
+  const pulled = runUpgrade(releaseEnv, ['123-2']);
+  assert.equal(pulled.status,0,pulled.stderr);
+  assert.ok(pulled.calls.filter(a=>a.includes('describe-images')).every(a=>a.includes('imageTag='+revision+'-123-2')));
+  assert.equal(pulled.calls.filter(a=>a.includes('pull')).length,3);
+  assert.ok(pulled.calls.every((a,i)=>!a.includes('pull') || (a.at(-1).includes('@sha256:') && i<pulled.calls.findIndex(a=>a.includes('pause-all')))));
+  assert.ok(!pulled.calls.some(a=>a[0]==='buildx'||a[0]==='push'));
+  const pinned = JSON.parse(fs.readFileSync(receipt,'utf8'));
+  assert.equal(pinned.tag,revision+'-123-2');
+  const retry = runUpgrade(releaseEnv, ['345-1']);
+  assert.equal(retry.status,0,retry.stderr);
+  assert.ok(!retry.calls.some(a=>a.includes('describe-images')));
+  assert.deepEqual(retry.calls.filter(a=>a.includes('pull')).map(a=>a.at(-1).split('@')[1]),Object.values(pinned.digests));
   assert.ok(fs.existsSync(serviceState));
   upgraded=runUpgrade({TEST_SERVICE_INACTIVE:'1'});
   assert.equal(upgraded.status,0,upgraded.stderr);

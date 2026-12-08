@@ -8,8 +8,16 @@ async function deploy({ env = process.env, aws = callAws, sleep = ms => new Prom
   if (!/^[0-9a-f]{40}$/.test(revision || '')) throw new Error('GITHUB_SHA must be a full commit SHA');
   if (!/^i-[0-9a-f]+$/.test(instance || '')) throw new Error('Missing/invalid deployment instance');
   if (document !== 'MoonHub-Deploy') throw new Error('Unexpected deployment document');
+  const imageSource = env.PRODUCTION_IMAGE_SOURCE || 'ec2';
+  const imageSet = env.RELEASE_IMAGE_SET || '';
+  if (imageSource !== 'ec2' && imageSource !== 'ci') throw new Error('Invalid production image source');
+  if (imageSource === 'ci' ? !/^[1-9][0-9]*-[1-9][0-9]*$/.test(imageSet) : imageSet !== '') {
+    throw new Error('Invalid release image set for the selected image source');
+  }
+  const parameters = { Revision: [revision] };
+  if (imageSet) parameters.ImageSet = [imageSet];
   const sent = aws(['ssm', 'send-command', '--instance-ids', instance, '--document-name', document,
-    '--document-version', '1', '--parameters', JSON.stringify({ Revision: [revision] }),
+    '--document-version', imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
     '--timeout-seconds', '600', '--comment', `GitHub production ${revision}`]);
   const commandId = sent.Command.CommandId;
   log(`SSM command ${commandId}; commit ${revision}`);

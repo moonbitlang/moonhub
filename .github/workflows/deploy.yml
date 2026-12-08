@@ -2,6 +2,13 @@ name: Deploy production
 
 on:
   workflow_call:
+    inputs:
+      image-set:
+        type: string
+        default: ''
+      image-source:
+        type: string
+        default: ec2
 
 permissions:
   contents: read
@@ -38,4 +45,6 @@ jobs:
         env:
           MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
           MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
+          RELEASE_IMAGE_SET: ${{ inputs.image-set }}
+          PRODUCTION_IMAGE_SOURCE: ${{ inputs.image-source }}
         run: node scripts/github-deploy.cjs

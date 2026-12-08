@@ -7,6 +7,12 @@
       "description": "Full commit SHA on the GitHub production branch",
       "allowedPattern": "^[0-9a-f]{40}$",
       "interpolationType": "ENV_VAR"
+    },
+    "ImageSet": {
+      "type": "String",
+      "description": "GitHub release CI run ID and Docker job attempt",
+      "allowedPattern": "^[1-9][0-9]*-[1-9][0-9]*$",
+      "interpolationType": "ENV_VAR"
     }
   },
   "mainSteps": [
@@ -17,7 +23,7 @@
         "timeoutSeconds": "3600",
         "runCommand": [
           "set -eu",
-          "/usr/local/sbin/moonhub-github-deploy \"$SSM_Revision\""
+          "/usr/local/sbin/moonhub-github-deploy \"$SSM_Revision\" \"$SSM_ImageSet\""
         ]
       }
     }

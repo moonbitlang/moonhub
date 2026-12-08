@@ -27,6 +27,15 @@ test('SSM waits through eventual consistency and pending builds, using the pinne
   assert.deepEqual(JSON.parse(calls[0][calls[0].indexOf('--parameters') + 1]), { Revision: [revision] });
 });
 
+test('SSM uses version 2 with the verified release image set', async () => {
+  await deploy({ env: { ...env, PRODUCTION_IMAGE_SOURCE: 'ci', RELEASE_IMAGE_SET: '123-2' }, sleep: async () => {}, log: () => {}, aws: args => {
+    if (args[1] !== 'send-command') return success;
+    assert.equal(args[args.indexOf('--document-version') + 1], '2');
+    assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), { Revision: [revision], ImageSet: ['123-2'] });
+    return { Command: { CommandId: 'command-2' } };
+  } });
+});
+
 for (const reply of [{ Status: 'Failed', ResponseCode: 9 }, { Status: 'TimedOut' }, { Status: 'Success', StandardOutputContent: 'build started' }]) {
   test(`SSM propagates failure or missing verification: ${JSON.stringify(reply)}`, async () => {
     await assert.rejects(deploy({ env, sleep: async () => {}, log: () => {}, aws: args =>
@@ -35,7 +44,9 @@ for (const reply of [{ Status: 'Failed', ResponseCode: 9 }, { Status: 'TimedOut'
 }
 
 test('invalid inputs never send a production command', async () => {
-  for (const extra of [{ GITHUB_SHA: 'master; id' }, { MOONHUB_DEPLOY_INSTANCE_ID: '' }, { MOONHUB_DEPLOY_DOCUMENT: 'AWS-RunShellScript' }]) {
+  for (const extra of [{ GITHUB_SHA: 'master; id' }, { MOONHUB_DEPLOY_INSTANCE_ID: '' }, { MOONHUB_DEPLOY_DOCUMENT: 'AWS-RunShellScript' },
+    { PRODUCTION_IMAGE_SOURCE: 'ci' }, { PRODUCTION_IMAGE_SOURCE: 'ci', RELEASE_IMAGE_SET: '123; id' },
+    { RELEASE_IMAGE_SET: '123-2' }, { PRODUCTION_IMAGE_SOURCE: 'wrong' }]) {
     await assert.rejects(deploy({ env: { ...env, ...extra }, aws: () => assert.fail('called AWS') }));
   }
 });
@@ -56,7 +67,7 @@ test('production wrapper deploys only clean, current fast-forward commits and ve
     git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.invalid');
     git('config', 'core.hooksPath', '/dev/null');
     fs.writeFileSync(path.join(source, '.gitignore'), 'deploy/production.env\n');
-    fs.writeFileSync(path.join(source, 'deploy/production.sh'), '#!/bin/sh\necho "$1" >> "$TEST_CALLS"\nexit "${TEST_UPGRADE_FAIL:-0}"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(source, 'deploy/production.sh'), '#!/bin/sh\necho "$*" >> "$TEST_CALLS"\nexit "${TEST_UPGRADE_FAIL:-0}"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(source, 'deploy/active-attempts.cjs'), '// fixture\n');
     git('add', '.'); git('commit', '-qm', 'initial');
     run('git', ['clone', '-q', '--bare', source, remote]);
@@ -71,17 +82,33 @@ test('production wrapper deploys only clean, current fast-forward commits and ve
       .replaceAll('git@github.com:moonbitlang/moonhub.git', remote)
       .replaceAll('/srv/moonhub/source', source));
     for (const name of ['flock', 'curl']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-    fs.writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\ncase "$*" in *node*) if [ "${TEST_ACTIVE:-0}" = 1 ] && [ ! -f "$TEST_CALLS.busy" ]; then touch "$TEST_CALLS.busy"; echo 1; else echo 0; fi ;; *Health*) echo "${TEST_HEALTH:-healthy}" ;; *) echo "$TEST_REVISION" ;; esac\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'docker'), `#!/bin/sh
+case "$*" in
+  *node*) if [ "\${TEST_ACTIVE:-0}" = 1 ] && [ ! -f "$TEST_CALLS.busy" ]; then touch "$TEST_CALLS.busy"; echo 1; else echo 0; fi ;;
+  *Health*) echo "\${TEST_HEALTH:-healthy}" ;;
+  *'{{.Id}}'*) echo image-id ;;
+  *'{{.Image}}'*) echo "\${TEST_IMAGE_ID:-image-id}" ;;
+  *) echo "$TEST_REVISION" ;;
+esac
+`, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\necho wait >> "$TEST_CALLS"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o755 });
     const calls = path.join(root, 'calls');
-    const check = (sha, extra = {}) => spawnSync('bash', [wrapper, sha], { encoding: 'utf8', env: {
+    const check = (sha, extra = {}, args = []) => spawnSync('bash', [wrapper, sha, ...args], { encoding: 'utf8', env: {
       ...process.env, PATH: bin + ':' + process.env.PATH, TEST_CALLS: calls, TEST_REVISION: sha, ...extra,
     } });
     let result = check(first);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /MOONHUB_DEPLOY_OK:/);
     assert.equal(fs.readFileSync(calls, 'utf8'), 'build\nupgrade\nstatus\n');
+    fs.writeFileSync(calls, '');
+    assert.equal(check(first, {}, ['invalid']).status, 2);
+    result = check(first, { TEST_ACTIVE: '1' }, ['123-2']);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'pull-release 123-2\nwait\nupgrade 123-2\nstatus\n');
+    fs.unlinkSync(calls + '.busy');
+    result = check(first, { TEST_IMAGE_ID: 'unexpected-id' }, ['123-2']);
+    assert.notEqual(result.status, 0); assert.doesNotMatch(result.stdout, /MOONHUB_DEPLOY_OK/);
     fs.writeFileSync(calls, '');
     result = check(first, { TEST_ACTIVE: '1' });
     assert.equal(result.status, 0, result.stdout + result.stderr);
