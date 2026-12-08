@@ -10,7 +10,7 @@ import tempfile
 
 RESERVE_BYTES = 1024 ** 3
 RESERVE_INODES = 65536
-MANAGED_IMAGE = re.compile(r'moonhub-runner:([0-9a-f]{12})')
+MANAGED_IMAGE = re.compile(r'moonhub-runner:([0-9a-f]{12})(?:-ci-[1-9][0-9]*-[1-9][0-9]*)?')
 
 
 def docker(args, host=None):

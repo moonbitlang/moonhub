@@ -62,10 +62,10 @@ while :; do
   sleep 15
 done
 ./deploy/production.sh upgrade "$@"
-./deploy/production.sh status
+./deploy/production.sh status "$@"
 # Verify both application roles use images built from this exact commit.
 if [ "$#" = 1 ]; then
-  expected_image=$(docker image inspect --format '{{.Id}}' "moonhub:${revision:0:12}")
+  expected_image=$(docker image inspect --format '{{.Id}}' "moonhub:${revision:0:12}-ci-$1")
 fi
 for service in web ssh; do
   container=$MOONHUB_COMPOSE_PROJECT_NAME-$service-1

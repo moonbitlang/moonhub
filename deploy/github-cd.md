@@ -46,15 +46,17 @@ production. Use the same ECR prefix in release CI and on the target host.
    `deploy/production.sh pull-release RUN_ID-RUN_ATTEMPT`. The command resolves
    the three immutable tags, pulls by digest, verifies Linux AMD64 and the full
    revision, and records the set in the controller state's `release-images`
-   directory. A retry of that SHA uses the recorded digests even if release CI
-   reruns. Keep this directory with controller state for recovery.
+   directory. Retrying the same batch reuses its recorded digests. A newly
+   verified batch for the same SHA gets its own record and local image tags.
+   Keep this directory with controller state for recovery.
 4. For the production cutover, grant the Web instance role the same ECR read
    access, configure its prefix, and install the updated root-owned host wrapper.
    Publish the tracked SSM document as version 2 and keep version 1 available.
    When enabling the repository variable `PRODUCTION_IMAGE_SOURCE=ci`, use a
    SHA with successful release CI that includes the ECR publish step. The check
    forwards the successful Docker job's run and attempt via SSM. The host pulls
-   the full pinned set before waiting for tasks and performing the switch.
+   the full pinned set before waiting for tasks and performing the switch. To
+   check that batch from the host, run `deploy/production.sh status RUN_ID-RUN_ATTEMPT`.
 
 CI image mode fails before the switch if publication or image verification is
 missing. Restore the EC2 build route by setting `PRODUCTION_IMAGE_SOURCE=ec2`

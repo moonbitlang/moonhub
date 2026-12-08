@@ -256,7 +256,10 @@ const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite'),a=process.argv
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['aws',...a])+String.fromCharCode(10));
 if(a[0]==='ecr' && a[1]==='describe-images'){
  const role=a[a.indexOf('--repository-name')+1].split('/')[1];
- console.log('sha256:'+({web:'a',runner:'b',controller:'c'})[role].repeat(64));
+ const tag=a[a.indexOf('--image-ids')+1];
+ if(tag.endsWith('-999-1'))process.exit(254);
+ const digests=tag.endsWith('-345-1')?{web:'d',runner:'e',controller:'f'}:{web:'a',runner:'b',controller:'c'};
+ console.log('sha256:'+digests[role].repeat(64));
 }
 else if(a[0]==='ecr')console.log('fake-registry-password');
 else if(a[0]==='autoscaling'){
@@ -286,7 +289,8 @@ else if(a[0]==='autoscaling'){
   assert.ok(pauseIndex>upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='stop'),'temporary pause retired idle workers');
   assert.ok(upgraded.calls.findIndex(a=>a.includes('restore'))<upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='start'));
   const releaseEnv = {MOONHUB_RELEASE_ECR_PREFIX:'123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release'};
-  const receipt = path.join(controllerState,'release-images',revision+'.json');
+  const receipt = path.join(controllerState,'release-images',revision+'-123-2.json');
+  const short = revision.slice(0,12);
   for (const failure of [{TEST_PULL_FAIL:'1'}, {TEST_RELEASE_MISMATCH:'1'}]) {
     const rejected = runUpgrade({...releaseEnv,...failure}, ['123-2']);
     assert.notEqual(rejected.status,0);
@@ -295,16 +299,32 @@ else if(a[0]==='autoscaling'){
   }
   const pulled = runUpgrade(releaseEnv, ['123-2']);
   assert.equal(pulled.status,0,pulled.stderr);
-  assert.ok(pulled.calls.filter(a=>a.includes('describe-images')).every(a=>a.includes('imageTag='+revision+'-123-2')));
+  const lookups = pulled.calls.filter(a=>a.includes('describe-images'));
+  assert.equal(lookups.length,3);
+  assert.ok(lookups.every(a=>a.includes('imageTag='+revision+'-123-2')));
   assert.equal(pulled.calls.filter(a=>a.includes('pull')).length,3);
   assert.ok(pulled.calls.every((a,i)=>!a.includes('pull') || (a.at(-1).includes('@sha256:') && i<pulled.calls.findIndex(a=>a.includes('pause-all')))));
   assert.ok(!pulled.calls.some(a=>a[0]==='buildx'||a[0]==='push'));
+  assert.deepEqual(pulled.calls.filter(a=>a[0]==='tag').map(a=>a.at(-1)),
+    ['moonhub','moonhub-runner','moonhub-controller'].map(repo=>repo+':'+short+'-ci-123-2'));
   const pinned = JSON.parse(fs.readFileSync(receipt,'utf8'));
   assert.equal(pinned.tag,revision+'-123-2');
-  const retry = runUpgrade(releaseEnv, ['345-1']);
+  const retry = runUpgrade(releaseEnv, ['123-2']);
   assert.equal(retry.status,0,retry.stderr);
   assert.ok(!retry.calls.some(a=>a.includes('describe-images')));
   assert.deepEqual(retry.calls.filter(a=>a.includes('pull')).map(a=>a.at(-1).split('@')[1]),Object.values(pinned.digests));
+  const missingBatch = runUpgrade(releaseEnv, ['999-1']);
+  assert.notEqual(missingBatch.status,0);
+  assert.ok(!missingBatch.calls.some(a=>a.includes('pause-all') || a[0]==='tag'));
+  const newBatch = runUpgrade(releaseEnv, ['345-1']);
+  assert.equal(newBatch.status,0,newBatch.stderr);
+  assert.equal(newBatch.calls.filter(a=>a.includes('describe-images')&&a.includes('imageTag='+revision+'-345-1')).length,3);
+  assert.deepEqual(newBatch.calls.filter(a=>a.includes('pull')).map(a=>a.at(-1).split('@')[1]),
+    ['d','e','f'].map(digit=>'sha256:'+digit.repeat(64)));
+  assert.deepEqual(JSON.parse(fs.readFileSync(receipt,'utf8')),pinned);
+  const fallback = runUpgrade(releaseEnv);
+  assert.equal(fallback.status,0,fallback.stderr);
+  assert.ok(fallback.calls.some(a=>a[0]==='tag'&&a[1]==='moonhub-runner:'+short&&a[2].endsWith('/runner:'+short)));
   assert.ok(fs.existsSync(serviceState));
   upgraded=runUpgrade({TEST_SERVICE_INACTIVE:'1'});
   assert.equal(upgraded.status,0,upgraded.stderr);

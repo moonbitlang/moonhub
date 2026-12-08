@@ -86,7 +86,7 @@ test('production wrapper deploys only clean, current fast-forward commits and ve
 case "$*" in
   *node*) if [ "\${TEST_ACTIVE:-0}" = 1 ] && [ ! -f "$TEST_CALLS.busy" ]; then touch "$TEST_CALLS.busy"; echo 1; else echo 0; fi ;;
   *Health*) echo "\${TEST_HEALTH:-healthy}" ;;
-  *'{{.Id}}'*) echo image-id ;;
+  *'{{.Id}}'*) [ "$5" = "moonhub:$(printf '%.12s' "$TEST_REVISION")-ci-123-2" ] || exit 1; echo image-id ;;
   *'{{.Image}}'*) echo "\${TEST_IMAGE_ID:-image-id}" ;;
   *) echo "$TEST_REVISION" ;;
 esac
@@ -105,7 +105,7 @@ esac
     assert.equal(check(first, {}, ['invalid']).status, 2);
     result = check(first, { TEST_ACTIVE: '1' }, ['123-2']);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(fs.readFileSync(calls, 'utf8'), 'pull-release 123-2\nwait\nupgrade 123-2\nstatus\n');
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'pull-release 123-2\nwait\nupgrade 123-2\nstatus 123-2\n');
     fs.unlinkSync(calls + '.busy');
     result = check(first, { TEST_IMAGE_ID: 'unexpected-id' }, ['123-2']);
     assert.notEqual(result.status, 0); assert.doesNotMatch(result.stdout, /MOONHUB_DEPLOY_OK/);

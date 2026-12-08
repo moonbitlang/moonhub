@@ -14,9 +14,20 @@ PROJECT=$MOONHUB_COMPOSE_PROJECT_NAME
 [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 1
 REVISION=$(git rev-parse HEAD)
 RELEASE=${REVISION:0:12}
-WEB_IMAGE=moonhub:$RELEASE
-CONTROLLER_IMAGE=moonhub-controller:$RELEASE
-LOCAL_RUNNER_IMAGE=moonhub-runner:$RELEASE
+IMAGE_SET=''
+case "${1:-help}" in
+  pull-release|upgrade|status)
+    [ "$#" -le 2 ] || exit 2
+    if [ "$#" = 2 ]; then
+      [[ "$2" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || { printf 'Invalid release image set.\n' >&2; exit 2; }
+      IMAGE_SET=$2
+    fi
+    ;;
+esac
+IMAGE_TAG=$RELEASE${IMAGE_SET:+-ci-$IMAGE_SET}
+WEB_IMAGE=moonhub:$IMAGE_TAG
+CONTROLLER_IMAGE=moonhub-controller:$IMAGE_TAG
+LOCAL_RUNNER_IMAGE=moonhub-runner:$IMAGE_TAG
 TASK_IMAGE=$MOONHUB_ECR_REPOSITORY:$RELEASE
 SERVICE=moonhub-runner-controller.service
 STATE=${MOONHUB_CONTROLLER_STATE_DIR:-/var/lib/moonhub-runner/controller}
@@ -110,21 +121,21 @@ publish() {
   docker push "$TASK_IMAGE"
 }
 pull_release() {
-  local image_set=$1 prefix=${MOONHUB_RELEASE_ECR_PREFIX:?Set the release ECR prefix in production.env}
-  [[ "$image_set" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || { printf 'Invalid release image set.\n' >&2; return 1; }
+  local prefix=${MOONHUB_RELEASE_ECR_PREFIX:?Set the release ECR prefix in production.env}
   [[ "$prefix" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/moonhub-release$ ]] || {
     printf 'Invalid release ECR prefix.\n' >&2; return 1;
   }
   local registry=${prefix%%/*} repository_prefix=${prefix#*/}
-  local receipt_dir=$STATE/release-images receipt tag=$REVISION-$image_set
-  receipt=$receipt_dir/$REVISION.json
+  local receipt_dir=$STATE/release-images receipt tag=$REVISION-$IMAGE_SET
+  receipt=$receipt_dir/$tag.json
   local name digest reference local_image
   local format='{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
   local -a references=() local_images=("$WEB_IMAGE" "$LOCAL_RUNNER_IMAGE" "$CONTROLLER_IMAGE")
   clean_checkout
   for name in web runner controller; do
     if [ -f "$receipt" ]; then
-      digest=$(jq -er --arg prefix "$prefix" --arg name "$name" 'select(.prefix == $prefix) | .digests[$name]' "$receipt")
+      digest=$(jq -er --arg prefix "$prefix" --arg tag "$tag" --arg name "$name" \
+        'select(.prefix == $prefix and .tag == $tag) | .digests[$name]' "$receipt")
     else
       digest=$("$AWS" ecr describe-images --no-paginate --region "$MOONHUB_AWS_REGION" \
         --registry-id "${registry%%.*}" --repository-name "$repository_prefix/$name" --image-ids "imageTag=$tag" \
@@ -239,8 +250,8 @@ install_controller() {
 }
 upgrade() {
   clean_checkout
-  if [ "$#" = 1 ]; then
-    pull_release "$1"
+  if [ -n "$IMAGE_SET" ]; then
+    pull_release
   else
     build
     publish
@@ -327,9 +338,9 @@ case "${1:-help}" in
     ;;
   build) build ;;
   publish) publish ;;
-  pull-release) [ "$#" = 2 ] || exit 2; pull_release "$2" ;;
+  pull-release) [ -n "$IMAGE_SET" ] || exit 2; pull_release ;;
   controller) install_controller ;;
-  upgrade) shift; [ "$#" -le 1 ] || exit 2; upgrade "$@" ;;
+  upgrade) upgrade ;;
   status)
     web_deploy status
     systemctl show "$SERVICE" -p ActiveState -p SubState
@@ -342,5 +353,5 @@ case "${1:-help}" in
         --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json"
     fi
     ;;
-  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | status\n';;
+  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | status [IMAGE_SET]\n';;
 esac

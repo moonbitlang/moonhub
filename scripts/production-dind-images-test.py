@@ -127,6 +127,14 @@ class RetentionTest(unittest.TestCase):
                          {'format': 1, 'current': self.target, 'previous': self.current})
         self.assertEqual(self.state.stat().st_mode & 0o777, 0o600)
 
+    def test_retention_prunes_obsolete_ci_batches(self):
+        self.journal()
+        obsolete = self.add_image(4, tag='moonhub-runner:000000000004-ci-123-2')
+        unrelated = self.add_image(5, tag='moonhub-runner:000000000005-ci-dev')
+        self.run_policy('prepare')
+        self.assertIn(obsolete, self.removed)
+        self.assertIn(unrelated, self.inner)
+
     def test_first_production_upgrade_uses_layer_bytes_instead_of_containerd_disk_usage(self):
         # Failed master deployment 42584500845: three classic-store images, no
         # journal yet, and a containerd source reporting blobs + unpacked bytes.
