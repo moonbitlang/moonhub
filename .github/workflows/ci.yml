@@ -69,6 +69,8 @@ jobs:
         run: docker build -f deploy/ubuntu/Dockerfile --target ci-runner -t moonhub-runner:linux-ci-dev .
       - name: Exercise sudo and job-local Docker
         run: node scripts/linux-ci-smoke.cjs
+      - name: Accept managed DinD images
+        run: bash scripts/managed-images-ci.sh
       - name: Verify Ubuntu and Debian runner tools
         run: |
           docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
@@ -309,6 +311,8 @@ jobs:
             scripts/github-deploy-test.cjs \
             scripts/moonbit-install-test.cjs \
             scripts/production-deploy-test.cjs \
+            scripts/production-dind-test.cjs \
+            scripts/production-managed-dind-test.cjs \
             scripts/shared-build-test.cjs \
             scripts/shared-host-test.cjs
       - name: Test pipeline Compose configuration

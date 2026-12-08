@@ -1,0 +1,39 @@
+name: Managed DinD image acceptance
+
+on:
+  workflow_call:
+    inputs:
+      changed-only:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Managed DinD images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check image-related paths
+        id: changes
+        env:
+          CHANGED_ONLY: ${{ inputs.changed-only }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          run_images=true
+          if [ "$CHANGED_ONLY" = true ]; then
+            changed_paths=$(git diff --name-only "$BASE_SHA" HEAD -- \
+              Dockerfile deploy/ scripts/ runner/ provider/ pipeline/ cmd/moonhub-runner/ filelock/ \
+              moon.mod .github/workflows/)
+            if [ -z "$changed_paths" ]; then run_images=false; fi
+          fi
+          echo "run=$run_images" >> "$GITHUB_OUTPUT"
+      - name: Build and accept all three real task images
+        if: steps.changes.outputs.run == 'true'
+        run: bash scripts/managed-images-ci.sh

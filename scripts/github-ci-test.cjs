@@ -248,3 +248,35 @@ test('required MoonHub CI does not execute openseek application workflows', () =
   assert.match(ci, /scripts[\/]acceptance-http-proxy-test[.]mjs/);
   assert.match(ci, /scripts[\/]run-native-test-test[.]cjs/);
 });
+
+test('managed-image acceptance is path-triggered on PRs and included in the existing release checks',()=>{
+  assert.match(development,/moon build --target native --strip -j 1 --deny-warn cmd\/moonhub-runner\n\s+node scripts\/managed-runner-smoke.cjs --environments/);
+  assert.match(development,/managed-images:\n    uses: \.\/\.github\/workflows\/managed-dind-images.yml\n    with:\n      changed-only: true/);
+  assert.match(development,/needs: \[linux, frontend, managed-images\]/);
+  assert.match(development,/test "\$MANAGED_IMAGES_RESULT" = success/);
+  const workflow=fs.readFileSync(path.join(root,'.github/workflows/managed-dind-images.yml'),'utf8');
+  assert.match(workflow,/git diff --name-only "\$BASE_SHA" HEAD/);
+  assert.match(workflow,/Dockerfile deploy\/ scripts\/ runner\/ provider\/ pipeline\//);
+  assert.match(workflow,/run: bash scripts\/managed-images-ci.sh/);
+  assert.match(ci,/name: Accept managed DinD images\n        run: bash scripts\/managed-images-ci.sh/);
+  for(const test of ['production-deploy-test.cjs','production-dind-test.cjs','production-managed-dind-test.cjs']) {
+    assert.ok(development.includes('scripts/'+test));assert.ok(ci.includes('scripts/'+test));
+  }
+});
+
+test('managed-image path selection runs without ripgrep and rejects failed Git queries',()=>{
+  const workflow=fs.readFileSync(path.join(root,'.github/workflows/managed-dind-images.yml'),'utf8');
+  const block=workflow.match(/      - name: Check image-related paths[\s\S]*?        run: \|\n((?:          .*\n)+)/)?.[1];
+  assert.ok(block);const script=block.replace(/^          /gm,'');
+  const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'moonhub-image-paths-'));
+  try{
+    // This PATH deliberately contains no rg, matching the GitHub runner.
+    fs.writeFileSync(path.join(fixture,'git'),'#!/bin/sh\n[ "$TEST_DIFF" != error ] || exit 2\n[ "$TEST_DIFF" != changed ] || printf "Dockerfile\\n"\nexit 0\n',{mode:0o755});
+    for(const [changedOnly,diff,expected] of [['true','changed','true'],['true','empty','false'],['false','error','true'],['true','error',null]]){
+      const output=path.join(fixture,'output');fs.writeFileSync(output,'');
+      const result=spawnSync('/bin/bash',['-e','-o','pipefail','-c',script],{encoding:'utf8',env:{...process.env,PATH:fixture,BASE_SHA:'a'.repeat(40),CHANGED_ONLY:changedOnly,TEST_DIFF:diff,GITHUB_OUTPUT:output}});
+      if(expected===null)assert.notEqual(result.status,0,'a failed path query silently skipped image acceptance');
+      else{assert.equal(result.status,0,result.stderr);assert.equal(fs.readFileSync(output,'utf8').trim(),'run='+expected);}
+    }
+  }finally{fs.rmSync(fixture,{recursive:true,force:true});}
+});
