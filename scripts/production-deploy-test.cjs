@@ -167,7 +167,14 @@ if(a.includes('pull')){
 if(a[0]==='-H'){
  a=a.slice(2);
  if(a[0]==='load')fs.readFileSync(0);
- else if(a[0]==='image'){if(process.env.TEST_DIND_NO_CACHE==='1' && !pulled().includes(a.at(-1)))process.exit(1);const data=image(a[a.length-1]);if(process.env.TEST_DIND_IMAGE_MISMATCH==='1')data.Config.Labels['org.opencontainers.image.revision']='old-release';console.log(JSON.stringify([data]));}
+ else if(a[0]==='image'){
+  const ref=a.at(-1);
+  if(process.env.TEST_DIND_NO_CACHE==='1' && !pulled().includes(ref))process.exit(1);
+  const data=image(ref);
+  if(ref.includes('@sha256:'))data.RepoDigests=[ref];
+  if(process.env.TEST_DIND_IMAGE_MISMATCH==='1')data.Config.Labels['org.opencontainers.image.revision']='old-release';
+  console.log(JSON.stringify([data]));
+ }
  else if(a[0]==='run')checksums();
  else if(a[0]==='ps' && process.env.TEST_DIND_BUSY==='1')console.log('task-container');
  process.exit(0);
