@@ -228,6 +228,14 @@ images, subject to current provider authorization and pause/revocation. Version 
 workers prepare all current environments and at most the oldest queued required
 historical environment; their acknowledged IDs/revision gate claims. Missing
 historical images keep those jobs queued with an environment-unavailable reason.
+Historical preparation runs in a worker-owned background task, so current jobs
+continue while old images are checked, pulled and probed. Each attempt has one
+60-second budget; failed or timed-out attempts rotate candidates with at least
+the polling interval between retries. Cancellation reaps Docker subprocesses and
+probe containers; cleanup failure terminates the worker. Configuration changes,
+pause, draining and exit cancel and join preparation before accepting new state.
+Only matching revision, current-environment identity and cursor results are
+accepted, and historical claims wait for server readiness acknowledgement.
 Deleting a current environment also removes its retained execution history.
 Version 1 clients retain current-environment behavior and cannot claim history.
 

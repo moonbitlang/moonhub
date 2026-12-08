@@ -103,6 +103,37 @@ pub async fn run_worker(base : Options, token : String) -> Unit {
 }
 
 ///|
+// A historical task owns no worker state. Only the main loop may accept its
+// result, after comparing the revision, current profiles and candidate cursor.
+priv struct HistoricalPreparation {
+  revision : String
+  current : Array[(String, @environment.Definition)]
+  cursor : String
+  profile : @environment.Profile
+  task : @async.Task[Bool]
+}
+
+///|
+async fn prepare_historical(
+  options : Options,
+  environment : @environment.Definition,
+  prepare : async (Options) -> Unit,
+  timeout_ms~ : Int32 = 60000,
+  verify~ : async (Options, @environment.Definition) -> Unit = verify_linux_environment,
+) -> Bool {
+  try {
+    @async.with_timeout(timeout_ms, () => {
+      prepare(options)
+      verify(options, environment)
+    })
+    true
+  } catch {
+    CleanupFailure => raise CleanupFailure
+    _ => false
+  }
+}
+
+///|
 async fn run_backend_worker(
   base : Options,
   token : String,
@@ -115,6 +146,29 @@ async fn run_backend_worker(
   let environments : Ref[Array[@environment.Profile]] = Ref([])
   let historical_after = Ref("0")
   let latest : Ref[@protocol.WorkerSnapshot?] = Ref(None)
+  let historical : Ref[HistoricalPreparation?] = Ref(None)
+  let historical_retry_at = Ref(0L)
+  let historical_canceling = Ref(false)
+  let cancel_history : async () -> Unit = () => {
+    if historical_canceling.val {
+      while historical_canceling.val {
+        @async.sleep(1)
+      }
+      return
+    }
+    historical_canceling.val = true
+    defer {
+      historical_canceling.val = false
+    }
+    if historical.val is Some(pending) {
+      pending.task.cancel()
+      ignore(pending.task.wait()) catch {
+        @async.WaitedTaskAlreadyCancelled => ()
+        err => raise err
+      }
+      historical.val = None
+    }
+  }
   @platform.private_directory(base.workspace_root)
   errdefer (@async.protect_from_cancel(() => {
     let request : @protocol.WorkerSyncRequest = {
@@ -159,6 +213,18 @@ async fn run_backend_worker(
             ),
           )
           latest.val = Some(response)
+          if historical.val is Some(pending) &&
+            (
+              response.draining ||
+              response.paused ||
+              pending.revision != response.config_revision ||
+              pending.current !=
+              response.environments
+              .unwrap_or([])
+              .map(profile => (profile.id, profile.environment))
+            ) {
+            cancel_history()
+          }
         } catch {
           // A retired worker cannot recover with the same identity (for example
           // after a sleeping PC missed its heartbeat window). Let the host
@@ -174,7 +240,11 @@ async fn run_backend_worker(
         @async.sleep(5000)
       }
     })
-    defer @async.protect_from_cancel(backend.cleanup)
+    // Join preparation before backend cleanup, including on cancellation.
+    defer @async.protect_from_cancel(() => {
+      cancel_history()
+      (backend.cleanup)()
+    })
     (backend.initialize)()
     let current = Ref(base)
     let prepared = Ref(false)
@@ -182,6 +252,18 @@ async fn run_backend_worker(
       guard latest.val is Some(snapshot) else {
         @async.sleep(500)
         continue
+      }
+      let profiles = snapshot.environments.unwrap_or([])
+      let identity = profiles.map(profile => (profile.id, profile.environment))
+      if historical.val is Some(pending) &&
+        (
+          snapshot.draining ||
+          snapshot.paused ||
+          pending.revision != snapshot.config_revision ||
+          pending.current != identity ||
+          pending.cursor != historical_after.val
+        ) {
+        cancel_history()
       }
       if snapshot.draining {
         state.val = "starting"
@@ -197,13 +279,12 @@ async fn run_backend_worker(
         @async.sleep(base.poll_ms)
         continue
       }
-      let profiles = snapshot.environments.unwrap_or([])
       if !prepared.val ||
         applied.val != snapshot.config_revision ||
-        profiles.map(profile => profile.id) !=
+        profiles.map(profile => (profile.id, profile.environment)) !=
         environments.val
         .filter(profile => profiles.any(value => value.id == profile.id))
-        .map(profile => profile.id) {
+        .map(profile => (profile.id, profile.environment)) {
         state.val = "starting"
         current.val = configured_options(base, snapshot.config)
         if !profiles.is_empty() {
@@ -230,29 +311,65 @@ async fn run_backend_worker(
         applied.val = snapshot.config_revision
         prepared.val = true
       }
-      let mut historical_failed = false
-      // Background heartbeats can arrive after a preparation advanced the
-      // cursor. Only consume candidates selected for the current cursor.
-      if (
+      // Preparation and cancellation can yield to a newer control response.
+      // Re-read it before accepting a result or starting another history task.
+      if latest.val is Some(observed) &&
+        (
+          observed.config_revision != snapshot.config_revision ||
+          observed.environments
+          .unwrap_or([])
+          .map(profile => (profile.id, profile.environment)) !=
+          identity ||
+          observed.paused != snapshot.paused ||
+          observed.draining
+        ) {
+        continue
+      }
+      if !historical_canceling.val &&
+        historical.val is Some(pending) &&
+        pending.task.try_wait() is Some(success) {
+        historical.val = None
+        if success {
+          environments.val = profiles + [pending.profile]
+        }
+        historical_after.val = pending.profile.id
+        historical_retry_at.val = @env.now().reinterpret_as_int64() +
+          base.poll_ms.to_int64()
+      }
+      // Start at most one preparation without delaying current readiness or a
+      // claim. Stale heartbeat candidates must not move the history cursor back.
+      if backend.os == "linux" &&
+        base.execution_mode() is None &&
+        !profiles.is_empty() &&
+        !snapshot.paused &&
+        !historical_canceling.val &&
+        historical.val is None &&
+        @env.now().reinterpret_as_int64() >= historical_retry_at.val &&
+        (
           snapshot.historical_environment_after is None ||
           snapshot.historical_environment_after == Some(historical_after.val)
         ) &&
         snapshot.historical_environment is Some(profile) {
-        if !environments.val.any(value => value.id == profile.id) {
-          state.val = "starting"
+        if environments.val.any(value => value.id == profile.id) {
+          // A prepared candidate must still advance rotation to other queued
+          // versions, even while its own job is waiting for a claim.
+          historical_after.val = profile.id
+        } else {
           let selected = {
             ..current.val,
             runner_image: profile.environment.image,
           }
-          try {
-            (backend.prepare)(selected)
-            verify_linux_environment(selected, profile.environment)
-            environments.val = profiles + [profile]
-          } catch {
-            _ => historical_failed = true
-          }
+          let task = group.spawn(() => {
+            prepare_historical(selected, profile.environment, backend.prepare)
+          })
+          historical.val = Some({
+            revision: applied.val,
+            current: identity,
+            cursor: historical_after.val,
+            profile,
+            task,
+          })
         }
-        historical_after.val = profile.id
       }
       if (base.windows_vm || base.macos_vm) &&
         snapshot.isolation_revision != Some(applied.val) {
@@ -290,10 +407,12 @@ async fn run_backend_worker(
       }
       latest.val = Some(ready)
       if ready.draining {
+        cancel_history()
         state.val = "starting"
         break
       }
       if ready.paused || ready.config_revision != applied.val {
+        cancel_history()
         @async.sleep(base.poll_ms)
         continue
       }
@@ -374,13 +493,11 @@ async fn run_backend_worker(
         if backend.fresh_each_job {
           prepared.val = false
         }
-        if historical_failed {
-          @async.sleep(base.poll_ms)
-        }
       } else {
         @async.sleep(base.poll_ms)
       }
     }
+    cancel_history()
     (backend.cleanup)()
     state.val = "drained"
     let request : @protocol.WorkerSyncRequest = {

@@ -7,7 +7,7 @@ async fn verify_linux_environment(
     raise InvalidConfiguration("Invalid Linux execution environment.")
   }
   let name = "moonhub-pipeline-environment-" + random_hex(16)
-  defer @async.protect_from_cancel(() => {
+  defer (@async.protect_from_cancel(() => {
     ignore(docker_control(options, ["rm", "-f", name]))
     let (code, remaining) = docker_control(options, [
       "ps",
@@ -16,6 +16,8 @@ async fn verify_linux_environment(
       "name=^" + name + "$",
     ])
     guard code == 0 && remaining.trim().is_empty() else { raise CleanupFailure }
+  }) catch {
+    _ => raise CleanupFailure
   })
   @async.with_timeout(60000, () => {
     let (code, output) = docker_control(options, [
