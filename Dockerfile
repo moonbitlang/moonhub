@@ -77,11 +77,13 @@ COPY --from=assets /src/assets/ /app/assets/
 COPY LICENSE /usr/share/doc/moonhub/rabbita-LICENSE
 COPY LICENSE /usr/share/doc/moonhub/LICENSE
 COPY db/ /app/db/
-COPY --chmod=644 storage/s3/*.mjs /app/storage/s3/
+COPY storage/s3/*.mjs /app/storage/s3/
 COPY --from=base /opt/moonhub-storage/node_modules /app/storage/s3/node_modules
-# Git only records the executable bit, so migration files created under a
-# restrictive umask reach the image unreadable to the git user.
-RUN chmod -R a+rX /app/db
+# The git service user needs to read the migrations and S3 bridge. Preserve
+# traversal on the bridge's directories and keep its scripts non-executable.
+RUN chmod -R a+rX /app/db \
+    && chmod a+rx /app /app/storage /app/storage/s3 \
+    && chmod a+r /app/storage/s3/*.mjs
 COPY deploy/sshd_config /etc/ssh/moonhub_sshd_config
 COPY --chmod=755 deploy/entrypoint.sh /usr/local/bin/moonhub-entrypoint
 COPY --chmod=755 deploy/import-ssh.sh /usr/local/bin/moonhub-import-ssh
