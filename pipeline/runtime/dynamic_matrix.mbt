@@ -1,10 +1,10 @@
 ///|
-fn saved_job(
+async fn saved_job(
   tx : @database.DbTransaction,
   run : Run,
   job_id : Int64,
   key : String,
-) -> (@workflow.Job, Bool) raise {
+) -> (@workflow.Job, Bool) {
   if tx.query_opt(
       "SELECT definition_json FROM pipeline_job_definition WHERE job_id=?",
       params=[job_id],
@@ -22,13 +22,13 @@ fn saved_job(
 }
 
 ///|
-fn expand_run_matrix(
+async fn expand_run_matrix(
   tx : @database.DbTransaction,
   run : Run,
   job_id : Int64,
   job : @workflow.Job,
   context : Map[String, Json],
-) -> Unit raise {
+) -> Unit {
   let (count, steps, bytes) = expansion_budget(tx, run)
   // Failed-only attempts retain the previously expanded instance identities.
   // Evaluating again can associate an old successful ordinal with a new target
@@ -60,12 +60,12 @@ fn expand_run_matrix(
 }
 
 ///|
-fn complete_matrix_barrier(
+async fn complete_matrix_barrier(
   tx : @database.DbTransaction,
   run : Run,
   job_id : Int64,
   key : String,
-) -> Unit raise {
+) -> Unit {
   let rows = tx.query_all(
     "SELECT conclusion,actual_conclusion FROM pipeline_job WHERE run_id=? AND matrix_group=?",
     params=[run.id, key],
@@ -92,10 +92,10 @@ fn complete_matrix_barrier(
 }
 
 ///|
-fn expansion_budget(
+async fn expansion_budget(
   tx : @database.DbTransaction,
   run : Run,
-) -> (Int32, Int32, Int32) raise {
+) -> (Int32, Int32, Int32) {
   let persisted = tx.query_all(
     "SELECT d.definition_json FROM pipeline_job_definition d JOIN pipeline_job j ON j.id=d.job_id WHERE j.run_id=?",
     params=[run.id],
@@ -125,12 +125,12 @@ fn expansion_budget(
 }
 
 ///|
-fn persist_expanded_jobs(
+async fn persist_expanded_jobs(
   tx : @database.DbTransaction,
   run : Run,
   job : @workflow.Job,
   children : Array[@workflow.Job],
-) -> Unit raise {
+) -> Unit {
   let ordinal : Int64 = tx
     .query_one(
       "SELECT COALESCE(MAX(ordinal),0)+1 AS ordinal FROM pipeline_job WHERE run_id=?",
@@ -199,10 +199,10 @@ fn persist_expanded_jobs(
 }
 
 ///|
-fn reuse_expanded_jobs(
+async fn reuse_expanded_jobs(
   tx : @database.DbTransaction,
   run_id : Int64,
-) -> Unit raise {
+) -> Unit {
   if tx.query_opt(
       "SELECT source_run_id FROM pipeline_run_reuse_source WHERE run_id=?",
       params=[run_id],

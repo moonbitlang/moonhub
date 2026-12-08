@@ -11,11 +11,11 @@ pub struct DeployKey {
 }
 
 ///|
-pub fn require_deploy_key_manager(
+pub async fn require_deploy_key_manager(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> @repository.RepositoryScope raise {
+) -> @repository.RepositoryScope {
   let scope = @repository.repository_scope(pool, actor, repo)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="repository owner or admin required")
@@ -24,11 +24,11 @@ pub fn require_deploy_key_manager(
 }
 
 ///|
-pub fn repository_deploy_keys(
+pub async fn repository_deploy_keys(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Array[DeployKey] raise {
+) -> Array[DeployKey] {
   let scope = require_deploy_key_manager(pool, actor, repo)
   pool.with_client(client => {
     client
@@ -54,14 +54,14 @@ pub fn repository_deploy_keys(
 }
 
 ///|
-pub fn add_repository_deploy_key(
+pub async fn add_repository_deploy_key(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   title : String,
   key : SshPublicKey,
   write_access~ : Bool = false,
-) -> Int64 raise {
+) -> Int64 {
   let title = title.trim().to_owned()
   guard !title.is_empty() && title.length() <= 200 else {
     raise @domain.BadRequest(
@@ -105,13 +105,13 @@ pub fn add_repository_deploy_key(
 }
 
 ///|
-pub fn set_repository_deploy_key_access(
+pub async fn set_repository_deploy_key_access(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   key_id : Int64,
   write_access : Bool,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -150,12 +150,12 @@ pub fn set_repository_deploy_key_access(
 }
 
 ///|
-pub fn revoke_repository_deploy_key(
+pub async fn revoke_repository_deploy_key(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   key_id : Int64,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -180,10 +180,10 @@ pub fn revoke_repository_deploy_key(
 }
 
 ///|
-fn require_unused_public_key(
+async fn require_unused_public_key(
   tx : @database.DbTransaction,
   key : SshPublicKey,
-) -> Unit raise {
+) -> Unit {
   guard tx.query_opt(
       (
         #|SELECT 1 FROM ssh_key WHERE fingerprint = ? OR public_key = ?

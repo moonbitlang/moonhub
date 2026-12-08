@@ -25,7 +25,7 @@ pub struct Service {
 pub fn Service::new(@database.Database, oidc? : OidcIssuer, clock? : () -> Int64) -> Self
 pub fn Service::oidc_discovery(Self) -> @json.Json raise
 pub fn Service::oidc_jwks(Self) -> @json.Json raise
-pub fn Service::oidc_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.OidcRuntime raise
+pub async fn Service::oidc_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.OidcRuntime
 pub async fn Service::oidc_token(Self, Int64, String, String) -> @json.Json
 
 // Type aliases

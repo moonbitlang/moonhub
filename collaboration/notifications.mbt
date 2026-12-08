@@ -80,12 +80,12 @@ fn InboxItem::from_row(row : @database.DbRow) -> InboxItem raise {
 }
 
 ///|
-pub fn inbox_items(
+pub async fn inbox_items(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   filter : String,
   page : Int64,
-) -> Array[InboxItem] raise {
+) -> Array[InboxItem] {
   guard ["unread", "all", "reviews", "assigned"].contains(filter) &&
     page > 0L &&
     page <= 100000L else {
@@ -126,10 +126,10 @@ pub fn inbox_items(
 }
 
 ///|
-pub fn unread_notification_count(
+pub async fn unread_notification_count(
   pool : @database.Database,
   actor : @domain.CurrentUser,
-) -> Int64 raise {
+) -> Int64 {
   pool.with_client(client => {
     client
     .query_one(
@@ -141,11 +141,11 @@ pub fn unread_notification_count(
 }
 
 ///|
-pub fn mark_notification_read(
+pub async fn mark_notification_read(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   id : Int64,
-) -> InboxItem raise {
+) -> InboxItem {
   pool.with_client(client => {
     client.with_transaction(tx => {
       let row = tx.query_opt(
@@ -167,11 +167,11 @@ pub fn mark_notification_read(
 }
 
 ///|
-pub fn mark_all_notifications_read(
+pub async fn mark_all_notifications_read(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   through : Int64,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     ignore(
       client.execute(
@@ -189,13 +189,13 @@ pub struct ThreadSubscription {
 }
 
 ///|
-pub fn thread_subscription(
+pub async fn thread_subscription(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   object_id : Int64,
   issue : Bool,
-) -> ThreadSubscription raise {
+) -> ThreadSubscription {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Read)
   pool.with_client(client => {
     let row = client.query_opt(
@@ -210,12 +210,12 @@ pub fn thread_subscription(
 }
 
 ///|
-pub fn set_thread_subscription(
+pub async fn set_thread_subscription(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   id : Int64,
   subscribed : Bool,
-) -> String raise {
+) -> String {
   pool.with_client(client => {
     client.with_transaction(tx => {
       let row = tx.query_opt(
@@ -247,10 +247,10 @@ pub fn set_thread_subscription(
 }
 
 ///|
-pub fn notification_email_enabled(
+pub async fn notification_email_enabled(
   pool : @database.Database,
   actor : @domain.CurrentUser,
-) -> Bool raise {
+) -> Bool {
   pool.with_client(client => {
     client
     .query_one(
@@ -262,11 +262,11 @@ pub fn notification_email_enabled(
 }
 
 ///|
-pub fn set_notification_email(
+pub async fn set_notification_email(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   enabled : Bool,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     guard client.query_opt(
         "SELECT id FROM \"user\" WHERE id = ? AND status = 'active'",

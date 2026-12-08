@@ -5,6 +5,11 @@ import {
   "moonbitlang/async/fs",
   "moonbitstack/moondb",
   "moonbitstack/moonsqlite" @sqlite,
+  "moonbit-community/postgres/client" @pgclient,
+  "moonbit-community/postgres/pgpool",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
 }
 
 import {

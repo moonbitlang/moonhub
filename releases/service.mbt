@@ -7,16 +7,16 @@ pub suberror Conflict {
 pub struct Access {
   repo : @domain.RepoId
   actor : @domain.CurrentUser?
-  recheck : (Bool) -> Unit raise
-  can_trigger_workflows : () -> Bool raise
+  recheck : async (Bool) -> Unit
+  can_trigger_workflows : async () -> Bool
 }
 
 ///|
 pub fn access(
   repo : @domain.RepoId,
   actor : @domain.CurrentUser?,
-  recheck~ : (Bool) -> Unit raise = _ => (),
-  can_trigger_workflows~ : () -> Bool raise = () => false,
+  recheck~ : async (Bool) -> Unit = _ => (),
+  can_trigger_workflows~ : async () -> Bool = () => false,
 ) -> Access {
   { repo, actor, recheck, can_trigger_workflows, }
 }
@@ -70,11 +70,11 @@ pub(all) struct Release {
 }
 
 ///|
-fn Service::authorize(
+async fn Service::authorize(
   self : Service,
   access : Access,
   write : Bool,
-) -> Int64 raise {
+) -> Int64 {
   (access.recheck)(write)
   if write {
     guard access.actor is Some(actor) else {
@@ -97,7 +97,7 @@ fn Service::authorize(
 }
 
 ///|
-fn Service::writer(self : Service, access : Access) -> Bool {
+async fn Service::writer(self : Service, access : Access) -> Bool {
   ignore(self.authorize(access, true)) catch {
     _ => return false
   }
@@ -121,10 +121,10 @@ fn asset(row : @database.DbRow) -> Asset raise {
 }
 
 ///|
-fn decode_release(
+async fn decode_release(
   c : @database.DbClient,
   row : @database.DbRow,
-) -> Release raise {
+) -> Release {
   let id : Int64 = row.get_name("id")
   {
     id,
@@ -148,23 +148,22 @@ fn decode_release(
 }
 
 ///|
-let release_select = "SELECT r.*,u.name_key author FROM repository_release r JOIN user u ON u.id=r.author_id"
+let release_select = "SELECT r.*,u.name_key author FROM repository_release r JOIN \"user\" u ON u.id=r.author_id"
 
 ///|
-pub fn Service::list(
+pub async fn Service::list(
   self : Service,
   access : Access,
   page~ : Int32 = 1,
   per_page~ : Int32 = 30,
-) -> Array[Release] raise {
+) -> Array[Release] {
   let repo = self.authorize(access, false)
   guard page >= 1 && page <= 100000 && per_page >= 1 && per_page <= 100 else {
     raise @domain.BadRequest(message="invalid release pagination")
   }
   let drafts = self.writer(access)
   self.pool.with_client(c => {
-    c
-    .query_all(
+    let rows = c.query_all(
       release_select +
       " WHERE r.repository_id=? AND r.deleted=0 AND (r.draft=0 OR ?=1) ORDER BY r.id DESC LIMIT ? OFFSET ?",
       params=[
@@ -174,16 +173,18 @@ pub fn Service::list(
         ((page - 1) * per_page).to_int64(),
       ],
     )
-    .map(r => decode_release(c, r))
+    [
+      for row in rows => decode_release(c, row)
+    ]
   })
 }
 
 ///|
-pub fn Service::get(
+pub async fn Service::get(
   self : Service,
   access : Access,
   id : Int64,
-) -> Release raise {
+) -> Release {
   let repo = self.authorize(access, false)
   let drafts = self.writer(access)
   self.pool.with_client(c => {
@@ -200,11 +201,11 @@ pub fn Service::get(
 }
 
 ///|
-pub fn Service::by_tag(
+pub async fn Service::by_tag(
   self : Service,
   access : Access,
   tag : String,
-) -> Release raise {
+) -> Release {
   let repo = self.authorize(access, false)
   let id = self.pool.with_client(c => {
     let r = c.query_opt(
@@ -220,7 +221,7 @@ pub fn Service::by_tag(
 }
 
 ///|
-pub fn Service::latest(self : Service, access : Access) -> Release raise {
+pub async fn Service::latest(self : Service, access : Access) -> Release {
   let repo = self.authorize(access, false)
   let id = self.pool.with_client(c => {
     let row = c.query_opt(
@@ -362,9 +363,10 @@ pub async fn Service::create(
               is None else {
               raise Conflict("release tag already exists")
             }
-            ignore(
-              tx.execute(
-                "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,body,prerelease,author_id) VALUES(?,?,?,?,?,?,?,?)",
+            (
+              tx
+              .query_one(
+                "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,body,prerelease,author_id) VALUES(?,?,?,?,?,?,?,?) RETURNING id",
                 params=[
                   scope.id,
                   tag,
@@ -375,11 +377,8 @@ pub async fn Service::create(
                   prerelease,
                   actor.id,
                 ],
-              ),
-            )
-            (
-              tx.query_one("SELECT last_insert_rowid() id").get_name("id") :
-              Int64)
+              )
+              .get_name("id") : Int64)
           },
           immediate=true,
         )
@@ -751,11 +750,11 @@ async fn release_workflow_branch(
 }
 
 ///|
-pub fn Service::delete(
+pub async fn Service::delete(
   self : Service,
   access : Access,
   id : Int64,
-) -> Unit raise {
+) -> Unit {
   ignore(self.authorize(access, true))
   let r = self.get(access, id)
   guard r.draft else { raise Conflict("published releases are immutable") }

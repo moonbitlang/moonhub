@@ -1,10 +1,10 @@
 ///|
-pub fn Coordinator::api_runtime(
+pub async fn Coordinator::api_runtime(
   self : Coordinator,
   id : Int64,
   token : String,
   request : @protocol.OidcRuntimeRequest,
-) -> @protocol.ApiRuntime raise {
+) -> @protocol.ApiRuntime {
   check_version(request.version)
   self.authenticate_attempt(id, token)
   self.pool.with_client(c => {
@@ -50,34 +50,34 @@ pub fn Coordinator::api_runtime(
 }
 
 ///|
-pub fn Coordinator::authenticate_job_api(
+pub async fn Coordinator::authenticate_job_api(
   self : Coordinator,
   token : String,
   repo : @domain.RepoId,
   permission : String,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   self.job_api_access(token, repo, permission).0
 }
 
 ///|
-pub fn Coordinator::job_api_access(
+pub async fn Coordinator::job_api_access(
   self : Coordinator,
   token : String,
   repo : @domain.RepoId,
   permission : String,
-) -> (@domain.CurrentUser, LiveAttempt) raise {
+) -> (@domain.CurrentUser, LiveAttempt) {
   check_token(token)
   self.job_api_access_hash(@identity.hash_token(token), repo, permission)
 }
 
 ///|
 // Internal capability consumers use the stored digest, never a user-supplied digest.
-pub fn Coordinator::job_api_access_hash(
+pub async fn Coordinator::job_api_access_hash(
   self : Coordinator,
   digest : String,
   repo : @domain.RepoId,
   permission : String,
-) -> (@domain.CurrentUser, LiveAttempt) raise {
+) -> (@domain.CurrentUser, LiveAttempt) {
   let (username, attempt) = self.pool.with_client(c => {
     c.with_transaction(tx => {
       let now = (self.clock)()
@@ -128,9 +128,10 @@ pub fn Coordinator::job_api_access_hash(
         }
       }
       let name : String = tx
-        .query_one("SELECT name_key FROM user WHERE id=? AND status='active'", params=[
-          row.requested_by_user_id,
-        ])
+        .query_one(
+          "SELECT name_key FROM \"user\" WHERE id=? AND status='active'",
+          params=[row.requested_by_user_id],
+        )
         .get_name("name_key")
       (name, row)
     })

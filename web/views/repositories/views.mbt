@@ -171,14 +171,14 @@ fn quote_shell_argument(value : String) -> String {
 }
 
 ///|
-fn render_first_push(
+async fn render_first_push(
   pool : @database.Database,
   repo : @domain.RepoId,
   branch : String,
   current_user : @domain.CurrentUser?,
   clone_url : String?,
   https_url : String?,
-) -> @moonback.Html raise {
+) -> @moonback.Html {
   let can_push = current_user is Some(actor) &&
     @repository.can_access_repository(pool, actor, repo, @repository.Write)
   let push_url = if clone_url is Some(_) { clone_url } else { https_url }

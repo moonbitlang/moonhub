@@ -1,10 +1,10 @@
 ///|
-fn resolve_call_inputs(
+async fn resolve_call_inputs(
   tx : @database.DbTransaction,
   run_id : Int64,
   job : @workflow.Job,
   context : Map[String, Json],
-) -> Map[String, Json] raise {
+) -> Map[String, Json] {
   // Reused children must keep the resolved inputs of the source expansion.
   // A full rerun has no reuse source and evaluates caller expressions again.
   if tx.query_opt(
@@ -18,13 +18,13 @@ fn resolve_call_inputs(
 }
 
 ///|
-fn expand_reusable_call(
+async fn expand_reusable_call(
   tx : @database.DbTransaction,
   run : Run,
   job_id : Int64,
   job : @workflow.Job,
   context : Map[String, Json],
-) -> Unit raise {
+) -> Unit {
   let inputs = resolve_call_inputs(tx, run.id, job, context)
   let children = @workflow.instantiate_reusable(job, inputs)
   let (count, steps, bytes) = expansion_budget(tx, run)
@@ -54,12 +54,12 @@ fn expand_reusable_call(
 }
 
 ///|
-fn complete_call_barrier(
+async fn complete_call_barrier(
   tx : @database.DbTransaction,
   run : Run,
   job_id : Int64,
   job : @workflow.Job,
-) -> Unit raise {
+) -> Unit {
   let expansion = tx.query_one(
     "SELECT inputs_json,cancel_requested FROM pipeline_call_expansion WHERE job_id=?",
     params=[job_id],
@@ -129,12 +129,12 @@ fn complete_call_barrier(
 }
 
 ///|
-fn cancel_reusable_call(
+async fn cancel_reusable_call(
   tx : @database.DbTransaction,
   run_id : Int64,
   job_id : Int64,
   key : String,
-) -> Unit raise {
+) -> Unit {
   let prefix = key + "/"
   ignore(
     tx.execute(
@@ -150,7 +150,7 @@ fn cancel_reusable_call(
   )
   ignore(
     tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,CAST(strftime('%s','now') AS INTEGER)*1000) WHERE status<>'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
+      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,CAST(strftime('%s','now') AS BIGINT)*1000) WHERE status<>'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
       params=[run_id, job_id, prefix, prefix],
     ),
   )

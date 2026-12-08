@@ -1,0 +1,304 @@
+///|
+priv struct PostgresParam {
+  value : @moondb.Value
+}
+
+///|
+impl @pgclient.ToSql for PostgresParam with fn accepts(_, _) {
+  true
+}
+
+///|
+impl @pgclient.ToSql for PostgresParam with fn moonbit_type_name(_) {
+  "MoonHub query parameter"
+}
+
+///|
+impl @pgclient.ToSql for PostgresParam with fn format(_, _) {
+  Text
+}
+
+///|
+impl @pgclient.ToSql for PostgresParam with fn to_sql(self, type_, buffer) {
+  let text = match self.value {
+    Text(value) => value
+    Int64(value) => value.to_string()
+    Bool(value) if type_.oid == 16U => value.to_string()
+    Bool(value) => if value { "1" } else { "0" }
+    _ => raise @moondb.TypeError("unsupported query parameter")
+  }
+  buffer.write_string_utf8(text[:])
+  No
+}
+
+///|
+fn postgres_params(params : Array[&DbParam]) -> Array[&@pgclient.ToSql] {
+  params.map(param => PostgresParam::{ value: param.to_db_value(), })
+}
+
+///|
+fn decode_postgres_rows(rows : Array[@pgclient.Row]) -> Array[DbRow] raise {
+  let decoded = []
+  for row in rows {
+    let columns = []
+    let values = []
+    for index, column in row.columns() {
+      columns.push(column.name)
+      let value : @moondb.Value = match row.get_raw(index) {
+        None => Null
+        Some(bytes) =>
+          match column.type_.oid {
+            16U => Bool(row.get(index))
+            20U => Int64(row.get(index))
+            21U | 23U => Int64((row.get(index) : Int32).to_int64())
+            1700U => Int64(decode_integral_numeric(bytes, column.format))
+            17U => Blob(row.get(index))
+            25U | 1042U | 1043U => Text(row.get(index))
+            _ if column.format is Text => Text(@utf8.decode(bytes))
+            _ =>
+              raise @moondb.TypeError(
+                "unsupported PostgreSQL result type: " + column.type_.name,
+              )
+          }
+      }
+      values.push(value)
+    }
+    decoded.push({ row: { columns, values, }, })
+  }
+  decoded
+}
+
+///|
+fn database_operation_error(error : Error, sql : String) -> @moondb.DbError {
+  match error {
+    @moondb.QueryError(message) => @moondb.QueryError("\{message}; sql=\{sql}")
+    @moondb.TypeError(message) => @moondb.TypeError(message)
+    @moondb.ConnectError(message) => @moondb.ConnectError(message)
+    @moondb.Closed => @moondb.Closed
+    @moondb.Server(detail) => @moondb.Server(detail)
+    @pgclient.Database(database) =>
+      @moondb.Server({
+        kind: database.code.map(@moondb.classify_sqlstate).unwrap_or(Database),
+        sqlstate: database.code,
+        code: None,
+        message: "\{database.message}; sql=\{sql}",
+        detail: None,
+        hint: None,
+        severity: database.severity,
+      })
+    error => @moondb.QueryError("\{error}; sql=\{sql}")
+  }
+}
+
+///|
+pub async fn[G] open_postgres(
+  group : @async.TaskGroup[G],
+  host~ : String,
+  port~ : Int32,
+  user~ : String,
+  database~ : String,
+  password? : String,
+  root_certificate? : String,
+  use_tls~ : Bool = true,
+  connections~ : Int32 = 8,
+  schema? : String,
+) -> Database {
+  let config = @pgpool.Config(
+    [@pgpool.ConnectionTarget(host~, port~)],
+    user~,
+    dbname=database,
+    password?,
+    ssl_mode=if use_tls { VerifyFull } else { Disable },
+    ssl_root_cert?=root_certificate,
+    application_name="moonhub",
+    options?=schema.map(schema => "-c search_path=" + schema),
+    pool=@pgpool.PoolConfig(
+      connections,
+      timeouts=@pgpool.Timeouts(wait_ms=Some(5000), create_ms=Some(5000)),
+    ),
+  )
+  let (pool, executor) = @pgpool.Pool::create(config)
+  group.spawn_bg(() => executor.run(), no_wait=true)
+  errdefer pool.close()
+  pool.check_connection()
+  Postgres(pool)
+}
+
+///|
+pub fn postgres_configured() -> Bool {
+  @env.get_env_var("MOONHUB_POSTGRES_CONFIG") is Some(path) && !path.is_empty()
+}
+
+///|
+pub async fn[G] open_configured_database(
+  group : @async.TaskGroup[G],
+  sqlite : DbConfig,
+  connections~ : Int32 = 8,
+  schema? : String,
+  postgres_config~ : String = @env.get_env_var("MOONHUB_POSTGRES_CONFIG").unwrap_or(
+    "",
+  ),
+) -> Database {
+  match Some(postgres_config) {
+    Some(path) if !path.is_empty() => {
+      guard @json.parse(@fs.read_file(path).text()) is Object(config) else {
+        raise @domain.BadRequest(
+          message="expected a PostgreSQL configuration object",
+        )
+      }
+      let host : String = @json.from_json(
+        config.get("host").unwrap_or(Json::null()),
+      )
+      let user : String = @json.from_json(
+        config.get("user").unwrap_or(Json::null()),
+      )
+      let database : String = @json.from_json(
+        config.get("database").unwrap_or(Json::null()),
+      )
+      let port : Int32 = @json.from_json(
+        config.get("port").unwrap_or(Json::number(5432)),
+      )
+      let password : String? = @json.from_json(
+        config.get("password").unwrap_or(Json::null()),
+      )
+      let root_certificate : String? = @json.from_json(
+        config.get("root_certificate").unwrap_or(Json::null()),
+      )
+      let use_tls : Bool = @json.from_json(
+        config.get("tls").unwrap_or(Json::boolean(true)),
+      )
+      open_postgres(
+        group,
+        host~,
+        port~,
+        user~,
+        database~,
+        password?,
+        root_certificate?,
+        use_tls~,
+        connections~,
+        schema?,
+      )
+    }
+    _ => new_db_pool(sqlite, group)
+  }
+}
+
+///|
+async fn initialize_postgres(pool : Database) -> Unit {
+  let functions = @fs.read_file("db/postgres/functions.sql").text()
+  let tables = @fs.read_file("db/postgres/tables.sql").text()
+  let constraints = @fs.read_file("db/postgres/constraints.sql").text()
+  let triggers = @fs.read_file("db/postgres/triggers.sql").text()
+  pool.with_client(client => {
+    client.with_transaction(tx => {
+      tx.batch_execute(
+        "CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)",
+      )
+      let current = tx.query_opt("SELECT version FROM moonhub_schema")
+      if current is None {
+        tx.batch_execute(functions)
+        tx.batch_execute(tables)
+        tx.batch_execute(constraints)
+        tx.batch_execute(triggers)
+        ignore(
+          tx.execute("INSERT INTO moonhub_schema (version) VALUES ($1)", params=[
+            database_schema_version,
+          ]),
+        )
+      }
+    })
+  })
+  require_current_schema(pool)
+}
+
+///|
+// SQLite positional placeholders remain in shared queries. Rewrite only tokens
+// outside SQL string literals and quoted identifiers, including numbered ?N.
+fn postgres_sql(sql : String) -> String {
+  let output = StringBuilder()
+  let mut quote : Char? = None
+  let mut parameter = 0
+  let chars = sql.iter().collect()
+  for index = 0; index < chars.length(); {
+    let char = chars[index]
+    if quote is Some(delimiter) {
+      output.write_char(char)
+      if char == delimiter {
+        if index + 1 < chars.length() && chars[index + 1] == delimiter {
+          output.write_char(delimiter)
+          continue index + 2
+        }
+        quote = None
+      }
+      continue index + 1
+    }
+    if char == '\'' || char == '"' {
+      quote = Some(char)
+    }
+    if char != '?' {
+      output.write_char(char)
+      continue index + 1
+    }
+    let mut explicit = 0
+    let mut end = index + 1
+    while end < chars.length() && chars[end].is_ascii_digit() {
+      explicit = explicit * 10 + chars[end].to_int() - '0'.to_int()
+      end += 1
+    }
+    let number = if end == index + 1 { parameter + 1 } else { explicit }
+    parameter = Int32::max(parameter, number)
+    output.write_char('$')
+    output.write_string(number.to_string())
+    continue end
+  }
+  output.to_string()
+}
+
+///|
+fn decode_integral_numeric(
+  bytes : Bytes,
+  format : @pgclient.WireFormat,
+) -> Int64 raise {
+  if format is Text {
+    return @string.parse_int64(@utf8.decode(bytes))
+  }
+  guard bytes.length() >= 8 && (bytes.length() - 8) % 2 == 0 else {
+    raise @moondb.TypeError("invalid PostgreSQL numeric result")
+  }
+  let digit = (index : Int32) => {
+    bytes[index].to_int() * 256 + bytes[index + 1].to_int()
+  }
+  let count = digit(0)
+  let raw_weight = digit(2)
+  let weight = if raw_weight >= 32768 { raw_weight - 65536 } else { raw_weight }
+  let sign = digit(4)
+  guard count == (bytes.length() - 8) / 2 &&
+    (sign == 0 || sign == 16384) &&
+    weight <= 4 else {
+    raise @moondb.TypeError("unsupported PostgreSQL numeric result")
+  }
+  let mut number = 0L
+  for position in 0..<Int32::max(count, weight + 1) {
+    let component = if position < count {
+      digit(8 + position * 2).to_int64()
+    } else {
+      0L
+    }
+    if position > weight {
+      guard component == 0L else {
+        raise @moondb.TypeError("expected integral PostgreSQL numeric result")
+      }
+    } else {
+      guard number <= (9223372036854775807L - component) / 10000L else {
+        raise @moondb.TypeError("PostgreSQL numeric result out of Int64 range")
+      }
+      number = number * 10000L + component
+    }
+  }
+  if sign == 16384 {
+    -number
+  } else {
+    number
+  }
+}

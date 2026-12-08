@@ -1,10 +1,10 @@
 ///|
-fn finish_merge(
+async fn finish_merge(
   pool : @database.Database,
   mr : MergeRequest,
   actor_id : Int64,
   sha : String,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     client.with_transaction(tx => {
       let changed = tx.execute(
@@ -287,12 +287,12 @@ pub async fn run_next_merge_job(
 }
 
 ///|
-fn fail_merge(
+async fn fail_merge(
   pool : @database.Database,
   mr : MergeRequest,
   actor_id : Int64,
   message : String,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     client.with_transaction(tx => {
       let changed = tx.execute(

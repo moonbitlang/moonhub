@@ -1,0 +1,11 @@
+services:
+  web:
+    environment:
+      MOONHUB_POSTGRES_CONFIG: /run/moonhub/postgres.json
+    volumes:
+      - "${MOONHUB_POSTGRES_CONFIG_DIR:?Set MOONHUB_POSTGRES_CONFIG_DIR}:/run/secrets/moonhub-postgres:ro"
+  ssh:
+    environment:
+      MOONHUB_POSTGRES_CONFIG: /run/moonhub/postgres.json
+    volumes:
+      - "${MOONHUB_POSTGRES_CONFIG_DIR:?Set MOONHUB_POSTGRES_CONFIG_DIR}:/run/secrets/moonhub-postgres:ro"

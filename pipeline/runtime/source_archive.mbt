@@ -382,7 +382,7 @@ pub async fn[A] with_source_archive(
   pin : String,
   sha : String,
   definition : @workflow.Workflow,
-  publish : () -> (A, Bool) raise,
+  publish : async () -> (A, Bool),
   freeze? : Bool,
 ) -> A {
   let reference = source_archive_ref(pin, "source-archives")

@@ -1,11 +1,11 @@
 ///|
-fn record_mirror_refs(
+async fn record_mirror_refs(
   tx : @database.DbTransaction,
   repository_id : Int64,
   source_key : String,
   phase : String,
   updates : String,
-) -> Unit raise {
+) -> Unit {
   for line in @domain.split_lines(updates) {
     let fields = line.split(" ").map(part => part.to_owned()).collect()
     guard fields.length() == 3 else {
@@ -25,7 +25,7 @@ fn record_mirror_refs(
     if phase == "prepared" {
       ignore(
         tx.execute(
-          "INSERT OR IGNORE INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=? AND active=1)",
+          "INSERT INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=? AND active=1) ON CONFLICT DO NOTHING",
           params=[
             repository_id,
             source_key,

@@ -1,5 +1,5 @@
 ///|
-pub fn DbClient::query_one(
+pub async fn DbClient::query_one(
   self : DbClient,
   sql : String,
   params~ : Array[&DbParam] = [],

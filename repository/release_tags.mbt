@@ -1,11 +1,11 @@
 ///|
 // Publication seals a tag for every managed writer, including deploy keys.
-fn check_release_tag_updates(
+async fn check_release_tag_updates(
   tx : @database.DbTransaction,
   repository_id : Int64,
   phase : String,
   updates : String,
-) -> Unit raise {
+) -> Unit {
   guard phase == "prepared" else { return }
   for line in @domain.split_lines(updates) {
     let fields = line.split(" ").map(p => p.to_owned()).collect()

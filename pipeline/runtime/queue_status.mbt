@@ -18,12 +18,12 @@ pub enum QueueReason {
 }
 
 ///|
-pub fn Coordinator::queue_reasons(
+pub async fn Coordinator::queue_reasons(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-) -> Map[String, QueueReason] raise {
+) -> Map[String, QueueReason] {
   let run = get_run(self.pool, actor, repo, number)
   let now = (self.clock)()
   self.pool.with_client(client => {
@@ -103,7 +103,7 @@ pub fn Coordinator::queue_reasons(
           #|EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.provider_id=p.id AND a.status<>'completed')
           #|AND (p.mode='' OR NOT EXISTS (SELECT 1 FROM pipeline_worker w WHERE w.provider_id=p.id
           #|  AND w.state='ready' AND w.draining=0 AND w.applied_revision=p.config_revision
-          #|  AND w.last_seen_ms>CAST(strftime('%s','now') AS INTEGER)*1000-180000)) AS busy
+          #|  AND w.last_seen_ms>CAST(strftime('%s','now') AS BIGINT)*1000-180000)) AS busy
           #|FROM pipeline_provider p WHERE p.revoked = 0 AND (p.repository_scope = 'all'
           #|  OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id = p.id AND g.repository_id = ?))
         ),

@@ -5,21 +5,23 @@ pub async fn run_next_ref_event(
 ) -> Bool {
   let row = pool.with_client(client => {
     client.query_opt(
-      "SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = 1 AND e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= CAST(strftime('%s', 'now') AS INTEGER) ORDER BY e.id LIMIT 1",
+      "SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = 1 AND e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY e.id LIMIT 1",
     )
   })
   guard row is Some(row) else { return false }
   let id : Int64 = row.get_name("id")
   // A broken repository or temporarily busy writer must not starve other repos.
-  errdefer (pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS INTEGER) + 30, last_error = 'Trigger processing interrupted; retrying.' WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
-        params=[id],
-      ),
-    )
-  }) catch {
-    _ => ()
+  errdefer @async.protect_from_cancel(() => {
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 30, last_error = 'Trigger processing interrupted; retrying.' WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
+          params=[id],
+        ),
+      )
+    }) catch {
+      _ => ()
+    }
   })
   let scope : @repository.RepositoryScope = {
     id: row.get_name("repository_id"),
@@ -316,11 +318,11 @@ pub async fn run_next_ref_event(
 }
 
 ///|
-fn defer_busy_ref_event(pool : @database.Database, id : Int64) -> Unit raise {
+async fn defer_busy_ref_event(pool : @database.Database, id : Int64) -> Unit {
   pool.with_client(client => {
     ignore(
       client.execute(
-        "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS INTEGER) + 1 WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
+        "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 1 WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
         params=[id],
       ),
     )
@@ -328,11 +330,11 @@ fn defer_busy_ref_event(pool : @database.Database, id : Int64) -> Unit raise {
 }
 
 ///|
-fn ref_event_eligible(
+async fn ref_event_eligible(
   pool : @database.Database,
   repository_id : Int64,
   id : Int64,
-) -> Bool raise {
+) -> Bool {
   pool.with_client(client => {
     client.query_opt(
       "SELECT e.id FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id WHERE e.id = ? AND r.id = ? AND r.ready = 1 AND e.state = 'ready' AND (e.release_branch IS NOT NULL OR r.pipeline_push_enabled = 1)",

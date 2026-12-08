@@ -11,7 +11,7 @@ priv struct Assignment {
 }
 
 ///|
-fn claim(pool : @database.Database) -> Assignment? raise {
+async fn claim(pool : @database.Database) -> Assignment? {
   pool.with_client(client => {
     client.with_transaction(tx => {
       // Restarted/expired attempts remain visible, and can be retried at least once.
@@ -163,10 +163,10 @@ pub fn start_worker(
 
 ///|
 // DNS and TLS may yield after claiming; recheck immediately before sending data.
-fn ensure_current_delivery(
+async fn ensure_current_delivery(
   pool : @database.Database,
   job : Assignment,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     guard client.query_opt(
         "SELECT d.id FROM webhook_delivery d JOIN repository_webhook h ON h.id=d.webhook_id JOIN repository r ON r.id=h.repository_id JOIN \"user\" u ON u.id=h.creator_id AND u.status='active' LEFT JOIN team_member m ON m.team_id=r.team_id AND m.user_id=u.id WHERE d.id=? AND d.lease=? AND d.status='sending' AND h.active=1 AND r.ready=1 AND (u.is_site_admin=1 OR m.role IN ('owner','admin'))",

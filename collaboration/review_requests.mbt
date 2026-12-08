@@ -7,12 +7,12 @@ pub struct ReviewRequest {
 }
 
 ///|
-pub fn review_candidates(
+pub async fn review_candidates(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-) -> Array[IssueAssignee] raise {
+) -> Array[IssueAssignee] {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
   }
@@ -32,12 +32,12 @@ pub fn review_candidates(
 }
 
 ///|
-pub fn review_requests(
+pub async fn review_requests(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-) -> Array[ReviewRequest] raise {
+) -> Array[ReviewRequest] {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
   }
@@ -59,14 +59,14 @@ pub fn review_requests(
 
 ///|
 // The caller holds the repository write lock, as for every MR mutation.
-pub fn request_merge_review(
+pub async fn request_merge_review(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
   reviewer : Int64,
   version : Int64,
-) -> Unit raise {
+) -> Unit {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
   }

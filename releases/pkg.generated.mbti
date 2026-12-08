@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub fn access(@domain.RepoId, @domain.CurrentUser?, recheck? : (Bool) -> Unit raise, can_trigger_workflows? : () -> Bool raise) -> Access
+pub fn access(@domain.RepoId, @domain.CurrentUser?, recheck? : async (Bool) -> Unit, can_trigger_workflows? : async () -> Bool) -> Access
 
 // Errors
 pub suberror Conflict {
@@ -19,8 +19,8 @@ pub suberror Conflict {
 pub struct Access {
   repo : @domain.RepoId
   actor : @domain.CurrentUser?
-  recheck : (Bool) -> Unit raise
-  can_trigger_workflows : () -> Bool raise
+  recheck : async (Bool) -> Unit
+  can_trigger_workflows : async () -> Bool
 }
 
 pub(all) struct Asset {
@@ -56,17 +56,17 @@ pub struct Service {
   storage : @storage.Config?
   clock : () -> Int64
 }
-pub fn Service::by_tag(Self, Access, String) -> Release raise
+pub async fn Service::by_tag(Self, Access, String) -> Release
 pub async fn Service::cleanup(Self) -> Unit
 pub async fn Service::create(Self, Access, String, String, String, String, draft? : Bool, prerelease? : Bool, latest? : Bool) -> Release
-pub fn Service::delete(Self, Access, Int64) -> Unit raise
-pub fn Service::delete_asset(Self, Access, Int64) -> Unit raise
-pub async fn Service::download(Self, Access, Int64, async (Asset, @storage.Reader, () -> Unit raise) -> Unit) -> Unit
+pub async fn Service::delete(Self, Access, Int64) -> Unit
+pub async fn Service::delete_asset(Self, Access, Int64) -> Unit
+pub async fn Service::download(Self, Access, Int64, async (Asset, @storage.Reader, async () -> Unit) -> Unit) -> Unit
 pub async fn Service::edit(Self, Access, Int64, target? : String, title? : String, body? : String, draft? : Bool, prerelease? : Bool, latest? : Bool) -> Release
-pub fn Service::get(Self, Access, Int64) -> Release raise
-pub fn Service::get_asset(Self, Access, Int64) -> Asset raise
-pub fn Service::latest(Self, Access) -> Release raise
-pub fn Service::list(Self, Access, page? : Int32, per_page? : Int32) -> Array[Release] raise
+pub async fn Service::get(Self, Access, Int64) -> Release
+pub async fn Service::get_asset(Self, Access, Int64) -> Asset
+pub async fn Service::latest(Self, Access) -> Release
+pub async fn Service::list(Self, Access, page? : Int32, per_page? : Int32) -> Array[Release]
 pub fn Service::new(@database.Database, String, storage? : @storage.Config, clock? : () -> Int64) -> Self
 pub async fn Service::publish(Self, Access, Int64, latest? : Bool) -> Release
 pub async fn Service::upload(Self, Access, Int64, String, String, String, async () -> Bytes?) -> Asset

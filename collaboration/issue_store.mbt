@@ -40,11 +40,11 @@ fn Issue::from_row(row : @database.DbRow) -> Issue raise {
 }
 
 ///|
-pub fn require_issue(
+pub async fn require_issue(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   number : Int64,
-) -> Issue raise {
+) -> Issue {
   pool.with_client(client => {
     let row = client.query_opt(
       "\{issue_select} WHERE i.repository_id = ? AND i.number = ?",
@@ -58,10 +58,10 @@ pub fn require_issue(
 }
 
 ///|
-pub fn issue_assignees(
+pub async fn issue_assignees(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
-) -> Array[IssueAssignee] raise {
+) -> Array[IssueAssignee] {
   pool.with_client(client => {
     client
     .query_all(
@@ -92,7 +92,7 @@ pub struct IssueActivity {
 }
 
 ///|
-pub fn list_issues(
+pub async fn list_issues(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   status : String,
@@ -100,7 +100,7 @@ pub fn list_issues(
   mine : Bool,
   actor_id : Int64,
   query : String,
-) -> Array[Issue] raise {
+) -> Array[Issue] {
   pool.with_client(client => {
     client
     .query_all(
@@ -112,12 +112,12 @@ pub fn list_issues(
 }
 
 ///|
-pub fn list_issue_activity(
+pub async fn list_issue_activity(
   pool : @database.Database,
   issue : Issue,
   page : Int64,
   include_opened~ : Bool = true,
-) -> Array[IssueActivity] raise {
+) -> Array[IssueActivity] {
   pool.with_client(client => {
     client
     .query_all(

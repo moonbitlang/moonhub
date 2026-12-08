@@ -15,12 +15,12 @@ fn cache_string(
 }
 
 ///|
-pub fn Service::cache_rpc(
+pub async fn Service::cache_rpc(
   self : Service,
   token : String,
   operation : String,
   payload : Json,
-) -> Json raise {
+) -> Json {
   guard token.length() <= 4096 && payload is Object(fields) else {
     raise @domain.BadRequest(message="invalid cache RPC")
   }

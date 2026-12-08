@@ -222,7 +222,7 @@ async test "provider label edits require a current administrator and a nonrevoke
     }
     pool.with_client(client => {
       ignore(
-        client.execute("UPDATE user SET is_site_admin = 0 WHERE id = ?", params=[
+        client.execute("UPDATE \"user\" SET is_site_admin = 0 WHERE id = ?", params=[
           admin.id,
         ]),
       )
@@ -237,7 +237,7 @@ async test "provider label edits require a current administrator and a nonrevoke
     }
     pool.with_client(client => {
       ignore(
-        client.execute("UPDATE user SET is_site_admin = 1 WHERE id = ?", params=[
+        client.execute("UPDATE \"user\" SET is_site_admin = 1 WHERE id = ?", params=[
           admin.id,
         ]),
       )

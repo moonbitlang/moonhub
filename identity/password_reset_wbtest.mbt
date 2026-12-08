@@ -1,5 +1,5 @@
 ///|
-fn latest_reset_code(pool : @database.Database) -> String raise {
+async fn latest_reset_code(pool : @database.Database) -> String {
   pool.with_client(client => {
     let row = client.query_one(
       "SELECT body FROM email_outbox WHERE template = 'password_reset' ORDER BY id DESC LIMIT 1",

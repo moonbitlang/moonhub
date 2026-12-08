@@ -1,9 +1,9 @@
 ///|
-fn Coordinator::source_snapshot(
+async fn Coordinator::source_snapshot(
   self : Coordinator,
   id : Int64,
   token : String,
-) -> (@domain.RepoId, String, Int64) raise {
+) -> (@domain.RepoId, String, Int64) {
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {

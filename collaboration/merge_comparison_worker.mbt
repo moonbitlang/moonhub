@@ -29,24 +29,24 @@ fn comparison_branches(requests : Array[MergeRequest]) -> Array[String] {
 }
 
 ///|
-fn finish_comparison(
+async fn finish_comparison(
   tx : @database.DbTransaction,
   mr : MergeRequest,
   state : String,
-) -> Unit raise {
+) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE merge_request SET comparison_processed = ?, comparison_state = ?, comparison_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 60, workflow_event_pending = CASE WHEN ? = 'current' THEN 0 ELSE workflow_event_pending END, checks_poll_after = CASE WHEN comparison_state <> ? OR comparison_requested <> comparison_processed THEN 0 ELSE checks_poll_after END WHERE id = ?",
+      "UPDATE merge_request SET comparison_processed = ?, comparison_state = ?, comparison_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 60, workflow_event_pending = CASE WHEN ? = 'current' THEN 0 ELSE workflow_event_pending END, checks_poll_after = CASE WHEN comparison_state <> ? OR comparison_requested <> comparison_processed THEN 0 ELSE checks_poll_after END WHERE id = ?",
       params=[mr.comparison_requested, state, state, state, mr.id],
     ),
   )
 }
 
 ///|
-fn retry_comparison(
+async fn retry_comparison(
   tx : @database.DbTransaction,
   mr : MergeRequest,
-) -> Unit raise {
+) -> Unit {
   ignore(
     tx.execute(
       "UPDATE merge_request SET comparison_poll_after = 0 WHERE id = ? AND comparison_requested = ? AND status = 'open'",
@@ -110,7 +110,7 @@ async fn capture_comparisons(
   let requests = pool.with_client(client => {
     client
     .query_all(
-      "\{merge_request_select} WHERE m.repository_id = ? AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS INTEGER) AND COALESCE(j.status, '') NOT IN ('pending', 'running') ORDER BY (m.comparison_requested > m.comparison_processed) DESC, m.comparison_poll_after, m.id LIMIT 8",
+      "\{merge_request_select} WHERE m.repository_id = ? AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS BIGINT) AND COALESCE(j.status, '') NOT IN ('pending', 'running') ORDER BY (m.comparison_requested > m.comparison_processed) DESC, m.comparison_poll_after, m.id LIMIT 8",
       params=[scope.id],
     )
     .map(MergeRequest::from_row)
@@ -123,7 +123,7 @@ async fn capture_comparisons(
       for mr in requests {
         ignore(
           tx.execute(
-            "UPDATE merge_request SET comparison_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 5 WHERE id = ?",
+            "UPDATE merge_request SET comparison_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = ?",
             params=[mr.id],
           ),
         )
@@ -131,16 +131,20 @@ async fn capture_comparisons(
     })
   })
   let heads = @gitops.branch_shas(dir, comparison_branches(requests))
-  let inputs : Array[ComparisonInput] = requests.map(mr => {
-    mr,
-    source_sha: heads.get(mr.source).unwrap_or(""),
-    target_sha: heads.get(mr.target).unwrap_or(""),
-    previous: if mr.version > 0L {
-      Some(merge_revision(pool, mr))
-    } else {
-      None
-    },
-  })
+  let inputs : Array[ComparisonInput] = [
+    for mr in requests => {
+      {
+        mr,
+        source_sha: heads.get(mr.source).unwrap_or(""),
+        target_sha: heads.get(mr.target).unwrap_or(""),
+        previous: if mr.version > 0L {
+          Some(merge_revision(pool, mr))
+        } else {
+          None
+        },
+      }
+    }
+  ]
   let pinned = inputs.filter(input => {
     !input.source_sha.is_empty() &&
     !input.target_sha.is_empty() &&
@@ -209,7 +213,7 @@ async fn publish_comparisons(
   scope : @repository.RepositoryScope,
   dir : String,
   results : Array[(ComparisonInput, String, MergeRevision?)],
-  request_run_cancellation : (@database.DbTransaction, Int64) -> Unit raise,
+  request_run_cancellation : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Unit {
   @repository.require_current_scope(pool, scope)
   @repository.recover_comparison_refs_locked(pool, scope)
@@ -287,7 +291,7 @@ async fn refresh_repository_comparisons(
   pool : @database.Database,
   root : String,
   scope : @repository.RepositoryScope,
-  request_run_cancellation : (@database.DbTransaction, Int64) -> Unit raise,
+  request_run_cancellation : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Bool {
   guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
     return false
@@ -336,7 +340,7 @@ async fn refresh_repository_comparisons(
 pub async fn refresh_next_merge_request(
   pool : @database.Database,
   root : String,
-  request_run_cancellation~ : (@database.DbTransaction, Int64) -> Unit raise,
+  request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Bool {
   for after = 0L {
     let scopes = pool.with_client(client => {
@@ -346,7 +350,7 @@ pub async fn refresh_next_merge_request(
           #|WITH due AS (
           #|  SELECT m.repository_id FROM merge_request m
           #|  LEFT JOIN merge_job j ON j.merge_request_id = m.id
-          #|  WHERE m.repository_id > ? AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS INTEGER)
+          #|  WHERE m.repository_id > ? AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS BIGINT)
           #|    AND COALESCE(j.status, '') NOT IN ('pending', 'running')
           #|  UNION SELECT repository_id FROM merge_comparison_ref_intent WHERE repository_id > ?
           #|  UNION SELECT repository_id FROM merge_comparison_work WHERE repository_id > ?
@@ -392,7 +396,7 @@ pub fn start_merge_comparison_worker(
   pool : @database.Database,
   root : String,
   group : @async.TaskGroup[Unit],
-  request_run_cancellation~ : (@database.DbTransaction, Int64) -> Unit raise,
+  request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {

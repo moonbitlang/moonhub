@@ -126,7 +126,7 @@ fn artifact_block_list(text : String) -> Array[String] raise {
 // that expired while queued before the caller opens files or sends headers.
 async fn[T] with_artifact_transfer(
   transfers : @async.Semaphore,
-  authorize : () -> Unit raise,
+  authorize : async () -> Unit,
   f : async () -> T,
   timeout_ms~ : Int32 = 30000,
 ) -> T {

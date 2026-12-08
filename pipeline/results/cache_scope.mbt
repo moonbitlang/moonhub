@@ -2,12 +2,12 @@
 let maximum_cache_bytes : Int64 = 536870912L
 
 ///|
-pub fn snapshot_cache_scope(
+pub async fn snapshot_cache_scope(
   tx : @database.DbTransaction,
   run : @runtime.Run,
   check : Int64,
   source~ : Int64 = 0L,
-) -> Unit raise {
+) -> Unit {
   if source != 0L {
     ignore(
       tx.execute(
@@ -68,10 +68,10 @@ pub fn snapshot_cache_scope(
 }
 
 ///|
-fn cache_scopes(
+async fn cache_scopes(
   tx : @database.DbTransaction,
   access : ArtifactAccess,
-) -> Array[String] raise {
+) -> Array[String] {
   let row = tx.query_opt("SELECT * FROM pipeline_cache_scope WHERE run_id=?", params=[
     access.run_id,
   ])
@@ -89,11 +89,11 @@ fn cache_scopes(
 }
 
 ///|
-fn check_cache_bytes(
+async fn check_cache_bytes(
   tx : @database.DbTransaction,
   repository : Int64,
   extra : Int64,
-) -> Unit raise {
+) -> Unit {
   let used : Int64 = tx
     .query_one(
       "SELECT COALESCE(SUM(b.size),0) AS size FROM pipeline_artifact_block b JOIN pipeline_artifact a ON a.id=b.artifact_id WHERE a.repository_id=? AND a.kind='cache'",

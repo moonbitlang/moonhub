@@ -60,11 +60,11 @@ fn parse_protocol_int64(value : String, message : String) -> Int64 raise {
 }
 
 ///|
-fn attempt_row(
+async fn attempt_row(
   tx : @database.DbTransaction,
   id : Int64,
   token : String,
-) -> @database.DbRow raise {
+) -> @database.DbRow {
   check_token(token)
   let row = tx.query_opt(
     "\{attempt_select} WHERE a.id = ? AND a.token_hash = ?",
@@ -77,11 +77,11 @@ fn attempt_row(
 }
 
 ///|
-pub fn Coordinator::authenticate_attempt(
+pub async fn Coordinator::authenticate_attempt(
   self : Coordinator,
   id : Int64,
   token : String,
-) -> Unit raise {
+) -> Unit {
   check_token(token)
   self.pool.with_client(client => {
     guard client.query_opt(
@@ -114,10 +114,10 @@ fn attempt_job(row : @database.DbRow) -> @workflow.Job raise {
 }
 
 ///|
-fn attempt_authorized(
+async fn attempt_authorized(
   tx : @database.DbTransaction,
   row : @database.DbRow,
-) -> Bool raise {
+) -> Bool {
   guard deployment_authorized(tx, row.get_name("job_id")) else { return false }
   if tx.query_opt(
       "SELECT j.id FROM pipeline_job j WHERE j.id=? AND j.requires_containers=1 AND NOT EXISTS (SELECT 1 FROM pipeline_provider p WHERE p.id=? AND p.mode='asg' AND json_extract(p.config_json,'$.execution_mode')='linux-ci')",
@@ -156,12 +156,12 @@ fn attempt_authorized(
 }
 
 ///|
-fn load_live_attempt(
+async fn load_live_attempt(
   tx : @database.DbTransaction,
   id : Int64,
   token : String,
   now : Int64,
-) -> @database.DbRow raise {
+) -> @database.DbRow {
   let row = attempt_row(tx, id, token)
   let status : String = row.get_name("status")
   let lease : Int64? = row.get_name("lease_until_ms")
@@ -208,11 +208,11 @@ fn lease_state(
 }
 
 ///|
-fn renew_lease(
+async fn renew_lease(
   tx : @database.DbTransaction,
   row : @database.DbRow,
   now : Int64,
-) -> Unit raise {
+) -> Unit {
   let mut until = now + @protocol.lease_ms
   if (row.get_name("deadline_ms") : Int64?) is Some(deadline) &&
     deadline < until {
@@ -236,7 +236,7 @@ fn renew_lease(
 }
 
 ///|
-fn finalize_run(tx : @database.DbTransaction, run_id : Int64) -> Unit raise {
+async fn finalize_run(tx : @database.DbTransaction, run_id : Int64) -> Unit {
   guard tx.query_opt(
       "SELECT id FROM pipeline_job WHERE run_id = ? AND status <> 'completed' LIMIT 1",
       params=[run_id],
@@ -274,12 +274,12 @@ fn finalize_run(tx : @database.DbTransaction, run_id : Int64) -> Unit raise {
 }
 
 ///|
-fn finish_attempt(
+async fn finish_attempt(
   tx : @database.DbTransaction,
   row : @database.DbRow,
   conclusion : String,
   now : Int64,
-) -> Unit raise {
+) -> Unit {
   let id : Int64 = row.get_name("id")
   let job_id : Int64 = row.get_name("job_id")
   let run_id : Int64 = row.get_name("run_id")
@@ -320,7 +320,7 @@ fn finish_attempt(
 }
 
 ///|
-pub fn Coordinator::expire_attempts(self : Coordinator) -> Int32 raise {
+pub async fn Coordinator::expire_attempts(self : Coordinator) -> Int32 {
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -358,11 +358,11 @@ pub fn Coordinator::expire_attempts(self : Coordinator) -> Int32 raise {
 }
 
 ///|
-pub fn Coordinator::claim(
+pub async fn Coordinator::claim(
   self : Coordinator,
   token : String,
   request : @protocol.ClaimRequest,
-) -> @protocol.Assignment? raise {
+) -> @protocol.Assignment? {
   check_version(request.version)
   check_token(request.attempt_token)
   let prepared = request.environments.unwrap_or([])
@@ -464,19 +464,29 @@ pub fn Coordinator::claim(
                   "Claim environments have not been prepared and acknowledged.",
                 )
               }
-            } else if prepared.length() > 8 ||
-              prepared.any(id => {
-                tx.query_opt(
-                  "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND current_environment_id IS NOT NULL",
-                  params=[
-                    parse_protocol_int64(id, "Invalid environment identity."),
-                  ],
+            } else {
+              let mut includes_history = false
+              if prepared.length() <= 8 {
+                for id in prepared {
+                  if tx.query_opt(
+                      "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND current_environment_id IS NOT NULL",
+                      params=[
+                        parse_protocol_int64(
+                          id, "Invalid environment identity.",
+                        ),
+                      ],
+                    )
+                    is Some(_) {
+                    includes_history = true
+                    break
+                  }
+                }
+              }
+              if prepared.length() > 8 || includes_history {
+                raise @domain.BadRequest(
+                  message="Version 1 supports at most eight environments.",
                 )
-                is Some(_)
-              }) {
-              raise @domain.BadRequest(
-                message="Version 1 supports at most eight environments.",
-              )
+              }
             }
             guard !(w.get_name("draining") : Bool) &&
               (
@@ -535,7 +545,7 @@ pub fn Coordinator::claim(
           }
           let job = tx.query_opt(
             eligible_provider_jobs +
-            " AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate WHERE candidate.provider_id=provider.id AND candidate.job_id=j.id AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)))) ORDER BY j.id LIMIT 1",
+            " AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate WHERE candidate.provider_id=provider.id AND candidate.job_id=j.id AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))) ORDER BY j.id LIMIT 1",
             params=[
               provider_id,
               @workflow.format_version.to_int64(),
@@ -547,14 +557,14 @@ pub fn Coordinator::claim(
           let job_id : Int64 = job.get_name("id")
           let run_id : Int64 = job.get_name("run_id")
           let selected = tx.query_one(
-            "SELECT environment_json FROM pipeline_provider_job_routing WHERE provider_id=? AND job_id=? AND (environment_id IS NULL OR environment_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))) ORDER BY is_default DESC,environment_id LIMIT 1",
+            "SELECT environment_json FROM pipeline_provider_job_routing WHERE provider_id=? AND job_id=? AND (environment_id IS NULL OR environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?))) ORDER BY is_default DESC,environment_id LIMIT 1",
             params=[provider_id, job_id, ToJson::to_json(prepared).stringify()],
           )
           if (selected.get_name("environment_json") : String?)
             is Some(environment) {
             ignore(
               tx.execute(
-                "INSERT OR IGNORE INTO pipeline_job_environment(job_id,environment_json) VALUES(?,?)",
+                "INSERT INTO pipeline_job_environment(job_id,environment_json) VALUES(?,?) ON CONFLICT DO NOTHING",
                 params=[job_id, environment],
               ),
             )
@@ -795,13 +805,13 @@ pub fn Coordinator::claim(
 }
 
 ///|
-pub fn Coordinator::start(
+pub async fn Coordinator::start(
   self : Coordinator,
   id : Int64,
   token : String,
   version : Int32,
   execution_id~ : String = "",
-) -> @protocol.LeaseState raise {
+) -> @protocol.LeaseState {
   check_version(version)
   guard execution_id.is_empty() ||
     (
@@ -858,12 +868,12 @@ pub fn Coordinator::start(
 }
 
 ///|
-pub fn Coordinator::heartbeat(
+pub async fn Coordinator::heartbeat(
   self : Coordinator,
   id : Int64,
   token : String,
   version : Int32,
-) -> @protocol.LeaseState raise {
+) -> @protocol.LeaseState {
   check_version(version)
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
@@ -885,12 +895,12 @@ pub fn Coordinator::heartbeat(
 }
 
 ///|
-pub fn Coordinator::complete(
+pub async fn Coordinator::complete(
   self : Coordinator,
   id : Int64,
   token : String,
   request : @protocol.CompleteRequest,
-) -> @protocol.LeaseState raise {
+) -> @protocol.LeaseState {
   check_version(request.version)
   let last_log_sequence = parse_protocol_int64(
     request.last_log_sequence,
@@ -976,12 +986,12 @@ pub fn Coordinator::complete(
 }
 
 ///|
-pub fn Coordinator::cancel_run(
+pub async fn Coordinator::cancel_run(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-) -> Unit raise {
+) -> Unit {
   ignore(require_run_author(self.pool, actor, repo))
   let run = get_run(self.pool, actor, repo, number)
   let now = (self.clock)()

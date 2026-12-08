@@ -1,12 +1,12 @@
 ///|
 // Use the same CommonMark parser as the browser and splice only destinations.
 // Reprinting the AST would also change the author's formatting and code spans.
-fn retarget_attachment_markdown(
+async fn retarget_attachment_markdown(
   source : String,
   old_prefix : String,
   new_prefix : String,
-  is_referenced : (String) -> Bool raise,
-) -> String? raise {
+  is_referenced : async (String) -> Bool,
+) -> String? {
   guard source.contains(old_prefix) else { return None }
   let positions : Array[(Int32, String)] = []
   let doc = @cmark.Doc::from_string(source, locs=true, strict=false)
@@ -47,12 +47,12 @@ fn retarget_attachment_markdown(
 }
 
 ///|
-fn retarget_attachment_links(
+async fn retarget_attachment_links(
   tx : @database.DbTransaction,
   repository_id : Int64,
   source : @domain.RepoId,
   target : @domain.RepoId,
-) -> Unit raise {
+) -> Unit {
   let old_prefix = "/\{source.path()}/attachments/"
   let new_prefix = "/\{target.path()}/attachments/"
   for

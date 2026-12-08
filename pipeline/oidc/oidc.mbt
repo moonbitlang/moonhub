@@ -7,12 +7,12 @@ fn Service::oidc_issuer(self : Service) -> OidcIssuer raise {
 }
 
 ///|
-fn oidc_live(
+async fn oidc_live(
   tx : @database.DbTransaction,
   attempt : Int64,
   execution : String,
   now : Int64,
-) -> @runtime.LiveAttempt raise {
+) -> @runtime.LiveAttempt {
   let row = @runtime.live_attempt(tx, attempt, execution, now)
   guard row.definition_version >= 7 && row.job().id_token_write else {
     raise @domain.Unauthorized(message="job does not grant id-token: write")
@@ -21,12 +21,12 @@ fn oidc_live(
 }
 
 ///|
-pub fn Service::oidc_runtime(
+pub async fn Service::oidc_runtime(
   self : Service,
   id : Int64,
   token : String,
   request : @protocol.OidcRuntimeRequest,
-) -> @protocol.OidcRuntime raise {
+) -> @protocol.OidcRuntime {
   guard request.version == @protocol.version else {
     raise @domain.BadRequest(message="unsupported runner protocol version")
   }
@@ -80,13 +80,13 @@ pub fn Service::oidc_runtime(
 }
 
 ///|
-fn Service::oidc_claims(
+async fn Service::oidc_claims(
   self : Service,
   id : Int64,
   token : String,
   audience : String,
   consume : Bool,
-) -> Json raise {
+) -> Json {
   guard token.length() == 64 &&
     token.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
     raise @domain.Unauthorized(message="invalid runner credentials")

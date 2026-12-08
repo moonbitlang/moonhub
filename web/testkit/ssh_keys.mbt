@@ -15,9 +15,11 @@ pub async fn with_ssh_settings_app(
   @test_support.with_ssh_test_db(pool => {
     let cookies = pool.with_client(client => {
       client.with_transaction(tx => {
-        [1L, 2L, 3L].map(id => {
-          @web_context.session_cookie(@identity.create_session_token(tx, id))
-        })
+        [
+          for id in [1L, 2L, 3L] => {
+            @web_context.session_cookie(@identity.create_session_token(tx, id))
+          }
+        ]
       })
     })
     let custom = [

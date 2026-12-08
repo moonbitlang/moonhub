@@ -17,11 +17,11 @@ fn required_result_selector(value : String) -> (String, String, String) raise {
 }
 
 ///|
-fn required_result_strings(
+async fn required_result_strings(
   tx : @database.DbTransaction,
   repository : Int64,
   branch : String,
-) -> Array[String] raise {
+) -> Array[String] {
   tx
   .query_all(
     "SELECT workflow_path selector FROM branch_required_check WHERE repository_id=? AND branch=? AND whole_workflow=1 UNION ALL SELECT workflow_path || '::' || kind || '::' || name selector FROM branch_required_result WHERE repository_id=? AND branch=? ORDER BY selector",
@@ -31,13 +31,13 @@ fn required_result_strings(
 }
 
 ///|
-fn merge_result_rows(
+async fn merge_result_rows(
   client : @database.DbClient,
   repository : Int64,
   run_id : Int64,
   candidate : String,
   kind : String,
-) -> Array[@database.DbRow] raise {
+) -> Array[@database.DbRow] {
   if kind == "job" {
     client.query_all(
       "SELECT j.id AS job_id, j.job_key, json_extract(COALESCE(d.definition_json,(SELECT value FROM json_each(r.definition_json,'$.jobs') WHERE json_extract(value,'$.id')=j.job_key)),'$.name') AS name, j.status, COALESCE(j.conclusion,'') AS conclusion FROM pipeline_job j JOIN pipeline_run r ON r.id=j.run_id LEFT JOIN pipeline_job_definition d ON d.job_id=j.id WHERE j.run_id=? ORDER BY j.ordinal,j.id",
@@ -52,11 +52,11 @@ fn merge_result_rows(
 }
 
 ///|
-fn named_results_readiness(
+async fn named_results_readiness(
   client : @database.DbClient,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-) -> MergeReadiness raise {
+) -> MergeReadiness {
   let mut waiting = Ready
   for
     rule in client.query_all(

@@ -1,8 +1,8 @@
 ///|
-pub fn request_password_reset(
+pub async fn request_password_reset(
   pool : @database.Database,
   email : String,
-) -> Unit raise {
+) -> Unit {
   let email = @domain.normalize_email(email)
   guard @domain.valid_email(email) && email.length() <= 254 else { return }
   pool.with_client(client => {
@@ -21,7 +21,7 @@ pub fn request_password_reset(
         let recent = tx.query_one(
           (
             #|SELECT count(*) AS count,
-            #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), 0) AS cooling_down
+            #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
             #|FROM password_reset
             #|WHERE user_id = ? AND created_at > datetime('now', '-1 hour')
           ),
@@ -73,12 +73,12 @@ pub fn new_password_error(password : String) -> String? {
 }
 
 ///|
-pub fn reset_password(
+pub async fn reset_password(
   pool : @database.Database,
   email : String,
   code : String,
   password : String,
-) -> Bool raise {
+) -> Bool {
   if new_password_error(password) is Some(message) {
     raise @domain.BadRequest(message~)
   }

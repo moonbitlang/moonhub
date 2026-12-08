@@ -9,22 +9,22 @@ pub struct MergeCheck {
 }
 
 ///|
-pub fn required_merge_checks(
+pub async fn required_merge_checks(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   branch : String,
-) -> Array[String] raise {
+) -> Array[String] {
   pool.with_client(client => {
     client.with_transaction(tx => required_result_strings(tx, scope.id, branch))
   })
 }
 
 ///|
-pub fn merge_checks(
+pub async fn merge_checks(
   pool : @database.Database,
   mr : MergeRequest,
   version? : Int64,
-) -> Array[MergeCheck] raise {
+) -> Array[MergeCheck] {
   let version = version.unwrap_or(mr.version)
   pool.with_client(client => {
     client
@@ -46,13 +46,13 @@ pub fn merge_checks(
 ///|
 // Call under the repository write lock. An explicit manager approves this exact
 // comparison; otherwise only a durable manager push of the source can authorize it.
-pub fn prepare_merge_checks(
+pub async fn prepare_merge_checks(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
   actor? : @domain.CurrentUser,
   workflows~ : Array[String] = [],
-) -> Unit raise {
+) -> Unit {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
   }
@@ -90,7 +90,7 @@ pub fn prepare_merge_checks(
       if approved_by != 0L {
         ignore(
           tx.execute(
-            "INSERT OR IGNORE INTO merge_execution_approval (merge_request_id, generation, source_sha, user_id) VALUES (?, ?, ?, ?)",
+            "INSERT INTO merge_execution_approval (merge_request_id, generation, source_sha, user_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
             params=[mr.id, generation, revision.source_sha, approved_by],
           ),
         )
@@ -132,7 +132,7 @@ pub fn prepare_merge_checks(
       for path in selected {
         ignore(
           tx.execute(
-            "INSERT OR IGNORE INTO merge_check (merge_request_id, version, generation, workflow_path, automatic) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO merge_check (merge_request_id, version, generation, workflow_path, automatic) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
             params=[
               mr.id,
               mr.version,
@@ -163,13 +163,13 @@ pub fn prepare_merge_checks(
 }
 
 ///|
-pub fn approve_merge_checks(
+pub async fn approve_merge_checks(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   version : Int64,
-) -> Unit raise {
+) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, Write)
   let mr = require_merge_request(pool, scope, mr.number)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
@@ -212,12 +212,12 @@ pub enum MergeReadiness {
 }
 
 ///|
-pub fn observe_merge_checks(
+pub async fn observe_merge_checks(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   number : Int64,
-) -> (Int64, Array[MergeCheck], MergeReadiness) raise {
+) -> (Int64, Array[MergeCheck], MergeReadiness) {
   @repository.require_repository_read(pool, Some(actor), scope)
   let mr = require_merge_request(pool, scope, number)
   let revision = if mr.version == 0L {
@@ -247,11 +247,11 @@ fn incomplete_required_check(
 }
 
 ///|
-fn merge_checks_readiness(
+async fn merge_checks_readiness(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-) -> MergeReadiness raise {
+) -> MergeReadiness {
   pool.with_client(client => {
     guard client.query_opt(
         "SELECT id FROM merge_request WHERE id = ? AND repository_id = ? AND current_version = ?",

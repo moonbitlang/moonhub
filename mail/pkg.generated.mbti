@@ -10,21 +10,21 @@ import {
 }
 
 // Values
-pub fn claim_next_email(@database.Database, String) -> EmailOutboxMessage? raise
+pub async fn claim_next_email(@database.Database, String) -> EmailOutboxMessage?
 
 pub async fn deliver_next_email(@database.Database, String, MailTransportConfig) -> Bool
 
-pub fn load_mail_settings(@database.Database) -> MailSettings raise
+pub async fn load_mail_settings(@database.Database) -> MailSettings
 
-pub fn mail_transport_from_db(@database.Database) -> MailTransportConfig raise
+pub async fn mail_transport_from_db(@database.Database) -> MailTransportConfig
 
-pub fn mark_email_delivered(@database.Database, EmailOutboxMessage, String) -> Unit raise
+pub async fn mark_email_delivered(@database.Database, EmailOutboxMessage, String) -> Unit
 
-pub fn mark_email_failed(@database.Database, EmailOutboxMessage, String) -> Unit raise
+pub async fn mark_email_failed(@database.Database, EmailOutboxMessage, String) -> Unit
 
 pub async fn run_mail_worker(@database.Database, String) -> Unit
 
-pub fn save_mail_settings(@database.Database, @domain.CurrentUser, Map[String, String], MailSettings) -> Unit raise
+pub async fn save_mail_settings(@database.Database, @domain.CurrentUser, Map[String, String], MailSettings) -> Unit
 
 pub fn start_mail_worker(@database.Database, @async.TaskGroup[Unit]) -> Unit
 

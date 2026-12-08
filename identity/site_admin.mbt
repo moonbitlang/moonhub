@@ -1,10 +1,10 @@
 ///|
 /// Grants site administrator access to an active account and returns its username.
-pub fn grant_site_admin(
+pub async fn grant_site_admin(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   user_id : Int64,
-) -> String raise {
+) -> String {
   pool.with_client(client => {
     client.with_transaction(
       tx => {

@@ -21,10 +21,45 @@ pub async fn with_ssh_test_db(
   database_test_slot.acquire()
   defer database_test_slot.release()
   @async.with_task_group(group => {
-    let pool = @database.new_db_pool(
-      { path: temporary.map(dir => dir + "/test.db").unwrap_or(":memory:"), },
-      group,
-    )
+    let config : @database.DbConfig = {
+      path: temporary.map(dir => dir + "/test.db").unwrap_or(":memory:"),
+    }
+    let mut cleanup : (@database.Database, String)? = None
+    defer @async.protect_from_cancel(() => {
+      if cleanup is Some((admin, schema)) {
+        defer admin.close()
+        admin.with_client(client => {
+          client.batch_execute("DROP SCHEMA " + schema + " CASCADE")
+        })
+      }
+    })
+    let pool = match @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") {
+      Some(path) if !path.is_empty() => {
+        let admin = @database.open_configured_database(
+          group,
+          config,
+          postgres_config=path,
+        )
+        let schema : String = admin.with_client(client => {
+          client
+          .query_one(
+            "SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS schema",
+          )
+          .get_name("schema")
+        })
+        admin.with_client(client => {
+          client.batch_execute("CREATE SCHEMA " + schema)
+        })
+        cleanup = Some((admin, schema))
+        @database.open_configured_database(
+          group,
+          config,
+          schema~,
+          postgres_config=path,
+        )
+      }
+      _ => @database.new_db_pool(config, group)
+    }
     defer pool.close()
     @database.initialize_db(pool)
     pool.with_client(client => {
@@ -43,6 +78,16 @@ pub async fn with_ssh_test_db(
         ),
       )
     })
+    if cleanup is Some(_) {
+      pool.with_client(client => {
+        client.batch_execute(
+          (
+            #|SELECT setval(pg_get_serial_sequence('"user"','id'), 3);
+            #|SELECT setval(pg_get_serial_sequence('team','id'), 4);
+          ),
+        )
+      })
+    }
     f(pool)
   })
 }

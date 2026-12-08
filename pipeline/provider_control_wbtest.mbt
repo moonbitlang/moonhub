@@ -703,17 +703,19 @@ async test "ASG claims honor a lower worker limit while active jobs finish" {
       environments: None,
     }
     let worker_tokens = ["c".repeat(64), "d".repeat(64), "e".repeat(64)]
-    let worker_ids = worker_tokens.mapi((index, worker_token) => {
-      let worker = runtime.register_worker(token, {
-        version: 1,
-        key: "worker-" + index.to_string(),
-        token: worker_token,
-      })
-      let id = @protocol.parse_decimal(worker.id).unwrap()
-      runtime.arm_ci_worker(token, sync.controller_id, id, 1L)
-      ignore(runtime.sync_worker(worker_token, ready))
-      id
-    })
+    let worker_ids = [
+      for index, worker_token in worker_tokens => {
+        let worker = runtime.register_worker(token, {
+          version: 1,
+          key: "worker-" + index.to_string(),
+          token: worker_token,
+        })
+        let id = @protocol.parse_decimal(worker.id).unwrap()
+        runtime.arm_ci_worker(token, sync.controller_id, id, 1L)
+        ignore(runtime.sync_worker(worker_token, ready))
+        id
+      }
+    ]
     let first = claim_request(id="1", secret="1".repeat(64))
     let second = claim_request(id="2", secret="2".repeat(64))
     let waiting = claim_request(id="3", secret="3".repeat(64))

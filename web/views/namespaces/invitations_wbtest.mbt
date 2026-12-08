@@ -3,9 +3,13 @@ async test "team invitations require an active account and deduplicate username 
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
     pool.with_client(client => {
       ignore(
-        client.execute("UPDATE user SET email = 'bob@example.com' WHERE id = 2"),
+        client.execute(
+          "UPDATE \"user\" SET email = 'bob@example.com' WHERE id = 2",
+        ),
       )
-      ignore(client.execute("UPDATE user SET status = 'disabled' WHERE id = 3"))
+      ignore(
+        client.execute("UPDATE \"user\" SET status = 'disabled' WHERE id = 3"),
+      )
     })
     let path = "/workshop/-/invitations"
     let (created, _) = @web_testkit.http_post_path_with_cookie(
@@ -64,7 +68,9 @@ async test "expired accepted and revoked invitation emails cannot be resent or d
     let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
     pool.with_client(client => {
       ignore(
-        client.execute("UPDATE user SET email = 'bob@example.com' WHERE id = 2"),
+        client.execute(
+          "UPDATE \"user\" SET email = 'bob@example.com' WHERE id = 2",
+        ),
       )
     })
     for state in ["expired", "accepted", "revoked"] {
@@ -140,7 +146,9 @@ async test "invitation queue failures roll back creation and expose only a gener
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
     pool.with_client(client => {
       ignore(
-        client.execute("UPDATE user SET email = 'bob@example.com' WHERE id = 2"),
+        client.execute(
+          "UPDATE \"user\" SET email = 'bob@example.com' WHERE id = 2",
+        ),
       )
       client.batch_execute(
         "CREATE TRIGGER reject_mail BEFORE INSERT ON email_outbox BEGIN SELECT RAISE(ABORT, 'private-diagnostic-sentinel'); END;",

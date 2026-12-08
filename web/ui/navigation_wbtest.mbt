@@ -316,7 +316,9 @@ async test "successful invitation submission returns to its list with distinct a
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
     pool.with_client(client => {
       ignore(
-        client.execute("UPDATE user SET email = 'bob@example.com' WHERE id = 2"),
+        client.execute(
+          "UPDATE \"user\" SET email = 'bob@example.com' WHERE id = 2",
+        ),
       )
     })
     let (response, _) = @web_testkit.http_post_path_with_cookie(

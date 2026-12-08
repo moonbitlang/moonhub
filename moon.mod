@@ -26,6 +26,7 @@ import {
   "moonbit-community/moondiff@0.1.5",
   "moonbit-community/yaml@0.0.10",
   "moonbit-community/cmark@0.4.17",
+  "moonbit-community/postgres@0.1.4",
 }
 
 preferred_target = "native"

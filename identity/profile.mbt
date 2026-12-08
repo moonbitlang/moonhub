@@ -7,10 +7,10 @@ pub struct UserProfile {
 }
 
 ///|
-pub fn user_profile(
+pub async fn user_profile(
   pool : @database.Database,
   actor : @domain.CurrentUser,
-) -> UserProfile raise {
+) -> UserProfile {
   pool.with_client(client => {
     let row = client.query_opt(
       (
@@ -34,12 +34,12 @@ pub fn user_profile(
 }
 
 ///|
-pub fn update_profile(
+pub async fn update_profile(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   display_name : String,
   time_zone : String?,
-) -> Unit raise {
+) -> Unit {
   guard valid_display_time_zone(time_zone) else {
     raise @domain.BadRequest(message="Choose a valid display time zone.")
   }

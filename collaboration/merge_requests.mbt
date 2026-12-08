@@ -38,12 +38,12 @@ pub async fn refresh_merge_request(
 }
 
 ///|
-fn record_merge_revision(
+async fn record_merge_revision(
   tx : @database.DbTransaction,
   mr : MergeRequest,
   revision : MergeRevision,
   source_changed : Bool,
-) -> Unit raise {
+) -> Unit {
   insert_merge_revision(tx, mr, revision)
   let version = revision.version
   let _ = tx.execute(
@@ -117,11 +117,11 @@ async fn pin_merge_revision(
 }
 
 ///|
-fn insert_merge_revision(
+async fn insert_merge_revision(
   tx : @database.DbTransaction,
   mr : MergeRequest,
   revision : MergeRevision,
-) -> Unit raise {
+) -> Unit {
   ignore(
     tx.execute(
       "INSERT INTO merge_revision (merge_request_id, version, target_branch, source_sha, target_sha, base_sha, merge_tree, block_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -187,22 +187,21 @@ pub async fn create_merge_request(
         params=[scope.id],
       )
       let number : Int64 = row.get_name("number")
-      let _ = tx.execute(
-        "INSERT INTO merge_request (repository_id, number, author_id, title, description, source_branch, target_branch, draft, issue_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))",
-        params=[
-          scope.id,
-          number,
-          actor.id,
-          title,
-          description,
-          source,
-          target,
-          draft,
-          issue_id,
-        ],
-      )
       let id : Int64 = tx
-        .query_one("SELECT last_insert_rowid() AS id")
+        .query_one(
+          "INSERT INTO merge_request (repository_id, number, author_id, title, description, source_branch, target_branch, draft, issue_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0)) RETURNING id",
+          params=[
+            scope.id,
+            number,
+            actor.id,
+            title,
+            description,
+            source,
+            target,
+            draft,
+            issue_id,
+          ],
+        )
         .get_name("id")
       @attachments.replace_references(
         tx,
@@ -215,11 +214,13 @@ pub async fn create_merge_request(
     })
   })
   // A failed initial comparison must not leave an invisible duplicate reservation.
-  errdefer pool.with_client(client => {
-    let _ = client.execute(
-      "DELETE FROM merge_request WHERE repository_id = ? AND number = ? AND current_version = 0",
-      params=[scope.id, number],
-    )
+  errdefer @async.protect_from_cancel(() => {
+    pool.with_client(client => {
+      let _ = client.execute(
+        "DELETE FROM merge_request WHERE repository_id = ? AND number = ? AND current_version = 0",
+        params=[scope.id, number],
+      )
+    })
   })
   let mr = require_merge_request(pool, scope, number)
   let revision = prepare_merge_revision(git_dir, mr, comparison)
@@ -249,13 +250,13 @@ fn require_mutable_merge(mr : MergeRequest) -> Unit raise {
 }
 
 ///|
-fn require_merge_editor(
+async fn require_merge_editor(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   expected : Int64,
-) -> Unit raise {
+) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
@@ -391,7 +392,7 @@ pub async fn update_merge_request(
 }
 
 ///|
-pub fn edit_merge_request(
+pub async fn edit_merge_request(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -400,7 +401,7 @@ pub fn edit_merge_request(
   title : String,
   description : String,
   expected? : Int64,
-) -> Unit raise {
+) -> Unit {
   require_merge_editor(
     pool,
     scope,
@@ -472,7 +473,7 @@ pub async fn activate_merge_request(
 }
 
 ///|
-fn write_merge_request_edit(
+async fn write_merge_request_edit(
   tx : @database.DbTransaction,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -480,7 +481,7 @@ fn write_merge_request_edit(
   action : String,
   title : String,
   description : String,
-) -> Unit raise {
+) -> Unit {
   match action {
     "edit" => {
       let title = title.trim().to_owned()
@@ -571,14 +572,14 @@ fn write_merge_request_edit(
 }
 
 ///|
-pub fn submit_merge_review(
+pub async fn submit_merge_review(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   version : Int64,
   decision : String,
   body : String,
-) -> Unit raise {
+) -> Unit {
   let allowed = pool.with_client(client => {
     client.query_opt(
       "SELECT u.id FROM \"user\" AS u JOIN repository AS r ON r.id = ? LEFT JOIN team_member AS tm ON tm.team_id = r.team_id AND tm.user_id = u.id WHERE u.id = ? AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin', 'member'))",
@@ -634,11 +635,11 @@ pub fn submit_merge_review(
 }
 
 ///|
-pub fn merge_review_counts(
+pub async fn merge_review_counts(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-) -> (Int64, Int64) raise {
+) -> (Int64, Int64) {
   pool.with_client(client => {
     let rows = client.query_all(
       "SELECT r.decision FROM merge_review AS r JOIN \"user\" AS u ON u.id = r.user_id LEFT JOIN team_member AS tm ON tm.user_id = u.id AND tm.team_id = ? WHERE r.merge_request_id = ? AND r.version = ? AND (u.id <> ? OR (r.decision = 'approved' AND EXISTS (SELECT 1 FROM branch_rule b WHERE b.repository_id = ? AND b.branch = ? AND b.allow_self_approval = 1))) AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin', 'member'))",
@@ -668,10 +669,10 @@ pub fn merge_review_counts(
 
 ///|
 // Only the target branch's current protection policy can permit author approval.
-pub fn merge_self_approval_allowed(
+pub async fn merge_self_approval_allowed(
   pool : @database.Database,
   mr : MergeRequest,
-) -> Bool raise {
+) -> Bool {
   pool.with_client(client => {
     client.query_opt(
       "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ? AND allow_self_approval = 1",
@@ -682,11 +683,11 @@ pub fn merge_self_approval_allowed(
 }
 
 ///|
-pub fn required_merge_approvals(
+pub async fn required_merge_approvals(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   branch : String,
-) -> Int64 raise {
+) -> Int64 {
   pool.with_client(client => {
     if client.query_opt(
         "SELECT required_approvals FROM branch_rule WHERE repository_id = ? AND branch = ?",
@@ -701,12 +702,12 @@ pub fn required_merge_approvals(
 }
 
 ///|
-pub fn merge_blocker(
+pub async fn merge_blocker(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
   revision : MergeRevision,
-) -> String raise {
+) -> String {
   match merge_readiness(pool, scope, mr, Some(revision)) {
     Ready => ""
     Waiting(_, message) | Blocked(_, message) => message
@@ -769,12 +770,12 @@ pub async fn require_current_merge_comparison(
 }
 
 ///|
-fn merge_readiness(
+async fn merge_readiness(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
   revision : MergeRevision?,
-) -> MergeReadiness raise {
+) -> MergeReadiness {
   if mr.status != "open" {
     return Blocked("mr_" + mr.status, "Merge request is \{mr.status}.")
   }
@@ -817,14 +818,14 @@ fn merge_readiness(
 }
 
 ///|
-pub fn enqueue_merge(
+pub async fn enqueue_merge(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   version : Int64,
   edit_version~ : Int64? = None,
-) -> Unit raise {
+) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   require_mutable_merge(mr)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {

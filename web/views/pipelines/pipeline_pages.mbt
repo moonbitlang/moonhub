@@ -6,20 +6,20 @@ fn pipeline_number(req : @moonback.Request) -> Int64 raise {
 }
 
 ///|
-fn pipeline_scope(
+async fn pipeline_scope(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   req : @moonback.Request,
-) -> @repository.RepositoryScope raise {
+) -> @repository.RepositoryScope {
   @repository.repository_scope(pool, actor, @web_context.repo_param(req))
 }
 
 ///|
-fn require_pipeline_manager(
+async fn require_pipeline_manager(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
-) -> Unit raise {
+) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="repository owner or admin required")

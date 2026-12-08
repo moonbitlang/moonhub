@@ -10,11 +10,11 @@ pub struct RepositorySecret {
 }
 
 ///|
-pub fn list_secrets(
+pub async fn list_secrets(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Array[RepositorySecret] raise {
+) -> Array[RepositorySecret] {
   let scope = require_run_author(pool, actor, repo)
   pool.with_client(client => {
     client
@@ -133,13 +133,13 @@ pub async fn save_secret(
 }
 
 ///|
-pub fn delete_secret(
+pub async fn delete_secret(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   name : String,
   version : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   pool.with_client(client => {
     client.with_transaction(
@@ -166,14 +166,14 @@ pub fn delete_secret(
 }
 
 ///|
-fn require_secret_policy(
+async fn require_secret_policy(
   tx : @database.DbTransaction,
   repository_id : Int64,
   name : String,
   branch : String,
   workflow_path : String,
   context : @workflow.RunContext?,
-) -> Unit raise {
+) -> Unit {
   require_secret_event(context)
   guard tx.query_opt(
       "SELECT name FROM repository_secret WHERE repository_id = ? AND name = ? AND branch = ? AND workflow_path = ?",
@@ -187,14 +187,14 @@ fn require_secret_policy(
 }
 
 ///|
-fn validate_secret_policy(
+async fn validate_secret_policy(
   tx : @database.DbTransaction,
   repository_id : Int64,
   branch : String,
   workflow_path : String,
   context : @workflow.RunContext?,
   jobs : Array[@workflow.Job],
-) -> Unit raise {
+) -> Unit {
   for job in jobs {
     if !job.deployment_environment.is_empty() {
       continue
@@ -217,12 +217,12 @@ fn validate_secret_policy(
 }
 
 ///|
-pub fn Coordinator::step_secrets(
+pub async fn Coordinator::step_secrets(
   self : Coordinator,
   id : Int64,
   token : String,
   request : @protocol.SecretRequest,
-) -> @protocol.SecretResponse raise {
+) -> @protocol.SecretResponse {
   check_version(request.version)
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
@@ -307,7 +307,7 @@ pub fn Coordinator::step_secrets(
             }
             let bytes : Int64 = tx
               .query_one(
-                "SELECT COALESCE(SUM(length(CAST(value AS BLOB))), 0) AS total FROM pipeline_secret_delivery WHERE attempt_id = ?",
+                "SELECT COALESCE(SUM(octet_length(value)), 0) AS total FROM pipeline_secret_delivery WHERE attempt_id = ?",
                 params=[id],
               )
               .get_name("total")

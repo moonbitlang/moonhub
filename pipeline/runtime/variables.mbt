@@ -10,11 +10,11 @@ pub struct RepositoryVariable {
 
 ///|
 // Variables are nonsecret repository data and are visible to repository readers.
-pub fn list_variables(
+pub async fn list_variables(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Array[RepositoryVariable] raise {
+) -> Array[RepositoryVariable] {
   let scope = @repository.repository_scope(pool, actor, repo)
   pool.with_client(client => {
     client
@@ -34,10 +34,10 @@ pub fn list_variables(
 
 ///|
 // Call within the same transaction that publishes the immutable run snapshot.
-fn snapshot_variables(
+async fn snapshot_variables(
   tx : @database.DbTransaction,
   repository_id : Int64,
-) -> Map[String, String] raise {
+) -> Map[String, String] {
   let values : Map[String, String] = Map([])
   for
     row in tx.query_all(
@@ -50,14 +50,14 @@ fn snapshot_variables(
 }
 
 ///|
-pub fn save_variable(
+pub async fn save_variable(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   name : String,
   value : String,
   version : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   guard @workflow.valid_secret_name(name) &&
     !["__PROTO__", "PROTOTYPE", "CONSTRUCTOR"].contains(name.to_upper()) &&
@@ -125,13 +125,13 @@ pub fn save_variable(
 }
 
 ///|
-pub fn delete_variable(
+pub async fn delete_variable(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   name : String,
   version : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   pool.with_client(client => {
     client.with_transaction(

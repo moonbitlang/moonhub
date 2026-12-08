@@ -1,5 +1,5 @@
 ///|
-fn advance_run_jobs(tx : @database.DbTransaction, run_id : Int64) -> Unit raise {
+async fn advance_run_jobs(tx : @database.DbTransaction, run_id : Int64) -> Unit {
   // Claim reconciliation visits active runs too. Avoid decoding a potentially
   // 1-MiB snapshot when every job is already queued or executing.
   if tx.query_opt(
@@ -273,7 +273,7 @@ fn advance_run_jobs(tx : @database.DbTransaction, run_id : Int64) -> Unit raise 
 }
 
 ///|
-fn advance_all_runs(tx : @database.DbTransaction) -> Unit raise {
+async fn advance_all_runs(tx : @database.DbTransaction) -> Unit {
   // Recheck queued approvals before they can consume a provider or a group slot.
   ignore(
     tx.execute(
@@ -297,12 +297,12 @@ fn advance_all_runs(tx : @database.DbTransaction) -> Unit raise {
 }
 
 ///|
-fn cancel_matrix_siblings(
+async fn cancel_matrix_siblings(
   tx : @database.DbTransaction,
   job_id : Int64,
   conclusion : String,
   now : Int64,
-) -> Unit raise {
+) -> Unit {
   guard ["failure", "timed_out", "lost"].contains(conclusion) else { return }
   let job = tx.query_one(
     "SELECT run_id,matrix_group,matrix_fail_fast FROM pipeline_job WHERE id=?",

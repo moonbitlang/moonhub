@@ -1,10 +1,10 @@
 ///|
-fn Service::capture_storage_location(
+async fn Service::capture_storage_location(
   self : Service,
   tx : @database.DbTransaction,
   id : Int64,
   cache : Bool,
-) -> Unit raise {
+) -> Unit {
   if self.storage is Some(config) {
     ignore(
       tx.execute(
@@ -16,7 +16,7 @@ fn Service::capture_storage_location(
 }
 
 ///|
-fn blob_location(tx : @database.DbTransaction, id : Int64) -> String raise {
+async fn blob_location(tx : @database.DbTransaction, id : Int64) -> String {
   tx
   .query_opt(
     "SELECT location FROM pipeline_artifact_location WHERE artifact_id=?",
@@ -40,28 +40,28 @@ fn Service::blob_store(
 }
 
 ///|
-fn reserve_blob(
+async fn reserve_blob(
   tx : @database.DbTransaction,
   location : String,
   key : String,
   now : Int64,
-) -> Unit raise {
+) -> Unit {
   // Register before remote I/O. Linking the object and removing its recovery
   // intent happen in one transaction. A killed upload cannot create an orphan.
   ignore(
     tx.execute(
-      "INSERT OR REPLACE INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,?,'object',?)",
+      "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,?,'object',?) ON CONFLICT(location,key,kind) DO UPDATE SET not_before_ms=excluded.not_before_ms",
       params=[location, key, now + 3600000L],
     ),
   )
 }
 
 ///|
-fn release_blob(
+async fn release_blob(
   tx : @database.DbTransaction,
   location : String,
   key : String,
-) -> Unit raise {
+) -> Unit {
   ignore(
     tx.execute(
       "DELETE FROM pipeline_blob_garbage WHERE location=? AND key=? AND kind='object'",
@@ -71,13 +71,13 @@ fn release_blob(
 }
 
 ///|
-fn defer_blob_cleanup(
+async fn defer_blob_cleanup(
   tx : @database.DbTransaction,
   location : String,
   key : String,
   kind : String,
   now : Int64,
-) -> Unit raise {
+) -> Unit {
   // Move failed work behind untried work in later batches. Preserve any longer
   // upload/cascade grace period already recorded by a concurrent operation.
   ignore(

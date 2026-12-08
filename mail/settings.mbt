@@ -1,10 +1,10 @@
 ///|
-pub fn save_mail_settings(
+pub async fn save_mail_settings(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   form : Map[String, String],
   existing : MailSettings,
-) -> Unit raise {
+) -> Unit {
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }

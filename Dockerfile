@@ -93,6 +93,8 @@ COPY --from=base /opt/moonhub-storage/node_modules /app/storage/s3/node_modules
 RUN chmod -R a+rX /app/db \
     && chmod a+rx /app /app/storage /app/storage/s3 \
     && chmod a+r /app/storage/s3/*.mjs
+COPY deploy/postgres-client.cjs /app/deploy/postgres-client.cjs
+COPY --from=base /opt/moonhub-deploy/node_modules /app/deploy/node_modules
 COPY deploy/sshd_config /etc/ssh/moonhub_sshd_config
 COPY --chmod=755 deploy/entrypoint.sh /usr/local/bin/moonhub-entrypoint
 COPY --chmod=755 deploy/import-ssh.sh /usr/local/bin/moonhub-import-ssh

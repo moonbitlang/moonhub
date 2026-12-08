@@ -10,11 +10,11 @@ pub struct TriggerEvent {
 }
 
 ///|
-pub fn list_trigger_events(
+pub async fn list_trigger_events(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Array[TriggerEvent] raise {
+) -> Array[TriggerEvent] {
   let scope = @repository.repository_scope(pool, actor, repo)
   pool.with_client(client => {
     let rows = client.query_all(

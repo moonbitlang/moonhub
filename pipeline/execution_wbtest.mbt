@@ -105,10 +105,10 @@ async fn with_dag_fixture(
 }
 
 ///|
-fn claim_dag_attempt(
+async fn claim_dag_attempt(
   coordinator : PipelineFixture,
   provider_token : String,
-) -> (@protocol.Assignment, String) raise {
+) -> (@protocol.Assignment, String) {
   let attempt_token = @identity.random_hex(32)
   let assignment = coordinator.runtime
     .claim(provider_token, {
@@ -1656,5 +1656,40 @@ async test "macOS claims cannot consume Windows or implicit Linux jobs" {
     } noraise {
       _ => fail("Legacy Linux worker claimed macOS")
     }
+  })
+}
+
+///|
+async test "PostgreSQL serializes competing pipeline claims" {
+  with_protocol_fixture((one, pool, _, _, _, clock) => {
+    let other_token = "c".repeat(64)
+    ignore(
+      one.runtime.create_provider(
+        @identity.active_user_by_name(pool, "admin"),
+        "second",
+        other_token,
+        ["self-hosted", "linux"],
+        [protocol_repo],
+      ),
+    )
+    let two = test_services(pool, clock=() => clock.val)
+    @async.with_task_group(group => {
+      let first = group.spawn(() => {
+        one.runtime.claim(provider_secret, claim_request())
+      })
+      let second = group.spawn(() => {
+        two.runtime.claim(other_token, claim_request(secret="d".repeat(64)))
+      })
+      let first = first.wait()
+      let second = second.wait()
+      assert_true(
+        (first is Some(_) && second is None) ||
+        (first is None && second is Some(_)),
+      )
+      let attempts = pool.with_client(client => {
+        client.query_all("SELECT id FROM pipeline_job_attempt")
+      })
+      assert_eq(attempts.length(), 1)
+    })
   })
 }

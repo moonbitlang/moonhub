@@ -1,5 +1,5 @@
 ///|
-pub fn seed_registration_code(pool : @database.Database) -> String raise {
+pub async fn seed_registration_code(pool : @database.Database) -> String {
   pool.with_client(client => {
     client
     .query_one(

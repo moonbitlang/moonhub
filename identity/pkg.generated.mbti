@@ -8,101 +8,101 @@ import {
 }
 
 // Values
-pub fn accept_invitation(@database.Database, InvitationSession, String, registration_code? : String) -> LoginResult? raise
+pub async fn accept_invitation(@database.Database, InvitationSession, String, registration_code? : String) -> LoginResult?
 
-pub fn accept_team_invitation(@database.Database, @domain.CurrentUser, Int64) -> String raise
+pub async fn accept_team_invitation(@database.Database, @domain.CurrentUser, Int64) -> String
 
-pub fn access_tokens(@database.Database, @domain.CurrentUser) -> Array[AccessToken] raise
+pub async fn access_tokens(@database.Database, @domain.CurrentUser) -> Array[AccessToken]
 
-pub fn active_user_by_name(@database.Database, String) -> @domain.CurrentUser raise
+pub async fn active_user_by_name(@database.Database, String) -> @domain.CurrentUser
 
-pub fn authenticate_access_token(@database.Database, String, String) -> @domain.CurrentUser raise
+pub async fn authenticate_access_token(@database.Database, String, String) -> @domain.CurrentUser
 
-pub fn authenticate_access_token_tx(@database.DbTransaction, String, String) -> @domain.CurrentUser raise
+pub async fn authenticate_access_token_tx(@database.DbTransaction, String, String) -> @domain.CurrentUser
 
-pub fn authenticate_git_token(@database.Database, String, write~ : Bool, touch~ : Bool) -> @domain.CurrentUser raise
+pub async fn authenticate_git_token(@database.Database, String, write~ : Bool, touch~ : Bool) -> @domain.CurrentUser
 
-pub fn authenticate_user(@database.Database, String, String) -> LoginResult? raise
+pub async fn authenticate_user(@database.Database, String, String) -> LoginResult?
 
-pub fn can_manage_team(@database.Database, @domain.CurrentUser, Int64) -> Bool raise
+pub async fn can_manage_team(@database.Database, @domain.CurrentUser, Int64) -> Bool
 
-pub fn create_access_token(@database.Database, @domain.CurrentUser, String, String, Int32) -> String raise
+pub async fn create_access_token(@database.Database, @domain.CurrentUser, String, String, Int32) -> String
 
-pub fn create_invitation_session_token(@database.DbTransaction, Int64) -> String raise @moondb.DbError
+pub async fn create_invitation_session_token(@database.DbTransaction, Int64) -> String raise @moondb.DbError
 
-pub fn create_session_token(@database.DbTransaction, Int64) -> String raise @moondb.DbError
+pub async fn create_session_token(@database.DbTransaction, Int64) -> String raise @moondb.DbError
 
-pub fn create_team(@database.Database, @domain.CurrentUser, String, String) -> Bool raise
+pub async fn create_team(@database.Database, @domain.CurrentUser, String, String) -> Bool
 
 pub fn display_time_zones() -> Array[String]
 
-pub fn ensure_root_invitation(@database.Database, RootUserConfig) -> Unit raise
+pub async fn ensure_root_invitation(@database.Database, RootUserConfig) -> Unit
 
-pub fn generate_registration_codes(@database.Database, @domain.CurrentUser, Int32, String) -> Unit raise
+pub async fn generate_registration_codes(@database.Database, @domain.CurrentUser, Int32, String) -> Unit
 
-pub fn get_registration_code(@database.Database, @domain.CurrentUser, Int64) -> RegistrationCode raise
+pub async fn get_registration_code(@database.Database, @domain.CurrentUser, Int64) -> RegistrationCode
 
-pub fn get_team_by_name_key(@database.Database, String) -> TeamSummary? raise
+pub async fn get_team_by_name_key(@database.Database, String) -> TeamSummary?
 
-pub fn grant_site_admin(@database.Database, @domain.CurrentUser, Int64) -> String raise
+pub async fn grant_site_admin(@database.Database, @domain.CurrentUser, Int64) -> String
 
 pub fn hash_password(String) -> String
 
 pub fn hash_token(String) -> String
 
-pub fn invitation_credentials(@database.Database, @domain.CurrentUser, Int64, Int64) -> InvitationCredentials raise
+pub async fn invitation_credentials(@database.Database, @domain.CurrentUser, Int64, Int64) -> InvitationCredentials
 
-pub fn invite_team_member(@database.Database, @domain.CurrentUser, TeamSummary, String, String) -> Int64 raise
+pub async fn invite_team_member(@database.Database, @domain.CurrentUser, TeamSummary, String, String) -> Int64
 
-pub fn list_invitations(@database.Database, TeamSummary) -> Array[InvitationSummary] raise
+pub async fn list_invitations(@database.Database, TeamSummary) -> Array[InvitationSummary]
 
-pub fn list_registration_codes(@database.Database, @domain.CurrentUser, query? : String, status? : String, page? : Int64) -> RegistrationCodePage raise
+pub async fn list_registration_codes(@database.Database, @domain.CurrentUser, query? : String, status? : String, page? : Int64) -> RegistrationCodePage
 
-pub fn list_team_members(@database.Database, TeamSummary) -> Array[TeamMemberSummary] raise
+pub async fn list_team_members(@database.Database, TeamSummary) -> Array[TeamMemberSummary]
 
-pub fn list_teams(@database.Database, @domain.CurrentUser) -> Array[TeamSummary] raise
+pub async fn list_teams(@database.Database, @domain.CurrentUser) -> Array[TeamSummary]
 
-pub fn lookup_invitation_session(@database.Database, String) -> InvitationSession? raise
+pub async fn lookup_invitation_session(@database.Database, String) -> InvitationSession?
 
-pub fn lookup_session_user(@database.Database, String) -> @domain.CurrentUser? raise
+pub async fn lookup_session_user(@database.Database, String) -> @domain.CurrentUser?
 
 pub fn new_password_error(String) -> String?
 
-pub fn pending_team_invitations(@database.Database, @domain.CurrentUser) -> Array[PendingTeamInvitation] raise
+pub async fn pending_team_invitations(@database.Database, @domain.CurrentUser) -> Array[PendingTeamInvitation]
 
-pub fn personal_namespace(@database.Database, @domain.CurrentUser) -> TeamSummary? raise
+pub async fn personal_namespace(@database.Database, @domain.CurrentUser) -> TeamSummary?
 
 pub fn random_hex(Int32) -> String
 
-pub fn register_user(@database.Database, String, String, String, String, String) -> String raise
+pub async fn register_user(@database.Database, String, String, String, String, String) -> String
 
-pub fn registration_email(@database.Database, String) -> String? raise
+pub async fn registration_email(@database.Database, String) -> String?
 
-pub fn request_password_reset(@database.Database, String) -> Unit raise
+pub async fn request_password_reset(@database.Database, String) -> Unit
 
-pub fn request_registration_email(@database.Database, String, String, String) -> Unit raise
+pub async fn request_registration_email(@database.Database, String, String, String) -> Unit
 
-pub fn require_team_member_access(@database.Database, @domain.CurrentUser, TeamSummary) -> Unit raise
+pub async fn require_team_member_access(@database.Database, @domain.CurrentUser, TeamSummary) -> Unit
 
-pub fn resend_invitation_email(@database.Database, @domain.CurrentUser, Int64, Int64) -> Bool raise
+pub async fn resend_invitation_email(@database.Database, @domain.CurrentUser, Int64, Int64) -> Bool
 
-pub fn reset_password(@database.Database, String, String, String) -> Bool raise
+pub async fn reset_password(@database.Database, String, String, String) -> Bool
 
-pub fn revoke_access_token(@database.Database, @domain.CurrentUser, Int64) -> Unit raise
+pub async fn revoke_access_token(@database.Database, @domain.CurrentUser, Int64) -> Unit
 
-pub fn revoke_invitation(@database.Database, @domain.CurrentUser, Int64, Int64) -> Bool raise
+pub async fn revoke_invitation(@database.Database, @domain.CurrentUser, Int64, Int64) -> Bool
 
-pub fn revoke_registration_code(@database.Database, @domain.CurrentUser, Int64) -> Unit raise
+pub async fn revoke_registration_code(@database.Database, @domain.CurrentUser, Int64) -> Unit
 
-pub fn revoke_session(@database.Database, String) -> Unit raise
+pub async fn revoke_session(@database.Database, String) -> Unit
 
-pub fn set_registration_code_mnemonic(@database.Database, @domain.CurrentUser, Int64, String) -> Unit raise
+pub async fn set_registration_code_mnemonic(@database.Database, @domain.CurrentUser, Int64, String) -> Unit
 
-pub fn team_role(@database.Database, @domain.CurrentUser, Int64) -> String? raise
+pub async fn team_role(@database.Database, @domain.CurrentUser, Int64) -> String?
 
-pub fn update_profile(@database.Database, @domain.CurrentUser, String, String?) -> Unit raise
+pub async fn update_profile(@database.Database, @domain.CurrentUser, String, String?) -> Unit
 
-pub fn user_profile(@database.Database, @domain.CurrentUser) -> UserProfile raise
+pub async fn user_profile(@database.Database, @domain.CurrentUser) -> UserProfile
 
 pub fn valid_access_token(String) -> Bool
 

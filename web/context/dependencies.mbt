@@ -2,9 +2,12 @@
 pub(all) struct BrowserAccess {
   repositories : async (@moonback.Request) -> Array[@domain.RepoId]
   personal_owner : async (@moonback.Request) -> String?
-  clone_url : (@domain.RepoId) -> String? raise
-  manager : (@moonback.Request, @domain.RepoId) -> Bool raise
-  repository_open_counts : (@moonback.Request, @domain.RepoId) -> (Int64, Int64) raise
+  clone_url : async (@domain.RepoId) -> String?
+  manager : async (@moonback.Request, @domain.RepoId) -> Bool
+  repository_open_counts : async (@moonback.Request, @domain.RepoId) -> (
+    Int64,
+    Int64,
+  )
 }
 
 ///|

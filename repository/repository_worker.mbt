@@ -79,10 +79,10 @@ async fn run_repository_command(
 }
 
 ///|
-fn repository_job_actor(
+async fn repository_job_actor(
   pool : @database.Database,
   job : RepositoryJob,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   pool.with_client(client => {
     let row = client.query_opt(
       "SELECT id, name_key, display_name, is_site_admin FROM \"user\" WHERE id = ? AND status = 'active'",
@@ -102,10 +102,10 @@ fn repository_job_actor(
 }
 
 ///|
-fn require_running_repository_job(
+async fn require_running_repository_job(
   pool : @database.Database,
   job : RepositoryJob,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     guard client.query_opt(
         "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id JOIN repository_job j ON j.repository_id=r.id WHERE r.id=? AND r.team_id=? AND t.name_key=? AND r.name=? AND r.ready=0 AND j.status='running' AND j.stage_token=?",

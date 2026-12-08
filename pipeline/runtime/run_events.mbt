@@ -1,11 +1,11 @@
 ///|
-fn capture_run_event(
+async fn capture_run_event(
   tx : @database.DbTransaction,
   context : @workflow.RunContext,
   branch : String,
   event_id : Int64,
   merge_check_id : Int64,
-) -> @workflow.RunContext raise {
+) -> @workflow.RunContext {
   if context.event is Some(_) {
     return context
   }
@@ -56,11 +56,11 @@ fn capture_run_event(
 }
 
 ///|
-fn reuse_successful_jobs(
+async fn reuse_successful_jobs(
   tx : @database.DbTransaction,
   run_id : Int64,
   source : Int64,
-) -> Unit raise {
+) -> Unit {
   let failed = tx.query_all(
     "SELECT job_key FROM pipeline_job WHERE run_id=? AND COALESCE(actual_conclusion,conclusion) IN ('failure','timed_out','lost','cancelled')",
     params=[source],

@@ -21,7 +21,7 @@ pub async fn job_git_exchange(@database.Database, @runtime.Coordinator, String, 
 
 pub async fn job_git_hook(@database.Database, String, String) -> Unit
 
-pub fn request_merge_check_run_cancellation(@database.DbTransaction, Int64) -> Unit raise
+pub async fn request_merge_check_run_cancellation(@database.DbTransaction, Int64) -> Unit
 
 pub async fn rerun_run(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, failed_only? : Bool, expected_mr? : Int64?, use_saved_runner? : Bool) -> @runtime.Run
 
@@ -33,9 +33,9 @@ pub async fn run_next_ref_event(@database.Database, String) -> Bool
 
 pub async fn run_next_workflow_event(@database.Database, String) -> Bool
 
-pub fn scheduled_runs_status(@database.Database, @domain.CurrentUser, @domain.RepoId) -> (Bool, String) raise
+pub async fn scheduled_runs_status(@database.Database, @domain.CurrentUser, @domain.RepoId) -> (Bool, String)
 
-pub fn set_scheduled_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, Bool, now_ms? : Int64) -> Unit raise
+pub async fn set_scheduled_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, Bool, now_ms? : Int64) -> Unit
 
 pub fn start_merge_checks_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 

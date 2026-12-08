@@ -84,12 +84,12 @@ pub struct MergeCheckContext {
 }
 
 ///|
-pub fn merge_check_context(
+pub async fn merge_check_context(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-) -> MergeCheckContext? raise {
+) -> MergeCheckContext? {
   let run = get_run(pool, actor, repo, number)
   pool.with_client(client => {
     client
@@ -174,12 +174,12 @@ fn Run::from_row(row : @database.DbRow) -> Run raise {
 }
 
 ///|
-pub fn get_run(
+pub async fn get_run(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-) -> Run raise {
+) -> Run {
   let scope = @repository.repository_scope(pool, actor, repo)
   pool.with_client(client => {
     let row = client.query_opt(
@@ -194,7 +194,7 @@ pub fn get_run(
 }
 
 ///|
-pub fn list_runs(
+pub async fn list_runs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
@@ -202,7 +202,7 @@ pub fn list_runs(
   status~ : String = "",
   branch~ : String = "",
   workflow~ : String = "",
-) -> Array[Run] raise {
+) -> Array[Run] {
   guard page > 0L &&
     page <= 100000L &&
     [
@@ -235,13 +235,13 @@ pub fn list_runs(
 ///|
 /// Latest branch run for each workflow file at this commit.
 /// Pull request merge checks belong to their own revision and are excluded.
-pub fn commit_workflow_runs(
+pub async fn commit_workflow_runs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   branch~ : String,
   sha~ : String,
-) -> Array[CommitWorkflowRun] raise {
+) -> Array[CommitWorkflowRun] {
   let scope = @repository.repository_scope(pool, actor, repo)
   pool.with_client(client => {
     client
@@ -267,12 +267,12 @@ pub fn commit_workflow_runs(
 }
 
 ///|
-pub fn list_jobs(
+pub async fn list_jobs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-) -> Array[JobRun] raise {
+) -> Array[JobRun] {
   let run = get_run(pool, actor, repo, number)
   pool.with_client(client => {
     client
@@ -312,7 +312,7 @@ pub fn list_jobs(
 
 ///|
 // GitHub-compatible release automation needs bounded pagination and exact totals.
-pub fn workflow_run_history(
+pub async fn workflow_run_history(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
@@ -321,7 +321,7 @@ pub fn workflow_run_history(
   per_page~ : Int64 = 30L,
   status~ : String = "",
   branch~ : String = "",
-) -> (Int64, Array[Run]) raise {
+) -> (Int64, Array[Run]) {
   guard page >= 1L &&
     page <= 100000L &&
     per_page >= 1L &&
@@ -369,12 +369,12 @@ pub fn workflow_run_history(
 }
 
 ///|
-pub fn run_attempts(
+pub async fn run_attempts(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-) -> Array[Run] raise {
+) -> Array[Run] {
   let run = get_run(pool, actor, repo, number)
   pool.with_client(c => {
     c

@@ -14,12 +14,12 @@ fn bounded_report_text(text : String, limit : Int32) -> (String, Bool) {
 }
 
 ///|
-pub fn Coordinator::write_report(
+pub async fn Coordinator::write_report(
   self : Coordinator,
   id : Int64,
   token : String,
   request : @protocol.ReportRequest,
-) -> @protocol.LeaseState raise {
+) -> @protocol.LeaseState {
   check_version(request.version)
   self.authenticate_attempt(id, token)
   let report = request.report
@@ -71,7 +71,8 @@ pub fn Coordinator::write_report(
           truncated = truncated || clipped
           value
         }
-        let entries = report.entries.map(entry => {
+        let entries = []
+        for entry in report.entries {
           guard !seen.contains(entry.step_id) &&
             tx.query_opt(
               "SELECT step_id FROM pipeline_step WHERE attempt_id=? AND step_id=? AND state<>'pending'",
@@ -92,7 +93,8 @@ pub fn Coordinator::write_report(
             1048576 - stored_summary_bytes,
           )
           stored_summary_bytes += @utf8.encode(summary).length()
-          let annotations = entry.annotations.filter_map(a => {
+          let annotations = []
+          for a in entry.annotations {
             annotation_count += 1
             annotation_bytes += @utf8.encode(ToJson::to_json(a).stringify()).length()
             guard annotation_count <= 200 &&
@@ -118,7 +120,7 @@ pub fn Coordinator::write_report(
               )
             }
             if annotations_full {
-              return None
+              continue
             }
             let value = {
               ..a,
@@ -133,18 +135,17 @@ pub fn Coordinator::write_report(
             if stored_annotation_bytes + bytes > 262144 {
               truncated = true
               annotations_full = true
-              None
             } else {
               stored_annotation_bytes += bytes
-              Some(value)
+              annotations.push(value)
             }
-          })
-          { ..entry, summary, annotations, }
-        })
+          }
+          entries.push({ ..entry, summary, annotations, })
+        }
         let content = ToJson::to_json({ ..report, entries, truncated, }).stringify()
         let existing_size : Int64 = tx
           .query_one(
-            "SELECT COALESCE(SUM(length(CAST(p.content_json AS BLOB))),0) n FROM pipeline_attempt_report p JOIN pipeline_job_attempt a ON a.id=p.attempt_id JOIN pipeline_job j ON j.id=a.job_id WHERE j.run_id=? AND p.attempt_id<>?",
+            "SELECT COALESCE(SUM(octet_length(p.content_json)),0) n FROM pipeline_attempt_report p JOIN pipeline_job_attempt a ON a.id=p.attempt_id JOIN pipeline_job j ON j.id=a.job_id WHERE j.run_id=? AND p.attempt_id<>?",
             params=[live.run_id, id],
           )
           .get_name("n")
@@ -182,13 +183,13 @@ pub fn Coordinator::write_report(
 }
 
 ///|
-pub fn Coordinator::read_report(
+pub async fn Coordinator::read_report(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
   id : Int64,
-) -> @protocol.JobReport raise {
+) -> @protocol.JobReport {
   let run = get_run(self.pool, actor, repo, number)
   self.pool.with_client(c => {
     guard c.query_opt(

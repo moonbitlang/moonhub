@@ -30,10 +30,10 @@ fn SshCredential::argument(self : SshCredential) -> String {
 }
 
 ///|
-fn deploy_key_binding(
+async fn deploy_key_binding(
   pool : @database.Database,
   key_id : Int64,
-) -> (@repository.RepositoryScope, Bool) raise {
+) -> (@repository.RepositoryScope, Bool) {
   pool.with_client(client => {
     let row = client.query_opt(
       (
@@ -59,12 +59,12 @@ fn deploy_key_binding(
 }
 
 ///|
-fn authorize_git_operation(
+async fn authorize_git_operation(
   pool : @database.Database,
   credential : SshCredential,
   repo : @domain.RepoId,
   operation : @repository.RepoOperation,
-) -> @repository.RepositoryScope raise {
+) -> @repository.RepositoryScope {
   match credential {
     UserKey(id) => {
       let user = ssh_key_user(pool, id)

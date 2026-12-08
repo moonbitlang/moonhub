@@ -87,17 +87,13 @@ pub async fn job_git_exchange(
       "#!/bin/sh\nexec \"$MOONHUB_BIN\" job-git-hook \"$MOONHUB_JOB_CONTEXT\" \"$1\"\n",
       permission=0o700,
     )
-    let db_path : String = pool.with_client(c => {
-      c
-      .query_all("PRAGMA database_list")
-      .iter()
-      .find_first(row => (row.get_name("name") : String) == "main")
-      .unwrap()
-      .get_name("file")
-    })
-    guard !db_path.is_empty() else {
-      raise @domain.BadRequest(message="job Git requires a persistent database")
-    }
+    let hook_environment = pool.git_hook_environment()
+    hook_environment["PATH"] = "/usr/bin:/bin"
+    hook_environment["HOME"] = "/nonexistent"
+    hook_environment["GIT_CONFIG_NOSYSTEM"] = "1"
+    hook_environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    hook_environment["MOONHUB_BIN"] = binary
+    hook_environment["MOONHUB_JOB_CONTEXT"] = context_file
     let output = @async.with_timeout(60000, () => {
       @async.with_task_group(group => {
         let (input, writer) = @process.write_to_process()
@@ -134,15 +130,7 @@ pub async fn job_git_exchange(
             dir,
           ],
           inherit_env=false,
-          extra_env={
-            "PATH": "/usr/bin:/bin",
-            "HOME": "/nonexistent",
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": "/dev/null",
-            "DB_PATH": db_path,
-            "MOONHUB_BIN": binary,
-            "MOONHUB_JOB_CONTEXT": context_file,
-          },
+          extra_env=hook_environment,
           stdin=input,
           stdout=output,
           stderr=@process.redirect_to_file("/dev/null"),

@@ -98,11 +98,11 @@ async fn with_deployment_fixture(
 }
 
 ///|
-fn deployment_secret(
+async fn deployment_secret(
   c : PipelineFixture,
   a : @protocol.Assignment,
   token : String,
-) -> String raise {
+) -> String {
   let id = @protocol.parse_decimal(a.attempt_id).unwrap()
   ignore(c.runtime.start(id, token, 1, execution_id="1".repeat(32)))
   ignore(
@@ -542,7 +542,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
     )
     pool.with_client(client => {
       ignore(
-        client.execute("UPDATE user SET is_site_admin=0 WHERE id=?", params=[
+        client.execute("UPDATE \"user\" SET is_site_admin=0 WHERE id=?", params=[
           reviewer.id,
         ]),
       )
@@ -567,7 +567,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
         0L,
       )
       ignore(
-        client.execute("UPDATE user SET is_site_admin=1 WHERE id=?", params=[
+        client.execute("UPDATE \"user\" SET is_site_admin=1 WHERE id=?", params=[
           reviewer.id,
         ]),
       )

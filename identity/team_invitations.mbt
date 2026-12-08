@@ -1,8 +1,8 @@
 ///|
-pub fn pending_team_invitations(
+pub async fn pending_team_invitations(
   pool : @database.Database,
   actor : @domain.CurrentUser,
-) -> Array[PendingTeamInvitation] raise {
+) -> Array[PendingTeamInvitation] {
   pool.with_client(client => {
     client
     .query_all(
@@ -25,11 +25,11 @@ pub fn pending_team_invitations(
 }
 
 ///|
-pub fn accept_team_invitation(
+pub async fn accept_team_invitation(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   invitation_id : Int64,
-) -> String raise {
+) -> String {
   pool.with_client(client => {
     client.with_transaction(tx => {
       guard tx.query_opt(

@@ -6,11 +6,11 @@ let managed_transfer_namespaces : String =
   #|WHERE (u.is_site_admin=1 OR m.role IN ('owner','admin'))
 
 ///|
-pub fn repository_transfer_targets(
+pub async fn repository_transfer_targets(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   source_team_id : Int64,
-) -> Array[(Int64, String)] raise {
+) -> Array[(Int64, String)] {
   pool.with_client(client => {
     client
     .query_all(
@@ -22,11 +22,11 @@ pub fn repository_transfer_targets(
 }
 
 ///|
-fn require_transfer_namespace(
+async fn require_transfer_namespace(
   client : @database.DbClient,
   actor_id : Int64,
   team_id : Int64,
-) -> String raise {
+) -> String {
   guard client.query_opt("\{managed_transfer_namespaces} AND t.id=?", params=[
       actor_id, team_id,
     ])
@@ -39,7 +39,7 @@ fn require_transfer_namespace(
 }
 
 ///|
-fn require_transfer_idle(client : @database.DbClient, id : Int64) -> Unit raise {
+async fn require_transfer_idle(client : @database.DbClient, id : Int64) -> Unit {
   require_repository_idle(client, id)
   guard client.query_opt(
       "SELECT j.merge_request_id FROM merge_job j JOIN merge_request m ON m.id=j.merge_request_id WHERE m.repository_id=? AND j.status IN ('pending','running') LIMIT 1",

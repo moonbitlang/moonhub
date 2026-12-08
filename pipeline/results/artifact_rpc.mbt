@@ -46,12 +46,12 @@ fn artifact_wire_row(row : @database.DbRow) -> Json raise {
 }
 
 ///|
-pub fn Service::artifact_rpc(
+pub async fn Service::artifact_rpc(
   self : Service,
   token : String,
   operation : String,
   payload : Json,
-) -> Json raise {
+) -> Json {
   guard token.length() <= 4096 && payload is Object(fields) else {
     raise @domain.BadRequest(message="invalid artifact RPC")
   }
@@ -92,7 +92,7 @@ pub fn Service::artifact_rpc(
                 }
                 let value : Int64? = tx
                   .query_one(
-                    "SELECT CAST(strftime('%s',?) AS INTEGER)*1000 AS expiry",
+                    "SELECT CAST(strftime('%s',?) AS BIGINT)*1000 AS expiry",
                     params=[text],
                   )
                   .get_name("expiry")

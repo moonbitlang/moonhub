@@ -570,7 +570,7 @@ async test "rolled back business events never escape and changed hooks invalidat
     })
     try
       pool.with_client(client => {
-        client.with_transaction(fn(tx) -> Unit raise {
+        client.with_transaction(async fn(tx) -> Unit {
           ignore(
             tx.execute(
               "INSERT INTO issue_activity(issue_id,actor_id,kind,body) VALUES(1,1,'comment','Never commit')",

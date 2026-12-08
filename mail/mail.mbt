@@ -78,7 +78,7 @@ fn default_smtp_settings() -> SmtpSettings {
 }
 
 ///|
-pub fn load_mail_settings(pool : @database.Database) -> MailSettings raise {
+pub async fn load_mail_settings(pool : @database.Database) -> MailSettings {
   pool.with_client(client => {
     if client.query_opt(
         "SELECT transport, smtp_host, smtp_port, smtp_security, smtp_auth, smtp_username, smtp_password, smtp_tls_trust, smtp_tls_root_cert_file, smtp_helo_name, smtp_from FROM mail_settings WHERE id = 1",
@@ -167,9 +167,9 @@ fn smtp_config_from_settings(
 }
 
 ///|
-pub fn mail_transport_from_db(
+pub async fn mail_transport_from_db(
   pool : @database.Database,
-) -> MailTransportConfig raise {
+) -> MailTransportConfig {
   let settings = load_mail_settings(pool)
   match settings.transport.to_lower() {
     "file" => File(outbox_dir=mail_outbox_dir_from_env())
@@ -252,10 +252,10 @@ async fn deliver_email(
 }
 
 ///|
-pub fn claim_next_email(
+pub async fn claim_next_email(
   pool : @database.Database,
   worker_id : String,
-) -> EmailOutboxMessage? raise {
+) -> EmailOutboxMessage? {
   pool.with_client(client => {
     client.with_transaction(tx => {
       let _ = tx.execute(
@@ -458,11 +458,11 @@ fn message_or_raise(
 }
 
 ///|
-pub fn mark_email_delivered(
+pub async fn mark_email_delivered(
   pool : @database.Database,
   message : EmailOutboxMessage,
   provider_message_id : String,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     let _ = client.execute(
       (
@@ -483,11 +483,11 @@ pub fn mark_email_delivered(
 }
 
 ///|
-pub fn mark_email_failed(
+pub async fn mark_email_failed(
   pool : @database.Database,
   message : EmailOutboxMessage,
   error : String,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     let _ = client.execute(
       (

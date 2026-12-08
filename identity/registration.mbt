@@ -41,13 +41,13 @@ fn registration_code_from_row(row : @database.DbRow) -> RegistrationCode raise {
 }
 
 ///|
-pub fn list_registration_codes(
+pub async fn list_registration_codes(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   query~ : String = "",
   status~ : String = "",
   page~ : Int64 = 1L,
-) -> RegistrationCodePage raise {
+) -> RegistrationCodePage {
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }
@@ -79,11 +79,11 @@ pub fn list_registration_codes(
 }
 
 ///|
-pub fn get_registration_code(
+pub async fn get_registration_code(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   id : Int64,
-) -> RegistrationCode raise {
+) -> RegistrationCode {
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }
@@ -99,12 +99,12 @@ pub fn get_registration_code(
 }
 
 ///|
-pub fn generate_registration_codes(
+pub async fn generate_registration_codes(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   count : Int32,
   mnemonic : String,
-) -> Unit raise {
+) -> Unit {
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }
@@ -140,12 +140,12 @@ fn registration_mnemonic(text : String) -> String raise {
 }
 
 ///|
-pub fn set_registration_code_mnemonic(
+pub async fn set_registration_code_mnemonic(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   id : Int64,
   mnemonic : String,
-) -> Unit raise {
+) -> Unit {
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }
@@ -162,11 +162,11 @@ pub fn set_registration_code_mnemonic(
 }
 
 ///|
-pub fn revoke_registration_code(
+pub async fn revoke_registration_code(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   id : Int64,
-) -> Unit raise {
+) -> Unit {
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }
@@ -185,11 +185,11 @@ pub fn revoke_registration_code(
 let unavailable_registration_code = "Enter a valid, unused registration invitation code."
 
 ///|
-fn redeem_registration_code(
+async fn redeem_registration_code(
   tx : @database.DbTransaction,
   code_id : Int64,
   user_id : Int64,
-) -> Unit raise {
+) -> Unit {
   guard tx.execute(
       (
         #|UPDATE registration_code SET redeemed_by_user_id = ?, redeemed_at = datetime('now')
@@ -203,10 +203,10 @@ fn redeem_registration_code(
 }
 
 ///|
-fn available_registration_code_id(
+async fn available_registration_code_id(
   tx : @database.DbTransaction,
   code : String,
-) -> Int64 raise {
+) -> Int64 {
   let code = code.trim().to_owned().to_lower()
   guard code.length() == 35 &&
     tx.query_opt(
@@ -223,12 +223,12 @@ fn available_registration_code_id(
 }
 
 ///|
-pub fn request_registration_email(
+pub async fn request_registration_email(
   pool : @database.Database,
   browser_secret : String,
   code : String,
   email : String,
-) -> Unit raise {
+) -> Unit {
   let email = @domain.normalize_email(email)
   guard @domain.valid_email(email) else {
     raise @domain.BadRequest(message="Enter a valid email address.")
@@ -241,7 +241,7 @@ pub fn request_registration_email(
         let recent = tx.query_one(
           (
             #|SELECT COUNT(*) AS count,
-            #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), 0) AS cooling_down
+            #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
             #|FROM registration_email_verification
             #|WHERE registration_code_id = ? AND created_at > datetime('now', '-1 hour')
           ),
@@ -282,10 +282,10 @@ pub fn request_registration_email(
 }
 
 ///|
-pub fn registration_email(
+pub async fn registration_email(
   pool : @database.Database,
   browser_secret : String,
-) -> String? raise {
+) -> String? {
   pool.with_client(client => {
     client
     .query_opt(
@@ -303,14 +303,14 @@ pub fn registration_email(
 }
 
 ///|
-pub fn register_user(
+pub async fn register_user(
   pool : @database.Database,
   browser_secret : String,
   verification_code : String,
   name_key : String,
   display_name : String,
   password : String,
-) -> String raise {
+) -> String {
   let name_key = name_key.trim().to_owned()
   let display_name = display_name.trim().to_owned()
   guard @domain.valid_name_key(name_key) else {

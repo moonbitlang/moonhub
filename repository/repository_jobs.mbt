@@ -48,10 +48,10 @@ fn RepositoryJob::from_row(row : @database.DbRow) -> RepositoryJob raise {
 }
 
 ///|
-pub fn team_repositories(
+pub async fn team_repositories(
   pool : @database.Database,
   team : @identity.TeamSummary,
-) -> Array[TeamRepository] raise {
+) -> Array[TeamRepository] {
   pool.with_client(client => {
     client
     .query_all(
@@ -73,11 +73,11 @@ pub fn team_repositories(
 }
 
 ///|
-pub fn require_repository_job(
+pub async fn require_repository_job(
   pool : @database.Database,
   team : @identity.TeamSummary,
   name : String,
-) -> RepositoryJob raise {
+) -> RepositoryJob {
   pool.with_client(client => {
     let row = client.query_opt(
       "\{repository_job_select} WHERE r.team_id = ? AND r.name = ?",
@@ -91,11 +91,11 @@ pub fn require_repository_job(
 }
 
 ///|
-pub fn require_repository_manager(
+pub async fn require_repository_manager(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team : @identity.TeamSummary,
-) -> Unit raise {
+) -> Unit {
   @identity.require_team_member_access(pool, actor, team)
   guard @identity.can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="team owner or admin required")
@@ -178,12 +178,12 @@ pub async fn enqueue_repository(
 }
 
 ///|
-pub fn retry_repository_job(
+pub async fn retry_repository_job(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team : @identity.TeamSummary,
   name : String,
-) -> Unit raise {
+) -> Unit {
   require_repository_manager(pool, actor, team)
   let changed = pool.with_client(client => {
     client.execute(

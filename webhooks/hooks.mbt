@@ -26,11 +26,11 @@ pub struct Delivery {
 }
 
 ///|
-pub fn require_manager(
+pub async fn require_manager(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> @repository.RepositoryScope raise {
+) -> @repository.RepositoryScope {
   let scope = @repository.repository_scope(pool, actor, repo)
   @repository.authorize_repository(pool, actor, repo, Write)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
@@ -51,11 +51,11 @@ fn hook_row(row : @database.DbRow) -> Hook raise {
 }
 
 ///|
-pub fn list_hooks(
+pub async fn list_hooks(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Array[Hook] raise {
+) -> Array[Hook] {
   let scope = require_manager(pool, actor, repo)
   pool.with_client(client => {
     client
@@ -68,12 +68,12 @@ pub fn list_hooks(
 }
 
 ///|
-pub fn get_hook(
+pub async fn get_hook(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   id : Int64,
-) -> Hook raise {
+) -> Hook {
   guard list_hooks(pool, actor, repo).iter().find_first(h => h.id == id)
     is Some(hook) else {
     raise @domain.NotFound(message="webhook not found")
@@ -82,7 +82,7 @@ pub fn get_hook(
 }
 
 ///|
-pub fn save_hook(
+pub async fn save_hook(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
@@ -93,7 +93,7 @@ pub fn save_hook(
   events : Array[String],
   active : Bool,
   policy : Policy,
-) -> Int64 raise {
+) -> Int64 {
   let scope = require_manager(pool, actor, repo)
   ignore(parse_target(url, policy))
   guard !events.is_empty() &&
@@ -174,13 +174,13 @@ pub fn save_hook(
 }
 
 ///|
-pub fn delete_hook(
+pub async fn delete_hook(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   id : Int64,
   expected : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_manager(pool, actor, repo)
   pool.with_client(client => {
     client.with_transaction(tx => {
@@ -204,13 +204,13 @@ pub fn delete_hook(
 }
 
 ///|
-pub fn deliveries(
+pub async fn deliveries(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   hook_id : Int64,
   page~ : Int64 = 1L,
-) -> Array[Delivery] raise {
+) -> Array[Delivery] {
   ignore(get_hook(pool, actor, repo, hook_id))
   guard page >= 1L && page <= 1000000L else {
     raise @domain.BadRequest(message="invalid delivery page")
@@ -236,13 +236,13 @@ pub fn deliveries(
 }
 
 ///|
-pub fn delivery_detail(
+pub async fn delivery_detail(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   hook_id : Int64,
   id : Int64,
-) -> Json raise {
+) -> Json {
   ignore(get_hook(pool, actor, repo, hook_id))
   pool.with_client(client => {
     guard client.query_opt(
@@ -274,13 +274,13 @@ pub fn delivery_detail(
 }
 
 ///|
-pub fn redeliver(
+pub async fn redeliver(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   hook_id : Int64,
   id : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_manager(pool, actor, repo)
   let hook = get_hook(pool, actor, repo, hook_id)
   guard hook.active else {
@@ -308,12 +308,12 @@ pub fn redeliver(
 }
 
 ///|
-pub fn ping(
+pub async fn ping(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   id : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_manager(pool, actor, repo)
   let hook = get_hook(pool, actor, repo, id)
   guard hook.active else {

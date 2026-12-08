@@ -1,8 +1,8 @@
 ///|
-pub fn request_merge_check_run_cancellation(
+pub async fn request_merge_check_run_cancellation(
   tx : @database.DbTransaction,
   merge_request_id : Int64,
-) -> Unit raise {
+) -> Unit {
   ignore(
     tx.execute(
       "UPDATE pipeline_run SET cancel_requested = 1, updated_at = datetime('now') WHERE merge_check_id IN (SELECT id FROM merge_check WHERE merge_request_id = ?) AND status <> 'completed' AND cancel_requested = 0",
@@ -12,10 +12,10 @@ pub fn request_merge_check_run_cancellation(
 }
 
 ///|
-fn cancel_obsolete_merge_checks(
+async fn cancel_obsolete_merge_checks(
   pool : @database.Database,
   mr : @collaboration.MergeRequest,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -119,11 +119,11 @@ async fn pin_merge_check_snapshot(
 }
 
 ///|
-fn merge_check_input_current(
+async fn merge_check_input_current(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : @collaboration.MergeRequest,
-) -> Bool raise {
+) -> Bool {
   let live = @collaboration.require_merge_request(pool, scope, mr.number)
   live.id == mr.id &&
   live.status == "open" &&
@@ -235,10 +235,10 @@ async fn try_create_merge_check_run(
 }
 
 ///|
-fn defer_busy_merge_check(
+async fn defer_busy_merge_check(
   pool : @database.Database,
   attempt : @database.DbRow,
-) -> Unit raise {
+) -> Unit {
   let id : Int64 = attempt.get_name("id")
   let version : Int64 = attempt.get_name("current_version")
   let generation : Int64 = attempt.get_name("check_generation")
@@ -249,7 +249,7 @@ fn defer_busy_merge_check(
       client.execute(
         (
           #|UPDATE merge_request
-          #|SET checks_poll_after = MIN(checks_poll_after, CAST(strftime('%s', 'now') AS INTEGER) + 1)
+          #|SET checks_poll_after = MIN(checks_poll_after, CAST(strftime('%s', 'now') AS BIGINT) + 1)
           #|WHERE id = ? AND current_version = ? AND check_generation = ?
           #|  AND comparison_requested = ? AND checks_poll_after = ?
         ),
@@ -269,7 +269,7 @@ pub async fn run_next_merge_check(
       (
         #|SELECT m.id, m.number, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner
         #|FROM merge_request m JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id
-        #|WHERE r.ready = 1 AND m.checks_poll_after <= CAST(strftime('%s', 'now') AS INTEGER)
+        #|WHERE r.ready = 1 AND m.checks_poll_after <= CAST(strftime('%s', 'now') AS BIGINT)
         #|  AND ((m.status = 'open' AND m.draft = 0) OR EXISTS (
         #|    SELECT 1 FROM merge_check c WHERE c.merge_request_id = m.id
         #|      AND (c.state IN ('pending', 'queued', 'running', 'awaiting_approval') OR EXISTS (
@@ -287,8 +287,8 @@ pub async fn run_next_merge_check(
   let attempt = pool.with_client(client => {
     guard client.query_opt(
         (
-          #|UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 5
-          #|WHERE id = ? AND checks_poll_after <= CAST(strftime('%s', 'now') AS INTEGER)
+          #|UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 5
+          #|WHERE id = ? AND checks_poll_after <= CAST(strftime('%s', 'now') AS BIGINT)
           #|RETURNING id, current_version, check_generation, comparison_requested, checks_poll_after
         ),
         params=[id],
@@ -428,7 +428,7 @@ pub async fn run_next_merge_check(
     @collaboration.prepare_merge_checks(pool, scope, mr, workflows~)
     pool.with_client(client => {
       client.query_all(
-        "SELECT c.id, c.workflow_path, c.requested_by_user_id, u.name_key FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id JOIN \"user\" u ON u.id = c.requested_by_user_id WHERE m.id = ? AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation AND c.state = 'pending' AND c.retry_after <= CAST(strftime('%s', 'now') AS INTEGER) ORDER BY c.id LIMIT 16",
+        "SELECT c.id, c.workflow_path, c.requested_by_user_id, u.name_key FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id JOIN \"user\" u ON u.id = c.requested_by_user_id WHERE m.id = ? AND m.status = 'open' AND m.draft = 0 AND c.version = m.current_version AND c.generation = m.check_generation AND c.state = 'pending' AND c.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY c.id LIMIT 16",
         params=[mr.id],
       )
     })
@@ -496,14 +496,14 @@ pub async fn run_next_merge_check(
 }
 
 ///|
-fn require_rerunnable_merge_check(
+async fn require_rerunnable_merge_check(
   tx : @database.DbTransaction,
   repository_id : Int64,
   check_id : Int64,
   previous_number : Int64,
   failed_only : Bool,
   from_merge_request~ : Bool = false,
-) -> Int64 raise {
+) -> Int64 {
   let query =
     #|SELECT m.number, m.status, m.draft, c.run_number, p.status AS run_status,
     #|  c.version = m.current_version AND c.generation = m.check_generation AS current_check,

@@ -1,11 +1,11 @@
 ///|
-pub fn set_scheduled_runs(
+pub async fn set_scheduled_runs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   enabled : Bool,
   now_ms~ : Int64 = @env.now().reinterpret_as_int64(),
-) -> Unit raise {
+) -> Unit {
   let scope = @runtime.require_run_author(pool, actor, repo)
   let previous_minute = now_ms / 60000L - 1L
   pool.with_client(c => {
@@ -19,11 +19,11 @@ pub fn set_scheduled_runs(
 }
 
 ///|
-pub fn scheduled_runs_status(
+pub async fn scheduled_runs_status(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> (Bool, String) raise {
+) -> (Bool, String) {
   let scope = @runtime.require_run_author(pool, actor, repo)
   pool.with_client(c => {
     if c.query_opt(
@@ -50,7 +50,7 @@ pub async fn run_due_schedules(
   let minute = now_ms / 60000L
   let rows = pool.with_client(c => {
     c.query_all(
-      "SELECT s.*,r.default_branch,r.name,t.name_key owner,u.name_key actor FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id JOIN team t ON t.id=r.team_id JOIN user u ON u.id=s.actor_id WHERE s.enabled=1 AND r.ready=1 AND u.status='active' AND s.polled_minute<? ORDER BY s.polled_minute,s.repository_id LIMIT 20",
+      "SELECT s.*,r.default_branch,r.name,t.name_key owner,u.name_key actor FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=s.actor_id WHERE s.enabled=1 AND r.ready=1 AND u.status='active' AND s.polled_minute<? ORDER BY s.polled_minute,s.repository_id LIMIT 20",
       params=[minute],
     )
   })

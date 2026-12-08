@@ -12,12 +12,12 @@ pub fn InboxGroup::url(self : InboxGroup) -> String {
 }
 
 ///|
-pub fn inbox_groups(
+pub async fn inbox_groups(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   filter : String,
   page : Int64,
-) -> Array[InboxGroup] raise {
+) -> Array[InboxGroup] {
   guard ["unread", "all", "reviews", "assigned"].contains(filter) &&
     page > 0L &&
     page <= 100000L else {
@@ -74,12 +74,12 @@ pub fn inbox_groups(
 }
 
 ///|
-pub fn mark_thread_notifications_read(
+pub async fn mark_thread_notifications_read(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   thread : Int64,
   through : Int64,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     guard client.query_opt(
         "SELECT id FROM collaboration_notification_visible WHERE thread_id = ? AND user_id = ? LIMIT 1",

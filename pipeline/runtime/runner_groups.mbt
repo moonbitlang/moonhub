@@ -1,11 +1,11 @@
 ///|
 // A group-only selector can choose any OS. Bind the actual provider OS into
 // the assignment so native validation and runner.os agree on the selected pool.
-fn runner_group_labels(
+async fn runner_group_labels(
   tx : @database.DbTransaction,
   job : @workflow.Job,
   provider : Int64,
-) -> Array[String] raise {
+) -> Array[String] {
   if job.runner_group.is_empty() ||
     job.runs_on.any(label => ["linux", "windows", "macos"].contains(label)) {
     return job.runs_on
@@ -30,47 +30,48 @@ pub struct RunnerGroup {
 }
 
 ///|
-pub fn Coordinator::runner_groups(
+pub async fn Coordinator::runner_groups(
   self : Coordinator,
   actor : @domain.CurrentUser,
-) -> Array[RunnerGroup] raise {
+) -> Array[RunnerGroup] {
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
-    client
-    .query_all(
+    let rows = client.query_all(
       "SELECT id,name,revision FROM pipeline_runner_group ORDER BY name",
     )
-    .map(row => {
-      let id : Int64 = row.get_name("id")
-      {
-        name: row.get_name("name"),
-        revision: row.get_name("revision"),
-        providers: client
-        .query_all(
-          "SELECT provider_id FROM pipeline_runner_group_provider WHERE group_id=? ORDER BY provider_id",
-          params=[id],
-        )
-        .map(entry => entry.get_name("provider_id")),
-        repositories: client
-        .query_all(
-          "SELECT t.name_key || '/' || r.name AS name FROM pipeline_runner_group_repository g JOIN repository r ON r.id=g.repository_id JOIN team t ON t.id=r.team_id WHERE g.group_id=? ORDER BY name",
-          params=[id],
-        )
-        .map(grant_ => grant_.get_name("name")),
+    [
+      for row in rows => {
+        let id : Int64 = row.get_name("id")
+        {
+          name: row.get_name("name"),
+          revision: row.get_name("revision"),
+          providers: client
+          .query_all(
+            "SELECT provider_id FROM pipeline_runner_group_provider WHERE group_id=? ORDER BY provider_id",
+            params=[id],
+          )
+          .map(entry => entry.get_name("provider_id")),
+          repositories: client
+          .query_all(
+            "SELECT t.name_key || '/' || r.name AS name FROM pipeline_runner_group_repository g JOIN repository r ON r.id=g.repository_id JOIN team t ON t.id=r.team_id WHERE g.group_id=? ORDER BY name",
+            params=[id],
+          )
+          .map(grant_ => grant_.get_name("name")),
+        }
       }
-    })
+    ]
   })
 }
 
 ///|
-pub fn Coordinator::save_runner_group(
+pub async fn Coordinator::save_runner_group(
   self : Coordinator,
   actor : @domain.CurrentUser,
   name : String,
   revision : Int64,
   providers : Array[Int64],
   repositories : Array[@domain.RepoId],
-) -> Unit raise {
+) -> Unit {
   require_provider_admin(self.pool, actor)
   let name = name.to_lower()
   guard name.length() <= 64 &&
@@ -87,9 +88,11 @@ pub fn Coordinator::save_runner_group(
       message="Use a runner group name of 1-64 letters, digits, hyphens or underscores, starting with a letter or underscore, and at most 100 providers and repositories.",
     )
   }
-  let repo_ids = repositories.map(repo => {
-    @repository.repository_scope(self.pool, actor, repo).id
-  })
+  let repo_ids = [
+    for repo in repositories => {
+      @repository.repository_scope(self.pool, actor, repo).id
+    }
+  ]
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -153,7 +156,7 @@ pub fn Coordinator::save_runner_group(
         for provider in providers {
           ignore(
             tx.execute(
-              "INSERT OR IGNORE INTO pipeline_runner_group_provider(group_id,provider_id) VALUES(?,?)",
+              "INSERT INTO pipeline_runner_group_provider(group_id,provider_id) VALUES(?,?) ON CONFLICT DO NOTHING",
               params=[id, provider],
             ),
           )
@@ -161,7 +164,7 @@ pub fn Coordinator::save_runner_group(
         for repo in repo_ids {
           ignore(
             tx.execute(
-              "INSERT OR IGNORE INTO pipeline_runner_group_repository(group_id,repository_id) VALUES(?,?)",
+              "INSERT INTO pipeline_runner_group_repository(group_id,repository_id) VALUES(?,?) ON CONFLICT DO NOTHING",
               params=[id, repo],
             ),
           )

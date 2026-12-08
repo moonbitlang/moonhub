@@ -7,10 +7,10 @@ pub enum RerunEnvironmentChange {
 }
 
 ///|
-pub fn rerun_environment_change(
+pub async fn rerun_environment_change(
   tx : @database.DbTransaction,
   run_id : Int64,
-) -> RerunEnvironmentChange raise {
+) -> RerunEnvironmentChange {
   let query =
     #|WITH pinned_jobs AS (
     #|  SELECT j.id, j.requires_containers, r.repository_id, saved.environment_json
@@ -62,12 +62,12 @@ pub fn rerun_environment_change(
 }
 
 ///|
-pub fn Coordinator::rerun_environment_changes(
+pub async fn Coordinator::rerun_environment_changes(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   numbers : Array[Int64],
-) -> Map[Int64, RerunEnvironmentChange] raise {
+) -> Map[Int64, RerunEnvironmentChange] {
   if numbers.is_empty() {
     return Map([])
   }
@@ -77,7 +77,7 @@ pub fn Coordinator::rerun_environment_changes(
       let changes : Map[Int64, RerunEnvironmentChange] = Map([])
       for
         row in tx.query_all(
-          "SELECT id, number FROM pipeline_run WHERE repository_id=? AND merge_check_id IS NOT NULL AND status='completed' AND number IN (SELECT CAST(value AS INTEGER) FROM json_each(?))",
+          "SELECT id, number FROM pipeline_run WHERE repository_id=? AND merge_check_id IS NOT NULL AND status='completed' AND number IN (SELECT CAST(value AS BIGINT) FROM json_each(?))",
           params=[scope.id, ToJson::to_json(numbers).stringify()],
         ) {
         changes[row.get_name("number")] = rerun_environment_change(
@@ -91,10 +91,10 @@ pub fn Coordinator::rerun_environment_changes(
 }
 
 ///|
-fn provider_environments(
+async fn provider_environments(
   tx : @database.DbTransaction,
   provider_id : Int64,
-) -> Array[@environment.Profile] raise {
+) -> Array[@environment.Profile] {
   tx
   .query_all(
     "SELECT id,environment_json,is_default FROM pipeline_provider_environment WHERE provider_id=? AND current_environment_id IS NULL ORDER BY ordinal,id",
@@ -110,10 +110,10 @@ fn provider_environments(
 }
 
 ///|
-fn configurable_environments(
+async fn configurable_environments(
   tx : @database.DbTransaction,
   row : @database.DbRow,
-) -> Bool raise {
+) -> Bool {
   (row.get_name("mode") : String) == "docker" &&
   disposable_provider_os(row) is None &&
   tx.query_opt(
@@ -124,11 +124,11 @@ fn configurable_environments(
 }
 
 ///|
-fn validate_environment_provider_labels(
+async fn validate_environment_provider_labels(
   tx : @database.DbTransaction,
   provider_id : Int64,
   labels : Array[String],
-) -> Unit raise {
+) -> Unit {
   let environments = provider_environments(tx, provider_id)
   guard environments.is_empty() || labels.contains("linux") else {
     raise @domain.BadRequest(
@@ -146,7 +146,7 @@ fn validate_environment_provider_labels(
 }
 
 ///|
-pub fn Coordinator::save_provider_environments(
+pub async fn Coordinator::save_provider_environments(
   self : Coordinator,
   actor : @domain.CurrentUser,
   provider_id : Int64,
@@ -154,7 +154,7 @@ pub fn Coordinator::save_provider_environments(
   values : Array[@environment.Definition],
   default_name : String,
   profile_ids? : Array[String?],
-) -> Unit raise {
+) -> Unit {
   require_provider_admin(self.pool, actor)
   if @environment.validate_set(values, default_name) is Some(message) {
     raise @domain.BadRequest(message~)
@@ -325,12 +325,12 @@ pub fn Coordinator::save_provider_environments(
 }
 
 ///|
-pub fn Coordinator::job_environments(
+pub async fn Coordinator::job_environments(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-) -> Map[String, @environment.Definition] raise {
+) -> Map[String, @environment.Definition] {
   let run = get_run(self.pool, actor, repo, number)
   self.pool.with_client(client => {
     let result : Map[String, @environment.Definition] = Map([])

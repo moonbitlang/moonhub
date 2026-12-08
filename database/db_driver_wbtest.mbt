@@ -1,6 +1,6 @@
 ///|
-test "database query_one requires exactly one row" {
-  let db : Database = { driver: @sqlite.SqliteDriver::open(":memory:"), }
+async test "database query_one requires exactly one row" {
+  let db = SQLite(@sqlite.SqliteDriver::open(":memory:"))
   defer db.close()
   db.with_client(client => {
     let row = client.query_one("SELECT 42 AS answer")
@@ -19,8 +19,8 @@ test "database query_one requires exactly one row" {
 }
 
 ///|
-test "immediate transactions roll back failures and allow the next transaction" {
-  let db : Database = { driver: @sqlite.SqliteDriver::open(":memory:"), }
+async test "immediate transactions roll back failures and allow the next transaction" {
+  let db = SQLite(@sqlite.SqliteDriver::open(":memory:"))
   defer db.close()
   db.with_client(client => {
     client.batch_execute("CREATE TABLE item (id INTEGER PRIMARY KEY)")

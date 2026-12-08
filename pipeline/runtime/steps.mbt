@@ -1,10 +1,10 @@
 ///|
-pub fn Coordinator::update_step(
+pub async fn Coordinator::update_step(
   self : Coordinator,
   id : Int64,
   token : String,
   request : @protocol.StepRequest,
-) -> @protocol.LeaseState raise {
+) -> @protocol.LeaseState {
   check_version(request.version)
   guard ["running", "success", "failure", "timed_out", "cancelled", "skipped"].contains(
       request.state,
@@ -91,13 +91,13 @@ pub fn Coordinator::update_step(
 }
 
 ///|
-pub fn Coordinator::read_steps(
+pub async fn Coordinator::read_steps(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
   id : Int64,
-) -> Array[@protocol.StepState] raise {
+) -> Array[@protocol.StepState] {
   let run = get_run(self.pool, actor, repo, number)
   self.pool.with_client(client => {
     guard client.query_opt(

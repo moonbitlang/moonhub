@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+temporary=$(mktemp -d)
+chmod 700 "$temporary"
+container=""
+trap 'if [ -n "$container" ]; then docker stop "$container" >/dev/null; fi; rm -f "$temporary/postgres.json"; rmdir "$temporary"' EXIT
+container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
+  --env POSTGRES_HOST_AUTH_METHOD=trust --env POSTGRES_DB=moonhub postgres:16-alpine)
+for ((attempt=1; attempt<=60; attempt++)); do
+  if docker exec "$container" pg_isready -h 127.0.0.1 -d moonhub -U postgres >/dev/null; then break; fi
+  sleep 1
+done
+export MOONHUB_TEST_POSTGRES_PORT
+MOONHUB_TEST_POSTGRES_PORT=$(docker port "$container" 5432/tcp | cut -d: -f2)
+export MOONHUB_TEST_POSTGRES_CONFIG="$temporary/postgres.json"
+printf '{"host":"127.0.0.1","port":%d,"user":"postgres","database":"moonhub","tls":false}\n' \
+  "$MOONHUB_TEST_POSTGRES_PORT" > "$MOONHUB_TEST_POSTGRES_CONFIG"
+moon test --strip -j 1 --deny-warn database --filter 'PostgreSQL bound parameters*'
+moon test --strip -j 1 --deny-warn identity --filter 'API token scope*'
+moon test --strip -j 1 --deny-warn pipeline --filter 'PostgreSQL serializes competing pipeline claims'

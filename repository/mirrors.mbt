@@ -25,11 +25,11 @@ pub(all) struct MirrorAttempt {
 }
 
 ///|
-pub fn require_mirror_manager(
+pub async fn require_mirror_manager(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> RepositoryScope raise {
+) -> RepositoryScope {
   let scope = repository_scope(pool, actor, repo)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="repository owner or admin required")
@@ -38,11 +38,11 @@ pub fn require_mirror_manager(
 }
 
 ///|
-pub fn push_mirrors(
+pub async fn push_mirrors(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Array[PushMirror] raise {
+) -> Array[PushMirror] {
   let scope = require_mirror_manager(pool, actor, repo)
   pool.with_client(client => {
     client
@@ -73,12 +73,12 @@ pub fn push_mirrors(
 }
 
 ///|
-pub fn mirror_history(
+pub async fn mirror_history(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   id : Int64,
-) -> Array[MirrorAttempt] raise {
+) -> Array[MirrorAttempt] {
   let scope = require_mirror_manager(pool, actor, repo)
   pool.with_client(client => {
     client

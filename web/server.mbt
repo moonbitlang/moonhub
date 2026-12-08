@@ -25,7 +25,10 @@ pub async fn serve(config : Config) -> Unit {
     }
   }
   @async.with_task_group(group => {
-    let pool = @database.new_db_pool(@database.db_config_from_env(), group)
+    let pool = @database.open_configured_database(
+      group,
+      @database.db_config_from_env(),
+    )
     group.add_defer(() => pool.close())
     @database.initialize_db(pool)
     @repository.start_repository_cleanup_worker(pool, config.root, group)

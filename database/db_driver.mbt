@@ -1,16 +1,18 @@
 ///|
-struct Database {
-  driver : @sqlite.SqliteDriver
+enum Database {
+  SQLite(@sqlite.SqliteDriver)
+  Postgres(@pgpool.Pool)
 }
 
 ///|
 struct DbClient {
-  driver : @sqlite.SqliteDriver
+  database : Database
 }
 
 ///|
-struct DbTransaction {
-  driver : @sqlite.SqliteDriver
+enum DbTransaction {
+  SQLiteTransaction(@sqlite.SqliteDriver)
+  PostgresTransaction(@pgpool.Transaction)
 }
 
 ///|
@@ -95,33 +97,43 @@ pub fn[T : DbFromValue] DbRow::get_name(
 }
 
 ///|
-pub fn[A] Database::with_client(
+pub async fn[A] Database::with_client(
   self : Database,
-  f : (DbClient) -> A raise,
-) -> A raise {
-  f({ driver: self.driver, })
+  f : async (DbClient) -> A,
+) -> A {
+  f({ database: self, })
 }
 
 ///|
 pub fn Database::close(self : Database) -> Unit {
-  self.driver.close()
-}
-
-///|
-pub fn DbClient::query_all(
-  self : DbClient,
-  sql : String,
-  params~ : Array[&DbParam] = [],
-) -> Array[DbRow] raise @moondb.DbError {
-  self.driver.query(sql, db_params(params)).map(row => { row, }) catch {
-    @moondb.QueryError(message) =>
-      raise @moondb.QueryError("\{message}; sql=\{sql}")
-    err => raise err
+  match self {
+    SQLite(driver) => driver.close()
+    Postgres(pool) => pool.close()
   }
 }
 
 ///|
-pub fn DbClient::query_opt(
+pub async fn DbClient::query_all(
+  self : DbClient,
+  sql : String,
+  params~ : Array[&DbParam] = [],
+) -> Array[DbRow] raise @moondb.DbError {
+  try {
+    match self.database {
+      SQLite(driver) =>
+        driver.query(sql, db_params(params)).map(row => { row, })
+      Postgres(pool) =>
+        decode_postgres_rows(
+          pool.query_all(postgres_sql(sql), params=postgres_params(params)),
+        )
+    }
+  } catch {
+    err => raise database_operation_error(err, sql)
+  }
+}
+
+///|
+pub async fn DbClient::query_opt(
   self : DbClient,
   sql : String,
   params~ : Array[&DbParam] = [],
@@ -140,58 +152,97 @@ pub fn DbClient::query_opt(
 }
 
 ///|
-pub fn DbClient::execute(
+pub async fn DbClient::execute(
   self : DbClient,
   sql : String,
   params~ : Array[&DbParam] = [],
 ) -> Int32 raise @moondb.DbError {
-  self.driver.execute(sql, db_params(params)).rows_affected.to_int() catch {
-    @moondb.QueryError(message) =>
-      raise @moondb.QueryError("\{message}; sql=\{sql}")
-    err => raise err
+  try {
+    match self.database {
+      SQLite(driver) =>
+        driver.execute(sql, db_params(params)).rows_affected.to_int()
+      Postgres(pool) =>
+        pool.execute(postgres_sql(sql), params=postgres_params(params)).to_int()
+    }
+  } catch {
+    err => raise database_operation_error(err, sql)
   }
 }
 
 ///|
-pub fn DbClient::batch_execute(
+pub async fn DbClient::batch_execute(
   self : DbClient,
   sql : String,
 ) -> Unit raise @moondb.DbError {
-  self.driver.exec_script(sql)
-}
-
-///|
-pub fn[A] DbClient::with_transaction(
-  self : DbClient,
-  f : (DbTransaction) -> A raise,
-  immediate~ : Bool = false,
-) -> A raise {
-  if immediate {
-    self.driver.exec_script("BEGIN IMMEDIATE")
-  } else {
-    self.driver.begin()
+  try {
+    match self.database {
+      SQLite(driver) => driver.exec_script(sql)
+      Postgres(pool) => pool.batch_execute(sql)
+    }
+  } catch {
+    err => raise database_operation_error(err, sql)
   }
-  errdefer self.driver.rollback()
-  let result = f({ driver: self.driver, })
-  self.driver.commit()
-  result
 }
 
 ///|
-pub fn DbTransaction::query_all(
+pub async fn[A] DbClient::with_transaction(
+  self : DbClient,
+  f : async (DbTransaction) -> A,
+  immediate~ : Bool = false,
+) -> A {
+  match self.database {
+    SQLite(driver) => {
+      if immediate {
+        driver.exec_script("BEGIN IMMEDIATE")
+      } else {
+        driver.begin()
+      }
+      errdefer driver.rollback()
+      let result = f(SQLiteTransaction(driver))
+      driver.commit()
+      result
+    }
+    Postgres(pool) =>
+      match
+        pool.with_transaction(transaction => {
+          try {
+            // Keep the ordering of read-modify-write transactions across processes.
+            ignore(
+              transaction.query_one("SELECT pg_advisory_xact_lock(6430126808)"),
+            )
+            Ok(f(PostgresTransaction(transaction)))
+          } catch {
+            err => Err(err)
+          }
+        }) {
+        Ok(result) => result
+        Err(err) => raise err
+      }
+  }
+}
+
+///|
+pub async fn DbTransaction::query_all(
   self : DbTransaction,
   sql : String,
   params~ : Array[&DbParam] = [],
 ) -> Array[DbRow] raise @moondb.DbError {
-  self.driver.query(sql, db_params(params)).map(row => { row, }) catch {
-    @moondb.QueryError(message) =>
-      raise @moondb.QueryError("\{message}; sql=\{sql}")
-    err => raise err
+  try {
+    match self {
+      SQLiteTransaction(driver) =>
+        driver.query(sql, db_params(params)).map(row => { row, })
+      PostgresTransaction(tx) =>
+        decode_postgres_rows(
+          tx.query_all(postgres_sql(sql), params=postgres_params(params)),
+        )
+    }
+  } catch {
+    err => raise database_operation_error(err, sql)
   }
 }
 
 ///|
-pub fn DbTransaction::query_one(
+pub async fn DbTransaction::query_one(
   self : DbTransaction,
   sql : String,
   params~ : Array[&DbParam] = [],
@@ -206,7 +257,7 @@ pub fn DbTransaction::query_one(
 }
 
 ///|
-pub fn DbTransaction::query_opt(
+pub async fn DbTransaction::query_opt(
   self : DbTransaction,
   sql : String,
   params~ : Array[&DbParam] = [],
@@ -225,14 +276,30 @@ pub fn DbTransaction::query_opt(
 }
 
 ///|
-pub fn DbTransaction::execute(
+pub async fn DbTransaction::execute(
   self : DbTransaction,
   sql : String,
   params~ : Array[&DbParam] = [],
 ) -> Int32 raise @moondb.DbError {
-  self.driver.execute(sql, db_params(params)).rows_affected.to_int() catch {
-    @moondb.QueryError(message) =>
-      raise @moondb.QueryError("\{message}; sql=\{sql}")
-    err => raise err
+  try {
+    match self {
+      SQLiteTransaction(driver) =>
+        driver.execute(sql, db_params(params)).rows_affected.to_int()
+      PostgresTransaction(tx) =>
+        tx.execute(postgres_sql(sql), params=postgres_params(params)).to_int()
+    }
+  } catch {
+    err => raise database_operation_error(err, sql)
+  }
+}
+
+///|
+async fn DbTransaction::batch_execute(
+  self : DbTransaction,
+  sql : String,
+) -> Unit {
+  match self {
+    SQLiteTransaction(driver) => driver.exec_script(sql)
+    PostgresTransaction(tx) => tx.batch_execute(sql)
   }
 }

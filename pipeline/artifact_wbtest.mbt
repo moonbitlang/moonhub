@@ -44,9 +44,9 @@ fn artifact_test_url(value : Json, field : String) -> (Int64, String) raise {
 }
 
 ///|
-fn artifact_test_start(
+async fn artifact_test_start(
   c : PipelineFixture,
-) -> (@protocol.Assignment, @protocol.ArtifactRuntime) raise {
+) -> (@protocol.Assignment, @protocol.ArtifactRuntime) {
   let assignment = c.runtime.claim(provider_secret, claim_request()).unwrap()
   let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
   ignore(c.runtime.start(id, attempt_secret, 1, execution_id="e".repeat(32)))

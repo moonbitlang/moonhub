@@ -1,8 +1,8 @@
 ///|
-fn flush_log_tails(
+async fn flush_log_tails(
   tx : @database.DbTransaction,
   attempt_id : Int64,
-) -> Unit raise {
+) -> Unit {
   for
     row in tx.query_all(
       "SELECT step_id, stream, content FROM pipeline_log_tail WHERE attempt_id = ? ORDER BY step_id, stream",
@@ -34,12 +34,12 @@ fn flush_log_tails(
 }
 
 ///|
-pub fn Coordinator::append_log(
+pub async fn Coordinator::append_log(
   self : Coordinator,
   id : Int64,
   token : String,
   request : @protocol.LogRequest,
-) -> @protocol.LeaseState raise {
+) -> @protocol.LeaseState {
   check_version(request.version)
   let wire_sequence = parse_protocol_int64(
     request.sequence,
@@ -140,14 +140,14 @@ pub struct LogPage {
 }
 
 ///|
-pub fn Coordinator::read_log_page(
+pub async fn Coordinator::read_log_page(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   run_number : Int64,
   attempt_id : Int64,
   after~ : Int64 = 0L,
-) -> LogPage raise {
+) -> LogPage {
   let run = get_run(self.pool, actor, repo, run_number)
   guard after >= 0L else {
     raise @domain.BadRequest(message="invalid log cursor")

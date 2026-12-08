@@ -1,14 +1,14 @@
 ///|
 // Personal progress is deliberately read-authorized. The file is resolved from
 // an authorized immutable comparison before this service receives its identity.
-pub fn set_merge_file_viewed(
+pub async fn set_merge_file_viewed(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   file : @gitops.DiffFile,
   viewed : Bool,
-) -> Unit raise {
+) -> Unit {
   require_discussion_access(pool, scope, actor, mr, false)
   pool.with_client(client => {
     if viewed {
@@ -30,13 +30,13 @@ pub fn set_merge_file_viewed(
 }
 
 ///|
-pub fn merge_file_progress(
+pub async fn merge_file_progress(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   manifest : @gitops.DiffManifest,
-) -> Json raise {
+) -> Json {
   require_discussion_access(pool, scope, actor, mr, false)
   if manifest.files.is_empty() {
     return {}
@@ -83,7 +83,7 @@ pub fn merge_file_progress(
 ///|
 // A file-specific cursor avoids the global overview's fifty-thread limit.
 // Replies have an independent cursor and are never truncated by thread paging.
-pub fn merge_file_discussions(
+pub async fn merge_file_discussions(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -91,7 +91,7 @@ pub fn merge_file_discussions(
   manifest : @gitops.DiffManifest,
   file : @gitops.DiffFile,
   after~ : Int64 = 0L,
-) -> Array[MergeDiscussion] raise {
+) -> Array[MergeDiscussion] {
   require_discussion_access(pool, scope, actor, mr, false)
   if file.path_error is Some(_) {
     return []
@@ -111,18 +111,20 @@ pub fn merge_file_discussions(
     )
     .map(row => (row.get_name("id") : Int64))
   })
-  ids.map(id => merge_discussion(pool, scope, actor, mr, id))
+  [
+    for id in ids => merge_discussion(pool, scope, actor, mr, id)
+  ]
 }
 
 ///|
-pub fn merge_discussion_replies_after(
+pub async fn merge_discussion_replies_after(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   discussion : Int64,
   after : Int64,
-) -> Array[MergeActivity] raise {
+) -> Array[MergeActivity] {
   ignore(merge_discussion(pool, scope, actor, mr, discussion))
   pool.with_client(client => {
     client

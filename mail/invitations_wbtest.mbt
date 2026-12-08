@@ -6,7 +6,7 @@ async test "deleted invitations never deliver orphaned invitation credentials" {
     pool.with_client(client => {
       ignore(
         client.execute(
-          "UPDATE user SET email = 'bob@example.com' WHERE name_key = 'bob'",
+          "UPDATE \"user\" SET email = 'bob@example.com' WHERE name_key = 'bob'",
         ),
       )
     })
@@ -38,7 +38,7 @@ async test "mail claims exclude in-flight deliveries and recover stale claims" {
     pool.with_client(client => {
       ignore(
         client.execute(
-          "UPDATE user SET email = 'bob@example.com' WHERE name_key = 'bob'",
+          "UPDATE \"user\" SET email = 'bob@example.com' WHERE name_key = 'bob'",
         ),
       )
     })

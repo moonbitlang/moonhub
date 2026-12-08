@@ -17,12 +17,12 @@ fn base64url(bytes : Bytes) -> String {
 }
 
 ///|
-pub fn Service::artifact_runtime(
+pub async fn Service::artifact_runtime(
   self : Service,
   id : Int64,
   token : String,
   request : @protocol.ArtifactRuntimeRequest,
-) -> @protocol.ArtifactRuntime raise {
+) -> @protocol.ArtifactRuntime {
   guard request.version == @protocol.version else {
     raise @domain.BadRequest(message="unsupported runner protocol version")
   }
@@ -95,11 +95,11 @@ pub fn Service::artifact_runtime(
 }
 
 ///|
-fn artifact_access(
+async fn artifact_access(
   tx : @database.DbTransaction,
   hash : String,
   now : Int64,
-) -> ArtifactAccess raise {
+) -> ArtifactAccess {
   let grant = tx.query_opt(
     "SELECT * FROM pipeline_artifact_runtime WHERE token_hash=? AND expires_ms>?",
     params=[hash, now],
@@ -119,13 +119,13 @@ fn artifact_access(
 }
 
 ///|
-fn artifact_capability(
+async fn artifact_capability(
   tx : @database.DbTransaction,
   access : ArtifactAccess,
   artifact_id : Int64,
   operation : String,
   now : Int64,
-) -> String raise {
+) -> String {
   ignore(
     tx.execute("DELETE FROM pipeline_artifact_capability WHERE expires_ms<=?", params=[
       now,

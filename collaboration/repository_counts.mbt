@@ -1,8 +1,8 @@
 ///|
-pub fn repository_open_counts(
+pub async fn repository_open_counts(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
-) -> (Int64, Int64) raise {
+) -> (Int64, Int64) {
   pool.with_client(client => {
     let row = client.query_one(
       (

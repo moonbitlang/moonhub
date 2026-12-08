@@ -10,27 +10,27 @@ import {
 }
 
 // Values
-pub fn delete_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Unit raise
+pub async fn delete_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Unit
 
 pub async fn deliver_next(@database.Database, Policy) -> Bool
 
-pub fn deliveries(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, page? : Int64) -> Array[Delivery] raise
+pub async fn deliveries(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, page? : Int64) -> Array[Delivery]
 
-pub fn delivery_detail(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @json.Json raise
+pub async fn delivery_detail(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @json.Json
 
 pub let event_kinds : Array[String]
 
-pub fn get_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Hook raise
+pub async fn get_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Hook
 
-pub fn list_hooks(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[Hook] raise
+pub async fn list_hooks(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[Hook]
 
-pub fn ping(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Unit raise
+pub async fn ping(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Unit
 
-pub fn redeliver(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Unit raise
+pub async fn redeliver(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Unit
 
-pub fn require_manager(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope raise
+pub async fn require_manager(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope
 
-pub fn save_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String, String, Array[String], Bool, Policy) -> Int64 raise
+pub async fn save_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String, String, Array[String], Bool, Policy) -> Int64
 
 pub fn signature(String, String) -> String
 

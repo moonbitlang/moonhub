@@ -1,9 +1,9 @@
 ///|
-pub fn cancel_run_in_transaction(
+pub async fn cancel_run_in_transaction(
   tx : @database.DbTransaction,
   run_id : Int64,
   now~ : Int64? = None,
-) -> Unit raise {
+) -> Unit {
   ignore(
     tx.execute(
       "UPDATE pipeline_run SET cancel_requested = 1,updated_at=datetime('now') WHERE id = ? AND status <> 'completed'",
@@ -24,7 +24,7 @@ pub fn cancel_run_in_transaction(
   )
   ignore(
     tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, COALESCE(NULLIF(?,0),CAST(strftime('%s', 'now') AS INTEGER) * 1000)) WHERE status <> 'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id = ?)",
+      "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, COALESCE(NULLIF(?,0),CAST(strftime('%s', 'now') AS BIGINT) * 1000)) WHERE status <> 'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id = ?)",
       params=[now.unwrap_or(0L), run_id],
     ),
   )

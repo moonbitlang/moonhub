@@ -21,7 +21,7 @@ fn artifact_api_json(row : @database.DbRow, base : String) -> Json raise {
 }
 
 ///|
-pub fn Service::list_run_artifacts(
+pub async fn Service::list_run_artifacts(
   self : Service,
   coordinator : @runtime.Coordinator,
   token : String,
@@ -31,7 +31,7 @@ pub fn Service::list_run_artifacts(
   name~ : String = "",
   page~ : Int64 = 1L,
   per_page~ : Int64 = 30L,
-) -> Json raise {
+) -> Json {
   let actor = coordinator.authenticate_job_api(token, repo, "actions:read")
   let scope = @repository.repository_scope(self.pool, actor, repo)
   @repository.authorize_repository(self.pool, actor, repo, Read)
@@ -71,13 +71,13 @@ pub fn Service::list_run_artifacts(
 }
 
 ///|
-pub fn Service::artifact_api_download(
+pub async fn Service::artifact_api_download(
   self : Service,
   coordinator : @runtime.Coordinator,
   token : String,
   repo : @domain.RepoId,
   id : Int64,
-) -> String raise {
+) -> String {
   let (actor, attempt) = coordinator.job_api_access(token, repo, "actions:read")
   @repository.authorize_repository(self.pool, actor, repo, Read)
   self.pool.with_client(c => {
@@ -124,7 +124,7 @@ pub fn Service::artifact_api_download(
         // Mask download URLs if an upstream action logs one.
         ignore(
           tx.execute(
-            "INSERT OR IGNORE INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
+            "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
             params=[
               attempt.id,
               "@artifact-api",
@@ -141,14 +141,14 @@ pub fn Service::artifact_api_download(
 }
 
 ///|
-pub fn Service::artifact_api_blob(
+pub async fn Service::artifact_api_blob(
   self : Service,
   coordinator : @runtime.Coordinator,
   root : String,
   repo : @domain.RepoId,
   id : Int64,
   capability : String,
-) -> ArtifactBlob raise {
+) -> ArtifactBlob {
   guard capability.length() == 64 else {
     raise @domain.Unauthorized(message="invalid artifact download grant")
   }

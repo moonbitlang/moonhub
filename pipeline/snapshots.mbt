@@ -1,6 +1,6 @@
 ///|
 // Both writes belong to the caller's transaction: cache capture must fail atomically.
-fn insert_run_snapshot(
+async fn insert_run_snapshot(
   tx : @database.DbTransaction,
   repository_id : Int64,
   actor_id : Int64,
@@ -20,7 +20,7 @@ fn insert_run_snapshot(
   cache_scope_source~ : Int64 = 0L,
   failed_only~ : Bool = false,
   use_saved_runner~ : Bool = false,
-) -> @runtime.Run raise {
+) -> @runtime.Run {
   let run = @runtime.insert_run_snapshot(
     tx,
     repository_id,

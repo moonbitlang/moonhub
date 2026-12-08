@@ -8,7 +8,7 @@ pub fn[T] new_db_pool(
   errdefer driver.close()
   let _ = driver.execute("PRAGMA foreign_keys = ON", [])
   let _ = driver.execute("PRAGMA busy_timeout = 5000", [])
-  { driver, }
+  SQLite(driver)
 }
 
 ///|
@@ -45,11 +45,11 @@ fn database_needs_initialization(state : DbRow) -> Bool raise {
 }
 
 ///|
-fn initialize_database_schema(
+async fn initialize_database_schema(
   client : DbClient,
   baseline : String?,
   migrations : Array[(Int64, String)],
-) -> Unit raise {
+) -> Unit {
   client.with_transaction(
     tx => {
       // Reserve the writer before rechecking: another initializer may have
@@ -63,7 +63,7 @@ fn initialize_database_schema(
               message="database state changed during initialization; retry initialization",
             )
           }
-          tx.driver.exec_script(sql)
+          tx.batch_execute(sql)
         }
         // Apply only missing versions; migration 040 contains ALTER TABLE.
         // The baseline, migrations and version commit atomically.
@@ -80,7 +80,7 @@ fn initialize_database_schema(
                 message="database state changed during initialization; retry initialization",
               )
             }
-            tx.driver.exec_script(sql)
+            tx.batch_execute(sql)
           }
         }
         ignore(tx.execute("PRAGMA user_version = \{database_schema_version}"))
@@ -92,6 +92,10 @@ fn initialize_database_schema(
 
 ///|
 pub async fn initialize_db(pool : Database) -> Unit {
+  if pool is Postgres(_) {
+    initialize_postgres(pool)
+    return
+  }
   let state = pool.with_client(client => {
     ignore(client.execute("PRAGMA foreign_keys = ON"))
     ignore(client.execute("PRAGMA journal_mode = WAL"))
@@ -146,5 +150,24 @@ pub async fn initialize_db(pool : Database) -> Unit {
     pool.with_client(client => {
       initialize_database_schema(client, baseline, migrations)
     })
+  }
+}
+
+///|
+pub async fn require_current_schema(pool : Database) -> Unit {
+  let version = pool.with_client(client => {
+    let sql = match pool {
+      SQLite(_) => "PRAGMA user_version"
+      Postgres(_) => "SELECT version AS user_version FROM moonhub_schema"
+    }
+    guard client.query_opt(sql) is Some(row) else {
+      raise @domain.BadRequest(message="cannot read database schema version")
+    }
+    row.get_name("user_version")
+  })
+  guard (version : Int64) == database_schema_version else {
+    raise @domain.BadRequest(
+      message="database requires migration; start the matching web service first",
+    )
   }
 }

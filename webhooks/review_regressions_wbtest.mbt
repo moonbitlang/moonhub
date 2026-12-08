@@ -254,7 +254,7 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
             pool.with_client(client => {
               let seconds : Int64 = client
                 .query_one(
-                  "SELECT CAST(strftime('%s',d.next_attempt_at) AS INTEGER)-CAST(strftime('%s',a.completed_at) AS INTEGER) AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=?",
+                  "SELECT CAST(strftime('%s',d.next_attempt_at) AS BIGINT)-CAST(strftime('%s',a.completed_at) AS BIGINT) AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=?",
                   params=[delivery],
                 )
                 .get_name("seconds")
@@ -273,7 +273,7 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
       assert_true(deliver_next(pool, policy))
       pool.with_client(client => {
         let row = client.query_one(
-          "SELECT attempts,max_attempts,CAST(strftime('%s',d.next_attempt_at) AS INTEGER)-CAST(strftime('%s',a.completed_at) AS INTEGER) AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=?",
+          "SELECT attempts,max_attempts,CAST(strftime('%s',d.next_attempt_at) AS BIGINT)-CAST(strftime('%s',a.completed_at) AS BIGINT) AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=?",
           params=[delivery],
         )
         assert_eq((row.get_name("attempts") : Int64), 12L)

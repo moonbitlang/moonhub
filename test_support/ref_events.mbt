@@ -7,10 +7,10 @@ pub struct RefEvent {
 }
 
 ///|
-pub fn ref_events(
+pub async fn ref_events(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
-) -> Array[RefEvent] raise {
+) -> Array[RefEvent] {
   pool.with_client(client => {
     client
     .query_all(

@@ -186,7 +186,7 @@ async fn send_delivery(
   event_id : Int64,
   secret : String,
   body : String,
-  authorize : () -> Unit raise,
+  authorize : async () -> Unit,
 ) -> Int32 {
   // Resolve once and connect to this exact checked address, preventing DNS rebinding.
   let addr = @socket.Addr::resolve(

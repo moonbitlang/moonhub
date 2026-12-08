@@ -14,11 +14,13 @@ pub async fn with_repository_test_app(
       @test_support.with_git_test_repo((root, _) => {
         let cookies = pool.with_client(client => {
           client.with_transaction(tx => {
-            [1L, 2L].map(id => {
-              @web_context.session_cookie(
-                @identity.create_session_token(tx, id),
-              )
-            })
+            [
+              for id in [1L, 2L] => {
+                @web_context.session_cookie(
+                  @identity.create_session_token(tx, id),
+                )
+              }
+            ]
           })
         })
         let listener = @moonback.listen(port=0)

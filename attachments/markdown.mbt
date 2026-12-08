@@ -91,13 +91,13 @@ pub(all) enum ReferenceTarget {
 
 ///|
 // Content and reference claims commit together; deleted comments retain references.
-pub fn replace_references(
+pub async fn replace_references(
   tx : @database.DbTransaction,
   repository_id : Int64,
   uploader_id : Int64,
   target : ReferenceTarget,
   markdown : String,
-) -> Unit raise {
+) -> Unit {
   let (column, owner_id, owner_scope) = match target {
     MergeRequest(id) =>
       (

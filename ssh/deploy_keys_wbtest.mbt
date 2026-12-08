@@ -1,5 +1,5 @@
 ///|
-fn reject_deploy_operation(f : () -> Unit raise) -> Unit raise {
+async fn reject_deploy_operation(f : async () -> Unit) -> Unit {
   try f() catch {
     @domain.BadRequest(_)
     | @domain.NotFound(_)
@@ -364,7 +364,7 @@ async test "only managers can administer bindings and deploy credentials do not 
 }
 
 ///|
-test "SSH credential identifiers reject invalid or ambiguous kinds" {
+async test "SSH credential identifiers reject invalid or ambiguous kinds" {
   for
     value in [
       "", "0", "-1", "deploy:0", "deploy:-1", "deploy:", "user:1", "deploy:1;id",

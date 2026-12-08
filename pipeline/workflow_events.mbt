@@ -95,7 +95,7 @@ pub async fn run_next_workflow_event(
 ) -> Bool {
   let selected = pool.with_client(c => {
     c.query_opt(
-      "SELECT e.*,t.name_key AS owner,r.name AS repo,u.name_key AS actor FROM pipeline_workflow_event e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id JOIN user u ON u.id=e.actor_id WHERE e.state='pending' AND e.retry_after<=CAST(strftime('%s','now') AS INTEGER) ORDER BY e.id LIMIT 1",
+      "SELECT e.*,t.name_key AS owner,r.name AS repo,u.name_key AS actor FROM pipeline_workflow_event e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=e.actor_id WHERE e.state='pending' AND e.retry_after<=CAST(strftime('%s','now') AS BIGINT) ORDER BY e.id LIMIT 1",
     )
   })
   guard selected is Some(selected) else { return false }
@@ -104,15 +104,17 @@ pub async fn run_next_workflow_event(
     owner: selected.get_name("owner"),
     name: selected.get_name("repo"),
   }
-  errdefer (pool.with_client(c => {
-    ignore(
-      c.execute(
-        "UPDATE pipeline_workflow_event SET retry_after=CAST(strftime('%s','now') AS INTEGER)+30,last_error='Event processing interrupted; retrying.' WHERE id=? AND state='pending'",
-        params=[id],
-      ),
-    )
-  }) catch {
-    _ => ()
+  errdefer @async.protect_from_cancel(() => {
+    pool.with_client(c => {
+      ignore(
+        c.execute(
+          "UPDATE pipeline_workflow_event SET retry_after=CAST(strftime('%s','now') AS BIGINT)+30,last_error='Event processing interrupted; retrying.' WHERE id=? AND state='pending'",
+          params=[id],
+        ),
+      )
+    }) catch {
+      _ => ()
+    }
   })
   let mut diagnostic = ""
   try {

@@ -32,12 +32,12 @@ fn check_result_state(status : String, conclusion : String) -> String {
 }
 
 ///|
-pub fn merge_check_details(
+pub async fn merge_check_details(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
   version : Int64,
-) -> Array[MergeCheckDetail] raise {
+) -> Array[MergeCheckDetail] {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
   }

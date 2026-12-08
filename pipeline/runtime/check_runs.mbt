@@ -1,10 +1,10 @@
 ///|
-fn report_text(
+async fn report_text(
   tx : @database.DbTransaction,
   attempt : Int64,
   text : String,
   extra~ : Array[String] = [],
-) -> String raise {
+) -> String {
   let masks : Array[String] = extra.copy()
   for
     row in tx.query_all(
@@ -40,25 +40,25 @@ fn check_json(row : @database.DbRow) -> Json raise {
 }
 
 ///|
-pub fn Coordinator::write_check_run(
+pub async fn Coordinator::write_check_run(
   self : Coordinator,
   token : String,
   repo : @domain.RepoId,
   fields : Map[String, Json],
   id? : Int64,
-) -> Json raise {
+) -> Json {
   let (actor, attempt) = self.job_api_access(token, repo, "checks:write")
   self.pool.with_client(c => {
     c.with_transaction(
       tx => {
-        let existing = id
-          .map(id => {
+        let existing = match id {
+          Some(id) =>
             tx.query_opt(
               "SELECT * FROM pipeline_check_run WHERE id=? AND repository_id=? AND attempt_id=?",
               params=[id, attempt.repository_id, attempt.id],
             )
-          })
-          .bind(x => x)
+          None => None
+        }
         if id is Some(_) && existing is None {
           raise @domain.Forbidden(
             message="check belongs to another job attempt",
@@ -195,14 +195,14 @@ pub fn Coordinator::write_check_run(
 }
 
 ///|
-pub fn check_runs(
+pub async fn check_runs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   sha : String,
   page~ : Int64 = 1L,
   per_page~ : Int64 = 30L,
-) -> Json raise {
+) -> Json {
   let scope = @repository.repository_scope(pool, actor, repo)
   @repository.authorize_repository(pool, actor, repo, Read)
   guard sha.length() == 40 &&

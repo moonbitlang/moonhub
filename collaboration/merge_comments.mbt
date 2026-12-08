@@ -1,7 +1,7 @@
 ///|
 // Only plain comments can be hidden. Review decisions and lifecycle events
 // remain audit history; hiding a comment must never change merge readiness.
-pub fn set_merge_comment_deleted(
+pub async fn set_merge_comment_deleted(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -9,7 +9,7 @@ pub fn set_merge_comment_deleted(
   comment_id : Int64,
   version : Int64,
   deleted : Bool,
-) -> Unit raise {
+) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")

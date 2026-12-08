@@ -78,9 +78,10 @@ pub async fn Service::upload(
           100L else {
           raise @domain.BadRequest(message="release asset limit exceeded")
         }
-        ignore(
-          tx.execute(
-            "INSERT INTO release_asset(release_id,name,label,media_type,state,commit_sha,storage_key,location,expires_ms) VALUES(?,?,?,?,'pending',?,?,?,?)",
+        (
+          tx
+          .query_one(
+            "INSERT INTO release_asset(release_id,name,label,media_type,state,commit_sha,storage_key,location,expires_ms) VALUES(?,?,?,?,'pending',?,?,?,?) RETURNING id",
             params=[
               release_id,
               name,
@@ -91,9 +92,8 @@ pub async fn Service::upload(
               location,
               (self.clock)() + 1200000L,
             ],
-          ),
-        )
-        (tx.query_one("SELECT last_insert_rowid() id").get_name("id") : Int64)
+          )
+          .get_name("id") : Int64)
       },
       immediate=true,
     )
@@ -116,15 +116,17 @@ pub async fn Service::upload(
     })
     buffer.clear()
   }
-  errdefer (self.pool.with_client(c => {
-    ignore(
-      c.execute(
-        "UPDATE release_asset SET state='deleted',expires_ms=? WHERE id=? AND state='pending'",
-        params=[(self.clock)() + 600000L, id],
-      ),
-    )
-  }) catch {
-    _ => ()
+  errdefer @async.protect_from_cancel(() => {
+    self.pool.with_client(c => {
+      ignore(
+        c.execute(
+          "UPDATE release_asset SET state='deleted',expires_ms=? WHERE id=? AND state='pending'",
+          params=[(self.clock)() + 600000L, id],
+        ),
+      )
+    }) catch {
+      _ => ()
+    }
   })
   @async.with_timeout(600000, () => {
     while next() is Some(bytes) {
@@ -173,7 +175,7 @@ pub async fn Service::upload(
           for part in parts {
             ignore(
               tx.execute(
-                "INSERT OR IGNORE INTO release_blob_garbage(location,storage_key,kind,due_ms) VALUES(?,?,'object',?)",
+                "INSERT INTO release_blob_garbage(location,storage_key,kind,due_ms) VALUES(?,?,'object',?) ON CONFLICT DO NOTHING",
                 params=[location, part.key, (self.clock)()],
               ),
             )
@@ -187,11 +189,11 @@ pub async fn Service::upload(
 }
 
 ///|
-pub fn Service::get_asset(
+pub async fn Service::get_asset(
   self : Service,
   access : Access,
   id : Int64,
-) -> Asset raise {
+) -> Asset {
   let repo = self.authorize(access, false)
   let drafts = self.writer(access)
   self.pool.with_client(c => {
@@ -207,11 +209,11 @@ pub fn Service::get_asset(
 }
 
 ///|
-pub fn Service::delete_asset(
+pub async fn Service::delete_asset(
   self : Service,
   access : Access,
   id : Int64,
-) -> Unit raise {
+) -> Unit {
   ignore(self.authorize(access, true))
   let a = self.get_asset(access, id)
   self.pool.with_client(c => {
@@ -241,10 +243,10 @@ pub async fn Service::download(
   self : Service,
   access : Access,
   id : Int64,
-  consume : async (Asset, @storage.Reader, () -> Unit raise) -> Unit,
+  consume : async (Asset, @storage.Reader, async () -> Unit) -> Unit,
 ) -> Unit {
   let asset = self.get_asset(access, id)
-  let authorize : () -> Unit raise = () => ignore(self.get_asset(access, id))
+  let authorize : async () -> Unit = () => ignore(self.get_asset(access, id))
   self
   .store(asset.location)
   .with_reader(asset.storage_key + "/archive", asset.size, reader => {

@@ -12,67 +12,68 @@ pub struct DeploymentEnvironment {
 }
 
 ///|
-pub fn list_deployment_environments(
+pub async fn list_deployment_environments(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Array[DeploymentEnvironment] raise {
+) -> Array[DeploymentEnvironment] {
   let scope = @repository.repository_scope(pool, actor, repo)
   pool.with_client(client => {
-    client
-    .query_all(
+    let rows = client.query_all(
       "SELECT * FROM repository_deployment_environment WHERE repository_id=? ORDER BY name",
       params=[scope.id],
     )
-    .map(row => {
-      let id : Int64 = row.get_name("id")
-      let variables : Map[String, String] = Map([])
-      for
-        value in client.query_all(
-          "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
-          params=[id],
-        ) {
-        variables[value.get_name("name")] = value.get_name("value")
+    [
+      for row in rows => {
+        let id : Int64 = row.get_name("id")
+        let variables : Map[String, String] = Map([])
+        for
+          value in client.query_all(
+            "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
+            params=[id],
+          ) {
+          variables[value.get_name("name")] = value.get_name("value")
+        }
+        let variable_versions : Map[String, Int64] = Map([])
+        for
+          value in client.query_all(
+            "SELECT name,version FROM deployment_environment_variable WHERE environment_id=?",
+            params=[id],
+          ) {
+          variable_versions[value.get_name("name")] = value.get_name("version")
+        }
+        let secrets : Map[String, Int64] = Map([])
+        for
+          value in client.query_all(
+            "SELECT name,version FROM deployment_environment_secret WHERE environment_id=?",
+            params=[id],
+          ) {
+          secrets[value.get_name("name")] = value.get_name("version")
+        }
+        {
+          id,
+          name: row.get_name("name"),
+          version: row.get_name("version"),
+          reviewers: @json.from_json(
+            @json.parse((row.get_name("reviewers_json") : String)),
+          ),
+          reviewer_names: client
+          .query_all(
+            "SELECT name_key FROM \"user\" WHERE id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)) ORDER BY name_key",
+            params=[(row.get_name("reviewers_json") : String)],
+          )
+          .map(user => user.get_name("name_key")),
+          variables,
+          variable_versions,
+          secrets,
+        }
       }
-      let variable_versions : Map[String, Int64] = Map([])
-      for
-        value in client.query_all(
-          "SELECT name,version FROM deployment_environment_variable WHERE environment_id=?",
-          params=[id],
-        ) {
-        variable_versions[value.get_name("name")] = value.get_name("version")
-      }
-      let secrets : Map[String, Int64] = Map([])
-      for
-        value in client.query_all(
-          "SELECT name,version FROM deployment_environment_secret WHERE environment_id=?",
-          params=[id],
-        ) {
-        secrets[value.get_name("name")] = value.get_name("version")
-      }
-      {
-        id,
-        name: row.get_name("name"),
-        version: row.get_name("version"),
-        reviewers: @json.from_json(
-          @json.parse((row.get_name("reviewers_json") : String)),
-        ),
-        reviewer_names: client
-        .query_all(
-          "SELECT name_key FROM user WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name_key",
-          params=[(row.get_name("reviewers_json") : String)],
-        )
-        .map(user => user.get_name("name_key")),
-        variables,
-        variable_versions,
-        secrets,
-      }
-    })
+    ]
   })
 }
 
 ///|
-pub fn Coordinator::save_deployment_environment(
+pub async fn Coordinator::save_deployment_environment(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
@@ -80,7 +81,7 @@ pub fn Coordinator::save_deployment_environment(
   version : Int64,
   reviewers : Array[Int64],
   expected_environment_id? : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_run_author(self.pool, actor, repo)
   guard !name.is_empty() &&
     name.length() <= 100 &&
@@ -107,7 +108,7 @@ pub fn Coordinator::save_deployment_environment(
       tx => {
         for reviewer in reviewers {
           guard tx.query_opt(
-              "SELECT u.id FROM user u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
+              "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
               params=[scope.id, reviewer],
             )
             is Some(_) else {
@@ -191,14 +192,14 @@ pub fn Coordinator::save_deployment_environment(
 }
 
 ///|
-pub fn Coordinator::delete_deployment_environment(
+pub async fn Coordinator::delete_deployment_environment(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   name : String,
   version : Int64,
   expected_environment_id? : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_run_author(self.pool, actor, repo)
   self.pool.with_client(client => {
     client.with_transaction(
@@ -248,7 +249,7 @@ pub fn Coordinator::delete_deployment_environment(
 ///|
 // The table is selected only by this boolean. None deletes a value; credentials
 // never appear in read models, audit details or conflict diagnostics.
-pub fn save_deployment_value(
+pub async fn save_deployment_value(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
@@ -258,7 +259,7 @@ pub fn save_deployment_value(
   version : Int64,
   secret~ : Bool,
   expected_environment_id? : Int64,
-) -> Unit raise {
+) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   guard @workflow.valid_secret_name(name) &&
     !["__PROTO__", "PROTOTYPE", "CONSTRUCTOR"].contains(name.to_upper()) &&

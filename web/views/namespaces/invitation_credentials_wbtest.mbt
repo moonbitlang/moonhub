@@ -1,5 +1,5 @@
 ///|
-fn seed_legacy_invitation_credentials(pool : @database.Database) -> Int64 raise {
+async fn seed_legacy_invitation_credentials(pool : @database.Database) -> Int64 {
   let password = "LegacyInvitation123"
   pool.with_client(client => {
     client.with_transaction(tx => {

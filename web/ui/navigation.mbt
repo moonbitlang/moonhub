@@ -414,10 +414,10 @@ fn render_repository_tabs(navigation : PageNavigation) -> @moonback.Html {
 }
 
 ///|
-fn add_repository_open_counts(
+async fn add_repository_open_counts(
   page : @spa.Page,
   req : @moonback.Request,
-  query : (@moonback.Request, @domain.RepoId) -> (Int64, Int64) raise,
+  query : async (@moonback.Request, @domain.RepoId) -> (Int64, Int64),
 ) -> Unit {
   // The shared layout puts the repository navigation at the top level.
   for node in page.body {

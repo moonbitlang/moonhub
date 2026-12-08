@@ -16,13 +16,13 @@ pub fn valid_access_token(token : String) -> Bool {
 }
 
 ///|
-pub fn create_access_token(
+pub async fn create_access_token(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   name : String,
   permission : String,
   days : Int32,
-) -> String raise {
+) -> String {
   guard !name.trim().is_empty() &&
     name.length() <= 100 &&
     name.iter().all(ch => ch.to_int() >= 32 && ch.to_int() != 127) &&
@@ -72,10 +72,10 @@ pub fn create_access_token(
 }
 
 ///|
-pub fn access_tokens(
+pub async fn access_tokens(
   pool : @database.Database,
   actor : @domain.CurrentUser,
-) -> Array[AccessToken] raise {
+) -> Array[AccessToken] {
   pool.with_client(client => {
     client
     .query_all(
@@ -94,11 +94,11 @@ pub fn access_tokens(
 }
 
 ///|
-pub fn revoke_access_token(
+pub async fn revoke_access_token(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   id : Int64,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     guard client.execute(
         "UPDATE access_token SET revoked_at = COALESCE(revoked_at, datetime('now')) WHERE id = ? AND user_id = ?",
@@ -115,11 +115,11 @@ pub fn revoke_access_token(
 // write = collaboration mutations, execute = write + CI execution, merge =
 // write + merge submission. The ssh permission adds SSH key management to
 // read access. Execution, merging and SSH key management are independent.
-pub fn authenticate_access_token(
+pub async fn authenticate_access_token(
   pool : @database.Database,
   token : String,
   required : String,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   pool.with_client(client => {
     client.with_transaction(tx => {
       authenticate_access_token_tx(tx, token, required)
@@ -129,11 +129,11 @@ pub fn authenticate_access_token(
 
 ///|
 /// Check the token as part of the transaction that uses its authority.
-pub fn authenticate_access_token_tx(
+pub async fn authenticate_access_token_tx(
   tx : @database.DbTransaction,
   token : String,
   required : String,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   guard valid_access_token(token) else {
     raise @domain.Unauthorized(message="valid access token required")
   }
@@ -150,12 +150,12 @@ pub fn authenticate_access_token_tx(
 ///|
 // The HTTP transport and trusted receive hooks identify the token by its stored
 // hash. Rechecks during a transfer do not repeatedly write last_used_at.
-pub fn authenticate_git_token(
+pub async fn authenticate_git_token(
   pool : @database.Database,
   token_hash : String,
   write~ : Bool,
   touch~ : Bool,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   pool.with_client(client => {
     client.with_transaction(tx => {
       access_token_user(
@@ -174,13 +174,13 @@ pub fn authenticate_git_token(
 }
 
 ///|
-fn access_token_user(
+async fn access_token_user(
   tx : @database.DbTransaction,
   token_hash : String,
   required : String,
   touch~ : Bool,
   allows : (String) -> Bool,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   let row = tx.query_opt(
     "SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id, a.permission FROM access_token a JOIN \"user\" u ON u.id = a.user_id WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now') AND u.status = 'active'",
     params=[token_hash],

@@ -1,9 +1,9 @@
 ///|
-fn request_comparisons_for_ref(
+async fn request_comparisons_for_ref(
   tx : @database.DbTransaction,
   repository_id : Int64,
   reference : String,
-) -> Unit raise {
+) -> Unit {
   guard reference.strip_prefix("refs/heads/") is Some(branch) else { return }
   let branch = branch.to_owned()
   ignore(
@@ -15,13 +15,13 @@ fn request_comparisons_for_ref(
 }
 
 ///|
-fn record_comparison_refs(
+async fn record_comparison_refs(
   tx : @database.DbTransaction,
   repository_id : Int64,
   key : String,
   phase : String,
   updates : String,
-) -> Unit raise {
+) -> Unit {
   for line in @domain.split_lines(updates) {
     let fields = line.split(" ").map(part => part.to_owned()).collect()
     guard fields.length() == 3 else {
@@ -41,7 +41,7 @@ fn record_comparison_refs(
     if phase == "prepared" {
       ignore(
         tx.execute(
-          "INSERT OR IGNORE INTO merge_comparison_ref_intent VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO merge_comparison_ref_intent VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
           params=[repository_id, key, reference, old_sha, new_sha],
         ),
       )
@@ -60,10 +60,10 @@ fn record_comparison_refs(
 ///|
 /// Call after taking the name write lock. An interrupted transaction may or
 /// may not have changed Git. Schedule comparison against the current refs.
-pub fn recover_comparison_refs_locked(
+pub async fn recover_comparison_refs_locked(
   pool : @database.Database,
   scope : RepositoryScope,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     let pending = client.query_opt(
       "SELECT 1 AS pending FROM merge_comparison_ref_intent WHERE repository_id = ? LIMIT 1",

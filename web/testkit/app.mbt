@@ -181,7 +181,7 @@ pub async fn login_test_user(
 }
 
 ///|
-fn reset_auth_test_data(pool : @database.Database) -> Unit raise {
+async fn reset_auth_test_data(pool : @database.Database) -> Unit {
   pool.with_client(client => {
     let _ = client.execute(
       (
@@ -254,7 +254,7 @@ pub async fn with_production_test_app(
 }
 
 ///|
-pub fn latest_invited_admin_outbox_id(pool : @database.Database) -> Int64 raise {
+pub async fn latest_invited_admin_outbox_id(pool : @database.Database) -> Int64 {
   pool.with_client(client => {
     let row = client.query_one(
       (

@@ -17,14 +17,14 @@ fn release_token(req : @moonback.Request) -> String? raise {
 }
 
 ///|
-fn release_access(
+async fn release_access(
   pool : @database.Database,
   coordinator : @runtime.Coordinator,
   req : @moonback.Request,
   repo : @domain.RepoId,
-) -> @releases.Access raise {
+) -> @releases.Access {
   let token = release_token(req)
-  let authenticate : (Bool) -> @domain.CurrentUser raise = write => {
+  let authenticate : async (Bool) -> @domain.CurrentUser = write => {
     guard token is Some(token) else {
       raise @domain.Unauthorized(message="release credential required")
     }

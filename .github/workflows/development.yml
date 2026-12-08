@@ -59,6 +59,8 @@ jobs:
           moon test --target native --strip -j 1 --deny-warn \
             cli domain filelock repository database collaboration gitops diff/compute pipeline/protocol pipeline/workflow \
             runner/platform web/context web/views/auth
+      - name: Test PostgreSQL backend
+        run: bash scripts/postgres-backend-test.sh
       - name: Test CI and tooling scripts
         run: |
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \

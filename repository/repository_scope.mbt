@@ -6,20 +6,20 @@ pub(all) struct RepositoryScope {
 }
 
 ///|
-pub fn repository_scope(
+pub async fn repository_scope(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> RepositoryScope raise {
+) -> RepositoryScope {
   readable_repository_scope(pool, Some(actor), repo)
 }
 
 ///|
-pub fn readable_repository_scope(
+pub async fn readable_repository_scope(
   pool : @database.Database,
   actor : @domain.CurrentUser?,
   repo : @domain.RepoId,
-) -> RepositoryScope raise {
+) -> RepositoryScope {
   guard try_readable_repository_scope(pool, actor, repo) is Some(scope) else {
     raise @domain.NotFound(message="repository not found or access denied")
   }
@@ -28,10 +28,10 @@ pub fn readable_repository_scope(
 
 ///|
 // Compare the original identity after any wait, before resolving data paths.
-pub fn require_current_scope(
+pub async fn require_current_scope(
   pool : @database.Database,
   expected : RepositoryScope,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     guard client.query_opt(
         "SELECT r.id,r.team_id,r.name,t.name_key AS owner FROM repository r JOIN team t ON t.id=r.team_id WHERE r.ready=1 AND (r.id=? OR (t.name_key=? AND r.name=?)) ORDER BY (r.id=?) DESC LIMIT 1",
@@ -59,10 +59,10 @@ pub fn require_current_scope(
 ///|
 // Validate a captured repository identity inside the caller's database
 // transaction so path reuse cannot redirect an in-flight mutation.
-pub fn require_current_scope_tx(
+pub async fn require_current_scope_tx(
   tx : @database.DbTransaction,
   expected : RepositoryScope,
-) -> Unit raise {
+) -> Unit {
   guard tx.query_opt(
       "SELECT r.id,r.team_id,r.name,t.name_key AS owner FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=? AND r.ready=1",
       params=[expected.id],
@@ -79,11 +79,11 @@ pub fn require_current_scope_tx(
 
 ///|
 /// Recheck both permission and repository identity before serving a result.
-pub fn require_repository_read(
+pub async fn require_repository_read(
   pool : @database.Database,
   actor : @domain.CurrentUser?,
   scope : RepositoryScope,
-) -> Unit raise {
+) -> Unit {
   let current = readable_repository_scope(pool, actor, scope.repo)
   guard current.id == scope.id && current.team_id == scope.team_id else {
     raise @domain.NotFound(message="repository has changed")

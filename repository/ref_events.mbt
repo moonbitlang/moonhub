@@ -1,9 +1,9 @@
 ///|
-pub fn pipeline_push_enabled(
+pub async fn pipeline_push_enabled(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Bool raise {
+) -> Bool {
   let scope = repository_scope(pool, actor, repo)
   pool.with_client(client => {
     client
@@ -49,7 +49,7 @@ pub async fn set_pipeline_push_enabled(
 ///|
 // Called by Git's trusted reference-transaction hook while the SSH parent owns
 // the repository write lock. Prepared intents precede Git's reference commit.
-pub fn record_received_transaction(
+pub async fn record_received_transaction(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
@@ -57,7 +57,7 @@ pub fn record_received_transaction(
   phase : String,
   updates : String,
   workflow_events~ : Bool = true,
-) -> Unit raise {
+) -> Unit {
   let scope = repository_scope(pool, actor, repo)
   guard source_key.length() == 32 &&
     source_key.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
@@ -79,7 +79,7 @@ pub fn record_received_transaction(
       record_webhook_refs(tx, scope, actor.id, source_key, phase, updates)
       let enabled : Bool = tx
         .query_one(
-          "SELECT (pipeline_push_enabled OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) AS pipeline_push_enabled FROM repository WHERE id = ?",
+          "SELECT (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) AS pipeline_push_enabled FROM repository WHERE id = ?",
           params=[scope.id],
         )
         .get_name("pipeline_push_enabled")
@@ -143,18 +143,18 @@ pub fn record_received_transaction(
 
 ///|
 // The merge receipt already pins the result, including after a server crash.
-pub fn record_merged_ref(
+pub async fn record_merged_ref(
   tx : @database.DbTransaction,
   repository_id : Int64,
   actor_id : Int64,
   merge_id : Int64,
   branch : String,
   sha : String,
-) -> Unit raise {
+) -> Unit {
   request_comparisons_for_ref(tx, repository_id, "refs/heads/" + branch)
   ignore(
     tx.execute(
-      "INSERT OR IGNORE INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, ?, ?, ?, '', ?, ?, 'ready' FROM repository WHERE id = ? AND (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open'))",
+      "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, ?, ?, ?, '', ?, ?, 'ready' FROM repository WHERE id = ? AND (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) ON CONFLICT DO NOTHING",
       params=[
         actor_id,
         "merge:" + merge_id.to_string(),

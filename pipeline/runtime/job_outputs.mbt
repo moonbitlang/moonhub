@@ -50,10 +50,10 @@ fn run_event_context(
 }
 
 ///|
-fn run_job_github(
+async fn run_job_github(
   tx : @database.DbTransaction,
   run : Run,
-) -> Map[String, Json] raise {
+) -> Map[String, Json] {
   let mr_number : Int64? = tx
     .query_one(
       "SELECT m.number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
@@ -86,11 +86,11 @@ fn run_job_github(
 }
 
 ///|
-fn job_needs_context(
+async fn job_needs_context(
   tx : @database.DbTransaction,
   run_id : Int64,
   job : @workflow.Job,
-) -> Map[String, Json] raise {
+) -> Map[String, Json] {
   let result : Map[String, Json] = Map([])
   // Matrix output collisions follow completion order, not matrix ordinal.
   let rows = tx.query_all(
@@ -148,12 +148,12 @@ fn job_needs_context(
 }
 
 ///|
-fn publish_job_outputs(
+async fn publish_job_outputs(
   tx : @database.DbTransaction,
   row : @database.DbRow,
   values : Map[String, String],
   conclusion : String,
-) -> Unit raise {
+) -> Unit {
   let job = attempt_job(row)
   guard values.length() <= 100 &&
     @utf8.encode(ToJson::to_json(values).stringify()).length() <= 32768 &&
@@ -208,13 +208,13 @@ fn publish_job_outputs(
 }
 
 ///|
-fn stored_output_bytes(
+async fn stored_output_bytes(
   tx : @database.DbTransaction,
   run_id : Int64,
-) -> Int64 raise {
+) -> Int64 {
   tx
   .query_one(
-    "SELECT COALESCE(SUM(LENGTH(CAST(COALESCE(o.outputs_json,c.outputs_json) AS BLOB))),0) AS bytes FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output c ON c.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=?",
+    "SELECT COALESCE(SUM(octet_length(COALESCE(o.outputs_json,c.outputs_json))),0) AS bytes FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output c ON c.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=?",
     params=[run_id],
   )
   .get_name("bytes")

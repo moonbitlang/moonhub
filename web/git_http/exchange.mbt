@@ -76,7 +76,7 @@ async fn read_exchange(
   service : Service,
   protocol : Int32,
   input : String?,
-  recheck : () -> Unit raise,
+  recheck : async () -> Unit,
   respond : async () -> &@moonback.WriteFlusher,
 ) -> Unit {
   let (lock, dir) = @repository.open_repository_read(pool, root, actor, scope)
@@ -105,7 +105,7 @@ async fn receive_exchange(
   credential : Credential,
   directory : String,
   input : String,
-  recheck : () -> Unit raise,
+  recheck : async () -> Unit,
   respond : async () -> &@moonback.WriteFlusher,
 ) -> Unit {
   let context = directory + "/context.json"
@@ -129,17 +129,10 @@ async fn receive_exchange(
     "#!/bin/sh\nexec \"$MOONHUB_BIN\" git-http-hook \"$MOONHUB_GIT_HTTP_CONTEXT\" \"$1\"\n",
     permission=0o700,
   )
-  let db_path : String = pool.with_client(client => {
-    client
-    .query_all("PRAGMA database_list")
-    .iter()
-    .find_first(row => (row.get_name("name") : String) == "main")
-    .unwrap()
-    .get_name("file")
-  })
-  guard !db_path.is_empty() else { raise GitFailed }
   let env = git_environment()
-  env["DB_PATH"] = db_path
+  for key, value in pool.git_hook_environment() {
+    env[key] = value
+  }
   env["MOONHUB_BIN"] = binary
   env["MOONHUB_GIT_HTTP_CONTEXT"] = context
   env["GIT_COMMITTER_NAME"] = actor.name_key

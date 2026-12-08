@@ -113,9 +113,9 @@ pub fn require_invitation_session(@moonback.Request) -> @identity.InvitationSess
 
 pub fn require_login_middleware() -> @moonback.Middleware
 
-pub fn require_organization_namespace(@database.Database, @moonback.Request) -> @identity.TeamSummary raise
+pub async fn require_organization_namespace(@database.Database, @moonback.Request) -> @identity.TeamSummary
 
-pub fn require_owner_namespace(@database.Database, @moonback.Request) -> @identity.TeamSummary raise
+pub async fn require_owner_namespace(@database.Database, @moonback.Request) -> @identity.TeamSummary
 
 pub fn required_form_value(Map[String, String], String, String) -> String raise @domain.AppError
 
@@ -127,7 +127,7 @@ pub fn session_cookie(String) -> @http.Cookie
 
 pub let session_cookie_name : String
 
-pub async fn stream_artifact(async () -> Bytes?, &@io.Writer, () -> Unit raise, timeout_ms? : Int32) -> Unit
+pub async fn stream_artifact(async () -> Bytes?, &@io.Writer, async () -> Unit, timeout_ms? : Int32) -> Unit
 
 pub fn structured_diff_options(@moonback.Request) -> @protocol.Options raise
 
@@ -145,9 +145,9 @@ pub let webhook_policy_key : @moonback.TypedKey[@webhooks.Policy]
 pub(all) struct BrowserAccess {
   repositories : async (@moonback.Request) -> Array[@domain.RepoId]
   personal_owner : async (@moonback.Request) -> String?
-  clone_url : (@domain.RepoId) -> String? raise
-  manager : (@moonback.Request, @domain.RepoId) -> Bool raise
-  repository_open_counts : (@moonback.Request, @domain.RepoId) -> (Int64, Int64) raise
+  clone_url : async (@domain.RepoId) -> String?
+  manager : async (@moonback.Request, @domain.RepoId) -> Bool
+  repository_open_counts : async (@moonback.Request, @domain.RepoId) -> (Int64, Int64)
 }
 
 // Type aliases

@@ -21,7 +21,7 @@ impl @moonback.WriteFlusher for PageBuffer
 /// The same authorized route resolves HTML for direct visits and a serializable
 /// view tree for SPA navigation. Non-HTML bodies keep their streaming writer.
 pub fn page_middleware(
-  open_counts? : (@moonback.Request, @domain.RepoId) -> (Int64, Int64) raise,
+  open_counts? : async (@moonback.Request, @domain.RepoId) -> (Int64, Int64),
 ) -> @moonback.Middleware {
   Middleware(next => {
     (req, res) => {

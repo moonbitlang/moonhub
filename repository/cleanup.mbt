@@ -149,7 +149,7 @@ pub async fn cleanup_deleted_repositories(
 ///|
 // Contention is not a failed attempt. Move busy work behind older due tasks,
 // including tasks beyond the current batch, without changing failure history.
-fn defer_busy_cleanup(pool : @database.Database, id : Int64) -> Unit raise {
+async fn defer_busy_cleanup(pool : @database.Database, id : Int64) -> Unit {
   pool.with_client(client => {
     ignore(
       client.execute(

@@ -1,9 +1,9 @@
 ///|
-fn cancel_unscoped_attempts(
+async fn cancel_unscoped_attempts(
   tx : @database.DbTransaction,
   provider_id : Int64,
   now : Int64,
-) -> Unit raise {
+) -> Unit {
   ignore(
     tx.execute(
       (
@@ -19,13 +19,13 @@ fn cancel_unscoped_attempts(
 }
 
 ///|
-pub fn Coordinator::set_provider_scope(
+pub async fn Coordinator::set_provider_scope(
   self : Coordinator,
   actor : @domain.CurrentUser,
   id : Int64,
   scope : ProviderScope,
   repositories : Array[@domain.RepoId],
-) -> Unit raise {
+) -> Unit {
   require_provider_admin(self.pool, actor)
   guard scope != AllRepositories || repositories.is_empty() else {
     raise @domain.BadRequest(
@@ -35,9 +35,11 @@ pub fn Coordinator::set_provider_scope(
   guard repositories.length() <= 100 else {
     raise @domain.BadRequest(message="Select at most 100 repositories.")
   }
-  let ids = repositories.map(repo => {
-    @repository.repository_scope(self.pool, actor, repo).id
-  })
+  let ids = [
+    for repo in repositories => {
+      @repository.repository_scope(self.pool, actor, repo).id
+    }
+  ]
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -57,7 +59,7 @@ pub fn Coordinator::set_provider_scope(
         for repo_id in ids {
           ignore(
             tx.execute(
-              "INSERT OR IGNORE INTO pipeline_provider_repository (provider_id, repository_id) VALUES (?, ?)",
+              "INSERT INTO pipeline_provider_repository (provider_id, repository_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
               params=[id, repo_id],
             ),
           )

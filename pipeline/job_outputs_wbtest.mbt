@@ -22,13 +22,13 @@ let output_workflow : String =
   #|    steps: [{run: echo must-not-run}]
 
 ///|
-fn complete_output_job(
+async fn complete_output_job(
   c : PipelineFixture,
   a : @protocol.Assignment,
   token : String,
   outputs : Map[String, String],
   conclusion~ : String = "success",
-) -> @protocol.CompleteRequest raise {
+) -> @protocol.CompleteRequest {
   let id = @protocol.parse_decimal(a.attempt_id).unwrap()
   ignore(c.runtime.start(id, token, 1, execution_id="1".repeat(32)))
   for step in a.job.steps {

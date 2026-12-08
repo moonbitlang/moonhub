@@ -14,11 +14,11 @@ import {
 // Values
 pub fn authorize_import_source(TeamImportCredentials, SshImportSource) -> Unit raise
 
-pub fn authorize_repository(@database.Database, @domain.CurrentUser, @domain.RepoId, RepoOperation) -> Unit raise
+pub async fn authorize_repository(@database.Database, @domain.CurrentUser, @domain.RepoId, RepoOperation) -> Unit
 
-pub fn can_access_repository(@database.Database, @domain.CurrentUser, @domain.RepoId, RepoOperation) -> Bool raise
+pub async fn can_access_repository(@database.Database, @domain.CurrentUser, @domain.RepoId, RepoOperation) -> Bool
 
-pub fn can_read_repository(@database.Database, @domain.CurrentUser?, @domain.RepoId) -> Bool raise
+pub async fn can_read_repository(@database.Database, @domain.CurrentUser?, @domain.RepoId) -> Bool
 
 pub async fn change_repository_visibility(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, String, String) -> Unit
 
@@ -36,7 +36,7 @@ pub async fn delete_repository(@database.Database, String, @domain.CurrentUser, 
 
 pub async fn discard_repository_job(@database.Database, String, @domain.CurrentUser, @identity.TeamSummary, String) -> Unit
 
-pub fn effective_ssh_endpoint(@database.Database, SshAddressConfig) -> SshEndpoint? raise
+pub async fn effective_ssh_endpoint(@database.Database, SshAddressConfig) -> SshEndpoint?
 
 pub async fn enqueue_repository(@database.Database, String, @domain.CurrentUser, @identity.TeamSummary, String, String, String, addresses? : SshAddressConfig, write_token? : String) -> @domain.RepoId
 
@@ -44,35 +44,35 @@ pub async fn initialize_mirror_host(@database.Database, String, @domain.CurrentU
 
 pub fn mirror_config_from_env() -> MirrorConfig raise
 
-pub fn mirror_history(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[MirrorAttempt] raise
+pub async fn mirror_history(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[MirrorAttempt]
 
 pub fn mirror_host_fingerprints(String) -> Array[String] raise
 
-pub fn namespace_repositories(@database.Database, @domain.CurrentUser?, @identity.TeamSummary, Bool) -> Array[TeamRepository] raise
+pub async fn namespace_repositories(@database.Database, @domain.CurrentUser?, @identity.TeamSummary, Bool) -> Array[TeamRepository]
 
 pub let no_ssh_address_config : SshAddressConfig
 
 pub async fn open_repository_read(@database.Database, String, @domain.CurrentUser?, RepositoryScope) -> (@filelock.FileLock, String)
 
-pub fn pin_legacy_repository_source(@database.Database, @domain.CurrentUser, RepositoryJob, SshAddressConfig) -> RepositoryJob raise
+pub async fn pin_legacy_repository_source(@database.Database, @domain.CurrentUser, RepositoryJob, SshAddressConfig) -> RepositoryJob
 
-pub fn pipeline_push_enabled(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Bool raise
+pub async fn pipeline_push_enabled(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Bool
 
 pub async fn push_mirror_action(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String) -> Unit
 
-pub fn push_mirrors(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[PushMirror] raise
+pub async fn push_mirrors(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[PushMirror]
 
 pub async fn read_repository_content(@database.Database, String, @domain.CurrentUser, @domain.RepoId, ContentRequest) -> @json.Json
 
-pub fn readable_repository_scope(@database.Database, @domain.CurrentUser?, @domain.RepoId) -> RepositoryScope raise
+pub async fn readable_repository_scope(@database.Database, @domain.CurrentUser?, @domain.RepoId) -> RepositoryScope
 
-pub fn record_deploy_key_webhook_transaction(@database.Database, RepositoryScope, Int64, String, String, String) -> Unit raise
+pub async fn record_deploy_key_webhook_transaction(@database.Database, RepositoryScope, Int64, String, String, String) -> Unit
 
-pub fn record_merged_ref(@database.DbTransaction, Int64, Int64, Int64, String, String) -> Unit raise
+pub async fn record_merged_ref(@database.DbTransaction, Int64, Int64, Int64, String, String) -> Unit
 
-pub fn record_received_transaction(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String, workflow_events? : Bool) -> Unit raise
+pub async fn record_received_transaction(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String, workflow_events? : Bool) -> Unit
 
-pub fn recover_comparison_refs_locked(@database.Database, RepositoryScope) -> Unit raise
+pub async fn recover_comparison_refs_locked(@database.Database, RepositoryScope) -> Unit
 
 pub async fn recover_pipeline_ref_events_locked(@database.Database, RepositoryScope, String) -> Unit
 
@@ -84,37 +84,37 @@ pub fn repo_import_config_from_env() -> RepoImportConfig? raise
 
 pub async fn repository_details(@database.Database, String, @domain.CurrentUser, @domain.RepoId, SshAddressConfig) -> @domain.RepositoryDetails
 
-pub fn repository_job_source(@database.Database, @domain.CurrentUser, RepositoryJob, SshAddressConfig) -> SshImportSource? raise
+pub async fn repository_job_source(@database.Database, @domain.CurrentUser, RepositoryJob, SshAddressConfig) -> SshImportSource?
 
 pub async fn repository_read_lock(String, @domain.RepoId) -> @filelock.FileLock
 
 pub async fn repository_reader_lock(String, Int64) -> @filelock.FileLock
 
-pub fn repository_scope(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositoryScope raise
+pub async fn repository_scope(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositoryScope
 
-pub fn repository_settings(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositorySettings raise
+pub async fn repository_settings(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositorySettings
 
-pub fn repository_transfer_targets(@database.Database, @domain.CurrentUser, Int64) -> Array[(Int64, String)] raise
+pub async fn repository_transfer_targets(@database.Database, @domain.CurrentUser, Int64) -> Array[(Int64, String)]
 
 pub async fn repository_write_lock(String, @domain.RepoId) -> @filelock.FileLock
 
-pub fn require_current_scope(@database.Database, RepositoryScope) -> Unit raise
+pub async fn require_current_scope(@database.Database, RepositoryScope) -> Unit
 
-pub fn require_current_scope_tx(@database.DbTransaction, RepositoryScope) -> Unit raise
+pub async fn require_current_scope_tx(@database.DbTransaction, RepositoryScope) -> Unit
 
-pub fn require_mirror_manager(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositoryScope raise
+pub async fn require_mirror_manager(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositoryScope
 
-pub fn require_repository_job(@database.Database, @identity.TeamSummary, String) -> RepositoryJob raise
+pub async fn require_repository_job(@database.Database, @identity.TeamSummary, String) -> RepositoryJob
 
-pub fn require_repository_manager(@database.Database, @domain.CurrentUser, @identity.TeamSummary) -> Unit raise
+pub async fn require_repository_manager(@database.Database, @domain.CurrentUser, @identity.TeamSummary) -> Unit
 
-pub fn require_repository_read(@database.Database, @domain.CurrentUser?, RepositoryScope) -> Unit raise
+pub async fn require_repository_read(@database.Database, @domain.CurrentUser?, RepositoryScope) -> Unit
 
 pub async fn resolve_repository_dir(String, @domain.RepoId) -> String
 
-pub fn resolve_repository_import_source(@database.Database, @domain.CurrentUser, String, SshAddressConfig) -> ResolvedRepoImport raise
+pub async fn resolve_repository_import_source(@database.Database, @domain.CurrentUser, String, SshAddressConfig) -> ResolvedRepoImport
 
-pub fn retry_repository_job(@database.Database, @domain.CurrentUser, @identity.TeamSummary, String) -> Unit raise
+pub async fn retry_repository_job(@database.Database, @domain.CurrentUser, @identity.TeamSummary, String) -> Unit
 
 pub async fn rotate_mirror_key(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Unit
 
@@ -122,7 +122,7 @@ pub async fn run_next_repository_job(@database.Database, String, RepoImportConfi
 
 pub async fn save_push_mirror(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String, Bool, Bool, Bool) -> Int64
 
-pub fn save_ssh_endpoint(@database.Database, @domain.CurrentUser, SshAddressConfig, String, String) -> Unit raise
+pub async fn save_ssh_endpoint(@database.Database, @domain.CurrentUser, SshAddressConfig, String, String) -> Unit
 
 pub async fn set_pipeline_push_enabled(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Bool) -> Unit
 
@@ -138,7 +138,7 @@ pub async fn sync_next_mirror(@database.Database, String, MirrorConfig) -> Bool
 
 pub async fn team_import_credentials(RepoImportConfig, String) -> TeamImportCredentials
 
-pub fn team_repositories(@database.Database, @identity.TeamSummary) -> Array[TeamRepository] raise
+pub async fn team_repositories(@database.Database, @identity.TeamSummary) -> Array[TeamRepository]
 
 pub async fn transfer_repository(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String) -> @domain.RepoId
 

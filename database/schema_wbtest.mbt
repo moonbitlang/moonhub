@@ -143,7 +143,7 @@ async test "schema 38 upgrades atomically and preserves existing data" {
 }
 
 ///|
-fn revert_comparison_schema(client : DbClient) -> Unit raise {
+async fn revert_comparison_schema(client : DbClient) -> Unit {
   client.batch_execute(
     (
       #|DROP INDEX merge_discussion_file_cursor;
@@ -162,7 +162,7 @@ fn revert_comparison_schema(client : DbClient) -> Unit raise {
 }
 
 ///|
-fn revert_team_membership_invitation_schema(client : DbClient) -> Unit raise {
+async fn revert_team_membership_invitation_schema(client : DbClient) -> Unit {
   client.batch_execute(
     "DROP TRIGGER pipeline_provider_environment_history_immutable; DROP TRIGGER pipeline_provider_environment_history_owner; DROP TRIGGER pipeline_provider_environment_limit; DROP INDEX pipeline_provider_environment_name; DROP INDEX pipeline_provider_environment_history; ALTER TABLE pipeline_worker DROP COLUMN environment_protocol; ALTER TABLE pipeline_worker DROP COLUMN prepared_environments_json;",
   )

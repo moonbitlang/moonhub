@@ -69,6 +69,9 @@ STORAGE_AWS_DIR=${MOONHUB_STORAGE_AWS_DIR:-}
 
 compose=(docker compose --env-file /dev/null --project-name "$PROJECT"
   -f "$ROOT/compose.yaml")
+if [ -n "${MOONHUB_POSTGRES_CONFIG_DIR:-}" ]; then
+  compose+=( -f "$ROOT/deploy/compose.postgres.yaml" )
+fi
 if [ -n "$OIDC_FILE" ]; then
   compose+=( -f "$ROOT/deploy/compose.oidc.yaml" )
 fi

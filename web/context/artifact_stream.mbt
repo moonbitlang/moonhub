@@ -2,7 +2,7 @@
 pub async fn stream_artifact(
   read : async () -> Bytes?,
   writer : &@io.Writer,
-  authorize : () -> Unit raise,
+  authorize : async () -> Unit,
   timeout_ms~ : Int32 = 30000,
 ) -> Unit {
   while read() is Some(chunk) {

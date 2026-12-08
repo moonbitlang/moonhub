@@ -9,13 +9,13 @@ pub struct ArtifactBlob {
 }
 
 ///|
-fn artifact_blob_access(
+async fn artifact_blob_access(
   tx : @database.DbTransaction,
   id : Int64,
   sig : String,
   operation : String,
   now : Int64,
-) -> @database.DbRow raise {
+) -> @database.DbRow {
   guard sig.length() == 64 else {
     raise @domain.Unauthorized(message="invalid artifact capability")
   }
@@ -61,12 +61,12 @@ fn artifact_blob_access(
 }
 
 ///|
-pub fn Service::authorize_artifact_blob(
+pub async fn Service::authorize_artifact_blob(
   self : Service,
   id : Int64,
   sig : String,
   operation : String,
-) -> Unit raise {
+) -> Unit {
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       ignore(artifact_blob_access(tx, id, sig, operation, (self.clock)()))
@@ -290,23 +290,25 @@ pub async fn Service::commit_artifact_blocks(
           guard state == "pending" else {
             raise @runtime.Conflict("artifact commit already started")
           }
-          let files = blocks.map(block => {
-            let entry = tx.query_opt(
-              "SELECT file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
-              params=[id, block],
-            )
-            guard entry is Some(entry) else {
-              raise @domain.BadRequest(message="artifact block missing")
+          let files = [
+            for block in blocks => {
+              let entry = tx.query_opt(
+                "SELECT file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
+                params=[id, block],
+              )
+              guard entry is Some(entry) else {
+                raise @domain.BadRequest(message="artifact block missing")
+              }
+              (
+                {
+                  key: (row.get_name("storage_key") : String) +
+                  "/" +
+                  (entry.get_name("file_key") : String),
+                  size: entry.get_name("size"),
+                  digest: entry.get_name("digest"),
+                } : @storage.Part)
             }
-            (
-              {
-                key: (row.get_name("storage_key") : String) +
-                "/" +
-                (entry.get_name("file_key") : String),
-                size: entry.get_name("size"),
-                digest: entry.get_name("digest"),
-              } : @storage.Part)
-          })
+          ]
           ignore(
             tx.execute(
               "UPDATE pipeline_artifact SET state='assembling',generation=?,block_order=? WHERE id=? AND state='pending'",
@@ -338,13 +340,15 @@ pub async fn Service::commit_artifact_blocks(
     }) catch {
       _ => ()
     }
-    self.pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_artifact SET state='pending' WHERE id=? AND state='assembling' AND generation=?",
-          params=[id, generation],
-        ),
-      )
+    @async.protect_from_cancel(() => {
+      self.pool.with_client(client => {
+        ignore(
+          client.execute(
+            "UPDATE pipeline_artifact SET state='pending' WHERE id=? AND state='assembling' AND generation=?",
+            params=[id, generation],
+          ),
+        )
+      })
     }) catch {
       _ => ()
     }
@@ -378,12 +382,12 @@ pub async fn Service::commit_artifact_blocks(
 }
 
 ///|
-pub fn Service::artifact_blob(
+pub async fn Service::artifact_blob(
   self : Service,
   root : String,
   id : Int64,
   sig : String,
-) -> ArtifactBlob raise {
+) -> ArtifactBlob {
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = artifact_blob_access(tx, id, sig, "read", (self.clock)())
@@ -497,14 +501,14 @@ pub async fn Service::cleanup_artifacts(self : Service, root : String) -> Unit {
 }
 
 ///|
-pub fn Service::user_artifact(
+pub async fn Service::user_artifact(
   self : Service,
   root : String,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   run_id : Int64,
   id : Int64,
-) -> ArtifactBlob raise {
+) -> ArtifactBlob {
   let scope = @repository.repository_scope(self.pool, actor, repo)
   @repository.authorize_repository(self.pool, actor, repo, Read)
   self.pool.with_client(client => {
@@ -532,11 +536,11 @@ pub fn Service::user_artifact(
 }
 
 ///|
-pub fn Service::artifact_block_limit(
+pub async fn Service::artifact_block_limit(
   self : Service,
   id : Int64,
   sig : String,
-) -> Int32 raise {
+) -> Int32 {
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = artifact_blob_access(tx, id, sig, "write", (self.clock)())

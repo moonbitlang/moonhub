@@ -14,13 +14,13 @@ pub struct MergeDiscussion {
 }
 
 ///|
-fn require_discussion_access(
+async fn require_discussion_access(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   write : Bool,
-) -> Unit raise {
+) -> Unit {
   @repository.authorize_repository(
     pool,
     actor,
@@ -64,7 +64,7 @@ let discussion_select : String =
   #|FROM merge_discussion d LEFT JOIN "user" u ON u.id = d.state_actor_id
 
 ///|
-fn load_merge_discussions(
+async fn load_merge_discussions(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -75,7 +75,7 @@ fn load_merge_discussions(
   anchor_version : Int64,
   comparison : @gitops.RevisionComparison?,
   timeline_roots : Array[Int64]?,
-) -> Array[MergeDiscussion] raise {
+) -> Array[MergeDiscussion] {
   require_discussion_access(pool, scope, actor, mr, false)
   guard page > 0L && page <= 100000L else {
     raise @domain.BadRequest(message="invalid discussion page")
@@ -183,7 +183,7 @@ fn load_merge_discussions(
 }
 
 ///|
-pub fn list_merge_discussions(
+pub async fn list_merge_discussions(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -192,7 +192,7 @@ pub fn list_merge_discussions(
   filter~ : String = "all",
   anchor_version~ : Int64 = 0L,
   comparison~ : @gitops.RevisionComparison? = None,
-) -> Array[MergeDiscussion] raise {
+) -> Array[MergeDiscussion] {
   load_merge_discussions(
     pool,
     scope,
@@ -208,14 +208,14 @@ pub fn list_merge_discussions(
 }
 
 ///|
-pub fn merge_discussion(
+pub async fn merge_discussion(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   id : Int64,
   page~ : Int64 = 1L,
-) -> MergeDiscussion raise {
+) -> MergeDiscussion {
   load_merge_discussions(
     pool,
     scope,
@@ -231,10 +231,10 @@ pub fn merge_discussion(
 }
 
 ///|
-pub fn merge_conversation_count(
+pub async fn merge_conversation_count(
   pool : @database.Database,
   mr : MergeRequest,
-) -> Int64 raise {
+) -> Int64 {
   // Match String::trim's Unicode White_Space set for stored review bodies.
   let whitespace = "\t\n\u{B}\u{C}\r \u{85}\u{A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}"
   pool.with_client(client => {
@@ -248,7 +248,7 @@ pub fn merge_conversation_count(
 }
 
 ///|
-pub fn merge_conversation(
+pub async fn merge_conversation(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -257,7 +257,7 @@ pub fn merge_conversation(
   filter~ : String,
   selected~ : Int64?,
   reply_page~ : Int64,
-) -> Array[(MergeActivity, MergeDiscussion?)] raise {
+) -> Array[(MergeActivity, MergeDiscussion?)] {
   require_discussion_access(pool, scope, actor, mr, false)
   // Replies live inside their root. Opened is represented by the opening card.
   let sql =
@@ -312,12 +312,12 @@ pub fn merge_conversation(
 }
 
 ///|
-pub fn unresolved_merge_discussions(
+pub async fn unresolved_merge_discussions(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-) -> Int64 raise {
+) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, false)
   pool.with_client(client => {
     client
@@ -330,14 +330,14 @@ pub fn unresolved_merge_discussions(
 }
 
 ///|
-pub fn reply_merge_discussion(
+pub async fn reply_merge_discussion(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   id : Int64,
   body : String,
-) -> Int64 raise {
+) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, true)
   guard !body.trim().is_empty() && body.length() <= 20000 else {
     raise @domain.BadRequest(
@@ -354,14 +354,11 @@ pub fn reply_merge_discussion(
         raise @domain.NotFound(message="discussion not found")
       }
       let version : Int64 = row.get_name("version")
-      ignore(
-        tx.execute(
-          "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version, discussion_id) VALUES (?, ?, 'comment', ?, ?, ?)",
-          params=[mr.id, actor.id, body, version, id],
-        ),
-      )
       let comment_id : Int64 = tx
-        .query_one("SELECT last_insert_rowid() AS id")
+        .query_one(
+          "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version, discussion_id) VALUES (?, ?, 'comment', ?, ?, ?) RETURNING id",
+          params=[mr.id, actor.id, body, version, id],
+        )
         .get_name("id")
       @attachments.replace_references(
         tx,
@@ -376,7 +373,7 @@ pub fn reply_merge_discussion(
 }
 
 ///|
-pub fn set_merge_discussion_resolved(
+pub async fn set_merge_discussion_resolved(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -384,7 +381,7 @@ pub fn set_merge_discussion_resolved(
   id : Int64,
   state_version : Int64,
   resolved : Bool,
-) -> Unit raise {
+) -> Unit {
   require_discussion_access(pool, scope, actor, mr, true)
   let manager = @identity.can_manage_team(pool, actor, scope.team_id)
   pool.with_client(client => {
@@ -424,14 +421,14 @@ pub fn set_merge_discussion_resolved(
 ///|
 // Resolve a stable comment ID to its current page; deleted replies still occupy
 // their original position, so old notifications and restore actions stay valid.
-pub fn merge_discussion_comment_page(
+pub async fn merge_discussion_comment_page(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   discussion : Int64,
   comment : Int64,
-) -> Int64 raise {
+) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, false)
   pool.with_client(client => {
     let row = client.query_opt(
@@ -503,13 +500,13 @@ pub struct PreparedDiscussion {
 }
 
 ///|
-pub fn create_prepared_merge_discussion(
+pub async fn create_prepared_merge_discussion(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   prepared : PreparedDiscussion,
-) -> Int64 raise {
+) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, true)
   let { actor_id, scope_id, mr_id, version, revision, anchor, body, } = prepared
   let current = merge_revision(pool, mr, version~)
@@ -526,14 +523,11 @@ pub fn create_prepared_merge_discussion(
   // Root trigger, anchor and notifications commit atomically.
   pool.with_client(client => {
     client.with_transaction(tx => {
-      ignore(
-        tx.execute(
-          "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'comment', ?, ?)",
-          params=[mr.id, actor.id, body, version],
-        ),
-      )
       let id : Int64 = tx
-        .query_one("SELECT last_insert_rowid() AS id")
+        .query_one(
+          "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'comment', ?, ?) RETURNING id",
+          params=[mr.id, actor.id, body, version],
+        )
         .get_name("id")
       ignore(
         tx.execute(

@@ -9,10 +9,10 @@ pub struct ProviderControl {
 }
 
 ///|
-fn worker_views(
+async fn worker_views(
   tx : @database.DbTransaction,
   provider_id : Int64,
-) -> Array[@protocol.WorkerView] raise {
+) -> Array[@protocol.WorkerView] {
   tx
   .query_all(
     "SELECT w.*, (SELECT count(*) FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') AS active FROM pipeline_worker w WHERE w.provider_id=? AND (w.state NOT IN ('drained','failed') OR EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') OR w.id IN (SELECT id FROM pipeline_worker WHERE provider_id=? ORDER BY id DESC LIMIT 100)) ORDER BY w.id",
@@ -36,10 +36,10 @@ fn worker_view(row : @database.DbRow) -> @protocol.WorkerView raise {
 }
 
 ///|
-fn control_snapshot(
+async fn control_snapshot(
   tx : @database.DbTransaction,
   row : @database.DbRow,
-) -> @protocol.ProviderSnapshot raise {
+) -> @protocol.ProviderSnapshot {
   let id : Int64 = row.get_name("id")
   let paused : Bool = row.get_name("paused")
   let environments = provider_environments(tx, id)
@@ -93,11 +93,11 @@ fn disposable_provider_os(row : @database.DbRow) -> String? raise {
 }
 
 ///|
-pub fn Coordinator::register_runner(
+pub async fn Coordinator::register_runner(
   self : Coordinator,
   registration_token : String,
   request : @protocol.RegisterProviderRequest,
-) -> @protocol.ProviderSnapshot raise {
+) -> @protocol.ProviderSnapshot {
   check_version(request.version)
   check_token(registration_token)
   check_token(request.provider_token)
@@ -210,11 +210,11 @@ pub fn Coordinator::register_runner(
 }
 
 ///|
-pub fn Coordinator::provider_control(
+pub async fn Coordinator::provider_control(
   self : Coordinator,
   actor : @domain.CurrentUser,
   id : Int64,
-) -> ProviderControl raise {
+) -> ProviderControl {
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
     client.with_transaction(tx => {
@@ -238,13 +238,13 @@ pub fn Coordinator::provider_control(
 }
 
 ///|
-pub fn Coordinator::save_provider_config(
+pub async fn Coordinator::save_provider_config(
   self : Coordinator,
   actor : @domain.CurrentUser,
   id : Int64,
   revision : Int64,
   config : Map[String, String],
-) -> Unit raise {
+) -> Unit {
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
     client.with_transaction(
@@ -293,11 +293,11 @@ pub fn Coordinator::save_provider_config(
 }
 
 ///|
-pub fn Coordinator::sync_provider(
+pub async fn Coordinator::sync_provider(
   self : Coordinator,
   token : String,
   request : @protocol.ProviderSyncRequest,
-) -> @protocol.ProviderSnapshot raise {
+) -> @protocol.ProviderSnapshot {
   check_version(request.version)
   guard request.environment_protocol is None ||
     [Some(1), Some(2)].contains(request.environment_protocol) else {
@@ -444,11 +444,11 @@ pub fn Coordinator::sync_provider(
 }
 
 ///|
-pub fn Coordinator::register_worker(
+pub async fn Coordinator::register_worker(
   self : Coordinator,
   token : String,
   request : @protocol.WorkerRegistration,
-) -> @protocol.WorkerView raise {
+) -> @protocol.WorkerView {
   check_version(request.version)
   check_token(request.token)
   guard @domain.valid_segment(request.key) && request.key.length() <= 100 else {
@@ -500,10 +500,10 @@ pub fn Coordinator::register_worker(
 }
 
 ///|
-fn authenticate_worker(
+async fn authenticate_worker(
   tx : @database.DbTransaction,
   token : String,
-) -> @database.DbRow raise {
+) -> @database.DbRow {
   check_token(token)
   let row = tx.query_opt(
     "SELECT w.*, p.paused,p.revoked,p.config_revision,p.config_json,p.mode AS provider_mode, EXISTS (SELECT 1 FROM pipeline_provider_label l WHERE l.provider_id=p.id AND l.label='windows') AS windows_provider FROM pipeline_worker w JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.token_hash=? AND p.revoked=0",
@@ -516,11 +516,11 @@ fn authenticate_worker(
 }
 
 ///|
-pub fn Coordinator::sync_worker(
+pub async fn Coordinator::sync_worker(
   self : Coordinator,
   token : String,
   request : @protocol.WorkerSyncRequest,
-) -> @protocol.WorkerSnapshot raise {
+) -> @protocol.WorkerSnapshot {
   check_version(request.version)
   guard ["starting", "ready", "busy", "drained", "failed"].contains(
     request.state,
@@ -574,22 +574,29 @@ pub fn Coordinator::sync_worker(
           for id in prepared {
             seen[id] = true
           }
-          guard seen.length() == prepared.length() &&
-            environments.all(profile => prepared.contains(profile.id)) &&
-            prepared.all(id => {
-              environments.any(profile => profile.id == id) ||
-              (
-                protocol == 2 &&
-                tx.query_opt(
-                  "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND provider_id=? AND current_environment_id IS NOT NULL",
-                  params=[
-                    parse_protocol_int64(id, "Invalid environment identity."),
-                    (row.get_name("provider_id") : Int64),
-                  ],
-                )
-                is Some(_)
-              )
-            }) &&
+          let complete = seen.length() == prepared.length() &&
+            environments.all(profile => prepared.contains(profile.id))
+          let mut valid = complete
+          if complete {
+            for id in prepared {
+              if !environments.any(profile => profile.id == id) &&
+                (
+                  protocol != 2 ||
+                  tx.query_opt(
+                    "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND provider_id=? AND current_environment_id IS NOT NULL",
+                    params=[
+                      parse_protocol_int64(id, "Invalid environment identity."),
+                      (row.get_name("provider_id") : Int64),
+                    ],
+                  )
+                  is None
+                ) {
+                valid = false
+                break
+              }
+            }
+          }
+          guard valid &&
             prepared.length() <=
             environments.length() + (if protocol == 2 { 1 } else { 0 }) else {
             raise Conflict(
@@ -671,11 +678,11 @@ pub fn Coordinator::sync_worker(
 }
 
 ///|
-pub fn Coordinator::drain_worker(
+pub async fn Coordinator::drain_worker(
   self : Coordinator,
   token : String,
   worker_id : Int64,
-) -> Unit raise {
+) -> Unit {
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -695,13 +702,13 @@ pub fn Coordinator::drain_worker(
 }
 
 ///|
-pub fn Coordinator::arm_ci_worker(
+pub async fn Coordinator::arm_ci_worker(
   self : Coordinator,
   token : String,
   controller_id : String,
   worker_id : Int64,
   revision : Int64,
-) -> Unit raise {
+) -> Unit {
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -729,11 +736,11 @@ pub fn Coordinator::arm_ci_worker(
 }
 
 ///|
-fn next_historical_environment(
+async fn next_historical_environment(
   tx : @database.DbTransaction,
   provider_id : Int64,
   after : Int64?,
-) -> @environment.Profile? raise {
+) -> @environment.Profile? {
   let row = tx.query_opt(
     "SELECT e.id,e.environment_json,e.is_default FROM (\{eligible_provider_jobs}) eligible JOIN pipeline_provider_job_routing route ON route.job_id=eligible.id AND route.provider_id=? JOIN pipeline_provider_environment e ON e.id=route.environment_id WHERE e.current_environment_id IS NOT NULL ORDER BY CASE WHEN ?<0 THEN eligible.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END,e.id LIMIT 1",
     params=[

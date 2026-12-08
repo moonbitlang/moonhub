@@ -1,10 +1,10 @@
 ///|
 /// Accepts any member of the namespace, or a site administrator.
-pub fn require_team_member_access(
+pub async fn require_team_member_access(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team : TeamSummary,
-) -> Unit raise {
+) -> Unit {
   if actor.is_site_admin {
     ()
   } else {

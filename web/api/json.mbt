@@ -13,11 +13,11 @@ fn api_handler(
 }
 
 ///|
-fn api_actor(
+async fn api_actor(
   pool : @database.Database,
   req : @moonback.Request,
   permission : String,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   @identity.authenticate_access_token(pool, api_bearer_token(req), permission)
 }
 

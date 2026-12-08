@@ -6,11 +6,11 @@ pub struct ResolvedRepoImport {
 }
 
 ///|
-fn readable_source_repository(
+async fn readable_source_repository(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   id : Int64,
-) -> @domain.RepoId raise {
+) -> @domain.RepoId {
   let repo : @domain.RepoId = pool.with_client(client => {
     let row = client.query_opt(
       "SELECT t.name_key AS owner, r.name FROM repository AS r JOIN team AS t ON t.id = r.team_id WHERE r.id = ? AND r.ready = 1",
@@ -28,12 +28,12 @@ fn readable_source_repository(
 }
 
 ///|
-pub fn resolve_repository_import_source(
+pub async fn resolve_repository_import_source(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   source_url : String,
   addresses : SshAddressConfig,
-) -> ResolvedRepoImport raise {
+) -> ResolvedRepoImport {
   let source = parse_ssh_import_source(source_url)
   let endpoint : SshEndpoint = { host: source.host, port: source.port, }
   let is_local = effective_ssh_endpoint(pool, addresses) == Some(endpoint) ||
@@ -71,12 +71,12 @@ pub fn resolve_repository_import_source(
 }
 
 ///|
-pub fn pin_legacy_repository_source(
+pub async fn pin_legacy_repository_source(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   job : RepositoryJob,
   addresses : SshAddressConfig,
-) -> RepositoryJob raise {
+) -> RepositoryJob {
   if job.source_kind != "legacy" || job.source_url.is_empty() {
     return job
   }
@@ -111,12 +111,12 @@ pub fn pin_legacy_repository_source(
 }
 
 ///|
-pub fn repository_job_source(
+pub async fn repository_job_source(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   job : RepositoryJob,
   addresses : SshAddressConfig,
-) -> SshImportSource? raise {
+) -> SshImportSource? {
   if job.source_url.is_empty() {
     return None
   }

@@ -108,7 +108,7 @@ pub async fn upload(
     )
   })
   let path = storage_path(root, id)
-  errdefer {
+  errdefer @async.protect_from_cancel(() => {
     @fs.remove(path) catch {
       _ => ()
     }
@@ -124,7 +124,7 @@ pub async fn upload(
     }) catch {
       _ => ()
     }
-  }
+  })
   @fs.write_file(
     path + ".tmp",
     bytes,

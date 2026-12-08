@@ -146,10 +146,10 @@ pub fn ssh_address_config_from_env() -> SshAddressConfig raise {
 }
 
 ///|
-pub fn effective_ssh_endpoint(
+pub async fn effective_ssh_endpoint(
   pool : @database.Database,
   config : SshAddressConfig,
-) -> SshEndpoint? raise {
+) -> SshEndpoint? {
   if config.public_override is Some(endpoint) {
     return Some(endpoint)
   }
@@ -165,13 +165,13 @@ pub fn effective_ssh_endpoint(
 }
 
 ///|
-pub fn save_ssh_endpoint(
+pub async fn save_ssh_endpoint(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   config : SshAddressConfig,
   host : String,
   port : String,
-) -> Unit raise {
+) -> Unit {
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }

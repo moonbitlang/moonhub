@@ -224,25 +224,19 @@ async fn run_management_cli(args : ArrayView[String]) -> Int32 {
   let matches = management_command().parse(argv=args, env=@env.get_env_vars())
   guard matches.subcommand is Some((command, options)) else { return 1 }
   let db_path = cli_value(matches, "db")
-  guard @fs.exists(db_path) else {
+  guard @database.postgres_configured() || @fs.exists(db_path) else {
     raise @domain.NotFound(
       message="database not found; start the web service first",
     )
   }
   @async.with_task_group(group => {
-    let pool = @database.new_db_pool({ path: db_path, }, group)
+    let pool = @database.open_configured_database(
+      group,
+      { path: db_path, },
+      connections=1,
+    )
     defer pool.close()
-    let version : Int64 = pool.with_client(client => {
-      guard client.query_opt("PRAGMA user_version") is Some(row) else {
-        raise @domain.BadRequest(message="cannot read database schema version")
-      }
-      row.get_name("user_version")
-    })
-    guard version == @database.database_schema_version else {
-      raise @domain.BadRequest(
-        message="database requires migration; start the matching web service first",
-      )
-    }
+    @database.require_current_schema(pool)
     match command {
       "git-http-hook" =>
         @git_transport.http_receive_hook(

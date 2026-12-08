@@ -36,7 +36,7 @@ async test "a site registration code is required and is redeemed only after emai
       assert_eq(client.query_all("SELECT id FROM email_outbox").length(), 1)
       assert_true(
         client.query_opt(
-          "SELECT id FROM user WHERE email = 'guest@example.com'",
+          "SELECT id FROM \"user\" WHERE email = 'guest@example.com'",
         )
         is None,
       )

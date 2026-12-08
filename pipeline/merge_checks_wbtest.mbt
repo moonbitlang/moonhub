@@ -469,7 +469,7 @@ async test "retargeting selects the new target required workflows and reports mi
 }
 
 ///|
-fn merge_check_provider(pool : @database.Database) -> PipelineFixture raise {
+async fn merge_check_provider(pool : @database.Database) -> PipelineFixture {
   let coordinator = test_services(pool)
   ignore(
     coordinator.runtime.create_provider(
@@ -484,10 +484,10 @@ fn merge_check_provider(pool : @database.Database) -> PipelineFixture raise {
 }
 
 ///|
-fn finish_merge_check(
+async fn finish_merge_check(
   coordinator : PipelineFixture,
   result~ : String = "success",
-) -> Unit raise {
+) -> Unit {
   let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
   let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
   ignore(coordinator.runtime.start(id, token, 1))
@@ -495,13 +495,13 @@ fn finish_merge_check(
 }
 
 ///|
-fn record_merge_check_ref_update(
+async fn record_merge_check_ref_update(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   branch : String,
   previous : String,
   next : String,
-) -> Unit raise {
+) -> Unit {
   let key = @identity.random_hex(16)
   for phase in ["prepared", "committed"] {
     @repository.record_received_transaction(
@@ -547,7 +547,7 @@ async test "busy repository write lock promptly retries the current merge check"
       assert_true(run_next_merge_check(pool, root))
       pool.with_client(client => {
         let row = client.query_one(
-          "SELECT checks_poll_after, CAST(strftime('%s', 'now') AS INTEGER) AS now FROM merge_request WHERE id = ?",
+          "SELECT checks_poll_after, CAST(strftime('%s', 'now') AS BIGINT) AS now FROM merge_request WHERE id = ?",
           params=[mr.id],
         )
         let deadline : Int64 = row.get_name("checks_poll_after")
@@ -576,7 +576,7 @@ async test "busy merge check retry preserves a newer approval's immediate pollin
   with_merge_check_fixture((pool, _, scope, actor, mr) => {
     let attempt = pool.with_client(client => {
       client.query_one(
-        "UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS INTEGER) + 5 WHERE id = ? RETURNING id, current_version, check_generation, comparison_requested, checks_poll_after",
+        "UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = ? RETURNING id, current_version, check_generation, comparison_requested, checks_poll_after",
         params=[mr.id],
       )
     })
@@ -594,10 +594,10 @@ async test "busy merge check retry preserves a newer approval's immediate pollin
 }
 
 ///|
-fn second_merge_check_provider(
+async fn second_merge_check_provider(
   coordinator : PipelineFixture,
   actor : @domain.CurrentUser,
-) -> String raise {
+) -> String {
   let token = @identity.random_hex(32)
   ignore(
     coordinator.runtime.create_provider(

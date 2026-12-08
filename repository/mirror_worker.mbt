@@ -13,10 +13,10 @@ priv struct MirrorJob {
 }
 
 ///|
-fn mirror_actor(
+async fn mirror_actor(
   pool : @database.Database,
   creator_id : Int64,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   pool.with_client(client => {
     guard client.query_opt(
         "SELECT * FROM \"user\" WHERE id=? AND status='active'",
@@ -36,7 +36,7 @@ fn mirror_actor(
 }
 
 ///|
-fn claim_mirror(pool : @database.Database, id : Int64) -> MirrorJob? raise {
+async fn claim_mirror(pool : @database.Database, id : Int64) -> MirrorJob? {
   pool.with_client(client => {
     client.with_transaction(
       tx => {

@@ -62,11 +62,11 @@ fn MergeRequest::from_row(row : @database.DbRow) -> MergeRequest raise {
 }
 
 ///|
-pub fn require_merge_request(
+pub async fn require_merge_request(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   number : Int64,
-) -> MergeRequest raise {
+) -> MergeRequest {
   pool.with_client(client => {
     let row = client.query_opt(
       "\{merge_request_select} WHERE m.repository_id = ? AND m.number = ?",
@@ -80,11 +80,11 @@ pub fn require_merge_request(
 }
 
 ///|
-pub fn merge_revision(
+pub async fn merge_revision(
   pool : @database.Database,
   mr : MergeRequest,
   version? : Int64,
-) -> MergeRevision raise {
+) -> MergeRevision {
   pool.with_client(client => {
     let row = client.query_opt(
       "SELECT * FROM merge_revision WHERE merge_request_id = ? AND version = ?",
@@ -108,21 +108,20 @@ pub fn merge_revision(
 }
 
 ///|
-fn merge_activity(
+async fn merge_activity(
   tx : @database.DbTransaction,
   mr : MergeRequest,
   actor : Int64,
   kind : String,
   body~ : String = "",
-) -> Unit raise {
-  let _ = tx.execute(
-    "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version) VALUES (?, NULLIF(?, 0), ?, ?, ?)",
-    params=[mr.id, actor, kind, body, mr.version],
-  )
+) -> Unit {
+  let id : Int64 = tx
+    .query_one(
+      "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version) VALUES (?, NULLIF(?, 0), ?, ?, ?) RETURNING id",
+      params=[mr.id, actor, kind, body, mr.version],
+    )
+    .get_name("id")
   if !body.is_empty() {
-    let id : Int64 = tx
-      .query_one("SELECT last_insert_rowid() AS id")
-      .get_name("id")
     @attachments.replace_references(
       tx,
       mr.repository_id,
@@ -146,7 +145,7 @@ pub struct MergeActivity {
 }
 
 ///|
-pub fn list_merge_requests(
+pub async fn list_merge_requests(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   status : String,
@@ -154,7 +153,7 @@ pub fn list_merge_requests(
   query~ : String = "",
   author~ : Int64 = 0L,
   reviewer~ : Int64 = 0L,
-) -> Array[MergeRequest] raise {
+) -> Array[MergeRequest] {
   guard page > 0L && page <= 100000L && query.length() <= 200 else {
     raise @domain.BadRequest(message="invalid merge request filter")
   }
@@ -186,11 +185,11 @@ pub struct MergeListMeta {
 }
 
 ///|
-pub fn merge_list_metadata(
+pub async fn merge_list_metadata(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   rows : Array[MergeRequest],
-) -> Map[Int64, MergeListMeta] raise {
+) -> Map[Int64, MergeListMeta] {
   if rows.is_empty() {
     return Map([])
   }
@@ -214,11 +213,11 @@ pub fn merge_list_metadata(
 }
 
 ///|
-pub fn issue_merge_requests(
+pub async fn issue_merge_requests(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   issue : Issue,
-) -> Array[MergeRequest] raise {
+) -> Array[MergeRequest] {
   pool.with_client(client => {
     client
     .query_all(
@@ -230,11 +229,11 @@ pub fn issue_merge_requests(
 }
 
 ///|
-pub fn list_merge_activity(
+pub async fn list_merge_activity(
   pool : @database.Database,
   mr : MergeRequest,
   page : Int64,
-) -> Array[MergeActivity] raise {
+) -> Array[MergeActivity] {
   pool.with_client(client => {
     client
     .query_all(

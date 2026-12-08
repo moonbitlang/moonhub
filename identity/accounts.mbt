@@ -1,13 +1,13 @@
 ///|
-pub fn ensure_root_invitation(
+pub async fn ensure_root_invitation(
   pool : @database.Database,
   root : RootUserConfig,
-) -> Unit raise {
+) -> Unit {
   pool.with_client(client => {
     let admin_sql =
       #|SELECT id
       #|FROM "user"
-      #|WHERE is_site_admin
+      #|WHERE is_site_admin = 1
       #|  AND status = 'active'
       #|LIMIT 1
     if client.query_opt(admin_sql) is Some(_) {
@@ -29,7 +29,7 @@ pub fn ensure_root_invitation(
       #|  ?,
       #|  ?,
       #|  ?,
-      #|  true,
+      #|  1,
       #|  datetime('now', '+365 days')
       #|)
       #|ON CONFLICT DO NOTHING
@@ -44,11 +44,11 @@ pub fn ensure_root_invitation(
 }
 
 ///|
-pub fn authenticate_user(
+pub async fn authenticate_user(
   pool : @database.Database,
   identifier : String,
   password : String,
-) -> LoginResult? raise {
+) -> LoginResult? {
   // Usernames cannot contain '@'; the lookup column is never user-supplied SQL.
   let (column, identifier) = if identifier.contains("@") {
     ("email", @domain.normalize_email(identifier))
@@ -102,10 +102,10 @@ pub fn authenticate_user(
 }
 
 ///|
-pub fn lookup_session_user(
+pub async fn lookup_session_user(
   pool : @database.Database,
   token : String,
-) -> @domain.CurrentUser? raise {
+) -> @domain.CurrentUser? {
   pool.with_client(client => {
     let sql =
       #|SELECT
@@ -140,10 +140,10 @@ pub fn lookup_session_user(
 }
 
 ///|
-pub fn lookup_invitation_session(
+pub async fn lookup_invitation_session(
   pool : @database.Database,
   token : String,
-) -> InvitationSession? raise {
+) -> InvitationSession? {
   pool.with_client(client => {
     let sql =
       #|SELECT
@@ -175,7 +175,7 @@ pub fn lookup_invitation_session(
 }
 
 ///|
-pub fn revoke_session(pool : @database.Database, token : String) -> Unit raise {
+pub async fn revoke_session(pool : @database.Database, token : String) -> Unit {
   pool.with_client(client => {
     let _ = client.execute(
       (
@@ -199,10 +199,10 @@ pub fn revoke_session(pool : @database.Database, token : String) -> Unit raise {
 }
 
 ///|
-fn ensure_personal_namespace(
+async fn ensure_personal_namespace(
   tx : @database.DbTransaction,
   user : @domain.CurrentUser,
-) -> Unit raise {
+) -> Unit {
   // A name_key already used by another namespace is left untouched: the account
   // then has no personal namespace instead of taking over someone else's team.
   let existing = tx.query_opt(
@@ -237,12 +237,12 @@ fn ensure_personal_namespace(
 }
 
 ///|
-pub fn accept_invitation(
+pub async fn accept_invitation(
   pool : @database.Database,
   invitation_session : InvitationSession,
   new_password : String,
   registration_code~ : String = "",
-) -> LoginResult? raise {
+) -> LoginResult? {
   pool.with_client(client => {
     client.with_transaction(tx => {
       let invitation_sql =
@@ -354,12 +354,12 @@ pub fn accept_invitation(
 }
 
 ///|
-pub fn create_team(
+pub async fn create_team(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   name_key : String,
   display_name : String,
-) -> Bool raise {
+) -> Bool {
   pool.with_client(client => {
     client.with_transaction(
       tx => {
@@ -400,10 +400,10 @@ pub fn create_team(
 }
 
 ///|
-pub fn list_teams(
+pub async fn list_teams(
   pool : @database.Database,
   actor : @domain.CurrentUser,
-) -> Array[TeamSummary] raise {
+) -> Array[TeamSummary] {
   pool.with_client(client => {
     let rows = if actor.is_site_admin {
       client.query_all(
@@ -452,10 +452,10 @@ pub fn list_teams(
 }
 
 ///|
-pub fn personal_namespace(
+pub async fn personal_namespace(
   pool : @database.Database,
   actor : @domain.CurrentUser,
-) -> TeamSummary? raise {
+) -> TeamSummary? {
   match get_team_by_name_key(pool, actor.name_key) {
     Some(team) if team.kind == "personal" => Some(team)
     _ => None
@@ -463,10 +463,10 @@ pub fn personal_namespace(
 }
 
 ///|
-pub fn get_team_by_name_key(
+pub async fn get_team_by_name_key(
   pool : @database.Database,
   name_key : String,
-) -> TeamSummary? raise {
+) -> TeamSummary? {
   pool.with_client(client => {
     if client.query_opt(
         (
@@ -491,11 +491,11 @@ pub fn get_team_by_name_key(
 }
 
 ///|
-pub fn team_role(
+pub async fn team_role(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team_id : Int64,
-) -> String? raise {
+) -> String? {
   pool.with_client(client => {
     if client.query_opt(
         (
@@ -515,11 +515,11 @@ pub fn team_role(
 }
 
 ///|
-pub fn can_manage_team(
+pub async fn can_manage_team(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team_id : Int64,
-) -> Bool raise {
+) -> Bool {
   if actor.is_site_admin {
     true
   } else {
@@ -531,10 +531,10 @@ pub fn can_manage_team(
 }
 
 ///|
-pub fn list_team_members(
+pub async fn list_team_members(
   pool : @database.Database,
   team : TeamSummary,
-) -> Array[TeamMemberSummary] raise {
+) -> Array[TeamMemberSummary] {
   pool.with_client(client => {
     client
     .query_all(
@@ -567,10 +567,10 @@ pub fn list_team_members(
 }
 
 ///|
-pub fn list_invitations(
+pub async fn list_invitations(
   pool : @database.Database,
   team : TeamSummary,
-) -> Array[InvitationSummary] raise {
+) -> Array[InvitationSummary] {
   pool.with_client(client => {
     client
     .query_all(
@@ -615,13 +615,13 @@ pub fn list_invitations(
 }
 
 ///|
-pub fn invite_team_member(
+pub async fn invite_team_member(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team : TeamSummary,
   recipient : String,
   role : String,
-) -> Int64 raise {
+) -> Int64 {
   guard can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="team admin required")
   }
@@ -770,12 +770,12 @@ pub fn invite_team_member(
 }
 
 ///|
-pub fn revoke_invitation(
+pub async fn revoke_invitation(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team_id : Int64,
   invitation_id : Int64,
-) -> Bool raise {
+) -> Bool {
   let row = pool.with_client(client => {
     client.query_opt(
       (
@@ -826,12 +826,12 @@ pub fn revoke_invitation(
 }
 
 ///|
-pub fn resend_invitation_email(
+pub async fn resend_invitation_email(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team_id : Int64,
   invitation_id : Int64,
-) -> Bool raise {
+) -> Bool {
   guard can_manage_team(pool, actor, team_id) else {
     raise @domain.Forbidden(message="team admin required")
   }
@@ -873,7 +873,7 @@ pub fn resend_invitation_email(
 }
 
 ///|
-pub fn create_session_token(
+pub async fn create_session_token(
   tx : @database.DbTransaction,
   user_id : Int64,
 ) -> String raise @moondb.DbError {
@@ -889,7 +889,7 @@ pub fn create_session_token(
 }
 
 ///|
-pub fn create_invitation_session_token(
+pub async fn create_invitation_session_token(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> String raise @moondb.DbError {
@@ -905,10 +905,10 @@ pub fn create_invitation_session_token(
 }
 
 ///|
-pub fn active_user_by_name(
+pub async fn active_user_by_name(
   pool : @database.Database,
   name : String,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   pool.with_client(client => {
     let row = client.query_opt(
       (

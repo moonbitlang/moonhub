@@ -15,20 +15,29 @@ pub async fn initialize_db(Database) -> Unit
 
 pub fn[T] new_db_pool(DbConfig, @async.TaskGroup[T]) -> Database raise @moondb.DbError
 
+pub async fn[G] open_configured_database(@async.TaskGroup[G], DbConfig, connections? : Int32, schema? : String, postgres_config? : String) -> Database
+
+pub async fn[G] open_postgres(@async.TaskGroup[G], host~ : String, port~ : Int32, user~ : String, database~ : String, password? : String, root_certificate? : String, use_tls? : Bool, connections? : Int32, schema? : String) -> Database
+
+pub fn postgres_configured() -> Bool
+
+pub async fn require_current_schema(Database) -> Unit
+
 // Errors
 
 // Types and methods
 type Database
 pub fn Database::close(Self) -> Unit
-pub fn[A] Database::with_client(Self, (DbClient) -> A raise) -> A raise
+pub async fn Database::git_hook_environment(Self) -> Map[String, String]
+pub async fn[A] Database::with_client(Self, async (DbClient) -> A) -> A
 
 type DbClient
-pub fn DbClient::batch_execute(Self, String) -> Unit raise @moondb.DbError
-pub fn DbClient::execute(Self, String, params? : Array[&DbParam]) -> Int32 raise @moondb.DbError
-pub fn DbClient::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
-pub fn DbClient::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
-pub fn DbClient::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
-pub fn[A] DbClient::with_transaction(Self, (DbTransaction) -> A raise, immediate? : Bool) -> A raise
+pub async fn DbClient::batch_execute(Self, String) -> Unit raise @moondb.DbError
+pub async fn DbClient::execute(Self, String, params? : Array[&DbParam]) -> Int32 raise @moondb.DbError
+pub async fn DbClient::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
+pub async fn DbClient::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
+pub async fn DbClient::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
+pub async fn[A] DbClient::with_transaction(Self, async (DbTransaction) -> A, immediate? : Bool) -> A
 
 pub(all) struct DbConfig {
   path : String
@@ -38,10 +47,10 @@ type DbRow
 pub fn[T : DbFromValue] DbRow::get_name(Self, String) -> T raise @moondb.DbError
 
 type DbTransaction
-pub fn DbTransaction::execute(Self, String, params? : Array[&DbParam]) -> Int32 raise @moondb.DbError
-pub fn DbTransaction::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
-pub fn DbTransaction::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
-pub fn DbTransaction::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
+pub async fn DbTransaction::execute(Self, String, params? : Array[&DbParam]) -> Int32 raise @moondb.DbError
+pub async fn DbTransaction::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
+pub async fn DbTransaction::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
+pub async fn DbTransaction::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
 
 // Type aliases
 

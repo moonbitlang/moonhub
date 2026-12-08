@@ -37,12 +37,12 @@ pub fn LiveAttempt::job(self : LiveAttempt) -> @workflow.Job raise {
 }
 
 ///|
-pub fn live_attempt(
+pub async fn live_attempt(
   tx : @database.DbTransaction,
   attempt : Int64,
   execution : String,
   now : Int64,
-) -> LiveAttempt raise {
+) -> LiveAttempt {
   let row = tx.query_opt(attempt_select + " WHERE a.id=?", params=[attempt])
   guard row is Some(row) &&
     (row.get_name("status") : String) == "running" &&

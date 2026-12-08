@@ -1,6 +1,6 @@
 ///|
 // Capture outbound notifications independently of CI execution permission.
-fn record_webhook_refs(
+async fn record_webhook_refs(
   tx : @database.DbTransaction,
   scope : RepositoryScope,
   actor_id : Int64,
@@ -8,7 +8,7 @@ fn record_webhook_refs(
   phase : String,
   updates : String,
   deploy_key_id~ : Int64 = 0L,
-) -> Unit raise {
+) -> Unit {
   for line in @domain.split_lines(updates) {
     let fields = line.split(" ").map(part => part.to_owned()).collect()
     guard fields.length() == 3 else {
@@ -28,7 +28,7 @@ fn record_webhook_refs(
     if phase == "prepared" {
       ignore(
         tx.execute(
-          "INSERT OR IGNORE INTO webhook_ref_intent(repository_id,actor_id,deploy_key_id,source_key,reference,old_sha,new_sha,state) SELECT ?,NULLIF(?,0),NULLIF(?,0),?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_webhook WHERE repository_id=? AND active=1 AND instr(',' || events || ',',',push,')>0)",
+          "INSERT INTO webhook_ref_intent(repository_id,actor_id,deploy_key_id,source_key,reference,old_sha,new_sha,state) SELECT ?,NULLIF(?,0),NULLIF(?,0),?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_webhook WHERE repository_id=? AND active=1 AND instr(',' || events || ',',',push,')>0) ON CONFLICT DO NOTHING",
           params=[
             scope.id,
             actor_id,
@@ -108,14 +108,14 @@ pub async fn recover_webhook_refs_locked(
 }
 
 ///|
-pub fn record_deploy_key_webhook_transaction(
+pub async fn record_deploy_key_webhook_transaction(
   pool : @database.Database,
   scope : RepositoryScope,
   key_id : Int64,
   source_key : String,
   phase : String,
   updates : String,
-) -> Unit raise {
+) -> Unit {
   guard ["preparing", "prepared", "committed", "aborted"].contains(phase) &&
     source_key.length() == 32 &&
     source_key.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {

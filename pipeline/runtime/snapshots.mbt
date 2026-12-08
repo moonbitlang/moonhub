@@ -1,5 +1,5 @@
 ///|
-pub fn insert_run_snapshot(
+pub async fn insert_run_snapshot(
   tx : @database.DbTransaction,
   repository_id : Int64,
   actor_id : Int64,
@@ -19,26 +19,25 @@ pub fn insert_run_snapshot(
   rerun_source~ : Int64 = 0L,
   failed_only~ : Bool = false,
   use_saved_runner~ : Bool = false,
-) -> Run raise {
-  let context = if definition_version >= 6 && capture_variables {
-    context.map(context => {
-      ..context,
-      variables: snapshot_variables(tx, repository_id),
-    })
+) -> Run {
+  let context = if definition_version >= 6 &&
+    capture_variables &&
+    context is Some(context) {
+    Some({ ..context, variables: snapshot_variables(tx, repository_id), })
   } else {
     context
   }
-  let context = if definition_version >= 9 && capture_variables {
-    context.map(saved => {
-      capture_run_event(tx, saved, branch, event_id, merge_check_id)
-    })
+  let context = if definition_version >= 9 &&
+    capture_variables &&
+    context is Some(saved) {
+    Some(capture_run_event(tx, saved, branch, event_id, merge_check_id))
   } else {
     context
   }
   let (public_id, run_attempt, workflow_run_number) = if rerun_source == 0L {
     let workflow_run_number : Int64 = tx
       .query_one(
-        "INSERT INTO pipeline_workflow_run_sequence(repository_id,workflow_path,last_number) VALUES(?,?,1) ON CONFLICT(repository_id,workflow_path) DO UPDATE SET last_number=last_number+1 RETURNING last_number",
+        "INSERT INTO pipeline_workflow_run_sequence(repository_id,workflow_path,last_number) VALUES(?,?,1) ON CONFLICT(repository_id,workflow_path) DO UPDATE SET last_number=pipeline_workflow_run_sequence.last_number+1 RETURNING last_number",
         params=[repository_id, workflow_path],
       )
       .get_name("last_number")
@@ -84,7 +83,7 @@ pub fn insert_run_snapshot(
       "ref": event_ref,
       "actor": (
         tx
-        .query_one("SELECT name_key FROM user WHERE id=?", params=[actor_id])
+        .query_one("SELECT name_key FROM \"user\" WHERE id=?", params=[actor_id])
         .get_name("name_key") : String),
       "workflow": workflow_name,
     }

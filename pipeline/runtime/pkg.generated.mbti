@@ -14,63 +14,63 @@ import {
 }
 
 // Values
-pub fn cancel_run_in_transaction(@database.DbTransaction, Int64, now? : Int64?) -> Unit raise
+pub async fn cancel_run_in_transaction(@database.DbTransaction, Int64, now? : Int64?) -> Unit
 
-pub fn check_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64) -> @json.Json raise
+pub async fn check_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64) -> @json.Json
 
-pub fn commit_workflow_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, branch~ : String, sha~ : String) -> Array[CommitWorkflowRun] raise
+pub async fn commit_workflow_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, branch~ : String, sha~ : String) -> Array[CommitWorkflowRun]
 
-pub fn delete_secret(@database.Database, @domain.CurrentUser, @domain.RepoId, String, Int64) -> Unit raise
+pub async fn delete_secret(@database.Database, @domain.CurrentUser, @domain.RepoId, String, Int64) -> Unit
 
-pub fn delete_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, Int64) -> Unit raise
+pub async fn delete_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, Int64) -> Unit
 
-pub fn dependency_grants(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @json.Json raise
+pub async fn dependency_grants(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @json.Json
 
-pub fn get_run(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Run raise
+pub async fn get_run(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Run
 
-pub fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @workflow.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool) -> Run raise
+pub async fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @workflow.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool) -> Run
 
-pub fn job_deployments(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobDeployment] raise
+pub async fn job_deployments(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobDeployment]
 
-pub fn list_deployment_environments(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[DeploymentEnvironment] raise
+pub async fn list_deployment_environments(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[DeploymentEnvironment]
 
-pub fn list_jobs(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobRun] raise
+pub async fn list_jobs(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobRun]
 
-pub fn list_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, page? : Int64, status? : String, branch? : String, workflow? : String) -> Array[Run] raise
+pub async fn list_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, page? : Int64, status? : String, branch? : String, workflow? : String) -> Array[Run]
 
-pub fn list_secrets(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[RepositorySecret] raise
+pub async fn list_secrets(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[RepositorySecret]
 
-pub fn list_trigger_events(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[TriggerEvent] raise
+pub async fn list_trigger_events(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[TriggerEvent]
 
-pub fn list_variables(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[RepositoryVariable] raise
+pub async fn list_variables(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[RepositoryVariable]
 
-pub fn live_attempt(@database.DbTransaction, Int64, String, Int64) -> LiveAttempt raise
+pub async fn live_attempt(@database.DbTransaction, Int64, String, Int64) -> LiveAttempt
 
-pub fn merge_check_context(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> MergeCheckContext? raise
+pub async fn merge_check_context(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> MergeCheckContext?
 
-pub fn require_run_author(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope raise
+pub async fn require_run_author(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope
 
-pub fn rerun_environment_change(@database.DbTransaction, Int64) -> RerunEnvironmentChange raise
+pub async fn rerun_environment_change(@database.DbTransaction, Int64) -> RerunEnvironmentChange
 
-pub fn run_attempts(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[Run] raise
+pub async fn run_attempts(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[Run]
 
 pub fn run_event_ref(@workflow.RunContext?, String, mr_number? : Int64?) -> String
 
-pub fn save_dependency_grant(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String, String?, Int64, delete? : Bool) -> Unit raise
+pub async fn save_dependency_grant(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String, String?, Int64, delete? : Bool) -> Unit
 
-pub fn save_deployment_value(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit raise
+pub async fn save_deployment_value(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit
 
 pub async fn save_secret(@database.Database, String, @domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> Unit
 
-pub fn save_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, Int64) -> Unit raise
+pub async fn save_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, Int64) -> Unit
 
 pub async fn source_archive_needs_freeze(String, String, @workflow.Workflow) -> Bool
 
 pub fn validate_workflow_path(String) -> Unit raise
 
-pub async fn[A] with_source_archive(@database.Database, String, String, String, @workflow.Workflow, () -> (A, Bool) raise, freeze? : Bool) -> A
+pub async fn[A] with_source_archive(@database.Database, String, String, String, @workflow.Workflow, async () -> (A, Bool), freeze? : Bool) -> A
 
-pub fn workflow_run_history(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run]) raise
+pub async fn workflow_run_history(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run])
 
 // Errors
 pub(all) suberror ExecutionError {
@@ -102,59 +102,59 @@ pub fn Conclusion::to_repr(Self) -> @debug.Repr
 pub struct Coordinator {
   // private fields
 }
-pub fn Coordinator::api_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime raise
-pub fn Coordinator::append_log(Self, Int64, String, @protocol.LogRequest) -> @protocol.LeaseState raise
-pub fn Coordinator::arm_ci_worker(Self, String, String, Int64, Int64) -> Unit raise
-pub fn Coordinator::authenticate_attempt(Self, Int64, String) -> Unit raise
-pub fn Coordinator::authenticate_job_api(Self, String, @domain.RepoId, String) -> @domain.CurrentUser raise
-pub fn Coordinator::cancel_run(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Unit raise
-pub fn Coordinator::claim(Self, String, @protocol.ClaimRequest) -> @protocol.Assignment? raise
-pub fn Coordinator::complete(Self, Int64, String, @protocol.CompleteRequest) -> @protocol.LeaseState raise
-pub fn Coordinator::create_provider(Self, @domain.CurrentUser, String, String, Array[String], Array[@domain.RepoId], scope? : ProviderScope) -> Provider raise
-pub fn Coordinator::delete_deployment_environment(Self, @domain.CurrentUser, @domain.RepoId, String, Int64, expected_environment_id? : Int64) -> Unit raise
-pub fn Coordinator::dependency_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime raise
+pub async fn Coordinator::api_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime
+pub async fn Coordinator::append_log(Self, Int64, String, @protocol.LogRequest) -> @protocol.LeaseState
+pub async fn Coordinator::arm_ci_worker(Self, String, String, Int64, Int64) -> Unit
+pub async fn Coordinator::authenticate_attempt(Self, Int64, String) -> Unit
+pub async fn Coordinator::authenticate_job_api(Self, String, @domain.RepoId, String) -> @domain.CurrentUser
+pub async fn Coordinator::cancel_run(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Unit
+pub async fn Coordinator::claim(Self, String, @protocol.ClaimRequest) -> @protocol.Assignment?
+pub async fn Coordinator::complete(Self, Int64, String, @protocol.CompleteRequest) -> @protocol.LeaseState
+pub async fn Coordinator::create_provider(Self, @domain.CurrentUser, String, String, Array[String], Array[@domain.RepoId], scope? : ProviderScope) -> Provider
+pub async fn Coordinator::delete_deployment_environment(Self, @domain.CurrentUser, @domain.RepoId, String, Int64, expected_environment_id? : Int64) -> Unit
+pub async fn Coordinator::dependency_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::dependency_source(Self, String, String, String, String, Bool) -> (String, Bytes)
-pub fn Coordinator::drain_worker(Self, String, Int64) -> Unit raise
-pub fn Coordinator::ensure_provider(Self, @domain.CurrentUser, String, String, Array[String], Array[@domain.RepoId], scope? : ProviderScope?, preserve_existing? : Bool) -> Provider raise
-pub fn Coordinator::expire_attempts(Self) -> Int32 raise
-pub fn Coordinator::heartbeat(Self, Int64, String, Int32) -> @protocol.LeaseState raise
-pub fn Coordinator::job_api_access(Self, String, @domain.RepoId, String) -> (@domain.CurrentUser, LiveAttempt) raise
-pub fn Coordinator::job_api_access_hash(Self, String, @domain.RepoId, String) -> (@domain.CurrentUser, LiveAttempt) raise
-pub fn Coordinator::job_environments(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Map[String, @environment.Definition] raise
-pub fn Coordinator::list_providers(Self, @domain.CurrentUser) -> Array[Provider] raise
+pub async fn Coordinator::drain_worker(Self, String, Int64) -> Unit
+pub async fn Coordinator::ensure_provider(Self, @domain.CurrentUser, String, String, Array[String], Array[@domain.RepoId], scope? : ProviderScope?, preserve_existing? : Bool) -> Provider
+pub async fn Coordinator::expire_attempts(Self) -> Int32
+pub async fn Coordinator::heartbeat(Self, Int64, String, Int32) -> @protocol.LeaseState
+pub async fn Coordinator::job_api_access(Self, String, @domain.RepoId, String) -> (@domain.CurrentUser, LiveAttempt)
+pub async fn Coordinator::job_api_access_hash(Self, String, @domain.RepoId, String) -> (@domain.CurrentUser, LiveAttempt)
+pub async fn Coordinator::job_environments(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Map[String, @environment.Definition]
+pub async fn Coordinator::list_providers(Self, @domain.CurrentUser) -> Array[Provider]
 pub fn Coordinator::new(@database.Database, clock? : () -> Int64) -> Self
 pub async fn Coordinator::private_action_archive(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> Bytes
-pub fn Coordinator::provider_control(Self, @domain.CurrentUser, Int64) -> ProviderControl raise
-pub fn Coordinator::queue_reasons(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Map[String, QueueReason] raise
-pub fn Coordinator::read_log_page(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, after? : Int64) -> LogPage raise
-pub fn Coordinator::read_report(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @protocol.JobReport raise
+pub async fn Coordinator::provider_control(Self, @domain.CurrentUser, Int64) -> ProviderControl
+pub async fn Coordinator::queue_reasons(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Map[String, QueueReason]
+pub async fn Coordinator::read_log_page(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, after? : Int64) -> LogPage
+pub async fn Coordinator::read_report(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @protocol.JobReport
 pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
 pub async fn Coordinator::read_source_bundle(Self, String, Int64, String) -> Bytes
-pub fn Coordinator::read_steps(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Array[@protocol.StepState] raise
-pub fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot raise
-pub fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView raise
-pub fn Coordinator::rerun_environment_changes(Self, @domain.CurrentUser, @domain.RepoId, Array[Int64]) -> Map[Int64, RerunEnvironmentChange] raise
+pub async fn Coordinator::read_steps(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Array[@protocol.StepState]
+pub async fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot
+pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView
+pub async fn Coordinator::rerun_environment_changes(Self, @domain.CurrentUser, @domain.RepoId, Array[Int64]) -> Map[Int64, RerunEnvironmentChange]
 pub async fn Coordinator::resolve_private_action(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> String?
-pub fn Coordinator::review_deployment(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, Int64, Int64, String) -> Unit raise
-pub fn Coordinator::revoke_provider(Self, @domain.CurrentUser, Int64) -> Unit raise
-pub fn Coordinator::runner_groups(Self, @domain.CurrentUser) -> Array[RunnerGroup] raise
-pub fn Coordinator::save_deployment_environment(Self, @domain.CurrentUser, @domain.RepoId, String, Int64, Array[Int64], expected_environment_id? : Int64) -> Unit raise
-pub fn Coordinator::save_provider_config(Self, @domain.CurrentUser, Int64, Int64, Map[String, String]) -> Unit raise
-pub fn Coordinator::save_provider_environments(Self, @domain.CurrentUser, Int64, Int64, Array[@environment.Definition], String, profile_ids? : Array[String?]) -> Unit raise
-pub fn Coordinator::save_runner_group(Self, @domain.CurrentUser, String, Int64, Array[Int64], Array[@domain.RepoId]) -> Unit raise
-pub fn Coordinator::set_provider_labels(Self, @domain.CurrentUser, Int64, Array[String]) -> Unit raise
-pub fn Coordinator::set_provider_paused(Self, @domain.CurrentUser, Int64, Bool) -> Unit raise
-pub fn Coordinator::set_provider_scope(Self, @domain.CurrentUser, Int64, ProviderScope, Array[@domain.RepoId]) -> Unit raise
-pub fn Coordinator::start(Self, Int64, String, Int32, execution_id? : String) -> @protocol.LeaseState raise
+pub async fn Coordinator::review_deployment(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, Int64, Int64, String) -> Unit
+pub async fn Coordinator::revoke_provider(Self, @domain.CurrentUser, Int64) -> Unit
+pub async fn Coordinator::runner_groups(Self, @domain.CurrentUser) -> Array[RunnerGroup]
+pub async fn Coordinator::save_deployment_environment(Self, @domain.CurrentUser, @domain.RepoId, String, Int64, Array[Int64], expected_environment_id? : Int64) -> Unit
+pub async fn Coordinator::save_provider_config(Self, @domain.CurrentUser, Int64, Int64, Map[String, String]) -> Unit
+pub async fn Coordinator::save_provider_environments(Self, @domain.CurrentUser, Int64, Int64, Array[@environment.Definition], String, profile_ids? : Array[String?]) -> Unit
+pub async fn Coordinator::save_runner_group(Self, @domain.CurrentUser, String, Int64, Array[Int64], Array[@domain.RepoId]) -> Unit
+pub async fn Coordinator::set_provider_labels(Self, @domain.CurrentUser, Int64, Array[String]) -> Unit
+pub async fn Coordinator::set_provider_paused(Self, @domain.CurrentUser, Int64, Bool) -> Unit
+pub async fn Coordinator::set_provider_scope(Self, @domain.CurrentUser, Int64, ProviderScope, Array[@domain.RepoId]) -> Unit
+pub async fn Coordinator::start(Self, Int64, String, Int32, execution_id? : String) -> @protocol.LeaseState
 pub fn Coordinator::start_lease_worker(Self, @async.TaskGroup[Unit]) -> Unit
-pub fn Coordinator::step_secrets(Self, Int64, String, @protocol.SecretRequest) -> @protocol.SecretResponse raise
+pub async fn Coordinator::step_secrets(Self, Int64, String, @protocol.SecretRequest) -> @protocol.SecretResponse
 pub async fn Coordinator::stream_dependency_lfs(Self, String, String, String, String, async (String, Int64, async (async (Bytes) -> Unit) -> Unit) -> Unit) -> Unit
 pub async fn Coordinator::stream_source_archive(Self, String, Int64, String, async (Bytes) -> Unit) -> Unit
-pub fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequest) -> @protocol.ProviderSnapshot raise
-pub fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot raise
-pub fn Coordinator::update_step(Self, Int64, String, @protocol.StepRequest) -> @protocol.LeaseState raise
-pub fn Coordinator::write_check_run(Self, String, @domain.RepoId, Map[String, @json.Json], id? : Int64) -> @json.Json raise
-pub fn Coordinator::write_report(Self, Int64, String, @protocol.ReportRequest) -> @protocol.LeaseState raise
+pub async fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequest) -> @protocol.ProviderSnapshot
+pub async fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot
+pub async fn Coordinator::update_step(Self, Int64, String, @protocol.StepRequest) -> @protocol.LeaseState
+pub async fn Coordinator::write_check_run(Self, String, @domain.RepoId, Map[String, @json.Json], id? : Int64) -> @json.Json
+pub async fn Coordinator::write_report(Self, Int64, String, @protocol.ReportRequest) -> @protocol.LeaseState
 
 #derive(@debug.Debug, @json.ToJson)
 pub struct DeploymentEnvironment {

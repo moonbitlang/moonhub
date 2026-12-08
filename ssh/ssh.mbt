@@ -75,12 +75,12 @@ fn parse_ssh_request(command : String) -> SshRequest raise {
 }
 
 ///|
-pub fn add_ssh_key(
+pub async fn add_ssh_key(
   pool : @database.Database,
   user : @domain.CurrentUser,
   title : String,
   key : SshPublicKey,
-) -> Int64 raise {
+) -> Int64 {
   guard !title.trim().is_empty() && title.length() <= 200 else {
     raise @domain.BadRequest(
       message="key title must contain 1 to 200 characters",
@@ -111,10 +111,10 @@ pub fn add_ssh_key(
 }
 
 ///|
-fn ssh_key_user(
+async fn ssh_key_user(
   pool : @database.Database,
   key_id : Int64,
-) -> @domain.CurrentUser raise {
+) -> @domain.CurrentUser {
   pool.with_client(client => {
     let row = client.query_opt(
       (
@@ -138,10 +138,10 @@ fn ssh_key_user(
 }
 
 ///|
-pub fn authorized_ssh_key(
+pub async fn authorized_ssh_key(
   pool : @database.Database,
   key : SshPublicKey,
-) -> String? raise {
+) -> String? {
   pool.with_client(client => {
     let row = client.query_opt(
       (
@@ -249,7 +249,9 @@ pub async fn serve_git_ssh(
     environment["MOONHUB_KEY_ID"] = credential.argument()
     environment["MOONHUB_PUSH_ID"] = @identity.random_hex(16)
     environment["MOONHUB_REPOSITORY"] = request.repo.path()
-    environment["DB_PATH"] = @env.get_env_var("DB_PATH").unwrap_or("moonhub.db")
+    for key, value in pool.git_hook_environment() {
+      environment[key] = value
+    }
     environment["MOONHUB_BIN"] = @env.get_env_var("MOONHUB_BIN").unwrap_or(
       "/usr/local/bin/moonhub",
     )

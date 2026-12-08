@@ -5,11 +5,11 @@ pub struct RepositorySettings {
 }
 
 ///|
-pub fn repository_settings(
+pub async fn repository_settings(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> RepositorySettings raise {
+) -> RepositorySettings {
   pool.with_client(client => {
     let row = client.query_opt(
       "SELECT r.id,r.team_id,r.visibility,u.is_site_admin,m.role FROM repository r JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=? AND u.status='active' LEFT JOIN team_member m ON m.team_id=r.team_id AND m.user_id=u.id WHERE t.name_key=? AND r.name=? AND r.ready=1",
@@ -89,10 +89,10 @@ pub async fn change_repository_visibility(
 }
 
 ///|
-fn require_repository_idle(
+async fn require_repository_idle(
   client : @database.DbClient,
   id : Int64,
-) -> Unit raise {
+) -> Unit {
   guard client.query_opt(
       "SELECT id FROM pipeline_run WHERE repository_id=? AND status<>'completed' LIMIT 1",
       params=[id],
@@ -179,10 +179,10 @@ pub async fn delete_repository(
 }
 
 ///|
-fn require_repository_name_available(
+async fn require_repository_name_available(
   client : @database.DbClient,
   repo : @domain.RepoId,
-) -> Unit raise {
+) -> Unit {
   guard client.query_opt(
       "SELECT id FROM repository_file_garbage WHERE owner=? AND name=? AND kind='git'",
       params=[repo.owner, repo.name],

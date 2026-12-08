@@ -83,7 +83,7 @@ pub async fn save_branch_rule(
         for (path, kind, name) in selected {
           ignore(
             tx.execute(
-              "INSERT INTO branch_required_check(repository_id,branch,workflow_path,whole_workflow) VALUES(?,?,?,?) ON CONFLICT(repository_id,branch,workflow_path) DO UPDATE SET whole_workflow=MAX(whole_workflow,excluded.whole_workflow)",
+              "INSERT INTO branch_required_check(repository_id,branch,workflow_path,whole_workflow) VALUES(?,?,?,?) ON CONFLICT(repository_id,branch,workflow_path) DO UPDATE SET whole_workflow=MAX(branch_required_check.whole_workflow,excluded.whole_workflow)",
               params=[scope.id, branch, path, kind.is_empty()],
             ),
           )
@@ -123,12 +123,12 @@ pub async fn save_branch_rule(
 
 ///|
 // Authentication is transport-specific; all writers share these ref restrictions.
-pub fn check_received_ref_rules(
+pub async fn check_received_ref_rules(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   updates : String,
   ref_transaction~ : Bool = false,
-) -> Unit raise {
+) -> Unit {
   let lines = @domain.split_lines(updates)
   for line in lines {
     let fields = line.split(" ").map(value => value.to_owned()).collect()
@@ -179,21 +179,24 @@ pub struct BranchRule {
 }
 
 ///|
-pub fn branch_rules(
+pub async fn branch_rules(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
-) -> Array[BranchRule] raise {
+) -> Array[BranchRule] {
   pool.with_client(client => {
-    client
-    .query_all(
+    let rows = client.query_all(
       "SELECT branch, required_approvals, allow_self_approval FROM branch_rule WHERE repository_id = ? ORDER BY branch",
       params=[scope.id],
     )
-    .map(row => {
-      branch: row.get_name("branch"),
-      required_approvals: row.get_name("required_approvals"),
-      allow_self_approval: row.get_name("allow_self_approval"),
-      checks: required_merge_checks(pool, scope, row.get_name("branch")),
-    })
+    [
+      for row in rows => {
+        {
+          branch: row.get_name("branch"),
+          required_approvals: row.get_name("required_approvals"),
+          allow_self_approval: row.get_name("allow_self_approval"),
+          checks: required_merge_checks(pool, scope, row.get_name("branch")),
+        }
+      }
+    ]
   })
 }

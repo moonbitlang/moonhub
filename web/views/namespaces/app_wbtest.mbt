@@ -32,7 +32,7 @@ async test "root invitation creates team and revoked membership invitations cann
     pool.with_client(client => {
       ignore(
         client.execute(
-          "INSERT INTO user (name_key, display_name, email, password_hash) VALUES ('moonhub_invited_admin', 'Invited Admin', 'invited-admin@example.com', ?)",
+          "INSERT INTO \"user\" (name_key, display_name, email, password_hash) VALUES ('moonhub_invited_admin', 'Invited Admin', 'invited-admin@example.com', ?)",
           params=[@identity.hash_password(invitee_password)],
         ),
       )

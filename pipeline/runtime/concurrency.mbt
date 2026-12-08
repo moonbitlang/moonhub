@@ -1,5 +1,5 @@
 ///|
-fn schedule_run(tx : @database.DbTransaction, run : Run) -> Unit raise {
+async fn schedule_run(tx : @database.DbTransaction, run : Run) -> Unit {
   guard run.definition.concurrency is Some(policy) else { return }
   let (key, cancel) = policy.resolve(
     run_job_github(tx, run),
@@ -19,11 +19,11 @@ fn schedule_run(tx : @database.DbTransaction, run : Run) -> Unit raise {
 ///|
 // A cancellation requests fencing; the holder is live until its job/run is
 // completed by acknowledgement or lease expiry. Both scopes share one namespace.
-fn cancel_concurrency_holder(
+async fn cancel_concurrency_holder(
   tx : @database.DbTransaction,
   run_id : Int64,
   job_id : Int64?,
-) -> Unit raise {
+) -> Unit {
   guard job_id is Some(job_id) else {
     cancel_run_in_transaction(tx, run_id)
     return
@@ -46,21 +46,21 @@ fn cancel_concurrency_holder(
   )
   ignore(
     tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,CAST(strftime('%s','now') AS INTEGER)*1000) WHERE job_id=? AND status<>'completed'",
+      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,CAST(strftime('%s','now') AS BIGINT)*1000) WHERE job_id=? AND status<>'completed'",
       params=[job_id],
     ),
   )
 }
 
 ///|
-fn reserve_concurrency(
+async fn reserve_concurrency(
   tx : @database.DbTransaction,
   run : Run,
   job_id : Int64?,
   key : String,
   cancel : Bool,
   queue_max : Bool,
-) -> Unit raise {
+) -> Unit {
   let existing = tx.query_all(
     "SELECT run_id,job_id,admitted FROM pipeline_concurrency_live WHERE repository_id=? AND group_key=? ORDER BY id",
     params=[run.repository_id, key],
@@ -145,7 +145,7 @@ fn reserve_concurrency(
 }
 
 ///|
-fn advance_concurrency(tx : @database.DbTransaction) -> Unit raise {
+async fn advance_concurrency(tx : @database.DbTransaction) -> Unit {
   ignore(
     tx.execute(
       "UPDATE pipeline_concurrency_slot AS pending SET admitted=1 WHERE admitted=0 AND EXISTS (SELECT 1 FROM pipeline_concurrency_live s WHERE s.id=pending.id AND s.cancel_requested=0) AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_live active WHERE active.repository_id=pending.repository_id AND active.group_key=pending.group_key AND active.admitted=1) AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_live older WHERE older.repository_id=pending.repository_id AND older.group_key=pending.group_key AND older.admitted=0 AND older.cancel_requested=0 AND older.id<pending.id)",

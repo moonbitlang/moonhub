@@ -7,12 +7,12 @@ priv struct DeploymentSnapshot {
 }
 
 ///|
-fn snapshot_deployments(
+async fn snapshot_deployments(
   tx : @database.DbTransaction,
   repository_id : Int64,
   run_id : Int64,
   rerun_source : Int64,
-) -> Unit raise {
+) -> Unit {
   let snapshots : Map[String, DeploymentSnapshot] = Map([])
   let data = if rerun_source != 0L {
     tx
@@ -62,13 +62,13 @@ fn snapshot_deployments(
 }
 
 ///|
-fn admit_deployment(
+async fn admit_deployment(
   tx : @database.DbTransaction,
   run : Run,
   job_id : Int64,
   job : @workflow.Job,
   context : Map[String, Json],
-) -> Bool raise {
+) -> Bool {
   guard !job.deployment_environment.is_empty() else { return true }
   let current = tx.query_opt(
     "SELECT * FROM pipeline_job_deployment WHERE job_id=?",
@@ -188,10 +188,10 @@ fn admit_deployment(
 }
 
 ///|
-fn deployment_authorized(
+async fn deployment_authorized(
   tx : @database.DbTransaction,
   job_id : Int64,
-) -> Bool raise {
+) -> Bool {
   tx.query_opt("SELECT job_id FROM pipeline_job_deployment WHERE job_id=?", params=[
     job_id,
   ])
@@ -204,11 +204,11 @@ fn deployment_authorized(
 }
 
 ///|
-fn deployment_variables(
+async fn deployment_variables(
   tx : @database.DbTransaction,
   job_id : Int64,
   base : Map[String, String],
-) -> Map[String, String] raise {
+) -> Map[String, String] {
   let values = base.copy()
   if tx.query_opt(
       "SELECT variables_json FROM pipeline_job_deployment WHERE job_id=?",
@@ -246,63 +246,66 @@ pub struct JobDeployment {
 }
 
 ///|
-pub fn job_deployments(
+pub async fn job_deployments(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-) -> Array[JobDeployment] raise {
+) -> Array[JobDeployment] {
   let run = get_run(pool, actor, repo, number)
   pool.with_client(client => {
-    client
-    .query_all(
-      "SELECT d.*,j.id AS current_job_id,j.job_key,e.reviewers_json,e.version AS current_version,j.status AS job_status,EXISTS (SELECT 1 FROM user u JOIN repository repo ON repo.id=? LEFT JOIN team_member tm ON tm.team_id=repo.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))) AS reviewer_access FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id JOIN pipeline_job_deployment d ON d.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN repository_deployment_environment e ON e.id=d.environment_id WHERE j.run_id=? ORDER BY j.ordinal",
+    let rows = client.query_all(
+      "SELECT d.*,j.id AS current_job_id,j.job_key,e.reviewers_json,e.version AS current_version,j.status AS job_status,EXISTS (SELECT 1 FROM \"user\" u JOIN repository repo ON repo.id=? LEFT JOIN team_member tm ON tm.team_id=repo.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))) AS reviewer_access FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id JOIN pipeline_job_deployment d ON d.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN repository_deployment_environment e ON e.id=d.environment_id WHERE j.run_id=? ORDER BY j.ordinal",
       params=[run.repository_id, actor.id, run.id],
     )
-    .map(row => {
-      let job_id : Int64 = row.get_name("job_id")
-      let reviewers : Array[Int64] = @json.from_json(
-        @json.parse((row.get_name("reviewers_json") : String?).unwrap_or("[]")),
-      )
-      let version : Int64 = row.get_name("policy_version")
-      let state : String = row.get_name("state")
-      let reviews = client
-        .query_all(
-          "SELECT actor_id,decision,policy_version,created_at FROM pipeline_deployment_review WHERE job_id=? ORDER BY id",
-          params=[job_id],
+    [
+      for row in rows => {
+        let job_id : Int64 = row.get_name("job_id")
+        let reviewers : Array[Int64] = @json.from_json(
+          @json.parse(
+            (row.get_name("reviewers_json") : String?).unwrap_or("[]"),
+          ),
         )
-        .map(review => {
-          (
-            {
-              "actor_id": ToJson::to_json(
-                (review.get_name("actor_id") : Int64?),
-              ),
-              "decision": (review.get_name("decision") : String),
-              "policy_version": (review.get_name("policy_version") : Int64).to_string(),
-              "created_at": (review.get_name("created_at") : String),
-            } : Json)
-        })
-      {
-        job_id: row.get_name("current_job_id"),
-        job_key: row.get_name("job_key"),
-        environment_id: row.get_name("environment_id"),
-        name: row.get_name("name"),
-        url: row.get_name("url"),
-        policy_version: version,
-        state,
-        can_review: state == "pending" &&
-        (row.get_name("job_status") : String) == "waiting" &&
-        (row.get_name("reviewer_access") : Bool) &&
-        reviewers.contains(actor.id) &&
-        (row.get_name("current_version") : Int64?) == Some(version),
-        reviews,
+        let version : Int64 = row.get_name("policy_version")
+        let state : String = row.get_name("state")
+        let reviews = client
+          .query_all(
+            "SELECT actor_id,decision,policy_version,created_at FROM pipeline_deployment_review WHERE job_id=? ORDER BY id",
+            params=[job_id],
+          )
+          .map(review => {
+            (
+              {
+                "actor_id": ToJson::to_json(
+                  (review.get_name("actor_id") : Int64?),
+                ),
+                "decision": (review.get_name("decision") : String),
+                "policy_version": (review.get_name("policy_version") : Int64).to_string(),
+                "created_at": (review.get_name("created_at") : String),
+              } : Json)
+          })
+        {
+          job_id: row.get_name("current_job_id"),
+          job_key: row.get_name("job_key"),
+          environment_id: row.get_name("environment_id"),
+          name: row.get_name("name"),
+          url: row.get_name("url"),
+          policy_version: version,
+          state,
+          can_review: state == "pending" &&
+          (row.get_name("job_status") : String) == "waiting" &&
+          (row.get_name("reviewer_access") : Bool) &&
+          reviewers.contains(actor.id) &&
+          (row.get_name("current_version") : Int64?) == Some(version),
+          reviews,
+        }
       }
-    })
+    ]
   })
 }
 
 ///|
-pub fn Coordinator::review_deployment(
+pub async fn Coordinator::review_deployment(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
@@ -311,7 +314,7 @@ pub fn Coordinator::review_deployment(
   environment_id : Int64,
   policy_version : Int64,
   decision : String,
-) -> Unit raise {
+) -> Unit {
   let run = get_run(self.pool, actor, repo, number)
   guard ["approved", "rejected"].contains(decision) else {
     raise @domain.BadRequest(message="Choose approved or rejected.")
@@ -336,7 +339,7 @@ pub fn Coordinator::review_deployment(
         )
         guard reviewers.contains(actor.id) &&
           tx.query_opt(
-            "SELECT u.id FROM user u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
+            "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
             params=[run.repository_id, actor.id],
           )
           is Some(_) else {

@@ -1,7 +1,7 @@
 ///|
 // Administrators grant the consuming repository an exact dependency scope.
 // Credentials are write-only and never appear in the public configuration.
-pub fn save_dependency_grant(
+pub async fn save_dependency_grant(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
@@ -11,7 +11,7 @@ pub fn save_dependency_grant(
   credential : String?,
   version : Int64,
   delete~ : Bool = false,
-) -> Unit raise {
+) -> Unit {
   require_provider_admin(pool, actor)
   let scope = @repository.repository_scope(pool, actor, repo)
   let parsed = @actions.parse_reference(
@@ -119,11 +119,11 @@ pub fn save_dependency_grant(
 }
 
 ///|
-pub fn dependency_grants(
+pub async fn dependency_grants(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Json raise {
+) -> Json {
   require_provider_admin(pool, actor)
   let scope = @repository.repository_scope(pool, actor, repo)
   Json::array(
@@ -144,12 +144,12 @@ pub fn dependency_grants(
 }
 
 ///|
-pub fn Coordinator::dependency_runtime(
+pub async fn Coordinator::dependency_runtime(
   self : Coordinator,
   id : Int64,
   token : String,
   request : @protocol.OidcRuntimeRequest,
-) -> @protocol.ApiRuntime raise {
+) -> @protocol.ApiRuntime {
   check_version(request.version)
   self.authenticate_attempt(id, token)
   self.pool.with_client(c => {
@@ -201,12 +201,12 @@ pub fn Coordinator::dependency_runtime(
 }
 
 ///|
-fn Coordinator::dependency_attempt(
+async fn Coordinator::dependency_attempt(
   self : Coordinator,
   tx : @database.DbTransaction,
   token : String,
   count_request~ : Bool = true,
-) -> LiveAttempt raise {
+) -> LiveAttempt {
   check_token(token)
   let grant = tx.query_opt(
     "SELECT * FROM pipeline_dependency_runtime WHERE token_hash=? AND expires_ms>?",
@@ -255,10 +255,10 @@ priv struct DependencyScope {
 }
 
 ///|
-fn dependency_run(
+async fn dependency_run(
   tx : @database.DbTransaction,
   row : LiveAttempt,
-) -> Int64 raise {
+) -> Int64 {
   tx
   .query_one(
     "SELECT COALESCE(public_run_id,id) id FROM pipeline_run WHERE id=?",
@@ -268,10 +268,10 @@ fn dependency_run(
 }
 
 ///|
-fn require_trusted_dependency(
+async fn require_trusted_dependency(
   tx : @database.DbTransaction,
   row : LiveAttempt,
-) -> Unit raise {
+) -> Unit {
   let run = tx.query_one(
     "SELECT merge_check_id,context_json FROM pipeline_run WHERE id=?",
     params=[row.run_id],
@@ -289,14 +289,14 @@ fn require_trusted_dependency(
 }
 
 ///|
-fn Coordinator::dependency_scope(
+async fn Coordinator::dependency_scope(
   self : Coordinator,
   token : String,
   kind : String,
   target : String,
   reference : String,
   count_request~ : Bool = true,
-) -> DependencyScope raise {
+) -> DependencyScope {
   let parsed = @actions.parse_reference(target + "@" + reference) catch {
     _ => raise @domain.BadRequest(message="invalid dependency reference")
   }
@@ -382,7 +382,7 @@ fn Coordinator::dependency_scope(
 }
 
 ///|
-fn Coordinator::pin_dependency(
+async fn Coordinator::pin_dependency(
   self : Coordinator,
   token : String,
   kind : String,
@@ -390,7 +390,7 @@ fn Coordinator::pin_dependency(
   reference : String,
   scope : DependencyScope,
   sha : String,
-) -> String raise {
+) -> String {
   guard @gitops.valid_commit_sha(sha) else {
     raise @domain.BadRequest(message="dependency did not resolve to a commit")
   }

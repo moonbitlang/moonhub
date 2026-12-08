@@ -11,12 +11,12 @@ pub struct InvitationCredentials {
 }
 
 ///|
-pub fn invitation_credentials(
+pub async fn invitation_credentials(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team_id : Int64,
   invitation_id : Int64,
-) -> InvitationCredentials raise {
+) -> InvitationCredentials {
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }

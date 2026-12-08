@@ -2,6 +2,18 @@
 set -eu
 umask 077
 
+if [ -n "${MOONHUB_POSTGRES_CONFIG:-}" ]; then
+  [ "$MOONHUB_POSTGRES_CONFIG" = /run/moonhub/postgres.json ] || {
+    printf 'Unexpected PostgreSQL configuration path.\n' >&2
+    exit 1
+  }
+  install -d -m 0700 -o git -g git /run/moonhub
+  install -m 0600 -o git -g git /run/secrets/moonhub-postgres/postgres.json "$MOONHUB_POSTGRES_CONFIG"
+  if [ -f /run/secrets/moonhub-postgres/root.crt ]; then
+    install -m 0600 -o git -g git /run/secrets/moonhub-postgres/root.crt /run/moonhub/postgres-root.crt
+  fi
+fi
+
 case "${1:-web}" in
   web)
     install -d -o git -g git -m 0750 /data /data/repos /data/mail_outbox
@@ -63,6 +75,11 @@ case "${1:-web}" in
     # OpenSSH uses only the first SetEnv directive; extend that same directive.
     sed "s/^SetEnv .*/& MOONHUB_SSH_READ_IDLE_TIMEOUT_SECONDS=$idle MOONHUB_SSH_READ_MAX_SECONDS=$maximum/" \
       /etc/ssh/moonhub_sshd_config > "$config"
+    if [ -n "${MOONHUB_POSTGRES_CONFIG:-}" ]; then
+      sed -i \
+        -e 's|^AuthorizedKeysCommand /usr/bin/env |&MOONHUB_POSTGRES_CONFIG=/run/moonhub/postgres.json |' \
+        -e 's|^SetEnv .*|& MOONHUB_POSTGRES_CONFIG=/run/moonhub/postgres.json|' "$config"
+    fi
     install -d -m 0700 /var/lib/moonhub/ssh
     key=/var/lib/moonhub/ssh/ssh_host_ed25519_key
     if [ ! -f "$key" ]; then

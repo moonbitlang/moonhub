@@ -9,10 +9,10 @@ pub struct UserSshKey {
 }
 
 ///|
-pub fn user_ssh_keys(
+pub async fn user_ssh_keys(
   pool : @database.Database,
   user : @domain.CurrentUser,
-) -> Array[UserSshKey] raise {
+) -> Array[UserSshKey] {
   pool.with_client(client => {
     client
     .query_all(
@@ -35,11 +35,11 @@ pub fn user_ssh_keys(
 }
 
 ///|
-pub fn own_active_ssh_key(
+pub async fn own_active_ssh_key(
   pool : @database.Database,
   user : @domain.CurrentUser,
   id : Int64,
-) -> UserSshKey raise {
+) -> UserSshKey {
   pool.with_client(client => {
     let row = client.query_opt(
       (
@@ -63,11 +63,11 @@ pub fn own_active_ssh_key(
 }
 
 ///|
-pub fn revoke_own_ssh_key(
+pub async fn revoke_own_ssh_key(
   pool : @database.Database,
   user : @domain.CurrentUser,
   id : Int64,
-) -> Unit raise {
+) -> Unit {
   let changed = pool.with_client(client => {
     client.execute(
       (

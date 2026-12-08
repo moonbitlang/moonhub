@@ -1,9 +1,9 @@
 ///|
-fn capture_call_masks(
+async fn capture_call_masks(
   tx : @database.DbTransaction,
   run_id : Int64,
   attempt_id : Int64,
-) -> Unit raise {
+) -> Unit {
   let run = tx.query_one(
     "SELECT COALESCE(public_run_id,id) AS public_id,EXISTS (SELECT 1 FROM json_each(definition_json,'$.jobs') j WHERE json_type(j.value,'$.reusable_call')='object') AS has_calls FROM pipeline_run WHERE id=?",
     params=[run_id],
@@ -35,7 +35,7 @@ fn capture_call_masks(
       if count >= 4096L {
         ignore(
           tx.execute(
-            "INSERT OR IGNORE INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES(?,'overflow',0)",
+            "INSERT INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES(?,'overflow',0) ON CONFLICT DO NOTHING",
             params=[public_id],
           ),
         )
@@ -43,7 +43,7 @@ fn capture_call_masks(
       }
       count += tx
         .execute(
-          "INSERT OR IGNORE INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES(?,?,?)",
+          "INSERT INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES(?,?,?) ON CONFLICT DO NOTHING",
           params=[
             public_id,
             @identity.hash_token(mask),
@@ -58,11 +58,11 @@ fn capture_call_masks(
 ///|
 // Bound both stored hashes and hashing work. Overflow suppresses an output;
 // it never weakens masking or keeps credentials after attempt cleanup.
-fn filter_aggregate_outputs(
+async fn filter_aggregate_outputs(
   tx : @database.DbTransaction,
   public_id : Int64,
   values : Map[String, String],
-) -> Map[String, String] raise {
+) -> Map[String, String] {
   let masks : Map[Int32, Set[String]] = Map([])
   for
     row in tx.query_all(

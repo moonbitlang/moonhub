@@ -1,5 +1,5 @@
 ///|
-fn record_comparison_test_push(
+async fn record_comparison_test_push(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
@@ -7,7 +7,7 @@ fn record_comparison_test_push(
   old : String,
   new : String,
   confirmation~ : String = "committed",
-) -> Unit raise {
+) -> Unit {
   let key = @identity.random_hex(16)
   let updates = "\{old} \{new} refs/heads/\{branch}\n"
   @repository.record_received_transaction(

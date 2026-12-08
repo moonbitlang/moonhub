@@ -27,7 +27,7 @@ pub async fn prepare_markdown(@database.Database, String, @repository.Repository
 
 pub async fn read(@database.Database, String, @repository.RepositoryScope, @domain.CurrentUser, String) -> Download
 
-pub fn replace_references(@database.DbTransaction, Int64, Int64, ReferenceTarget, String) -> Unit raise
+pub async fn replace_references(@database.DbTransaction, Int64, Int64, ReferenceTarget, String) -> Unit
 
 pub fn start_cleanup_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 

@@ -1,9 +1,9 @@
 ///|
-pub fn require_run_author(
+pub async fn require_run_author(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> @repository.RepositoryScope raise {
+) -> @repository.RepositoryScope {
   let current = @identity.active_user_by_name(pool, actor.name_key)
   guard current.id == actor.id else {
     raise @domain.Unauthorized(message="account changed")

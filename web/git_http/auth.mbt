@@ -26,13 +26,13 @@ fn credential(req : @moonback.Request) -> Credential? raise {
 }
 
 ///|
-fn authorize(
+async fn authorize(
   pool : @database.Database,
   repo : @domain.RepoId,
   credential : Credential?,
   service : Service,
   touch~ : Bool = false,
-) -> (@domain.CurrentUser?, @repository.RepositoryScope) raise {
+) -> (@domain.CurrentUser?, @repository.RepositoryScope) {
   let write = service is ReceivePack
   if credential is Some(credential) {
     let actor = @identity.authenticate_git_token(
