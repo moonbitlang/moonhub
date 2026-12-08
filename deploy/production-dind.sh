@@ -53,6 +53,11 @@ dind_policy_matches() {
 }
 prepare_dind() {
   [ "$DIND_ENABLED" = 1 ] || return 0
+  local expected
+  expected=$(jq -er '.variants[] | select(.selector=="debian-12") | .runner_sha256' "$DIND_MANIFEST")
+  [ "$(sha256sum "$CONTROLLER_STAGE/moonhub-runner" | cut -d ' ' -f 1)" = "$expected" ] || {
+    printf 'Controller binary differs from the Debian release image.\n' >&2; return 1;
+  }
   python3 "$ROOT/deploy/production-dind-release.py" journal --preflight "$DIND_PREFLIGHT" --manifest "$DIND_MANIFEST" --output "$CONTROLLER_STAGE/dind-journal.json"
   DIND_TARGET_IMAGE=$(jq -r .after.config.runner_image "$CONTROLLER_STAGE/dind-journal.json")
   DIND_CURRENT_IMAGE=$(jq -r .before.config.runner_image "$CONTROLLER_STAGE/dind-journal.json")
@@ -64,7 +69,10 @@ prepare_dind() {
     --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json" \
     --images-file "$CONTROLLER_STAGE/dind-imports.json" --protect-file "$CONTROLLER_STAGE/dind-inventory.json"
   while IFS= read -r image; do
-    docker -H "$DIND_SOCKET" pull "$image"
+    if ! docker -H "$DIND_SOCKET" image inspect "$image" >/dev/null 2>&1; then
+      release_auth "${image%%/*}"
+      docker --config "$IMAGE_AUTH_DIR" -H "$DIND_SOCKET" pull "$image"
+    fi
   done < <(jq -r '.variants[].image' "$DIND_MANIFEST")
   python3 "$ROOT/deploy/production-dind-release.py" verify --manifest "$DIND_MANIFEST" --socket "$DIND_SOCKET"
   # Local disposable services and credentials live inside each acceptance container.
@@ -173,10 +181,14 @@ recover_dind() {
   printf 'Recovered DinD bindings and controller; journal: %s\n' "$DIND_BACKUP"
 }
 verify_dind_status() {
+  [ -f "$DIND_STATE/current-release.json" ] || { printf 'No verified release provenance; inspect recovery backup.\n' >&2; return 1; }
+  jq -e --arg revision "$REVISION" --arg image_set "$IMAGE_SET" \
+    '.release.source_sha == $revision and ($image_set == "" or .release.image_set == $image_set)' "$DIND_STATE/current-release.json" >/dev/null || {
+    printf 'Installed DinD release differs from the requested SHA or image set.\n' >&2; return 1;
+  }
   python3 "$ROOT/deploy/production-dind-images.py" headroom \
     --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$DIND_STARTUP_IMAGE" \
     --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json" || return 1
-  [ -f "$DIND_STATE/current-release.json" ] || { printf 'No verified release provenance; inspect recovery backup.\n' >&2; return 1; }
   dind_state verify-release "$(cat "$DIND_STATE/current-release.json")"
   python3 "$ROOT/deploy/production-dind-release.py" verify --manifest <(jq .release "$DIND_STATE/current-release.json") --socket "$DIND_SOCKET"
   local expected

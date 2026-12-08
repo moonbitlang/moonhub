@@ -13,6 +13,7 @@ import tempfile
 SELECTORS = ('debian-12', 'ubuntu-22.04', 'ubuntu-24.04')
 REVISION_LABEL = 'org.opencontainers.image.revision'
 ARGS_LABEL = 'io.moonhub.build.arguments'
+ARGS_JSON_LABEL = 'io.moonhub.build.arguments.json'
 
 
 def docker(*args, host=None):
@@ -45,8 +46,8 @@ def durable(path, value):
 
 
 def build_arguments():
-    return {'MOONBIT_VERSION': os.environ.get('MOONBIT_VERSION', '1.0.0-rc1+3c0520448'),
-            'MOONHUB_USE_CN_MIRRORS': os.environ.get('MOONHUB_USE_CN_MIRRORS', '0')}
+    return {'MOONBIT_VERSION': os.environ.get('MOONBIT_VERSION') or '1.0.0-rc1+3c0520448',
+            'MOONHUB_USE_CN_MIRRORS': os.environ.get('MOONHUB_USE_CN_MIRRORS') or '0'}
 
 
 def fingerprint(arguments=None):
@@ -58,10 +59,10 @@ def variants(preflight):
     return sorted({value['environment']['selector'] for value in preflight['before']['environments'] if value['id'] in ids})
 
 
-def tag(revision, selector):
+def tag(revision, selector, image_set=None):
     if selector not in SELECTORS:
         raise ValueError('Unsupported managed selector')
-    return 'moonhub-runner:' + revision[:12] + ('-' + selector if selector != 'debian-12' else '')
+    return 'moonhub-runner:' + revision[:12] + ('-ci-' + image_set if image_set else '') + ('-' + selector if selector != 'debian-12' else '')
 
 
 def inspect(image, host=None):
@@ -75,7 +76,42 @@ def verify_source(image, revision, host=None, selector=None, arguments=None):
         raise ValueError('Image source, build arguments or platform differs: ' + image)
     if selector and labels.get('io.moonhub.runner.environment') != selector:
         raise ValueError('Image userspace variant label differs: ' + image)
+    if json.loads(labels.get(ARGS_JSON_LABEL, 'null')) != (build_arguments() if arguments is None else arguments):
+        raise ValueError('Image build arguments JSON differs: ' + image)
     return value
+
+
+def sources(revision, images):
+    """Use the artifact's actual arguments, never the production host's settings."""
+    arguments = json.loads((inspect(images[0]).get('Config', {}).get('Labels') or {}).get(ARGS_JSON_LABEL, 'null'))
+    if not isinstance(arguments, dict) or set(arguments) != set(build_arguments()) or any(not isinstance(v, str) or not v for v in arguments.values()):
+        raise ValueError('Missing or invalid image build arguments JSON')
+    for image in images:
+        verify_source(image, revision, arguments=arguments)
+    return arguments
+
+
+def from_images(revision, image_set, preflight, images):
+    required = sorted(set(variants(preflight)) | {'debian-12'})
+    if not re.fullmatch('[1-9][0-9]*-[1-9][0-9]*', image_set or ''):
+        raise ValueError('Invalid CI image set')
+    if not set(required) <= set(images) or not set(images) <= set(SELECTORS):
+        raise ValueError('Missing or unexpected CI release variants')
+    arguments = sources(revision, [images[s]['image'] for s in required])
+    records = []
+    for selector in required:
+        reference, local = images[selector]['image'], images[selector]['local_image']
+        if not re.fullmatch(r'[^\s@]+@sha256:[a-f0-9]{64}', reference) or local != tag(revision, selector, image_set):
+            raise ValueError('Invalid CI digest or batch tag')
+        source = verify_source(reference, revision, selector=selector, arguments=arguments)
+        if inspect(local)['Id'] != source['Id']:
+            raise ValueError('CI local image differs from pinned digest')
+        runner, step = checksums(reference)
+        records.append({'selector': selector, 'architecture': 'x64', 'platform': 'linux/amd64',
+                        'image': reference, 'local_image': local, 'source_sha': revision,
+                        'build_arguments': dict(arguments, **({'UBUNTU_VERSION': selector.removeprefix('ubuntu-')} if selector.startswith('ubuntu-') else {})),
+                        'runner_sha256': runner, 'step_sha256': step, 'image_id': source['Id']})
+    return {'format': 1, 'source_sha': revision, 'image_set': image_set, 'build_arguments': arguments, 'variants': records}
 
 
 def checksums(image, host=None):
@@ -89,7 +125,7 @@ def checksums(image, host=None):
 
 
 def bake(context, revision, preflight):
-    labels = {REVISION_LABEL: revision, ARGS_LABEL: fingerprint()}
+    labels = {REVISION_LABEL: revision, ARGS_LABEL: fingerprint(), ARGS_JSON_LABEL: json.dumps(build_arguments(), sort_keys=True)}
     targets = {}
     for selector in variants(preflight):
         if selector == 'debian-12':
@@ -146,6 +182,8 @@ def journal(preflight, release):
 def verify_release(release, host):
     if release.get('format') != 1 or not re.fullmatch('[a-f0-9]{40}', release.get('source_sha', '')) or not isinstance(release.get('build_arguments'), dict):
         raise ValueError('Invalid release provenance')
+    if 'image_set' in release and not re.fullmatch('[1-9][0-9]*-[1-9][0-9]*', release['image_set']):
+        raise ValueError('Invalid release image set')
     values = release.get('variants', [])
     selectors = [value['selector'] for value in values]
     if not values or 'debian-12' not in selectors or len(selectors) != len(set(selectors)):
@@ -163,7 +201,7 @@ def verify_release(release, host):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['policy', 'fingerprint', 'bake', 'cache', 'publish', 'journal', 'verify', 'durable', 'sync-recovery'])
+    parser.add_argument('operation', choices=['policy', 'fingerprint', 'arguments', 'sources', 'from-images', 'bake', 'cache', 'publish', 'journal', 'verify', 'durable', 'sync-recovery'])
     parser.add_argument('--preflight')
     parser.add_argument('--manifest')
     parser.add_argument('--output')
@@ -172,6 +210,8 @@ def main():
     parser.add_argument('--context')
     parser.add_argument('--socket')
     parser.add_argument('--policy')
+    parser.add_argument('--images')
+    parser.add_argument('--image-set')
     args = parser.parse_args()
     if args.operation == 'policy':
         if not args.policy:
@@ -183,6 +223,9 @@ def main():
         return
     if args.operation == 'fingerprint':
         print(fingerprint())
+        return
+    if args.operation == 'arguments':
+        print(json.dumps(build_arguments(), sort_keys=True))
         return
     if args.operation == 'sync-recovery':
         for name in ['journal.json', 'controller.service', 'moonhub-runner', 'candidate.service', 'candidate-runner']:
@@ -198,9 +241,15 @@ def main():
         durable(args.output, json.load(sys.stdin))
         return
     preflight = read(args.preflight) if args.preflight else None
-    if args.operation in ['bake', 'cache', 'publish'] and not re.fullmatch('[0-9a-f]{40}', args.revision or ''):
+    if args.operation in ['bake', 'cache', 'publish', 'sources', 'from-images'] and not re.fullmatch('[0-9a-f]{40}', args.revision or ''):
         raise ValueError('Expected a full source SHA')
-    if args.operation == 'bake':
+    if args.operation == 'sources':
+        print(json.dumps(sources(args.revision, json.loads(args.images)), sort_keys=True))
+    elif args.operation == 'from-images':
+        if not re.fullmatch('[1-9][0-9]*-[1-9][0-9]*', args.image_set or ''):
+            raise ValueError('Expected a CI image set')
+        durable(args.output, from_images(args.revision, args.image_set, preflight, read(args.images)))
+    elif args.operation == 'bake':
         print(json.dumps({'target': bake(args.context, args.revision, preflight)}))
     elif args.operation == 'cache':
         for selector in sorted(set(variants(preflight)) | {'debian-12'}):

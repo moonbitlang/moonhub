@@ -37,6 +37,9 @@ from the candidate's Git archive with the same Bake recipe as production. It
 loads those images into the CI runner's local Docker store, tests HTTP and Git
 SSH on the Web/SSH image, and checks the tools in the Debian runner image. It
 also checks the Ubuntu runner environments, including job-local Docker.
+The managed-image acceptance step tests all three real distribution images and
+reuses the Debian production image. Release archives contain five images: Web,
+Controller, Debian 12 Runner and Ubuntu 22.04/24.04 Runners.
 With `RELEASE_IMAGE_PUBLISH=1`, a separate job in the protected `release-images`
 environment publishes the tested image archive to ECR. See
 [the rollout guide](../deploy/github-cd.md#opt-in-release-images-from-ci).

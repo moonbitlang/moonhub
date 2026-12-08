@@ -28,7 +28,7 @@ class ReleaseTest(unittest.TestCase):
             self.images[release.tag(self.sha, selector)] = {
                 'Id': 'sha256:' + str(index) * 64, 'Os': 'linux', 'Architecture': 'amd64',
                 'RepoDigests': [self.repository + '@sha256:' + str(index) * 64],
-                'Config': {'Labels': {release.REVISION_LABEL: self.sha, release.ARGS_LABEL: release.fingerprint(),
+                'Config': {'Labels': {release.REVISION_LABEL: self.sha, release.ARGS_LABEL: release.fingerprint(), release.ARGS_JSON_LABEL: json.dumps(release.build_arguments()),
                                       'io.moonhub.runner.environment': selector}}}
         self.pushes = []
 
@@ -91,6 +91,57 @@ class ReleaseTest(unittest.TestCase):
             del self.images[image]
             with self.assertRaises(subprocess.CalledProcessError):
                 release.manifest(self.sha, self.repository, self.preflight)
+
+    def ci_images(self, image_set='123-2'):
+        mapping = {}
+        for selector in release.SELECTORS:
+            value = copy.deepcopy(self.images[release.tag(self.sha, selector)])
+            reference = value['RepoDigests'][0]
+            local = release.tag(self.sha, selector, image_set)
+            self.images[reference] = value
+            self.images[local] = value
+            mapping[selector] = dict(image=reference, local_image=local)
+        return mapping
+
+    def test_ci_manifest_uses_artifact_arguments_and_pins_batch_and_checksums(self):
+        mapping = self.ci_images()
+        with patch.object(release, 'docker', self.docker), patch.dict(os.environ, {'MOONBIT_VERSION': 'host-differs', 'MOONHUB_USE_CN_MIRRORS': '1'}):
+            value = release.from_images(self.sha, '123-2', self.preflight, mapping)
+            self.assertEqual(value['image_set'], '123-2')
+            self.assertEqual(value['build_arguments']['MOONHUB_USE_CN_MIRRORS'], '0')
+            self.assertEqual(len(value['variants']), 3)
+            release.verify_release(value, 'unix:///dind.sock')
+            for variant in value['variants']:
+                self.assertIn('-ci-123-2', variant['local_image'])
+                self.assertEqual(variant['runner_sha256'], 'b' * 64)
+
+    def test_ci_rejects_missing_variant_wrong_batch_source_arguments_and_alias(self):
+        mapping = self.ci_images()
+        with patch.object(release, 'docker', self.docker):
+            with self.assertRaises(ValueError):
+                release.from_images(self.sha, '123-2', self.preflight, {'debian-12': mapping['debian-12']})
+            for batch in ['345-1', 'invalid']:
+                with self.assertRaises(ValueError):
+                    release.from_images(self.sha, batch, self.preflight, mapping)
+            target = mapping['ubuntu-22.04']['image']
+            original = copy.deepcopy(self.images[target])
+            for field in [release.REVISION_LABEL, release.ARGS_LABEL, release.ARGS_JSON_LABEL, 'io.moonhub.runner.environment']:
+                self.images[target] = copy.deepcopy(original)
+                self.images[target]['Config']['Labels'][field] = 'null' if field == release.ARGS_JSON_LABEL else 'wrong'
+                with self.assertRaises(ValueError):
+                    release.from_images(self.sha, '123-2', self.preflight, mapping)
+            self.images[target] = original
+            self.images[mapping['debian-12']['local_image']] = dict(original, Id='wrong-alias')
+            with self.assertRaisesRegex(ValueError, 'local image differs'):
+                release.from_images(self.sha, '123-2', self.preflight, mapping)
+
+    def test_ci_explicit_fixed_policy_only_needs_debian_provenance(self):
+        mapping = self.ci_images()
+        self.preflight['managed'] = []
+        with patch.object(release, 'docker', self.docker):
+            value = release.from_images(self.sha, '123-2', self.preflight, {'debian-12': mapping['debian-12']})
+            self.assertEqual([v['selector'] for v in value['variants']], ['debian-12'])
+            self.assertEqual(release.journal(self.preflight, value)['after'], self.preflight['before'])
 
     def test_partial_publication_does_not_replace_durable_release_manifest(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -163,6 +163,13 @@ full source SHA, build arguments, userspace label and platform. Before pausing
 production, deployment pushes every variant, records its registry digest, source
 SHA, actual build arguments and runner/step-launcher SHA-256 checksums in a private
 release manifest, and pulls those exact digests into the actual DinD daemon.
+CI image mode reads the build arguments from `io.moonhub.build.arguments.json`
+and verifies their fingerprint against `io.moonhub.build.arguments`. It prepares
+the ownership policy's variants from the selected CI batch, plus Debian for
+controller provenance, and uses the same acceptance and recovery flow below.
+Before pausing services it also compares the staged Controller binary with the
+Debian manifest checksum. The independent daemon reuses temporary ECR credentials
+only when a digest needs pulling. See [CI image batches](github-cd.md#opt-in-release-images-from-ci).
 It verifies all image contents and runs `scripts/managed-image-acceptance.py` for
 each variant. Acceptance uses an isolated non-root PID 1 runner, temporary
 workspace, one-use credential and an in-container loopback service with networking

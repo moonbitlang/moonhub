@@ -18,13 +18,14 @@ git -c tar.umask=0022 archive "$revision" | (umask 022; tar -xf - -C "$context")
 
 jq -n --arg context "$context" --arg revision "$revision" --arg release "$release" \
   --arg fingerprint "$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint)" \
+  --arg arguments "$(python3 "$ROOT/deploy/production-dind-release.py" arguments)" \
   --arg cn "${MOONHUB_USE_CN_MIRRORS:-0}" --arg moon "${MOONBIT_VERSION:-}" '
   def app($target; $tag): {
     context: $context, dockerfile: "Dockerfile", target: $target,
     contexts: {"moonhub-base:local": "target:dependency-base"},
     args: {MOONHUB_BASE_IMAGE: "moonhub-base:local"},
     platforms: ["linux/amd64"], tags: [$tag], output: ["type=docker"],
-    labels: {"org.opencontainers.image.revision": $revision, "io.moonhub.build.arguments": $fingerprint}
+    labels: {"org.opencontainers.image.revision": $revision, "io.moonhub.build.arguments": $fingerprint, "io.moonhub.build.arguments.json": $arguments}
   };
   {
     group: {default: {targets: ["web", "runner", "controller"]}},

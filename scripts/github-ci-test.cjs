@@ -168,9 +168,9 @@ esac
     const result = publish();
     assert.equal(result.status, 0, result.stderr);
     const commands = fs.readFileSync(log, 'utf8').trimEnd().split('\n');
-    assert.equal(commands.filter(line => line.startsWith('image inspect ')).length, 3);
+    assert.equal(commands.filter(line => line.startsWith('image inspect ')).length, 5);
     assert.deepEqual(commands.filter(line => line.startsWith('push ')), ['web', 'runner', 'controller']
-      .map(role => `push ${prefix}/${role}:${sha}-123-2`));
+      .map(role => `push ${prefix}/${role}:${sha}-123-2`).concat(['22.04','24.04'].map(version=>`push ${prefix}/runner:${sha}-123-2-ubuntu-${version}`)));
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
@@ -258,7 +258,7 @@ test('managed-image acceptance is path-triggered on PRs and included in the exis
   assert.match(workflow,/git diff --name-only "\$BASE_SHA" HEAD/);
   assert.match(workflow,/Dockerfile deploy\/ scripts\/ runner\/ provider\/ pipeline\//);
   assert.match(workflow,/run: bash scripts\/managed-images-ci.sh/);
-  assert.match(ci,/name: Accept managed DinD images\n        run: bash scripts\/managed-images-ci.sh/);
+  assert.match(ci,/name: Accept managed DinD images\n        run: MOONHUB_MANAGED_REUSE_DEBIAN=1 bash scripts\/managed-images-ci.sh/);
   for(const test of ['production-deploy-test.cjs','production-dind-test.cjs','production-managed-dind-test.cjs']) {
     assert.ok(development.includes('scripts/'+test));assert.ok(ci.includes('scripts/'+test));
   }

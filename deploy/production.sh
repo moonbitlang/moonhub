@@ -81,6 +81,11 @@ clean_checkout() {
   [ -z "$(git status --porcelain --untracked-files=normal)" ] || { printf 'Refusing dirty source checkout.\n' >&2; return 1; }
 }
 matching_images() {
+  if [ -n "$IMAGE_SET" ]; then
+    python3 "$ROOT/deploy/production-dind-release.py" sources --revision "$REVISION" \
+      --images "$(jq -nc --arg w "$WEB_IMAGE" --arg r "$LOCAL_RUNNER_IMAGE" --arg c "$CONTROLLER_IMAGE" '[$w,$r,$c]')" >/dev/null
+    return
+  fi
   local image fingerprint
   fingerprint=$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint)
   for image in "$WEB_IMAGE" "$LOCAL_RUNNER_IMAGE" "$CONTROLLER_IMAGE"; do
@@ -137,57 +142,86 @@ publish() {
     python3 "$ROOT/deploy/production-dind-release.py" publish --revision "$REVISION" --repository "$MOONHUB_ECR_REPOSITORY" --preflight "$DIND_PREFLIGHT" --output "$DIND_MANIFEST"
   fi
 }
+release_auth() {
+  [ -z "$IMAGE_AUTH_DIR" ] || return 0
+  IMAGE_AUTH_DIR=$(mktemp -d /tmp/moonhub-release-auth.XXXXXX)
+  "$AWS" ecr get-login-password --region "$MOONHUB_AWS_REGION" | \
+    docker --config "$IMAGE_AUTH_DIR" login --username AWS --password-stdin "$1"
+}
 pull_release() {
   local prefix=${MOONHUB_RELEASE_ECR_PREFIX:?Set the release ECR prefix in production.env}
   [[ "$prefix" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/moonhub-release$ ]] || {
     printf 'Invalid release ECR prefix.\n' >&2; return 1;
   }
+  clean_checkout
+  preflight_dind
   local registry=${prefix%%/*} repository_prefix=${prefix#*/}
   local receipt_dir=$STATE/release-images receipt tag=$REVISION-$IMAGE_SET
   receipt=$receipt_dir/$tag.json
-  local name digest reference local_image
-  local format='{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
+  install -d -m 700 "$receipt_dir"
+  IMAGE_RECEIPT_STAGE=$(mktemp "$receipt_dir/.release.XXXXXX")
+  if [ -f "$receipt" ]; then
+    jq -e --arg prefix "$prefix" --arg tag "$tag" \
+      'select(.prefix == $prefix and .tag == $tag and ((.environment_digests["debian-12"] // .digests.runner) == .digests.runner)) | .environment_digests //= {}' "$receipt" > "$IMAGE_RECEIPT_STAGE"
+  else
+    jq -n --arg prefix "$prefix" --arg tag "$tag" \
+      '{prefix:$prefix,tag:$tag,digests:{},environment_digests:{}}' > "$IMAGE_RECEIPT_STAGE"
+  fi
+  local name digest reference selector repository remote_tag i
+  local -a names=(web runner controller) selectors=('' debian-12 '')
   local -a references=() local_images=("$WEB_IMAGE" "$LOCAL_RUNNER_IMAGE" "$CONTROLLER_IMAGE")
-  clean_checkout
-  for name in web runner controller; do
-    if [ -f "$receipt" ]; then
-      digest=$(jq -er --arg prefix "$prefix" --arg tag "$tag" --arg name "$name" \
-        'select(.prefix == $prefix and .tag == $tag) | .digests[$name]' "$receipt")
+  if [ "$DIND_ENABLED" = 1 ]; then
+    local required_selectors
+    required_selectors=$(jq -r '. as $p | [.before.environments[] | select(.id as $id | $p.managed | index($id)) | .environment.selector] | unique[] | select(. != "debian-12")' "$DIND_PREFLIGHT")
+    while IFS= read -r selector; do
+      [ -n "$selector" ] || continue
+      names+=(runner)
+      selectors+=("$selector")
+      local_images+=("$LOCAL_RUNNER_IMAGE-$selector")
+    done <<< "$required_selectors"
+  fi
+  for i in "${!names[@]}"; do
+    name=${names[i]}; selector=${selectors[i]}; repository=$repository_prefix/$name; remote_tag=$tag
+    if [ "$i" -lt 3 ]; then
+      digest=$(jq -r --arg name "$name" '.digests[$name] // empty' "$IMAGE_RECEIPT_STAGE")
+      # An existing receipt must pin all original images; only variants may be backfilled.
+      [ ! -f "$receipt" ] || [ -n "$digest" ] || return 1
     else
+      remote_tag=$tag-$selector
+      digest=$(jq -r --arg selector "$selector" '.environment_digests[$selector] // empty' "$IMAGE_RECEIPT_STAGE")
+    fi
+    if [ -z "$digest" ]; then
       digest=$("$AWS" ecr describe-images --no-paginate --region "$MOONHUB_AWS_REGION" \
-        --registry-id "${registry%%.*}" --repository-name "$repository_prefix/$name" --image-ids "imageTag=$tag" \
+        --registry-id "${registry%%.*}" --repository-name "$repository" --image-ids "imageTag=$remote_tag" \
         --query 'imageDetails[0].imageDigest' --output text)
     fi
-    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf 'Invalid %s release digest.\n' "$name" >&2; return 1; }
+    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf 'Invalid %s release digest.\n' "$remote_tag" >&2; return 1; }
     reference=$prefix/$name@$digest
     if ! docker image inspect "$reference" >/dev/null 2>&1; then
-      if [ -z "$IMAGE_AUTH_DIR" ]; then
-        IMAGE_AUTH_DIR=$(mktemp -d /tmp/moonhub-release-auth.XXXXXX)
-        "$AWS" ecr get-login-password --region "$MOONHUB_AWS_REGION" | \
-          docker --config "$IMAGE_AUTH_DIR" login --username AWS --password-stdin "$registry"
-      fi
+      release_auth "$registry"
       docker --config "$IMAGE_AUTH_DIR" pull --platform linux/amd64 "$reference"
     fi
-    [ "$(docker image inspect -f "$format" "$reference")" = "linux/amd64 $REVISION" ] || {
-      printf 'Release image platform or source revision does not match: %s\n' "$reference" >&2; return 1;
-    }
     references+=("$reference")
+    local updated
+    updated=$(jq --arg name "$name" --arg selector "$selector" --arg digest "$digest" --argjson original "$((i < 3))" \
+      'if $original == 1 then .digests[$name]=$digest else . end | if $selector != "" then .environment_digests[$selector]=$digest else . end' "$IMAGE_RECEIPT_STAGE")
+    printf '%s\n' "$updated" > "$IMAGE_RECEIPT_STAGE"
   done
-  if [ ! -f "$receipt" ]; then
-    install -d -m 700 "$receipt_dir"
-    IMAGE_RECEIPT_STAGE=$(mktemp "$receipt_dir/.release.XXXXXX")
-    jq -n --arg prefix "$prefix" --arg tag "$tag" --arg web "${references[0]#*@}" \
-      --arg runner "${references[1]#*@}" --arg controller "${references[2]#*@}" \
-      '{prefix: $prefix, tag: $tag, digests: {web: $web, runner: $runner, controller: $controller}}' > "$IMAGE_RECEIPT_STAGE"
-    mv "$IMAGE_RECEIPT_STAGE" "$receipt"
-    IMAGE_RECEIPT_STAGE=''
-  fi
-  local i
+  python3 "$ROOT/deploy/production-dind-release.py" sources --revision "$REVISION" \
+    --images "$(printf '%s\n' "${references[@]}" | jq -Rsc 'split("\n")[:-1]')" >/dev/null
   for i in "${!references[@]}"; do
-    local_image=${local_images[i]}
-    docker tag "${references[i]}" "$local_image"
-    printf 'Prepared %s from %s\n' "$local_image" "${references[i]}"
+    docker tag "${references[i]}" "${local_images[i]}"
+    printf 'Prepared %s from %s\n' "${local_images[i]}" "${references[i]}"
   done
+  if [ "$DIND_ENABLED" = 1 ]; then
+    DIND_MANIFEST=$DIND_STATE/release-$REVISION-ci-$IMAGE_SET.json
+    python3 "$ROOT/deploy/production-dind-release.py" from-images --revision "$REVISION" --image-set "$IMAGE_SET" \
+      --preflight "$DIND_PREFLIGHT" --output "$DIND_MANIFEST" --images <(jq --arg prefix "$prefix" --arg local "$LOCAL_RUNNER_IMAGE" \
+      '.environment_digests | with_entries(.value={image:($prefix+"/runner@"+.value),local_image:($local+(if .key=="debian-12" then "" else "-"+.key end))})' "$IMAGE_RECEIPT_STAGE")
+  fi
+  python3 "$ROOT/deploy/production-dind-release.py" durable --output "$receipt" < "$IMAGE_RECEIPT_STAGE"
+  rm -f "$IMAGE_RECEIPT_STAGE"
+  IMAGE_RECEIPT_STAGE=''
   TASK_IMAGE=${references[1]}
 }
 web_deploy() {
@@ -376,7 +410,6 @@ case "${1:-help}" in
     systemctl show "$SERVICE" -p ActiveState -p SubState
     discover_dind
     if [ "$DIND_ENABLED" = 1 ]; then
-      DIND_MANIFEST=$DIND_STATE/release-$REVISION-$(python3 "$ROOT/deploy/production-dind-release.py" fingerprint).json
       [ ! -f "$DIND_STATE/pending-release.json" ] || { printf 'Unfinished DinD recovery: %s/pending-release.json\n' "$DIND_STATE" >&2; exit 1; }
       verify_dind_status
     fi

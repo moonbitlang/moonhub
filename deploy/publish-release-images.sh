@@ -12,8 +12,10 @@ prefix=${RELEASE_ECR_PREFIX:?Set the release ECR prefix in the publishing enviro
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 tag=$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
 release=${GITHUB_SHA:0:12}
-sources=("moonhub:$release" "moonhub-runner:$release" "moonhub-controller:$release")
+sources=("moonhub:$release" "moonhub-runner:$release" "moonhub-controller:$release" "moonhub-runner:$release-ubuntu-22.04" "moonhub-runner:$release-ubuntu-24.04")
 repositories=(web runner controller)
+destinations=(web runner controller runner runner)
+suffixes=('' '' '' -ubuntu-22.04 -ubuntu-24.04)
 format='{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
 for image in "${sources[@]}"; do
   test "$(docker image inspect -f "$format" "$image")" = "linux/amd64 $GITHUB_SHA"
@@ -31,7 +33,7 @@ DOCKER_CONFIG=$(mktemp -d)
 trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
 aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
 for i in "${!sources[@]}"; do
-  destination=$prefix/${repositories[i]}:$tag
+  destination=$prefix/${destinations[i]}:$tag${suffixes[i]}
   docker tag "${sources[i]}" "$destination"
   docker push "$destination"
 done
