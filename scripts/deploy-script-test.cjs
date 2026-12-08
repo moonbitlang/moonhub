@@ -131,6 +131,7 @@ try {
   const storageValidation = result.commands.findIndex(line => line.includes('storage-check'));
   assert.ok(storageValidation >= 0 && storageValidation < result.commands.findIndex(line => / stop$/.test(line)));
   assert.ok(result.commands[storageValidation].includes('--network none --read-only'));
+  assert.ok(result.commands[storageValidation].includes('--user git'));
   const storageBundle = path.join(storageRoot, fs.readdirSync(storageRoot).find(name => !name.startsWith('.')));
   const storageSaved = JSON.parse(fs.readFileSync(path.join(storageBundle, 'compose.json')));
   assert.ok(storageSaved.services.web.volumes.some(v => v.target === '/run/secrets/blob_storage' && v.read_only));

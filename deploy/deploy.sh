@@ -228,6 +228,7 @@ validate_oidc() {
 validate_storage() {
   [ -n "$STORAGE_FILE" ] || return 0
   docker run --rm --network none --read-only --pids-limit 64 --memory 256m --cpus 1 \
+    --user git \
     --mount "type=bind,src=$STORAGE_FILE,dst=/run/secrets/blob_storage,readonly" \
     --entrypoint moonhub "$RUNTIME_IMAGE" storage-check /run/secrets/blob_storage
 }

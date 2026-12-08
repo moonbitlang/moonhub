@@ -13,7 +13,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 context=$stage/source
 mkdir "$context"
-git archive "$revision" | tar -xf - -C "$context"
+# Keep the staging directory private while preserving service-readable source files.
+git archive "$revision" | (umask 022; tar -xf - -C "$context")
 
 jq -n --arg context "$context" --arg revision "$revision" --arg release "$release" \
   --arg cn "${MOONHUB_USE_CN_MIRRORS:-0}" --arg moon "${MOONBIT_VERSION:-}" '

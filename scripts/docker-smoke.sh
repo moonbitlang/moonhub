@@ -8,16 +8,26 @@ project="moonhub-smoke-$(date +%s)-$$"
 export MOONHUB_SMOKE_SECRET="$tmp/root_password"
 export MOONHUB_SSH_IMPORT_DIR="$tmp/ssh-import"
 export MOONHUB_OIDC_CONFIG_FILE="$tmp/workflow-oidc.json"
+export MOONHUB_STORAGE_CONFIG_FILE="$tmp/storage.json"
 mkdir -p "$MOONHUB_SSH_IMPORT_DIR"
 printf '%s\n' 'bootstrapSmokePassword123' > "$MOONHUB_SMOKE_SECRET"
 chmod 600 "$MOONHUB_SMOKE_SECRET"
+cat > "$MOONHUB_STORAGE_CONFIG_FILE" <<'JSON'
+{
+  "artifacts": "smoke",
+  "caches": "smoke",
+  "backends": {"smoke": {"type": "s3", "region": "us-west-2", "bucket": "moonhub-smoke", "prefix": "ci"}}
+}
+JSON
+chmod 644 "$MOONHUB_STORAGE_CONFIG_FILE"
 node - "$MOONHUB_OIDC_CONFIG_FILE" <<'JS'
 const fs = require('node:fs'), crypto = require('node:crypto');
 const {privateKey} = crypto.generateKeyPairSync('rsa', {modulusLength:2048});
 fs.writeFileSync(process.argv[2], JSON.stringify({issuer:'https://issuer.example',private_key:privateKey.export({type:'pkcs8',format:'pem'})}), {mode:0o600});
 JS
 compose=(docker compose --env-file /dev/null --project-name "$project"
-  -f "$repo/compose.yaml" -f "$repo/deploy/compose.smoke.yaml" -f "$repo/deploy/compose.oidc.yaml")
+  -f "$repo/compose.yaml" -f "$repo/deploy/compose.smoke.yaml" -f "$repo/deploy/compose.oidc.yaml"
+  -f "$repo/deploy/compose.storage.yaml")
 
 cleanup() {
   result=$?
