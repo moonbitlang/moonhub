@@ -47,10 +47,9 @@ jobs:
     name: Docker SSH
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: ${{ github.repository == 'moonbitlang/moonhub' && vars.RELEASE_IMAGE_PUBLISH == '1' && 'release-images' || 'release-validation' }}
-    permissions:
-      contents: read
-      id-token: write
+    outputs:
+      image-artifact: ${{ steps.upload-images.outputs.artifact-id }}
+      image-checksum: ${{ steps.pack-images.outputs.checksum }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -90,13 +89,61 @@ jobs:
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...development" --jq .status)
           test "$status" = ahead || test "$status" = identical
           echo 'eligible=true' >> "$GITHUB_OUTPUT"
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - name: Package tested release images
+        id: pack-images
         if: steps.publish.outputs.eligible == 'true'
+        run: |
+          set -o pipefail
+          release=${GITHUB_SHA:0:12}
+          docker save "moonhub:$release" "moonhub-runner:$release" "moonhub-controller:$release" \
+            | gzip -1 > "$RUNNER_TEMP/release-images.tar.gz"
+          checksum=$(sha256sum "$RUNNER_TEMP/release-images.tar.gz")
+          echo "checksum=${checksum%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload-images
+        if: steps.publish.outputs.eligible == 'true'
+        with:
+          name: release-images-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-images.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish-images:
+    name: Publish release images
+    if: github.repository == 'moonbitlang/moonhub' && vars.RELEASE_IMAGE_PUBLISH == '1'
+    needs: docker-ssh
+    environment: release-images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Require the tested artifact ID
+        env:
+          IMAGE_ARTIFACT: ${{ needs.docker-ssh.outputs.image-artifact }}
+        run: '[[ "$IMAGE_ARTIFACT" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          artifact-ids: ${{ needs.docker-ssh.outputs.image-artifact }}
+          path: ${{ runner.temp }}/tested-release
+      - name: Load the tested images
+        env:
+          IMAGE_CHECKSUM: ${{ needs.docker-ssh.outputs.image-checksum }}
+        run: |
+          [[ "$IMAGE_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          archive=$RUNNER_TEMP/tested-release/release-images.tar.gz
+          printf '%s  %s\n' "$IMAGE_CHECKSUM" "$archive" | sha256sum --check --strict
+          docker load --input "$archive"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.AWS_RELEASE_IMAGE_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - name: Publish release images to ECR
-        if: steps.publish.outputs.eligible == 'true'
         env:
           RELEASE_ECR_PREFIX: ${{ vars.RELEASE_ECR_PREFIX }}
         run: bash deploy/publish-release-images.sh
@@ -270,7 +317,7 @@ jobs:
   required:
     name: CI required
     if: ${{ always() }}
-    needs: [self-check, docker-ssh, windows-runner, macos-runner, frontend, build-deploy-regressions]
+    needs: [self-check, docker-ssh, windows-runner, macos-runner, frontend, build-deploy-regressions, publish-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -289,6 +336,12 @@ jobs:
           test "$MACOS_RUNNER_RESULT" = success
           test "$FRONTEND_RESULT" = success
           test "$BUILD_DEPLOY_RESULT" = success
+
+      - name: Require ECR publication when enabled
+        if: github.repository == 'moonbitlang/moonhub' && vars.RELEASE_IMAGE_PUBLISH == '1'
+        env:
+          PUBLISH_RESULT: ${{ needs.publish-images.result }}
+        run: test "$PUBLISH_RESULT" = success
 
       - name: Require a commit from development
         if: github.event.repository.default_branch != 'master'

@@ -17,7 +17,7 @@ test('the actual aggregate gate rejects every non-success combination', () => {
   const jobs = ['self-check', 'docker-ssh', 'windows-runner', 'macos-runner', 'frontend', 'build-deploy-regressions'];
   const variables = ['SELF_CHECK_RESULT', 'DOCKER_SSH_RESULT', 'WINDOWS_RUNNER_RESULT', 'MACOS_RUNNER_RESULT', 'FRONTEND_RESULT', 'BUILD_DEPLOY_RESULT'];
   const dependencies = ci.match(/name: CI required\n    if: \$\{\{ always\(\) \}\}\n    needs: \[([^\]]+)\]/)?.[1];
-  assert.deepEqual(dependencies?.split(', '), jobs);
+  assert.deepEqual(dependencies?.split(', '), [...jobs, 'publish-images']);
   for (const [index, job] of jobs.entries()) {
     assert.ok(ci.includes(`${variables[index]}: \${{ needs.${job}.result }}`), `missing result for ${job}`);
   }
@@ -31,6 +31,7 @@ test('the actual aggregate gate rejects every non-success combination', () => {
     });
     assert.equal(result.status === 0, combination.every(value => value === 'success'), combination.join('/'));
   }
+  assert.match(ci, /- name: Require ECR publication when enabled\n\s+if: .*vars\.RELEASE_IMAGE_PUBLISH == '1'\n\s+env:\n\s+PUBLISH_RESULT: \$\{\{ needs\.publish-images\.result \}\}\n\s+run: test "\$PUBLISH_RESULT" = success/);
 });
 
 test('additional checks run alongside the standard jobs on the calling commit', () => {
@@ -65,12 +66,15 @@ test('only production pushes or manual retries can deploy after release verifica
   assert.match(ci, /on:\n  push:\n    branches: \['codex\/release\/\*\*'\]/);
   assert.match(ci, /Require a commit from development[\s\S]*compare\/\$GITHUB_SHA\.\.\.development/);
   assert.doesNotMatch(ci, /uses: .*deploy\.yml/);
-  const docker = ci.match(/^  docker-ssh:\n([\s\S]*?)(?=^  windows-runner:)/m)?.[1];
+  const docker = ci.match(/^  docker-ssh:\n([\s\S]*?)(?=^  publish-images:)/m)?.[1];
+  const publish = ci.match(/^  publish-images:\n([\s\S]*?)(?=^  windows-runner:)/m)?.[1];
   assert.ok(docker);
+  assert.ok(publish);
   assert.equal([...ci.matchAll(/id-token: write/g)].length, 1);
-  assert.match(docker, /environment: .*RELEASE_IMAGE_PUBLISH.*'release-images'.*'release-validation'/);
-  assert.match(docker, /id-token: write/);
-  assert.match(docker, /Verify Ubuntu and Debian runner tools[\s\S]*Check publication eligibility[\s\S]*Publish release images to ECR/);
+  assert.doesNotMatch(docker, /id-token: write|configure-aws-credentials/);
+  assert.match(docker, /Verify Ubuntu and Debian runner tools[\s\S]*Check publication eligibility[\s\S]*docker save[\s\S]*actions\/upload-artifact@/);
+  assert.match(publish, /needs: docker-ssh\n\s+environment: release-images/);
+  assert.match(publish, /id-token: write[\s\S]*artifact-ids: \$\{\{ needs\.docker-ssh\.outputs\.image-artifact \}\}[\s\S]*sha256sum --check --strict[\s\S]*docker load[\s\S]*configure-aws-credentials[\s\S]*Publish release images to ECR/);
   assert.match(deploy, /on:\n  workflow_call:/);
   assert.doesNotMatch(deploy, /^  (push|pull_request|workflow_dispatch):/m);
   assert.doesNotMatch(deploy, /^\s+ref:/m, 'deployment must check out the production push commit');

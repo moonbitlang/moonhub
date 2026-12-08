@@ -37,8 +37,9 @@ from the candidate's Git archive with the same Bake recipe as production. It
 loads those images into the CI runner's local Docker store, tests HTTP and Git
 SSH on the Web/SSH image, and checks the tools in the Debian runner image. It
 also checks the Ubuntu runner environments, including job-local Docker.
-The protected `release-images` environment can publish the tested images to ECR
-when `RELEASE_IMAGE_PUBLISH=1`. See [the rollout guide](../deploy/github-cd.md#opt-in-release-images-from-ci).
+With `RELEASE_IMAGE_PUBLISH=1`, a separate job in the protected `release-images`
+environment publishes the tested image archive to ECR. See
+[the rollout guide](../deploy/github-cd.md#opt-in-release-images-from-ci).
 
 `Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
 the Windows worker and legacy task image and verify shells, Actions, process
@@ -90,8 +91,8 @@ end-to-end scripts remain opt-in; these jobs do not invoke them.
 Both long-lived branches require an up-to-date PR, source-specific checks from
 GitHub Actions, linear history and no force pushes, deletions or administrator
 bypass. `Development required` protects `development`. `CI required` protects
-`production` and accepts only success from all six jobs and a SHA reachable from
-`development`.
+`production` and accepts only success from all six checks and a SHA reachable
+from `development`. It also requires ECR publication when enabled.
 
 1. Pin the current `development` commit on a new release branch. Replace the
    example name with a unique release name.

@@ -47,9 +47,9 @@ jobs:
               --jq '.jobs[] | select(.name == "CI required" and .conclusion == "success") | .name')
             [ "$checks" = "CI required" ] || continue
             if [ "${PRODUCTION_IMAGE_SOURCE:-ec2}" = ci ]; then
-              # A partial rerun can keep the Docker job from a previous attempt.
+              # A partial rerun can keep the publisher from a previous attempt.
               jobs=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
-                -f filter=all --jq '.jobs[] | select(.name == "Docker SSH") | [.run_attempt,
+                -f filter=all --jq '.jobs[] | select(.name == "Publish release images") | [.run_attempt,
                   (.conclusion == "success" and any(.steps[]; .name == "Publish release images to ECR" and .conclusion == "success"))] | @tsv')
               latest=$(sort -k1,1nr <<< "$jobs" | sed -n '1p')
               read -r attempt published <<< "$latest"

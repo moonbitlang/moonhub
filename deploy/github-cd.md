@@ -35,10 +35,12 @@ production. Use the same ECR prefix in release CI and on the target host.
    layer upload, layer availability, `DescribeRepositories` and `PutImage` actions
    scoped to the three release repositories. Configure `AWS_RELEASE_IMAGE_ROLE_ARN`,
    `AWS_REGION` and `RELEASE_ECR_PREFIX` in that environment, then set the repository variable
-   `RELEASE_IMAGE_PUBLISH=1`. A successful `Docker SSH` job pushes the tested
-   images with `SHA-RUN_ID-RUN_ATTEMPT` tags after checking development ancestry.
-   A rerun that rebuilds the images uses a new tag. The aggregate gate still
-   requires all six checks.
+   `RELEASE_IMAGE_PUBLISH=1`. After checking development ancestry, the
+   `Docker SSH` job uploads the tested images as a seven-day artifact. The
+   protected publisher verifies the archive checksum, loads the same images
+   and pushes `SHA-RUN_ID-RUN_ATTEMPT` tags. Publication uses a new tag on a
+   rerun. Rerun all jobs if the archive expires. The release gate requires all
+   six checks plus publication when enabled.
 3. On a deployment test host, give the instance role `ecr:GetAuthorizationToken`
    and `ecr:DescribeImages`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`
    on the release repositories. Configure `MOONHUB_RELEASE_ECR_PREFIX` in its
@@ -54,7 +56,7 @@ production. Use the same ECR prefix in release CI and on the target host.
    Publish the tracked SSM document as version 2 and keep version 1 available.
    When enabling the repository variable `PRODUCTION_IMAGE_SOURCE=ci`, use a
    SHA with successful release CI that includes the ECR publish step. The check
-   forwards the successful Docker job's run and attempt via SSM. The host pulls
+   forwards the successful publisher's run and attempt via SSM. The host pulls
    the full pinned set before waiting for tasks and performing the switch. To
    check that batch from the host, run `deploy/production.sh status RUN_ID-RUN_ATTEMPT`.
 
