@@ -107,7 +107,7 @@ through SSM. See [CI and release operations](docs/github-ci.md).
 
 ## MoonBit toolchain
 
-Use `moonc v1.0.0-rc1+3c0520448` (November 26, 2026), the exact
+Use `moonc v1.0.0-rc2+ca74ebe6d` (December 4, 2026), the exact
 version pinned in `deploy/base.Dockerfile`, or a compatible newer compiler.
 The source and generated interfaces use `#derive(...)` attributes, which older
 compilers do not support. Local self-checks install the pinned version into a

@@ -56,7 +56,7 @@ async fn request_json(
     error=@domain.BadRequest(message="request body timed out"),
   )
   let text = @utf8.decode(Bytes::from_array(bytes)) catch {
-    @utf8.Malformed(_) =>
+    @utf8.Malformed::_ =>
       raise @domain.BadRequest(message="request body must be UTF-8")
   }
   let json = @json.parse(text) catch {

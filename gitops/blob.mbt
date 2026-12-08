@@ -59,7 +59,7 @@ fn decode_blob_preview(bytes : Bytes, line_limit : Int32?) -> String? {
     }
   }
   Some(@utf8.decode(bytes)) catch {
-    @utf8.Malformed(_) => None
+    @utf8.Malformed::_ => None
   }
 }
 

@@ -42,7 +42,7 @@ async fn read_text_input(
       )
   }
   @utf8.decode(bytes) catch {
-    @utf8.Malformed(_) => raise Invalid("\{label} must contain valid UTF-8")
+    @utf8.Malformed::_ => raise Invalid("\{label} must contain valid UTF-8")
   }
 }
 

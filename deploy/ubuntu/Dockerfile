@@ -46,7 +46,7 @@ LABEL io.moonhub.runner.environment="ubuntu-${UBUNTU_VERSION}"
 
 # Compile only the standalone runner and its non-Web dependencies.
 FROM environment AS native-build
-ARG MOONBIT_VERSION=1.0.0-rc1+3c0520448
+ARG MOONBIT_VERSION=1.0.0-rc2+ca74ebe6d
 ENV MOON_HOME=/opt/moon
 COPY deploy/install-moonbit.sh /tmp/install-moonbit.sh
 RUN sh /tmp/install-moonbit.sh "$MOONBIT_VERSION" && chmod -R a+rX /opt/moon

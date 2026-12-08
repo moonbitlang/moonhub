@@ -197,7 +197,7 @@ test('CI pin readers accept archived prereleases and reject unpinned versions', 
   const windows = fs.readFileSync(path.join(root, 'scripts/windows-moonbit-runtime-smoke.cjs'), 'utf8');
   const windowsRead = windows.match(/const version = [\s\S]*?(?=const name =)/)?.[0];
   assert.ok(windowsRead);
-  for (const pin of ['0.10.21+06da1ed44', '0.10.21+06da1ed44-nightly', '1.0.0-rc1+3c0520448', '1.0.0-rc.1+testpin']) {
+  for (const pin of ['0.10.21+06da1ed44', '0.10.21+06da1ed44-nightly', '1.0.0-rc1+3c0520448', '1.0.0-rc2+ca74ebe6d', '1.0.0-rc.1+testpin']) {
     const dockerfile = `ARG MOONBIT_VERSION=${pin}\n`;
     for (const read of readers) {
       let written;
@@ -214,7 +214,7 @@ test('CI pin readers accept archived prereleases and reject unpinned versions', 
       fs: { readFileSync: () => dockerfile }, assert,
     }), pin);
   }
-  for (const pin of ['latest', 'nightly', '1.0.0-rc1', '1.0.0-rc1+']) {
+  for (const pin of ['latest', 'nightly', '1.0.0-rc1', '1.0.0-rc1+', '1.0.0-rc2', '1.0.0-rc2+']) {
     for (const read of readers) {
       assert.throws(() => vm.runInNewContext(read, {
         require: name => name === 'node:fs' ? { readFileSync: () => `ARG MOONBIT_VERSION=${pin}\n` } : require(name),

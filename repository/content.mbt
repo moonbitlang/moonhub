@@ -76,7 +76,7 @@ pub async fn read_repository_content(
         None
       } else {
         Some(@utf8.decode(bytes)) catch {
-          @utf8.Malformed(_) => None
+          @utf8.Malformed::_ => None
         }
       }
       let (encoding, content) = match text {

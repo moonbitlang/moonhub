@@ -46,7 +46,7 @@ def durable(path, value):
 
 
 def build_arguments():
-    return {'MOONBIT_VERSION': os.environ.get('MOONBIT_VERSION') or '1.0.0-rc1+3c0520448',
+    return {'MOONBIT_VERSION': os.environ.get('MOONBIT_VERSION') or '1.0.0-rc2+ca74ebe6d',
             'MOONHUB_USE_CN_MIRRORS': os.environ.get('MOONHUB_USE_CN_MIRRORS') or '0'}
 
 
