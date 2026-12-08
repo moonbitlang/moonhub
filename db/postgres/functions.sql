@@ -101,8 +101,3 @@ RETURN greatest(left_value, right_value);
 CREATE FUNCTION min(left_value bigint, right_value bigint) RETURNS bigint
 LANGUAGE sql IMMUTABLE STRICT
 RETURN least(left_value, right_value);
-
--- SQLite json() accepts JSON text and preserves nested JSON values in builders.
-CREATE FUNCTION json(value json) RETURNS json
-LANGUAGE sql IMMUTABLE STRICT
-RETURN value;

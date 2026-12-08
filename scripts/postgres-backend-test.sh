@@ -5,7 +5,8 @@ chmod 700 "$temporary"
 container=""
 trap 'if [ -n "$container" ]; then docker stop "$container" >/dev/null; fi; rm -f "$temporary/postgres.json"; rmdir "$temporary"' EXIT
 container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
-  --env POSTGRES_PASSWORD=fixture-password --env POSTGRES_DB=moonhub postgres:16-alpine)
+  --env POSTGRES_PASSWORD=fixture-password --env POSTGRES_DB=moonhub \
+  "postgres:${MOONHUB_TEST_POSTGRES_VERSION:-16}-alpine")
 for ((attempt=1; attempt<=60; attempt++)); do
   if docker exec "$container" pg_isready -h 127.0.0.1 -d moonhub -U postgres >/dev/null; then break; fi
   sleep 1

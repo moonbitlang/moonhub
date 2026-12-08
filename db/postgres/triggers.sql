@@ -387,7 +387,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO webhook_event(repository_id,event_key,kind,payload)
  SELECT r.id,'issue:' || NEW.id,'issue',json_build_object('schema_version',1,'occurred_at',datetime('now'),'event','issue','action',NEW.kind,
- 'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',json(CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END),'issue',json_build_object('number',CAST(resource.number AS TEXT),'title',resource.title,'body',resource.description,'state',resource.status,'edit_version',CAST(resource.edit_version AS TEXT)),'activity',json_build_object('id',CAST(NEW.id AS TEXT),'body',NEW.body))
+ 'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END,'issue',json_build_object('number',CAST(resource.number AS TEXT),'title',resource.title,'body',resource.description,'state',resource.status,'edit_version',CAST(resource.edit_version AS TEXT)),'activity',json_build_object('id',CAST(NEW.id AS TEXT),'body',NEW.body))
  FROM issue resource
  JOIN repository r ON r.id=resource.repository_id JOIN team t ON t.id=r.team_id
  LEFT JOIN "user" u ON u.id=NEW.actor_id
@@ -405,7 +405,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO webhook_event(repository_id,event_key,kind,payload)
  SELECT r.id,'mr:' || NEW.id,CASE WHEN NEW.kind IN ('approved','changes_requested','withdrawn') THEN 'review' ELSE 'merge_request' END,json_build_object('schema_version',1,'occurred_at',datetime('now'),'event',CASE WHEN NEW.kind IN ('approved','changes_requested','withdrawn') THEN 'review' ELSE 'merge_request' END,'action',NEW.kind,
- 'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',json(CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END),'merge_request',json_build_object('number',CAST(resource.number AS TEXT),'title',resource.title,'body',resource.description,'state',resource.status,'draft',json(CASE resource.draft WHEN 1 THEN 'true' ELSE 'false' END),'version',CAST(resource.current_version AS TEXT),'source_branch',resource.source_branch,'target_branch',resource.target_branch,'merged_sha',resource.merged_sha,'source_sha',(SELECT source_sha FROM merge_revision WHERE merge_request_id=resource.id AND version=NEW.version),'target_sha',(SELECT target_sha FROM merge_revision WHERE merge_request_id=resource.id AND version=NEW.version)),'activity',json_build_object('id',CAST(NEW.id AS TEXT),'body',NEW.body,'version',CAST(NEW.version AS TEXT),'discussion_id',CAST(COALESCE(NEW.discussion_id,CASE WHEN NEW.kind='comment' THEN NEW.id END) AS TEXT)))
+ 'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END,'merge_request',json_build_object('number',CAST(resource.number AS TEXT),'title',resource.title,'body',resource.description,'state',resource.status,'draft',CAST(CASE resource.draft WHEN 1 THEN 'true' ELSE 'false' END AS json),'version',CAST(resource.current_version AS TEXT),'source_branch',resource.source_branch,'target_branch',resource.target_branch,'merged_sha',resource.merged_sha,'source_sha',(SELECT source_sha FROM merge_revision WHERE merge_request_id=resource.id AND version=NEW.version),'target_sha',(SELECT target_sha FROM merge_revision WHERE merge_request_id=resource.id AND version=NEW.version)),'activity',json_build_object('id',CAST(NEW.id AS TEXT),'body',NEW.body,'version',CAST(NEW.version AS TEXT),'discussion_id',CAST(COALESCE(NEW.discussion_id,CASE WHEN NEW.kind='comment' THEN NEW.id END) AS TEXT)))
  FROM merge_request resource
  JOIN repository r ON r.id=resource.repository_id JOIN team t ON t.id=r.team_id
  LEFT JOIN "user" u ON u.id=NEW.actor_id
@@ -423,7 +423,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO webhook_event(repository_id,event_key,kind,payload)
  SELECT r.id,'review:' || NEW.merge_request_id || ':' || NEW.user_id || ':' || NEW.generation,'review',json_build_object('schema_version',1,'occurred_at',datetime('now'),'event','review','action','review_requested',
- 'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',json(CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END),'merge_request',json_build_object('number',CAST(resource.number AS TEXT),'version',CAST(NEW.version AS TEXT)),'reviewer_id',CAST(NEW.user_id AS TEXT))
+ 'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END,'merge_request',json_build_object('number',CAST(resource.number AS TEXT),'version',CAST(NEW.version AS TEXT)),'reviewer_id',CAST(NEW.user_id AS TEXT))
  FROM merge_request resource
  JOIN repository r ON r.id=resource.repository_id JOIN team t ON t.id=r.team_id
  LEFT JOIN "user" u ON u.id=NEW.requested_by
@@ -442,7 +442,7 @@ BEGIN
   IF (NEW.generation<>OLD.generation) IS TRUE THEN
     INSERT INTO webhook_event(repository_id,event_key,kind,payload)
    SELECT r.id,'review:' || NEW.merge_request_id || ':' || NEW.user_id || ':' || NEW.generation,'review',json_build_object('schema_version',1,'occurred_at',datetime('now'),'event','review','action','review_requested',
-   'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',json(CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END),'merge_request',json_build_object('number',CAST(resource.number AS TEXT),'version',CAST(NEW.version AS TEXT)),'reviewer_id',CAST(NEW.user_id AS TEXT))
+   'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END,'merge_request',json_build_object('number',CAST(resource.number AS TEXT),'version',CAST(NEW.version AS TEXT)),'reviewer_id',CAST(NEW.user_id AS TEXT))
    FROM merge_request resource
    JOIN repository r ON r.id=resource.repository_id JOIN team t ON t.id=r.team_id
    LEFT JOIN "user" u ON u.id=NEW.requested_by
@@ -461,7 +461,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO webhook_event(repository_id,event_key,kind,payload)
  SELECT r.id,'run:' || NEW.id || ':' || NEW.status || ':' || COALESCE(NEW.conclusion,''),'workflow_run',json_build_object('schema_version',1,'occurred_at',datetime('now'),'event','workflow_run','action',NEW.status,
- 'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',json(CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END),'run',json_build_object('number',CAST(resource.number AS TEXT),'workflow',resource.workflow_path,'branch',resource.source_branch,'sha',resource.commit_sha,'state',resource.status,'conclusion',resource.conclusion))
+ 'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END,'run',json_build_object('number',CAST(resource.number AS TEXT),'workflow',resource.workflow_path,'branch',resource.source_branch,'sha',resource.commit_sha,'state',resource.status,'conclusion',resource.conclusion))
  FROM pipeline_run resource
  JOIN repository r ON r.id=resource.repository_id JOIN team t ON t.id=r.team_id
  LEFT JOIN "user" u ON u.id=NEW.requested_by_user_id
@@ -480,7 +480,7 @@ BEGIN
   IF (NEW.status<>OLD.status OR COALESCE(NEW.conclusion,'')<>COALESCE(OLD.conclusion,'')) IS TRUE THEN
     INSERT INTO webhook_event(repository_id,event_key,kind,payload)
    SELECT r.id,'run:' || NEW.id || ':' || NEW.status || ':' || COALESCE(NEW.conclusion,''),'workflow_run',json_build_object('schema_version',1,'occurred_at',datetime('now'),'event','workflow_run','action',NEW.status,
-   'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',json(CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END),'run',json_build_object('number',CAST(resource.number AS TEXT),'workflow',resource.workflow_path,'branch',resource.source_branch,'sha',resource.commit_sha,'state',resource.status,'conclusion',resource.conclusion))
+   'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),'sender',CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id',CAST(u.id AS TEXT),'username',u.name_key) END,'run',json_build_object('number',CAST(resource.number AS TEXT),'workflow',resource.workflow_path,'branch',resource.source_branch,'sha',resource.commit_sha,'state',resource.status,'conclusion',resource.conclusion))
    FROM pipeline_run resource
    JOIN repository r ON r.id=resource.repository_id JOIN team t ON t.id=r.team_id
    LEFT JOIN "user" u ON u.id=NEW.requested_by_user_id
@@ -502,7 +502,7 @@ BEGIN
    SELECT r.id,'push:' || NEW.id,'push',json_build_object('schema_version',1,'occurred_at',datetime('now'),'event','push',
    'action',CASE WHEN replace(NEW.new_sha,'0','')='' THEN 'deleted' WHEN replace(NEW.old_sha,'0','')='' THEN 'created' ELSE 'updated' END,
    'repository',json_build_object('id',CAST(r.id AS TEXT),'full_name',t.name_key || '/' || r.name),
-   'sender',json(CASE WHEN NEW.deploy_key_id IS NOT NULL THEN json_build_object('type','deploy_key','id',CAST(NEW.deploy_key_id AS TEXT)) ELSE json_build_object('type','user','id',CAST(u.id AS TEXT),'username',u.name_key) END),
+   'sender',CASE WHEN NEW.deploy_key_id IS NOT NULL THEN json_build_object('type','deploy_key','id',CAST(NEW.deploy_key_id AS TEXT)) ELSE json_build_object('type','user','id',CAST(u.id AS TEXT),'username',u.name_key) END,
    'ref',NEW.reference,'before',NEW.old_sha,'after',NEW.new_sha)
    FROM repository r JOIN team t ON t.id=r.team_id LEFT JOIN "user" u ON u.id=NEW.actor_id
    WHERE r.id=NEW.repository_id;
@@ -538,7 +538,7 @@ CREATE FUNCTION mh_webhook_discussion_anchor() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF (OLD.anchor IS NULL AND NEW.anchor IS NOT NULL) IS TRUE THEN
-    UPDATE webhook_event SET payload=json_set(payload,'$.activity.anchor',json(NEW.anchor))
+    UPDATE webhook_event SET payload=json_set(payload,'$.activity.anchor',CAST(NEW.anchor AS json))
    WHERE event_key='mr:' || NEW.id;
   END IF;
   RETURN NEW;
@@ -810,8 +810,8 @@ BEGIN
         'number',m.number,'ref',CASE WHEN m.status='merged' THEN 'refs/heads/'||m.target_branch ELSE 'refs/pull/'||m.number||'/merge' END,
         'repository',json_build_object('full_name',t.name_key||'/'||r.name),
         'pull_request',json_build_object('id',m.id,'number',m.number,'title',m.title,'body',m.description,
-          'draft',json(CASE WHEN m.draft=1 THEN 'true' ELSE 'false' END),
-          'merged',json(CASE WHEN m.status='merged' THEN 'true' ELSE 'false' END),
+          'draft',CAST(CASE WHEN m.draft=1 THEN 'true' ELSE 'false' END AS json),
+          'merged',CAST(CASE WHEN m.status='merged' THEN 'true' ELSE 'false' END AS json),
           'state',CASE WHEN m.status='open' THEN 'open' ELSE 'closed' END,
           'head',json_build_object('sha',v.source_sha,'ref',m.source_branch,'repo',json_build_object('full_name',t.name_key||'/'||r.name)),
           'base',json_build_object('sha',v.target_sha,'ref',m.target_branch,'repo',json_build_object('full_name',t.name_key||'/'||r.name))))

@@ -89,9 +89,13 @@ jobs:
         run: moon test --target native --strip -j 1 --deny-warn web/views/merge_requests
 
   postgres:
-    name: Development PostgreSQL tests
+    name: Development PostgreSQL ${{ matrix.postgres-version }} tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: [16, 18]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -112,8 +116,11 @@ jobs:
           moon update
           node scripts/resolve-dependencies.cjs
       - name: Test PostgreSQL backend
+        env:
+          MOONHUB_TEST_POSTGRES_VERSION: ${{ matrix.postgres-version }}
         run: bash scripts/postgres-backend-test.sh
       - name: Test deployment recovery
+        if: ${{ matrix.postgres-version == 18 }}
         run: node --test scripts/deploy-script-test.cjs
 
   frontend:
