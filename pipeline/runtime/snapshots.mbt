@@ -19,7 +19,9 @@ pub async fn insert_run_snapshot(
   rerun_source~ : Int64 = 0L,
   failed_only~ : Bool = false,
   use_saved_runner~ : Bool = false,
+  now? : Int64,
 ) -> Run {
+  let now = now.unwrap_or_else(() => @env.now().reinterpret_as_int64())
   let context = if definition_version >= 6 &&
     capture_variables &&
     context is Some(context) {
@@ -211,10 +213,10 @@ pub async fn insert_run_snapshot(
     )
     reuse_successful_jobs(tx, run.id, rerun_source)
   }
-  schedule_run(tx, run)
+  schedule_run(tx, run, now)
   if definition_version >= 4 {
-    advance_run_jobs(tx, run.id)
-    finalize_run(tx, run.id)
+    advance_run_jobs(tx, run.id, now)
+    finalize_run(tx, run.id, now)
     return Run::from_row(
       tx.query_one("SELECT * FROM pipeline_run WHERE id=?", params=[run.id]),
     )

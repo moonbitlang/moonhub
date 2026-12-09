@@ -16,6 +16,12 @@ enum DbTransaction {
 }
 
 ///|
+// The snapshot exposes queries only; write coordination remains in with_transaction.
+struct DbReadSnapshot {
+  transaction : DbTransaction
+}
+
+///|
 struct DbRow {
   row : @moondb.Row
 }
@@ -302,4 +308,63 @@ async fn DbTransaction::batch_execute(
     SQLiteTransaction(driver) => driver.exec_script(sql)
     PostgresTransaction(tx) => tx.batch_execute(sql)
   }
+}
+
+///|
+pub async fn[A] DbClient::with_read_snapshot(
+  self : DbClient,
+  f : async (DbReadSnapshot) -> A,
+) -> A {
+  match self.database {
+    SQLite(driver) => {
+      driver.begin()
+      errdefer driver.rollback()
+      let result = f({ transaction: SQLiteTransaction(driver), })
+      driver.commit()
+      result
+    }
+    Postgres(pool) =>
+      match
+        pool.with_transaction(
+          transaction => {
+            Ok(f({ transaction: PostgresTransaction(transaction), })) catch {
+              err => Err(err)
+            }
+          },
+          options=@pgpool.TransactionOptions(
+            isolation_level=RepeatableRead,
+            read_only=true,
+          ),
+        ) {
+        Ok(result) => result
+        Err(err) => raise err
+      }
+  }
+}
+
+///|
+pub async fn DbReadSnapshot::query_all(
+  self : DbReadSnapshot,
+  sql : String,
+  params~ : Array[&DbParam] = [],
+) -> Array[DbRow] raise @moondb.DbError {
+  self.transaction.query_all(sql, params~)
+}
+
+///|
+pub async fn DbReadSnapshot::query_one(
+  self : DbReadSnapshot,
+  sql : String,
+  params~ : Array[&DbParam] = [],
+) -> DbRow raise @moondb.DbError {
+  self.transaction.query_one(sql, params~)
+}
+
+///|
+pub async fn DbReadSnapshot::query_opt(
+  self : DbReadSnapshot,
+  sql : String,
+  params~ : Array[&DbParam] = [],
+) -> DbRow? raise @moondb.DbError {
+  self.transaction.query_opt(sql, params~)
 }

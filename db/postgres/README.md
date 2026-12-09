@@ -27,12 +27,13 @@ add `-f deploy/compose.postgres.yaml` to the project's Compose files.
 `deploy/deploy.sh` includes this overlay when the directory is configured.
 Ship the new release on the existing backend first, then perform the data
 cutover manually. Starting the Web process on an empty PostgreSQL database
-sets up the current schema and its triggers. Existing schema 68 databases
-are migrated to schema 69 on service startup.
+sets up the current schema and its triggers. Existing schema 68, 69 and 70 databases
+are migrated to schema 71 on service startup.
 
 The initial PostgreSQL backend preserves existing read-modify-write ordering
 with a transaction-scoped advisory lock shared by MoonHub and the deployment
-commands. SQLite remains available while preparing the cutover. PostgreSQL
+commands. Display reads use a repeatable read, read-only snapshot without that
+lock. SQLite remains available while preparing the cutover. PostgreSQL
 support requires a separate database backup and restore procedure in addition
 to the Docker data volume. Take a PostgreSQL backup at the same recovery point
 as the Web and SSH volume backup. Restore PostgreSQL into a database dedicated

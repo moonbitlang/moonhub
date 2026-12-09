@@ -1,5 +1,9 @@
 ///|
-async fn schedule_run(tx : @database.DbTransaction, run : Run) -> Unit {
+async fn schedule_run(
+  tx : @database.DbTransaction,
+  run : Run,
+  now : Int64,
+) -> Unit {
   guard run.definition.concurrency is Some(policy) else { return }
   let (key, cancel) = policy.resolve(
     run_job_github(tx, run),
@@ -13,7 +17,7 @@ async fn schedule_run(tx : @database.DbTransaction, run : Run) -> Unit {
     @workflow.InvalidWorkflow(message) => raise @domain.BadRequest(message~)
     err => raise err
   }
-  reserve_concurrency(tx, run, None, key, cancel, policy.queue_max)
+  reserve_concurrency(tx, run, None, key, cancel, policy.queue_max, now)
 }
 
 ///|
@@ -23,9 +27,10 @@ async fn cancel_concurrency_holder(
   tx : @database.DbTransaction,
   run_id : Int64,
   job_id : Int64?,
+  now : Int64,
 ) -> Unit {
   guard job_id is Some(job_id) else {
-    cancel_run_in_transaction(tx, run_id)
+    cancel_run_in_transaction(tx, run_id, now=Some(now))
     return
   }
   if tx.query_opt("SELECT job_id FROM pipeline_call_expansion WHERE job_id=?", params=[
@@ -35,7 +40,7 @@ async fn cancel_concurrency_holder(
     let key : String = tx
       .query_one("SELECT job_key FROM pipeline_job WHERE id=?", params=[job_id])
       .get_name("job_key")
-    cancel_reusable_call(tx, run_id, job_id, key)
+    cancel_reusable_call(tx, run_id, job_id, key, now)
     return
   }
   ignore(
@@ -46,8 +51,8 @@ async fn cancel_concurrency_holder(
   )
   ignore(
     tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,CAST(strftime('%s','now') AS BIGINT)*1000) WHERE job_id=? AND status<>'completed'",
-      params=[job_id],
+      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE job_id=? AND status<>'completed'",
+      params=[now, job_id],
     ),
   )
 }
@@ -60,6 +65,7 @@ async fn reserve_concurrency(
   key : String,
   cancel : Bool,
   queue_max : Bool,
+  now : Int64,
 ) -> Unit {
   let existing = tx.query_all(
     "SELECT run_id,job_id,admitted FROM pipeline_concurrency_live WHERE repository_id=? AND group_key=? ORDER BY id",
@@ -87,7 +93,7 @@ async fn reserve_concurrency(
   }
   if queue_max &&
     existing.filter(row => !(row.get_name("admitted") : Bool)).length() >= 100 {
-    cancel_concurrency_holder(tx, run.id, job_id)
+    cancel_concurrency_holder(tx, run.id, job_id, now)
     return
   }
   // Workflows and reusable calls retain their slots while descendants wait.
@@ -126,6 +132,7 @@ async fn reserve_concurrency(
         tx,
         row.get_name("run_id"),
         row.get_name("job_id"),
+        now,
       )
     }
   }

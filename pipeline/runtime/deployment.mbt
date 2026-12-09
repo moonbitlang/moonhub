@@ -371,8 +371,9 @@ pub async fn Coordinator::review_deployment(
             params=[decision, job_id],
           ),
         )
-        advance_run_jobs(tx, run.id)
-        finalize_run(tx, run.id)
+        let now = (self.clock)()
+        advance_run_jobs(tx, run.id, now)
+        finalize_run(tx, run.id, now)
       },
       immediate=true,
     )

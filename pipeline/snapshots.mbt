@@ -20,6 +20,7 @@ async fn insert_run_snapshot(
   cache_scope_source~ : Int64 = 0L,
   failed_only~ : Bool = false,
   use_saved_runner~ : Bool = false,
+  now? : Int64,
 ) -> @runtime.Run {
   let run = @runtime.insert_run_snapshot(
     tx,
@@ -41,6 +42,7 @@ async fn insert_run_snapshot(
     rerun_source=cache_scope_source,
     failed_only~,
     use_saved_runner~,
+    now?,
   )
   @results.snapshot_cache_scope(
     tx,

@@ -4,6 +4,7 @@ pub async fn cancel_run_in_transaction(
   run_id : Int64,
   now~ : Int64? = None,
 ) -> Unit {
+  let now = now.unwrap_or_else(() => @env.now().reinterpret_as_int64())
   ignore(
     tx.execute(
       "UPDATE pipeline_run SET cancel_requested = 1,updated_at=datetime('now') WHERE id = ? AND status <> 'completed'",
@@ -24,10 +25,10 @@ pub async fn cancel_run_in_transaction(
   )
   ignore(
     tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, COALESCE(NULLIF(CAST(? AS BIGINT),0),CAST(strftime('%s', 'now') AS BIGINT) * 1000)) WHERE status <> 'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id = ?)",
-      params=[now.unwrap_or(0L), run_id],
+      "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, ?) WHERE status <> 'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id = ?)",
+      params=[now, run_id],
     ),
   )
-  advance_run_jobs(tx, run_id)
-  finalize_run(tx, run_id)
+  advance_run_jobs(tx, run_id, now)
+  finalize_run(tx, run_id, now)
 }

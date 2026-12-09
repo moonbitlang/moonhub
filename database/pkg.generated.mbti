@@ -37,11 +37,17 @@ pub async fn DbClient::execute(Self, String, params? : Array[&DbParam]) -> Int32
 pub async fn DbClient::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
 pub async fn DbClient::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
 pub async fn DbClient::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
+pub async fn[A] DbClient::with_read_snapshot(Self, async (DbReadSnapshot) -> A) -> A
 pub async fn[A] DbClient::with_transaction(Self, async (DbTransaction) -> A, immediate? : Bool) -> A
 
 pub(all) struct DbConfig {
   path : String
 }
+
+type DbReadSnapshot
+pub async fn DbReadSnapshot::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
+pub async fn DbReadSnapshot::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
+pub async fn DbReadSnapshot::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
 
 type DbRow
 pub fn[T : DbFromValue] DbRow::get_name(Self, String) -> T raise @moondb.DbError

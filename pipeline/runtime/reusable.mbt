@@ -134,6 +134,7 @@ async fn cancel_reusable_call(
   run_id : Int64,
   job_id : Int64,
   key : String,
+  now : Int64,
 ) -> Unit {
   let prefix = key + "/"
   ignore(
@@ -150,8 +151,8 @@ async fn cancel_reusable_call(
   )
   ignore(
     tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,CAST(strftime('%s','now') AS BIGINT)*1000) WHERE status<>'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
-      params=[run_id, job_id, prefix, prefix],
+      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
+      params=[now, run_id, job_id, prefix, prefix],
     ),
   )
 }

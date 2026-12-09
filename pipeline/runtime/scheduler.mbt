@@ -1,5 +1,9 @@
 ///|
-async fn advance_run_jobs(tx : @database.DbTransaction, run_id : Int64) -> Unit {
+async fn advance_run_jobs(
+  tx : @database.DbTransaction,
+  run_id : Int64,
+  now : Int64,
+) -> Unit {
   // Claim reconciliation visits active runs too. Avoid decoding a potentially
   // 1-MiB snapshot when every job is already queued or executing.
   if tx.query_opt(
@@ -201,6 +205,7 @@ async fn advance_run_jobs(tx : @database.DbTransaction, run_id : Int64) -> Unit 
               key,
               cancel,
               concurrency.queue_max,
+              now,
             )
           }
           if job.reusable_call is Some(_) {
@@ -273,7 +278,7 @@ async fn advance_run_jobs(tx : @database.DbTransaction, run_id : Int64) -> Unit 
 }
 
 ///|
-async fn advance_all_runs(tx : @database.DbTransaction) -> Unit {
+async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
   // Recheck queued approvals before they can consume a provider or a group slot.
   ignore(
     tx.execute(
@@ -291,8 +296,8 @@ async fn advance_all_runs(tx : @database.DbTransaction) -> Unit {
   )
   for row in runs {
     let run_id : Int64 = row.get_name("id")
-    advance_run_jobs(tx, run_id)
-    finalize_run(tx, run_id)
+    advance_run_jobs(tx, run_id, now)
+    finalize_run(tx, run_id, now)
   }
 }
 

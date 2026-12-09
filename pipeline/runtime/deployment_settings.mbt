@@ -184,7 +184,7 @@ pub async fn Coordinator::save_deployment_environment(
             params=[scope.id, actor.id, name],
           ),
         )
-        advance_all_runs(tx)
+        advance_all_runs(tx, (self.clock)())
       },
       immediate=true,
     )
@@ -239,7 +239,7 @@ pub async fn Coordinator::delete_deployment_environment(
             params=[scope.id, actor.id, name],
           ),
         )
-        advance_all_runs(tx)
+        advance_all_runs(tx, (self.clock)())
       },
       immediate=true,
     )

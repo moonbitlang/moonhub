@@ -28,7 +28,7 @@ pub async fn dependency_grants(@database.Database, @domain.CurrentUser, @domain.
 
 pub async fn get_run(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Run
 
-pub async fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @workflow.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool) -> Run
+pub async fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @workflow.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool, now? : Int64) -> Run
 
 pub async fn job_deployments(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobDeployment]
 
@@ -126,6 +126,7 @@ pub fn Coordinator::new(@database.Database, clock? : () -> Int64) -> Self
 pub async fn Coordinator::private_action_archive(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> Bytes
 pub async fn Coordinator::provider_control(Self, @domain.CurrentUser, Int64) -> ProviderControl
 pub async fn Coordinator::queue_reasons(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Map[String, QueueReason]
+pub async fn Coordinator::read_display(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> RunDisplay
 pub async fn Coordinator::read_log_page(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, after? : Int64) -> LogPage
 pub async fn Coordinator::read_report(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @protocol.JobReport
 pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
@@ -179,6 +180,18 @@ pub struct JobDeployment {
   state : String
   can_review : Bool
   reviews : Array[@json.Json]
+}
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct JobDisplay {
+  id : String
+  name : String
+  needs : Array[String]
+  required_labels : Array[String]
+  completed : Bool
+  started_at_ms : Int64?
+  finished_at_ms : Int64?
+  steps : Array[StepDisplay]
 }
 
 #derive(@debug.Debug)
@@ -348,6 +361,19 @@ pub struct Run {
 }
 pub fn Run::to_repr(Self) -> @debug.Repr
 
+#derive(@debug.Debug, @json.ToJson)
+pub struct RunDisplay {
+  title : String
+  workflow_number : Int64?
+  actor : String
+  event : String
+  now_ms : Int64
+  completed : Bool
+  started_at_ms : Int64?
+  finished_at_ms : Int64?
+  jobs : Array[JobDisplay]
+}
+
 #derive(Eq, @debug.Debug)
 pub enum RunState {
   Queued
@@ -363,6 +389,18 @@ pub struct RunnerGroup {
   revision : Int64
   providers : Array[Int64]
   repositories : Array[String]
+}
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct StepDisplay {
+  step_id : String
+  name : String
+  ordinal : Int32
+  state : String
+  exit_code : Int32
+  completed : Bool
+  started_at_ms : Int64?
+  finished_at_ms : Int64?
 }
 
 pub struct TriggerEvent {
