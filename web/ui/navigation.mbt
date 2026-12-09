@@ -33,6 +33,7 @@ fn repository_section(active : String, manager : Bool) -> String {
     is ("pipelines"
     | "pipeline-runs"
     | "pipeline-events"
+    | "pipeline-detail"
     | "pipeline-variables"
     | "variables") {
     "pipelines"
@@ -189,6 +190,7 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
         "pipelines"
         | "pipeline-runs"
         | "pipeline-events"
+        | "pipeline-detail"
         | "pipeline-variables" => ("Actions", "/pipelines")
         "action-settings" =>
           ("Actions configuration", "/pipelines?tab=settings")

@@ -207,7 +207,7 @@ function installNavigation() {
     const source = event.target;
     const detail = (event as CustomEvent<{ url: string; push?: boolean }>).detail;
     if (!event.cancelable || !(source instanceof HTMLElement) || !source.isConnected ||
-        source !== document.querySelector('main moonhub-structured-diff') ||
+        (source !== document.querySelector('main moonhub-structured-diff') && source !== document.querySelector('main [data-pipeline-run]')) ||
         request || submitting || committing || restoringHistory !== undefined ||
         location.pathname !== currentURL.pathname || location.search !== currentURL.search ||
         history.state?.moonhub !== historyIndex || typeof detail?.url !== 'string') {
