@@ -21,10 +21,13 @@ independently of their trigger filters. No new provider credential is needed.
    For example: `.github/workflows/build.yml`,
    `.github/workflows/build.yml::job::Required tests`, or
    `.github/workflows/build.yml::check::coverage`. Save the rule.
-4. Create an MR or mark an existing draft ready. **Pipeline checks** on the MR
+4. Create an MR or mark an existing draft ready. **Checks** in the MR’s **Conversation**
    shows preparation, approval, execution, and terminal states with links to the
    run and its step logs. **Refresh checks** reloads the current comparison and
-   results without periodically replacing a review form.
+   results without periodically replacing a review form. **View checks** opens
+   `#pr-checks`; older `?tab=checks` links redirect there and retain the selected
+   version. Failed job results link directly to that job’s logs. Preparation
+   errors include the workflow name/path even when no run could be created.
 
 For optional automatic CI, only steps 1, 2 and 4 are needed: declare
 `on: pull_request` in the candidate workflow. `types` can select any nonempty
@@ -159,8 +162,8 @@ copy of a published check. A crash before publication can leave an orphan Git
 pin, which is safe to retain; checks and pins have no new automatic retention
 policy in this release.
 
-Use **Approve and run checks** to retry preparation errors. **Rerun check**
-reruns all jobs in the check with the current runner routing and image
+Use **Approve and run checks** in Conversation to retry preparation errors.
+On the pipeline run page, **Rerun check** reruns all jobs in the check with the current runner routing and image
 selection. It retains the immutable candidate, workflow, and reviews, and
 becomes the authoritative check for merging. From the run page you can rerun
 the full check from any completed attempt after the latest attempt finishes.
