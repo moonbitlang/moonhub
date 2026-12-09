@@ -81,11 +81,15 @@ jobs:
           node --test runner/actions/dependencies.test.mjs
           moon test --target native --strip -j 1 --deny-warn \
             web/views/repositories web/views/pipelines web/pipeline_api/source_lfs_wbtest.mbt \
-            web/api/delegated_access_tokens_wbtest.mbt
+            web/api/delegated_access_tokens_wbtest.mbt web/api/repositories_wbtest.mbt web/mcp
       - name: Test Git over HTTPS
         run: |
           moon build --target native --strip -j 1 --deny-warn .
           moon test --target native --strip -j 1 --deny-warn web/git_http
+      - name: Test native CLI workflow
+        run: |
+          moon test --target native --strip -j 1 --deny-warn -p hackwaly/moonhub
+          node scripts/cli-smoke.cjs --repository-only
       - name: Test merge request Web routes
         run: moon test --target native --strip -j 1 --deny-warn web/views/merge_requests
 

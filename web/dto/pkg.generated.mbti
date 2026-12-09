@@ -5,6 +5,7 @@ import {
   "hackwaly/moonhub/collaboration",
   "hackwaly/moonhub/domain",
   "hackwaly/moonhub/pipeline/runtime",
+  "hackwaly/moonhub/ssh",
   "moonbitlang/core/json",
 }
 
@@ -32,6 +33,8 @@ pub fn repository_json(@domain.RepositoryDetails) -> @json.Json
 pub fn run_json(@runtime.Run) -> @json.Json
 
 pub fn secret_json(@runtime.RepositorySecret) -> @json.Json
+
+pub fn ssh_key_json(@ssh.UserSshKey) -> @json.Json
 
 pub fn variable_json(@runtime.RepositoryVariable) -> @json.Json
 

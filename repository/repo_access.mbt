@@ -174,3 +174,40 @@ pub async fn resolve_repository_dir(
   }
   actual
 }
+
+///|
+/// One page of ready repositories visible to an active account.
+pub async fn list_accessible_repositories(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  owner : String?,
+  page : Int64,
+) -> (Array[@domain.RepoId], Bool) {
+  guard page >= 1L && page <= 100000L else {
+    raise @domain.BadRequest(message="invalid page")
+  }
+  if owner is Some(owner) {
+    guard @domain.valid_repo_owner(owner) else {
+      raise @domain.BadRequest(message="invalid namespace")
+    }
+  }
+  let owner = owner.unwrap_or("")
+  let rows = pool.with_client(client => {
+    client.query_all(
+      (
+        #|SELECT t.name_key AS owner, r.name
+        #|FROM repository r JOIN team t ON t.id = r.team_id
+        #|JOIN collaboration_access access ON access.repository_id = r.id
+        #|WHERE access.user_id = ? AND (? = '' OR t.name_key = ?)
+        #|ORDER BY t.name_key, r.name
+        #|LIMIT 51 OFFSET ?
+      ),
+      params=[actor.id, owner, owner, (page - 1L) * 50L],
+    )
+  })
+  let items : Array[@domain.RepoId] = []
+  for row in rows.iter().take(50) {
+    items.push({ owner: row.get_name("owner"), name: row.get_name("name"), })
+  }
+  (items, rows.length() > 50)
+}

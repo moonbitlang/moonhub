@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub/identity",
   "hackwaly/moonhub/pipeline",
   "hackwaly/moonhub/repository",
+  "hackwaly/moonhub/ssh",
   "hackwaly/moonhub/web/context" @web_context,
   "moonbitlang/async",
   "moonbitlang/core/encoding/base64",

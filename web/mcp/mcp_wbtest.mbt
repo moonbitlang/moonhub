@@ -247,7 +247,7 @@ async test "MCP 2 discovery and tools work without initialization or connection 
     guard first is { "result": { "tools": Array(tools), .. }, .. } else {
       abort("missing tools")
     }
-    assert_eq(tools.length(), 42)
+    assert_eq(tools.length(), 47)
     assert_true(
       tools
       .iter()
@@ -261,6 +261,18 @@ async test "MCP 2 discovery and tools work without initialization or connection 
         }
       }),
     )
+    for
+      name in [
+        "moonhub_list_ssh_keys", "moonhub_add_ssh_key", "moonhub_revoke_ssh_key",
+        "moonhub_wait_merge_request_checks", "moonhub_watch_run",
+      ] {
+      assert_true(
+        tools
+        .iter()
+        .any(tool => tool is { "name": String(found), .. } && found == name),
+        msg=name,
+      )
+    }
     let (status, _) = mcp_tool(port, read, "moonhub_list_repositories", Map([]))
     assert_eq(status, 200)
     let (status, _) = mcp_tool(port, read, "moonhub_list_inbox", Map([]))
@@ -1153,6 +1165,50 @@ async test "MCP CI tools create query cancel rerun and reject out of scope log r
       } else {
       fail("run missing")
     }
+    let (_, watched) = mcp_tool(port, execute, "moonhub_watch_run", {
+      "repository": Json("alice/demo"),
+      "number": Json(number),
+      "timeout": Json("1"),
+    })
+    assert_true(
+      watched
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "status": String("timed_out"),
+            "result": {
+              "run": { "status": String("queued" | "running"), .. },
+              ..
+            },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+      msg=watched.stringify(),
+    )
+    let (_, rejected_wait) = mcp_tool(port, execute, "moonhub_watch_run", {
+      "repository": Json("alice/demo"),
+      "number": Json(number),
+      "timeout": Json("26"),
+    })
+    assert_true(
+      rejected_wait
+      is {
+        "result": {
+          "isError": True,
+          "structuredContent": {
+            "error": { "status": Number(400, ..), .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+      msg=rejected_wait.stringify(),
+    )
     let coordinator = @runtime.Coordinator::new(pool)
     let provider_token = @identity.random_hex(32)
     let attempt_token = @identity.random_hex(32)
@@ -1271,6 +1327,25 @@ async test "MCP CI tools create query cancel rerun and reject out of scope log r
         last_log_sequence: "1",
         outputs: Map([]),
       }),
+    )
+    let (_, completed) = mcp_tool(port, execute, "moonhub_watch_run", {
+      "repository": Json("alice/demo"),
+      "number": Json(number),
+    })
+    assert_true(
+      completed
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "status": String("completed"),
+            "result": { "run": { "conclusion": String("cancelled"), .. }, .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
     )
     let (_, data) = mcp_tool(port, execute, "moonhub_rerun_run", {
       "repository": Json("alice/demo"),

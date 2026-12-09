@@ -61,6 +61,22 @@ async fn run_api(
       },
     )
     Some(@utf8.encode(text))
+  } else if options.values.get("field") is Some(values) {
+    guard verb != Get else {
+      raise Invalid("--field requires POST, PATCH or DELETE")
+    }
+    let fields : Map[String, Json] = Map([])
+    for value in values {
+      guard value.split_once("=") is Some((key, value)) && !key.is_empty() else {
+        raise Invalid("--field must be KEY=VALUE")
+      }
+      let key = key.to_owned()
+      guard !fields.contains(key) else {
+        raise Invalid("duplicate --field key")
+      }
+      fields[key] = Json(value.to_owned())
+    }
+    Some(@utf8.encode(Json::object(fields).stringify()))
   } else {
     None
   }

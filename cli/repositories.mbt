@@ -7,6 +7,33 @@ async fn run_repository(
   token : String,
   allow_http~ : Bool,
 ) -> Int32 {
+  if action == "list" {
+    let mut path = "/repos?page=" + decimal(required(matches, "page"))
+    if options.sources.get("namespace") is Some(Argv) {
+      let owner = required(options, "namespace")
+      guard @domain.valid_repo_owner(owner) else {
+        raise Invalid("--namespace must be an exact namespace name")
+      }
+      path = path + "&namespace=" + escape(owner)
+    }
+    let result = request(server, token, path, None, allow_http~)
+    if matches.flags.get("json").unwrap_or(false) {
+      println(result.stringify())
+    } else {
+      guard result
+        is { "items": Array(items), "has_more": True | False as more, .. } else {
+        raise InvalidResponse
+      }
+      for item in items {
+        guard item is String(name) else { raise InvalidResponse }
+        println(terminal_text(name))
+      }
+      if more is True {
+        println("More results available. Use --page to continue.")
+      }
+    }
+    return 0
+  }
   let explicit = if option(options, "repository") is Some(repo) {
     guard !(matches.sources.get("repo") is Some(Argv)) else {
       raise Invalid("use OWNER/NAME or --repo OWNER/NAME once")

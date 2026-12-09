@@ -168,6 +168,15 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
     Failed(err) => raise Invalid(contextual_help(err.to_string()))
   }
   guard matches.subcommand is Some((group, group_options)) else { return 2 }
+  run_client(group, matches, group_options)
+}
+
+///|
+async fn run_client(
+  group : String,
+  matches : @argparse.Matches,
+  group_options : @argparse.Matches,
+) -> Int32 {
   let (action, options) = group_options.subcommand.unwrap_or(
     ("list", group_options),
   )
@@ -315,6 +324,34 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
     }
   }
   let base = "/repos/" + repo
+  if group == "release" {
+    run_release(action, base, matches, options, server, token, allow_http~)
+    return 0
+  }
+  if group == "mr" && action == "create" {
+    create_cli_merge_request(
+      repo,
+      base,
+      matches,
+      options,
+      server,
+      token,
+      allow_http~,
+    )
+    return 0
+  }
+  if group == "mr" && action == "checkout" {
+    checkout_merge_request(
+      repo,
+      base,
+      matches,
+      options,
+      server,
+      token,
+      allow_http~,
+    )
+    return 0
+  }
   if group == "branch-protection" {
     run_branch_protection(
       action,
@@ -570,21 +607,6 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
         Some({
           "comment": decimal(required(matches, "comment")),
           "version": decimal(required(matches, "version")),
-        }),
-      )
-    ("mr", "create") =>
-      (
-        "\{base}/mrs",
-        Some({
-          "title": required(matches, "title"),
-          "description": read_body(matches),
-          "source": required(matches, "source"),
-          "target": required(matches, "target"),
-          "draft": if matches.flags.get("draft").unwrap_or(false) {
-            "true"
-          } else {
-            "false"
-          },
         }),
       )
     ("mr", "review" | "comment") =>

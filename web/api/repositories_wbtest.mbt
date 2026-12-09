@@ -177,6 +177,92 @@ async test "repository API creates through namespace authorization and reports p
 }
 
 ///|
+async test "repository listing filters by namespace and keeps private repositories scoped" {
+  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let alice_read = @identity.create_access_token(
+      pool, alice, "repo-list", "read", 1,
+    )
+    let bob_read = @identity.create_access_token(
+      pool, bob, "repo-list", "read", 1,
+    )
+    let (status, all) = api_test_request(
+      port,
+      "/repos?page=1",
+      alice_read,
+      None,
+    )
+    assert_eq(status, 200)
+    assert_true(
+      all is { "items": Array(items), "has_more": False, .. } &&
+      items.contains(Json("alice/demo")),
+    )
+    let (status, namespace_response) = api_test_request(
+      port,
+      "/repos?namespace=alice&page=1",
+      alice_read,
+      None,
+    )
+    assert_eq(status, 200)
+    assert_true(
+      namespace_response is { "items": Array(items), .. } &&
+      items.contains(Json("alice/demo")) &&
+      items.all(item => item is String(name) && name.has_prefix("alice/")),
+    )
+    let (status, filtered) = api_test_request(
+      port,
+      "/repos?namespace=bob&page=1",
+      alice_read,
+      None,
+    )
+    assert_eq(status, 200)
+    assert_true(filtered is { "items": Array(items), .. } && items.is_empty())
+    let (status, bob_repos) = api_test_request(
+      port,
+      "/repos?page=1",
+      bob_read,
+      None,
+    )
+    assert_eq(status, 200)
+    assert_true(
+      bob_repos is { "items": Array(items), .. } &&
+      !items.contains(Json("alice/demo")) &&
+      items.contains(Json("alice/public")),
+    )
+    pool.with_client(client => {
+      for i in 0..<50 {
+        ignore(
+          client.execute(
+            "INSERT INTO repository (team_id, name) VALUES (1, ?)",
+            params=["test-" + i.to_string()],
+          ),
+        )
+      }
+    })
+    let (_, first) = api_test_request(
+      port,
+      "/repos?namespace=alice",
+      alice_read,
+      None,
+    )
+    let (_, next) = api_test_request(
+      port,
+      "/repos?namespace=alice&page=2",
+      alice_read,
+      None,
+    )
+    assert_true(
+      first is { "items": Array(first_items), "has_more": True, .. } &&
+      next is { "items": Array(next_items), "has_more": False, .. } &&
+      first_items.length() == 50 &&
+      next_items.length() == 2 &&
+      next_items.all(item => !first_items.contains(item)),
+    )
+  })
+}
+
+///|
 async test "repository metadata resolves literal names and reads the Git default branch" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")

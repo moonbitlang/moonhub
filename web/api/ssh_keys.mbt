@@ -5,23 +5,7 @@ pub let ssh_keys_api_module : @moonback.Module = Module(ctx => {
     "/user/ssh-keys",
     api_handler(req => {
       let actor = api_actor(pool, req, "ssh")
-      {
-        "items": @ssh.user_ssh_keys(pool, actor).map(key => {
-          (
-            {
-              "id": key.id.to_string(),
-              "title": key.title,
-              "fingerprint": key.fingerprint,
-              "created_at": key.created_at,
-              "last_used_at": key.last_used_at
-              .map(Json::string)
-              .unwrap_or(Json::null()),
-              "revoked_at": key.revoked_at
-              .map(Json::string)
-              .unwrap_or(Json::null()),
-            } : Json)
-        }),
-      }
+      { "items": @ssh.user_ssh_keys(pool, actor).map(@dto.ssh_key_json) }
     }),
   )
   ctx.post(

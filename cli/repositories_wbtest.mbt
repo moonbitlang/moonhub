@@ -29,7 +29,6 @@ test "the native executable dispatches every client command group" {
   for (group, _) in command_groups() {
     assert_true(is_client_command(group), msg=group)
   }
-  assert_true(is_client_command("help"))
   // Server administration commands keep their own parser.
   for name in ["repo-create", "ssh-key-add", "storage-check", "--assets"] {
     assert_true(!is_client_command(name), msg=name)

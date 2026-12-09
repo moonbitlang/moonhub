@@ -33,7 +33,6 @@ test "required input is rejected before authentication or HTTP" {
     args in [
       ["issue", "view"],
       ["mr", "merge", "1"],
-      ["mr", "create", "--title", "A title"],
       ["ci", "run", "--branch", "master"],
       ["variable", "delete"],
     ] {

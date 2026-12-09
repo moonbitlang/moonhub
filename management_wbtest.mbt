@@ -1,8 +1,14 @@
 ///|
+async fn run_management_cli(args : ArrayView[String]) -> Int32 {
+  let (name, options) = moonhub_command().parse(argv=args).subcommand.unwrap()
+  run_management(name, options)
+}
+
+///|
 test "provider CLI scope defaults are conservative and ensure can preserve scope" {
   for command in ["pipeline-provider-create", "pipeline-provider-ensure"] {
     let args = [command, "--name", "dind", "--token-file", "/token"]
-    let (_, options) = management_command().parse(argv=args).subcommand.unwrap()
+    let (_, options) = moonhub_command().parse(argv=args).subcommand.unwrap()
     assert_eq(
       single_value(options, "scope"),
       if command == "pipeline-provider-create" {
@@ -12,9 +18,7 @@ test "provider CLI scope defaults are conservative and ensure can preserve scope
       },
     )
     for scope in ["selected", "all"] {
-      let (_, options) = management_command().parse(
-        argv=args + ["--scope", scope],
-      ).subcommand.unwrap()
+      let (_, options) = moonhub_command().parse(argv=args + ["--scope", scope]).subcommand.unwrap()
       assert_eq(single_value(options, "scope"), Some(scope))
     }
   }

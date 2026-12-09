@@ -19,7 +19,7 @@ printf '{"host":"127.0.0.1","port":%d,"user":"postgres","database":"moonhub","pa
 moon test --strip -j 1 --deny-warn database --filter 'PostgreSQL bound parameters*'
 moon test --strip -j 1 --deny-warn identity --filter 'API token scope*'
 moon test --strip -j 1 --deny-warn identity/delegated_access_tokens_wbtest.mbt
-moon test --strip -j 1 --deny-warn web/api/delegated_access_tokens_wbtest.mbt
+moon test --strip -j 1 --deny-warn web/api/delegated_access_tokens_wbtest.mbt web/api/repositories_wbtest.mbt
 moon test --strip -j 1 --deny-warn pipeline --filter 'PostgreSQL serializes competing pipeline claims'
 moon test --strip -j 1 --deny-warn pipeline/environments_wbtest.mbt pipeline/provider_scope_wbtest.mbt
 moon test --strip -j 1 --deny-warn pipeline/merge_checks_wbtest.mbt --filter 'MR worker and merge worker reject changed target and revoked permissions'

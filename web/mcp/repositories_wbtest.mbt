@@ -112,6 +112,53 @@ async test "MCP repository content tools all support read tokens" {
       false,
     )
     let sha = @collaboration.merge_revision(pool, mr).source_sha
+    let (_, waited) = mcp_tool(
+      port,
+      reader,
+      "moonhub_wait_merge_request_checks",
+      {
+        "repository": Json("alice/demo"),
+        "number": Json(mr.number.to_string()),
+        "timeout": Json("1"),
+        "version": Json(mr.version.to_string()),
+      },
+    )
+    assert_true(
+      waited
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": { "status": String("ready" | "blocked"), .. },
+          ..
+        },
+        ..
+      },
+      msg=waited.stringify(),
+    )
+    let (_, stale) = mcp_tool(
+      port,
+      reader,
+      "moonhub_wait_merge_request_checks",
+      {
+        "repository": Json("alice/demo"),
+        "number": Json(mr.number.to_string()),
+        "version": Json((mr.version + 1L).to_string()),
+      },
+    )
+    assert_true(
+      stale
+      is {
+        "result": {
+          "isError": True,
+          "structuredContent": {
+            "error": { "code": String("stale_version"), .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
     ignore(
       @gitops.run_git(dir, [
         "update-ref", "refs/heads/feature/review", base, sha,

@@ -47,7 +47,31 @@ pub async fn execute(args : ArrayView[String]) -> Int32 {
     .iter()
     .take_while(arg => arg != "--")
     .any(arg => arg == "--json")
-  run(args) catch {
+  report_error(json, () => run(args))
+}
+
+///|
+pub async fn execute_group(
+  group : String,
+  options : @argparse.Matches,
+) -> Int32 {
+  report_error(options.flags.get("json").unwrap_or(false), () => {
+    run_client(group, options, options)
+  })
+}
+
+///|
+pub async fn report_parse_error(args : ArrayView[String], err : Error) -> Int32 {
+  let json = args
+    .iter()
+    .take_while(arg => arg != "--")
+    .any(arg => arg == "--json")
+  report_error(json, () => raise Invalid(contextual_help(err.to_string())))
+}
+
+///|
+async fn report_error(json : Bool, run : async () -> Int32) -> Int32 {
+  run() catch {
     err if json => print_json_error(err)
     Invalid(message) => {
       @stdio.stderr.write("moonhub: \{message}\n")

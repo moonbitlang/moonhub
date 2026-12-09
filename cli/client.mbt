@@ -94,6 +94,7 @@ async fn exchange_api(
   content_type : String,
   allow_http : Bool,
   passthrough~ : Bool = false,
+  upload? : (@fs.File, Int64),
 ) -> Json? {
   let server = validate_server(server, allow_http)
   check_token(token)
@@ -104,7 +105,11 @@ async fn exchange_api(
     raise Invalid("invalid API path")
   }
   @async.with_timeout(
-    30000,
+    if upload is Some(_) {
+      630000
+    } else {
+      30000
+    },
     () => {
       let client = @http.Client(server)
       defer client.close()
@@ -115,8 +120,13 @@ async fn exchange_api(
       if passthrough {
         headers["Accept"] = "application/json"
       }
+      if upload is Some((_, size)) {
+        headers["Content-Length"] = size.to_string()
+      }
       client.request(verb, "/-/api/v1" + path, extra_headers=headers)
-      if payload is Some(bytes) {
+      if upload is Some((file, _)) {
+        client.write_reader(file)
+      } else if payload is Some(bytes) {
         client.write(bytes)
       }
       let response = client.end_request()

@@ -3,6 +3,19 @@ pub let repositories_api_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
   let addresses = ctx.require(@web_context.config_ssh_addresses)
+  ctx.get(
+    "/repos",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let (items, has_more) = @repository.list_accessible_repositories(
+        pool,
+        actor,
+        req.query().get("namespace"),
+        page(req),
+      )
+      { "items": items.map(repo => repo.path()), "has_more": has_more }
+    }),
+  )
   ctx.post(
     "/repos",
     api_handler(req => {

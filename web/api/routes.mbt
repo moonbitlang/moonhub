@@ -480,12 +480,18 @@ pub let api_module : @moonback.Module = Module(ctx => {
         scope,
         number(@web_context.required_param(req, "number", "MR")),
       )
+      let source_sha = if mr.version == 0L {
+        Json::null()
+      } else {
+        Json(@collaboration.merge_revision(pool, mr).source_sha)
+      }
       let rows = @collaboration.list_merge_activity(pool, mr, page(req))
       let activities = rows[:Int32::min(50, rows.length())]
         .to_owned()
         .map(a => @dto.activity_json(a))
       {
         "mr": @dto.mr_json(mr),
+        "source_sha": source_sha,
         "reviewers": @collaboration.review_requests(pool, actor, scope, mr).map(person => {
             (
               {

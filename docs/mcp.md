@@ -103,10 +103,11 @@ repository access. Tool names have the prefix `moonhub_`:
 
 | Permission | Tool suffixes |
 | --- | --- |
-| `read` | `get_user`, `list_repositories`, `get_repository`, `list_branch_protection`, `list_repository_branches`, `get_repository_tree`, `get_repository_file`, `list_repository_commits`, `list_merge_requests`, `get_merge_request`, `get_merge_request_diff`, `get_merge_request_checks`, `list_merge_discussions`, `list_issues`, `get_issue`, `list_runs`, `get_run`, `get_run_logs`, `list_inbox` |
+| `read` | `get_user`, `list_repositories`, `get_repository`, `list_branch_protection`, `list_repository_branches`, `get_repository_tree`, `get_repository_file`, `list_repository_commits`, `list_merge_requests`, `get_merge_request`, `get_merge_request_diff`, `get_merge_request_checks`, `wait_merge_request_checks`, `list_merge_discussions`, `list_issues`, `get_issue`, `list_runs`, `get_run`, `watch_run`, `get_run_logs`, `list_inbox` |
 | `write` | `create_repository`, `set_branch_protection`, `remove_branch_protection`, `mark_notification_read`, `create_issue`, `comment_issue`, `edit_issue`, `close_issue`, `reopen_issue`, `create_merge_request`, `comment_merge_request`, `edit_merge_request`, `reply_merge_discussion`, `resolve_merge_discussion`, `reopen_merge_discussion` |
 | `execute` | `create_run`, `rerun_run`, `cancel_run`, `approve_merge_checks` |
 | `merge` | `merge_merge_request` |
+| `ssh` | `list_ssh_keys`, `add_ssh_key`, `revoke_ssh_key` |
 
 `execute` and `merge` each include `write` but are independent. Tokens
 never create repository roles. MR creation does not approve CI. Merging needs
@@ -120,6 +121,23 @@ Optional `visibility` accepts `public` or `private` and defaults to `private`.
 Use `moonhub_get_repository` with the same path to wait for `state: "ready"`
 before pushing to `clone_url`. The response includes the Git `default_branch`
 when available. Namespace managers can inspect pending, running or failed jobs.
+
+`moonhub_list_repositories` accepts an optional exact `namespace` and a
+decimal-string `page` (default `"1"` when filtering). Pass either argument to
+get up to 50 repository names per page with `has_more`. Omitting both returns
+the full list as before.
+
+The SSH key tools operate on the authenticated account. Adding a key requires
+a `title` and an OpenSSH Ed25519 `public_key`. Revocation takes `key_id`
+from the list's decimal-string `id`.
+
+`moonhub_watch_run` and `moonhub_wait_merge_request_checks` take `repository`,
+`number` and an optional decimal-string `timeout` from `"1"` to `"25"`
+seconds. Each call polls until it returns a terminal result or `timed_out`.
+For a completed run, read `result.run.conclusion` to determine success.
+Deployment approval returns `blocked`. An MR wait returns `ready` or
+`blocked`; pass the observed `version` on a follow-up wait to detect a
+changed MR comparison. An authorization change interrupts the wait.
 
 The branch protection tools require repository team owner or administrator
 access. `moonhub_list_branch_protection` takes `repository`. The set and remove

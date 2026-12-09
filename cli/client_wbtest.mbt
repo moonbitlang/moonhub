@@ -220,6 +220,45 @@ test "failed-only rerun flag is available on CI rerun" {
 }
 
 ///|
+test "repo listing, MR defaults, checkout and release commands are discoverable" {
+  let listing = command().parse(argv=[
+    "repo", "list", "--namespace", "moonbit", "--page", "2", "--json",
+  ])
+  assert_eq(
+    option(listing.subcommand.unwrap().1.subcommand.unwrap().1, "namespace"),
+    Some("moonbit"),
+  )
+
+  assert_true(
+    command().parse_outcome(argv=["--namespace", "moonbit", "repo", "list"])
+    is Failed(_),
+  )
+
+  let create = command().parse(argv=[
+    "mr", "create", "--title", "Feature", "--body", "Details", "--push",
+  ])
+  let create_options = create.subcommand.unwrap().1.subcommand.unwrap().1
+  assert_eq(option(create_options, "title"), Some("Feature"))
+  assert_eq(option(create_options, "body"), Some("Details"))
+  assert_eq(create_options.flags.get("push"), Some(true))
+  assert_eq(option(create_options, "source"), None)
+
+  let checkout = command().parse(argv=[
+    "mr", "checkout", "12", "--branch", "review-12",
+  ])
+  assert_eq(
+    option(checkout.subcommand.unwrap().1.subcommand.unwrap().1, "branch"),
+    Some("review-12"),
+  )
+
+  let publish = command().parse(argv=[
+    "release", "publish", "42", "--repo", "moonbit/moonhub",
+  ])
+  assert_eq(publish.subcommand.unwrap().1.subcommand.unwrap().0, "publish")
+  assert_eq(is_client_command("release"), true)
+}
+
+///|
 test "structured diff and inline comments accept the same bounded context option" {
   for
     args in [

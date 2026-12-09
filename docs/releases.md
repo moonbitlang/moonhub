@@ -81,7 +81,11 @@ Preserve the existing TLS/proxy headers and application limits. Apply the same
 bounded rule to `/-/api/v1/repos/.../releases/ID/assets` if clients use that native
 API prefix. This PR does not change a production proxy or publish a real release.
 
-## APIs and the original gh CLI
+## APIs and CLI
+
+Use `moonhub release create`, `moonhub release upload` and
+`moonhub release publish` with an account token. See
+[Publish a release](cli.md#publish-a-release) for the draft workflow.
 
 The release REST subset is available under `/-/api/v1` and the GitHub enterprise
 compatible `/api/v3` prefix:

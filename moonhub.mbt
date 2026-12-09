@@ -4,10 +4,10 @@ fn single_value(matches : @argparse.Matches, name : String) -> String? {
 }
 
 ///|
-async fn parse_config() -> @web.Config {
-  let cmd = @argparse.Command(
-    "moonhub",
-    about="Serve registered bare Git repositories. Administrative commands: ssh-key-add, ssh-key-list, ssh-key-revoke, repo-create (use COMMAND --help).",
+fn serve_command() -> @argparse.Command {
+  @argparse.Command(
+    "serve",
+    about="Serve registered bare Git repositories. Legacy moonhub ROOT --assets DIR also works.",
     options=[
       OptionArg("host", long="host", about="Bind host.", default_values=[
         "127.0.0.1",
@@ -48,7 +48,10 @@ async fn parse_config() -> @web.Config {
       ),
     ],
   )
-  let matches = cmd.parse(env=@env.get_env_vars())
+}
+
+///|
+async fn parse_config(matches : @argparse.Matches) -> @web.Config {
   let root = single_value(matches, "root").unwrap_or("")
   let assets_root = single_value(matches, "assets").unwrap_or("")
   let host = single_value(matches, "host").unwrap_or("127.0.0.1")
@@ -101,8 +104,8 @@ async fn report_startup_error(message : String) -> Unit {
 }
 
 ///|
-async fn run_web() -> Unit {
-  let raw_config = parse_config()
+async fn run_web(options : @argparse.Matches) -> Unit {
+  let raw_config = parse_config(options)
   if !@fs.exists(raw_config.root) {
     abort("repo root does not exist: \{raw_config.root}")
   }
@@ -132,21 +135,46 @@ async fn run_web() -> Unit {
 }
 
 ///|
-async fn main {
-  let args = @env.args()
-  match args.get(1) {
-    Some(first) if @cli.is_client_command(first) ||
-      first is ("--version" | "-V") => @env.exit(@cli.execute(args[1:]))
-    Some("storage-check") => {
-      let code = try {
-        guard args.length() == 3 else {
-          raise @domain.BadRequest(
-            message="Usage: moonhub storage-check CONFIG_FILE",
-          )
-        }
+fn config_check_command(name : String, about : String) -> @argparse.Command {
+  @argparse.Command(name, about~, positionals=[
+    PositionArg("config", about="Configuration file to validate."),
+  ])
+}
+
+///|
+fn moonhub_command() -> @argparse.Command {
+  @argparse.Command(
+    "moonhub",
+    about="MoonHub server, administration and remote client. Use moonhub COMMAND --help for details.",
+    version=@cli.CLI_VERSION,
+    default_subcommand="serve",
+    subcommands=[serve_command()] +
+      @cli.client_commands(standalone=false) +
+      management_commands() +
+      [
+        @runner_cli.command(),
+        provider_command(),
+        config_check_command(
+          "storage-check", "Validate a blob storage configuration.",
+        ),
+        config_check_command(
+          "oidc-check", "Validate an OIDC issuer configuration.",
+        ),
+      ],
+  )
+}
+
+///|
+async fn run_native_command(
+  name : String,
+  options : @argparse.Matches,
+) -> Int32 {
+  match name {
+    "storage-check" =>
+      try {
         ignore(
           @storage.Config::load(
-            args[2],
+            cli_value(options, "config"),
             node=@config.env_value("MOONHUB_STORAGE_NODE").unwrap_or("node"),
             helper=@config.env_value("MOONHUB_S3_HELPER").unwrap_or(
               "storage/s3/bridge.mjs",
@@ -161,16 +189,9 @@ async fn main {
           2
         }
       }
-      @env.exit(code)
-    }
-    Some("oidc-check") => {
-      let code = try {
-        guard args.length() == 3 else {
-          raise @domain.BadRequest(
-            message="Usage: moonhub oidc-check CONFIG_FILE",
-          )
-        }
-        ignore(@oidc.OidcIssuer::load(args[2]))
+    "oidc-check" =>
+      try {
+        ignore(@oidc.OidcIssuer::load(cli_value(options, "config")))
         println("Workflow OIDC configuration valid")
         0
       } catch {
@@ -179,10 +200,8 @@ async fn main {
           2
         }
       }
-      @env.exit(code)
-    }
-    Some("runner") => {
-      let code = run_runner_cli(args[2:]) catch {
+    "runner" =>
+      @runner_cli.execute_matches(options) catch {
         @runner.InvalidConfiguration(message) => {
           @stdio.stderr.write("runner: \{message}\n")
           2
@@ -192,10 +211,8 @@ async fn main {
           2
         }
       }
-      @env.exit(code)
-    }
-    Some("provider") => {
-      let code = run_provider_cli(args[2:]) catch {
+    "provider" =>
+      run_provider(options) catch {
         @provider.InvalidConfiguration(message) => {
           @stdio.stderr.write("provider: \{message}\n")
           2
@@ -205,27 +222,9 @@ async fn main {
           2
         }
       }
-      @env.exit(code)
-    }
-    Some(
-      "ssh-authorized-key"
-      | "ssh-serve"
-      | "job-git-hook"
-      | "git-http-hook"
-      | "ssh-pre-receive"
-      | "ssh-ref-transaction"
-      | "ssh-key-add"
-      | "ssh-key-list"
-      | "ssh-key-revoke"
-      | "deploy-key-add"
-      | "deploy-key-list"
-      | "deploy-key-revoke"
-      | "repo-create"
-      | "pipeline-provider-create"
-      | "pipeline-provider-ensure"
-      | "pipeline-rerun",
-    ) as command => {
-      let code = run_management_cli(args[1:]) catch {
+    _ if @cli.is_client_command(name) => @cli.execute_group(name, options)
+    _ => {
+      let code = run_management(name, options) catch {
         err => {
           let message = match err {
             @domain.BadRequest(message~)
@@ -234,11 +233,12 @@ async fn main {
             | @domain.NotFound(message~)
             | @gitops.Failure(message~) => message
             _ =>
-              if command == Some("job-git-hook") ||
-                command == Some("git-http-hook") ||
-                command == Some("ssh-serve") ||
-                command == Some("ssh-pre-receive") ||
-                command == Some("ssh-ref-transaction") {
+              if name
+                is ("job-git-hook"
+                | "git-http-hook"
+                | "ssh-serve"
+                | "ssh-pre-receive"
+                | "ssh-ref-transaction") {
                 @domain.internal_error_message
               } else {
                 err.to_string()
@@ -248,13 +248,53 @@ async fn main {
           1
         }
       }
-      @env.exit(if code < 0 { 128 - code } else { code })
-    }
-    _ => {
-      @config.load_dotenv(".env")
-      run_web() catch {
-        err => report_startup_error(err.to_string())
+      if code < 0 {
+        128 - code
+      } else {
+        code
       }
     }
+  }
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  let argv = args[1:]
+  if argv is ["--version" | "-V"] {
+    println("moonhub \{@cli.CLI_VERSION}")
+    return
+  }
+  let command = moonhub_command()
+  let matches = match command.parse_outcome(argv~, env=@env.get_env_vars()) {
+    Parsed(matches) => matches
+    Help(text) => {
+      println(@cli.contextual_help(text))
+      return
+    }
+    Version(_) => {
+      println("moonhub \{@cli.CLI_VERSION}")
+      return
+    }
+    Failed(err) => {
+      @env.exit(@cli.report_parse_error(argv, err))
+      return
+    }
+  }
+  guard matches.subcommand is Some((name, options)) else {
+    @env.exit(2)
+    return
+  }
+  if name == "serve" {
+    @config.load_dotenv(".env")
+    guard command.parse(argv~, env=@env.get_env_vars()).subcommand
+      is Some((_, options)) else {
+      return
+    }
+    run_web(options) catch {
+      err => report_startup_error(err.to_string())
+    }
+  } else {
+    @env.exit(run_native_command(name, options))
   }
 }

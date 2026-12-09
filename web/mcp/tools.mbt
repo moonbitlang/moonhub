@@ -61,7 +61,7 @@ fn Tool::definition(self : Tool) -> Json {
   for
     key in [
       "number", "version", "edit_version", "discussion", "state_version", "attempt",
-      "page", "assignee", "after", "issue", "reviewer",
+      "page", "assignee", "after", "issue", "reviewer", "timeout", "key_id",
     ] {
     if properties.contains(key) {
       properties[key] = {
@@ -86,6 +86,9 @@ fn Tool::definition(self : Tool) -> Json {
     " and namespace management access."
   } else if self.name.has_suffix("_branch_protection") {
     " and repository team owner or administrator access."
+  } else if self.name.has_suffix("_ssh_key") ||
+    self.name == "moonhub_list_ssh_keys" {
+    " for the authenticated account."
   } else {
     " and existing repository access."
   }
@@ -103,8 +106,10 @@ fn Tool::definition(self : Tool) -> Json {
       "additionalProperties": false,
     },
     "annotations": {
-      "readOnlyHint": self.permission == "read",
-      "destructiveHint": self.permission != "read",
+      "readOnlyHint": self.permission == "read" ||
+      self.name == "moonhub_list_ssh_keys",
+      "destructiveHint": self.permission != "read" &&
+      self.name != "moonhub_list_ssh_keys",
       "openWorldHint": self.permission == "execute",
     },
   }
@@ -184,9 +189,30 @@ fn tool_catalog() -> Array[Tool] {
     },
     {
       name: "moonhub_list_repositories",
-      description: "List repositories visible to the account.",
+      description: "List ready repositories visible to the account. Filter by namespace and use page to continue when has_more is true.",
       permission: "read",
       required: [],
+      optional: ["namespace", "page"],
+    },
+    {
+      name: "moonhub_list_ssh_keys",
+      description: "List the authenticated account's SSH public key fingerprints and status.",
+      permission: "ssh",
+      required: [],
+      optional: [],
+    },
+    {
+      name: "moonhub_add_ssh_key",
+      description: "Register an OpenSSH Ed25519 public key for this account. Requires explicit user intent.",
+      permission: "ssh",
+      required: ["title", "public_key"],
+      optional: [],
+    },
+    {
+      name: "moonhub_revoke_ssh_key",
+      description: "Revoke an SSH key belonging to this account. Requires explicit user intent.",
+      permission: "ssh",
+      required: ["key_id"],
       optional: [],
     },
     {
@@ -286,6 +312,13 @@ fn tool_catalog() -> Array[Tool] {
       optional: [],
     },
     {
+      name: "moonhub_wait_merge_request_checks",
+      description: "Wait for this MR version to become ready or blocked. Timeout is 1 to 25 seconds (default 25). A timed_out result can be followed by another wait with the same version.",
+      permission: "read",
+      required: ["repository", "number"],
+      optional: ["timeout", "version"],
+    },
+    {
       name: "moonhub_list_merge_discussions",
       description: "List MR discussions, or read a full discussion by ID; page selects the list page or the 50-reply detail page. filter is all (default), unresolved or resolved.",
       permission: "read",
@@ -319,6 +352,13 @@ fn tool_catalog() -> Array[Tool] {
       permission: "read",
       required: ["repository", "number"],
       optional: [],
+    },
+    {
+      name: "moonhub_watch_run",
+      description: "Wait for a CI run to finish or require deployment approval. Returns success, failure, cancellation, deployment block or timeout. Timeout is 1 to 25 seconds (default 25).",
+      permission: "read",
+      required: ["repository", "number"],
+      optional: ["timeout"],
     },
     {
       name: "moonhub_get_run_logs",
@@ -567,12 +607,41 @@ async fn invoke_tool(
         "username": actor.name_key,
         "display_name": actor.display_name,
       }
-    "moonhub_list_repositories" =>
-      return {
-        "items": @repository.visible_repositories(pool, root, Some(actor)).map(repo => {
-          repo.path()
-        }),
+    "moonhub_list_repositories" => {
+      if !args.contains("namespace") && !args.contains("page") {
+        let items = @repository.visible_repositories(pool, root, Some(actor))
+        return { "items": items.map(repo => repo.path()), "has_more": false }
       }
+      let namespace_filter = if args.contains("namespace") {
+        Some(string_arg(args, "namespace"))
+      } else {
+        None
+      }
+      let (items, has_more) = @repository.list_accessible_repositories(
+        pool,
+        actor,
+        namespace_filter,
+        tool_page(args),
+      )
+      return { "items": items.map(repo => repo.path()), "has_more": has_more }
+    }
+    "moonhub_list_ssh_keys" =>
+      return { "items": @ssh.user_ssh_keys(pool, actor).map(@dto.ssh_key_json) }
+    "moonhub_add_ssh_key" => {
+      let title = string_arg(args, "title").trim().to_owned()
+      let key = @ssh.parse_ssh_public_key(string_arg(args, "public_key"))
+      let id = @ssh.add_ssh_key(pool, actor, title, key)
+      return {
+        "id": id.to_string(),
+        "title": title,
+        "fingerprint": key.fingerprint,
+      }
+    }
+    "moonhub_revoke_ssh_key" => {
+      let id = decimal(string_arg(args, "key_id"))
+      @ssh.revoke_own_ssh_key(pool, actor, id)
+      return { "id": id.to_string(), "revoked": true }
+    }
     "moonhub_get_repository" =>
       return @dto.repository_json(
         @repository.repository_details(
@@ -716,6 +785,8 @@ async fn invoke_tool(
       )
       @dto.merge_checks_json(version, checks, readiness)
     }
+    "moonhub_wait_merge_request_checks" | "moonhub_watch_run" =>
+      wait_for_tool(pool, token, scope, id, name, args)
     "moonhub_get_merge_request"
     | "moonhub_get_merge_request_diff"
     | "moonhub_list_merge_discussions" => {

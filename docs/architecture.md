@@ -403,8 +403,8 @@ authorizes code execution when creating an MR with a collaboration write token.
 
 `web/mcp` is an outer adapter mounted at `/-/mcp`, independently of browser
 middleware. It obtains database, repository root, Runtime coordinator and origin
-policy through `ctx.require`, and calls business services directly. It shares
-JSON DTO mapping through `web/dto`; business packages do not import MCP. The
+policy through `ctx.require`, and calls business services directly. Account SSH key tools reuse the SSH service used by REST.
+JSON DTO mapping lives in `web/dto`; business packages do not import MCP. The
 composition boundary reads `MOONHUB_MCP_ALLOWED_ORIGINS`. No Runner credentials
 are converted into MCP credentials. See [MCP](mcp.md).
 

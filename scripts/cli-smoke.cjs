@@ -24,6 +24,7 @@ const env = {
   MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER ||
     path.join(root, '_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
   MOONHUB_SSH_PUBLIC_URL: 'ssh://git@127.0.0.1:2222',
+  MOONHUB_RELEASE_ORIGIN: 'https://release.example.invalid',
 };
 let server, browser;
 async function until(f, message) {
@@ -712,16 +713,24 @@ async function main() {
 }
 async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   // Exercise account keys, repository provisioning, Git push and MR creation.
-  function accountCli(args, token = write, expected = 0) {
+  function accountCli(args, token = write, expected = 0, { cwd = temp, extraEnv = {} } = {}) {
     const result = spawnSync(binary, [
       ...args, '--server', base, '--allow-http', '--token-file', token,
-    ], { cwd: temp, env: cliEnv, encoding: 'utf8', timeout: 65000 });
+    ], { cwd, env: { ...cliEnv, ...extraEnv }, encoding: 'utf8', timeout: 65000 });
     assert.ifError(result.error);
     const secret = fs.readFileSync(token, 'utf8');
     assert.ok(!result.stdout.includes(secret) && !result.stderr.includes(secret), 'CLI exposed a token');
     assert.equal(result.status, expected, result.stdout + result.stderr);
     return result.stdout;
   }
+  const help = execFileSync(binary, ['--help'], { cwd: temp, env: cliEnv, encoding: 'utf8' });
+  for (const name of ['serve', 'repo-create', 'release', 'storage-check']) {
+    assert.match(help, new RegExp('\\b' + name + '\\b'));
+  }
+  assert.equal(
+    execFileSync(binary, ['help', 'repo-create'], { cwd: temp, env: cliEnv, encoding: 'utf8' }),
+    execFileSync(binary, ['repo-create', '--help'], { cwd: temp, env: cliEnv, encoding: 'utf8' }),
+  );
   const reader = await tokenFile('read', 'reader');
   const sshToken = await tokenFile('ssh', 'ssh');
   const keyFile = path.join(temp, 'cli-key');
@@ -738,6 +747,9 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   const createdJson = JSON.parse(accountCli([
     'repo', 'create', repoName, '--visibility', 'public', '--json',
   ]));
+  const listedRepos = JSON.parse(accountCli(['repo', 'list', '--namespace', 'root', '--json'], reader));
+  assert.ok(listedRepos.items.includes(repoName));
+  assert.equal(listedRepos.has_more, false);
   assert.equal(createdJson.full_name, repoName);
   assert.equal(createdJson.visibility, 'public');
   assert.equal(createdJson.state, 'ready');
@@ -776,24 +788,62 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
     '-c', 'user.name=CLI smoke', '-c', 'user.email=cli@example.invalid', ...args,
   ], { cwd: repoCheckout, env: pushEnv, stdio: 'pipe', timeout: 30000 });
   gitInNewRepo(['init', '-q', '-b', 'main']);
+  gitInNewRepo(['remote', 'add', 'origin', createdJson.clone_url]);
   gitInNewRepo(['commit', '-qm', 'Base', '--allow-empty']);
   gitInNewRepo(['switch', '-qc', 'feature']);
   fs.writeFileSync(path.join(repoCheckout, 'README.md'), 'First feature\n');
   gitInNewRepo(['add', 'README.md']);
   gitInNewRepo(['commit', '-qm', 'Feature']);
-  gitInNewRepo(['push', '-q', createdJson.clone_url, 'main', 'feature']);
+  gitInNewRepo(['push', '-q', 'origin', 'main']);
+  const featureSha = gitInNewRepo(['rev-parse', 'HEAD']).toString().trim();
+  const gitOptions = { cwd: repoCheckout, extraEnv: pushEnv };
   const createdMr = JSON.parse(accountCli([
-    'mr', 'create', '--repo', createdJson.full_name, '--source', 'feature', '--target', 'main',
-    '--title', 'First feature', '--json',
-  ]));
+    'mr', 'create', '--repo', createdJson.full_name, '--title', 'First feature',
+    '--body', 'CLI default branch and URL acceptance', '--push', '--json',
+  ], write, 0, gitOptions));
   assert.equal(createdMr.number, '1');
   assert.equal(createdMr.target, 'main');
+  assert.equal(createdMr.source, 'feature');
+  assert.match(createdMr.url, /\/root\/cli-created\.git\/merge-requests\/1$/);
+  const checkout = [
+    'mr', 'checkout', '1', '--repo', createdJson.full_name, '--branch', 'review-1', '--json',
+  ];
+  const localChange = path.join(repoCheckout, 'local-change.txt');
+  fs.writeFileSync(localChange, 'Keep my work');
+  accountCli(checkout, reader, 2, gitOptions);
+  assert.equal(fs.readFileSync(localChange, 'utf8'), 'Keep my work');
+  fs.unlinkSync(localChange);
+  const checkedOut = JSON.parse(accountCli(checkout, reader, 0, gitOptions));
+  assert.equal(checkedOut.branch, 'review-1');
+  assert.equal(checkedOut.sha, featureSha);
+  assert.equal(execFileSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: repoCheckout, encoding: 'utf8' }).trim(), 'review-1');
+  const releaseBody = path.join(temp, 'release.md');
+  const releaseAsset = path.join(temp, 'release.tar.gz');
+  fs.writeFileSync(releaseBody, 'CLI release notes\n');
+  fs.writeFileSync(releaseAsset, Buffer.from('release payload'));
+  const release = JSON.parse(accountCli([
+    'release', 'create', 'v1.0.0', '--repo', createdJson.full_name,
+    '--body-file', releaseBody, '--json',
+  ]));
+  assert.equal(release.tag_name, 'v1.0.0');
+  assert.equal(release.draft, true);
+  const uploaded = JSON.parse(accountCli([
+    'release', 'upload', release.id, '--repo', createdJson.full_name,
+    '--file', releaseAsset, '--json',
+  ]));
+  assert.equal(uploaded.name, 'release.tar.gz');
+  assert.equal(uploaded.size, Buffer.byteLength('release payload'));
+  const published = JSON.parse(accountCli([
+    'release', 'publish', release.id, '--repo', createdJson.full_name, '--json',
+  ]));
+  assert.equal(published.draft, false);
+  assert.equal(published.tag_name, 'v1.0.0');
   assert.equal(JSON.parse(accountCli(['ssh-key', 'delete', added.id, '--json'], sshToken)).revoked, true);
   const revokedKey = spawnSync('git', ['ls-remote', createdJson.clone_url],
     { cwd: repoCheckout, env: pushEnv, stdio: 'pipe', timeout: 30000 });
   assert.ifError(revokedKey.error);
   assert.notEqual(revokedKey.status, 0, 'a revoked key still authenticates');
-  console.log('CLI repository and SSH key acceptance passed.');
+  console.log('CLI repository, SSH key, MR checkout and release acceptance passed.');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

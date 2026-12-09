@@ -142,8 +142,8 @@ Use `--repo OWNER/NAME` or `MOONHUB_REPOSITORY`. When omitted, the client checks
 `origin` push URLs first, then the fetch URL, and accepts only a remote whose host
 matches the configured server. It supports SSH URLs, SCP-style Git URLs and HTTP
 Git URLs. It does not infer another server from a Git remote or change remotes.
-The CLI does not push MR branches. Use Git to push to the product repository's
-configured SSH remote before creating an MR. Development of MoonHub itself uses
+Use Git or explicitly pass `mr create --push` to publish the source branch
+before creating an MR. Git uses its own credentials for the configured remote. Development of MoonHub itself uses
 the GitHub remote described in [repository CI](github-ci.md).
 
 Add `--json` for machine-readable output. Resource IDs, versions and cursors are
@@ -189,8 +189,10 @@ characters.
 
 The command supports `GET`, `POST`, `PATCH`, and `DELETE`. For a request
 body, use `--input FILE` with a regular UTF-8 JSON file up to 16 MiB. The
-request sends the file as written. Authorization and endpoint body limits
-come from the server.
+request sends the file as written. For string-valued JSON fields, repeat
+`--field KEY=VALUE` in place of `--input`. Use `--input` for arrays, objects,
+numbers, or booleans. For GET requests, include query parameters in PATH.
+Authorization and endpoint body limits come from the server.
 
 Success prints JSON to stdout and preserves the precision of JSON numbers.
 An empty successful response produces no output. Use `--json` for structured
@@ -235,6 +237,16 @@ and `mr_merged`. The merge endpoint still checks authorization
 and the observed version when a merge is requested.
 
 ## Repositories
+
+```sh
+moonhub repo list --json
+moonhub repo list --namespace OWNER --page 2 --json
+```
+
+The list returns ready repositories visible to the authenticated account,
+including public repositories. `--namespace` selects an exact namespace.
+Each page contains up to 50 repository names and reports `has_more`. The REST
+equivalent is `GET /-/api/v1/repos?namespace=OWNER&page=2`.
 
 `repo create` makes an empty repository in a namespace you own or administer,
 using the same provisioner as the Web form. It requires a `write` token and an
@@ -341,7 +353,49 @@ The REST endpoints are `GET /-/api/v1/user/ssh-keys`,
 `POST /-/api/v1/user/ssh-keys/ID/revoke` with an empty JSON object. Key IDs are
 decimal strings.
 
+## Create and check out merge requests
+
+```sh
+moonhub mr create --title 'Add checks' --body 'Describe the change' --push --json
+moonhub mr checkout 4 --branch review-4 --json
+```
+
+`mr create` defaults the source to the checked-out Git branch and the target
+to the MoonHub repository's default branch. Pass `--source` and `--target`
+to override them. Use `--body` or `--body-file` for the description. The
+response includes the MR's web `url`. `--push` explicitly pushes the checked-out
+source branch to the matching Git origin before creating the MR.
+
+`mr checkout` fetches the source branch from the matching origin in a clean
+Git checkout, verifies the fetched commit against the MR's recorded revision,
+and creates a local branch at that commit. The default branch name is
+`mr-NUMBER`. If the source branch moved, wait for MoonHub to update the
+comparison and rerun the command. Any fixes can be pushed explicitly to the
+MR source branch using Git.
+
+## Publish a release
+
+```sh
+moonhub release create v1.2.3 --title 'Version 1.2.3' --body-file notes.md --json
+moonhub release upload 12 --file dist.tar.gz --json
+moonhub release publish 12 --json
+```
+
+`release create` creates a draft and prints its ID. Use that ID for uploads
+and publication. `--target` selects an existing branch or commit, and defaults
+to the repository HEAD. Pass `--prerelease` when creating a prerelease. Asset
+uploads stream a regular file up to 2 GiB. `--name` overrides the basename,
+and `--label` sets an optional label. Publishing a draft makes its contents
+immutable and marks a stable release as latest. The server's release origin
+and account permissions apply.
+
 ## Commands
+
+Run `moonhub --help` on the native executable for remote, server and
+administrative command discovery. `moonhub help COMMAND` and
+`moonhub COMMAND --help` show command options. Put remote client options
+after the command group, for example `moonhub mr --repo OWNER/NAME list`.
+The standalone client also accepts them before the group.
 
 ```sh
 moonhub mr list --repo compiler/moonhub

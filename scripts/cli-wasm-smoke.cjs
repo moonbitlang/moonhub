@@ -253,6 +253,10 @@ async function main() {
   const patched = await cli([...api, 'PATCH', '/fixture/patch', '--input', apiInput, ...savedLogin]);
   assert.match(patched.stdout, /9007199254740993/);
   assert.equal(requests.at(-1).body, rawJson);
+  await cli([
+    ...api, 'PATCH', '/fixture/patch', '--field', 'name=a=b', '--field', 'description=', ...savedLogin,
+  ]);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { name: 'a=b', description: '' });
   const deletedApi = await cli([...api, 'DELETE', '/fixture/delete', ...savedLogin]);
   assert.equal(deletedApi.stdout, '');
   assert.equal(deletedApi.stderr, '');
@@ -282,6 +286,8 @@ async function main() {
   }
   await cli([...api, 'TRACE', '/user', ...savedLogin], 2);
   await cli([...api, 'GET', '/user', '--input', apiInput, ...savedLogin], 2);
+  await cli([...api, 'PATCH', '/fixture/patch', '--field', 'malformed', ...savedLogin], 2);
+  await cli([...api, 'PATCH', '/fixture/patch', '--field', 'name=a', '--input', apiInput, ...savedLogin], 2);
   fs.writeFileSync(apiInput, '{invalid');
   await cli([...api, 'POST', '/fixture', '--input', apiInput, ...savedLogin], 2);
   assert.equal(requests.length, beforeInvalidApi);

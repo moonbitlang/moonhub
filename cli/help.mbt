@@ -32,6 +32,15 @@ fn option_description(name : String, group~ : String = "") -> String {
     "status" => "open or closed; MR lists also accept merged."
     "filter" =>
       "Inbox: unread/all/reviews/assigned. MR discussions: all/unresolved/resolved."
+    "namespace" => "Filter repositories by exact namespace."
+    "body" => "Merge request description text. Use --body-file for a file."
+    "name" => "Asset name. Defaults to the file's basename."
+    "label" => "Optional release asset label."
+    "file" if group == "release" => "Regular release asset file, up to 2 GiB."
+    "title" if group == "release" => "Release title. Defaults to the tag."
+    "target" if group == "release" =>
+      "Branch or commit for the release. Defaults to HEAD."
+    "branch" if group == "mr" => "New local branch name. Defaults to mr-NUMBER."
     "title" if group == "ssh-key" => "Label for the new SSH key."
     "title" => "Issue or merge request title."
     "key-file" => "Path to a single OpenSSH Ed25519 public key file."
@@ -39,9 +48,9 @@ fn option_description(name : String, group~ : String = "") -> String {
       "UTF-8 description/comment file, or JSON for webhooks. MR Closes #123 closes issues after merge."
     "file" => "Regular file to upload, up to 25 MiB (images up to 5 MiB)."
     "delivery" => "Delivery ID from webhook deliveries --json."
-    "source" =>
-      "Already-pushed source branch; this client does not push Git branches."
-    "target" => "Existing target branch, for example master."
+    "source" => "Source branch. Defaults to the current Git branch."
+    "target" =>
+      "Target branch. For mr create, defaults to the repository's default branch."
     "edit-version" =>
       "Observed edit_version from mr/issue view --json; protects against stale edits."
     "decision" =>
@@ -97,7 +106,16 @@ fn command_description(group : String, action : String) -> String {
     ("auth", "token") => "Issue a short-lived token for one repository."
     ("auth", "") => "Set up access tokens, sign in, check identity or sign out."
     ("repo", "") =>
-      "Create repositories or inspect repository metadata and contents."
+      "Find or create repositories and inspect their metadata and contents."
+    ("repo", "list") =>
+      "List accessible repositories with an optional namespace filter."
+    ("release", "") =>
+      "Create, upload assets to, and publish repository releases."
+    ("release", "create") => "Create a release draft for a tag."
+    ("release", "upload") => "Stream a local file to a release draft."
+    ("release", "publish") => "Publish a release draft."
+    ("mr", "checkout") =>
+      "Fetch and check out the recorded MR commit in a new local branch."
     ("repo", "create") =>
       "Create an empty OWNER/NAME repository and wait briefly for provisioning. Requires a write token and namespace management access."
     ("repo", "view") =>
@@ -231,6 +249,15 @@ fn command_examples(group : String, action : String) -> String {
       "moonhub auth token create --repo OWNER/NAME --name review --permission read --minutes 60 --output /private/agent.token\nPass --repo or set MOONHUB_REPOSITORY for token issuance."
     ("auth", "logout") =>
       "moonhub auth logout\nServer-side revocation: open YOUR_SERVER/-/settings/tokens."
+    ("repo", "list") => "moonhub repo list --namespace OWNER --page 1 --json"
+    ("release", "" | "create") =>
+      "moonhub release create v1.2.3 --repo OWNER/NAME --json"
+    ("release", "upload") =>
+      "moonhub release upload 12 --file dist.tar.gz --repo OWNER/NAME"
+    ("release", "publish") => "moonhub release publish 12 --repo OWNER/NAME"
+    ("mr", "checkout") => "moonhub mr checkout 12 --branch review-12"
+    ("mr", "create") =>
+      "moonhub mr create --title 'Add feature' --body 'Describe the change' --push\nPass --source and --target to set specific branches. Closes #123 in the description closes that issue after merge."
     ("repo", "create") =>
       "moonhub repo create OWNER/NAME --visibility private\ngit remote add origin CLONE_URL\ngit push -u origin main feature\nmoonhub mr create --repo OWNER/NAME --source feature --target main --title 'Add feature'\nPush your local main and feature branches over SSH after provisioning reports ready."
     ("repo", "" | "branches" | "tree" | "file" | "log") =>
@@ -249,8 +276,6 @@ fn command_examples(group : String, action : String) -> String {
       "moonhub mr list --repo OWNER/NAME\nmoonhub mr view 12 --json\nmoonhub mr diff 12 --version 3\nmoonhub mr review 12 --version 3 --decision approved\nInspect the current version and edit_version with view --json before mutations."
     ("mr", "list") | ("issue", "" | "list") =>
       "moonhub \{group} list --repo OWNER/NAME --status open --page 1\nmoonhub \{group} view 12 --repo OWNER/NAME --json"
-    ("mr", "create") =>
-      "git push origin feature\nmoonhub mr create --repo OWNER/NAME --source feature --target master --title 'Add feature' --body-file description.md\nPut Closes #123 in description.md to close that issue after successful merge."
     ("mr", "view") =>
       "moonhub mr view 12 --repo OWNER/NAME --json\nUse version for reviews/diffs, edit_version for metadata, and each activity's id/version for comments."
     ("mr", "diff") =>
@@ -334,7 +359,7 @@ fn command_examples(group : String, action : String) -> String {
 }
 
 ///|
-fn contextual_help(text : String) -> String {
+pub fn contextual_help(text : String) -> String {
   for line in text.split("\n") {
     if line.has_prefix("Usage: moonhub ") {
       let usage = line.split(" ").collect()
