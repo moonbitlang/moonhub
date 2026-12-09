@@ -173,6 +173,7 @@ async function main() {
     await page.waitForResponse(r => r.url() === base + route + '/updates');
     assert.equal(await search.inputValue(), `needle ${width}`);
     assert.equal(await search.evaluate(e => e === document.activeElement), true, 'polling stole search focus');
+    if (width >= 900) assert.ok(await page.evaluate(() => document.querySelector('.job-navigation').getBoundingClientRect().top >= document.querySelector('.repository-tabs').getBoundingClientRect().bottom), 'sticky run navigation overlaps repository tabs');
     await page.screenshot({ path: path.join(output, `job-search-${width}.png`), fullPage: false });
     await check.locator('summary').click();
     await page.waitForFunction(() => document.querySelector('[data-pipeline-job] [data-log-matches]').textContent === '0/0');

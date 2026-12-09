@@ -1581,7 +1581,7 @@ body:has(.workspace-toolbar) .review-fallback { display: none; }
 .actions-run .run-actions,.actions-run .run-actions form { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .actions-run button,.actions-run .run-menu > summary { font-size:12px; min-height:32px; }
 .actions-run .pipeline-workspace { grid-template-columns:288px minmax(0,1fr); gap:48px; margin-top:24px; }
-.actions-run .run-navigation { min-width:0; position:sticky; top:80px; }
+.actions-run .run-navigation { min-width:0; position:sticky; top:130px; }
 .actions-run .run-navigation > summary { display:none; }
 .actions-run .run-navigation > .job-navigation { display:grid; position:static; gap:2px; }
 .actions-run .job-navigation > a { display:flex; justify-content:flex-start; align-items:center; flex-wrap:nowrap; gap:8px; min-height:36px; padding:8px; font-size:14px; border-radius:6px; overflow-wrap:anywhere; line-height:1.4; }
