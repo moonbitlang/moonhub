@@ -276,7 +276,7 @@ async test "large commit subjects do not block all changes or selected small dif
 }
 
 ///|
-async test "PR commit groups use UTC committer dates and bounded escaped bodies with scoped actions" {
+async test "PR commit groups show only subjects with UTC committer dates and scoped actions" {
   @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, actor, {
@@ -328,31 +328,21 @@ async test "PR commit groups use UTC committer dates and bounded escaped bodies 
     assert_true(!html.contains("2000-01-01"))
     assert_true(html.contains("datetime=\"2024-01-02T00:00:00Z\""))
     assert_true(html.contains("data-time-zone=\"UTC\""))
-    assert_true(html.contains("&lt;script&gt;body &amp; text&lt;/script&gt;"))
+    for index in 0..<3 {
+      assert_true(html.contains("Subject \{index}</a>"))
+    }
+    assert_true(!html.contains("body &amp; text"))
     assert_true(!html.contains("<script>body"))
-    assert_true(html.contains("Message truncated at 16 KiB."))
-    assert_true(
-      html.contains("/alice/demo/commit/\{commits[1]}\">View full commit"),
-    )
+    assert_true(!html.contains("文"))
+    assert_true(!html.contains("Show commit message"))
+    assert_true(!html.contains("View full commit"))
+    assert_true(!html.contains("pr-commit-body"))
     assert_true(html.contains("data-copy-sha=\"\{commits[0]}\""))
     assert_true(html.contains("/alice/demo/tree/\{commits[0]}"))
     assert_true(html.contains("commit=\{commits[0]}&amp;commit_page=1"))
     assert_true(!html.contains("mr-sidebar"))
     assert_true(!html.contains("Source tip"))
     assert_true(!html.contains("Target tip"))
-    assert_true(!html.contains("class=\"pr-commit-body\" open"))
-    for query in ["?tab=checks", "?tab=checks&version=1"] {
-      let (response, _) = @web_testkit.http_get_path_with_cookie(
-        port,
-        detail + query,
-        cookie,
-      )
-      assert_eq(response.code, 303)
-      assert_eq(
-        response.headers.get("location"),
-        Some(detail + "?tab=discussion&version=1#pr-checks"),
-      )
-    }
     ignore(@test_support.merge_test_commit(dir, "ux", parent, "new version\n"))
     reconcile_direct_branch_change(pool, root, 1L)
     let (_, old) = @web_testkit.http_get_path_with_cookie(

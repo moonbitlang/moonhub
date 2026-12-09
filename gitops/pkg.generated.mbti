@@ -261,8 +261,6 @@ pub struct RevisionCommitInfo {
   subject : String
   author : String
   committed_at : String
-  body : String
-  body_truncated : Bool
 }
 
 pub struct RevisionComparison {

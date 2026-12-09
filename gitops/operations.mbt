@@ -278,8 +278,6 @@ pub struct RevisionCommitInfo {
   subject : String
   author : String
   committed_at : String
-  body : String
-  body_truncated : Bool
 }
 
 ///|
@@ -311,7 +309,7 @@ async fn revision_commit_metadata(
             [
               "-c", "core.hooksPath=/dev/null", "-c", "core.commitGraph=false", "log",
               "-z", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--date=format-local:%Y-%m-%dT%H:%M:%SZ",
-              "--pretty=tformat:%H%x00%s%x00%an%x00%cd%x00%b", ..selection, "--",
+              "--pretty=tformat:%H%x00%s%x00%an%x00%cd", ..selection, "--",
             ],
           ),
           inherit_env=false,
@@ -331,7 +329,6 @@ async fn revision_commit_metadata(
         let fields : Array[String] = []
         let bytes : Array[Byte] = []
         let mut discarded = false
-        let mut body_truncated = false
         while reader.read_some(max_len=8192) is Some(chunk) {
           for byte in chunk {
             if byte == 0 {
@@ -361,15 +358,10 @@ async fn revision_commit_metadata(
                 }
               }
               let value = @utf8.decode_lossy(Bytes::from_array(bytes)[:end])
-              if fields.length() == 4 {
-                body_truncated = discarded
-                fields.push(value)
-              } else {
-                fields.push(if discarded { value + "…" } else { value })
-              }
+              fields.push(if discarded { value + "…" } else { value })
               bytes.clear()
               discarded = false
-              if fields.length() == 5 {
+              if fields.length() == 4 {
                 guard rows.length() < 101 && valid_commit_sha(fields[0]) else {
                   raise InternalFailure(
                     details="unexpected merge request commit metadata",
@@ -380,8 +372,6 @@ async fn revision_commit_metadata(
                   subject: fields[1],
                   author: fields[2],
                   committed_at: fields[3],
-                  body: fields[4],
-                  body_truncated,
                 })
                 fields.clear()
               }
@@ -389,7 +379,6 @@ async fn revision_commit_metadata(
               let limit = match fields.length() {
                 1 => 2048
                 2 => 512
-                4 => 16384
                 _ => 128
               }
               if bytes.length() < limit {

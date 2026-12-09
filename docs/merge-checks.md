@@ -25,8 +25,7 @@ independently of their trigger filters. No new provider credential is needed.
    shows preparation, approval, execution, and terminal states with links to the
    run and its step logs. **Refresh checks** reloads the current comparison and
    results without periodically replacing a review form. **View checks** opens
-   `#pr-checks`; older `?tab=checks` links redirect there and retain the selected
-   version. Failed job results link directly to that job’s logs. Preparation
+   `#pr-checks`. Failed job results link directly to that job’s logs. Preparation
    errors include the workflow name/path even when no run could be created.
 
 For optional automatic CI, only steps 1, 2 and 4 are needed: declare

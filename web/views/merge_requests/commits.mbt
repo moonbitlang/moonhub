@@ -64,15 +64,6 @@ fn render_revision_commits(
         }
         b <+
           "<li class=\"pr-commit-row\"><div class=\"pr-commit-content\"><a class=\"pr-commit-subject\" href=\"\{url}\">\{if commit.subject.is_empty() { "Untitled commit" } else { commit.subject }}</a>"
-        if !commit.body.trim().is_empty() {
-          b <+
-            "<details class=\"pr-commit-body\"><summary aria-label=\"Show commit message\" title=\"Show commit message\">…</summary><pre>\{commit.body}</pre>"
-          if commit.body_truncated {
-            b <+
-              "<p class=\"muted\">Message truncated at 16 KiB. <a href=\"\{repo}/commit/\{commit.hash}\">View full commit</a></p>"
-          }
-          b <+ "</details>"
-        }
         b <+
           "<div class=\"pr-commit-meta\"><span class=\"pr-commit-avatar\" aria-hidden=\"true\">\{initials.to_string().to_upper()}</span><span>\{commit.author}</span><span class=\"muted\">committed \{@web_ui.timestamp(commit.committed_at, relative=true, time_zone=Some("UTC"))}</span></div></div><div class=\"pr-commit-actions\"><a class=\"path\" href=\"\{url}\">\{commit.hash[:7].to_owned()}</a><button type=\"button\" class=\"icon-button\" data-copy-sha=\"\{commit.hash}\" aria-label=\"Copy full SHA\" title=\"Copy full SHA\"><span class=\"ui-icon\" data-icon=\"copy\" aria-hidden=\"true\"></span></button><a class=\"icon-button\" href=\"\{repo}/tree/\{commit.hash}\" aria-label=\"Browse files at this commit\" title=\"Browse files at this commit\"><span class=\"ui-icon\" data-icon=\"folder-code\" aria-hidden=\"true\"></span></a><span class=\"pr-copy-feedback\" role=\"status\"></span></div></li>"
       }

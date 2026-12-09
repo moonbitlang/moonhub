@@ -235,18 +235,13 @@ async test "commit metadata previews drain long fields without corrupting framin
 }
 
 ///|
-async test "PR commits use UTC committer instants, bounded bodies and graph order" {
+async test "PR commits use UTC committer instants and graph order" {
   @test_support.with_repository_test_data((_pool, root) => {
     let git_dir = "\{root}/alice/demo.git"
     let base = branch_sha(git_dir, "master")
     let tree = merge_git(git_dir, ["rev-parse", "\{base}^{tree}"])
       .trim()
       .to_owned()
-    let bodies = [
-      "<script>body & text</script>\n",
-      "x".repeat(16383) + "中".repeat(9000),
-      "merge body\n",
-    ]
     let dates = ["1704153599 -0800", "1704153600 +0800", "1609459200 +0000"]
     let shas : Array[String] = []
     for i in 0..<3 {
@@ -255,7 +250,7 @@ async test "PR commits use UTC committer instants, bounded bodies and graph orde
       } else {
         "parent \{if i == 0 { base } else { shas[0] }}\n"
       }
-      let raw = "tree \{tree}\n\{parents}author Author <author@example.invalid> 946684800 +0900\ncommitter Committer <committer@example.invalid> \{dates[i]}\n\nSubject \{i}\n\n\{bodies[i]}"
+      let raw = "tree \{tree}\n\{parents}author Author <author@example.invalid> 946684800 +0900\ncommitter Committer <committer@example.invalid> \{dates[i]}\n\nSubject \{i}\n"
       shas.push(
         merge_git(
           git_dir,
@@ -277,10 +272,5 @@ async test "PR commits use UTC committer instants, bounded bodies and graph orde
     assert_eq(commits[0].committed_at, "2024-01-01T23:59:59Z")
     assert_eq(commits[1].committed_at, "2024-01-02T00:00:00Z")
     assert_eq(commits[2].committed_at, "2021-01-01T00:00:00Z")
-    assert_eq(commits[0].body, bodies[0])
-    assert_true(!commits[0].body_truncated)
-    assert_eq(commits[1].body, "x".repeat(16383))
-    assert_true(commits[1].body_truncated)
-    assert_true(!commits[1].body.contains("\u{fffd}"))
   })
 }
