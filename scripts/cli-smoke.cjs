@@ -23,7 +23,7 @@ const env = {
   MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
   MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER ||
     path.join(root, '_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
-  MOONHUB_SSH_PUBLIC_URL: 'ssh://git@127.0.0.1:2222',
+  MOONHUB_SSH_PUBLIC_URL: 'ssh://git@127.0.0.2:2222',
   MOONHUB_RELEASE_ORIGIN: 'https://release.example.invalid',
 };
 let server, browser;
@@ -754,7 +754,7 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   assert.equal(createdJson.visibility, 'public');
   assert.equal(createdJson.state, 'ready');
   assert.equal(createdJson.default_branch, 'main');
-  assert.equal(createdJson.clone_url, 'ssh://git@127.0.0.1:2222/root/cli-created.git.git');
+  assert.equal(createdJson.clone_url, 'ssh://git@127.0.0.2:2222/root/cli-created.git.git');
   assert.ok(fs.existsSync(path.join(temp, 'repos', repoName + '.git', 'HEAD')));
   assert.match(accountCli(['repo', 'view', '--repo', repoName]), /^root\/cli-created\.git\tpublic\tready$/m);
   accountCli(['repo', 'create', '--repo', repoName], write, 1);
@@ -795,6 +795,8 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   gitInNewRepo(['add', 'README.md']);
   gitInNewRepo(['commit', '-qm', 'Feature']);
   gitInNewRepo(['push', '-q', 'origin', 'main']);
+  gitInNewRepo(['tag', '-am', 'Local tag', 'local-only']);
+  gitInNewRepo(['config', 'push.followTags', 'true']);
   const featureSha = gitInNewRepo(['rev-parse', 'HEAD']).toString().trim();
   const gitOptions = { cwd: repoCheckout, extraEnv: pushEnv };
   const createdMr = JSON.parse(accountCli([
@@ -805,6 +807,7 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   assert.equal(createdMr.target, 'main');
   assert.equal(createdMr.source, 'feature');
   assert.match(createdMr.url, /\/root\/cli-created\.git\/merge-requests\/1$/);
+  assert.equal(gitInNewRepo(['ls-remote', 'origin', 'refs/tags/local-only']).toString(), '');
   const checkout = [
     'mr', 'checkout', '1', '--repo', createdJson.full_name, '--branch', 'review-1', '--json',
   ];
@@ -813,6 +816,13 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   accountCli(checkout, reader, 2, gitOptions);
   assert.equal(fs.readFileSync(localChange, 'utf8'), 'Keep my work');
   fs.unlinkSync(localChange);
+  gitInNewRepo(['switch', '-q', 'main']);
+  const readme = path.join(repoCheckout, 'README.md');
+  fs.appendFileSync(path.join(repoCheckout, '.git/info/exclude'), '\nREADME.md\n');
+  fs.writeFileSync(readme, 'Ignored local data');
+  accountCli(checkout, reader, 2, gitOptions);
+  assert.equal(fs.readFileSync(readme, 'utf8'), 'Ignored local data');
+  fs.unlinkSync(readme);
   const checkedOut = JSON.parse(accountCli(checkout, reader, 0, gitOptions));
   assert.equal(checkedOut.branch, 'review-1');
   assert.equal(checkedOut.sha, featureSha);

@@ -364,7 +364,9 @@ moonhub mr checkout 4 --branch review-4 --json
 to the MoonHub repository's default branch. Pass `--source` and `--target`
 to override them. Use `--body` or `--body-file` for the description. The
 response includes the MR's web `url`. `--push` explicitly pushes the checked-out
-source branch to the matching Git origin before creating the MR.
+source branch to the matching Git origin before creating the MR. If the SSH
+endpoint uses a separate host, use its advertised clone URL and pass
+`--repo OWNER/NAME` or set `MOONHUB_REPOSITORY`.
 
 `mr checkout` fetches the source branch from the matching origin in a clean
 Git checkout, verifies the fetched commit against the MR's recorded revision,

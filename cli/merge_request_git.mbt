@@ -24,6 +24,7 @@ async fn local_git(
 async fn require_matching_git_origin(
   repo : String,
   server : String,
+  details : Json,
   push~ : Bool,
 ) -> Unit {
   let args = if push {
@@ -33,9 +34,13 @@ async fn require_matching_git_origin(
   }
   let message = "Git origin must point to the selected MoonHub repository"
   let remote_url = local_git(args, message)
-  guard !remote_url.contains("\n") &&
-    remote_repo(remote_url, server) is Some(remote) &&
-    remote.path() == repo else {
+  guard !remote_url.contains("\n") else { raise Invalid(message) }
+  if details is { "clone_url": String(ssh_url), .. } &&
+    ssh_url.has_prefix("ssh://git@") &&
+    remote_url == ssh_url {
+    return
+  }
+  guard remote_repo(remote_url, server) is Some(remote) && remote.path() == repo else {
     raise Invalid(message)
   }
   if remote_url.has_prefix("http://") || remote_url.has_prefix("https://") {
@@ -71,11 +76,17 @@ async fn create_cli_merge_request(
         "--source is required outside a checked-out Git branch",
       )
   }
-  let target = match option(matches, "target") {
+  let explicit_target = option(matches, "target")
+  let push = options.flags.get("push").unwrap_or(false)
+  let details = if push || explicit_target is None {
+    request(server, token, base, None, allow_http~)
+  } else {
+    Json::null()
+  }
+  let target = match explicit_target {
     Some(branch) => branch
     None => {
-      guard request(server, token, base, None, allow_http~)
-        is { "default_branch": String(branch), .. } else {
+      guard details is { "default_branch": String(branch), .. } else {
         raise Invalid("repository has no default branch; pass --target")
       }
       branch
@@ -84,8 +95,8 @@ async fn create_cli_merge_request(
   guard source != target else {
     raise Invalid("source and target branches must differ")
   }
-  if options.flags.get("push").unwrap_or(false) {
-    require_matching_git_origin(repo, server, push=true)
+  if push {
+    require_matching_git_origin(repo, server, details, push=true)
     let current = local_git(
       ["symbolic-ref", "--quiet", "--short", "HEAD"],
       "--push requires a checked-out source branch",
@@ -93,9 +104,16 @@ async fn create_cli_merge_request(
     guard current == source else {
       raise Invalid("--push requires the source branch to be checked out")
     }
+    let reference = "refs/heads/" + source
     ignore(
       local_git(
-        ["push", "origin", "HEAD:refs/heads/" + source],
+        [
+          "push",
+          "--no-follow-tags",
+          "--recurse-submodules=no",
+          "origin",
+          reference + ":" + reference,
+        ],
         "Git push failed; check Git credentials and the remote branch",
         timeout=60000,
       ),
@@ -147,9 +165,8 @@ async fn checkout_merge_request(
       "invalid local branch",
     ),
   )
-  require_matching_git_origin(repo, server, push=false)
   let changes = local_git(
-    ["status", "--porcelain"],
+    ["status", "--porcelain", "--ignore-submodules=none"],
     "could not inspect the working tree",
   )
   guard changes.is_empty() else {
@@ -173,6 +190,8 @@ async fn checkout_merge_request(
   }
   let reference = "refs/heads/" + source
   ignore(local_git(["check-ref-format", reference], "invalid MR source branch"))
+  let details = request(server, token, base, None, allow_http~)
+  require_matching_git_origin(repo, server, details, push=false)
   ignore(
     local_git(
       [
@@ -193,8 +212,11 @@ async fn checkout_merge_request(
   }
   ignore(
     local_git(
-      ["switch", "--create", branch, sha],
-      "could not create the checkout branch; use a new --branch",
+      [
+        "switch", "--no-overwrite-ignore", "--no-recurse-submodules", "--create",
+        branch, sha,
+      ],
+      "could not create the checkout branch; check for an existing branch or conflicting files",
     ),
   )
   if matches.flags.get("json").unwrap_or(false) {
