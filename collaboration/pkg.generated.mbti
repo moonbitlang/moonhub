@@ -23,7 +23,7 @@ pub async fn check_received_ref_rules(@database.Database, @repository.Repository
 
 pub fn closing_issue_numbers(String) -> Array[Int64]
 
-pub async fn create_issue(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, String, String, Int64) -> Int64
+pub async fn create_issue(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, String, String, Int64, delegated_token? : String) -> Int64
 
 pub async fn create_merge_request(@database.Database, @repository.RepositoryScope, String, @domain.CurrentUser, String, String, String, String, Bool, issue? : Int64, authorize_checks? : Bool) -> MergeRequest
 
@@ -89,7 +89,7 @@ pub async fn merge_revision(@database.Database, MergeRequest, version? : Int64) 
 
 pub async fn merge_self_approval_allowed(@database.Database, MergeRequest) -> Bool
 
-pub async fn mutate_issue(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, Issue, Int64, String, String, String, Int64, String) -> Unit
+pub async fn mutate_issue(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, Issue, Int64, String, String, String, Int64, String, delegated_token? : String) -> Unit
 
 pub async fn notification_email_enabled(@database.Database, @domain.CurrentUser) -> Bool
 

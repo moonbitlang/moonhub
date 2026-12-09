@@ -28,6 +28,32 @@ async fn validate_issue_assignee(
 }
 
 ///|
+async fn authorize_issue_write(
+  tx : @database.DbTransaction,
+  scope : @repository.RepositoryScope,
+  actor : @domain.CurrentUser,
+  token : String,
+) -> Unit {
+  let (current, bound) = @identity.authenticate_repository_token_tx(
+    tx,
+    token,
+    "write",
+    scope.repo,
+  )
+  let target = @repository.repository_scope_tx(
+    tx,
+    current,
+    scope.repo,
+    operation=Write,
+  )
+  guard current.id == actor.id &&
+    bound == Some(scope.id) &&
+    target.id == scope.id else {
+    raise @domain.NotFound(message="repository not found or access denied")
+  }
+}
+
+///|
 pub async fn create_issue(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
@@ -35,6 +61,7 @@ pub async fn create_issue(
   title : String,
   description : String,
   assignee : Int64,
+  delegated_token? : String,
 ) -> Int64 {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   let title = title.trim().to_owned()
@@ -42,6 +69,9 @@ pub async fn create_issue(
   pool.with_client(client => {
     client.with_transaction(tx => {
       @repository.require_current_scope_tx(tx, scope)
+      if delegated_token is Some(token) {
+        authorize_issue_write(tx, scope, actor, token)
+      }
       validate_issue_assignee(tx, scope, assignee)
       let row = tx.query_one(
         "SELECT COALESCE(MAX(number), 0) + 1 AS number FROM issue WHERE repository_id = ?",
@@ -83,6 +113,7 @@ pub async fn mutate_issue(
   description : String,
   assignee : Int64,
   body : String,
+  delegated_token? : String,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   if action != "comment" {
@@ -96,6 +127,9 @@ pub async fn mutate_issue(
   pool.with_client(client => {
     client.with_transaction(tx => {
       @repository.require_current_scope_tx(tx, scope)
+      if delegated_token is Some(token) {
+        authorize_issue_write(tx, scope, actor, token)
+      }
       if action == "comment" {
         guard !body.trim().is_empty() && body.length() <= 20000 else {
           raise @domain.BadRequest(

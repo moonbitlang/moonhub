@@ -150,6 +150,13 @@ async function main() {
   assert.deepEqual(cli(['branch-protection', 'list'], reader).items, [{ branch: 'release/stable', ...replacement }]);
   assert.deepEqual(cli(['branch-protection', 'remove', 'release/stable']), { branch: 'release/stable', protected: false });
   assert.deepEqual(cli(['branch-protection', 'list'], reader).items, []);
+  const delegated = path.join(temp, 'delegated.token');
+  const delegation = cli(['auth', 'token', 'create', '--name', 'repo-review', '--permission', 'read', '--minutes', '15', '--output', delegated]);
+  assert.equal(delegation.permission, 'read');
+  assert.ok(!Object.hasOwn(delegation, 'token'));
+  assert.match(fs.readFileSync(delegated, 'utf8'), /^mhr_[a-f0-9]{64}\n$/);
+  assert.equal(cli(['repo', 'file', 'README.md', '--ref', source], delegated).content, 'feature\n');
+  assert.equal(JSON.parse(cli(['auth', 'status'], delegated, 1).stderr).error.code, 'unauthorized');
   if (process.argv.includes('--repository-only')) {
     await repositoryAcceptance(base, cliEnv, write, tokenFile);
     return;

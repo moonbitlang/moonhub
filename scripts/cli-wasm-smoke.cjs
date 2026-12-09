@@ -68,6 +68,7 @@ const watchPayloads = new Map([
     status: 'waiting', code: 'checks_pending',
   } }]],
 ]);
+const delegatedValue = 'mhr_' + randomBytes(32).toString('hex');
 const repositoryPrefix = '/-/api/v1/repos/fixture/demo';
 const server = http.createServer(async (request, response) => {
   const chunks = [];
@@ -109,6 +110,9 @@ const server = http.createServer(async (request, response) => {
     response.end(JSON.stringify({ content: 'fixture\n', encoding: 'utf-8' }));
   } else if (request.url === repositoryPrefix + '/commits?page=1') {
     response.end(JSON.stringify({ items: [{ sha: 'a'.repeat(40), subject: 'Initial commit' }], has_more: false }));
+  } else if (request.url === repositoryPrefix + '/access-tokens' && request.method === 'POST') {
+    const { permission } = JSON.parse(requests.at(-1).body);
+    response.end(JSON.stringify({ id: '9', repository: 'fixture/demo', permission, expires_at: '2026-12-08 05:00:00', token: delegatedValue }));
   } else if (request.url === repositoryPrefix + '/branch-protection') {
     assert.equal(request.method, 'GET');
     response.end(JSON.stringify({ items: [] }));
@@ -327,6 +331,18 @@ async function main() {
   assert.equal((await cli([...fileArgs, ...connection.slice(0, -1)])).stdout, 'fixture\n');
   const log = await cli(['repo', 'log', ...connection]);
   assert.equal(JSON.parse(log.stdout).items[0].subject, 'Initial commit');
+  const delegatedFile = path.join(temp, 'delegated.token');
+  const issueToken = ['auth', 'token', 'create', '--repo', 'fixture/demo', '--name', 'review', '--permission', 'read', '--minutes', '60', '--output', delegatedFile, ...connection];
+  const issued = await cli(issueToken);
+  assert.ok(!issued.stdout.includes(delegatedValue));
+  assert.ok(!issued.stderr.includes(delegatedValue));
+  assert.deepEqual(JSON.parse(issued.stdout), { id: '9', repository: 'fixture/demo', permission: 'read', expires_at: '2026-12-08 05:00:00' });
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { name: 'review', permission: 'read', minutes: '60' });
+  assert.equal(fs.readFileSync(delegatedFile, 'utf8'), delegatedValue + '\n');
+  assert.equal(fs.statSync(delegatedFile).mode & 0o777, 0o600);
+  const beforeDuplicateToken = requests.length;
+  await cli(issueToken, 2);
+  assert.equal(requests.length, beforeDuplicateToken);
   const ruleFile = path.join(temp, 'branch-policy.json');
   const rule = { required_approvals: '1', allow_self_approval: false, required_checks: [] };
   const setRule = ['branch-protection', 'set', 'release/stable', '--rules-file', ruleFile, ...connection];

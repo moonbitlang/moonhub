@@ -17,10 +17,9 @@ pub async fn read_repository_content(
   pool : @database.Database,
   root : String,
   actor : @domain.CurrentUser,
-  repo : @domain.RepoId,
+  scope : RepositoryScope,
   request : ContentRequest,
 ) -> Json {
-  let scope = repository_scope(pool, actor, repo)
   let (reader, git_dir) = open_repository_read(pool, root, Some(actor), scope)
   defer reader.close()
   let result : Json = match request {
@@ -120,7 +119,7 @@ pub async fn read_repository_content(
     }
   }
   require_current_scope(pool, scope)
-  authorize_repository(pool, actor, repo, Read)
+  authorize_repository(pool, actor, scope.repo, Read)
   result
 }
 

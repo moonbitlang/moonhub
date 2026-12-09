@@ -600,8 +600,9 @@ async fn invoke_tool(
           File(revision, string_arg(args, "path"))
         _ => Log(revision, tool_page(args))
       }
+      let scope = @repository.repository_scope(pool, actor, repo)
       return @repository.read_repository_content(
-        pool, root, actor, repo, request,
+        pool, root, actor, scope, request,
       )
     }
     "moonhub_list_branch_protection" => {

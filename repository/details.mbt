@@ -41,6 +41,7 @@ pub async fn repository_details(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   addresses : SshAddressConfig,
+  expected_id? : Int64,
 ) -> @domain.RepositoryDetails {
   let row = pool.with_client(client => {
     client.query_opt(
@@ -61,6 +62,9 @@ pub async fn repository_details(
     id: row.get_name("id"),
     team_id: row.get_name("team_id"),
     repo,
+  }
+  guard expected_id is None || expected_id == Some(scope.id) else {
+    raise @domain.NotFound(message="repository not found or access denied")
   }
   let ready : Bool = row.get_name("ready")
   let default_branch = if ready {

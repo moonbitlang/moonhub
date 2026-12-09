@@ -22,6 +22,10 @@ pub async fn authenticate_access_token_tx(@database.DbTransaction, String, Strin
 
 pub async fn authenticate_git_token(@database.Database, String, write~ : Bool, touch~ : Bool) -> @domain.CurrentUser
 
+pub async fn authenticate_repository_token(@database.Database, String, String, @domain.RepoId) -> (@domain.CurrentUser, Int64?)
+
+pub async fn authenticate_repository_token_tx(@database.DbTransaction, String, String, @domain.RepoId) -> (@domain.CurrentUser, Int64?)
+
 pub async fn authenticate_user(@database.Database, String, String) -> LoginResult?
 
 pub async fn can_manage_team(@database.Database, @domain.CurrentUser, Int64) -> Bool
@@ -55,6 +59,8 @@ pub fn hash_token(String) -> String
 pub async fn invitation_credentials(@database.Database, @domain.CurrentUser, Int64, Int64) -> InvitationCredentials
 
 pub async fn invite_team_member(@database.Database, @domain.CurrentUser, TeamSummary, String, String) -> Int64
+
+pub async fn issue_repository_token(@database.Database, String, @domain.RepoId, String, String, Int64) -> IssuedRepositoryToken
 
 pub async fn list_invitations(@database.Database, TeamSummary) -> Array[InvitationSummary]
 
@@ -110,6 +116,8 @@ pub fn valid_access_token(String) -> Bool
 
 pub fn valid_display_time_zone(String?) -> Bool
 
+pub fn valid_repository_token(String) -> Bool
+
 // Errors
 
 // Types and methods
@@ -155,6 +163,12 @@ pub struct InvitationSummary {
   email_status : String?
   email_sent_at : String?
   email_last_error : String?
+}
+
+pub(all) struct IssuedRepositoryToken {
+  id : Int64
+  token : String
+  expires_at : String
 }
 
 pub struct LoginResult {

@@ -1,4 +1,4 @@
--- Foreign keys, secondary indexes and views for schema 68.
+-- Foreign keys, secondary indexes and views for schema 69.
 
 ALTER TABLE "team_member" ADD FOREIGN KEY (team_id) REFERENCES team(id) ON DELETE CASCADE;
 
@@ -806,3 +806,10 @@ END;
 CREATE VIEW pipeline_provider_job_routing AS
 SELECT provider_id, job_id, environment_id, environment_json, is_default
 FROM pipeline_provider_job_routing_by_policy WHERE use_saved_environment=1;
+
+
+ALTER TABLE delegated_access_token ADD FOREIGN KEY (token_id) REFERENCES access_token(id) ON DELETE CASCADE;
+ALTER TABLE delegated_access_token ADD FOREIGN KEY (parent_token_id) REFERENCES access_token(id) ON DELETE SET NULL;
+ALTER TABLE delegated_access_token ADD FOREIGN KEY (repository_id) REFERENCES repository(id) ON DELETE SET NULL;
+CREATE INDEX delegated_access_token_parent ON delegated_access_token(parent_token_id);
+CREATE INDEX delegated_access_token_repository ON delegated_access_token(repository_id);

@@ -22,6 +22,36 @@ async fn api_actor(
 }
 
 ///|
+async fn repository_api_token(
+  pool : @database.Database,
+  req : @moonback.Request,
+  required : String,
+) -> (@domain.CurrentUser, @domain.RepoId, Int64?) {
+  let repo = @web_context.repo_param(req)
+  let (actor, bound) = @identity.authenticate_repository_token(
+    pool,
+    api_bearer_token(req),
+    required,
+    repo,
+  )
+  (actor, repo, bound)
+}
+
+///|
+async fn repository_api_actor(
+  pool : @database.Database,
+  req : @moonback.Request,
+  required : String,
+) -> (@domain.CurrentUser, @repository.RepositoryScope, Int64?) {
+  let (actor, repo, bound) = repository_api_token(pool, req, required)
+  let scope = @repository.repository_scope(pool, actor, repo)
+  guard bound is None || bound == Some(scope.id) else {
+    raise @domain.NotFound(message="repository not found or access denied")
+  }
+  (actor, scope, bound)
+}
+
+///|
 fn api_bearer_token(req : @moonback.Request) -> String raise {
   guard req.headers.get("Sec-Fetch-Site") != Some("cross-site") else {
     raise @domain.Forbidden(message="cross-site request rejected")
