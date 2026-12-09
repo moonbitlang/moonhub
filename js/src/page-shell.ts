@@ -219,6 +219,7 @@ export function mountShell(signal: AbortSignal) {
     source.addEventListener('change', validate, { signal }); target.addEventListener('change', validate, { signal }); validate();
   }
   mountDraftForms(signal);
+  mountReviewDialog(signal);
   document.querySelector('.logout-form')?.addEventListener('submit', () => {
     try { for (const key of Object.keys(sessionStorage)) if (key.startsWith('moonhub.draft:')) sessionStorage.removeItem(key); } catch { /* Private browsing may disallow storage. */ }
   }, { signal });
@@ -252,13 +253,14 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
     }
     const releaseDraft = form.hasAttribute('data-release-draft');
     const contentFields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name=tag], input[name=title], textarea[name=description], textarea[name=body]')];
-    const fields: (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[] = [...contentFields, ...(form.hasAttribute('data-inline-form') ? form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name=path], input[name=start_line], input[name=end_line], select[name=side], input[name=document_id], input[name=file_id], input[name=hunk_id], input[name=diff_page], input[name=mode], input[name=ignore_comments], input[name=ignore_tests], input[name=context_lines]') : [])];
+    const fields: (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[] = [...contentFields, ...(form.hasAttribute('data-inline-form') ? form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name=path], input[name=start_line], input[name=end_line], input[name=side], input[name=document_id], input[name=file_id], input[name=hunk_id], input[name=diff_page], input[name=mode], input[name=ignore_comments], input[name=ignore_tests], input[name=context_lines]') : [])];
+    if (form.matches('.mr-review-form')) fields.push(...form.querySelectorAll<HTMLSelectElement>('select[name=decision]'));
     const target = releaseDraft ? form.querySelector<HTMLInputElement>('input[name=target]') : null;
     if (target) fields.push(target);
     if (!actor || !fields.length) continue;
     const version = form.querySelector<HTMLInputElement>('input[name=version]')?.value ?? document.querySelector<HTMLSelectElement>('#mr-version')?.value ?? '';
     const discussion = form.querySelector<HTMLInputElement>('input[name=discussion]')?.value;
-    const key = `moonhub.draft:${actor}:${form.action || location.pathname}:${version}${discussion ? `:discussion:${discussion}` : ''}`;
+    const key = `moonhub.draft:${actor}:${form.matches('.mr-review-form, [data-inline-form]') ? new URL(form.action).origin + new URL(form.action).pathname : form.action || location.pathname}:${version}${discussion ? `:discussion:${discussion}` : ''}`;
     const draftKey = key + (form.hasAttribute('data-inline-form') ? ':commit:' + (form.querySelector<HTMLInputElement>('input[name=commit]')?.value ?? '') : '');
     let canStore = true, dirty = false;
     try {
@@ -267,9 +269,17 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
         const draft = JSON.parse(raw) as { at: number; fields: Record<string, string>; pending: boolean };
         if (Date.now() - draft.at > 86400000 || draft.pending && contentFields.every(field => !field.value)) sessionStorage.removeItem(draftKey);
         else if (contentFields.every(field => !field.value)) {
-          for (const field of fields) field.value = draft.fields[field.name] ?? '';
+          for (const field of fields) {
+            const value = draft.fields[field.name] ?? '';
+            if (field instanceof HTMLSelectElement && field.name === 'decision' && value && ![...field.options].some(option => option.value === value)) {
+              const option = new Option(`${value} (unavailable)`, value); option.disabled = true; field.add(option);
+            }
+            field.value = value;
+          }
+          if (form.closest('dialog')) form.closest('dialog')!.setAttribute('data-draft-restored', '');
           const composer = form.closest<HTMLDetailsElement>('details.review-composer, details.discussion-reply');
           if (composer) {
+            composer.hidden = false;
             composer.open = true;
             const discussion = composer.closest<HTMLDetailsElement>('details.mr-discussion');
             if (discussion) discussion.open = true;
@@ -278,19 +288,70 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
         }
       }
     } catch { canStore = false; }
+    if (form.hasAttribute('data-inline-form')) {
+      const composer = form.closest<HTMLElement>('#inline-composer');
+      const body = form.querySelector<HTMLTextAreaElement>('textarea[name=body]');
+      let location = composer?.querySelector<HTMLElement>('.inline-recovery-location');
+      if (!location && composer) { location = document.createElement('p'); location.className = 'inline-recovery-location muted'; composer.prepend(location); }
+      const describe = () => {
+        const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '';
+        if (location) { location.hidden = !value('path'); location.textContent = `Saved location: ${value('path')} · ${value('side')} lines ${value('start_line')}–${value('end_line')}.`; }
+      };
+      describe();
+      form.addEventListener('input', describe, { signal });
+      if (composer && (body?.value.trim() || composer.hasAttribute('data-inline-recovery'))) composer.hidden = false;
+    }
+    const decision = form.querySelector<HTMLSelectElement>('select[name=decision]');
+    if (form.matches('.mr-review-form') && decision) {
+      const validate = () => decision.setCustomValidity(decision.selectedOptions[0]?.disabled ? 'Choose a currently available review decision.' : '');
+      validate();
+      decision.addEventListener('change', validate, { signal });
+    }
     const save = (pending = false) => {
       try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), pending, fields: Object.fromEntries(fields.map(field => [field.name, field.value])) })); }
       catch { canStore = false; }
     };
-    // A rejected review can render a newer version than the submitted form.
+    // Keep rejected reviews under their original version, including stale drafts.
     if (form.hasAttribute('data-recovered-review-draft') && contentFields.some(field => field.value)) {
       dirty = true;
       save();
     }
     form.addEventListener('input', () => { dirty = true; save(); }, { signal });
+    form.addEventListener('change', () => { dirty = true; save(); }, { signal });
     form.addEventListener('submit', event => { if (!event.defaultPrevented && form.checkValidity()) { save(true); dirty = false; } }, { signal });
     form.addEventListener('moonhub:submission-rejected', () => { save(); dirty = true; }, { signal });
     document.addEventListener('moonhub:before-navigate', event => { if (dirty && !canStore) event.preventDefault(); }, { signal });
     window.addEventListener('beforeunload', event => { if (dirty && !canStore) { event.preventDefault(); event.returnValue = ''; } }, { signal });
   }
+}
+
+// Native modal dialogs provide focus containment, Escape and inert background.
+function mountReviewDialog(signal: AbortSignal) {
+  const dialog = document.querySelector<HTMLDialogElement>('dialog#mr-review-form');
+  if (!dialog) return;
+  let trigger: HTMLElement | null = null;
+  const open = (source?: HTMLElement) => {
+    trigger = source ?? document.querySelector<HTMLElement>('[data-review-open]');
+    if (!dialog.open) dialog.showModal();
+    const body = dialog.querySelector<HTMLTextAreaElement>('textarea');
+    if (body?.dispatchEvent(new Event('markdown-focus', { cancelable: true }))) body.focus();
+  };
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-review-open], [data-review-close]') : null;
+    if (target?.hasAttribute('data-review-open')) open(target);
+    if (target?.hasAttribute('data-review-close')) dialog.close();
+  }, { signal });
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const controls = [...dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(element => element.checkVisibility());
+    const first = controls[0], last = controls.at(-1);
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+  }, { signal });
+  dialog.addEventListener('close', () => {
+    const destination = trigger?.isConnected && trigger.checkVisibility() ? trigger : [...document.querySelectorAll<HTMLElement>('[data-review-open]')].find(element => element.checkVisibility());
+    destination?.focus({ preventScroll: true });
+  }, { signal });
+  signal.addEventListener('abort', () => { if (dialog.open) dialog.close(); }, { once: true });
+  if (dialog.hasAttribute('data-review-reopen') || dialog.hasAttribute('data-draft-restored')) queueMicrotask(() => { if (!signal.aborted) open(); });
 }

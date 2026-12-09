@@ -38,7 +38,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
       alice_cookie,
     )
     assert_eq(status.code, 200)
-    assert_true(html.contains("All changes in v1"))
+    assert_true(!html.contains("All changes in v1"))
     assert_true(html.contains("id=\"mr-commit\""))
     assert_true(html.contains("+two"))
     let (status, selected) = @web_testkit.http_get_path_with_cookie(
@@ -48,19 +48,17 @@ async test "MR Changes selects a commit in context and preserves historical revi
     )
     assert_eq(status.code, 200)
     assert_true(selected.contains("-one\n+two"))
-    assert_true(selected.contains("Compared with parent"))
+    assert_true(!selected.contains("Compared with parent"))
     assert_true(
       selected.contains("Commits <span class=\"pr-tab-count\">2</span>"),
     )
     assert_true(
       selected.contains("Files changed <span class=\"pr-tab-count\">1</span>"),
     )
-    assert_true(
-      selected.contains("Reviews apply to the entire pull request version."),
-    )
+    assert_true(selected.contains("Reviews apply to this entire version."))
     assert_true(selected.contains("name=\"version\" value=\"1\""))
-    assert_true(selected.contains("Commit details</a>"))
-    assert_true(selected.contains("Pull request details"))
+    assert_true(selected.contains("id=\"mr-commit\""))
+    assert_true(!selected.contains("Pull request details"))
     let (_, commits) = @web_testkit.http_get_path_with_cookie(
       port,
       url + "?tab=commits&version=1",
@@ -144,7 +142,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
       alice_cookie,
     )
     assert_eq(status.code, 200)
-    assert_true(html.contains("Merge commit compared with first parent"))
+    assert_true(!html.contains("Merge commit compared with first parent"))
     assert_true(html.contains("No file changes in this comparison."))
   })
 }
@@ -192,8 +190,8 @@ async test "MR commit pages keep older selections and escape commit subjects" {
       alice_cookie,
     )
     assert_eq(status.code, 200)
-    assert_true(html.contains("Older commits</a>"))
-    assert_true(!html.contains("commit=" + oldest))
+    assert_true(html.contains("Newer commits</a>"))
+    assert_true(html.contains("commit=" + oldest))
     assert_true(html.contains("&lt;script&gt;Commit"))
     assert_true(!html.contains("<script>Commit"))
     let (status, html) = @web_testkit.http_get_path_with_cookie(
@@ -202,9 +200,9 @@ async test "MR commit pages keep older selections and escape commit subjects" {
       alice_cookie,
     )
     assert_eq(status.code, 200)
-    assert_true(html.contains("&amp;commit=" + oldest + "&amp;commit_page=2"))
-    assert_true(html.contains("Newer commits</a>"))
-    assert_true(!html.contains("Older commits</a>"))
+    assert_true(html.contains("&amp;commit=" + head + "&amp;commit_page=2"))
+    assert_true(html.contains("Older commits</a>"))
+    assert_true(!html.contains("Newer commits</a>"))
     let (status, html) = @web_testkit.http_get_path_with_cookie(
       port,
       url + "&tab=changes&commit=" + oldest,
@@ -274,5 +272,98 @@ async test "large commit subjects do not block all changes or selected small dif
         assert_true(html.contains("No file changes in this comparison."))
       }
     }
+  })
+}
+
+///|
+async test "PR commit groups use UTC committer dates and bounded escaped bodies with scoped actions" {
+  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, {
+      owner: "alice",
+      name: "demo",
+    })
+    let dir = "\{root}/alice/demo.git"
+    let base = @gitops.branch_sha(dir, "master")
+    let tree = @gitops.merge_git(dir, ["rev-parse", "\{base}^{tree}"])
+      .trim()
+      .to_owned()
+    let mut parent = base
+    let commits : Array[String] = []
+    for
+      index, date in [
+        "1704153599 -0800", "1704153600 +0800", "1609459200 +0000",
+      ] {
+      let body = if index == 0 {
+        "<script>body & text</script>\n"
+      } else if index == 1 {
+        "文".repeat(6000)
+      } else {
+        ""
+      }
+      parent = @gitops.merge_git(
+          dir,
+          ["hash-object", "-t", "commit", "-w", "--stdin"],
+          input="tree \{tree}\nparent \{parent}\nauthor Alex Chen <alex@example.invalid> 946684800 +0900\ncommitter Committer <commit@example.invalid> \{date}\n\nSubject \{index}\n\n\{body}",
+        )
+        .trim()
+        .to_owned()
+      commits.push(parent)
+    }
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/ux", parent]))
+    ignore(
+      @collaboration.create_merge_request(
+        pool, scope, dir, actor, "Commit groups", "", "ux", "master", false,
+      ),
+    )
+    let detail = "/alice/demo/merge-requests/1"
+    let (_, html) = @web_testkit.http_get_path_with_cookie(
+      port,
+      detail + "?tab=commits&version=1",
+      cookie,
+    )
+    assert_true(html.contains("Commits on Jan 1, 2024"))
+    assert_true(html.contains("Commits on Jan 2, 2024"))
+    assert_true(html.contains("Commits on Jan 1, 2021"))
+    assert_true(!html.contains("2000-01-01"))
+    assert_true(
+      html.contains(
+        "datetime=\"2024-01-02T00:00:00Z\" data-local-time data-time-zone=\"UTC\"",
+      ),
+    )
+    assert_true(html.contains("&lt;script&gt;body &amp; text&lt;/script&gt;"))
+    assert_true(!html.contains("<script>body"))
+    assert_true(html.contains("Message truncated at 16 KiB."))
+    assert_true(
+      html.contains("/alice/demo/commit/\{commits[1]}\">View full commit"),
+    )
+    assert_true(html.contains("data-copy-sha=\"\{commits[0]}\""))
+    assert_true(html.contains("/alice/demo/tree/\{commits[0]}"))
+    assert_true(html.contains("commit=\{commits[0]}&amp;commit_page=1"))
+    assert_true(!html.contains("mr-sidebar"))
+    assert_true(!html.contains("Source tip"))
+    assert_true(!html.contains("Target tip"))
+    assert_true(!html.contains("class=\"pr-commit-body\" open"))
+    for query in ["?tab=checks", "?tab=checks&version=1"] {
+      let (response, _) = @web_testkit.http_get_path_with_cookie(
+        port,
+        detail + query,
+        cookie,
+      )
+      assert_eq(response.code, 303)
+      assert_eq(
+        response.headers.get("location"),
+        Some(detail + "?tab=discussion&version=1#pr-checks"),
+      )
+    }
+    ignore(@test_support.merge_test_commit(dir, "ux", parent, "new version\n"))
+    reconcile_direct_branch_change(pool, root, 1L)
+    let (_, old) = @web_testkit.http_get_path_with_cookie(
+      port,
+      detail + "?tab=commits&version=1",
+      cookie,
+    )
+    assert_true(old.contains("Viewing an older version"))
+    assert_true(old.contains("commit=\{commits[0]}&amp;commit_page=1"))
   })
 }

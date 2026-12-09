@@ -543,24 +543,25 @@ test('pull request creation and review use existing fields, versions and indepen
   await related.click();
   await expect(page).toHaveURL(pullRequestURL.href);
   await expect(page.locator('.mr-state').first()).toHaveText('Draft');
-  await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 1', 'Checks', 'Files changed 1']);
+  await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 1', 'Files changed 1']);
   const mergeBox = page.getByRole('region', { name: 'Merge status' });
   await expect(mergeBox.getByRole('heading', { name: 'Draft pull request', exact: true })).toBeVisible();
   await expect(mergeBox.getByRole('button', { name: 'Ready for review', exact: true })).toBeVisible();
   await expect(page.locator('.mr-sidebar .mr-reviewers')).toBeVisible();
   await page.getByRole('link', { name: 'View checks', exact: true }).click();
-  await expect(page).toHaveURL(/tab=checks&version=1$/);
-  await expect(page.getByRole('heading', { name: 'Checks', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/tab=discussion&version=1#pr-checks$/);
+  await expect(page.getByRole('region', { name: 'Checks', exact: true })).toBeVisible();
   await expect(page.locator('.mr-tabs .pr-tab-count')).toHaveText(['0', '1', '1']);
   await page.getByRole('link', { name: /^Conversation/ }).click();
   await page.getByText('Write a comment or review', { exact: true }).click();
   await fillMarkdown(page, '.mr-review-form textarea[name=body]', 'Draft review survives tab navigation');
   await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
-  await page.getByText('Review changes', { exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Review changes', exact: true })).toBeVisible();
   await expect(page.locator('.mr-review-form textarea[name=body]')).toHaveValue('Draft review survives tab navigation');
   await expect(page.locator('.mr-main [aria-labelledby="mr-merge-heading"]')).toHaveCount(0);
   await expect(page.locator('.structured-toolbar')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('link', { name: /^Conversation(?: \d+)?$/ }).click();
   const composer = page.locator('.review-composer').filter({
     has: page.getByText('Write a comment or review', { exact: true }),

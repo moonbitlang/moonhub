@@ -692,13 +692,9 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       form.get("merge_request").unwrap_or(""),
     )
     let number = pipeline_number(req)
-    let query = if form.get("tab") == Some("checks") {
-      @runtime.merge_check_context(pool, actor, scope.repo, number)
-      .map(context => "?tab=checks&version=\{context.version}")
-      .unwrap_or("?tab=checks")
-    } else {
-      ""
-    }
+    let query = @runtime.merge_check_context(pool, actor, scope.repo, number)
+      .map(context => "?tab=discussion&version=\{context.version}#pr-checks")
+      .unwrap_or("?tab=discussion#pr-checks")
     ignore(
       @pipeline.rerun_run(
         pool,

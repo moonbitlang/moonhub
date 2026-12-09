@@ -3,7 +3,6 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
   let assets = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
-  let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
   let addresses = ctx.require(@web_context.config_ssh_addresses)
   let diff_executor = ctx.require(@web_context.diff_executor_key)
   let diff_enabled = ctx.require(@web_context.diff_enabled_key)
@@ -484,7 +483,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     discussion_recovery : (Int64, String?)?,
     edit_mode : String,
     edit_values : Map[String, String],
+    error_status : Int32,
   ) -> Unit {
+    let inline_form = if edit_mode == "inline" { edit_values } else { Map([]) }
+    let inline_selection = @web_context.diff_selection(inline_form)
     let mr = @collaboration.require_merge_request(pool, scope, number)
     let comparison_status = @collaboration.merge_comparison_status(mr)
     let stale = match comparison_status {
@@ -595,23 +597,39 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         }
       }
     }
-    let selected = req
-      .query()
-      .get("version")
-      .map_or(mr.version, @web_context.positive_resource_number)
+    let selected = (if edit_mode == "inline" {
+      inline_form.get("version")
+    } else {
+      req.query().get("version")
+    }).map_or(mr.version, @web_context.positive_resource_number)
     let revision = if selected > 0L {
       Some(@collaboration.merge_revision(pool, mr, version=selected))
     } else {
       None
     }
-    let tab = req.query().get("tab").unwrap_or("discussion")
+    let tab = if edit_mode == "inline" {
+      "changes"
+    } else {
+      req.query().get("tab").unwrap_or("discussion")
+    }
     guard ["discussion", "commits", "checks", "changes"].contains(tab) else {
       raise @domain.BadRequest(message="invalid merge request tab")
     }
-    let selected_commit = req
-      .query()
-      .get("commit")
-      .filter(value => !value.is_empty())
+    if tab == "checks" && action_error is None {
+      res.send_void(
+        status=303,
+        headers=@web_context.private_page_headers(
+          location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{number}?tab=discussion\{if selected > 0L { "&version=\{selected}" } else { "" }}#pr-checks",
+        ),
+      )
+      return
+    }
+    let tab = if tab == "checks" { "discussion" } else { tab }
+    let selected_commit = (if edit_mode == "inline" {
+      inline_form.get("commit")
+    } else {
+      req.query().get("commit")
+    }).filter(value => !value.is_empty())
     guard selected_commit is None || tab == "changes" else {
       raise @domain.BadRequest(
         message="commit selection requires the Changes view",
@@ -647,7 +665,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let mut diff_error = anchor_error
     let mut structured_view : @moonback.Html? = None
     let mut diff_toolbar : @moonback.Html? = None
-    let mut commits : Array[@gitops.CommitInfo] = []
+    let mut recovery_location : String? = None
+    let mut commits : Array[@gitops.RevisionCommitInfo] = []
     let mut commit_count : Int64? = None
     let mut files_count : Int32? = None
     if revision is Some(revision) {
@@ -678,7 +697,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         if anchor_error.is_empty() {
           try {
             if diff_enabled {
-              let options = @web_context.structured_diff_options(req)
+              let options = inline_selection
+                .map(value => value.options)
+                .unwrap_or_else(() => @web_context.structured_diff_options(req))
               if req.query().get("retry_stats") == Some("true") {
                 ignore(
                   diff_executor.retry_unavailable_statistics(
@@ -692,12 +713,15 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 git_dir,
                 selected.base_sha,
                 selected.head_sha,
-                page=@web_context.diff_page(req),
+                page=inline_selection
+                  .map(value => value.page)
+                  .unwrap_or_else(() => @web_context.diff_page(req)),
               )
-              let file = if req
-                .query()
-                .get("file_id")
-                .filter(id => !id.is_empty())
+              let file = if (if edit_mode == "inline" {
+                  inline_form.get("file_id")
+                } else {
+                  req.query().get("file_id")
+                }).filter(id => !id.is_empty())
                 is Some(id) {
                 Some(diff_executor.file(git_dir, manifest, id, options))
               } else {
@@ -714,6 +738,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 "&page=\{manifest.page}" +
                 file.map(result => "&file_id=\{result.file.id}").unwrap_or("") +
                 code.map(id => "&code=\{id}").unwrap_or("")
+              if edit_mode == "inline" {
+                recovery_location = Some(
+                  view_url +
+                  "&mode=\{options.mode}&ignore_comments=\{options.ignore_comments}&ignore_tests=\{options.ignore_tests}&context_lines=\{options.context_lines.unwrap_or(3)}",
+                )
+              }
               structured_view = Some(
                 @web_ui.render_structured_diff(
                   manifest,
@@ -820,33 +850,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let clone = @repository.effective_ssh_endpoint(pool, addresses).map(endpoint => {
       endpoint.clone_url(scope.repo)
     })
-    let checks = if tab == "discussion" || tab == "checks" {
+    let checks = if tab == "discussion" {
       @collaboration.merge_check_details(pool, scope, mr, selected)
     } else {
       []
     }
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
-    let rerun_changes = if manager &&
-      tab == "checks" &&
-      selected == mr.version &&
-      mr.status == "open" &&
-      !mr.draft &&
-      mr.job_status != "pending" &&
-      mr.job_status != "running" {
-      coordinator.rerun_environment_changes(
-        actor,
-        scope.repo,
-        checks.filter_map(check => {
-          if check.completed {
-            check.run_number
-          } else {
-            None
-          }
-        }),
-      )
-    } else {
-      Map([])
-    }
     let branches = if edit_mode == "header" &&
       mr.status == "open" &&
       selected == mr.version {
@@ -883,8 +892,18 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         "X-MoonHub-Recovery-Location",
         "\{detail}?\{view}discussion=\{id}#discussion-\{id}",
       )
+    } else if edit_mode == "inline" {
+      headers.set(
+        "X-MoonHub-Recovery-Location",
+        recovery_location.unwrap_or(
+          "\{detail}?tab=changes&version=\{selected}&commit=\{selected_commit.unwrap_or("")}",
+        ),
+      )
     } else if review_body is Some(_) {
-      headers.set("X-MoonHub-Recovery-Location", detail)
+      headers.set(
+        "X-MoonHub-Recovery-Location",
+        "\{detail}?tab=\{tab}&version=\{selected}",
+      )
     }
     res.send_html(
       render_merge_detail(
@@ -931,14 +950,14 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         @web_context.request_form_token(req, "notifications"),
         diff_toolbar~,
         branches~,
-        rerun_changes~,
         action_error~,
         review_body~,
         reply_body=discussion_recovery.bind(recovery => recovery.1),
         edit_mode~,
         edit_values~,
+        inline_form~,
       ),
-      status=if action_error is Some(_) { 400 } else { 200 },
+      status=if action_error is Some(_) { error_status } else { 200 },
       headers=headers.to_immut(),
     )
   }
@@ -967,6 +986,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       .filter(mode => ["header", "body"].contains(mode))
       .unwrap_or(""),
       Map([]),
+      400,
     )
   })
   ctx.post("/:owner/:repo/merge-requests/:number/:action", async fn(req, res) {
@@ -1220,6 +1240,22 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         }
       })
     } catch {
+      @domain.Forbidden(message~) if action == "review" => {
+        send_merge_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          Some(message),
+          Some(form.get("body").unwrap_or("")),
+          None,
+          "",
+          form,
+          403,
+        )
+        return
+      }
       @domain.BadRequest(message~)
       | @domain.StaleVersion(message~)
       | @gitops.Failure(message~) if [
@@ -1240,7 +1276,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           review_body,
           None,
           "",
-          Map([]),
+          if action == "review" {
+            form
+          } else {
+            Map([])
+          },
+          400,
         )
         return
       }
@@ -1264,6 +1305,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           Some((id, reply_body)),
           "",
           Map([]),
+          400,
         )
         return
       }
@@ -1287,6 +1329,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             "header"
           },
           form,
+          400,
         )
         return
       }
@@ -1299,6 +1342,30 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       let base = "\{@web_ui.repo_link(repo)}/merge-requests/\{number}"
       let version = form.get("version").unwrap_or("")
       let commit = form.get("commit").unwrap_or("")
+      // Rebuild the immutable comparison with its original options and location.
+      // Invalid or unavailable coordinates fall back to a visible recovery form.
+      try {
+        send_merge_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          inline_error,
+          None,
+          None,
+          "inline",
+          form,
+          400,
+        )
+        return
+      } catch {
+        @domain.BadRequest(_)
+        | @domain.NotFound(_)
+        | @gitops.Failure(_)
+        | @gitops.DiffFailure(_) => ()
+        err => raise err
+      }
       res.send_html(
         @web_ui.layout(
           "Comment on code",
@@ -1339,12 +1406,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         } else {
           "?\{view}discussion=\{id}#discussion-\{id}"
         }
-      } else if action == "approve-checks" &&
-        req.query().get("tab") == Some("checks") {
+      } else if action == "approve-checks" {
         let version = @web_context.positive_resource_number(
           form.get("version").unwrap_or(""),
         )
-        "?tab=checks&version=\{version}"
+        "?tab=discussion&version=\{version}#pr-checks"
       } else if action == "edit-header" || action == "edit-body" {
         let tab = req.query().get("tab").unwrap_or("discussion")
         let query = if retargeted {

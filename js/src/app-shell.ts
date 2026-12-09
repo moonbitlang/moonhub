@@ -38,12 +38,14 @@ function mayLeave() {
 }
 
 function feedback(message: string) {
+  const host = document.querySelector('dialog[open]') ?? document.querySelector('main');
   let notice = document.getElementById('navigation-error');
   if (!notice) {
     notice = document.createElement('p'); notice.id = 'navigation-error';
     notice.className = 'error'; notice.setAttribute('role', 'alert');
-    document.querySelector('main')?.prepend(notice);
+    host?.prepend(notice);
   }
+  if (host && notice.parentElement !== host) host.prepend(notice);
   notice.textContent = message;
 }
 
@@ -137,7 +139,9 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
     const shell = JSON.stringify(page.head).match(/app-shell-[A-Za-z0-9_-]+[.]mjs/);
     const activeShell = document.querySelector<HTMLScriptElement>('script[type=module][src*=app-shell-]');
     if (shell && activeShell && !activeShell.src.endsWith(shell[0])) { location.assign(destination.href); return; }
-    if (!rejected && destination.pathname === url.pathname && destination.search === url.search) destination.hash = url.hash;
+    // Fetch omits redirect fragments. Forms can explicitly retain their return
+    // anchor when a successful mutation comes back to the current page.
+    if (!rejected && (destination.pathname === url.pathname && destination.search === url.search || mutation && url.hash && destination.pathname === currentURL.pathname)) destination.hash = url.hash;
     committing = true;
     lifetime.abort();
     if (options.pop !== undefined) historyIndex = options.pop;

@@ -20,7 +20,13 @@ export function mountTimes(signal: AbortSignal) {
     for (const element of times()) {
       const instant = Date.parse(element.dateTime);
       if (!Number.isFinite(instant)) continue;
-      const exact = `${absolute.format(instant)} (${zone})`;
+      const override = element.dataset.timeZone;
+      let display = absolute, displayZone = zone;
+      if (override) {
+        try { display = formatter(override); displayZone = override; }
+        catch { display = formatter('UTC'); displayZone = 'UTC'; }
+      }
+      const exact = `${display.format(instant)} (${displayZone})`;
       element.title = exact;
       if (element.hasAttribute('data-relative-time')) {
         const seconds = (instant - Date.now()) / 1000;

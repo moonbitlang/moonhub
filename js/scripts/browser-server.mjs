@@ -182,6 +182,25 @@ try {
   git(['update-ref', 'refs/heads/workspace-review-base', reviewBase]);
   git(['update-ref', 'refs/heads/workspace-review', reviewHead]);
   git(['update-ref', 'refs/heads/inline-cards', reviewHead]);
+  // Fixed UTC committer dates and escaped bodies exercise the PR history UI.
+  const uxBaseFiles = { 'main.mbt': '///|\nfn greeting() -> String { "Hello" }\n', 'removed.txt': 'Legacy notes\n', 'old-guide.txt': 'Guide content\nline two\nline three\n' };
+  const uxBase = git(['commit-tree', singleTree(uxBaseFiles), '-p', 'master', '-m', 'PR UX base']);
+  let uxParent = uxBase;
+  const uxFiles = { ...uxBaseFiles };
+  for (const [index, subject, body, date] of [
+    [0, 'Add a welcoming greeting and useful helpers', 'Explain the greeting behavior.\n\nSafe text: <script> & \"quoted\".\n', '1795996799 -0800'],
+    [1, 'Organize the review guide and remove legacy notes', 'Keep the guide available under its new name.\n', '1795996800 +0800'],
+    [2, 'Polish the greeting for the next release', '', '1796083200 +0000'],
+  ]) {
+    if (index === 0) { uxFiles['main.mbt'] = '///|\nfn greeting() -> String { "Welcome to MoonHub" }\n'; uxFiles['helpers.mbt'] = '///|\nfn ready() -> Bool { true }\n'; }
+    if (index === 1) { delete uxFiles['removed.txt']; uxFiles['guide.txt'] = uxFiles['old-guide.txt']; delete uxFiles['old-guide.txt']; }
+    if (index === 2) uxFiles['main.mbt'] = '///|\nfn greeting() -> String {\n  "Welcome to MoonHub!"\n}\n';
+    const raw = `tree ${singleTree(uxFiles)}\nparent ${uxParent}\nauthor Alex Chen <alex@example.invalid> 946684800 +0900\ncommitter Browser fixture <browser@moonhub.invalid> ${date}\n\n${subject}\n\n${body}`;
+    uxParent = git(['hash-object', '-t', 'commit', '-w', '--stdin'], raw);
+  }
+  git(['update-ref', 'refs/heads/pr-ux-base', uxBase]);
+  git(['update-ref', 'refs/heads/pr-ux-checks-base', uxBase]);
+  for (const name of ['pr-ux-feature', 'pr-ux-files', 'pr-ux-review', 'pr-ux-stale', 'pr-ux-inline', 'pr-ux-checks']) git(['update-ref', `refs/heads/${name}`, uxParent]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(repos, 'alice/demo.git'), join(repos, 'alice/public.git')]);
   cpSync(join(root, 'db'), join(directory, 'db'), { recursive: true });
   server = spawn(join(root, '_build/native/debug/build/moonhub.exe'), [repos,
@@ -220,6 +239,8 @@ try {
         (2, 2, 1, 'Public draft pull request', 'feature/context', 'master', 1);`);
     db.prepare('INSERT INTO repository_variable (repository_id, name, value, updated_at) VALUES (1, ?, ?, ?)')
       .run('REGION', 'eu-west-1\n  <region> & edge\n' + 'x'.repeat(256), '2026-11-19 12:00:00');
+    db.exec("INSERT INTO branch_rule(repository_id, branch, allow_self_approval) VALUES(1, 'pr-ux-base', 1)");
+    db.exec("INSERT INTO branch_rule(repository_id, branch, required_approvals, allow_self_approval) VALUES(1, 'pr-ux-checks-base', 0, 1); INSERT INTO branch_required_check(repository_id, branch, workflow_path) VALUES(1, 'pr-ux-checks-base', '.github/workflows/review-check.yml')");
     const head = git(['rev-parse', 'refs/heads/master']);
     const insertRun = db.prepare(`INSERT INTO pipeline_run
       (repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch,

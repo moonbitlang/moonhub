@@ -218,14 +218,15 @@ function SplitScrollBlock({ children, enabled, label, offsets }: { children: Rea
 
 // Keep the server form and its editor, upload and draft listeners alive while
 // placing it beside the selected code. Restore it before React removes the row.
-function InlineComposer({ node, selection, path, notice }: { node: HTMLDetailsElement; selection: Selection; path: string; notice: string }) {
+function InlineComposer({ node, selection, path, notice }: { node: HTMLDivElement; selection: Selection; path: string; notice: string }) {
   const mount = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const placeholder = document.createElement("span");
     node.before(placeholder);
     mount.current!.append(node);
-    node.open = true;
-    return () => { placeholder.replaceWith(node); };
+    node.hidden = false;
+    delete node.dataset.inlineDismissed;
+    return () => { node.hidden = !!node.dataset.inlineDismissed || (!node.querySelector<HTMLTextAreaElement>('textarea[name=body]')?.value.trim() && !node.hasAttribute('data-inline-recovery')); placeholder.replaceWith(node); };
   }, [node]);
   useLayoutEffect(() => {
     const button = mount.current?.closest("table")?.querySelector<HTMLElement>(`[data-source-side="${selection.side}"][data-source-line="${Math.max(selection.start, selection.end)}"]`);
@@ -240,7 +241,7 @@ function InlineComposer({ node, selection, path, notice }: { node: HTMLDetailsEl
   </section>;
 }
 
-function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onReady }: { page: number; context: number; setContext: (context: number) => void; onReady: () => void; selection?: Selection; composer?: HTMLDetailsElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
+function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onReady }: { page: number; context: number; setContext: (context: number) => void; onReady: () => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
   const [result, setResult] = useState<FileResult | undefined>(initial);
   const [error, setError] = useState("");
   const visible = true; // VirtualFile owns viewport admission and unloading.
@@ -464,7 +465,7 @@ function FileTree({ files, active, link, jump, progress }: { files: IndexedFile[
 function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, host, force, context, setContext, onReady, onActive, register, unregister, link, retryStats }: {
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
-  threads: Thread[]; selection?: Selection; composer?: HTMLDetailsElement; notice: string;
+  threads: Thread[]; selection?: Selection; composer?: HTMLDivElement; notice: string;
   progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; host: HTMLElement; force: boolean;
   context: number; setContext: (context: number) => void;
   onReady: (id: string) => void; onActive: (id: string) => void; register: (id: string, node: HTMLElement) => void; unregister: (id: string) => void; link: string;
@@ -531,6 +532,32 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
   </article>;
 }
 
+function FileFilters({ status, hideViewed, canHide, change }: { status: string; hideViewed: boolean; canHide: boolean; change: (status: string, hide: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const choices = [["", "All statuses"], ["A", "Added"], ["M", "Modified"], ["D", "Deleted"], ["R", "Renamed"], ["T", "Type changed"]];
+  const count = Number(!!status) + Number(hideViewed);
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  useEffect(() => {
+    if (!open) return;
+    container.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+    const dismiss = (event: PointerEvent) => { if (!container.current?.contains(event.target as Node)) close(); };
+    const keyboard = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", keyboard, true);
+    return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", keyboard, true); };
+  }, [open]);
+  return <div className="workspace-filter" ref={container}>
+    <button type="button" className="workspace-filter-trigger secondary-button" ref={trigger} aria-label={`File filters${count ? ` (${count} active)` : ""}`} aria-expanded={open} aria-haspopup="dialog" title={[choices.find(([value]) => value === status)?.[1], hideViewed ? "Hide viewed" : ""].filter(Boolean).join(" · ")} data-active={count > 0 || undefined} onClick={() => setOpen(value => !value)}><span className="ui-icon" data-icon="filter" aria-hidden="true" />{count > 0 && <span>{count}</span>}</button>
+    {open && <div className="workspace-filter-popup" role="dialog" aria-label="File filters">
+      <fieldset><legend>File status</legend>{choices.map(([value, label]) => <label key={value}><input type="radio" name="workspace-file-status" checked={status === value} onChange={() => change(value, hideViewed)} />{label}</label>)}</fieldset>
+      {canHide && <label className="workspace-hide-viewed"><input type="checkbox" checked={hideViewed} onChange={event => change(status, event.target.checked)} />Hide viewed</label>}
+      <button type="button" className="text-button" onClick={() => change("", false)}>Reset filters</button>
+    </div>}
+  </div>;
+}
+
 function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTMLElement; manifest: Manifest; initial?: FileResult; initialOptions: Options }) {
   const initialURL = new URL(location.href);
   const [files, setFiles] = useState<IndexedFile[]>(manifest.files.map(file => ({ file, page: manifest.page })));
@@ -556,7 +583,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const [loader, setLoader] = useState<Loader>();
   const [selection, setSelection] = useState<Selection>();
   const [composerOpen, setComposerOpen] = useState(false);
-  const [composer] = useState(() => document.querySelector<HTMLDetailsElement>("#inline-composer") ?? undefined);
+  const [composer] = useState(() => document.querySelector<HTMLDivElement>("#inline-composer") ?? undefined);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [comparisonControls] = useState(() => [...document.querySelectorAll<HTMLFormElement>(".mr-version-form")]);
   const [navigationBusy, setNavigationBusy] = useState(false);
@@ -656,7 +683,9 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const form = composer?.querySelector<HTMLFormElement>("[data-inline-form]");
     if (!form) return;
     const saved = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "";
-    if (saved("body").trim() && saved("document_id") && saved("file_id")) {
+    if ((saved("body").trim() || composer?.hasAttribute("data-inline-recovery")) && saved("document_id") && saved("file_id")) {
+      setComposerOpen(true);
+      setTarget(saved("file_id"));
       setSelection({ document: saved("document_id"), file: saved("file_id"), hunk: saved("hunk_id"), side: saved("side") === "old" ? "old" : "new", start: Number(saved("start_line")), end: Number(saved("end_line")) });
     }
     const cancel = form.querySelector<HTMLButtonElement>("[data-inline-cancel]");
@@ -664,7 +693,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     if (cancel) cancel.hidden = false; if (discard) discard.hidden = false;
     const close = () => {
       form.closest("table")?.querySelector<HTMLElement>(`[data-source-side="${CSS.escape(saved("side"))}"][data-source-line="${CSS.escape(saved("end_line"))}"]`)?.focus({ preventScroll: true });
-      if (composer) composer.open = false;
+      if (composer) { composer.hidden = true; composer.dataset.inlineDismissed = "true"; }
       setComposerOpen(false);
     };
     const clear = () => {
@@ -846,7 +875,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     setSelection({ document: result.document_id, file: result.file.id, hunk: hunk.id, side, start, end: number });
     setComposerOpen(true);
     setNotice(`${side} lines ${from}–${end}. Shift-click another line to extend the range.`);
-    const details = form.closest("details"); if (details) details.open = true;
+    if (composer) { composer.hidden = false; delete composer.dataset.inlineDismissed; }
     form.dispatchEvent(new Event("input", { bubbles: true }));
   };
   const jumpChange = async (direction: number) => {
@@ -900,16 +929,15 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   };
   const lowerQuery = query.toLocaleLowerCase();
   const shown = ordered.filter(({ file }) => file.id === target || !!selection && selection.file === file.id || dirty(nodes.current.get(file.id) ?? null) || ((!hideViewed || !progress[file.id]?.viewed) && (!status || file.status.startsWith(status)) && `${file.old_path}\n${file.new_path}`.toLocaleLowerCase().includes(lowerQuery)));
-  const activeIndex = ordered.findIndex(item => item.file.id === active);
+  const review = document.getElementById("mr-review-form");
+  const canReview = review && (!review.hasAttribute("data-review-stale") || review.hasAttribute("data-draft-restored") || review.hasAttribute("data-review-reopen"));
   return <section className={`structured-diff workspace-diff ${wrap ? "wrap" : "nowrap"}`}>
     <div className="structured-toolbar workspace-toolbar" ref={toolbarRef}>
       {comparisonControls.length > 0 && <div className="workspace-comparison-controls">{comparisonControls.map((form, i) => <ServerNode key={i} node={form} className="workspace-comparison-control" />)}</div>}
       <div className="workspace-toolbar-primary">
         <button type="button" ref={drawerButton} className="workspace-drawer-button secondary-button" aria-expanded={drawer} aria-controls="workspace-files" onClick={() => setDrawer(true)}>Files</button>
-        <strong>{manifest.total_files ?? ordered.length} {(manifest.total_files ?? ordered.length) === 1 ? "file" : "files"} changed</strong>
-        <span className="muted">{host.dataset.version ? `v${host.dataset.version} · ` : ""}{manifest.base_sha.slice(0, 7)} → {manifest.head_sha.slice(0, 7)}</span>
         {!!host.dataset.viewedUrl && <span className="workspace-progress">{Object.values(progress).filter(value => value.viewed).length} / {manifest.total_files ?? ordered.length} viewed</span>}
-        {host.dataset.viewedUrl && document.getElementById("mr-review-form") && <button className="workspace-review-button" type="button" onClick={() => { const review = document.getElementById("mr-review-form"); if (review instanceof HTMLDetailsElement) { review.open = true; scrollTarget(review); review.querySelector<HTMLTextAreaElement>("textarea")?.focus(); } }}>Review</button>}
+        {host.dataset.viewedUrl && canReview && <button className="workspace-review-button" type="button" data-review-open>Review</button>}
       </div>
       <div className="structured-toolbar-group" role="group" aria-label="Comparison options">
         <div className="structured-segmented" role="group" aria-label="Diff algorithm">{([["line", "Line"], ["lexical", "Token"], ["ast", "AST"]] as const).map(([mode, label]) => <button type="button" key={mode} aria-pressed={options.mode === mode} onClick={() => { if (mode !== options.mode) changeOptions({ ...options, mode }); }}>{label}</button>)}</div>
@@ -926,17 +954,17 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     <div className="workspace-columns">
       {drawer && <button className="workspace-drawer-backdrop" aria-label="Close file drawer" onClick={() => setDrawer(false)} />}
       <aside id="workspace-files" className={`workspace-files${drawer ? " is-open" : ""}`} aria-label="File directory" ref={treeRef} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}>
-        <div className="workspace-tree-heading"><strong>Files changed</strong><button type="button" className="workspace-drawer-close" aria-label="Close file drawer" onClick={() => setDrawer(false)}>×</button></div>
-        <label className="workspace-search"><span>Find a file</span><input type="search" value={query} onChange={event => { setQuery(event.target.value); setTarget(""); navigationTarget.current = ""; }} placeholder="Search old or new path…" /></label>
-        <div className="workspace-tree-filters"><label>Status<select aria-label="File status" value={status} onChange={event => { setStatus(event.target.value); setTarget(""); navigationTarget.current = ""; }}><option value="">All statuses</option><option value="A">Added</option><option value="M">Modified</option><option value="D">Deleted</option><option value="R">Renamed</option><option value="T">Type changed</option></select></label>{host.dataset.viewedUrl && <label><input type="checkbox" checked={hideViewed} onChange={event => { setHideViewed(event.target.checked); setTarget(""); navigationTarget.current = ""; }} />Hide viewed</label>}</div>
+        <div className="workspace-search-row">
+          <label className="workspace-search"><span className="ui-icon" data-icon="search" aria-hidden="true" /><input type="search" aria-label="Filter files" value={query} onChange={event => { setQuery(event.target.value); setTarget(""); navigationTarget.current = ""; }} placeholder="Filter files..." /></label>
+          <FileFilters status={status} hideViewed={hideViewed} canHide={!!host.dataset.viewedUrl} change={(value, hide) => { setStatus(value); setHideViewed(hide); setTarget(""); navigationTarget.current = ""; }} />
+          <button type="button" className="workspace-drawer-close" aria-label="Close file drawer" onClick={() => setDrawer(false)}>×</button>
+        </div>
         {!complete && <p role="status">Loading directory: {ordered.length} / {manifest.total_files ?? "…"} files</p>}
         {indexError && <p role="alert">{indexError} <button type="button" onClick={() => setIndexAttempt(value => value + 1)}>Retry directory</button></p>}
         {!shown.length && <p>{complete ? "No matching files." : "Searching loaded files; more files are loading…"}</p>}
         <FileTree files={shown} active={active} progress={progress} link={item => fileURL(host, options, item).href} jump={item => { void jumpFile(item); }} />
       </aside>
       <div className="workspace-code">
-        <div className="workspace-file-navigation" role="group" aria-label="File navigation"><button type="button" disabled={!complete || activeIndex <= 0} onClick={() => { if (activeIndex > 0) void jumpFile(ordered[activeIndex - 1]); }}>Previous file</button><span>{activeIndex >= 0 ? `${activeIndex + 1} / ${manifest.total_files ?? ordered.length}` : ""}</span><button type="button" disabled={!complete || activeIndex < 0 || activeIndex >= ordered.length - 1} onClick={() => { if (ordered[activeIndex + 1]) void jumpFile(ordered[activeIndex + 1]); }}>Next file</button></div>
-        <p className="workspace-raw-label">Raw text change counts · independent of semantic filters</p>
         {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader} initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap} select={select} threads={threads} selection={selection} composer={composerOpen ? composer : undefined} notice={notice} progress={progress} viewed={markViewed} host={host} retryStats={retryStats} force={target === item.file.id} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? 3} setContext={context => setContexts(previous => new Map(previous).set(item.file.id, context))} onReady={onReady} onActive={onActive} register={register} unregister={unregister} link={fileURL(host, options, item).href} />)}
       </div>
     </div>

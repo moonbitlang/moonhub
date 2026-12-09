@@ -230,13 +230,13 @@ test('complete directory searches later pages, restores links and limits bodies 
   expect(await page.locator('.structured-file').count()).toBeGreaterThan(2900);
   expect(await page.locator('.structured-file-body').count()).toBeLessThan(15);
   expect(requests).toBeLessThan(15); expect(maximum).toBeLessThanOrEqual(2);
-  await page.getByRole('searchbox', { name: 'Find a file' }).fill('wide-2999.txt');
+  await page.getByRole('searchbox', { name: 'Filter files' }).fill('wide-2999.txt');
   await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /wide-2999.txt/ }).click();
   await expect(page).toHaveURL(/page=31/);
   await expect(file(page, 'wide-2999.txt').locator('[data-source-line]').first()).toBeInViewport();
   const url = page.url(); await page.reload();
   await expect(file(page, 'wide-2999.txt').locator('[data-source-line]').first()).toBeInViewport();
-  await page.getByRole('searchbox', { name: 'Find a file' }).fill('wide-0001.txt');
+  await page.getByRole('searchbox', { name: 'Filter files' }).fill('wide-0001.txt');
   await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /wide-0001.txt/ }).click();
   await expect(page).toHaveURL(/page=1(?:&|#)/);
   await page.goBack(); await expect(page).toHaveURL(url);
@@ -251,9 +251,11 @@ test('Viewed persists per account, collapses explicitly, rolls back failures and
   await viewed.check(); await expect(viewed).toBeChecked();
   await expect(main.locator('.workspace-file-content')).toHaveCount(0);
   await page.reload(); await expect(file(page, 'main.mbt').getByLabel('Viewed', { exact: true })).toBeChecked();
+  await page.getByRole('button', { name: /^File filters/ }).click();
   await page.getByLabel('Hide viewed', { exact: true }).check();
   await expect(file(page, 'main.mbt')).toHaveCount(0);
   await page.getByLabel('Hide viewed', { exact: true }).uncheck();
+  await page.keyboard.press('Escape');
   // A failed save restores the checked state, so uncheck() would race its
   // post-click assertion against the intentional rollback.
   await page.route('**/merge-requests/*/viewed', route => route.fulfill({ status: 503, body: 'temporary failure' }));
@@ -354,7 +356,7 @@ test('390px file drawer closes on Escape and returns focus without horizontal ov
   const trigger = page.getByRole('button', { name: 'Files', exact: true });
   await trigger.click();
   await expect(page.getByRole('dialog', { name: 'File directory', exact: true })).toBeVisible();
-  await expect(page.getByRole('searchbox', { name: 'Find a file' })).toBeFocused();
+  await expect(page.getByRole('searchbox', { name: 'Filter files' })).toBeFocused();
   await capture(page, 'mobile-file-drawer.png');
   await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -367,7 +369,7 @@ test('directory failures remain retryable and rename search matches the old path
   await page.route('**/diff/files?*', route => new URL(route.request().url()).searchParams.get('page') === '2' && fail ? route.fulfill({ status: 503, body: 'temporary failure' }) : route.continue());
   await commit(page, 'moondiff-paged', 'Paged browser changes');
   await expect(page.getByRole('button', { name: 'Retry directory', exact: true })).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Find a file' }).fill('z-old.txt');
+  await page.getByRole('searchbox', { name: 'Filter files' }).fill('z-old.txt');
   await expect(page.getByText('No matching files.', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Searching loaded files; more files are loading…', { exact: true })).toBeVisible();
   fail = false; await page.getByRole('button', { name: 'Retry directory', exact: true }).click();
