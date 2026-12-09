@@ -13,6 +13,16 @@ fn Tool::definition(self : Tool) -> Json {
   for key in self.required + self.optional {
     properties[key] = { "type": "string" }
   }
+  if self.name == "moonhub_set_branch_protection" {
+    properties["required_approvals"] = { "type": "string", "enum": ["0", "1"] }
+    properties["allow_self_approval"] = { "type": "boolean" }
+    properties["required_checks"] = {
+      "type": "array",
+      "maxItems": 16,
+      "items": { "type": "string" },
+      "description": "Required workflow paths or named job/check selectors. Use an empty array to clear them.",
+    }
+  }
   if self.name == "moonhub_create_run" {
     properties["jobs"] = {
       "type": "array",
@@ -74,6 +84,8 @@ fn Tool::definition(self : Tool) -> Json {
   }
   let access = if self.name == "moonhub_create_repository" {
     " and namespace management access."
+  } else if self.name.has_suffix("_branch_protection") {
+    " and repository team owner or administrator access."
   } else {
     " and existing repository access."
   }
@@ -108,6 +120,11 @@ fn Tool::validate(self : Tool, args : Map[String, Json]) -> Unit raise {
   for key, value in args {
     guard self.required.contains(key) || self.optional.contains(key) else {
       raise ProtocolError(400, -32602, "Unsupported argument: " + key, None)
+    }
+    if self.name == "moonhub_set_branch_protection" &&
+      ["allow_self_approval", "required_checks"].contains(key) {
+      // The shared REST/MCP policy parser validates these JSON values.
+      continue
     }
     if self.name == "moonhub_create_run" && key == "jobs" {
       guard value is Array(jobs) &&
@@ -206,6 +223,29 @@ fn tool_catalog() -> Array[Tool] {
       permission: "read",
       required: ["repository"],
       optional: ["ref", "page"],
+    },
+    {
+      name: "moonhub_list_branch_protection",
+      description: "List branch protection rules and their approval and check requirements.",
+      permission: "read",
+      required: ["repository"],
+      optional: [],
+    },
+    {
+      name: "moonhub_set_branch_protection",
+      description: "Create or replace the entire protection rule for an exact branch name. Read the current rule before editing. Requires explicit user intent.",
+      permission: "write",
+      required: [
+        "repository", "branch", "required_approvals", "allow_self_approval", "required_checks",
+      ],
+      optional: [],
+    },
+    {
+      name: "moonhub_remove_branch_protection",
+      description: "Remove the protection rule for an exact branch name. Requires explicit user intent.",
+      permission: "write",
+      required: ["repository", "branch"],
+      optional: [],
     },
     {
       name: "moonhub_create_repository",
@@ -563,6 +603,36 @@ async fn invoke_tool(
       return @repository.read_repository_content(
         pool, root, actor, repo, request,
       )
+    }
+    "moonhub_list_branch_protection" => {
+      let scope = @repository.repository_scope(pool, actor, tool_repo(args))
+      return {
+        "items": @collaboration.managed_branch_rules(pool, actor, scope).map(
+          @dto.branch_rule_json,
+        ),
+      }
+    }
+    "moonhub_set_branch_protection" | "moonhub_remove_branch_protection" => {
+      let scope = @repository.repository_scope(pool, actor, tool_repo(args))
+      let branch = string_arg(args, "branch")
+      let protect = name == "moonhub_set_branch_protection"
+      let (approvals, self_approval, checks) = if protect {
+        @dto.branch_rule_requirements(args)
+      } else {
+        (0L, false, [])
+      }
+      @collaboration.change_branch_rule(
+        pool,
+        root,
+        actor,
+        scope,
+        branch,
+        protect,
+        approvals,
+        allow_self_approval=self_approval,
+        checks~,
+      )
+      return { "branch": branch, "protected": protect }
     }
     "moonhub_create_repository" =>
       return @dto.repository_json(

@@ -11,6 +11,10 @@ import {
 // Values
 pub fn activity_json(@collaboration.MergeActivity, preview? : Bool) -> @json.Json
 
+pub fn branch_rule_json(@collaboration.BranchRule) -> @json.Json
+
+pub fn branch_rule_requirements(Map[String, @json.Json]) -> (Int64, Bool, Array[String]) raise
+
 pub fn check_json(@collaboration.MergeCheck) -> @json.Json
 
 pub fn conclusion_json(@runtime.Conclusion?) -> String

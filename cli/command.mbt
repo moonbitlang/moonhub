@@ -8,6 +8,7 @@ fn command_groups() -> Array[(String, Array[String])] {
     ("api", []),
     ("repo", ["create", "view", "branches", "tree", "file", "log"]),
     ("ssh-key", ["add", "list", "delete"]),
+    ("branch-protection", ["list", "set", "remove"]),
     (
       "mr",
       [
@@ -81,7 +82,7 @@ fn client_option(
     about=option_description(name, group~),
     env?,
     default_values?,
-    global=name != "timeout" && name != "ref",
+    global=!(name is ("timeout" | "ref" | "rules-file")),
     hidden~,
     required=required_action_options(group, action).contains(name),
   )
@@ -90,6 +91,7 @@ fn client_option(
 ///|
 fn action_options(group : String, action : String) -> Array[String] {
   match (group, action) {
+    ("branch-protection", "set") => ["rules-file"]
     ("mr" | "issue", "list") => ["status", "page"]
     ("repo", "create") => ["visibility"]
     ("repo", "branches") => ["page"]
@@ -144,6 +146,7 @@ fn action_options(group : String, action : String) -> Array[String] {
 ///|
 fn required_action_options(group : String, action : String) -> Array[String] {
   match (group, action) {
+    ("branch-protection", "set") => ["rules-file"]
     ("ssh-key", "add") => ["title", "key-file"]
     ("mr", "create") => ["title", "source", "target"]
     ("mr", "diff" | "merge" | "approve-checks") => ["version"]
@@ -247,6 +250,8 @@ fn command() -> @argparse.Command {
         },
         subcommands=actions.map(action => {
           let positional = match (group, action) {
+            ("branch-protection", "set" | "remove") =>
+              Some(("branch-name", "Exact Git branch name."))
             ("ssh-key", "delete") =>
               Some(("key-id", "SSH key ID from ssh-key list."))
             ("repo", "file") =>

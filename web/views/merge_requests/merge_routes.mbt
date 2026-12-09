@@ -1379,10 +1379,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       actor,
       @web_context.repo_param(req),
     )
-    guard @identity.can_manage_team(pool, actor, scope.team_id) else {
-      raise @domain.Forbidden(message="team owner or admin required")
-    }
-    let rules = @collaboration.branch_rules(pool, scope)
+    let rules = @collaboration.managed_branch_rules(pool, actor, scope)
     res.send_html(
       render_branch_rules(
         assets,
@@ -1405,24 +1402,19 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         "1" => 1L
         _ => raise @domain.BadRequest(message="invalid approval requirement")
       }
-      @repository.with_repository_write(pool, root, actor, scope, (
+      @collaboration.change_branch_rule(
+        pool,
+        root,
+        actor,
         scope,
-        git_dir,
-      ) => {
-        @collaboration.save_branch_rule(
-          pool,
-          scope,
-          git_dir,
-          actor,
-          form.get("branch").unwrap_or(""),
-          form.get("action") != Some("remove"),
-          approvals,
-          allow_self_approval=form.get("allow_self_approval") == Some("on"),
-          checks=@domain.split_lines(form.get("checks").unwrap_or(""))
-            .map(path => path.trim().to_owned())
-            .filter(path => !path.is_empty()),
-        )
-      })
+        form.get("branch").unwrap_or(""),
+        form.get("action") != Some("remove"),
+        approvals,
+        allow_self_approval=form.get("allow_self_approval") == Some("on"),
+        checks=@domain.split_lines(form.get("checks").unwrap_or(""))
+          .map(path => path.trim().to_owned())
+          .filter(path => !path.is_empty()),
+      )
     } catch {
       @domain.BadRequest(message~) => {
         @repository.require_current_scope(pool, scope)

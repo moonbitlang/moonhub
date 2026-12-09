@@ -24,6 +24,8 @@ fn option_description(name : String, group~ : String = "") -> String {
       "Private file containing an mh_ token; overrides MOONHUB_TOKEN and saved login."
     "repo" =>
       "Exact repository name as OWNER/NAME. Otherwise infer from origin matching the server."
+    "rules-file" =>
+      "JSON file with required_approvals, allow_self_approval and required_checks."
     "ref" => "Branch, tag or full commit SHA. Defaults to the repository HEAD."
     "page" =>
       "Page number starting at 1; request the next page when has_more is true."
@@ -103,6 +105,13 @@ fn command_description(group : String, action : String) -> String {
     ("repo", "tree") => "List the root or a directory at a repository revision."
     ("repo", "file") => "Read a file at a repository revision."
     ("repo", "log") => "List commits from a repository revision."
+    ("branch-protection", "") => "Manage repository branch protection rules."
+    ("branch-protection", "list") =>
+      "List branch protection rules and requirements."
+    ("branch-protection", "set") =>
+      "Create or replace an exact branch's protection rule."
+    ("branch-protection", "remove") =>
+      "Remove an exact branch's protection rule."
     ("ssh-key", "") =>
       "Manage your account's SSH keys with a token that has ssh permission."
     ("ssh-key", "add") =>
@@ -225,6 +234,8 @@ fn command_examples(group : String, action : String) -> String {
       "moonhub repo branches --repo OWNER/NAME\nmoonhub repo tree --ref release/stable --path src --json\nmoonhub repo file README.md --ref release/stable --json\nmoonhub repo log --ref release/stable --page 2"
     ("repo", "view") =>
       "moonhub repo view OWNER/NAME --json\nstate is ready, pending, running or failed. clone_url is null until the server's SSH address is configured."
+    ("branch-protection", _) =>
+      "moonhub branch-protection list --repo OWNER/NAME --json\nmoonhub branch-protection set release/stable --rules-file rules.json\nmoonhub branch-protection remove release/stable"
     ("ssh-key", "" | "add") =>
       "moonhub ssh-key add --title 'Laptop' --key-file ~/.ssh/id_ed25519.pub --server https://moonhub.example --token-file /path/to/ssh.token"
     ("ssh-key", "list") =>

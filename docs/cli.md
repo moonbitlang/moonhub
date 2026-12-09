@@ -261,6 +261,37 @@ The REST equivalents are `GET /repos/OWNER/NAME/branches`,
 and `page` as applicable query parameters. `path` is required for file reads.
 Omit it for a root tree listing.
 
+## Manage branch protection
+
+```sh
+moonhub branch-protection list --repo OWNER/NAME --json
+moonhub branch-protection set release/stable --repo OWNER/NAME --rules-file rules.json
+moonhub branch-protection remove release/stable --repo OWNER/NAME
+```
+
+Only a repository team owner or administrator can use these commands. Listing
+requires a read token. Setting and removing require a write token. The branch
+name is exact and can contain slashes. Rule changes use the same repository lock,
+required checks and audit history as the Web settings.
+
+The rules file sets the full policy. All three fields are required. Approvals
+must be the decimal string `"0"` or `"1"`. Use an empty `required_checks` array
+to clear checks. Read the [required result selector syntax](merge-checks.md#enable)
+for whole workflows and named results.
+
+```json
+{
+  "required_approvals": "1",
+  "allow_self_approval": false,
+  "required_checks": [".github/workflows/ci.yml::job::tests"]
+}
+```
+
+Use `GET /repos/OWNER/NAME/branch-protection` to list rules and `POST` or
+`DELETE` on the same endpoint to set or remove one. For writes, pass the exact
+branch as the URL-encoded `branch` query parameter. `POST` takes the JSON policy
+above. These paths are relative to `/-/api/v1`.
+
 ## Account SSH keys
 
 The `ssh-key` commands require a token with `ssh` permission and manage keys
