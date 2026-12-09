@@ -1,4 +1,0 @@
-import {
-  "moonbit-community/moondiff/version",
-  "moonbitlang/core/json",
-}
