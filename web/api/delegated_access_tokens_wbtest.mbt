@@ -95,11 +95,12 @@ async test "repository tokens restrict scope and stop working after parent revoc
 }
 
 ///|
-async fn partial_delegated_issue_request(
+async fn partial_authenticated_api_request(
   port : Int32,
   pool : @database.Database,
   actor : @domain.CurrentUser,
-  child : @identity.IssuedRepositoryToken,
+  token : String,
+  token_id : Int64,
   path : String,
   body : String,
   while_reading : async () -> Unit,
@@ -110,7 +111,7 @@ async fn partial_delegated_issue_request(
       // Observe authentication before letting the server receive the full body.
       while @identity.access_tokens(pool, actor)
             .iter()
-            .find_first(token => token.id == child.id)
+            .find_first(token => token.id == token_id)
             .bind(token => token.last_used_at)
             is None {
         @async.sleep(10)
@@ -121,10 +122,7 @@ async fn partial_delegated_issue_request(
       port,
       path,
       body,
-      {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + child.token,
-      },
+      { "Content-Type": "application/json", "Authorization": "Bearer " + token },
       authenticated,
       while_reading,
     )
@@ -145,11 +143,12 @@ async test "delegated issue writes recheck parent revocation after the request b
       pool, parent, repo, "agent", "write", 20L,
     )
     assert_eq(
-      partial_delegated_issue_request(
+      partial_authenticated_api_request(
         port,
         pool,
         alice,
-        child,
+        child.token,
+        child.id,
         "/-/api/v1/repos/alice/demo/issues",
         "{\"title\":\"must not be created\"}",
         () => @identity.revoke_access_token(pool, alice, parent_id),
@@ -202,11 +201,12 @@ async test "delegated issue edits recheck site administrator access before writi
       pool, parent, repo, "agent", "write", 20L,
     )
     assert_eq(
-      partial_delegated_issue_request(
+      partial_authenticated_api_request(
         port,
         pool,
         admin,
-        child,
+        child.token,
+        child.id,
         "/-/api/v1" + issue + "/edit",
         "{\"title\":\"Changed title\",\"edit_version\":\"1\"}",
         () => {
