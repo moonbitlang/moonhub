@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openPostgres } = require('../deploy/postgres-client.cjs');
 
-const schemaVersion = 69n;
+const schemaVersion = 70n;
 const schemaDir = path.join(__dirname, '../db/postgres');
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
 

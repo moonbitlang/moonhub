@@ -286,16 +286,16 @@ async fn finish_attempt(
   capture_call_masks(tx, run_id, id)
   flush_log_tails(tx, id)
   let _ = tx.execute(
-    "UPDATE pipeline_step SET state = ?, exit_code = -1 WHERE attempt_id = ? AND state = 'running'",
-    params=[if conclusion == "success" { "lost" } else { conclusion }, id],
+    "UPDATE pipeline_step SET state = ?, exit_code = -1, finished_at_ms = COALESCE(finished_at_ms, ?) WHERE attempt_id = ? AND state = 'running'",
+    params=[if conclusion == "success" { "lost" } else { conclusion }, now, id],
   )
   let _ = tx.execute(
-    "UPDATE pipeline_step SET state = 'skipped' WHERE attempt_id = ? AND state = 'pending'",
-    params=[id],
+    "UPDATE pipeline_step SET state = 'skipped', finished_at_ms = COALESCE(finished_at_ms, ?) WHERE attempt_id = ? AND state = 'pending'",
+    params=[now, id],
   )
   let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = ?, finished_at = datetime('now') WHERE id = ? AND status <> 'completed'",
-    params=[conclusion, id],
+    "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = ?, finished_at = datetime('now'), finished_at_ms = ? WHERE id = ? AND status <> 'completed'",
+    params=[conclusion, now, id],
   )
   let allowed : Bool = tx
     .query_one("SELECT allow_failure FROM pipeline_job WHERE id=?", params=[

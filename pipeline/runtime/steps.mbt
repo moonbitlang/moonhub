@@ -75,10 +75,14 @@ pub async fn Coordinator::update_step(
           }
         }
         let _ = tx.execute(
-          "UPDATE pipeline_step SET state = ?, exit_code = ? WHERE attempt_id = ? AND step_id = ?",
+          "UPDATE pipeline_step SET state = ?, exit_code = ?, started_at_ms = CASE WHEN ? = 'running' THEN COALESCE(started_at_ms, ?) ELSE started_at_ms END, finished_at_ms = CASE WHEN ? <> 'running' THEN COALESCE(finished_at_ms, ?) ELSE finished_at_ms END WHERE attempt_id = ? AND step_id = ?",
           params=[
             request.state,
             request.exit_code.to_int64(),
+            request.state,
+            (self.clock)(),
+            request.state,
+            (self.clock)(),
             id,
             request.step_id,
           ],

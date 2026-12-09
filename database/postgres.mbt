@@ -196,6 +196,7 @@ async fn initialize_postgres(pool : Database) -> Unit {
   let delegated_tokens = @fs.read_file(
     "db/migrations/069_delegated_access_tokens.sql",
   ).text()
+  let step_timing = @fs.read_file("db/migrations/070_step_timing.sql").text()
   pool.with_client(client => {
     client.with_transaction(tx => {
       tx.batch_execute(
@@ -212,8 +213,12 @@ async fn initialize_postgres(pool : Database) -> Unit {
             database_schema_version,
           ]),
         )
-      } else if current is Some(row) && (row.get_name("version") : Int64) == 68L {
-        tx.batch_execute(delegated_tokens)
+      } else if current is Some(row) &&
+        [68L, 69L].contains(row.get_name("version")) {
+        if (row.get_name("version") : Int64) == 68L {
+          tx.batch_execute(delegated_tokens)
+        }
+        tx.batch_execute(step_timing)
         ignore(
           tx.execute("UPDATE moonhub_schema SET version = ?", params=[
             database_schema_version,

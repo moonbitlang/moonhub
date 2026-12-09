@@ -27,8 +27,8 @@ add `-f deploy/compose.postgres.yaml` to the project's Compose files.
 `deploy/deploy.sh` includes this overlay when the directory is configured.
 Ship the new release on the existing backend first, then perform the data
 cutover manually. Starting the Web process on an empty PostgreSQL database
-sets up the current schema and its triggers. Existing schema 68 databases
-are migrated to schema 69 on service startup.
+sets up the current schema and its triggers. Existing schema 68 and 69 databases
+are migrated to schema 70 on service startup.
 
 The initial PostgreSQL backend preserves existing read-modify-write ordering
 with a transaction-scoped advisory lock shared by MoonHub and the deployment
