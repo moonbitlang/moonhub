@@ -1,7 +1,7 @@
 ///|
 priv struct PipelineJobPage {
   job : @runtime.JobRun
-  steps : Array[@protocol.StepState]
+  display : @runtime.JobDisplay
   report : @protocol.JobReport
   logs : @runtime.LogPage?
   reason : @runtime.QueueReason?
@@ -287,11 +287,17 @@ fn render_pipeline_list(
 ///|
 fn pipeline_display_state(value : String) -> String {
   match value {
-    "success" => "Passed"
-    "failure" => "Failed"
+    "success" => "Success"
+    "failure" => "Failure"
     "timed_out" => "Timed out"
     "lost" => "Runner lost"
-    "leased" => "Preparing"
+    "leased" | "running" => "In progress"
+    "cancelled" => "Cancelled"
+    "pending" => "Pending"
+    "waiting" => "Waiting"
+    "queued" => "Queued"
+    "skipped" => "Skipped"
+    "completed" => "Completed"
     _ => value
   }
 }
@@ -475,11 +481,101 @@ fn render_pipeline_form(
 }
 
 ///|
+fn pipeline_duration(
+  start : Int64?,
+  finish : Int64?,
+  now : Int64,
+  completed : Bool,
+) -> String {
+  if completed && finish is None {
+    return "—"
+  }
+  guard start is Some(start) else { return "—" }
+  let elapsed = (finish.unwrap_or(now) - start) / 1000L
+  let seconds = if elapsed < 0L { 0L } else { elapsed }
+  if seconds >= 3600L {
+    "\{seconds / 3600L}h \{seconds % 3600L / 60L}m \{seconds % 60L}s"
+  } else if seconds >= 60L {
+    "\{seconds / 60L}m \{seconds % 60L}s"
+  } else {
+    "\{seconds}s"
+  }
+}
+
+///|
+fn render_pipeline_reports(
+  report : @protocol.JobReport,
+  repo : @domain.RepoId,
+  steps : Array[@runtime.StepDisplay],
+) -> @moonback.Html {
+  Html(b => {
+    if report.truncated {
+      b <+
+        "<p class=\"settings-notice\">Some report content was omitted because the job report limit was reached.</p>"
+    }
+    if !report.entries.is_empty() {
+      b <+
+        "<section class=\"job-reports\" aria-label=\"Job reports\"><h3>Step summary</h3>"
+      for entry in report.entries {
+        let name = steps
+          .iter()
+          .find_first(step => step.step_id == entry.step_id)
+          .map(step => step.name)
+          .unwrap_or(entry.step_id)
+        if !entry.summary.is_empty() {
+          b <+
+            "<section data-summary-step=\"\{entry.step_id}\"><h4>\{name}</h4><div class=\"markdown-body\">\{@web_ui.markdown(entry.summary,repo=Some(repo))}</div></section>"
+        }
+      }
+      if report.entries.any(entry => !entry.annotations.is_empty()) {
+        b <+ "<h3>Annotations</h3><ul class=\"job-annotations\">"
+        for entry in report.entries {
+          let name = steps
+            .iter()
+            .find_first(step => step.step_id == entry.step_id)
+            .map(step => step.name)
+            .unwrap_or(entry.step_id)
+          for annotation in entry.annotations {
+            b <+
+              "<li data-annotation-severity=\"\{annotation.severity}\"><strong>\{annotation.severity}</strong> · <span>\{name}</span>"
+            if !annotation.title.is_empty() {
+              b <+ "<h4>\{annotation.title}</h4>"
+            }
+            if !annotation.file.is_empty() {
+              b <+ "<p><code>\{annotation.file}</code>"
+            } else {
+              b <+ "<p>"
+            }
+            if annotation.line > 0 {
+              b <+ " · line \{annotation.line.to_string()}"
+            }
+            if annotation.end_line > annotation.line {
+              b <+ "–\{annotation.end_line.to_string()}"
+            }
+            if annotation.column > 0 {
+              b <+ " · column \{annotation.column.to_string()}"
+            }
+            if annotation.end_column > 0 &&
+              annotation.end_column != annotation.column {
+              b <+ "–\{annotation.end_column.to_string()}"
+            }
+            b <+ "</p><pre>\{annotation.message}</pre></li>"
+          }
+        }
+        b <+ "</ul>"
+      }
+      b <+ "</section>"
+    }
+  })
+}
+
+///|
 fn render_pipeline_detail(
   assets : Map[String, String],
   user : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   run : @runtime.Run,
+  presentation : @runtime.RunDisplay,
   jobs : Array[PipelineJobPage],
   manager : Bool,
   csrf : String,
@@ -487,101 +583,139 @@ fn render_pipeline_detail(
   deployments~ : Array[@runtime.JobDeployment] = [],
   attempts~ : Array[@runtime.Run] = [],
   environments~ : Map[String, @environment.Definition] = Map([]),
+  selected~ : String = "",
+  selected_step~ : String = "",
   rerun_error~ : String? = None,
   rerun_change~ : @runtime.RerunEnvironmentChange? = None,
   deployment_error~ : String? = None,
 ) -> @moonback.Html {
-  let base = @web_ui.repo_link(scope.repo) +
-    "/pipelines/" +
-    run.number.to_string()
+  let repo_base = @web_ui.repo_link(scope.repo)
+  let base = repo_base + "/pipelines/" + run.number.to_string()
+  let selected = if jobs.any(page => page.display.id == selected) {
+    selected
+  } else {
+    ""
+  }
   let result = pipeline_result(run.state, run.conclusion)
   @web_ui.layout(
-    "Run #\{run.number.to_string()}",
+    presentation.title,
     assets,
     Html(b => {
       b <+
-        "<section data-pipeline-run data-deployment-signature=\"\{ToJson::to_json(deployments).stringify()}\" data-run-url=\"\{base}\" data-run-phase=\"\{pipeline_run_state(run.state)}\"><div class=\"mr-page-heading\"><div><p class=\"muted\"><a href=\"\{@web_ui.repo_link(scope.repo)}/pipelines\">Actions</a> / #\{run.number.to_string()}</p><h1>\{pipeline_html(run.workflow_name)}</h1></div><span class=\"mr-state\" data-run-state data-state=\"\{result}\">\{pipeline_display_state(result)}</span></div><p class=\"settings-notice\" data-update-error role=\"status\" hidden></p>"
+        $|<section class="actions-run" data-pipeline-run data-deployment-signature="\{ToJson::to_json(deployments).stringify()}" data-run-url="\{base}" data-run-phase="\{pipeline_run_state(run.state)}" data-now-ms="\{presentation.now_ms.to_string()}">
       b <+
-        "<p class=\"muted\">Branch \{pipeline_html(run.source_branch)} · commit <span class=\"path\">\{pipeline_html(run.commit_sha[:12].to_owned())}</span> · created \{@web_ui.timestamp(run.created_at)}</p>"
-      b <+
-        "<nav aria-label=\"Run attempts\"><span>Run \{run.public_id.to_string()} · attempt \{run.run_attempt.to_string()}</span>"
-      for attempt in attempts {
+        $|<a class="run-workflow-link" href="\{repo_base}/pipelines?workflow=\{@web_context.url_escape_path(run.workflow_path)}"><span aria-hidden="true">←</span> \{run.workflow_name}</a><header class="run-heading"><h1><span class="run-status" data-run-state data-state="\{result}" aria-label="\{pipeline_display_state(result)}">\{pipeline_display_state(result)}</span><span>\{presentation.title}</span><span class="run-number">#\{presentation.workflow_number.map(n => n.to_string()).unwrap_or("—")}</span></h1><div class="run-actions">
+      if attempts.length() > 1 {
         b <+
-          " <a href=\"\{@web_ui.repo_link(scope.repo)}/pipelines/\{attempt.number.to_string()}\">Attempt \{attempt.run_attempt.to_string()}</a>"
-      }
-      b <+ "</nav>"
-      if merge is Some(merge) {
-        b <+
-          "<p><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests/\{merge.number.to_string()}?tab=discussion&amp;version=\{merge.version.to_string()}#pr-checks\">Pull request !\{merge.number.to_string()}, version \{merge.version.to_string()}</a></p><p class=\"muted mr-shas\"><span>Source <code>\{merge.source_sha[:12].to_owned()}</code></span><span>Target <code>\{merge.target_sha[:12].to_owned()}</code></span></p>"
-      }
-      if deployment_error is Some(message) {
-        b <+ "\{@web_ui.form_error(message)}"
-      }
-      if rerun_error is Some(message) {
-        b <+
-          "<p class=\"flash-error\" tabindex=\"-1\" autofocus><span role=\"alert\"><strong>Could not rerun.</strong> \{pipeline_html(message)}</span>"
-        if merge is Some(merge) {
+          $|<details class="run-menu"><summary>Attempt \{run.run_attempt.to_string()}</summary><div class="run-menu-panel">
+        for attempt in attempts {
           b <+
-            " <a href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests/\{merge.number.to_string()}\">View current pull request</a>"
+            $|<a href="\{repo_base}/pipelines/\{attempt.number.to_string()}">Attempt \{attempt.run_attempt.to_string()}</a>
         }
-        b <+ "</p>"
+        b <+ "</div></details>"
       }
       if manager {
-        b <+ "<div class=\"mr-actions\">"
-        b <+ "<form data-run-cancel method=\"post\" action=\"\{base}/cancel\""
+        b <+
+          $|<form data-run-cancel method="post" action="\{base}/cancel"
         if run.state is @runtime.Completed {
           b <+ " hidden"
         }
         b <+
-          "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button class=\"danger-button\" type=\"submit\">Cancel run</button></form><form data-run-rerun method=\"post\" action=\"\{base}/rerun\""
+          $|><input type="hidden" name="csrf_token" value="\{csrf}"><button class="secondary-button" type="submit">Cancel workflow</button></form><form data-run-rerun method="post" action="\{base}/rerun"
         if !(run.state is @runtime.Completed) {
           b <+ " hidden"
         }
         b <+
-          "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button type=\"submit\">\{if merge is Some(_) { "Rerun check" } else { "Rerun snapshot" }}</button>"
+          $|><input type="hidden" name="csrf_token" value="\{csrf}"><button class="secondary-button" type="submit">Re-run all jobs</button>
         if merge is None ||
           !attempts.any(attempt => attempt.run_attempt > run.run_attempt) {
           b <+
-            "<button type=\"submit\" name=\"failed_only\" value=\"true\">Rerun failed jobs</button>"
+            $|<button class="secondary-button" type="submit" name="failed_only" value="true">Re-run failed jobs</button>
         }
         if rerun_change is Some(@runtime.Changed | @runtime.MayChange) {
           b <+
-            "<details><summary>Rerun options</summary><button class=\"secondary-button\" type=\"submit\" name=\"use_saved_runner\" value=\"true\">Rerun with saved runner images</button></details>"
+            $|<details class="run-menu"><summary aria-label="Re-run options">⋯</summary><div class="run-menu-panel"><button class="secondary-button" type="submit" name="use_saved_runner" value="true">Re-run with saved runner images</button></div></details>
         }
         b <+ "</form>"
-        b <+ "</div>"
-      }
-      if merge is Some(_) {
-        b <+
-          "<p class=\"muted\">Reruns use the saved pull request revision and the current runner configuration.</p>"
-        match rerun_change {
-          Some(@runtime.MayChange) =>
-            b <+
-              "<p class=\"muted\">The runner environment may change on rerun.</p>"
-          Some(@runtime.SavedUnavailable) =>
-            b <+ "<p class=\"muted\">A saved runner image is unavailable.</p>"
-          _ => ()
-        }
-      } else {
-        b <+
-          "<p class=\"muted\">Rerun snapshot executes this saved revision. <a href=\"\{@web_ui.repo_link(scope.repo)}/pipelines/new?branch=\{@web_context.url_escape_path(run.source_branch)}&amp;workflow=\{@web_context.url_escape_path(run.workflow_path)}\">Run latest branch revision</a></p>"
       }
       b <+
-        "<div class=\"pipeline-workspace\"><nav class=\"job-navigation\" aria-label=\"Workflow jobs\"><h2>Jobs</h2>"
-      for page in jobs {
-        let state = pipeline_job_state(page.job.state)
-        let conclusion = pipeline_conclusion(page.job.conclusion)
-        let display = if conclusion.is_empty() { state } else { conclusion }
-        b <+
-          "<a href=\"#job-\{page.job.id.to_string()}\" data-job-select=\"\{page.job.id.to_string()}\"><span>\{page.job.job_key}</span><span class=\"mr-state\" data-nav-job-state data-state=\"\{display}\">\{pipeline_display_state(display)}</span></a>"
+        $|</div></header><p class="settings-notice" data-update-error role="status" hidden></p>
+      if deployment_error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
       }
-      b <+ "</nav><ol class=\"mr-list pipeline-job-panels\">"
+      if rerun_error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
+      }
+      b <+
+        $|<div class="pipeline-workspace"><details class="run-navigation" open><summary>Run navigation</summary><nav class="job-navigation" aria-label="Workflow run"><a href="\{base}" data-run-summary-link
+      if selected.is_empty() {
+        b <+ " aria-current=\"page\""
+      }
+      b <+
+        $|><span class="ui-icon" data-icon="list" aria-hidden="true"></span>Summary</a><a href="\{base}#all-jobs" data-run-summary-link><span class="ui-icon" data-icon="terminal" aria-hidden="true"></span>All jobs</a><a href="\{repo_base}/blob/\{run.commit_sha}/\{@web_context.url_escape_path(run.workflow_path)}"><span class="ui-icon" data-icon="file" aria-hidden="true"></span>Workflow file</a><h2>Jobs</h2>
       for page in jobs {
-        let state = pipeline_job_state(page.job.state)
-        let conclusion = pipeline_conclusion(page.job.conclusion)
-        let display = if conclusion.is_empty() { state } else { conclusion }
+        let display = pipeline_result_from_job(page.job)
         b <+
-          "<li id=\"job-\{page.job.id.to_string()}\" data-pipeline-job=\"\{page.job.id.to_string()}\" data-report-revision=\"\{page.report.revision.to_string()}\" data-attempt-id=\"\{page.job.attempt_id.map(id => id.to_string()).unwrap_or("")}\"><div class=\"mr-list-title\"><strong>\{pipeline_html(page.job.job_key)}</strong><span class=\"mr-state\" data-job-state data-state=\"\{display}\">\{pipeline_display_state(display)}</span></div>"
+          $|<a href="\{base}?job=\{page.display.id}" data-job-select="\{page.display.id}"
+        if page.display.id == selected {
+          b <+ " aria-current=\"page\""
+        }
+        b <+
+          $|><span class="run-status" data-nav-job-state data-state="\{display}" aria-label="\{pipeline_display_state(display)}">\{pipeline_display_state(display)}</span><span>\{page.display.name}</span></a>
+      }
+      b <+
+        $|</nav></details><div class="pipeline-content"><section data-run-summary
+      if !selected.is_empty() {
+        b <+ " hidden"
+      }
+      b <+
+        $|><h2 class="run-panel-title">\{run.workflow_name}</h2><div class="run-summary-card"><p class="run-trigger">\{if presentation.event == "workflow_dispatch" { "Manually triggered" } else { "Triggered via " + presentation.event }} \{@web_ui.timestamp(run.created_at)} by <a href="/\{presentation.actor}">\{presentation.actor}</a></p><div class="run-summary-metadata"><div><span>Status</span><strong data-summary-state>\{pipeline_display_state(result)}</strong></div><div><span>Branch</span><a href="\{repo_base}/tree/\{@web_context.url_escape_path(run.source_branch)}">\{run.source_branch}</a></div><div><span>Commit</span><a class="path" href="\{repo_base}/commit/\{run.commit_sha}">\{run.commit_sha[:7].to_owned()}</a></div><div><span>Duration</span><strong data-duration data-completed="\{presentation.completed.to_string()}" data-start-ms="\{presentation.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{presentation.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(presentation.started_at_ms,presentation.finished_at_ms,presentation.now_ms,presentation.completed)}</strong></div></div></div>
+      if merge is Some(merge) {
+        b <+
+          $|<p><a href="\{repo_base}/merge-requests/\{merge.number.to_string()}?tab=discussion&amp;version=\{merge.version.to_string()}#pr-checks">Pull request #\{merge.number.to_string()}</a></p>
+      }
+      b <+
+        $|<section id="all-jobs" class="run-graph" aria-label="Jobs dependency graph"><h3>Jobs</h3><ol>
+      for page in jobs {
+        let display = pipeline_result_from_job(page.job)
+        b <+
+          $|<li data-graph-job="\{page.display.id}">
+        if !page.display.needs.is_empty() {
+          b <+ "<div class=\"run-job-needs\">Needs: "
+          for index, need in page.display.needs {
+            if index > 0 {
+              b <+ ", "
+            }
+            if jobs.iter().find_first(item => item.display.id == need)
+              is Some(parent) {
+              b <+
+                $|<a href="\{base}?job=\{need}">\{parent.display.name}</a>
+            }
+          }
+          b <+ "</div>"
+        }
+        b <+
+          $|<a class="run-graph-job" href="\{base}?job=\{page.display.id}" data-job-select="\{page.display.id}"><span class="run-status" data-graph-state data-state="\{display}" aria-label="\{pipeline_display_state(display)}">\{pipeline_display_state(display)}</span><strong>\{page.display.name}</strong><span data-duration data-completed="\{page.display.completed.to_string()}" data-start-ms="\{page.display.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{page.display.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(page.display.started_at_ms,page.display.finished_at_ms,presentation.now_ms,page.display.completed)}</span></a></li>
+      }
+      b <+ "</ol></section>"
+      b <+ "<div data-summary-reports>"
+      for page in jobs {
+        if !page.report.entries.is_empty() {
+          b <+
+            $|<h3>\{page.display.name}</h3>\{render_pipeline_reports(page.report,scope.repo,page.display.steps)}
+        }
+      }
+      b <+ "</div></section><div class=\"pipeline-job-panels\">"
+      for page in jobs {
+        let display = pipeline_result_from_job(page.job)
+        b <+
+          $|<section id="job-\{page.display.id}" data-pipeline-job="\{page.display.id}" data-report-revision="\{page.report.revision.to_string()}" data-attempt-id="\{page.job.attempt_id.map(id => id.to_string()).unwrap_or("")}"
+        if page.display.id != selected {
+          b <+ " hidden"
+        }
+        b <+
+          $|><header class="job-heading"><div><h2>\{page.display.name}</h2><p><span class="run-status" data-job-state data-state="\{display}" aria-label="\{pipeline_display_state(display)}">\{pipeline_display_state(display)}</span><span data-job-result>\{pipeline_display_state(display)}</span> · <span data-duration data-completed="\{page.display.completed.to_string()}" data-start-ms="\{page.display.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{page.display.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(page.display.started_at_ms,page.display.finished_at_ms,presentation.now_ms,page.display.completed)}</span></p></div></header>
+        b <+ "<div data-job-deployment>"
         if deployments.iter().find_first(item => item.job_id == page.job.id)
           is Some(item) {
           b <+
@@ -605,11 +739,16 @@ fn render_pipeline_detail(
               "<form method=\"post\" action=\"\{base}/deployments/\{item.job_id.to_string()}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"environment_id\" value=\"\{item.environment_id.to_string()}\"><input type=\"hidden\" name=\"policy_version\" value=\"\{item.policy_version.to_string()}\"><button type=\"submit\" name=\"decision\" value=\"approved\">Approve deployment</button><button type=\"submit\" name=\"decision\" value=\"rejected\">Reject deployment</button></form>"
           }
         }
-        b <+ "<p class=\"settings-notice\" data-queue-reason"
+        b <+ "</div><p class=\"settings-notice\" data-queue-reason"
         if page.reason is None {
           b <+ " hidden"
         }
         b <+ ">\{page.reason.map(queue_reason_text).unwrap_or("")}</p>"
+        b <+ "<p class=\"settings-notice\" data-required-labels"
+        if page.reason is None {
+          b <+ " hidden"
+        }
+        b <+ ">Required labels: \{page.display.required_labels.join(", ")}</p>"
         b <+ "<p class=\"settings-notice\" data-scheduling-error"
         if page.job.scheduling_error.is_empty() {
           b <+ " hidden"
@@ -624,112 +763,54 @@ fn render_pipeline_detail(
           ">This job failed; continue-on-error allows dependent jobs and the run to succeed.</p>"
         if page.job.reused_from is Some(number) {
           b <+
-            "<p>Reused result from <a href=\"\{@web_ui.repo_link(scope.repo)}/pipelines/\{number.to_string()}\">run record #\{number.to_string()}</a>; logs and artifacts remain with that attempt.</p>"
+            "<p>Reused result from <a href=\"\{@web_ui.repo_link(scope.repo)}/pipelines/\{number.to_string()}\">run #\{number.to_string()}</a>; logs and artifacts remain with that attempt.</p>"
         }
+
         let environment = environments.get(page.job.job_key)
-        b <+ "<p class=\"muted\" data-job-environment"
-        if environment is None {
-          b <+ " hidden"
-        }
-        b <+ ">"
-        if environment is Some(selected) {
-          b <+
-            "Environment: \{selected.name} · \{selected.selector} · \{selected.architecture}"
-        }
         b <+
-          "</p><details class=\"secondary-details environment-image\" data-job-environment-image"
+          $|<section class="pipeline-logs" aria-label="Job logs" data-log-cursor="\{page.logs.map(logs => logs.next_cursor).unwrap_or("0")}" data-log-complete="\{page.logs.map(logs => logs.complete).unwrap_or(true).to_string()}" data-log-more="\{page.logs.map(logs => logs.has_more).unwrap_or(false).to_string()}"><div class="log-toolbar" hidden><label><span class="sr-only">Search logs</span><input type="search" data-log-search placeholder="Search logs" autocomplete="off"></label><span data-log-matches aria-live="polite"></span><button class="secondary-button" type="button" data-log-previous aria-label="Previous match">↑</button><button class="secondary-button" type="button" data-log-next aria-label="Next match">↓</button><details class="run-menu"><summary aria-label="Log settings" title="Log settings"><span class="ui-icon" data-icon="settings" aria-hidden="true"></span></summary><div class="run-menu-panel"><button type="button" data-log-expand>Expand all steps</button><button type="button" data-log-collapse>Collapse all steps</button><label><input type="checkbox" data-log-wrap checked>Wrap lines</label><label><input type="checkbox" data-log-follow>Follow log</label><button type="button" data-log-copy>Copy expanded logs</button><button type="button" data-log-download>Download job log</button><details data-job-environment-image
         if environment is None {
           b <+ " hidden"
         }
         b <+
-          "><summary>Execution image for \{page.job.job_key}</summary><code data-job-environment-reference>\{environment.map(value => value.image).unwrap_or("")}</code></details>"
-        if run.definition.jobs
-          .iter()
-          .find_first(job => job.id == page.job.job_key)
-          is Some(definition) {
-          b <+ "<p class=\"muted provider-access-summary\" data-required-labels"
-          if page.reason is None {
-            b <+ " hidden"
-          }
-          b <+ ">Required labels: \{definition.runs_on.join(", ")}</p>"
-        }
-        b <+ "<ul class=\"pipeline-steps\" data-job-steps"
-        if page.steps.is_empty() {
-          b <+ " hidden"
-        }
-        b <+ ">"
-        for step in page.steps {
-          b <+
-            "<li data-step-id=\"\{step.step_id}\"><button class=\"step-select secondary-button\" type=\"button\" data-select-step=\"\{step.step_id}\">\{step.step_id}</button><span class=\"muted\" data-step-exit"
-          if step.state == "running" ||
-            step.state == "queued" ||
-            step.state == "waiting" {
-            b <+ " hidden"
-          }
-          b <+
-            ">exit \{step.exit_code.to_string()}</span> <span class=\"mr-state\" data-step-state data-state=\"\{step.state}\">\{pipeline_display_state(step.state)}</span></li>"
-        }
-        b <+ "</ul>"
-        if page.report.truncated {
-          b <+
-            "<p class=\"settings-notice\">Some report content was omitted because the job report limit was reached.</p>"
-        }
-        if !page.report.entries.is_empty() {
-          b <+
-            "<section class=\"job-reports\" aria-label=\"Job reports\"><h3>Step summary</h3>"
-          for entry in page.report.entries {
-            if !entry.summary.is_empty() {
-              b <+
-                "<section data-summary-step=\"\{entry.step_id}\"><h4>\{entry.step_id}</h4><div class=\"markdown-body\">\{@web_ui.markdown(entry.summary,repo=Some(scope.repo))}</div></section>"
-            }
-          }
-          b <+ "<h3>Annotations</h3><ul class=\"job-annotations\">"
-          for entry in page.report.entries {
-            for annotation in entry.annotations {
-              b <+
-                "<li data-annotation-severity=\"\{annotation.severity}\"><strong>\{annotation.severity}</strong> · <span>\{entry.step_id}</span>"
-              if !annotation.title.is_empty() {
-                b <+ "<h4>\{annotation.title}</h4>"
-              }
-              if !annotation.file.is_empty() {
-                b <+ "<p><code>\{annotation.file}</code>"
-              } else {
-                b <+ "<p>"
-              }
-              if annotation.line > 0 {
-                b <+ " · line \{annotation.line.to_string()}"
-              }
-              if annotation.end_line > annotation.line {
-                b <+ "–\{annotation.end_line.to_string()}"
-              }
-              if annotation.column > 0 {
-                b <+ " · column \{annotation.column.to_string()}"
-              }
-              if annotation.end_column > 0 &&
-                annotation.end_column != annotation.column {
-                b <+ "–\{annotation.end_column.to_string()}"
-              }
-              b <+ "</p><pre>\{annotation.message}</pre></li>"
-            }
-          }
-          b <+ "</ul></section>"
-        }
+          $|><summary>Runner information</summary><p data-job-environment>\{environment.map(value => value.name + " · " + value.architecture).unwrap_or("")}</p><code data-job-environment-reference>\{environment.map(value => value.image).unwrap_or("")}</code></details></div></details></div><p class="log-feedback" data-log-feedback role="status" hidden></p><div data-job-steps>
         let chunks = page.logs.map(logs => logs.chunks).unwrap_or([])
+        let unassigned = chunks.filter(chunk => {
+          chunk.step_id.is_empty() ||
+          !page.display.steps.any(step => step.step_id == chunk.step_id)
+        })
         b <+
-          "<section class=\"pipeline-logs\" aria-label=\"Job logs\" data-log-cursor=\"\{page.logs.map(logs => logs.next_cursor).unwrap_or("0")}\" data-log-complete=\"\{page.logs.map(logs => logs.complete).unwrap_or(true).to_string()}\" data-log-more=\"\{page.logs.map(logs => logs.has_more).unwrap_or(false).to_string()}\""
-        if chunks.is_empty() {
+          $|<details class="run-step" data-step-id="" data-unassigned
+        if unassigned.is_empty() {
           b <+ " hidden"
         }
         b <+
-          "><h3>Logs</h3><div class=\"log-toolbar\" hidden><label><span class=\"sr-only\">Search logs</span><input type=\"search\" data-log-search placeholder=\"Search loaded logs\"></label><button class=\"secondary-button\" type=\"button\" data-log-previous aria-label=\"Previous match\">Previous</button><button class=\"secondary-button\" type=\"button\" data-log-next aria-label=\"Next match\">Next</button><button class=\"secondary-button\" type=\"button\" data-log-error>Find error output</button><label class=\"checkbox-field\"><input type=\"checkbox\" data-log-wrap checked>Wrap</label><label class=\"checkbox-field\"><input type=\"checkbox\" data-log-follow>Follow</label><button class=\"secondary-button\" type=\"button\" data-log-end>End</button><button class=\"secondary-button\" type=\"button\" data-log-all>All steps</button><button class=\"secondary-button\" type=\"button\" data-log-copy>Copy</button><button class=\"secondary-button\" type=\"button\" data-log-download>Download</button></div><p class=\"log-feedback muted\" data-log-feedback role=\"status\" aria-live=\"polite\"></p><pre tabindex=\"0\" aria-label=\"Job log output\">"
-        for log in chunks {
+          $|><summary><span class="step-chevron">›</span><span>Set up job</span></summary><pre aria-label="Set up job log output">\{unassigned.map(chunk => chunk.text).join("")}</pre></details>
+        for step in page.display.steps {
           b <+
-            "<span data-log-chunk=\"\{log.id}\" data-log-step=\"\{log.step_id}\">\{log.text}</span>"
+            $|<details class="run-step" data-step-id="\{step.step_id}"
+          if step.step_id == selected_step ||
+            ["running", "failure", "timed_out", "lost"].contains(step.state) {
+            b <+ " open"
+          }
+          b <+
+            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{pipeline_display_state(step.state)}">\{pipeline_display_state(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{chunks.filter(chunk => chunk.step_id == step.step_id).map(chunk => chunk.text).join("")}</pre><p class="step-exit" data-step-exit
+          if !["failure", "timed_out", "lost"].contains(step.state) {
+            b <+ " hidden"
+          }
+          b <+
+            $|>Process completed with exit code \{step.exit_code.to_string()}.</p></details>
         }
-        b <+ "</pre></section>"
-        b <+ "</li>"
+        b <+
+          $|</div><div data-log-source hidden aria-hidden="true">
+        for chunk in chunks {
+          b <+
+            $|<span data-log-chunk="\{chunk.id}" data-log-step="\{chunk.step_id}">\{chunk.text}</span>
+        }
+        b <+
+          "</div></section><div data-job-reports>\{render_pipeline_reports(page.report,scope.repo,page.display.steps)}</div></section>"
       }
-      b <+ "</ol></div></section>"
+      b <+ "</div></div></div></section>"
     }),
     head_end=Html(b => {
       b <+ "\{@web_assets.repository_assets_head(assets)}"
@@ -739,6 +820,21 @@ fn render_pipeline_detail(
       b <+ "<link rel=\"modulepreload\" href=\"\{script}\">"
     }),
     current_user=Some(user),
-    navigation=@web_ui.RepositoryNavigation(scope.repo, "pipelines", manager),
+    body_class="actions-run-page",
+    navigation=@web_ui.RepositoryNavigation(
+      scope.repo,
+      "pipeline-detail",
+      manager,
+    ),
   )
+}
+
+///|
+fn pipeline_result_from_job(job : @runtime.JobRun) -> String {
+  let conclusion = pipeline_conclusion(job.conclusion)
+  if conclusion.is_empty() {
+    pipeline_job_state(job.state)
+  } else {
+    conclusion
+  }
 }

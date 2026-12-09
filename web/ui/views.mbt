@@ -25,7 +25,8 @@ pub fn layout(
       | "commits"
       | "pull-detail"
       | "issues-detail"
-      | "pipeline-variables",
+      | "pipeline-variables"
+      | "pipeline-detail",
       _,
     ))
   let collapsible = sidebar &&

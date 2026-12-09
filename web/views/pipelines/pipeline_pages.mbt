@@ -558,12 +558,16 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     let run = @runtime.get_run(pool, actor, scope.repo, number)
     let jobs = @runtime.list_jobs(pool, actor, scope.repo, number)
     let reasons = coordinator.queue_reasons(actor, scope.repo, number)
+    let display = coordinator.read_display(actor, scope.repo, number)
     let pages : Array[PipelineJobPage] = []
     for job in jobs {
       if job.attempt_id is Some(attempt_id) {
         pages.push({
           job,
-          steps: coordinator.read_steps(actor, scope.repo, number, attempt_id),
+          display: display.jobs
+          .iter()
+          .find_first(item => item.id == job.id.to_string())
+          .unwrap(),
           report: coordinator.read_report(actor, scope.repo, number, attempt_id),
           logs: Some(
             coordinator.read_log_page(actor, scope.repo, number, attempt_id),
@@ -573,7 +577,10 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       } else {
         pages.push({
           job,
-          steps: [],
+          display: display.jobs
+          .iter()
+          .find_first(item => item.id == job.id.to_string())
+          .unwrap(),
           report: { revision: 0, entries: [], truncated: false, },
           logs: None,
           reason: reasons.get(job.job_key),
@@ -597,6 +604,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
         actor,
         scope,
         run,
+        display,
         pages,
         manager,
         @web_context.request_form_token(req, "pipelines:" + run.id.to_string()),
@@ -604,6 +612,8 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
         deployments=@runtime.job_deployments(pool, actor, scope.repo, number),
         attempts=@runtime.run_attempts(pool, actor, scope.repo, number),
         environments=coordinator.job_environments(actor, scope.repo, number),
+        selected=req.query().get("job").unwrap_or(""),
+        selected_step=req.query().get("step").unwrap_or(""),
         rerun_error~,
         rerun_change~,
         deployment_error~,
