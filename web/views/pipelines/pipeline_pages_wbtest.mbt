@@ -219,6 +219,35 @@ async test "pipeline polling uses browser authorization cursors and final log co
             is Object({ "state": String(state), "jobs": Array(jobs), .. }) else {
             fail("invalid run update")
           }
+          let display = coordinator.read_display(actor, repo, run.number)
+          guard @json.parse(json) is Object({ "display": Object(timing), .. }) else {
+            fail("missing display timing")
+          }
+          assert_eq(
+            timing.get("started_at_ms"),
+            display.started_at_ms.map(n => ToJson::to_json(n)),
+          )
+          assert_eq(
+            timing.get("finished_at_ms"),
+            display.finished_at_ms.map(n => ToJson::to_json(n)),
+          )
+          assert_eq(display.completed, completed)
+          assert_true(display.started_at_ms is Some(_))
+          assert_eq(display.finished_at_ms is Some(_), completed)
+          assert_true(
+            body.contains(
+              "data-start-ms=\"" +
+              display.started_at_ms.unwrap().to_string() +
+              "\"",
+            ),
+          )
+          assert_true(
+            body.contains(
+              "data-finish-ms=\"" +
+              display.finished_at_ms.map(n => n.to_string()).unwrap_or("") +
+              "\"",
+            ),
+          )
           assert_eq(state, if completed { "completed" } else { "running" })
           assert_eq(jobs.length(), 1)
           guard jobs[0]
@@ -257,4 +286,13 @@ async test "pipeline polling uses browser authorization cursors and final log co
       repo_root=root,
     )
   })
+}
+
+///|
+test "run durations distinguish live elapsed time from missing historical finish times" {
+  assert_eq(pipeline_duration(None, None, 5000L, false), "—")
+  assert_eq(pipeline_duration(Some(1000L), None, 5000L, false), "4s")
+  assert_eq(pipeline_duration(Some(1000L), None, 5000L, true), "—")
+  assert_eq(pipeline_duration(Some(1000L), Some(62500L), 90000L, true), "1m 1s")
+  assert_eq(pipeline_duration(Some(5000L), Some(1000L), 90000L, true), "0s")
 }
