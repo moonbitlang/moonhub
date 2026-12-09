@@ -125,6 +125,9 @@ export function mountPipelineLogs(signal: AbortSignal) {
         step.start = Math.max(0, active.line - Math.floor(windowSize / 2)); revealMatch = true;
       }
     }
+    const linkURL = new URL(location.href);
+    const linkedStep = linkURL.searchParams.get('job') === job.element.dataset.pipelineJob ? linkURL.searchParams.get('step') : null;
+    const linkedLine = linkedStep === null ? null : linkURL.searchParams.get('line');
     for (const [id, step] of job.steps) {
       if (!step.element.open || step.element.hidden) {
         if (step.log.childNodes.length) { step.log.replaceChildren(); step.rendered = ''; }
@@ -134,7 +137,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
       if (job.follow) step.start = Math.max(0, lines.length - windowSize);
       step.start = Math.max(0, Math.min(step.start, Math.max(0, lines.length - windowSize)));
       const end = Math.min(lines.length, step.start + windowSize);
-      const signature = JSON.stringify([step.text, step.start, job.query, active?.step, active?.line, active?.at]);
+      const signature = JSON.stringify([step.text, step.start, job.query, active?.step, active?.line, active?.at, linkedStep, linkedLine]);
       if (signature === step.rendered) continue;
       step.rendered = signature;
       const fragment = document.createDocumentFragment();
@@ -146,6 +149,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
       if (step.start > 0) windowButton(`Load earlier lines (${step.start} preceding)`, Math.max(0, step.start - windowSize));
       for (let i = step.start; i < end; i++) {
         const row = document.createElement('span'); row.className = 'log-line'; row.dataset.line = String(i + 1);
+        if (linkedStep === id && linkedLine === String(i + 1)) row.dataset.selected = 'true';
         const number = document.createElement('a'); number.className = 'log-line-number'; number.textContent = String(i + 1); number.setAttribute('aria-label', `Link to line ${i + 1}`);
         const url = new URL(location.href); url.searchParams.set('job', job.element.dataset.pipelineJob!); url.searchParams.set('step', id); url.searchParams.set('line', String(i + 1)); url.hash = '';
         number.href = url.href;

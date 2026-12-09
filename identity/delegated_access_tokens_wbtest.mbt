@@ -81,7 +81,9 @@ async test "upgrade schema 68 without changing existing account tokens" {
     let alice = active_user_by_name(pool, "alice")
     let original = create_access_token(pool, alice, "existing", "read", 1)
     pool.with_client(client => {
-      client.batch_execute("DROP TABLE delegated_access_token")
+      client.batch_execute(
+        "ALTER TABLE pipeline_step DROP COLUMN started_at_ms; ALTER TABLE pipeline_step DROP COLUMN finished_at_ms; ALTER TABLE pipeline_job_attempt DROP COLUMN finished_at_ms; ALTER TABLE pipeline_run DROP COLUMN finished_at_ms; DROP TABLE delegated_access_token;",
+      )
       client.batch_execute(
         if @test_support.postgres_test_configured() {
           "UPDATE moonhub_schema SET version = 68"

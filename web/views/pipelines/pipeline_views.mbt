@@ -287,6 +287,18 @@ fn render_pipeline_list(
 ///|
 fn pipeline_display_state(value : String) -> String {
   match value {
+    "success" => "Passed"
+    "failure" => "Failed"
+    "timed_out" => "Timed out"
+    "lost" => "Runner lost"
+    "leased" => "Preparing"
+    _ => value
+  }
+}
+
+///|
+fn run_status_label(value : String) -> String {
+  match value {
     "success" => "Success"
     "failure" => "Failure"
     "timed_out" => "Timed out"
@@ -604,7 +616,7 @@ fn render_pipeline_detail(
       b <+
         $|<section class="actions-run" data-pipeline-run data-deployment-signature="\{ToJson::to_json(deployments).stringify()}" data-run-url="\{base}" data-run-phase="\{pipeline_run_state(run.state)}" data-now-ms="\{presentation.now_ms.to_string()}">
       b <+
-        $|<a class="run-workflow-link" href="\{repo_base}/pipelines?workflow=\{@web_context.url_escape_path(run.workflow_path)}"><span aria-hidden="true">←</span> \{run.workflow_name}</a><header class="run-heading"><h1><span class="run-status" data-run-state data-state="\{result}" aria-label="\{pipeline_display_state(result)}">\{pipeline_display_state(result)}</span><span>\{presentation.title}</span><span class="run-number">#\{presentation.workflow_number.map(n => n.to_string()).unwrap_or("—")}</span></h1><div class="run-actions">
+        $|<a class="run-workflow-link" href="\{repo_base}/pipelines?workflow=\{@web_context.url_escape_path(run.workflow_path)}"><span aria-hidden="true">←</span> \{run.workflow_name}</a><header class="run-heading"><h1><span class="run-status" data-run-state data-state="\{result}" aria-label="\{run_status_label(result)}">\{run_status_label(result)}</span><span>\{presentation.title}</span><span class="run-number">#\{presentation.workflow_number.map(n => n.to_string()).unwrap_or("—")}</span></h1><div class="run-actions">
       if attempts.length() > 1 {
         b <+
           $|<details class="run-menu"><summary>Attempt \{run.run_attempt.to_string()}</summary><div class="run-menu-panel">
@@ -645,6 +657,10 @@ fn render_pipeline_detail(
       }
       if rerun_error is Some(message) {
         b <+ "\{@web_ui.form_error(message)}"
+        if merge is Some(merge) {
+          b <+
+            $|<p><a href="\{repo_base}/merge-requests/\{merge.number.to_string()}">View current pull request</a></p>
+        }
       }
       b <+
         $|<div class="pipeline-workspace"><details class="run-navigation" open><summary>Run navigation</summary><nav class="job-navigation" aria-label="Workflow run"><a href="\{base}" data-run-summary-link
@@ -661,7 +677,7 @@ fn render_pipeline_detail(
           b <+ " aria-current=\"page\""
         }
         b <+
-          $|><span class="run-status" data-nav-job-state data-state="\{display}" aria-label="\{pipeline_display_state(display)}">\{pipeline_display_state(display)}</span><span>\{page.display.name}</span></a>
+          $|><span class="run-status" data-nav-job-state data-state="\{display}" aria-label="\{run_status_label(display)}">\{run_status_label(display)}</span><span>\{page.display.name}</span></a>
       }
       b <+
         $|</nav></details><div class="pipeline-content"><section data-run-summary
@@ -669,7 +685,7 @@ fn render_pipeline_detail(
         b <+ " hidden"
       }
       b <+
-        $|><h2 class="run-panel-title">\{run.workflow_name}</h2><div class="run-summary-card"><p class="run-trigger">\{if presentation.event == "workflow_dispatch" { "Manually triggered" } else { "Triggered via " + presentation.event }} \{@web_ui.timestamp(run.created_at)} by <a href="/\{presentation.actor}">\{presentation.actor}</a></p><div class="run-summary-metadata"><div><span>Status</span><strong data-summary-state>\{pipeline_display_state(result)}</strong></div><div><span>Branch</span><a href="\{repo_base}/tree/\{@web_context.url_escape_path(run.source_branch)}">\{run.source_branch}</a></div><div><span>Commit</span><a class="path" href="\{repo_base}/commit/\{run.commit_sha}">\{run.commit_sha[:7].to_owned()}</a></div><div><span>Duration</span><strong data-duration data-completed="\{presentation.completed.to_string()}" data-start-ms="\{presentation.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{presentation.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(presentation.started_at_ms,presentation.finished_at_ms,presentation.now_ms,presentation.completed)}</strong></div></div></div>
+        $|><h2 class="run-panel-title">\{run.workflow_name}</h2><div class="run-summary-card"><p class="run-trigger">\{if presentation.event == "workflow_dispatch" { "Manually triggered" } else { "Triggered via " + presentation.event }} \{@web_ui.timestamp(run.created_at)} by <a href="/\{presentation.actor}">\{presentation.actor}</a></p><div class="run-summary-metadata"><div><span>Status</span><strong data-summary-state>\{run_status_label(result)}</strong></div><div><span>Branch</span><a href="\{repo_base}/tree/\{@web_context.url_escape_path(run.source_branch)}">\{run.source_branch}</a></div><div><span>Commit</span><a class="path" href="\{repo_base}/commit/\{run.commit_sha}">\{run.commit_sha[:7].to_owned()}</a></div><div><span>Duration</span><strong data-duration data-completed="\{presentation.completed.to_string()}" data-start-ms="\{presentation.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{presentation.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(presentation.started_at_ms,presentation.finished_at_ms,presentation.now_ms,presentation.completed)}</strong></div></div></div>
       if merge is Some(merge) {
         b <+
           $|<p><a href="\{repo_base}/merge-requests/\{merge.number.to_string()}?tab=discussion&amp;version=\{merge.version.to_string()}#pr-checks">Pull request #\{merge.number.to_string()}</a></p>
@@ -695,7 +711,7 @@ fn render_pipeline_detail(
           b <+ "</div>"
         }
         b <+
-          $|<a class="run-graph-job" href="\{base}?job=\{page.display.id}" data-job-select="\{page.display.id}"><span class="run-status" data-graph-state data-state="\{display}" aria-label="\{pipeline_display_state(display)}">\{pipeline_display_state(display)}</span><strong>\{page.display.name}</strong><span data-duration data-completed="\{page.display.completed.to_string()}" data-start-ms="\{page.display.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{page.display.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(page.display.started_at_ms,page.display.finished_at_ms,presentation.now_ms,page.display.completed)}</span></a></li>
+          $|<a class="run-graph-job" href="\{base}?job=\{page.display.id}" data-job-select="\{page.display.id}"><span class="run-status" data-graph-state data-state="\{display}" aria-label="\{run_status_label(display)}">\{run_status_label(display)}</span><strong>\{page.display.name}</strong><span data-duration data-completed="\{page.display.completed.to_string()}" data-start-ms="\{page.display.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{page.display.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(page.display.started_at_ms,page.display.finished_at_ms,presentation.now_ms,page.display.completed)}</span></a></li>
       }
       b <+ "</ol></section>"
       b <+ "<div data-summary-reports>"
@@ -714,7 +730,7 @@ fn render_pipeline_detail(
           b <+ " hidden"
         }
         b <+
-          $|><header class="job-heading"><div><h2>\{page.display.name}</h2><p><span class="run-status" data-job-state data-state="\{display}" aria-label="\{pipeline_display_state(display)}">\{pipeline_display_state(display)}</span><span data-job-result>\{pipeline_display_state(display)}</span> · <span data-duration data-completed="\{page.display.completed.to_string()}" data-start-ms="\{page.display.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{page.display.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(page.display.started_at_ms,page.display.finished_at_ms,presentation.now_ms,page.display.completed)}</span></p></div></header>
+          $|><header class="job-heading"><div><h2>\{page.display.name}</h2><p><span class="run-status" data-job-state data-state="\{display}" aria-label="\{run_status_label(display)}">\{run_status_label(display)}</span><span data-job-result>\{run_status_label(display)}</span> · <span data-duration data-completed="\{page.display.completed.to_string()}" data-start-ms="\{page.display.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{page.display.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(page.display.started_at_ms,page.display.finished_at_ms,presentation.now_ms,page.display.completed)}</span></p></div></header>
         b <+ "<div data-job-deployment>"
         if deployments.iter().find_first(item => item.job_id == page.job.id)
           is Some(item) {
@@ -794,7 +810,7 @@ fn render_pipeline_detail(
             b <+ " open"
           }
           b <+
-            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{pipeline_display_state(step.state)}">\{pipeline_display_state(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{chunks.filter(chunk => chunk.step_id == step.step_id).map(chunk => chunk.text).join("")}</pre><p class="step-exit" data-step-exit
+            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{run_status_label(step.state)}">\{run_status_label(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{chunks.filter(chunk => chunk.step_id == step.step_id).map(chunk => chunk.text).join("")}</pre><p class="step-exit" data-step-exit
           if !["failure", "timed_out", "lost"].contains(step.state) {
             b <+ " hidden"
           }

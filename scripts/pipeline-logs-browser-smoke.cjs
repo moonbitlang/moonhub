@@ -187,6 +187,9 @@ async function main() {
     const url = await permalink.getAttribute('href');
     await permalink.click();
     assert.equal(new URL(page.url()).searchParams.get('line'), '8');
+    await log(active, `permalink retained ${width}\n`);
+    await page.waitForFunction(text => document.querySelector('[data-pipeline-job] [data-step-id="check"] pre').textContent.includes(text), `permalink retained ${width}`);
+    assert.equal(await check.locator('[data-line="8"]').getAttribute('data-selected'), 'true');
     await page.reload();
     await page.waitForFunction(() => document.querySelector('[data-step-id="check"] .log-line[data-selected]'));
     assert.equal(await job.isVisible(), true);
