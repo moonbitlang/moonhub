@@ -5,13 +5,13 @@ const path = require('node:path');
 const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
-const { chromium } = require('playwright');
+const { chromium } = require('../js/node_modules/playwright');
 
 const root = path.resolve(__dirname, '..');
-const output = path.join(root, '_build', 'pipeline-logs-browser');
+const output = process.env.MOONHUB_SCREENSHOT_DIR || path.join(root, '_build', 'pipeline-logs-browser');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-pipeline-logs-'));
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/moonhub.exe');
-const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'), MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
+const env = { ...process.env, MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER || path.join(root, '_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'), DB_PATH: path.join(temp, 'moonhub.db'), MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
 const password = randomBytes(24).toString('hex');
 let server, browser, base, cookie, keep = false;
 const errors = [];
@@ -66,11 +66,11 @@ async function main() {
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   base = `http://127.0.0.1:${port}`;
-  const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
+  const serverLog = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
   server = spawn(binary, [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')], {
-    cwd: temp, env, detached: true, stdio: ['ignore', log, log],
+    cwd: temp, env, detached: true, stdio: ['ignore', serverLog, serverLog],
   });
-  fs.closeSync(log);
+  fs.closeSync(serverLog);
   let ready = false;
   for (let i = 0; i < 100; i++) {
     if (server.exitCode !== null) throw new Error(fs.readFileSync(path.join(output, 'server.log'), 'utf8'));
@@ -84,8 +84,8 @@ async function main() {
   const cli = args => execFileSync(binary, args, { cwd: temp, env, stdio: 'pipe' });
   cli(['repo-create', 'root/demo']);
   const git = (args, input) => execFileSync('git', ['--git-dir=' + path.join(temp, 'repos/root/demo.git'), '-c', 'user.name=Preview', '-c', 'user.email=preview@example.invalid', ...args], { input, encoding: 'utf8' }).trim();
-  const workflow = 'name: Log refresh preview\non: workflow_dispatch\njobs:\n' + ['build', 'lint'].map(job =>
-    `  ${job}:\n    runs-on: [self-hosted, linux]\n    steps:\n      - id: check\n        run: echo preview\n`).join('');
+  const workflow = 'name: Continuous integration\nrun-name: Verify the Actions run experience\non: workflow_dispatch\njobs:\n' + ['build', 'lint'].map(job =>
+    `  ${job}:\n    name: ${job === 'build' ? 'Build and test' : 'Code quality'}\n    runs-on: [self-hosted, linux]\n    steps:\n      - id: setup\n        name: Prepare workspace\n        run: echo setup\n      - id: check\n        name: Run checks\n        run: echo preview\n      - id: report\n        name: Publish report\n        run: echo report\n`).join('') + `  deploy:\n    name: Deploy preview\n    needs: [build, lint]\n    runs-on: [self-hosted, linux]\n    steps: [{id: deploy, name: Deploy application, run: echo deploy}]\n`;
   const blob = git(['hash-object', '-w', '--stdin'], workflow);
   const workflows = git(['mktree'], `100644 blob ${blob}\tbuild.yml\n`);
   const github = git(['mktree'], `040000 tree ${workflows}\tworkflows\n`);
@@ -104,19 +104,25 @@ async function main() {
   const setupPage = await setup.newPage();
   const route = await dispatch(setupPage);
   const attempts = [];
+  async function step(attempt, step_id, state, exit_code = 0) { await api(attempt.endpoint + '/steps', attempt.token, { step_id, state, exit_code }); }
+  async function log(attempt, text, step_id = 'check') { await api(attempt.endpoint + '/logs', attempt.token, { sequence: String(++attempt.sequence), step_id, stream: 'stdout', text }); }
   for (const provider of providers) {
     const token = randomBytes(32).toString('hex');
     const { assignment } = await api('/claims', provider, { request_id: randomBytes(16).toString('hex'), attempt_token: token });
     assert.ok(assignment);
-    const endpoint = '/attempts/' + assignment.attempt_id;
-    await api(endpoint + '/start', token, { execution_id: randomBytes(16).toString('hex') });
-    await api(endpoint + '/steps', token, { step_id: 'check', state: 'running', exit_code: 0 });
-    await api(endpoint + '/logs', token, { sequence: '1', step_id: 'check', stream: 'stdout', text: Array.from({ length: 200 }, (_, i) => `preview log line ${i}\n`).join('') });
-    attempts.push({ token, endpoint, sequence: 1 });
+    const attempt = { token, endpoint: '/attempts/' + assignment.attempt_id, sequence: 0, execution: randomBytes(16).toString('hex') };
+    await api(attempt.endpoint + '/start', token, { execution_id: attempt.execution });
+    await log(attempt, 'Runner connected.\n', '');
+    await step(attempt, 'setup', 'running');
+    await log(attempt, 'Preparing workspace\nWorkspace ready\n', 'setup');
+    await step(attempt, 'setup', 'success');
+    await step(attempt, 'check', 'running');
+    await log(attempt, Array.from({ length: 220 }, (_, i) => `preview log line ${i}\n`).join(''));
+    attempts.push(attempt);
   }
   await setup.close();
   const active = attempts[0];
-  for (const width of [1280, 390]) {
+  for (const width of [1440, 1280, 390]) {
     const ctx = await context({ viewport: { width, height: 900 } });
     const page = await ctx.newPage();
     const requests = [];
@@ -126,102 +132,230 @@ async function main() {
       if (request.url().startsWith(base + route + '/') && /\/updates$|\/logs\?/.test(request.url())) requests.push(request.url());
     });
     const response = await page.goto(base + route);
+    await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling);
     assert.equal(response.headers()['refresh'], undefined);
-    const logs = page.locator('.pipeline-logs');
-    assert.equal(await logs.count(), 2);
-    assert.equal(await logs.nth(0).locator('summary').count(), 0, 'whole-log folding should be absent');
-    await page.evaluate(() => window.scrollTo(0, 180));
-    assert.ok(await logs.nth(0).locator('pre').evaluate(e => e.scrollHeight <= e.clientHeight + 1), 'nested vertical log scroll');
-    await page.evaluate(() => { window.originalLog = document.querySelector('.pipeline-logs'); });
-    const text = `new output ${width} <script>window.logExecuted=true</script>\n`;
-    await api(active.endpoint + '/logs', active.token, { sequence: String(++active.sequence), step_id: 'check', stream: 'stdout', text });
-    await page.waitForFunction(text => document.querySelector('.pipeline-logs pre').textContent.includes(text), text);
-    for (let round = 0; round < 2; round++) {
-      await page.waitForResponse(response => response.url() === base + route + '/updates');
-      assert.equal(await logs.nth(0).isVisible(), true, 'polling hid selected logs');
-      assert.equal(await page.locator('[data-pipeline-job]').nth(1).isVisible(), false, 'only selected job should be displayed');
-      assert.equal(await page.evaluate(() => window.scrollY), 180, 'polling reset page reading position');
+    assert.equal(await page.locator('#app-sidebar').count(), 0, 'global sidebar crowds run navigation');
+    assert.equal(await page.locator('[data-run-summary]').isVisible(), true, 'run URL should show Summary');
+    assert.equal(await page.locator('[data-pipeline-job]:visible').count(), 0);
+    assert.equal(await page.locator('[data-graph-job]').count(), 3);
+    assert.ok((await page.locator('[data-run-summary]').textContent()).includes('Build and test'));
+    assert.ok((await page.locator('[data-run-summary]').textContent()).includes('Deploy preview'));
+    await page.screenshot({ path: path.join(output, `summary-running-${width}.png`), fullPage: true });
+    async function selectJob(index) {
+      if (width < 900 && !await page.locator('.run-navigation').evaluate(e => e.open)) await page.locator('.run-navigation > summary').click();
+      await page.locator('.job-navigation [data-job-select]').nth(index).click();
     }
-    assert.equal(navigations, 1, 'polling navigated the document');
-    assert.equal(await page.evaluate(() => window.originalLog === document.querySelector('.pipeline-logs')), true, 'polling replaced the logs element');
+    await selectJob(0);
+    const job = page.locator('[data-pipeline-job]').nth(0);
+    const check = job.locator('[data-step-id="check"]');
+    const prepare = job.locator('[data-step-id="setup"]');
+    const panel = job.locator('.pipeline-logs');
+    assert.equal(await job.isVisible(), true);
+    assert.equal(await check.evaluate(e => e.open), true, 'running step should expand');
+    assert.equal(await prepare.evaluate(e => e.open), false, 'successful step should collapse');
+    await prepare.locator('summary').click();
+    assert.equal(await check.evaluate(e => e.open), true, 'opening a step collapsed another step');
+    assert.equal(await prepare.locator('pre').textContent().then(t => t.includes('Workspace ready')), true);
+    assert.ok(await check.locator('pre').evaluate(e => e.scrollHeight <= e.clientHeight + 1), 'nested vertical scroll');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.evaluate(() => { window.originalLog = document.querySelector('[data-pipeline-job] .pipeline-logs'); window.scrollTo(0, 180); });
+    await log(active, `new output ${width} <script>window.logExecuted=true</script>\n`);
+    await page.waitForFunction(text => document.querySelector('[data-pipeline-job] [data-step-id="check"] pre').textContent.includes(text), `new output ${width}`);
+    assert.equal(await page.evaluate(() => window.scrollY), 180, 'polling reset reading position');
     assert.equal(await page.evaluate(() => window.logExecuted), undefined);
-    await page.locator('[data-job-select]').nth(1).click();
-    await page.waitForResponse(response => response.url() === base + route + '/updates');
-    assert.equal(await page.locator('[data-pipeline-job]').nth(0).isVisible(), false);
-    assert.equal(await logs.nth(1).isVisible(), true);
-    await page.locator('[data-job-select]').nth(0).click();
-    await logs.nth(0).locator('[data-log-follow]').check();
-    const following = `follow tail ${width}\n`.repeat(20);
-    await api(active.endpoint + '/logs', active.token, { sequence: String(++active.sequence), step_id: 'check', stream: 'stdout', text: following });
-    await page.waitForFunction(text => document.querySelector('.pipeline-logs pre').textContent.includes(text), following);
-    assert.ok(await logs.nth(0).locator('pre').evaluate(e => e.getBoundingClientRect().bottom - innerHeight <= 40), 'tail following lost the bottom');
-    await page.screenshot({ path: path.join(output, `logs-${width}.png`), fullPage: true });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
+    assert.equal(await page.evaluate(() => window.originalLog === document.querySelector('[data-pipeline-job] .pipeline-logs')), true);
+    // Search only expanded steps; partial lines are joined across chunks.
+    await log(active, 'split nee'); await log(active, `dle ${width} <b>literal</b>\n`);
+    await page.waitForFunction(text => document.querySelector('[data-pipeline-job] [data-step-id="check"] pre').textContent.includes(text), `split needle ${width}`);
+    const search = panel.getByPlaceholder('Search logs', { exact: true });
+    await search.fill(`needle ${width}`);
+    assert.equal(await panel.locator('[data-log-matches]').textContent(), '1/1');
+    await page.waitForResponse(r => r.url() === base + route + '/updates');
+    assert.equal(await search.inputValue(), `needle ${width}`);
+    assert.equal(await search.evaluate(e => e === document.activeElement), true, 'polling stole search focus');
+    await page.screenshot({ path: path.join(output, `job-search-${width}.png`), fullPage: false });
+    await check.locator('summary').click();
+    await page.waitForFunction(() => document.querySelector('[data-pipeline-job] [data-log-matches]').textContent === '0/0');
+    await check.locator('summary').click();
+    await search.fill('preview log line');
+    assert.equal(await panel.locator('[data-log-matches]').textContent(), '1/220');
+    await panel.getByRole('button', { name: 'Next match', exact: true }).click();
+    assert.equal(await panel.locator('[data-log-matches]').textContent(), '2/220');
+    await search.fill('');
+    // The SPA shell owns URL history for jobs, steps and line links.
+    const permalink = check.locator('.log-line-number').nth(7);
+    const url = await permalink.getAttribute('href');
+    await permalink.click();
+    assert.equal(new URL(page.url()).searchParams.get('line'), '8');
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('[data-step-id="check"] .log-line[data-selected]'));
+    assert.equal(await job.isVisible(), true);
+    await page.screenshot({ path: path.join(output, `job-permalink-${width}.png`), fullPage: false });
+    await selectJob(1); await page.goBack();
+    await job.waitFor({ state: 'visible' });
+    await page.goForward();
+    await page.locator('[data-pipeline-job]').nth(1).waitFor({ state: 'visible' });
+    await selectJob(0);
+    await panel.locator('.run-menu > summary').click();
+    await panel.locator('[data-log-follow]').check();
+    await log(active, `follow tail ${width}\n`.repeat(20));
+    await page.waitForFunction(text => document.querySelector('[data-pipeline-job] [data-step-id="check"] pre').textContent.includes(text), `follow tail ${width}`);
+    assert.ok(await check.locator('pre').evaluate(e => e.getBoundingClientRect().bottom - innerHeight <= 40), 'follow lost tail');
+    await page.mouse.wheel(0, -300);
+    await page.waitForFunction(() => !document.querySelector('[data-pipeline-job] [data-log-follow]').checked);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(output, `job-running-${width}.png`), fullPage: false });
     if (width === 390) {
-      await api(active.endpoint + '/steps', active.token, { step_id: 'check', state: 'success', exit_code: 0 });
+      // Reports refresh without replacing the mounted step logs or search control.
+      await api(active.endpoint + '/reports', active.token, { execution_id: active.execution, report: { revision: 1, truncated: false, entries: [{step_id: 'check', summary: '## Test results\n\nAll checks passed. <script>window.reportUnsafe=true</script>', annotations: []}] } });
+      await job.getByRole('heading', {name: 'Test results', exact: true}).waitFor();
+      assert.equal(await page.evaluate(() => window.reportUnsafe), undefined);
+      assert.equal(await check.evaluate(e => e.open), true);
+      await page.screenshot({path: path.join(output, 'job-report-390.png'), fullPage: false});
+      // Bounded rendering keeps full output available through window controls/search.
+      for (let batch=0;batch<6;batch++) await log(active, Array.from({length:400},(_,i)=>`long output ${batch*400+i}\n`).join(''));
+      await log(active, 'End of long output.\n' + ' '.repeat(128) + '\n');
+      await search.fill('long output 2399');
+      await panel.locator('mark[data-current]').waitFor();
+      assert.ok(await check.locator('[data-line]').count() <= 1200);
+      await page.screenshot({ path: path.join(output, 'job-long-output-390.png'), fullPage: false });
+      await search.fill('');
+      await step(active, 'check', 'success');
+      await step(active, 'report', 'running');
+      await log(active, 'Report published\n', 'report');
+      await step(active, 'report', 'success');
       await api(active.endpoint + '/complete', active.token, { conclusion: 'success', last_log_sequence: String(active.sequence) });
-      await page.waitForFunction(() => document.querySelector('.pipeline-logs').dataset.logComplete === 'true');
-      await logs.nth(0).getByRole('button', { name: /^Show .*hidden lines/ }).waitFor();
-      assert.ok((await logs.nth(0).locator('pre').textContent()).includes('preview log line 0'));
-      assert.ok(!(await logs.nth(0).locator('pre').textContent()).includes('preview log line 80'));
-      await logs.nth(0).getByRole('button', { name: /^Show .*hidden lines/ }).click();
-      assert.ok((await logs.nth(0).locator('pre').textContent()).includes('preview log line 80'));
+      await page.waitForFunction(() => document.querySelector('[data-pipeline-job] .pipeline-logs').dataset.logComplete === 'true');
       const count = requests.filter(url => url.includes(active.endpoint + '/logs')).length;
-      for (let n = 0; n < 2; n++) await page.waitForResponse(response => response.url() === base + route + '/updates');
-      assert.equal(requests.filter(url => url.includes(active.endpoint + '/logs')).length, count, 'completed job kept polling while another job ran');
-
-      // Pause the tab, finish a job with more than one page of output, then resume.
+      for (let n = 0; n < 2; n++) await page.waitForResponse(r => r.url() === base + route + '/updates');
+      assert.equal(requests.filter(url => url.includes(active.endpoint + '/logs')).length, count, 'completed job kept polling');
+      await page.screenshot({ path: path.join(output, 'job-success-390.png'), fullPage: false });
+      // Pause, finish with > 100 chunks and no trailing newline, then drain to EOF.
       await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
-      const pausedCount = requests.length;
-      await page.waitForTimeout(2200);
-      assert.equal(requests.length, pausedCount, 'hidden page kept polling');
+      const pausedCount = requests.length; await page.waitForTimeout(2200); assert.equal(requests.length, pausedCount);
       const last = attempts[1];
-      for (let i = 0; i < 105; i++) await api(last.endpoint + '/logs', last.token, { sequence: String(++last.sequence), step_id: 'check', stream: 'stdout', text: `backlog ${i}\n` });
-      const tail = last.token.slice(0, 6);
-      await api(last.endpoint + '/logs', last.token, { sequence: String(++last.sequence), step_id: 'check', stream: 'stdout', text: `EOF:${tail}` });
-      await api(last.endpoint + '/steps', last.token, { step_id: 'check', state: 'success', exit_code: 0 });
-      await api(last.endpoint + '/complete', last.token, { conclusion: 'success', last_log_sequence: String(last.sequence) });
+      for (let i = 0; i < 105; i++) await log(last, `backlog ${i}\n`);
+      const tail = 'EOF:final-log-tail'; await log(last, tail);
+      await step(last, 'check', 'failure', 1);
+      await step(last, 'report', 'skipped');
+      await api(last.endpoint + '/complete', last.token, { conclusion: 'failure', last_log_sequence: String(last.sequence) });
       await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
       await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling === 'stopped');
-      await page.locator('[data-job-select]').nth(1).click();
-      await logs.nth(1).getByRole('button', { name: /^Show .*hidden lines/ }).click();
-      const content = await logs.nth(1).locator('pre').textContent();
-      assert.ok(content.includes('backlog 0\n'));
-      assert.ok(content.includes('backlog 104\n'));
-      assert.ok(content.endsWith(`EOF:${tail}`), 'stopped before reading the final flushed log tail');
-      assert.equal(content.split('backlog 0\n').length, 2, 'duplicate chunks were appended');
-      assert.equal(await logs.nth(0).locator('summary').count(), 0, 'whole-log folding should be absent');
-      await page.getByRole('button', { name: 'Rerun snapshot', exact: true }).waitFor();
-      assert.equal(await page.getByRole('button', { name: 'Cancel run', exact: true }).isVisible(), false);
-      const stoppedCount = requests.length;
-      await page.waitForTimeout(4500);
-      assert.equal(requests.length, stoppedCount, 'terminal run kept polling');
-      const beforeReload = requests.length;
+      await selectJob(1);
+      const failed = page.locator('[data-pipeline-job]').nth(1);
+      const logText = await failed.locator('[data-step-id="check"] [data-line-text]').allTextContents().then(parts => parts.join(''));
+      assert.ok(logText.includes('backlog 0\n')); assert.ok(logText.includes('backlog 104\n'));
+      assert.ok(logText.endsWith(tail), 'stopped before reading the final flushed log tail');
+      assert.equal(logText.split('backlog 0\n').length, 2, 'duplicate chunks');
+      assert.equal(await failed.locator('[data-step-id="report"] [data-step-state]').getAttribute('data-state'), 'skipped');
+      await page.screenshot({ path: path.join(output, 'job-failure-390.png'), fullPage: false });
+      await page.getByRole('button', { name: 'Re-run all jobs', exact: true }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Cancel workflow', exact: true }).isVisible(), false);
+      const stoppedCount = requests.length; await page.waitForTimeout(2500); assert.equal(requests.length, stoppedCount);
       await page.reload();
       await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling === 'stopped');
-      assert.equal(await page.evaluate(() => window.logExecuted), undefined, 'server-rendered log markup was executed');
-      assert.ok((await logs.nth(1).locator('pre').textContent()).endsWith(`EOF:${tail}`));
-      assert.ok(requests.slice(beforeReload).every(url => !url.endsWith('/updates')), 'completed run unnecessarily polled status');
-      const drainedCount = requests.length;
-      await page.waitForTimeout(2500);
-      assert.equal(requests.length, drainedCount, 'completed run backlog restarted polling');
-
+      assert.equal(await page.evaluate(() => window.logExecuted), undefined);
+      // Download is the complete job text, independent of expansion/window size.
+      await failed.locator('.run-menu > summary').click();
+      await failed.getByRole('button', {name: 'Collapse all steps', exact: true}).click();
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-pipeline-job]:not([hidden]) [data-step-id]')].every(e => !e.open));
+      await failed.getByRole('button', {name: 'Expand all steps', exact: true}).click();
+      const downloadPromise = page.waitForEvent('download');
+      await failed.getByRole('button', { name: 'Download job log', exact: true }).click();
+      const download = await downloadPromise;
+      assert.ok(download.suggestedFilename().endsWith('.txt'));
+      const downloaded = fs.readFileSync(await download.path(), 'utf8');
+      assert.ok(downloaded.endsWith(tail)); assert.ok(downloaded.includes('preview log line 80\n'));
+      await failed.locator('.run-menu > summary').click();
+      // Capture finished layouts and settings at all requested widths.
+      for (const captureWidth of [1440, 1280, 390]) {
+        await page.setViewportSize({ width: captureWidth, height: 900 });
+        await page.goto(base + route);
+        await page.screenshot({ path: path.join(output, `summary-failure-${captureWidth}.png`), fullPage: true });
+        await page.goto(base + route + '?job=1');
+        await page.screenshot({ path: path.join(output, `job-success-collapsed-${captureWidth}.png`), fullPage: true });
+        await page.goto(base + route + '?job=2');
+        await page.screenshot({ path: path.join(output, `job-failure-${captureWidth}.png`), fullPage: false });
+        await page.locator('[data-pipeline-job]:visible .run-menu > summary').click();
+        await page.screenshot({ path: path.join(output, `log-settings-${captureWidth}.png`), fullPage: false });
+      }
+      await page.setViewportSize({width: 390, height: 900});
       const next = await dispatch(page);
-      assert.notEqual(next, route);
+      await page.screenshot({ path: path.join(output, 'summary-queued-390.png'), fullPage: true });
       const updatesUrl = base + next + '/updates';
       await page.route(updatesUrl, request => request.fulfill({ status: 503, body: 'Unavailable' }));
       await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling === 'retrying');
+      await page.screenshot({ path: path.join(output, 'connection-retry-390.png'), fullPage: true });
       await page.unroute(updatesUrl);
       await page.waitForFunction(() => document.querySelector('[data-update-error]').hidden);
       await page.route(updatesUrl, request => request.fulfill({ status: 403, body: 'Forbidden' }));
       await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling === 'stopped');
       await page.unroute(updatesUrl);
-      await page.getByRole('button', { name: 'Cancel run', exact: true }).click();
+      await page.getByRole('button', { name: 'Cancel workflow', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling === 'stopped');
-      assert.equal(await logs.nth(0).locator('summary').count(), 0);
+      await page.screenshot({ path: path.join(output, 'summary-cancelled-390.png'), fullPage: true });
     }
     await ctx.close();
   }
+  // Expand a real dynamic matrix while the user is reading the producer's log.
+  const matrixWorkflow = [
+    'name: Matrix checks', 'run-name: Test all supported targets', 'on: workflow_dispatch', 'jobs:',
+    '  prepare:', '    name: Prepare test matrix', '    runs-on: [self-hosted, linux]',
+    '    outputs: {matrix: "${{ steps.plan.outputs.matrix }}"}',
+    '    steps: [{id: plan, name: Generate matrix, run: echo matrix}]',
+    '  tests:', '    needs: prepare',
+    '    runs-on: [self-hosted, linux]', '    strategy:', '      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}',
+    '    steps: [{id: check, name: Check target, run: echo target}]', '',
+  ].join('\n');
+  const matrixBlob = git(['hash-object', '-w', '--stdin'], matrixWorkflow);
+  const matrixFiles = git(['mktree'], `100644 blob ${matrixBlob}\tbuild.yml\n`);
+  const matrixGithub = git(['mktree'], `040000 tree ${matrixFiles}\tworkflows\n`);
+  const matrixTree = git(['mktree'], `040000 tree ${matrixGithub}\t.github\n`);
+  git(['update-ref', 'refs/heads/main', git(['commit-tree', matrixTree, '-p', commit, '-m', 'Add dynamic target checks'])]);
+  const matrixContext = await context({ viewport: { width:1440, height:900 } });
+  const matrixPage = await matrixContext.newPage();
+  const matrixRoute = await dispatch(matrixPage);
+  async function claim(provider) {
+    const token = randomBytes(32).toString('hex');
+    const {assignment} = await api('/claims', provider, {request_id:randomBytes(16).toString('hex'),attempt_token:token});
+    assert.ok(assignment);
+    const attempt = {token,endpoint:'/attempts/'+assignment.attempt_id,sequence:0,job:assignment.job_id};
+    await api(attempt.endpoint+'/start', token, {execution_id:randomBytes(16).toString('hex')});
+    return attempt;
+  }
+  const producer = await claim(providers[0]);
+  await step(producer,'plan','running'); await log(producer,'Preparing matrix\n','plan');
+  await matrixPage.goto(base+matrixRoute+'?job='+producer.job);
+  await matrixPage.locator('[data-pipeline-job]:visible [data-log-search]').fill('matrix');
+  await matrixPage.evaluate(() => {window.matrixSearch=document.querySelector('[data-pipeline-job]:not([hidden]) [data-log-search]');});
+  let matrixNavigations=0; matrixPage.on('framenavigated', frame => {if(frame===matrixPage.mainFrame()) matrixNavigations++;});
+  await step(producer,'plan','success');
+  await api(producer.endpoint+'/complete', producer.token, {conclusion:'success',last_log_sequence:String(producer.sequence),outputs:{matrix:JSON.stringify({include:[{target:'stable'},{target:'edge'}]})}});
+  await matrixPage.waitForFunction(() => document.querySelectorAll('[data-pipeline-job]').length===4);
+  assert.equal(matrixNavigations,0,'matrix expansion reloaded the page');
+  assert.equal(await matrixPage.evaluate(() => window.matrixSearch===document.querySelector('[data-pipeline-job]:not([hidden]) [data-log-search]')),true);
+  assert.equal(await matrixPage.locator('[data-pipeline-job]:visible [data-log-search]').inputValue(),'matrix');
+  assert.ok((await matrixPage.locator('.job-navigation').textContent()).includes('tests (stable)'));
+  assert.ok((await matrixPage.locator('.job-navigation').textContent()).includes('tests (edge)'));
+  const children = [await claim(providers[0]),await claim(providers[1])];
+  for (const child of children) {await step(child,'check','running');await log(child,'Checking target\nAll checks passed\n');}
+  for (const width of [1440,1280,390]) {
+    await matrixPage.setViewportSize({width,height:900});
+    await matrixPage.goto(base+matrixRoute);
+    await matrixPage.screenshot({path:path.join(output,`summary-matrix-${width}.png`),fullPage:true});
+    await matrixPage.goto(base+matrixRoute+'?job='+children[0].job);
+    await matrixPage.screenshot({path:path.join(output,`job-matrix-${width}.png`),fullPage:false});
+  }
+  for (const child of children) {await step(child,'check','success');await api(child.endpoint+'/complete',child.token,{conclusion:'success',last_log_sequence:String(child.sequence)});}
+  for (const width of [1440,390]) {
+    await matrixPage.setViewportSize({width,height:900}); await matrixPage.goto(base+matrixRoute);
+    await matrixPage.screenshot({path:path.join(output,`summary-success-${width}.png`),fullPage:true});
+  }
+  await matrixPage.getByRole('button',{name:'Re-run all jobs',exact:true}).click();
+  await matrixPage.getByText('Attempt 2',{exact:true}).first().waitFor();
+  await matrixPage.locator('.run-actions .run-menu > summary').click();
+  await matrixPage.screenshot({path:path.join(output,'run-attempt-menu-390.png'),fullPage:true});
+  await matrixContext.close();
   assert.deepEqual(errors, []);
   if (process.env.MOONHUB_KEEP_PREVIEW === '1') {
     fs.writeFileSync(path.join(output, 'preview.json'), JSON.stringify({ base, run: base + route, pid: server.pid, directory: temp, username: 'root', passwordFile: path.join(temp, 'password') }, null, 2), { mode: 0o600 });
@@ -229,7 +363,7 @@ async function main() {
     server.unref();
     console.log(`Pipeline log preview retained: ${base}${route}; login details: ${path.join(output, 'preview.json')}`);
   }
-  console.log('Pipeline log browser tests passed: incremental output without navigation, preserved DOM/scroll/expansion, tail following, per-job stop, terminal backlog and final tail draining, zero polling after completion, hidden-tab pause, retry and access failure.');
+  console.log('Pipeline run browser tests passed: Summary, responsive navigation, independent steps, search, SPA history, line links, bounded logs, report refresh, tail following, per-job stop, final-tail draining, downloads, hidden-tab pause, retry and access failure.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   if (browser) await browser.close();

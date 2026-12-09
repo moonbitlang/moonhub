@@ -140,3 +140,20 @@ database.
 `MOONHUB_TEST_URL` skips the managed fixture server and targets an explicitly
 prepared disposable fixture with the same users and repository. Do not point
 these mutation tests at a development or production service.
+
+## Workflow run details
+
+A run URL opens Summary; `?job=<job ID>` opens a job. Step and line links add
+`step=<step ID>&line=<line number>`. These controls share the SPA history, so
+refresh and Back/Forward restore the selected job and linked step. Each step can
+be expanded independently. Search includes expanded steps, and long output uses
+1,200-line windows with earlier/later controls. Copy includes expanded output;
+the `.txt` download contains the job's available output, including unloaded pages.
+Historical timing gaps display `—`.
+
+After building assets and the native executable, run the isolated acceptance
+fixture with `node scripts/pipeline-logs-browser-smoke.cjs`. It exercises streaming,
+completion, reports, dynamic matrices, history, search and downloads at 1440,
+1280 and 390 pixels. Screenshots go to the ignored
+`_build/pipeline-logs-browser/` directory; `MOONHUB_SCREENSHOT_DIR` overrides that
+location. `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` selects an installed Chromium.

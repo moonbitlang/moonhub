@@ -867,7 +867,7 @@ test('run reports display both summaries and escaped annotations independently o
   await expect(error.locator('img,script')).toHaveCount(0);
   await expect(reports.locator('a[href^="javascript:"]')).toHaveCount(0);
   expect(await page.evaluate(() => (globalThis as any).reportUnsafe)).toBeUndefined();
-  await expect(page.locator('[data-job-state]')).toHaveText('Passed');
+  await expect(page.locator('[data-job-state]')).toHaveText('Success');
   await page.reload();
   await expect(reports.getByRole('heading', { name: 'Second summary', exact: true })).toBeVisible();
 });

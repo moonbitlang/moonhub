@@ -258,3 +258,12 @@ async test "pipeline polling uses browser authorization cursors and final log co
     )
   })
 }
+
+///|
+test "run durations distinguish live elapsed time from missing historical finish times" {
+  assert_eq(pipeline_duration(None, None, 5000L, false), "—")
+  assert_eq(pipeline_duration(Some(1000L), None, 5000L, false), "4s")
+  assert_eq(pipeline_duration(Some(1000L), None, 5000L, true), "—")
+  assert_eq(pipeline_duration(Some(1000L), Some(62500L), 90000L, true), "1m 1s")
+  assert_eq(pipeline_duration(Some(5000L), Some(1000L), 90000L, true), "0s")
+}
