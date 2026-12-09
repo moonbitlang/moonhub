@@ -69,7 +69,7 @@ pub async fn resolve_ref_path(String, String, String) -> (String, String)
 
 pub async fn revision_commit_count(String, Revision) -> Int64
 
-pub async fn revision_commits(String, Revision, Int64) -> Array[CommitInfo]
+pub async fn revision_commits(String, Revision, Int64) -> Array[RevisionCommitInfo]
 
 pub async fn revision_comparison(String, Revision, String?) -> RevisionComparison
 
@@ -256,10 +256,19 @@ pub(all) struct Revision {
   block_reason : String
 }
 
+pub struct RevisionCommitInfo {
+  hash : String
+  subject : String
+  author : String
+  committed_at : String
+  body : String
+  body_truncated : Bool
+}
+
 pub struct RevisionComparison {
   base_sha : String
   head_sha : String
-  commit : CommitInfo?
+  commit : RevisionCommitInfo?
   parent_count : Int32
 }
 

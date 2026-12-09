@@ -204,6 +204,24 @@ export function mountRepositoryBrowser(signal: AbortSignal) {
     if (event.key === 't' && finder) { event.preventDefault(); finder.open = true; query?.focus(); }
   }, { signal });
 
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-sha]')) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    button.addEventListener('click', async () => {
+      const status = button.parentElement?.querySelector<HTMLElement>('[role=status]');
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(button.dataset.copySha!);
+        if (signal.aborted) return;
+        if (status) status.textContent = 'Copied!';
+      } catch {
+        if (signal.aborted) return;
+        if (status) status.textContent = 'Copy failed. Copy the SHA from the link.';
+      }
+      timer = setTimeout(() => { if (status) status.textContent = ''; }, 4000);
+    }, { signal });
+  }
+
   const source = document.querySelector<HTMLElement>('[data-file-source]')?.textContent ?? '';
   const path = document.querySelector<HTMLElement>('[data-file-name]')?.textContent ?? '';
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-file], [data-copy-path], [data-copy-reference]')) {

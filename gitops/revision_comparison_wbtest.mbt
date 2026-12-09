@@ -28,8 +28,8 @@ async test "revision comparison scopes commits to immutable MR ranges and compar
     assert_true(patch.contains("-one\n+two"))
     let commits = revision_commits(git_dir, revision, 1L)
     assert_eq(commits.length(), 2)
-    assert_eq(commits[0].hash, second)
-    assert_eq(commits[1].hash, first)
+    assert_eq(commits[0].hash, first)
+    assert_eq(commits[1].hash, second)
     assert_true(revision_commits(git_dir, revision, 2L).is_empty())
     let outsider = @test_support.merge_test_commit(
       git_dir, "other", base, "other\n",
@@ -84,6 +84,11 @@ async test "revision comparison scopes commits to immutable MR ranges and compar
       .to_owned()
     ignore(merge_git(git_dir, ["update-ref", "refs/heads/feature", merged]))
     let current = compare_branches(git_dir, "feature", "master")
+    let ordered = revision_commits(git_dir, current, 1L)
+    assert_eq(ordered.length(), 4)
+    assert_eq(ordered[3].hash, merged)
+    assert_true(ordered.iter().take(3).any(info => info.hash == second))
+    assert_true(ordered.iter().take(3).any(info => info.hash == outsider))
     let selected = revision_comparison(git_dir, current, Some(merged))
     assert_eq(selected.parent_count, 2)
     assert_eq(selected.base_sha, second)
@@ -163,7 +168,7 @@ async test "revision commit pagination keeps commits beyond the first hundred se
     assert_eq(first.length(), 101)
     assert_eq(second.length(), 2)
     assert_eq(first[100].hash, second[0].hash)
-    assert_eq(second[1].hash, oldest)
+    assert_eq(first[0].hash, oldest)
     assert_eq(
       revision_comparison(git_dir, revision, Some(oldest)).base_sha,
       base,
@@ -226,5 +231,56 @@ async test "commit metadata previews drain long fields without corrupting framin
       info.hash == separators &&
       info.subject == "Contains\u{1f}delimiter",
     )
+  })
+}
+
+///|
+async test "PR commits use UTC committer instants, bounded bodies and graph order" {
+  @test_support.with_repository_test_data((_pool, root) => {
+    let git_dir = "\{root}/alice/demo.git"
+    let base = branch_sha(git_dir, "master")
+    let tree = merge_git(git_dir, ["rev-parse", "\{base}^{tree}"])
+      .trim()
+      .to_owned()
+    let bodies = [
+      "<script>body & text</script>\n",
+      "x".repeat(16383) + "中".repeat(9000),
+      "merge body\n",
+    ]
+    let dates = ["1704153599 -0800", "1704153600 +0800", "1609459200 +0000"]
+    let shas : Array[String] = []
+    for i in 0..<3 {
+      let parents = if i == 2 {
+        "parent \{shas[1]}\nparent \{shas[0]}\n"
+      } else {
+        "parent \{if i == 0 { base } else { shas[0] }}\n"
+      }
+      let raw = "tree \{tree}\n\{parents}author Author <author@example.invalid> 946684800 +0900\ncommitter Committer <committer@example.invalid> \{dates[i]}\n\nSubject \{i}\n\n\{bodies[i]}"
+      shas.push(
+        merge_git(
+          git_dir,
+          ["hash-object", "-t", "commit", "-w", "--stdin"],
+          input=raw,
+        )
+        .trim()
+        .to_owned(),
+      )
+    }
+    ignore(merge_git(git_dir, ["update-ref", "refs/heads/utc", shas[2]]))
+    let commits = revision_commits(
+      git_dir,
+      compare_branches(git_dir, "utc", "master"),
+      1L,
+    )
+    assert_eq(commits.map(c => c.hash), shas)
+    assert_eq(commits[0].author, "Author")
+    assert_eq(commits[0].committed_at, "2024-01-01T23:59:59Z")
+    assert_eq(commits[1].committed_at, "2024-01-02T00:00:00Z")
+    assert_eq(commits[2].committed_at, "2021-01-01T00:00:00Z")
+    assert_eq(commits[0].body, bodies[0])
+    assert_true(!commits[0].body_truncated)
+    assert_eq(commits[1].body, "x".repeat(16383))
+    assert_true(commits[1].body_truncated)
+    assert_true(!commits[1].body.contains("\u{fffd}"))
   })
 }

@@ -71,6 +71,24 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         @gitops.diff_options(mode="line", context_lines=23),
       )
       let hunk = result.document.unwrap().sections[0].hunks[0]
+      let rejected_form = "csrf_token=\{token}&version=1&document_id=\{result.document_id}&file_id=\{file.id}&hunk_id=\{@web_context.url_escape_path(hunk.id)}&diff_page=2&mode=line&ignore_comments=true&ignore_tests=true&context_lines=23&path=z-add.txt&side=new&start_line=1&end_line=1&body=+++"
+      let (rejected, recovery) = @web_testkit.http_post_path_with_cookie(
+        port,
+        url + "/inline-comment?tab=changes&version=1",
+        rejected_form,
+        cookie,
+      )
+      assert_eq(rejected.code, 400)
+      assert_true(recovery.contains("data-inline-recovery"))
+      assert_true(recovery.contains("Saved location: z-add.txt"))
+      assert_true(recovery.contains("value=\"\{result.document_id}\""))
+      assert_true(
+        recovery.contains("maxlength=\"20000\" rows=\"4\">   </textarea>"),
+      )
+      assert_true(
+        recovery.contains("type=\"hidden\" name=\"side\" value=\"new\""),
+      )
+      assert_true(!recovery.contains("Enter a code location manually"))
       let prepared = @collaboration.prepare_anchored_merge_discussion(
         pool,
         scope,

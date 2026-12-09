@@ -253,7 +253,7 @@ async test "MR workflow settings and execution approval require current authoriz
       303,
     )
     assert_true(@pipeline.run_next_merge_check(pool, root))
-    let checks_url = detail + "?tab=checks&version=1"
+    let checks_url = detail + "?tab=discussion&version=1"
     let (_, queued) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, alice,
     )
@@ -263,7 +263,11 @@ async test "MR workflow settings and execution approval require current authoriz
       port, "/alice/demo/pipelines/1", alice,
     )
     assert_true(run_page.contains("Pull request !1, version 1"))
-    assert_true(run_page.contains("/alice/demo/merge-requests/1?version=1"))
+    assert_true(
+      run_page.contains(
+        "/alice/demo/merge-requests/1?tab=discussion&amp;version=1#pr-checks",
+      ),
+    )
     let run_url = "/alice/demo/pipelines/1"
     let run_csrf = @web_testkit.extract_attr(
       run_page, "name=\"csrf_token\"", "value=\"",
@@ -283,9 +287,9 @@ async test "MR workflow settings and execution approval require current authoriz
     let (_, cancelled) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, alice,
     )
-    assert_true(cancelled.contains(rerun_label))
+    assert_false(cancelled.contains(rerun_label))
     assert_false(cancelled.contains(saved_label))
-    assert_true(cancelled.contains("action=\"\{rerun_path}\""))
+    assert_false(cancelled.contains("action=\"\{rerun_path}\""))
 
     pool.with_client(client => {
       ignore(
@@ -305,9 +309,9 @@ async test "MR workflow settings and execution approval require current authoriz
     let (_, missing_image) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, alice,
     )
-    assert_true(missing_image.contains(rerun_label))
+    assert_false(missing_image.contains(rerun_label))
     assert_false(missing_image.contains(saved_label))
-    assert_true(missing_image.contains("A saved runner image is unavailable."))
+    assert_false(missing_image.contains("A saved runner image is unavailable."))
     assert_true(missing_image.contains("data-state=\"missing\""))
     assert_true(missing_image.contains("#job-"))
     let (_, rollup) = @web_testkit.http_get_path_with_cookie(
@@ -324,7 +328,7 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_true(rollup.contains(">Protocol fixture / coverage</span>"))
     assert_true(rollup.contains("data-state=\"missing\" data-tone=\"failed\""))
     assert_true(rollup.contains("#job-"))
-    assert_true(rollup.contains("?tab=checks&amp;version=1"))
+    assert_true(rollup.contains("?tab=discussion&amp;version=1#pr-checks"))
     assert_false(rollup.contains(rerun_label))
 
     let coordinator = @runtime.Coordinator::new(pool)
@@ -348,8 +352,8 @@ async test "MR workflow settings and execution approval require current authoriz
     let (_, with_options) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, alice,
     )
-    assert_true(with_options.contains("<summary>Rerun options</summary>"))
-    assert_true(with_options.contains(saved_label))
+    assert_false(with_options.contains("<summary>Rerun options</summary>"))
+    assert_false(with_options.contains(saved_label))
     let (_, member_options) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, bob,
     )
@@ -368,7 +372,7 @@ async test "MR workflow settings and execution approval require current authoriz
       alice,
     )
     assert_eq(rerun.code, 303)
-    assert_eq(rerun.headers.get("location"), Some(checks_url))
+    assert_eq(rerun.headers.get("location"), Some(checks_url + "#pr-checks"))
     let (_, latest) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, alice,
     )
@@ -496,7 +500,7 @@ async test "automatically discovered workflows appear as optional in the MR page
     assert_true(@pipeline.run_next_merge_check(pool, root))
     assert_false(@collaboration.merge_checks(pool, mr)[0].required)
     let (response, page) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests/1?tab=checks&version=1", alice,
+      port, "/alice/demo/merge-requests/1?tab=discussion&version=1", alice,
     )
     assert_eq(response.code, 200)
     assert_true(page.contains("Optional for merge"))
@@ -509,5 +513,129 @@ async test "automatically discovered workflows appear as optional in the MR page
       conversation.contains("data-state=\"queued\" data-tone=\"pending\""),
     )
     assert_true(conversation.contains("#job-"))
+  })
+}
+
+///|
+async test "Conversation retains preparation failures without runs and checks actions use versioned anchors" {
+  @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let dir = repo.git_dir(root)
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,'member')",
+        ),
+      )
+    })
+    @collaboration.save_branch_rule(
+      pool,
+      scope,
+      dir,
+      actor,
+      "master",
+      true,
+      0L,
+      checks=[".github/workflows/missing.yml"],
+    )
+    ignore(
+      @test_support.merge_test_commit(
+        dir,
+        "missing-check",
+        @gitops.branch_sha(dir, "master"),
+        "change\n",
+        preserve_files=true,
+      ),
+    )
+    ignore(
+      @collaboration.create_merge_request(
+        pool, scope, dir, actor, "Missing workflow", "", "missing-check", "master",
+        false,
+      ),
+    )
+    assert_true(@pipeline.run_next_merge_check(pool, root))
+    let detail = "/alice/demo/merge-requests/1"
+    let (_, html) = @web_testkit.http_get_path_with_cookie(port, detail, alice)
+    assert_true(html.contains("id=\"pr-checks\""))
+    assert_true(html.contains(".github/workflows/missing.yml"))
+    assert_true(html.contains("Required for merge"))
+    assert_true(html.contains("role=\"alert\""))
+    assert_true(html.contains("Refresh checks"))
+    assert_true(html.contains("Approve and run checks"))
+    assert_true(!html.contains("/pipelines/1"))
+    assert_true(!html.contains(">Checks</a>"))
+    let csrf = @web_testkit.extract_attr(
+      html, "name=\"csrf_token\"", "value=\"",
+    )
+    let (approved, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/approve-checks?tab=checks&version=1",
+      "csrf_token=\{csrf}&version=1",
+      alice,
+    )
+    assert_eq(approved.code, 303)
+    assert_eq(
+      approved.headers.get("location"),
+      Some(detail + "?tab=discussion&version=1#pr-checks"),
+    )
+    let (_, contributor_page) = @web_testkit.http_get_path_with_cookie(
+      port, detail, bob,
+    )
+    assert_true(!contributor_page.contains("Approve and run checks"))
+  })
+}
+
+///|
+async test "failed historical review preserves original version and decision in a reopened dialog" {
+  @web_testkit.with_repository_test_app((port, pool, root, alice, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, {
+      owner: "alice",
+      name: "demo",
+    })
+    let dir = "\{root}/alice/demo.git"
+    let first = @test_support.merge_test_commit(
+      dir,
+      "review-history",
+      @gitops.branch_sha(dir, "master"),
+      "first\n",
+    )
+    ignore(
+      @collaboration.create_merge_request(
+        pool, scope, dir, actor, "Review recovery", "", "review-history", "master",
+        false,
+      ),
+    )
+    let detail = "/alice/demo/merge-requests/1"
+    let (_, initial) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
+    let csrf = @web_testkit.extract_attr(
+      initial, "name=\"csrf_token\"", "value=\"",
+    )
+    ignore(
+      @test_support.merge_test_commit(dir, "review-history", first, "second\n"),
+    )
+    reconcile_direct_branch_change(pool, root, 1L)
+    let (response, html) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/review?tab=changes&version=1",
+      "csrf_token=\{csrf}&version=1&decision=approved&body=%3Cdraft%3E",
+      alice,
+    )
+    assert_eq(response.code, 400)
+    assert_true(html.contains("<dialog id=\"mr-review-form\""))
+    assert_true(html.contains("data-review-reopen"))
+    assert_true(html.contains("This draft belongs to v1."))
+    assert_true(html.contains("&lt;draft&gt;</textarea>"))
+    assert_true(html.contains("name=\"version\" value=\"1\""))
+    assert_true(html.contains("value=\"approved\" selected"))
+    assert_true(html.contains("disabled=\"\">Submit review"))
+    assert_eq(
+      response.headers.get("x-moonhub-recovery-location"),
+      Some(detail + "?tab=changes&version=1"),
+    )
   })
 }

@@ -3,7 +3,6 @@ import {
   "hackwaly/moonhub/domain",
   "hackwaly/moonhub/gitops",
   "hackwaly/moonhub/identity",
-  "hackwaly/moonhub/pipeline/runtime",
   "hackwaly/moonhub/repository",
   "hackwaly/moonhub/web/assets" @web_assets,
   "hackwaly/moonhub/web/context" @web_context,
@@ -18,6 +17,7 @@ import {
   "hackwaly/moonhub/pipeline",
   "hackwaly/moonhub/web/testkit" @web_testkit,
   "moonbitlang/async",
+  "hackwaly/moonhub/pipeline/runtime",
 } for "wbtest"
 
 supported_targets = "native"

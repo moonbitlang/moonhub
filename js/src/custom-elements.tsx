@@ -168,7 +168,7 @@ setCustomExtension("mbt", "moonbit");
 setCustomExtension("mbti", "moonbit");
 
 type InlineThread = { id: string; oldPath: string; newPath: string; side: "old" | "new"; start: number; end: number; href: string; label: string; preview: string; node: HTMLDetailsElement | null };
-type InlineReview = { threads: InlineThread[]; target?: string; form: HTMLDetailsElement | null };
+type InlineReview = { threads: InlineThread[]; target?: string; form: HTMLDivElement | null };
 type InlineLocation = { id: string; path: string; side: "old" | "new"; start: number; end: number };
 
 // Only displayed, contiguous lines on one side can form an immutable anchor.
@@ -191,7 +191,7 @@ function inlineLocation(items: CodeViewItem<undefined>[], selection: CodeViewLin
 
 // Relocate the original server-rendered form, keeping native submission, CSRF,
 // draft listeners, and a single set of IDs. Restore it when a diff is virtualized.
-function InlineNativeContent({node, label, focus = false}: {node: HTMLDetailsElement; label?: string; focus?: boolean}) {
+function InlineNativeContent({node, label, focus = false}: {node: HTMLElement; label?: string; focus?: boolean}) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!host.current) return;
@@ -203,7 +203,7 @@ function InlineNativeContent({node, label, focus = false}: {node: HTMLDetailsEle
     }
     node.before(placeholder);
     host.current.append(node);
-    if (focus) node.open = true;
+    if (focus) { node.hidden = false; delete node.dataset.inlineDismissed; }
     const actions = node.querySelectorAll<HTMLButtonElement>('[data-inline-cancel], [data-inline-discard]');
     actions.forEach(button => { button.hidden = false; });
     if (focus && node.hasAttribute('data-inline-focus')) {
@@ -213,6 +213,7 @@ function InlineNativeContent({node, label, focus = false}: {node: HTMLDetailsEle
     }
     return () => {
       actions.forEach(button => { button.hidden = true; });
+      if (node.matches("#inline-composer")) node.hidden = !!node.dataset.inlineDismissed || (!node.querySelector<HTMLTextAreaElement>("textarea[name=body]")?.value.trim() && !node.hasAttribute("data-inline-recovery"));
       placeholder.replaceWith(node);
     };
   }, [node, label]);
@@ -323,6 +324,17 @@ function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefin
   }, [items, revealSourceLine]);
 
   useEffect(() => {
+    const form = inline?.form?.querySelector<HTMLFormElement>('[data-inline-form]');
+    if (!form) return;
+    const saved = (name: string) => (form.elements.namedItem(name) as HTMLInputElement)?.value;
+    if (!saved('body')?.trim() && !inline?.form?.hasAttribute('data-inline-recovery')) return;
+    const item = items.find(item => item.type === 'diff' && (saved('side') === 'old' ? item.fileDiff.prevName ?? item.fileDiff.name : item.fileDiff.name) === saved('path'));
+    if (item) {
+      const location = inlineLocation(items, { id: item.id, range: { side: saved('side') === 'old' ? 'deletions' : 'additions', start: Number(saved('start_line')), end: Number(saved('end_line')) } });
+      if (location) openComposer(location);
+    }
+  }, [inline, items]);
+  useEffect(() => {
     const thread = inline?.threads.find(thread => thread.id === inline.target);
     if (!thread) return;
     const item = items.find(item => item.type === "diff" && (thread.side === "old" ? item.fileDiff.prevName ?? item.fileDiff.name : item.fileDiff.name) === (thread.side === "old" ? thread.oldPath : thread.newPath));
@@ -355,6 +367,13 @@ function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefin
     const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
     const previousItem = items.find(item => item.type === "diff" && (field("side").value === "old" ? item.fileDiff.prevName ?? item.fileDiff.name : item.fileDiff.name) === field("path").value);
     const previous = previousItem && inlineLocation(items, {id: previousItem.id, range: {side: field("side").value === "old" ? "deletions" : "additions", start: Number(field("start_line").value), end: Number(field("end_line").value)}});
+    if ((field("body").value.trim() || (field("body") as HTMLTextAreaElement).dataset.imageUploadPending === 'true') && !previous) {
+      details.hidden = false;
+      let warning = details.querySelector<HTMLElement>('[data-unlocated-draft]');
+      if (!warning) { warning = document.createElement('p'); warning.dataset.unlocatedDraft = ''; warning.setAttribute('role', 'status'); details.prepend(warning); }
+      warning.textContent = 'The original lines are unavailable. Your draft keeps its saved location. Send or discard it before choosing new lines.';
+      return;
+    }
     if ((field("body").value.trim() || (field("body") as HTMLTextAreaElement).dataset.imageUploadPending === 'true') && previous) {
       setDraftWarning(JSON.stringify(previous) === JSON.stringify(location) ? "" : "Your draft belongs to these lines. Send it, or discard it before commenting elsewhere.");
       location = previous;
@@ -363,7 +382,8 @@ function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefin
       for (const [name, value] of Object.entries({path: location.path, side: location.side, start_line: String(location.start), end_line: String(location.end)})) field(name).value = value;
       form.dispatchEvent(new Event('input', {bubbles:true}));
     }
-    details.open = true;
+    details.hidden = false;
+    delete details.dataset.inlineDismissed;
     details.setAttribute('data-inline-focus', '');
     setComposer({...location});
     setSelection({id: location.id, range: {start: location.start, end: location.end, side: location.side === "old" ? "deletions" : "additions"}});
@@ -382,7 +402,7 @@ function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefin
       if (body?.dataset.imageUploadPending === 'true') { body.dispatchEvent(new Event('markdown-upload-blocked')); return; }
       if (body) { body.value = ""; body.dispatchEvent(new Event('input', {bubbles:true})); }
     }
-    if (inline?.form) inline.form.open = false;
+    if (inline?.form) { inline.form.hidden = true; inline.form.dataset.inlineDismissed = "true"; }
     setComposer(null);
     setDraftWarning("");
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.inline-selection-action button')?.focus({preventScroll:true}));
@@ -704,7 +724,7 @@ class MoonhubCommitDiffElement extends HTMLElement {
           item.annotations = threads.filter(t => (t.side === "old" ? item.fileDiff.prevName ?? item.fileDiff.name : item.fileDiff.name) === (t.side === "old" ? t.oldPath : t.newPath)).filter((t, i, all) => all.findIndex(other => other.side === t.side && other.end === t.end) === i).map(t => ({side: t.side === "old" ? "deletions" as const : "additions" as const, lineNumber: t.end}));
         }
         const url = new URL(location.href);
-        inline = {threads, target: url.searchParams.get("code") ?? url.searchParams.get("discussion") ?? undefined, form: document.querySelector<HTMLDetailsElement>('#inline-composer')};
+        inline = {threads, target: url.searchParams.get("code") ?? url.searchParams.get("discussion") ?? undefined, form: document.querySelector<HTMLDivElement>('#inline-composer')};
       }
       const loading = document.createElement("p"); loading.className = "diff-loading"; loading.setAttribute("role", "status"); loading.textContent = "Preparing file changes…";
       mount.before(loading);

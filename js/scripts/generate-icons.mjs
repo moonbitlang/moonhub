@@ -7,6 +7,7 @@ const icons = {
   'chevron-right': 'ChevronRight', 'chevrons-up-down': 'ChevronsUpDown',
   check: 'Check', 'circle-check': 'CircleCheck', 'circle-dot': 'CircleDot',
   code: 'Code', contact: 'Contact', copy: 'Copy', download: 'Download',
+  pencil: 'Pencil', 'folder-code': 'FolderCode', filter: 'ListFilter',
   ellipsis: 'Ellipsis', file: 'File', folder: 'Folder', folders: 'Folders',
   'tag': 'Tag', 'triangle-alert': 'TriangleAlert', history: 'History',
   'git-branch': 'GitBranch', 'git-commit': 'GitCommitHorizontal',

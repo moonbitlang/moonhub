@@ -1,7 +1,11 @@
 ///|
 /// Timestamp presentation shared by browser pages. SQLite instants are UTC;
 /// ISO timestamps retain their offset. Date-only metadata is a calendar date.
-pub fn timestamp(value : String, relative~ : Bool = false) -> @moonback.Html {
+pub fn timestamp(
+  value : String,
+  relative~ : Bool = false,
+  time_zone~ : String? = None,
+) -> @moonback.Html {
   Html(b => {
     if value.is_empty() || value.length() == 10 {
       b <+ "\{value}"
@@ -13,6 +17,9 @@ pub fn timestamp(value : String, relative~ : Bool = false) -> @moonback.Html {
         (datetime, value)
       }
       b <+ "<time datetime=\"\{datetime}\" data-local-time"
+      if time_zone is Some(zone) {
+        b <+ " data-time-zone=\"\{zone}\""
+      }
       if relative {
         b <+ " data-relative-time"
       }

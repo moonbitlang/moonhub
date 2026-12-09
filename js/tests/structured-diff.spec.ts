@@ -153,7 +153,7 @@ test('MR inline drafts keep their document and source coordinates across mode ch
   await expect(page.locator('main .structured-toolbar')).toHaveCount(1);
   await expect(form.locator('textarea[name=body]')).toHaveValue('Keep this original location');
   await expect(form.locator('[name=document_id]')).toHaveValue(document);
-  await page.locator('#inline-composer > summary').click();
+  await expect(page.locator('#inline-composer')).toBeVisible();
   await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
   await expect(page.locator('.mr-discussion .mr-comment').filter({ hasText: 'Keep this original location' })).toBeVisible();
 });
@@ -543,7 +543,7 @@ test('split client preserves scrolled selection, editor placement and draft coor
   // requires merge-tree --write-tree on the fixture server's Git installation.
   await page.evaluate(() => {
     const host = document.querySelector('moonhub-structured-diff')!;
-    const composer = document.createElement('details');
+    const composer = document.createElement('div');
     composer.id = 'inline-composer';
     const form = document.createElement('form');
     form.dataset.inlineForm = '';
@@ -1289,7 +1289,7 @@ for (const kind of ['commit', 'MR'] as const) test(`${kind} pagination retains o
   expectQuery(page.url(), { ...identity, ...retained, page: '2' });
   if (kind === 'MR') {
     for (const [name, value] of Object.entries(draft)) await expect(form.locator(`[name=${name}]`)).toHaveValue(value);
-    await page.locator('#inline-composer > summary').click();
+    await expect(page.locator('#inline-composer')).toBeVisible();
     await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
     await expect(page.locator('.mr-discussion').filter({ hasText: 'Keep the original paged comparison' })).toBeVisible();
   }

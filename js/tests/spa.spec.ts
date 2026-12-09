@@ -133,7 +133,7 @@ test('a rejected release draft keeps its URL and restores the fields after reloa
   await expect(notes).toHaveValue('Unsubmitted release notes');
 });
 
-test('a stale review from Files changed restores its comment after reload', async ({ page }) => {
+test('a stale review from Files changed retains its original version after reload', async ({ page }) => {
   await signIn(page);
   await page.goto('/alice/demo/merge-requests/new');
   await hydrated(page);
@@ -146,13 +146,13 @@ test('a stale review from Files changed restores its comment after reload', asyn
   await page.getByRole('link', { name: /^Files changed\b/ }).click();
   await expect(page).toHaveURL(detail + '?tab=changes&version=1');
 
-  const composer = page.locator('details.review-composer');
+  const composer = page.getByRole('dialog', { name: 'Review changes', exact: true });
   const version = composer.locator('input[name=version]');
   const body = composer.locator('textarea[name=body]');
   const editor = composer.locator('.CodeMirror');
   const submit = composer.getByRole('button', { name: 'Submit review' });
+  await page.locator('.workspace-toolbar').getByRole('button', { name: 'Review', exact: true }).click();
   await expect(version).toHaveValue('1');
-  await composer.locator('summary').click();
   const comment = '评'.repeat(20000);
   await expect(editor).toBeVisible();
   await editor.evaluate((node: any, value) => node.CodeMirror.setValue(value), comment);
@@ -160,7 +160,7 @@ test('a stale review from Files changed restores its comment after reload', asyn
 
   let interrupted = 0;
   const review = detail + '/review';
-  await page.route(review, async route => {
+  await page.route(review + '?*', async route => {
     interrupted++;
     await route.abort('failed');
   }, { times: 1 });
@@ -175,7 +175,7 @@ test('a stale review from Files changed restores its comment after reload', asyn
   const editPage = await page.context().newPage();
   await editPage.goto(detail);
   await hydrated(editPage);
-  await editPage.locator('.mr-page-heading').getByRole('link', { name: 'Edit', exact: true }).click();
+  await editPage.locator('.mr-page-heading').getByRole('link', { name: 'Edit title', exact: true }).click();
   const header = editPage.locator('.mr-header-editor');
   await header.getByRole('combobox', { name: 'Target branch', exact: true }).selectOption('release');
   await header.getByRole('button', { name: 'Save', exact: true }).click();
@@ -183,20 +183,23 @@ test('a stale review from Files changed restores its comment after reload', asyn
   await editPage.close();
   const historyLength = await page.evaluate(() => history.length);
   await submit.click();
-  await expect(page.locator('#main-content .flash-error')).toContainText('the branches changed');
-  await expect(page).toHaveURL(detail);
+  await expect(composer.getByRole('alert').first()).toBeVisible();
+  await expect(page).toHaveURL(detail + '?tab=changes&version=1');
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
-  await expect(version).toHaveValue('2');
+  await expect(version).toHaveValue('1');
   await expect(body).toHaveValue(comment);
+  await expect(submit).toBeDisabled();
 
   await page.reload();
   await hydrated(page);
   await expect(composer).toHaveJSProperty('open', true);
-  await expect(version).toHaveValue('2');
+  await expect(version).toHaveValue('1');
   await expect(body).toHaveValue(comment);
   await expect(composer.getByLabel('Review', { exact: true })).toHaveValue('comment');
-  await submit.click();
-  await expect(page.getByText(comment, { exact: true })).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await page.goto(detail);
+  await expect(page.locator('.mr-review-form input[name=version]')).toHaveValue('2');
+  await expect(page.locator('.mr-review-form textarea[name=body]')).toHaveValue('');
 });
 
 test('a rejected reply stays available after its thread leaves the current filter', async ({ page }) => {
@@ -209,7 +212,7 @@ test('a rejected reply stays available after its thread leaves the current filte
   await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
   await expect(page).toHaveURL(/merge-requests\/\d+$/);
   const detail = page.url();
-  const csrf = await page.locator('form[action$="/review"] input[name=csrf_token]').inputValue();
+  const csrf = await page.locator('.mr-review-form input[name=csrf_token]').inputValue();
   const created = await page.request.post(detail + '/inline-comment', {
     form: {
       csrf_token: csrf, version: '1', path: 'main.mbt',
@@ -815,7 +818,7 @@ test('MR target edits preserve history and work on desktop and mobile without Ja
     await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
     await expect(page).toHaveURL(/merge-requests\/\d+$/);
     const detail = page.url();
-    await page.locator('.mr-page-heading').getByRole('link', { name: 'Edit', exact: true }).click();
+    await page.locator('.mr-page-heading').getByRole('link', { name: 'Edit title', exact: true }).click();
     const form = page.locator('.mr-header-editor');
     const target = form.getByRole('combobox', { name: 'Target branch', exact: true });
     await expect(target).toBeVisible();
@@ -834,7 +837,7 @@ test('MR target edits preserve history and work on desktop and mobile without Ja
     await page.goto(detail + '?version=1');
     await expect(page.locator('.mr-branch-summary')).toContainText('into master');
     await expect(page.locator('.mr-title')).toContainText('Updated target browser fixture');
-    await page.locator('.mr-page-heading').getByRole('link', { name: 'Edit', exact: true }).click();
+    await page.locator('.mr-page-heading').getByRole('link', { name: 'Edit title', exact: true }).click();
     await expect(target).toHaveCount(0);
     // Close the fixture so the no-script pass may create the same source/target pair.
     await page.goto(detail);

@@ -10,31 +10,94 @@ fn render_review_composer(
   busy : Bool,
   tab : String,
   submitted : String?,
+  recovered~ : Map[String, String] = Map([]),
+  error~ : String? = None,
 ) -> @moonback.Html {
+  let review_version = if submitted is Some(_) {
+    recovered.get("version").unwrap_or(version.to_string())
+  } else {
+    version.to_string()
+  }
+  let stale = review_version != mr.version.to_string()
   Html(b => {
-    if contributor && version == mr.version && version > 0L {
-      b <+ "<details class=\"review-composer\" id=\"mr-review-form\""
-      if submitted is Some(_) {
-        b <+ " open"
+    if contributor && version > 0L {
+      if tab == "changes" {
+        if !stale || submitted is Some(_) {
+          b <+
+            "<button type=\"button\" class=\"review-fallback\" data-review-open>Review</button>"
+        }
+        b <+
+          "<dialog id=\"mr-review-form\" class=\"review-dialog\" aria-labelledby=\"review-dialog-title\""
+        if stale {
+          b <+ " data-review-stale"
+        }
+        if submitted is Some(_) {
+          b <+ " data-review-reopen"
+        }
+        b <+
+          "><header><h2 id=\"review-dialog-title\">Review changes</h2><button type=\"button\" class=\"secondary-button\" data-review-close aria-label=\"Close review\">×</button></header>"
+      } else {
+        b <+ "<details class=\"review-composer\" id=\"mr-review-form\""
+        if submitted is Some(_) {
+          b <+ " open"
+        } else if stale {
+          b <+ " hidden data-review-stale"
+        }
+        b <+ "><summary>Write a comment or review</summary>"
+      }
+      if error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
       }
       b <+
-        "><summary>\{if tab == "changes" { "Review changes" } else { "Write a comment or review" }}</summary><p class=\"muted\">Reviews apply to this entire version. Inline comments are published immediately.</p><form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/review\""
+        "<p class=\"muted\">Reviews apply to this entire version. Inline comments are published immediately.</p>"
+      if stale {
+        b <+
+          "<p class=\"settings-notice\" role=\"alert\">This draft belongs to v\{review_version}. The pull request has a newer version. Your text is preserved; open the latest version to start a new review.</p>"
+      }
+      b <+
+        "<form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/review?tab=\{tab}&amp;version=\{review_version}\""
       if submitted is Some(_) {
         b <+ " data-recovered-review-draft"
       }
       b <+
-        "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" rows=\"4\" maxlength=\"20000\">\{submitted.unwrap_or("")}</textarea></label><div class=\"mr-review-actions\"><label class=\"field\"><span>Review</span><select aria-label=\"Review\" name=\"decision\"><option value=\"comment\">Comment</option>"
+        "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{review_version}\"><label class=\"field\"><span>Comment</span><textarea aria-label=\"Comment\" name=\"body\" rows=\"6\" maxlength=\"20000\">\{submitted.unwrap_or("")}</textarea></label><div class=\"mr-review-actions\"><label class=\"field\"><span>Review</span><select aria-label=\"Review\" name=\"decision\" required>"
+      let decisions = [("comment", "Comment")]
       if mr.status == "open" && !mr.draft && !busy {
         if user.id != mr.author_id || allow_self_approval {
-          b <+ "<option value=\"approved\">Approve</option>"
+          decisions.push(("approved", "Approve"))
         }
         if user.id != mr.author_id {
-          b <+
-            "<option value=\"changes_requested\">Request changes</option><option value=\"withdrawn\">Withdraw review</option>"
+          decisions.push(("changes_requested", "Request changes"))
+          decisions.push(("withdrawn", "Withdraw review"))
         }
       }
-      b <+
-        "</select></label><button type=\"submit\">Submit review</button></div></form></details>"
+      let decision = recovered.get("decision").unwrap_or("comment")
+      for (value, label) in decisions {
+        b <+ "<option value=\"\{value}\""
+        if decision == value {
+          b <+ " selected"
+        }
+        b <+ ">\{label}</option>"
+      }
+      if !decisions.iter().any(item => item.0 == decision) {
+        b <+
+          "<option value=\"\{decision}\" selected disabled>\{decision} (unavailable)</option>"
+      }
+      b <+ "</select></label>"
+      if tab == "changes" {
+        b <+
+          "<button type=\"button\" class=\"secondary-button\" data-review-close>Cancel</button>"
+      }
+      b <+ "<button type=\"submit\""
+      if stale {
+        b <+ " disabled"
+      }
+      b <+ ">Submit review</button></div></form>"
+      if tab == "changes" {
+        b <+ "</dialog>"
+      } else {
+        b <+ "</details>"
+      }
     }
   })
 }
@@ -282,7 +345,7 @@ fn render_merge_detail(
   discussion_filter : String,
   selected_discussion : Int64?,
   discussion_page : Int64,
-  commits : Array[@gitops.CommitInfo],
+  commits : Array[@gitops.RevisionCommitInfo],
   commit_page : Int64,
   comparison : @gitops.RevisionComparison?,
   patch : String,
@@ -303,9 +366,9 @@ fn render_merge_detail(
   candidates : Array[@collaboration.IssueAssignee],
   subscription : @collaboration.ThreadSubscription,
   notification_csrf : String,
+  inline_form~ : Map[String, String] = Map([]),
   diff_toolbar~ : @moonback.Html? = None,
   branches~ : Array[String] = [],
-  rerun_changes~ : Map[Int64, @runtime.RerunEnvironmentChange] = Map([]),
   action_error~ : String? = None,
   review_body~ : String? = None,
   reply_body~ : String? = None,
@@ -314,7 +377,7 @@ fn render_merge_detail(
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}"
   let version = revision.map(value => value.version).unwrap_or(0L)
-  let selected_commit : @gitops.CommitInfo? = comparison.bind(value => {
+  let selected_commit : @gitops.RevisionCommitInfo? = comparison.bind(value => {
     value.commit
   })
   let commit_query = selected_commit
@@ -337,7 +400,7 @@ fn render_merge_detail(
         "<div class=\"mr-page-heading pr-page-heading\"><h1 class=\"mr-title\">\{mr.title} <span class=\"muted\">!\{mr.number.to_string()}</span></h1>"
       if editable && edit_mode != "header" {
         b <+
-          "<a class=\"button-link secondary-button\" href=\"\{view_url}&amp;edit=header\">Edit</a>"
+          "<a class=\"mr-title-edit\" href=\"\{view_url}&amp;edit=header\" aria-label=\"Edit title\" title=\"Edit title\"><span class=\"ui-icon\" data-icon=\"pencil\" aria-hidden=\"true\"></span></a>"
       }
       b <+
         "</div><div class=\"mr-branch-row\"><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span><p class=\"mr-branch-summary\">\{mr.author} wants to merge <code>\{mr.source}</code> into <code>\{target}</code></p></div>"
@@ -355,7 +418,7 @@ fn render_merge_detail(
           "<div class=\"mr-actions\"><button type=\"submit\">Save</button><a href=\"\{view_url}\">Cancel</a></div></form>"
       }
       b <+ "<nav class=\"mr-tabs\" aria-label=\"Pull request views\">"
-      for value in ["discussion", "commits", "checks", "changes"] {
+      for value in ["discussion", "commits", "changes"] {
         b <+
           "<a href=\"\{base}?tab=\{value}\{version_query}\{if value == "changes" { commit_query } else { "" }}\""
         if value == tab {
@@ -364,7 +427,6 @@ fn render_merge_detail(
         let (label, count) = match value {
           "discussion" => ("Conversation", Some(feedback_count))
           "commits" => ("Commits", commit_count)
-          "checks" => ("Checks", None)
           _ => ("Files changed", files_count.map(value => value.to_int64()))
         }
         b <+ ">\{label}"
@@ -376,7 +438,7 @@ fn render_merge_detail(
       b <+ "</nav>"
       if mr.version > 0L {
         b <+
-          "<form class=\"mr-version-form\" method=\"get\" data-auto-submit><input type=\"hidden\" name=\"tab\" value=\"\{tab}\"><label for=\"mr-version\">Version</label><select id=\"mr-version\" name=\"version\">"
+          "<form class=\"mr-version-form\" method=\"get\" data-auto-submit><input type=\"hidden\" name=\"tab\" value=\"\{tab}\"><label class=\"sr-only\" for=\"mr-version\">Version</label><select id=\"mr-version\" name=\"version\">"
         for v = mr.version; v > 0L; v = v - 1L {
           b <+ "<option value=\"\{v.to_string()}\""
           if v == version {
@@ -396,14 +458,20 @@ fn render_merge_detail(
         b <+
           "<p class=\"settings-notice\" role=\"status\">\{comparison_notice}</p>"
       }
-      if action_error is Some(message) && (edit_mode.is_empty() || !editable) {
+      if action_error is Some(message) &&
+        (review_body is None || !contributor) &&
+        (edit_mode.is_empty() || !editable) {
         b <+ "\{@web_ui.form_error(message)}"
       }
       b <+
         "<div class=\"mr-workspace\" data-view=\"\{tab}\"><div class=\"mr-main\">"
+      if !contributor && review_body is Some(body) {
+        b <+
+          "<section class=\"review-recovery\" aria-label=\"Unsent review\"><h2>Unsent review</h2><p class=\"muted\">Your review for v\{edit_values.get("version").unwrap_or(version.to_string())} is preserved below. You no longer have permission to submit it.</p><pre>\{body}</pre></section>"
+      }
       if tab == "changes" {
         b <+
-          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body)}"
+          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=action_error)}"
       }
       if tab == "discussion" {
         b <+
@@ -434,7 +502,7 @@ fn render_merge_detail(
       } else if tab == "changes" || tab == "commits" {
         if tab == "changes" {
           b <+
-            "<form class=\"mr-version-form mr-comparison-form\" method=\"get\" data-auto-submit><input type=\"hidden\" name=\"tab\" value=\"changes\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"commit_page\" value=\"\{commit_page.to_string()}\"><label for=\"mr-commit\">Changes</label><select id=\"mr-commit\" name=\"commit\"><option value=\"\">All changes</option>"
+            "<form class=\"mr-version-form mr-comparison-form\" method=\"get\" data-auto-submit><input type=\"hidden\" name=\"tab\" value=\"changes\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"commit_page\" value=\"\{commit_page.to_string()}\"><label class=\"sr-only\" for=\"mr-commit\">Changes</label><select id=\"mr-commit\" name=\"commit\"><option value=\"\">All changes</option>"
           if selected_commit is Some(selected) &&
             !commits
             .iter()
@@ -456,60 +524,43 @@ fn render_merge_detail(
           }
           b <+
             "</select><button class=\"secondary-button no-js-submit\" type=\"submit\">View</button></form>"
-          if comparison is Some(comparison) {
-            if selected_commit is Some(commit) {
-              b <+
-                "<h2 class=\"mr-commit-title\">\{commit.subject}</h2><p class=\"muted\">\{commit.author} · \{commit.date} · <a href=\"\{@web_ui.repo_link(scope.repo)}/commit/\{commit.hash}\">Commit details</a></p><p class=\"muted mr-shas\">\{if comparison.parent_count > 1 { "Merge commit compared with first parent" } else if comparison.parent_count == 0 { "Root commit compared with empty tree" } else { "Compared with parent" }} <code>\{comparison.base_sha[:12].to_owned()}</code> → <code>\{comparison.head_sha[:12].to_owned()}</code></p>"
-              b <+
-                "<p class=\"muted\">Showing one commit in v\{version.to_string()}. Reviews apply to the entire pull request version. <a href=\"\{base}?tab=changes&amp;version=\{version.to_string()}\">View all changes</a></p>"
-            } else {
-              b <+
-                "<p class=\"muted mr-shas\">All changes in v\{version.to_string()}: merge base <code>\{comparison.base_sha[:12].to_owned()}</code> → source <code>\{comparison.head_sha[:12].to_owned()}</code></p>"
-            }
-          }
         } else {
-          if revision is Some(revision) {
-            let repo = @web_ui.repo_link(scope.repo)
-            b <+
-              "<p class=\"mr-shas\"><span>Source tip <a class=\"path\" href=\"\{repo}/commit/\{revision.source_sha}\">\{revision.source_sha[:12].to_owned()}</a></span><span>Target tip <a class=\"path\" href=\"\{repo}/commit/\{revision.target_sha}\">\{revision.target_sha[:12].to_owned()}</a></span></p>"
-          }
-          b <+ "<ul class=\"mr-list\">"
-          for i, commit in commits {
-            if i < 100 {
-              b <+
-                "<li><a href=\"\{base}?tab=changes&amp;version=\{version.to_string()}&amp;commit=\{commit.hash}&amp;commit_page=\{commit_page.to_string()}\">\{commit.subject}</a><p class=\"muted\"><code>\{commit.hash[:12].to_owned()}</code> \{commit.author} · \{commit.date}</p></li>"
-            }
-          }
-          if commits.is_empty() {
-            b <+ "<li class=\"muted\">No commits on this page.</li>"
-          }
-          b <+ "</ul>"
+          b <+
+            "\{render_revision_commits(base, @web_ui.repo_link(scope.repo), version, commits, commit_page)}"
         }
         if commit_page > 1L || commits.length() > 100 {
           b <+ "<nav class=\"mr-actions\" aria-label=\"Commit pagination\">"
           if commit_page > 1L {
             b <+
-              "<a href=\"\{base}?tab=\{tab}&amp;version=\{version.to_string()}&amp;commit_page=\{(commit_page - 1L).to_string()}\{commit_query}\">Newer commits</a>"
+              "<a href=\"\{base}?tab=\{tab}&amp;version=\{version.to_string()}&amp;commit_page=\{(commit_page - 1L).to_string()}\{commit_query}\">Older commits</a>"
           }
           if commits.length() > 100 {
             b <+
-              "<a href=\"\{base}?tab=\{tab}&amp;version=\{version.to_string()}&amp;commit_page=\{(commit_page + 1L).to_string()}\{commit_query}\">Older commits</a>"
+              "<a href=\"\{base}?tab=\{tab}&amp;version=\{version.to_string()}&amp;commit_page=\{(commit_page + 1L).to_string()}\{commit_query}\">Newer commits</a>"
           }
           b <+ "</nav>"
         }
         if tab == "changes" {
           if !diff_error.is_empty() {
+            if edit_mode == "inline" {
+              b <+
+                "\{render_inline_composer(base, csrf, version.to_string(), selected_commit.map(c => c.hash).unwrap_or(""), inline_form, action_error)}"
+            }
             b <+ "<p class=\"flash-error\" role=\"alert\">\{diff_error}</p>"
           } else if structured_view is Some(view) {
             if contributor && comparison is Some(comparison) {
               b <+
-                "\{render_inline_composer(base, csrf, version.to_string(), comparison.commit.map(c => c.hash).unwrap_or(""), Map([]), None)}"
+                "\{render_inline_composer(base, csrf, version.to_string(), comparison.commit.map(c => c.hash).unwrap_or(""), inline_form, if edit_mode == "inline" { action_error } else { None })}"
             }
             if diff_toolbar is Some(toolbar) {
               b <+ "\{toolbar}"
             }
             b <+ "\{view}"
           } else if patch.is_empty() {
+            if edit_mode == "inline" {
+              b <+
+                "\{render_inline_composer(base, csrf, version.to_string(), selected_commit.map(c => c.hash).unwrap_or(""), inline_form, action_error)}"
+            }
             b <+ "<p class=\"muted\">No file changes in this comparison.</p>"
           } else {
             if comparison is Some(comparison) {
@@ -517,7 +568,7 @@ fn render_merge_detail(
                 "<section class=\"inline-review\" aria-label=\"Code discussions\">"
               if contributor {
                 b <+
-                  "\{render_inline_composer(base, csrf, version.to_string(), comparison.commit.map(c => c.hash).unwrap_or(""), Map([]), None)}"
+                  "\{render_inline_composer(base, csrf, version.to_string(), comparison.commit.map(c => c.hash).unwrap_or(""), inline_form, if edit_mode == "inline" { action_error } else { None })}"
               }
               b <+ "</section>"
             }
@@ -587,17 +638,13 @@ fn render_merge_detail(
         !busy &&
         comparison_notice.is_empty() &&
         version == mr.version
-      if tab == "checks" {
-        b <+
-          "\{render_merge_checks(scope.repo, base, mr.number, csrf, revision, checks, can_run_checks, rerun_changes)}"
-      }
       if tab == "discussion" {
         b <+
           "\{render_merge_box(scope.repo, base, csrf, mr, revision, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks)}"
       }
       if tab == "discussion" {
         b <+
-          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body)}"
+          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=action_error)}"
         if editable {
           let action = if mr.status == "open" { "close" } else { "reopen" }
           b <+
@@ -612,60 +659,54 @@ fn render_merge_detail(
         }
         b <+ "</div>"
       }
-      if tab == "changes" {
+      b <+ "</div>"
+      if tab == "discussion" {
         b <+
-          "</div><details class=\"workspace-pr-details\"><summary>Pull request details</summary>"
-      } else {
-        b <+ "</div>"
-      }
-      b <+
-        "<aside class=\"mr-sidebar\" aria-label=\"Pull request details\"><section class=\"mr-reviewers mr-sidebar-section\" aria-labelledby=\"mr-reviewers-heading\"><h2 id=\"mr-reviewers-heading\">Reviewers</h2>"
-      if editable &&
-        mr.status == "open" &&
-        !mr.draft &&
-        version == mr.version &&
-        !candidates.is_empty() {
-        b <+
-          "<form class=\"mr-actions reviewer-request-form\" method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><label class=\"field\"><span>Request a reviewer</span><select aria-label=\"Request a reviewer\" name=\"reviewer\" required><option value=\"\">Choose a reviewer</option>"
-        for candidate in candidates {
+          "<aside class=\"mr-sidebar\" aria-label=\"Pull request details\"><section class=\"mr-reviewers mr-sidebar-section\" aria-labelledby=\"mr-reviewers-heading\"><h2 id=\"mr-reviewers-heading\">Reviewers</h2>"
+        if editable &&
+          mr.status == "open" &&
+          !mr.draft &&
+          version == mr.version &&
+          !candidates.is_empty() {
           b <+
-            "<option value=\"\{candidate.id.to_string()}\">\{candidate.display_name} (@\{candidate.name_key})</option>"
-        }
-        b <+
-          "</select></label><button type=\"submit\">Request review</button></form>"
-      }
-      if reviewers.is_empty() {
-        b <+ "<p class=\"muted\">No reviewers requested yet.</p>"
-      } else {
-        b <+ "<ul class=\"mr-list\">"
-        for reviewer in reviewers {
-          b <+
-            "<li><div class=\"mr-actions\"><strong>\{reviewer.display_name}</strong><span class=\"muted\">\{if reviewer.pending { "Review requested" } else { "Review submitted" }} · v\{reviewer.version.to_string()}</span>"
-          if editable &&
-            mr.status == "open" &&
-            !mr.draft &&
-            !reviewer.pending &&
-            version == mr.version {
+            "<form class=\"mr-actions reviewer-request-form\" method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><label class=\"field\"><span>Request a reviewer</span><select aria-label=\"Request a reviewer\" name=\"reviewer\" required><option value=\"\">Choose a reviewer</option>"
+          for candidate in candidates {
             b <+
-              "<form method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"reviewer\" value=\"\{reviewer.user_id.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Request review again</button></form>"
+              "<option value=\"\{candidate.id.to_string()}\">\{candidate.display_name} (@\{candidate.name_key})</option>"
           }
-          b <+ "</div></li>"
+          b <+
+            "</select></label><button type=\"submit\">Request review</button></form>"
         }
-        b <+ "</ul>"
-      }
-      if editable && mr.status == "open" && !mr.draft && version == mr.version {
+        if reviewers.is_empty() {
+          b <+ "<p class=\"muted\">No reviewers requested yet.</p>"
+        } else {
+          b <+ "<ul class=\"mr-list\">"
+          for reviewer in reviewers {
+            b <+
+              "<li><div class=\"mr-actions\"><strong>\{reviewer.display_name}</strong><span class=\"muted\">\{if reviewer.pending { "Review requested" } else { "Review submitted" }} · v\{reviewer.version.to_string()}</span>"
+            if editable &&
+              mr.status == "open" &&
+              !mr.draft &&
+              !reviewer.pending &&
+              version == mr.version {
+              b <+
+                "<form method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"reviewer\" value=\"\{reviewer.user_id.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Request review again</button></form>"
+            }
+            b <+ "</div></li>"
+          }
+          b <+ "</ul>"
+        }
+        if editable && mr.status == "open" && !mr.draft && version == mr.version {
+          b <+
+            "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", version, edit_version=mr.edit_version)}</div>"
+        }
         b <+
-          "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", version, edit_version=mr.edit_version)}</div>"
-      }
-      b <+
-        "</section><section class=\"mr-sidebar-section\" aria-labelledby=\"mr-notifications-heading\"><h2 id=\"mr-notifications-heading\">Notifications</h2>\{@web_ui.render_thread_subscription(subscription, notification_csrf)}</section>"
-      if mr.issue_number > 0L {
-        b <+
-          "<section class=\"mr-sidebar-section\"><h2>Related issue</h2><a href=\"\{@web_ui.repo_link(scope.repo)}/issues/\{mr.issue_number.to_string()}\">#\{mr.issue_number.to_string()}</a></section>"
-      }
-      b <+ "</aside>"
-      if tab == "changes" {
-        b <+ "</details>"
+          "</section><section class=\"mr-sidebar-section\" aria-labelledby=\"mr-notifications-heading\"><h2 id=\"mr-notifications-heading\">Notifications</h2>\{@web_ui.render_thread_subscription(subscription, notification_csrf)}</section>"
+        if mr.issue_number > 0L {
+          b <+
+            "<section class=\"mr-sidebar-section\"><h2>Related issue</h2><a href=\"\{@web_ui.repo_link(scope.repo)}/issues/\{mr.issue_number.to_string()}\">#\{mr.issue_number.to_string()}</a></section>"
+        }
+        b <+ "</aside>"
       }
       b <+ "</div>"
     }),

@@ -252,14 +252,11 @@ async function main() {
     await page.screenshot({ path: path.join(output, `checks-failed-${width}.png`), fullPage: true, animations: 'disabled' });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
   }
-  await page.getByRole('link', { name: `Run #${failed.number} and logs`, exact: true }).click();
+  await page.getByRole('region', { name: 'Checks', exact: true }).getByRole('link', { name: 'MR checks acceptance', exact: true }).click();
   await page.waitForURL('**/pipelines/' + failed.number);
   await page.getByRole('link', { name: 'Pull request !1, version 2', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Rerun check', exact: true }).waitFor();
-  await page.goBack();
-  const checks = page.getByRole('region', { name: 'Checks', exact: true });
-  assert.equal(await checks.getByText('Rerun options', { exact: true }).count(), 0);
-  await checks.getByRole('button', { name: 'Rerun check', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Rerun check', exact: true }).press('Enter');
   await until(() => query('SELECT id FROM pipeline_run').length === 3, 'rerun not created');
   const rerun = await executeCheck('failure', proposedWorkflow);
   assert.equal(rerun.commit_sha, failed.commit_sha);

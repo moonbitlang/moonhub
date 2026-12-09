@@ -185,7 +185,9 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
     assert_eq(invalid.code, 400)
     assert_true(retained.contains("Keep my comment"))
     assert_true(retained.contains("value=\"999\""))
-    assert_true(retained.contains("value=\"old\" selected"))
+    assert_true(
+      retained.contains("type=\"hidden\" name=\"side\" value=\"old\""),
+    )
     let (status, _) = @web_testkit.http_post_path_with_cookie(
       port,
       url + "/inline-comment",

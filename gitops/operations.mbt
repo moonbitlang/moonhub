@@ -273,10 +273,20 @@ pub async fn merged_tree(git_dir : String, revision : Revision) -> String {
 }
 
 ///|
+pub struct RevisionCommitInfo {
+  hash : String
+  subject : String
+  author : String
+  committed_at : String
+  body : String
+  body_truncated : Bool
+}
+
+///|
 pub struct RevisionComparison {
   base_sha : String
   head_sha : String
-  commit : CommitInfo?
+  commit : RevisionCommitInfo?
   parent_count : Int32
 }
 
@@ -286,7 +296,7 @@ pub struct RevisionComparison {
 async fn revision_commit_metadata(
   git_dir : String,
   selection : Array[String],
-) -> Array[CommitInfo] {
+) -> Array[RevisionCommitInfo] {
   @async.with_timeout(
     60000,
     () => {
@@ -300,14 +310,15 @@ async fn revision_commit_metadata(
             git_dir,
             [
               "-c", "core.hooksPath=/dev/null", "-c", "core.commitGraph=false", "log",
-              "-z", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--date=short",
-              "--pretty=tformat:%H%x00%s%x00%an%x00%ad", ..selection, "--",
+              "-z", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--date=format-local:%Y-%m-%dT%H:%M:%SZ",
+              "--pretty=tformat:%H%x00%s%x00%an%x00%cd%x00%b", ..selection, "--",
             ],
           ),
           inherit_env=false,
           extra_env={
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",
+            "TZ": "UTC",
             "HOME": "/nonexistent",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -316,10 +327,11 @@ async fn revision_commit_metadata(
           stdout=output,
           stderr=@process.redirect_to_file("/dev/null"),
         )
-        let rows : Array[CommitInfo] = []
+        let rows : Array[RevisionCommitInfo] = []
         let fields : Array[String] = []
         let bytes : Array[Byte] = []
         let mut discarded = false
+        let mut body_truncated = false
         while reader.read_some(max_len=8192) is Some(chunk) {
           for byte in chunk {
             if byte == 0 {
@@ -349,10 +361,15 @@ async fn revision_commit_metadata(
                 }
               }
               let value = @utf8.decode_lossy(Bytes::from_array(bytes)[:end])
-              fields.push(if discarded { value + "…" } else { value })
+              if fields.length() == 4 {
+                body_truncated = discarded
+                fields.push(value)
+              } else {
+                fields.push(if discarded { value + "…" } else { value })
+              }
               bytes.clear()
               discarded = false
-              if fields.length() == 4 {
+              if fields.length() == 5 {
                 guard rows.length() < 101 && valid_commit_sha(fields[0]) else {
                   raise InternalFailure(
                     details="unexpected merge request commit metadata",
@@ -362,7 +379,9 @@ async fn revision_commit_metadata(
                   hash: fields[0],
                   subject: fields[1],
                   author: fields[2],
-                  date: fields[3],
+                  committed_at: fields[3],
+                  body: fields[4],
+                  body_truncated,
                 })
                 fields.clear()
               }
@@ -370,6 +389,7 @@ async fn revision_commit_metadata(
               let limit = match fields.length() {
                 1 => 2048
                 2 => 512
+                4 => 16384
                 _ => 128
               }
               if bytes.length() < limit {
@@ -483,15 +503,89 @@ pub async fn revision_commits(
   git_dir : String,
   revision : Revision,
   page : Int64,
-) -> Array[CommitInfo] {
+) -> Array[RevisionCommitInfo] {
   guard page > 0L && page <= 100000L else {
     raise @domain.BadRequest(message="invalid commit page")
   }
-  revision_commit_metadata(git_dir, [
-    "--max-count=101",
-    "--skip=\{((page - 1L) * 100L).to_string()}",
-    "\{revision.target_sha}..\{revision.source_sha}",
-  ])
+  // Git must order the complete graph before selecting a page. --skip and
+  // --max-count operate before --reverse and would reverse each page instead.
+  let selection : Array[String] = []
+  @async.with_timeout(
+    60000,
+    () => {
+      @async.with_task_group(group => {
+        let (reader, output) = @process.read_from_process()
+        defer reader.close()
+        let process = @process.spawn(
+          group,
+          "git",
+          git_args(git_dir, [
+            "-c",
+            "core.commitGraph=false",
+            "rev-list",
+            "--date-order",
+            "--reverse",
+            "\{revision.target_sha}..\{revision.source_sha}",
+            "--",
+          ]),
+          inherit_env=false,
+          extra_env={
+            "PATH": "/usr/bin:/bin",
+            "LANG": "C.UTF-8",
+            "HOME": "/nonexistent",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TERMINAL_PROMPT": "0",
+          },
+          stdout=output,
+          stderr=@process.redirect_to_file("/dev/null"),
+        )
+        let bytes : Array[Byte] = []
+        let mut row = 0L
+        let skip = (page - 1L) * 100L
+        while reader.read_some(max_len=8192) is Some(chunk) {
+          for byte in chunk {
+            if byte == 10 {
+              let sha = @utf8.decode_lossy(Bytes::from_array(bytes)[:])
+              guard valid_commit_sha(sha) else {
+                raise InternalFailure(details="unexpected revision commit ID")
+              }
+              if row >= skip && selection.length() < 101 {
+                selection.push(sha)
+              }
+              row += 1L
+              bytes.clear()
+            } else {
+              guard bytes.length() < 64 else {
+                raise InternalFailure(details="unexpected revision commit ID")
+              }
+              bytes.push(byte)
+            }
+          }
+        }
+        guard process.wait() == 0 && bytes.is_empty() else {
+          raise InternalFailure(details="could not order revision commits")
+        }
+      })
+    },
+    error=Failure(
+      message="Git operation timed out; try again or inspect the branches locally",
+    ),
+  )
+  if selection.is_empty() {
+    return []
+  }
+  let metadata = revision_commit_metadata(
+    git_dir,
+    ["--no-walk=unsorted", ..selection],
+  )
+  let by_sha = Map::from_array(metadata.map(info => (info.hash, info)))
+  selection.map(sha => {
+    guard by_sha.get(sha) is Some(info) else {
+      raise InternalFailure(details="missing revision commit metadata")
+    }
+    info
+  })
 }
 
 ///|
