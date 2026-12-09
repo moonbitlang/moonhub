@@ -368,7 +368,7 @@ async test "MR workflow settings and execution approval require current authoriz
     let (rerun, _) = @web_testkit.http_post_path_with_cookie(
       port,
       rerun_path,
-      "csrf_token=\{manager_csrf}&merge_request=1&tab=checks",
+      "csrf_token=\{manager_csrf}&merge_request=1",
       alice,
     )
     assert_eq(rerun.code, 303)
@@ -571,7 +571,7 @@ async test "Conversation retains preparation failures without runs and checks ac
     )
     let (approved, _) = @web_testkit.http_post_path_with_cookie(
       port,
-      detail + "/approve-checks?tab=checks&version=1",
+      detail + "/approve-checks?tab=discussion&version=1",
       "csrf_token=\{csrf}&version=1",
       alice,
     )

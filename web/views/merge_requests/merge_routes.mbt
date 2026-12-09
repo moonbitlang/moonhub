@@ -612,19 +612,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     } else {
       req.query().get("tab").unwrap_or("discussion")
     }
-    guard ["discussion", "commits", "checks", "changes"].contains(tab) else {
+    guard ["discussion", "commits", "changes"].contains(tab) else {
       raise @domain.BadRequest(message="invalid merge request tab")
     }
-    if tab == "checks" && action_error is None {
-      res.send_void(
-        status=303,
-        headers=@web_context.private_page_headers(
-          location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{number}?tab=discussion\{if selected > 0L { "&version=\{selected}" } else { "" }}#pr-checks",
-        ),
-      )
-      return
-    }
-    let tab = if tab == "checks" { "discussion" } else { tab }
     let selected_commit = (if edit_mode == "inline" {
       inline_form.get("commit")
     } else {

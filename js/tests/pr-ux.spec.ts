@@ -30,14 +30,11 @@ async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
-test('PR commits group UTC committer dates, escape bodies, copy SHAs and remount through SPA', async ({ page, browser }) => {
+test('PR commits show only titles, group UTC committer dates, copy SHAs and remount through SPA', async ({ page, browser }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const url = await createPR(page);
   await expect(page.getByRole('link', { name: 'Edit title', exact: true })).toBeVisible();
   await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 3', 'Files changed 4']);
-  const legacy = await page.request.get(url + '?tab=checks&version=1', { maxRedirects: 0 });
-  expect(legacy.status()).toBe(303);
-  expect(legacy.headers().location).toBe(new URL(url).pathname + '?tab=discussion&version=1#pr-checks');
   await page.getByRole('link', { name: /^Commits / }).click();
   const rows = page.locator('.pr-commit-row');
   await expect(rows).toHaveCount(3);
@@ -45,10 +42,9 @@ test('PR commits group UTC committer dates, escape bodies, copy SHAs and remount
   await expect(page.locator('.pr-commit-group')).toHaveCount(3);
   await expect(rows.first().locator('time')).toHaveAttribute('data-time-zone', 'UTC');
   await expect(rows.first().locator('time')).toHaveAttribute('title', /UTC/);
-  await expect(rows.first().locator('.pr-commit-body')).not.toHaveAttribute('open', '');
-  await rows.first().getByLabel('Show commit message', { exact: true }).click();
-  await expect(rows.first().locator('pre')).toContainText('Safe text: <script> & "quoted".');
-  await expect(rows.first().locator('script')).toHaveCount(0);
+  await expect(rows.locator('details, pre, script')).toHaveCount(0);
+  await expect(rows.first()).not.toContainText('Safe text:');
+  await expect(rows.getByLabel('Show commit message', { exact: true })).toHaveCount(0);
   const copy = rows.first().getByRole('button', { name: 'Copy full SHA', exact: true });
   await copy.click();
   await expect(rows.first().getByRole('status')).toHaveText('Copied!');
@@ -69,8 +65,8 @@ test('PR commits group UTC committer dates, escape bodies, copy SHAs and remount
   const native = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
   const nativePage = await native.newPage();
   await nativePage.goto(page.url());
-  await nativePage.locator('.pr-commit-body > summary').first().click();
-  await expect(nativePage.locator('.pr-commit-body pre').first()).toBeVisible();
+  await expect(nativePage.locator('.pr-commit-subject')).toHaveText(await rows.locator('.pr-commit-subject').allTextContents());
+  await expect(nativePage.locator('.pr-commit-row details, .pr-commit-row pre')).toHaveCount(0);
   await native.close();
   await page.getByRole('link', { name: /^Conversation/ }).click();
   await expect(page).toHaveURL(/tab=discussion&version=1$/);
