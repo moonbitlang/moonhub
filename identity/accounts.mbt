@@ -491,26 +491,18 @@ pub async fn get_team_by_name_key(
 }
 
 ///|
+const TEAM_ROLE_QUERY : String = "SELECT role FROM team_member WHERE team_id = ? AND user_id = ?"
+
+///|
 pub async fn team_role(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team_id : Int64,
 ) -> String? {
   pool.with_client(client => {
-    if client.query_opt(
-        (
-          #|SELECT role AS role
-          #|FROM team_member
-          #|WHERE team_id = ?
-          #|  AND user_id = ?
-        ),
-        params=[team_id, actor.id],
-      )
-      is Some(row) {
-      Some(row.get_name("role"))
-    } else {
-      None
-    }
+    client
+    .query_opt(TEAM_ROLE_QUERY, params=[team_id, actor.id])
+    .map(row => row.get_name("role"))
   })
 }
 
@@ -520,14 +512,21 @@ pub async fn can_manage_team(
   actor : @domain.CurrentUser,
   team_id : Int64,
 ) -> Bool {
-  if actor.is_site_admin {
-    true
-  } else {
-    match team_role(pool, actor, team_id) {
-      Some("owner" | "admin") => true
-      _ => false
-    }
-  }
+  actor.is_site_admin ||
+  team_role(pool, actor, team_id) is Some("owner" | "admin")
+}
+
+///|
+pub async fn can_manage_team_tx(
+  tx : @database.DbTransaction,
+  actor : @domain.CurrentUser,
+  team_id : Int64,
+) -> Bool {
+  actor.is_site_admin ||
+  tx
+  .query_opt(TEAM_ROLE_QUERY, params=[team_id, actor.id])
+  .map(row => row.get_name("role"))
+  is Some("owner" | "admin")
 }
 
 ///|

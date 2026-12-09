@@ -9,6 +9,7 @@ pub async fn save_branch_rule(
   approvals : Int64,
   checks~ : Array[String] = [],
   allow_self_approval~ : Bool = false,
+  write_token? : String,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   require_branch_rule_manager(pool, actor, scope)
@@ -60,6 +61,14 @@ pub async fn save_branch_rule(
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
+      // A token can be revoked while the request waits for the body or lock.
+      if write_token is Some(token) {
+        let current = @identity.authenticate_access_token_tx(tx, token, "write")
+        guard current.id == actor.id &&
+          @identity.can_manage_team_tx(tx, current, scope.team_id) else {
+          raise @domain.Forbidden(message="team owner or admin required")
+        }
+      }
       let previous = required_result_strings(tx, scope.id, branch)
       let required = if protect { checks } else { [] }
       let changed = previous.length() != required.length() ||
@@ -158,6 +167,7 @@ pub async fn change_branch_rule(
   approvals : Int64,
   checks~ : Array[String] = [],
   allow_self_approval~ : Bool = false,
+  write_token? : String,
 ) -> Unit {
   require_branch_rule_manager(pool, actor, scope)
   @repository.with_repository_write(pool, root, actor, scope, (scope, git_dir) => {
@@ -171,6 +181,7 @@ pub async fn change_branch_rule(
       approvals,
       checks~,
       allow_self_approval~,
+      write_token?,
     )
   })
 }

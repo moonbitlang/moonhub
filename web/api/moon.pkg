@@ -16,6 +16,7 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/percent",
   "hackwaly/moonhub/web/dto",
   "hackwaly/moonhub/pipeline/runtime",
   "hackwaly/moonhub/pipeline/results",

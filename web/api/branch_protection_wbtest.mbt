@@ -107,6 +107,25 @@ async test "branch protection API enforces scopes and applies complete policies"
       "required_checks": [".github/workflows/other.yml"],
     }
     assert_eq(api_test_request(port, target, write, Some(replacement)).0, 200)
+    assert_eq(
+      api_test_request(
+        port,
+        target + "&branch=master",
+        write,
+        None,
+        verb=Delete,
+      ).0,
+      400,
+    )
+    assert_eq(
+      api_test_request(
+        port,
+        endpoint + "?branch=release%FFstable",
+        write,
+        Some(rule),
+      ).0,
+      400,
+    )
     let (_, replaced) = api_test_request(port, endpoint, read, None)
     assert_true(
       replaced
@@ -153,5 +172,46 @@ async test "branch protection API enforces scopes and applies complete policies"
         ],
       )
     })
+  })
+}
+
+///|
+async test "branch protection checks token revocation at the policy write" {
+  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let token = @identity.create_access_token(pool, alice, "writer", "write", 1)
+    let token_id = @identity.access_tokens(pool, alice)[0].id
+    let endpoint = "/repos/alice/demo/branch-protection"
+    let policy : Json = {
+      "required_approvals": "1",
+      "allow_self_approval": false,
+      "required_checks": [],
+    }
+    let authenticated = @async.Semaphore(1, initial_value=0)
+    @async.with_task_group(group => {
+      group.spawn_bg(() => {
+        // Observe the initial authentication before releasing the final body byte.
+        // This also works when the database suspends the request before reading.
+        while @identity.access_tokens(pool, alice)[0].last_used_at is None {
+          @async.sleep(10)
+        }
+        authenticated.release()
+      })
+      let (response, _) = @web_testkit.partial_body_request(
+        port,
+        "/-/api/v1" + endpoint + "?branch=master",
+        policy.stringify(),
+        {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + token,
+        },
+        authenticated,
+        () => @identity.revoke_access_token(pool, alice, token_id),
+      )
+      assert_eq(response.code, 401)
+    })
+    let read = @identity.create_access_token(pool, alice, "reader", "read", 1)
+    let (_, rules) = api_test_request(port, endpoint, read, None)
+    assert_true(rules is { "items": [], .. })
   })
 }

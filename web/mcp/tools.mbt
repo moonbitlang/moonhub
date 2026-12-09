@@ -631,6 +631,7 @@ async fn invoke_tool(
         approvals,
         allow_self_approval=self_approval,
         checks~,
+        write_token=token,
       )
       return { "branch": branch, "protected": protect }
     }
