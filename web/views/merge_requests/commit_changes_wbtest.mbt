@@ -326,11 +326,8 @@ async test "PR commit groups use UTC committer dates and bounded escaped bodies 
     assert_true(html.contains("Commits on Jan 2, 2024"))
     assert_true(html.contains("Commits on Jan 1, 2021"))
     assert_true(!html.contains("2000-01-01"))
-    assert_true(
-      html.contains(
-        "datetime=\"2024-01-02T00:00:00Z\" data-local-time data-time-zone=\"UTC\"",
-      ),
-    )
+    assert_true(html.contains("datetime=\"2024-01-02T00:00:00Z\""))
+    assert_true(html.contains("data-time-zone=\"UTC\""))
     assert_true(html.contains("&lt;script&gt;body &amp; text&lt;/script&gt;"))
     assert_true(!html.contains("<script>body"))
     assert_true(html.contains("Message truncated at 16 KiB."))

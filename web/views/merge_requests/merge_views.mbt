@@ -471,7 +471,7 @@ fn render_merge_detail(
       }
       if tab == "changes" {
         b <+
-          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=action_error)}"
+          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
       }
       if tab == "discussion" {
         b <+
@@ -644,7 +644,7 @@ fn render_merge_detail(
       }
       if tab == "discussion" {
         b <+
-          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=action_error)}"
+          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
         if editable {
           let action = if mr.status == "open" { "close" } else { "reopen" }
           b <+
