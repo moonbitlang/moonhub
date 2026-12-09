@@ -41,11 +41,20 @@ pub fn validate_server(
 
 ///|
 fn check_token(token : String) -> Unit raise CliError {
-  guard token.length() == 67 &&
-    token.has_prefix("mh_") &&
-    token[3:].iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
+  let prefix = if token.has_prefix("mh_") {
+    3
+  } else if token.has_prefix("mhr_") {
+    4
+  } else {
+    0
+  }
+  guard prefix > 0 &&
+    token.length() == prefix + 64 &&
+    token[prefix:]
+    .iter()
+    .all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
     raise Invalid(
-      "a valid mh_ access token is required; create one in Account > Access tokens, then use auth login --server SERVER --token-file FILE (see auth setup)",
+      "a valid MoonHub access token is required; create one in Account > Access tokens, then use auth login --server SERVER --token-file FILE (see auth setup)",
     )
   }
 }

@@ -3,7 +3,7 @@ async test "blob storage migration preserves legacy rows and journals cascade de
   @test_support.with_ssh_test_db(pool => {
     pool.with_client(client => {
       revert_comparison_schema(client)
-      revert_team_membership_invitation_schema(client)
+      revert_to_schema_65(client)
       client.batch_execute(
         (
           #|DROP TRIGGER pipeline_workflow_run_number_immutable;

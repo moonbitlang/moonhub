@@ -62,7 +62,7 @@ pub async fn push_mirror_action(@database.Database, String, @domain.CurrentUser,
 
 pub async fn push_mirrors(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[PushMirror]
 
-pub async fn read_repository_content(@database.Database, String, @domain.CurrentUser, @domain.RepoId, ContentRequest) -> @json.Json
+pub async fn read_repository_content(@database.Database, String, @domain.CurrentUser, RepositoryScope, ContentRequest) -> @json.Json
 
 pub async fn readable_repository_scope(@database.Database, @domain.CurrentUser?, @domain.RepoId) -> RepositoryScope
 
@@ -82,7 +82,7 @@ pub async fn recover_webhook_refs_locked(@database.Database, RepositoryScope, St
 
 pub fn repo_import_config_from_env() -> RepoImportConfig? raise
 
-pub async fn repository_details(@database.Database, String, @domain.CurrentUser, @domain.RepoId, SshAddressConfig) -> @domain.RepositoryDetails
+pub async fn repository_details(@database.Database, String, @domain.CurrentUser, @domain.RepoId, SshAddressConfig, expected_id? : Int64) -> @domain.RepositoryDetails
 
 pub async fn repository_job_source(@database.Database, @domain.CurrentUser, RepositoryJob, SshAddressConfig) -> SshImportSource?
 
@@ -92,7 +92,7 @@ pub async fn repository_reader_lock(String, Int64) -> @filelock.FileLock
 
 pub async fn repository_scope(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositoryScope
 
-pub async fn repository_scope_tx(@database.DbTransaction, @domain.CurrentUser, @domain.RepoId) -> RepositoryScope
+pub async fn repository_scope_tx(@database.DbTransaction, @domain.CurrentUser, @domain.RepoId, operation? : RepoOperation) -> RepositoryScope
 
 pub async fn repository_settings(@database.Database, @domain.CurrentUser, @domain.RepoId) -> RepositorySettings
 

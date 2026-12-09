@@ -1,4 +1,4 @@
--- MoonHub PostgreSQL baseline from logical SQLite schema 68.
+-- MoonHub PostgreSQL baseline from logical SQLite schema 69.
 -- App data is loaded separately.
 
 CREATE TABLE "user" (
@@ -1383,4 +1383,12 @@ CREATE TABLE pipeline_provider_environment (
   release_json TEXT CHECK (json_valid(release_json)),
   CHECK (current_environment_id IS NULL OR (current_environment_id<>id AND is_default=0))
 
+);
+
+
+CREATE TABLE delegated_access_token (
+  token_id BIGINT PRIMARY KEY,
+  parent_token_id BIGINT,
+  repository_id BIGINT,
+  CHECK (token_id <> parent_token_id)
 );

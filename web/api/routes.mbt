@@ -413,12 +413,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/repos/:owner/:repo/mrs",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (_, scope, _) = repository_api_actor(pool, req, "read")
       let status = req.query().get("status").unwrap_or("open")
       guard ["open", "closed", "merged"].contains(status) else {
         raise @domain.BadRequest(message="invalid MR status")
@@ -479,12 +474,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/repos/:owner/:repo/mrs/:number",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (actor, scope, _) = repository_api_actor(pool, req, "read")
       let mr = @collaboration.require_merge_request(
         pool,
         scope,
@@ -528,12 +518,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/repos/:owner/:repo/mrs/:number/discussions",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (actor, scope, _) = repository_api_actor(pool, req, "read")
       let mr = @collaboration.require_merge_request(
         pool,
         scope,
@@ -577,12 +562,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/repos/:owner/:repo/mrs/:number/diff",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (actor, scope, _) = repository_api_actor(pool, req, "read")
       let mr = @collaboration.require_merge_request(
         pool,
         scope,
@@ -617,7 +597,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
           page=@web_context.diff_page(req),
           file_id=req.query().get("file_id").unwrap_or(""),
         )
-        ignore(api_actor(pool, req, "read"))
+        ignore(repository_api_actor(pool, req, "read"))
         @repository.require_repository_read(pool, Some(actor), scope)
         if result is Object(fields) {
           fields.set("version", Json(selected.to_string()))
@@ -665,12 +645,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/repos/:owner/:repo/mrs/:number/checks",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (actor, scope, _) = repository_api_actor(pool, req, "read")
       let (version, checks, readiness) = @collaboration.observe_merge_checks(
         pool,
         actor,
@@ -944,12 +919,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/repos/:owner/:repo/issues",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (actor, scope, _) = repository_api_actor(pool, req, "read")
       let status = req.query().get("status").unwrap_or("open")
       guard ["open", "closed"].contains(status) else {
         raise @domain.BadRequest(message="invalid Issue status")
@@ -974,16 +944,16 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.post(
     "/repos/:owner/:repo/issues",
     api_handler(req => {
-      let actor = api_actor(pool, req, "write")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (actor, scope, bound) = repository_api_actor(pool, req, "write")
+      let delegated_token = bound.map(_ => api_bearer_token(req))
       let body = api_body(
         req,
         ["title", "description", "assignee"],
-        images=(pool, root, scope, actor),
+        images?=if bound is None {
+          Some((pool, root, scope, actor))
+        } else {
+          None
+        },
       )
       let id = @collaboration.create_issue(
         pool,
@@ -992,6 +962,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
         field(body, "title"),
         field(body, "description", fallback=""),
         number(field(body, "assignee", fallback="0"), zero=true),
+        delegated_token?,
       )
       @dto.issue_json(@collaboration.require_issue(pool, scope, id))
     }),
@@ -999,12 +970,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/repos/:owner/:repo/issues/:number",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (_, scope, _) = repository_api_actor(pool, req, "read")
       let issue = @collaboration.require_issue(
         pool,
         scope,
@@ -1031,12 +997,8 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.post(
     "/repos/:owner/:repo/issues/:number/:action",
     api_handler(req => {
-      let actor = api_actor(pool, req, "write")
-      let scope = @repository.repository_scope(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-      )
+      let (actor, scope, bound) = repository_api_actor(pool, req, "write")
+      let delegated_token = bound.map(_ => api_bearer_token(req))
       let issue = @collaboration.require_issue(
         pool,
         scope,
@@ -1049,7 +1011,11 @@ pub let api_module : @moonback.Module = Module(ctx => {
       let body = api_body(
         req,
         ["edit_version", "title", "description", "assignee", "body"],
-        images=(pool, root, scope, actor),
+        images?=if bound is None {
+          Some((pool, root, scope, actor))
+        } else {
+          None
+        },
       )
       @collaboration.mutate_issue(
         pool,
@@ -1069,6 +1035,7 @@ pub let api_module : @moonback.Module = Module(ctx => {
           zero=true,
         ),
         field(body, "body", fallback=""),
+        delegated_token?,
       )
       @dto.issue_json(@collaboration.require_issue(pool, scope, issue.number))
     }),

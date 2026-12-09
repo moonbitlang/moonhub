@@ -31,11 +31,45 @@ pub let repositories_api_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/repos/:owner/:repo",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
-      let repo = @web_context.repo_param(req)
+      let (actor, repo, bound) = repository_api_token(pool, req, "read")
       @dto.repository_json(
-        @repository.repository_details(pool, root, actor, repo, addresses),
+        @repository.repository_details(
+          pool,
+          root,
+          actor,
+          repo,
+          addresses,
+          expected_id?=bound,
+        ),
       )
+    }),
+  )
+  ctx.post(
+    "/repos/:owner/:repo/access-tokens",
+    api_handler(req => {
+      let token = api_bearer_token(req)
+      let repo = @web_context.repo_param(req)
+      let body = api_body(
+        req,
+        ["name", "permission", "minutes"],
+        body_limit=4096,
+      )
+      let permission = field(body, "permission")
+      let issued = @identity.issue_repository_token(
+        pool,
+        token,
+        repo,
+        field(body, "name"),
+        permission,
+        number(field(body, "minutes")),
+      )
+      {
+        "id": issued.id.to_string(),
+        "token": issued.token,
+        "repository": repo.path(),
+        "permission": permission,
+        "expires_at": issued.expires_at,
+      }
     }),
   )
   let protection = "/repos/:owner/:repo/branch-protection"
@@ -103,8 +137,7 @@ pub let repositories_api_module : @moonback.Module = Module(ctx => {
     ctx.get(
       "/repos/:owner/:repo/" + kind,
       api_handler(req => {
-        let actor = api_actor(pool, req, "read")
-        let repo = @web_context.repo_param(req)
+        let (actor, scope, _) = repository_api_actor(pool, req, "read")
         let query = req.query()
         let revision = query.get("ref")
         let path = query.get("path").unwrap_or("")
@@ -114,7 +147,7 @@ pub let repositories_api_module : @moonback.Module = Module(ctx => {
           "file" => File(revision, path)
           _ => Log(revision, page(req))
         }
-        @repository.read_repository_content(pool, root, actor, repo, request)
+        @repository.read_repository_content(pool, root, actor, scope, request)
       }),
     )
   }

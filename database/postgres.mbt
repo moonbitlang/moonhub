@@ -192,6 +192,10 @@ async fn initialize_postgres(pool : Database) -> Unit {
   let tables = @fs.read_file("db/postgres/tables.sql").text()
   let constraints = @fs.read_file("db/postgres/constraints.sql").text()
   let triggers = @fs.read_file("db/postgres/triggers.sql").text()
+  // The delegated token table uses SQL shared by both database backends.
+  let delegated_tokens = @fs.read_file(
+    "db/migrations/069_delegated_access_tokens.sql",
+  ).text()
   pool.with_client(client => {
     client.with_transaction(tx => {
       tx.batch_execute(
@@ -205,6 +209,13 @@ async fn initialize_postgres(pool : Database) -> Unit {
         tx.batch_execute(triggers)
         ignore(
           tx.execute("INSERT INTO moonhub_schema (version) VALUES ($1)", params=[
+            database_schema_version,
+          ]),
+        )
+      } else if current is Some(row) && (row.get_name("version") : Int64) == 68L {
+        tx.batch_execute(delegated_tokens)
+        ignore(
+          tx.execute("UPDATE moonhub_schema SET version = ?", params=[
             database_schema_version,
           ]),
         )

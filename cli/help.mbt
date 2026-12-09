@@ -21,7 +21,7 @@ fn option_description(name : String, group~ : String = "") -> String {
     "server" =>
       "MoonHub origin, e.g. https://moonhub.example; overrides saved server."
     "token-file" =>
-      "Private file containing an mh_ token; overrides MOONHUB_TOKEN and saved login."
+      "Private file containing an account or repository token; overrides MOONHUB_TOKEN and saved login."
     "repo" =>
       "Exact repository name as OWNER/NAME. Otherwise infer from origin matching the server."
     "rules-file" =>
@@ -94,6 +94,7 @@ fn option_description(name : String, group~ : String = "") -> String {
 ///|
 fn command_description(group : String, action : String) -> String {
   match (group, action) {
+    ("auth", "token") => "Issue a short-lived token for one repository."
     ("auth", "") => "Set up access tokens, sign in, check identity or sign out."
     ("repo", "") =>
       "Create repositories or inspect repository metadata and contents."
@@ -226,6 +227,8 @@ fn command_examples(group : String, action : String) -> String {
       setup_instructions("https://your-moonhub-server")
     ("auth", "status") =>
       "moonhub auth status --json\nMOONHUB_SERVER and MOONHUB_TOKEN can supply credentials without saving a login."
+    ("auth", "token") =>
+      "moonhub auth token create --repo OWNER/NAME --name review --permission read --minutes 60 --output /private/agent.token\nPass --repo or set MOONHUB_REPOSITORY for token issuance."
     ("auth", "logout") =>
       "moonhub auth logout\nServer-side revocation: open YOUR_SERVER/-/settings/tokens."
     ("repo", "create") =>

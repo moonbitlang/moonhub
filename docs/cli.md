@@ -105,6 +105,37 @@ are used only for their saved server origin. HTTPS is required by default;
 not followed with credentials. Requests have a 30-second deadline and bounded
 responses. Browser session cookies cannot authenticate the JSON API.
 
+## Issue a short-lived repository token
+
+Use an account token on a trusted runner to issue a token for a single
+repository. Pass only the new file to the agent.
+
+```sh
+moonhub auth token create --repo OWNER/NAME --name review \
+  --permission read --minutes 60 --output /private/agent.token --json
+moonhub repo file README.md --repo OWNER/NAME --token-file /private/agent.token
+```
+
+The CLI creates a new file with mode `0600` and reports metadata on stdout.
+The output path must not already exist. The token expires after 1–1440
+minutes, capped by its parent's expiry. Revoking the parent or deleting the
+repository invalidates the token. The token can also be revoked in
+**Account > Access tokens**. Its repository access still depends on the
+issuing account's current access.
+
+Repository tokens start with `mhr_`. They support repository metadata and
+content reads, MR reads, and issue reads. The `write` permission additionally
+allows issue mutations, with inline image uploads available only to account
+tokens. Use a repository token directly through `--token-file` or
+`MOONHUB_TOKEN`. Account sign-in, token issuance, MR mutations, repository
+administration, CI execution, HTTPS Git and MCP require their usual account
+credentials.
+
+`POST /-/api/v1/repos/OWNER/NAME/access-tokens` accepts `name`,
+`permission` (`"read"` or `"write"`), and `minutes` as a decimal string.
+It returns `id`, `repository`, `permission`, `expires_at` (UTC), and the
+one-time `token` value. Store that value privately.
+
 ## Repository and output
 
 Use `--repo OWNER/NAME` or `MOONHUB_REPOSITORY`. When omitted, the client checks

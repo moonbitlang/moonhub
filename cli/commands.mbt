@@ -229,6 +229,19 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
       setup_instructions(server),
     )
   }
+  if group == "auth" && action == "token" {
+    guard options.subcommand is Some(("create", token_options)) else {
+      raise Invalid("auth token create is required")
+    }
+    issue_repository_access_token(
+      matches,
+      token_options,
+      server,
+      token,
+      allow_http~,
+    )
+    return 0
+  }
   if group == "auth" {
     let user = request(server, token, "/user", None, allow_http~)
     if action == "login" {

@@ -4,7 +4,7 @@ const CLI_VERSION : String = "0.1.1"
 ///|
 fn command_groups() -> Array[(String, Array[String])] {
   [
-    ("auth", ["setup", "login", "status", "logout"]),
+    ("auth", ["setup", "login", "status", "logout", "token"]),
     ("api", []),
     ("repo", ["create", "view", "branches", "tree", "file", "log"]),
     ("ssh-key", ["add", "list", "delete"]),
@@ -249,6 +249,42 @@ fn command() -> @argparse.Command {
           []
         },
         subcommands=actions.map(action => {
+          if group == "auth" && action == "token" {
+            return @argparse.Command(
+              "token",
+              about=command_description(group, action),
+              arg_required_else_help=true,
+              subcommand_required=true,
+              subcommands=[
+                @argparse.Command(
+                  "create",
+                  about="Write a short-lived repository token to a new private file.",
+                  options=[
+                    @argparse.OptionArg(
+                      "name",
+                      about="Token name for the account's token list.",
+                      required=true,
+                    ),
+                    @argparse.OptionArg(
+                      "permission",
+                      about="read or write.",
+                      required=true,
+                    ),
+                    @argparse.OptionArg(
+                      "minutes",
+                      about="Lifetime from 1 to 1440 minutes.",
+                      required=true,
+                    ),
+                    @argparse.OptionArg(
+                      "output",
+                      about="New path to write the token; permissions are 0600.",
+                      required=true,
+                    ),
+                  ],
+                ),
+              ],
+            )
+          }
           let positional = match (group, action) {
             ("branch-protection", "set" | "remove") =>
               Some(("branch-name", "Exact Git branch name."))
