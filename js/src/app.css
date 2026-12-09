@@ -1361,7 +1361,7 @@ html[data-sidebar-collapsed="true"] .global-navigation-panel .nav-item { justify
 /* The comparison owns its controls, navigation, and two sticky levels. */
 moonhub-structured-diff { --workspace-top: 56px; --workspace-toolbar-height: 106px; --workspace-scroll-offset: calc(var(--workspace-top) + var(--workspace-toolbar-height) + 62px); }
 .workspace-diff { min-width: 0; }
-.workspace-toolbar { position: sticky; top: var(--workspace-top); z-index: 25; gap: 10px 20px; padding: 12px 16px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); box-shadow: 0 2px 6px #1f232808; font-size: 12px; }
+.workspace-toolbar { position: sticky; top: var(--workspace-top); z-index: 25; gap: 10px 12px; padding: 12px 16px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); box-shadow: 0 2px 6px #1f232808; font-size: 12px; }
 .workspace-toolbar-primary { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; margin-left: auto; min-width: 0; }
 .workspace-progress { margin-left: 0; color: var(--color-muted); white-space: nowrap; }
 .workspace-review-button { margin-left: 0; min-height: 30px; padding: 4px 14px; }
@@ -1429,10 +1429,10 @@ body:has(.mr-workspace[data-view="changes"]) .mr-workspace { grid-template-colum
   .workspace-stats, .workspace-viewed { font-size: 10px; }
   .workspace-file-header .workspace-copy { display: none; }
 }
-.workspace-comparison-controls { display: flex; flex-wrap: wrap; flex: 1 1 calc(100% - 220px); align-items: center; gap: 8px 18px; }
+.workspace-comparison-controls { display: flex; flex-wrap: wrap; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; }
 .workspace-comparison-control .mr-version-form { margin: 0; gap: 6px; font-size: 11px; }
 .workspace-comparison-control .mr-version-form label { font-size: 11px; }
-.workspace-comparison-control .mr-version-form select { width: auto; max-width: 300px; min-height: 28px; padding: 3px 24px 3px 7px; font-size: 11px; }
+.workspace-comparison-control .mr-version-form select { width: auto; min-width: 0; max-width: 220px; min-height: 28px; padding: 3px 24px 3px 7px; font-size: 11px; }
 @media (max-width: 800px) { .workspace-comparison-controls { gap: 8px; } .workspace-comparison-control .mr-version-form select { max-width: 150px; } }
 
 /* Inline review presentation. Conversation and Issue cards retain their layout. */
