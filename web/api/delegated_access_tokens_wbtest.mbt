@@ -95,6 +95,44 @@ async test "repository tokens restrict scope and stop working after parent revoc
 }
 
 ///|
+async fn partial_delegated_issue_request(
+  port : Int32,
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  child : @identity.IssuedRepositoryToken,
+  path : String,
+  body : String,
+  while_reading : async () -> Unit,
+) -> Int32 {
+  let authenticated = @async.Semaphore(1, initial_value=0)
+  @async.with_task_group(group => {
+    group.spawn_bg(() => {
+      // Observe authentication before letting the server receive the full body.
+      while @identity.access_tokens(pool, actor)
+            .iter()
+            .find_first(token => token.id == child.id)
+            .bind(token => token.last_used_at)
+            is None {
+        @async.sleep(10)
+      }
+      authenticated.release()
+    })
+    let (response, _) = @web_testkit.partial_body_request(
+      port,
+      path,
+      body,
+      {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + child.token,
+      },
+      authenticated,
+      while_reading,
+    )
+    response.code
+  })
+}
+
+///|
 async test "delegated issue writes recheck parent revocation after the request body" {
   @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
@@ -106,32 +144,18 @@ async test "delegated issue writes recheck parent revocation after the request b
     let child = @identity.issue_repository_token(
       pool, parent, repo, "agent", "write", 20L,
     )
-    let authenticated = @async.Semaphore(1, initial_value=0)
-    @async.with_task_group(group => {
-      group.spawn_bg(() => {
-        // Wait until the server authenticates the child before releasing the body.
-        while @identity.access_tokens(pool, alice)
-              .iter()
-              .find_first(token => token.id == child.id)
-              .bind(token => token.last_used_at)
-              is None {
-          @async.sleep(10)
-        }
-        authenticated.release()
-      })
-      let (response, _) = @web_testkit.partial_body_request(
+    assert_eq(
+      partial_delegated_issue_request(
         port,
+        pool,
+        alice,
+        child,
         "/-/api/v1/repos/alice/demo/issues",
         "{\"title\":\"must not be created\"}",
-        {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer " + child.token,
-        },
-        authenticated,
         () => @identity.revoke_access_token(pool, alice, parent_id),
-      )
-      assert_eq(response.code, 401)
-    })
+      ),
+      401,
+    )
     let read = @identity.create_access_token(
       pool, alice, "inspector", "read", 1,
     )
@@ -142,5 +166,73 @@ async test "delegated issue writes recheck parent revocation after the request b
       None,
     )
     assert_true(issues is { "items": [], .. })
+  })
+}
+
+///|
+async test "delegated issue edits recheck site administrator access before writing" {
+  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let writer = @identity.create_access_token(
+      pool, alice, "writer", "write", 1,
+    )
+    let issue = "/repos/alice/demo/issues/1"
+    let (status, _) = api_test_request(
+      port,
+      "/repos/alice/demo/issues",
+      writer,
+      Some({ "title": "Original title" }),
+    )
+    assert_eq(status, 200)
+
+    let admin = @identity.active_user_by_name(pool, "admin")
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "INSERT INTO team_member(team_id,user_id,role) VALUES (1,?,'member')",
+          params=[admin.id],
+        ),
+      )
+    })
+    let parent = @identity.create_access_token(
+      pool, admin, "issuer", "write", 1,
+    )
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let child = @identity.issue_repository_token(
+      pool, parent, repo, "agent", "write", 20L,
+    )
+    assert_eq(
+      partial_delegated_issue_request(
+        port,
+        pool,
+        admin,
+        child,
+        "/-/api/v1" + issue + "/edit",
+        "{\"title\":\"Changed title\",\"edit_version\":\"1\"}",
+        () => {
+          pool.with_client(client => {
+            ignore(
+              client.execute("UPDATE \"user\" SET is_site_admin=0 WHERE id=?", params=[
+                admin.id,
+              ]),
+            )
+          })
+        },
+      ),
+      403,
+    )
+    let (_, result) = api_test_request(port, issue, writer, None)
+    assert_true(
+      result is { "issue": { "title": String("Original title"), .. }, .. },
+    )
+    assert_eq(
+      api_test_request(
+        port,
+        issue + "/comment",
+        child.token,
+        Some({ "body": "Still a member" }),
+      ).0,
+      200,
+    )
   })
 }
