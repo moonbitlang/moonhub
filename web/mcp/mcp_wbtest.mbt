@@ -247,7 +247,7 @@ async test "MCP 2 discovery and tools work without initialization or connection 
     guard first is { "result": { "tools": Array(tools), .. }, .. } else {
       abort("missing tools")
     }
-    assert_eq(tools.length(), 39)
+    assert_eq(tools.length(), 42)
     assert_true(
       tools
       .iter()

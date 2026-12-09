@@ -9,19 +9,21 @@ pub async fn save_branch_rule(
   approvals : Int64,
   checks~ : Array[String] = [],
   allow_self_approval~ : Bool = false,
+  write_token? : String,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
-  guard @identity.can_manage_team(pool, actor, scope.team_id) else {
-    raise @domain.Forbidden(message="team owner or admin required")
+  require_branch_rule_manager(pool, actor, scope)
+  guard !branch.is_empty() &&
+    branch.length() <= 200 &&
+    !branch.contains_char('\u{0}') &&
+    (approvals == 0L || approvals == 1L) else {
+    raise @domain.BadRequest(message="invalid branch protection rule")
   }
   let (code, _) = @gitops.merge_git_command(git_dir, [
     "check-ref-format",
     "refs/heads/\{branch}",
   ])
-  guard code == 0 &&
-    !branch.is_empty() &&
-    branch.length() <= 200 &&
-    (approvals == 0L || approvals == 1L) else {
+  guard code == 0 else {
     raise @domain.BadRequest(message="invalid branch protection rule")
   }
   guard checks.length() <= 16 else {
@@ -59,9 +61,18 @@ pub async fn save_branch_rule(
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
+      // A token can be revoked while the request waits for the body or lock.
+      if write_token is Some(token) {
+        let current = @identity.authenticate_access_token_tx(tx, token, "write")
+        guard current.id == actor.id &&
+          @identity.can_manage_team_tx(tx, current, scope.team_id) else {
+          raise @domain.Forbidden(message="team owner or admin required")
+        }
+      }
       let previous = required_result_strings(tx, scope.id, branch)
-      let changed = previous.length() != checks.length() ||
-        previous.iter().any(path => !checks.contains(path))
+      let required = if protect { checks } else { [] }
+      let changed = previous.length() != required.length() ||
+        previous.iter().any(path => !required.contains(path))
       if protect {
         let _ = tx.execute(
           "INSERT INTO branch_rule (repository_id, branch, required_approvals, allow_self_approval) VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, branch) DO UPDATE SET required_approvals = excluded.required_approvals, allow_self_approval = excluded.allow_self_approval",
@@ -118,6 +129,60 @@ pub async fn save_branch_rule(
         ],
       )
     })
+  })
+}
+
+///|
+async fn require_branch_rule_manager(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+) -> Unit {
+  guard @identity.can_manage_team(pool, actor, scope.team_id) else {
+    raise @domain.Forbidden(message="team owner or admin required")
+  }
+}
+
+///|
+pub async fn managed_branch_rules(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+) -> Array[BranchRule] {
+  require_branch_rule_manager(pool, actor, scope)
+  let rules = branch_rules(pool, scope)
+  @repository.require_repository_read(pool, Some(actor), scope)
+  require_branch_rule_manager(pool, actor, scope)
+  rules
+}
+
+///|
+pub async fn change_branch_rule(
+  pool : @database.Database,
+  root : String,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+  branch : String,
+  protect : Bool,
+  approvals : Int64,
+  checks~ : Array[String] = [],
+  allow_self_approval~ : Bool = false,
+  write_token? : String,
+) -> Unit {
+  require_branch_rule_manager(pool, actor, scope)
+  @repository.with_repository_write(pool, root, actor, scope, (scope, git_dir) => {
+    save_branch_rule(
+      pool,
+      scope,
+      git_dir,
+      actor,
+      branch,
+      protect,
+      approvals,
+      checks~,
+      allow_self_approval~,
+      write_token?,
+    )
   })
 }
 
@@ -184,19 +249,22 @@ pub async fn branch_rules(
   scope : @repository.RepositoryScope,
 ) -> Array[BranchRule] {
   pool.with_client(client => {
-    let rows = client.query_all(
-      "SELECT branch, required_approvals, allow_self_approval FROM branch_rule WHERE repository_id = ? ORDER BY branch",
-      params=[scope.id],
-    )
-    [
-      for row in rows => {
-        {
-          branch: row.get_name("branch"),
-          required_approvals: row.get_name("required_approvals"),
-          allow_self_approval: row.get_name("allow_self_approval"),
-          checks: required_merge_checks(pool, scope, row.get_name("branch")),
+    client.with_transaction(tx => {
+      let rows = tx.query_all(
+        "SELECT branch, required_approvals, allow_self_approval FROM branch_rule WHERE repository_id = ? ORDER BY branch",
+        params=[scope.id],
+      )
+      [
+        for row in rows => {
+          let branch : String = row.get_name("branch")
+          {
+            branch,
+            required_approvals: row.get_name("required_approvals"),
+            allow_self_approval: row.get_name("allow_self_approval"),
+            checks: required_result_strings(tx, scope.id, branch),
+          }
         }
-      }
-    ]
+      ]
+    })
   })
 }

@@ -302,6 +302,18 @@ pub async fn run(args : ArrayView[String]) -> Int32 {
     }
   }
   let base = "/repos/" + repo
+  if group == "branch-protection" {
+    run_branch_protection(
+      action,
+      base,
+      matches,
+      options,
+      server,
+      token,
+      allow_http~,
+    )
+    return 0
+  }
   if group == "attachment" && action == "upload" {
     let path = required(matches, "file")
     guard @fs.kind(path, follow_symlink=false) is Regular &&

@@ -4,7 +4,7 @@ async fn api_test_request(
   path : String,
   token : String,
   body : Json?,
-  verb~ : @http.RequestMethod = Post,
+  verb? : @http.RequestMethod,
   prefix~ : String = "/-/api/v1",
 ) -> (Int32, Json) {
   let client = @http.Client("http://127.0.0.1:\{port}")
@@ -13,14 +13,15 @@ async fn api_test_request(
     "Authorization": "Bearer " + token,
     "Content-Type": "application/json",
   }
-  let response = if body is Some(body) {
-    client
-    ..request(verb, prefix + path, extra_headers=headers)
-    ..write(body.stringify())
-    .end_request()
-  } else {
-    client.get(prefix + path, extra_headers=headers)
+  client.request(
+    verb.unwrap_or(if body is Some(_) { Post } else { Get }),
+    prefix + path,
+    extra_headers=headers,
+  )
+  if body is Some(body) {
+    client.write(body.stringify())
   }
+  let response = client.end_request()
   assert_eq(response.headers.get("cache-control"), Some("no-store"))
   (response.code, @json.parse(client.read_all().text()))
 }

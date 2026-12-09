@@ -109,6 +109,12 @@ const server = http.createServer(async (request, response) => {
     response.end(JSON.stringify({ content: 'fixture\n', encoding: 'utf-8' }));
   } else if (request.url === repositoryPrefix + '/commits?page=1') {
     response.end(JSON.stringify({ items: [{ sha: 'a'.repeat(40), subject: 'Initial commit' }], has_more: false }));
+  } else if (request.url === repositoryPrefix + '/branch-protection') {
+    assert.equal(request.method, 'GET');
+    response.end(JSON.stringify({ items: [] }));
+  } else if (request.url === repositoryPrefix + '/branch-protection?branch=release%2Fstable') {
+    assert.ok(['POST', 'DELETE'].includes(request.method));
+    response.end(JSON.stringify({ branch: 'release/stable', protected: request.method === 'POST' }));
   } else if (request.url === '/-/api/v1/repos/fixture/failed') {
     response.end(JSON.stringify(repository('failed', 'failed')));
   } else if (request.url === '/-/api/v1/user/ssh-keys' && request.method === 'POST') {
@@ -321,6 +327,22 @@ async function main() {
   assert.equal((await cli([...fileArgs, ...connection.slice(0, -1)])).stdout, 'fixture\n');
   const log = await cli(['repo', 'log', ...connection]);
   assert.equal(JSON.parse(log.stdout).items[0].subject, 'Initial commit');
+  const ruleFile = path.join(temp, 'branch-policy.json');
+  const rule = { required_approvals: '1', allow_self_approval: false, required_checks: [] };
+  const setRule = ['branch-protection', 'set', 'release/stable', '--rules-file', ruleFile, ...connection];
+  const beforeRule = requests.length;
+  fs.writeFileSync(ruleFile, '[');
+  assert.equal(JSON.parse((await cli(setRule, 2)).stderr).error.code, 'invalid_input');
+  assert.equal(requests.length, beforeRule);
+  fs.writeFileSync(ruleFile, JSON.stringify(rule));
+  assert.deepEqual(JSON.parse((await cli(setRule)).stdout), { branch: 'release/stable', protected: true });
+  assert.deepEqual(JSON.parse(requests.at(-1).body), rule);
+  assert.equal(requests.at(-1).method, 'POST');
+  const removedRule = await cli(['branch-protection', 'remove', 'release/stable', ...connection]);
+  assert.deepEqual(JSON.parse(removedRule.stdout), { branch: 'release/stable', protected: false });
+  assert.equal(requests.at(-1).method, 'DELETE');
+  assert.equal(requests.at(-1).body, '');
+  assert.deepEqual(JSON.parse((await cli(['branch-protection', 'list', ...connection])).stdout), { items: [] });
   const keyFile = path.join(temp, 'key.pub');
   fs.writeFileSync(keyFile, '-----BEGIN OPENSSH PRIVATE KEY-----\nfixture\n');
   const beforeKey = requests.length;

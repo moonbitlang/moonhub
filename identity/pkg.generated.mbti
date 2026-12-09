@@ -26,6 +26,8 @@ pub async fn authenticate_user(@database.Database, String, String) -> LoginResul
 
 pub async fn can_manage_team(@database.Database, @domain.CurrentUser, Int64) -> Bool
 
+pub async fn can_manage_team_tx(@database.DbTransaction, @domain.CurrentUser, Int64) -> Bool
+
 pub async fn create_access_token(@database.Database, @domain.CurrentUser, String, String, Int32) -> String
 
 pub async fn create_invitation_session_token(@database.DbTransaction, Int64) -> String raise @moondb.DbError

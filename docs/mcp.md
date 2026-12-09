@@ -103,8 +103,8 @@ repository access. Tool names have the prefix `moonhub_`:
 
 | Permission | Tool suffixes |
 | --- | --- |
-| `read` | `get_user`, `list_repositories`, `get_repository`, `list_repository_branches`, `get_repository_tree`, `get_repository_file`, `list_repository_commits`, `list_merge_requests`, `get_merge_request`, `get_merge_request_diff`, `get_merge_request_checks`, `list_merge_discussions`, `list_issues`, `get_issue`, `list_runs`, `get_run`, `get_run_logs`, `list_inbox` |
-| `write` | `create_repository`, `mark_notification_read`, `create_issue`, `comment_issue`, `edit_issue`, `close_issue`, `reopen_issue`, `create_merge_request`, `comment_merge_request`, `edit_merge_request`, `reply_merge_discussion`, `resolve_merge_discussion`, `reopen_merge_discussion` |
+| `read` | `get_user`, `list_repositories`, `get_repository`, `list_branch_protection`, `list_repository_branches`, `get_repository_tree`, `get_repository_file`, `list_repository_commits`, `list_merge_requests`, `get_merge_request`, `get_merge_request_diff`, `get_merge_request_checks`, `list_merge_discussions`, `list_issues`, `get_issue`, `list_runs`, `get_run`, `get_run_logs`, `list_inbox` |
+| `write` | `create_repository`, `set_branch_protection`, `remove_branch_protection`, `mark_notification_read`, `create_issue`, `comment_issue`, `edit_issue`, `close_issue`, `reopen_issue`, `create_merge_request`, `comment_merge_request`, `edit_merge_request`, `reply_merge_discussion`, `resolve_merge_discussion`, `reopen_merge_discussion` |
 | `execute` | `create_run`, `rerun_run`, `cancel_run`, `approve_merge_checks` |
 | `merge` | `merge_merge_request` |
 
@@ -120,6 +120,13 @@ Optional `visibility` accepts `public` or `private` and defaults to `private`.
 Use `moonhub_get_repository` with the same path to wait for `state: "ready"`
 before pushing to `clone_url`. The response includes the Git `default_branch`
 when available. Namespace managers can inspect pending, running or failed jobs.
+
+The branch protection tools require repository team owner or administrator
+access. `moonhub_list_branch_protection` takes `repository`. The set and remove
+tools also require the exact `branch`. Setting replaces the entire rule and
+requires `required_approvals`, `allow_self_approval` and `required_checks`.
+See [Manage branch protection](cli.md#manage-branch-protection) for the policy
+fields and selector syntax.
 
 The four repository content tools accept `repository` in `owner/name` form.
 Tree, file and commit reads accept an optional `ref`. The tree defaults to

@@ -137,6 +137,19 @@ async function main() {
   });
   assert.deepEqual(cli(['repo', 'log', '--ref', reviewHead], reader).items.map(item => item.sha), [source, initial]);
   git(['update-ref', 'refs/heads/feature', source, initial]);
+  const ruleFile = path.join(temp, 'branch-policy.json');
+  const rule = { required_approvals: '1', allow_self_approval: false, required_checks: ['.github/workflows/build.yml'] };
+  fs.writeFileSync(ruleFile, JSON.stringify(rule));
+  const setRule = ['branch-protection', 'set', 'release/stable', '--rules-file', ruleFile];
+  assert.equal(JSON.parse(cli(setRule, reader, 1).stderr).error.code, 'forbidden');
+  assert.deepEqual(cli(setRule), { branch: 'release/stable', protected: true });
+  assert.deepEqual(cli(['branch-protection', 'list'], reader).items, [{ branch: 'release/stable', ...rule }]);
+  const replacement = { required_approvals: '0', allow_self_approval: true, required_checks: [] };
+  fs.writeFileSync(ruleFile, JSON.stringify(replacement));
+  cli(setRule);
+  assert.deepEqual(cli(['branch-protection', 'list'], reader).items, [{ branch: 'release/stable', ...replacement }]);
+  assert.deepEqual(cli(['branch-protection', 'remove', 'release/stable']), { branch: 'release/stable', protected: false });
+  assert.deepEqual(cli(['branch-protection', 'list'], reader).items, []);
   if (process.argv.includes('--repository-only')) {
     await repositoryAcceptance(base, cliEnv, write, tokenFile);
     return;

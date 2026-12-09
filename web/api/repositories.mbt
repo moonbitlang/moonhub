@@ -38,6 +38,67 @@ pub let repositories_api_module : @moonback.Module = Module(ctx => {
       )
     }),
   )
+  let protection = "/repos/:owner/:repo/branch-protection"
+  ctx.get(
+    protection,
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let scope = @repository.repository_scope(
+        pool,
+        actor,
+        @web_context.repo_param(req),
+      )
+      {
+        "items": @collaboration.managed_branch_rules(pool, actor, scope).map(
+          @dto.branch_rule_json,
+        ),
+      }
+    }),
+  )
+  for protect in [true, false] {
+    ctx.add_route(
+      if protect {
+        Post
+      } else {
+        Delete
+      },
+      protection,
+      api_handler(req => {
+        let write_token = api_bearer_token(req)
+        let actor = @identity.authenticate_access_token(
+          pool, write_token, "write",
+        )
+        let scope = @repository.repository_scope(
+          pool,
+          actor,
+          @web_context.repo_param(req),
+        )
+        let branch = branch_protection_target(req.search)
+        let (approvals, self_approval, checks) = if protect {
+          @dto.branch_rule_requirements(
+            api_body(req, [
+              "required_approvals", "allow_self_approval", "required_checks",
+            ]),
+          )
+        } else {
+          (0L, false, [])
+        }
+        @collaboration.change_branch_rule(
+          pool,
+          root,
+          actor,
+          scope,
+          branch,
+          protect,
+          approvals,
+          allow_self_approval=self_approval,
+          checks~,
+          write_token~,
+        )
+        { "branch": branch, "protected": protect }
+      }),
+    )
+  }
   for kind in ["branches", "tree", "file", "commits"] {
     ctx.get(
       "/repos/:owner/:repo/" + kind,
@@ -58,3 +119,19 @@ pub let repositories_api_module : @moonback.Module = Module(ctx => {
     )
   }
 })
+
+///|
+fn branch_protection_target(search : StringView?) -> String raise {
+  guard search is Some(query) &&
+    !query.contains("&") &&
+    query.strip_prefix("branch=") is Some(encoded) else {
+    raise @domain.BadRequest(
+      message="exactly one branch query parameter is required",
+    )
+  }
+  // General query parsing can replace invalid UTF-8 with a valid ref character.
+  let encoded = encoded.to_owned().replace_all(old="+", new=" ")
+  @utf8.decode(@percent.decode_to_bytes(encoded)) catch {
+    _ => raise @domain.BadRequest(message="invalid branch query encoding")
+  }
+}
