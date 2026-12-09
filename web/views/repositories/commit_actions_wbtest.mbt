@@ -70,7 +70,8 @@ async test "repository home shows each workflow's latest run on the default bran
       port, href, cookie,
     )
     assert_eq(detail.code, 200)
-    assert_true(detail_body.contains("<h1>Build and test</h1>"))
+    assert_true(detail_body.contains("<span>Build and test</span>"))
+    assert_true(detail_body.contains("data-run-summary"))
     for
       route in [
         "/alice/demo?rev=pipeline", "/alice/demo/tree/release/stable/.github",

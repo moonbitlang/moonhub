@@ -163,6 +163,9 @@ async fn revert_comparison_schema(client : DbClient) -> Unit {
 
 ///|
 async fn revert_to_schema_65(client : DbClient) -> Unit {
+  client.batch_execute(
+    "ALTER TABLE pipeline_step DROP COLUMN started_at_ms; ALTER TABLE pipeline_step DROP COLUMN finished_at_ms; ALTER TABLE pipeline_job_attempt DROP COLUMN finished_at_ms;",
+  )
   client.batch_execute("DROP TABLE delegated_access_token")
   client.batch_execute(
     "DROP TRIGGER pipeline_provider_environment_history_immutable; DROP TRIGGER pipeline_provider_environment_history_owner; DROP TRIGGER pipeline_provider_environment_limit; DROP INDEX pipeline_provider_environment_name; DROP INDEX pipeline_provider_environment_history; ALTER TABLE pipeline_worker DROP COLUMN environment_protocol; ALTER TABLE pipeline_worker DROP COLUMN prepared_environments_json;",
