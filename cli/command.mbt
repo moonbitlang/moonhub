@@ -252,7 +252,7 @@ fn command() -> @argparse.Command {
           if group == "auth" && action == "token" {
             return @argparse.Command(
               "token",
-              about="Issue a short-lived token for one repository.",
+              about=command_description(group, action),
               arg_required_else_help=true,
               subcommand_required=true,
               subcommands=[

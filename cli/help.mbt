@@ -94,6 +94,7 @@ fn option_description(name : String, group~ : String = "") -> String {
 ///|
 fn command_description(group : String, action : String) -> String {
   match (group, action) {
+    ("auth", "token") => "Issue a short-lived token for one repository."
     ("auth", "") => "Set up access tokens, sign in, check identity or sign out."
     ("repo", "") =>
       "Create repositories or inspect repository metadata and contents."

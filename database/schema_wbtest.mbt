@@ -14,8 +14,8 @@ async test "empty database initializes the complete baseline and repeats safely"
       )
       for
         (kind, count) in [
-          ("table", 118L),
-          ("index", 92L),
+          ("table", 119L),
+          ("index", 94L),
           ("view", 12L),
           ("trigger", 73L),
         ] {
@@ -162,7 +162,8 @@ async fn revert_comparison_schema(client : DbClient) -> Unit {
 }
 
 ///|
-async fn revert_team_membership_invitation_schema(client : DbClient) -> Unit {
+async fn revert_to_schema_65(client : DbClient) -> Unit {
+  client.batch_execute("DROP TABLE delegated_access_token")
   client.batch_execute(
     "DROP TRIGGER pipeline_provider_environment_history_immutable; DROP TRIGGER pipeline_provider_environment_history_owner; DROP TRIGGER pipeline_provider_environment_limit; DROP INDEX pipeline_provider_environment_name; DROP INDEX pipeline_provider_environment_history; ALTER TABLE pipeline_worker DROP COLUMN environment_protocol; ALTER TABLE pipeline_worker DROP COLUMN prepared_environments_json;",
   )
@@ -185,7 +186,7 @@ async fn revert_team_membership_invitation_schema(client : DbClient) -> Unit {
 async test "team membership migration preserves an outstanding account invitation" {
   @test_support.with_ssh_test_db(pool => {
     pool.with_client(client => {
-      revert_team_membership_invitation_schema(client)
+      revert_to_schema_65(client)
       client.batch_execute(
         (
           #|PRAGMA user_version=65;
@@ -235,7 +236,7 @@ async test "workflow run number migration ranks original runs and copies their n
   @test_support.with_ssh_test_db(pool => {
     pool.with_client(client => {
       revert_comparison_schema(client)
-      revert_team_membership_invitation_schema(client)
+      revert_to_schema_65(client)
       client.batch_execute(
         "DROP VIEW pipeline_provider_job_environment;" + legacy_views.to_owned(),
       )
