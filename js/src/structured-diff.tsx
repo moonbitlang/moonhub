@@ -934,11 +934,6 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   return <section className={`structured-diff workspace-diff ${wrap ? "wrap" : "nowrap"}`}>
     <div className="structured-toolbar workspace-toolbar" ref={toolbarRef}>
       {comparisonControls.length > 0 && <div className="workspace-comparison-controls">{comparisonControls.map((form, i) => <ServerNode key={i} node={form} className="workspace-comparison-control" />)}</div>}
-      <div className="workspace-toolbar-primary">
-        <button type="button" ref={drawerButton} className="workspace-drawer-button secondary-button" aria-expanded={drawer} aria-controls="workspace-files" onClick={() => setDrawer(true)}>Files</button>
-        {!!host.dataset.viewedUrl && <span className="workspace-progress">{Object.values(progress).filter(value => value.viewed).length} / {manifest.total_files ?? ordered.length} viewed</span>}
-        {host.dataset.viewedUrl && canReview && <button className="workspace-review-button" type="button" data-review-open>Review</button>}
-      </div>
       <div className="structured-toolbar-group" role="group" aria-label="Comparison options">
         <div className="structured-segmented" role="group" aria-label="Diff algorithm">{([["line", "Line"], ["lexical", "Token"], ["ast", "AST"]] as const).map(([mode, label]) => <button type="button" key={mode} aria-pressed={options.mode === mode} onClick={() => { if (mode !== options.mode) changeOptions({ ...options, mode }); }}>{label}</button>)}</div>
         <div className="structured-segmented" role="group" aria-label="Diff layout">{([true, false] as const).map(value => <button type="button" key={String(value)} aria-pressed={unified === value} onClick={() => { setUnified(value); setNotice(`${value ? "Unified" : "Split"} layout. ${wrap ? "Lines wrap." : "Lines scroll horizontally."}`); }}>{value ? "Unified" : "Split"}</button>)}</div>
@@ -949,6 +944,11 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         <label><input type="checkbox" checked={wrap} onChange={event => { setWrap(event.target.checked); setNotice(event.target.checked ? "Lines wrap to fit the view." : "Lines scroll horizontally; Split sides scroll independently."); }} />Wrap lines</label>
       </div>
       <div className="structured-toolbar-group structured-change-navigation" role="group" aria-label="Change navigation"><button type="button" className="secondary-button" disabled={navigationBusy || !complete} onClick={() => { void jumpChange(-1); }}>Previous change</button><button type="button" className="secondary-button" disabled={navigationBusy || !complete} onClick={() => { void jumpChange(1); }}>Next change</button></div>
+      <div className="workspace-toolbar-primary">
+        <button type="button" ref={drawerButton} className="workspace-drawer-button secondary-button" aria-expanded={drawer} aria-controls="workspace-files" onClick={() => setDrawer(true)}>Files</button>
+        {!!host.dataset.viewedUrl && <span className="workspace-progress">{Object.values(progress).filter(value => value.viewed).length} / {manifest.total_files ?? ordered.length} viewed</span>}
+        {host.dataset.viewedUrl && canReview && <button className="workspace-review-button" type="button" data-review-open>Review</button>}
+      </div>
     </div>
     <p role="status" className="workspace-notice">{notice}{notice.includes("discussions") && <button type="button" onClick={() => { void loadDiscussions(active); }}>Retry discussions</button>}</p>
     <div className="workspace-columns">
