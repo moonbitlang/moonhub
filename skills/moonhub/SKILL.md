@@ -1,0 +1,77 @@
+---
+name: moonhub
+description: Use MoonHub's collaboration client for repositories, issues, merge requests, CI, notifications, releases, secrets, webhooks, and SSH keys.
+---
+
+# MoonHub
+
+Use this skill when the user asks you to work with a MoonHub service. It covers
+the remote collaboration product. Development of the MoonHub source repository
+itself uses GitHub and its repository instructions.
+
+## Choose an interface
+
+- If MoonHub MCP tools are already configured in the agent, use those tools and
+  follow their schemas and descriptions. For the MoonHub development service,
+  the endpoint is `https://moonhub-dev.mooncakes.io/-/mcp`; credentials belong
+  in the agent's secret store.
+- Otherwise, use the published remote client with a current MoonBit toolchain:
+
+  ```sh
+  moonx hackwaly/moonhub/cmd/moonhub@latest --help
+  ```
+
+  Add the selected subcommand after the module reference. Read its `--help`
+  before choosing mutation options. Use the native `moonhub` executable for
+  server, runner, and administration commands that are not part of the remote
+  client.
+- Do not handcraft MCP requests when a configured MoonHub MCP integration is
+  available.
+
+Choose the command group from the task. Use `repo` to list repositories and
+read branches, trees, files, or commit history. Use `issue` for issue queries
+and updates, `mr` for merge requests and reviews, `ci` for pipeline runs and
+logs, and `inbox` for assigned work and notifications. The client also has
+groups for releases, attachments, webhooks, secrets, variables, and SSH keys.
+Check the relevant group or subcommand's `--help` for exact arguments and
+available operations.
+
+## Authentication and repository selection
+
+- Check existing credentials with `moonhub auth status --json` before asking the
+  user to configure access. For the published client, prefix the command with
+  `moonx hackwaly/moonhub/cmd/moonhub@latest`.
+- If sign-in is needed, direct the user to create a token under **Account >
+  Access tokens** on their MoonHub server, then use `auth setup` and `auth login`
+  with a private token file. Automation can use `MOONHUB_SERVER` and
+  `MOONHUB_TOKEN` from the agent's secret store.
+- Never ask the user to paste a token into chat, a prompt, or repository files.
+  Do not print token values. HTTPS is required by default. Use `--allow-http`
+  only for a trusted local development server when the user requests it.
+- Use the exact `OWNER/NAME` repository identifier. Pass `--repo` when the
+  current repository cannot be safely matched to the configured MoonHub server.
+
+## Permissions and mutations
+
+Token scopes are `read`, `write`, `execute`, `merge`, and `ssh`. `execute` and
+`merge` are separate permissions. A token does not grant repository roles or
+manager access. Let the server enforce the authenticated account's current
+permissions, and report authorization failures without trying another identity
+or credential.
+
+Only perform a write, CI execution, cancellation, SSH-key change, or merge when
+the user's request authorizes that action. For merge requests, inspect the
+current request and checks first. Merging requires manager access, passing
+branch rules, and the current version expected by the CLI or MCP tool. Creating
+an MR does not approve its CI checks. Reload current state after a stale-version
+error, then decide whether the requested action still applies.
+
+Use the CLI or MCP tool's structured output to confirm whether a requested
+operation completed. For CI runs, check the terminal conclusion rather than
+assuming that a created or queued run succeeded.
+
+## Further documentation
+
+- [CLI setup, authentication, and commands](https://github.com/moonbitlang/moonhub/blob/development/docs/cli.md)
+- [MCP endpoint, tools, and permissions](https://github.com/moonbitlang/moonhub/blob/development/docs/mcp.md)
+- [Collaboration behavior and authorization](https://github.com/moonbitlang/moonhub/blob/development/docs/collaboration.md)

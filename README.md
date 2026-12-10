@@ -32,6 +32,34 @@ assigned Issues and collaboration updates. Email reminders are optional. See
 See [package boundaries, dependency injection and tests](docs/architecture.md)
 for the source layout and module initialization rules.
 
+## Use MoonHub with an AI agent
+
+Install the MoonHub skill from Mooncakes, then paste this prompt into your
+agent. The agent should install the complete skill directory in the skill
+location supported by its host and verify that it can load the skill.
+
+```text
+Install and enable the MoonHub skill `hackwaly/moonhub@0.1.0` from Mooncakes.
+
+Use the Mooncakes Skills CLI to download the complete release with
+`moonx moonbit-community/skills download hackwaly/moonhub@0.1.0 --extract <new-skill-directory>`.
+Choose a new destination under a personal or workspace skill directory that
+this agent actually loads, and replace `<new-skill-directory>` with that path.
+Preserve all files in the downloaded directory. If the release is already
+installed, verify its version and leave the matching installation in place.
+
+Read the installed `SKILL.md`, follow the host's normal skill reload procedure,
+and verify that the MoonHub skill is available. Report the installed version
+and path. Do not ask me to paste MoonHub access tokens into chat. If Mooncakes
+CLI access or this agent's skill support is unavailable, explain what is needed
+instead of claiming the skill is installed.
+```
+
+The skill uses the published MoonHub client at
+`moonx hackwaly/moonhub/cmd/moonhub@latest` and the development MCP endpoint at
+`https://moonhub-dev.mooncakes.io/-/mcp`. See [MoonHub skill source](skills/moonhub/SKILL.md)
+and [CLI setup and commands](docs/cli.md).
+
 Pipelines provide immutable run snapshots, DAG scheduling, Docker/ASG providers,
 bounded source checkout and MR checks. Downloaded JavaScript/composite actions,
 runtime expressions and file commands are supported within a bounded GitHub

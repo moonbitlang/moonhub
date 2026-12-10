@@ -107,10 +107,48 @@ jobs:
             -H 'Accept: application/vnd.github.raw+json' > "$baseline"
           node scripts/check-mooncakes-version.cjs --detect-bump "$baseline"
 
+  mooncakes-skill-bump:
+    name: Detect Mooncakes skill version bump
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Compare skill version with the pre-push production SHA
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_PRODUCTION_SHA: ${{ github.event.before }}
+        run: |
+          baseline="$RUNNER_TEMP/production-moonhub-skill.version"
+          error="$RUNNER_TEMP/production-moonhub-skill.error"
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/contents/skills/moonhub.version?ref=$PREVIOUS_PRODUCTION_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > "$baseline" 2> "$error"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if rg -q 'HTTP 404' "$error"; then
+              : > "$baseline"
+            else
+              cat "$error" >&2
+              exit "$status"
+            fi
+          fi
+          node scripts/check-mooncakes-skill-version.cjs --detect-bump "$baseline"
+
   publish-mooncakes:
     name: Publish to Mooncakes
-    needs: [deploy, mooncakes-bump]
-    if: needs.deploy.outputs.deployed == 'true' && needs.mooncakes-bump.outputs.publish == 'true'
+    needs: [deploy, mooncakes-bump, mooncakes-skill-bump]
+    if: needs.deploy.outputs.deployed == 'true' && (needs.mooncakes-bump.outputs.publish == 'true' || needs.mooncakes-skill-bump.outputs.publish == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -162,3 +200,36 @@ jobs:
           printf '%s' "$MOONCAKES_CREDENTIALS" > "$credentials"
           unset MOONCAKES_CREDENTIALS
           moon publish
+      - name: Check published skill version
+        id: skill-release
+        if: needs.mooncakes-skill-bump.outputs.publish == 'true'
+        working-directory: ${{ runner.temp }}/mooncakes-source
+        run: |
+          registry="$RUNNER_TEMP/mooncakes-skills.json"
+          moonx moonbit-community/skills list --json > "$registry"
+          node scripts/check-mooncakes-skill-version.cjs --check-registry "$registry"
+      - name: Verify an existing skill release
+        if: steps.skill-release.outputs.already_published == 'true'
+        working-directory: ${{ runner.temp }}/mooncakes-source
+        run: |
+          version=$(cat skills/moonhub.version)
+          moonx moonbit-community/skills download "hackwaly/moonhub@$version" \
+            --extract "$RUNNER_TEMP/published-moonhub-skill"
+          diff -ru skills/moonhub "$RUNNER_TEMP/published-moonhub-skill"
+      - name: Publish skill
+        if: needs.mooncakes-skill-bump.outputs.publish == 'true' && steps.skill-release.outputs.publish == 'true'
+        working-directory: ${{ runner.temp }}/mooncakes-source
+        env:
+          MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
+        run: |
+          if [ -z "$MOONCAKES_CREDENTIALS" ]; then
+            echo '::error::Set the MOONCAKES_CREDENTIALS secret in the production environment'
+            exit 1
+          fi
+          credentials="$MOON_HOME/credentials.json"
+          trap 'rm -f "$credentials"' EXIT
+          install -m 600 /dev/null "$credentials"
+          printf '%s' "$MOONCAKES_CREDENTIALS" > "$credentials"
+          unset MOONCAKES_CREDENTIALS
+          version=$(cat skills/moonhub.version)
+          moonx moonbit-community/skills publish skills/moonhub --version "$version" --moon-home "$MOON_HOME"

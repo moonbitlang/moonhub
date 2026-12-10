@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const { checkMooncakesVersion } = require('./check-mooncakes-version.cjs');
+const { checkBump: checkMooncakesSkillBump, checkRegistry: checkMooncakesSkillRegistry } = require('./check-mooncakes-skill-version.cjs');
 
 const root = path.resolve(__dirname, '..');
 const ci = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
@@ -63,6 +64,41 @@ test('a version unchanged from production skips Mooncakes while a bump must clea
   const fetchHistory = async () => Response.json({ module: mooncakesModule, versions: [{ version: '0.1.3' }] });
   await assert.rejects(checkMooncakesVersion(moonManifest('0.1.3'), fetchHistory, { productionManifest }), /must be newer than 0\.1\.3/);
   assert.equal((await checkMooncakesVersion(moonManifest('0.1.4'), fetchHistory, { productionManifest })).publish, true);
+});
+
+test('Mooncakes skill releases use immutable SemVer versions and detect publication retries', () => {
+  assert.equal(checkMooncakesSkillBump('0.1.0', '').publish, true);
+  assert.equal(checkMooncakesSkillBump('0.1.0', '0.1.0').publish, false);
+  assert.equal(checkMooncakesSkillBump('0.1.1', '0.1.0').publish, true);
+  assert.throws(() => checkMooncakesSkillBump('0.1.0+build', '0.1.0'), /higher SemVer precedence/);
+  assert.throws(() => checkMooncakesSkillBump('0.1.0', '0.1.1'), /higher SemVer precedence than production version/);
+
+  const registry = [{ owner: 'Hackwaly', name: 'moonhub', version: '0.1.0' }];
+  assert.deepEqual(checkMooncakesSkillRegistry('0.1.0', registry), {
+    publish: false, alreadyPublished: true, message: 'hackwaly/moonhub@0.1.0 is already published',
+  });
+  assert.equal(checkMooncakesSkillRegistry('0.1.1', registry).publish, true);
+  assert.throws(() => checkMooncakesSkillRegistry('0.1.0+build', registry), /must be newer than published version/);
+  assert.throws(() => checkMooncakesSkillRegistry('0.0.9', registry), /must be newer than published version/);
+});
+
+test('Mooncakes skill CI validates registry history before production publication', () => {
+  const versionJob = ci.match(/^  mooncakes-version:\n([\s\S]*?)(?=^  required:)/m)?.[1];
+  assert.ok(versionJob);
+  assert.match(versionJob, /Install pinned MoonBit toolchain[\s\S]*deploy\/install-moonbit\.sh/);
+  assert.match(versionJob, /moonx moonbit-community\/skills list --json[\s\S]*--detect-bump "\$skill_baseline"[\s\S]*--check-registry "\$registry"/);
+  assert.match(versionJob, /published-moonhub-skill[\s\S]*diff -ru skills\/moonhub/);
+
+  const bump = production.match(/^  mooncakes-skill-bump:\n([\s\S]+?)(?=^  publish-mooncakes:)/m)?.[1];
+  assert.ok(bump);
+  assert.match(bump, /needs: verify[\s\S]*if: github\.event_name == 'push'[\s\S]*--detect-bump "\$baseline"/);
+
+  const publish = production.match(/^  publish-mooncakes:\n([\s\S]+)$/m)?.[1];
+  assert.ok(publish);
+  assert.match(publish, /needs: \[deploy, mooncakes-bump, mooncakes-skill-bump\]/);
+  assert.match(publish, /steps\.skill-release\.outputs\.already_published == 'true'[\s\S]*diff -ru skills\/moonhub/);
+  assert.match(publish, /moonx moonbit-community\/skills publish skills\/moonhub --version "\$version"/);
+  assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 2);
 });
 
 test('the production push comparison emits a publish decision from both manifests', () => {
@@ -270,15 +306,15 @@ test('Mooncakes publication requires a verified deployment and cleans up its sco
   assert.match(bump, /PREVIOUS_PRODUCTION_SHA: \$\{\{ github\.event\.before \}\}[\s\S]*contents\/moon\.mod\?ref=\$PREVIOUS_PRODUCTION_SHA[\s\S]*--detect-bump "\$baseline"/);
   const job = production.match(/^  publish-mooncakes:\n([\s\S]+)$/m)?.[1];
   assert.ok(job);
-  assert.match(job, /needs: \[deploy, mooncakes-bump\]\n\s+if: needs\.deploy\.outputs\.deployed == 'true' && needs\.mooncakes-bump\.outputs\.publish == 'true'/);
+  assert.match(job, /needs: \[deploy, mooncakes-bump, mooncakes-skill-bump\]\n\s+if: needs\.deploy\.outputs\.deployed == 'true' && \(needs\.mooncakes-bump\.outputs\.publish == 'true' \|\| needs\.mooncakes-skill-bump\.outputs\.publish == 'true'\)/);
   assert.match(job, /environment:\n\s+name: production\n\s+deployment: false/);
   assert.match(job, /concurrency:\n\s+group: moonhub-mooncakes\n\s+cancel-in-progress: false/);
   assert.match(job, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(job, /git archive "\$GITHUB_SHA"[\s\S]*--prepare-publish/);
   assert.match(deploy, /value: \$\{\{ jobs\.deploy\.outputs\.deployed \}\}[\s\S]*deployed: \$\{\{ steps\.ssm\.outputs\.deployed \}\}/);
   assert.doesNotMatch(ci + development + deploy, /secrets\.MOONCAKES_CREDENTIALS/);
-  assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 1);
-  const publish = job.match(/- name: Publish module\n\s+if: steps\.release\.outputs\.publish == 'true'[\s\S]*?run: \|\n([\s\S]+)$/)?.[1];
+  assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 2);
+  const publish = job.match(/- name: Publish module\n\s+if: steps\.release\.outputs\.publish == 'true'[\s\S]*?run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(publish);
 
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-mooncakes-'));

@@ -331,14 +331,49 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
+      - name: Install pinned MoonBit toolchain
+        run: |
+          version=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?\+[A-Za-z0-9-]+$ ]]
+          export MOON_HOME="$RUNNER_TEMP/mooncakes-version-moon"
+          sh deploy/install-moonbit.sh "$version"
+          actual=$("$MOON_HOME/bin/moonc" -v)
+          test "${actual%% *}" = "v$version"
+          echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
+          echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
       - name: Validate version bumps against Mooncakes history
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           baseline="$RUNNER_TEMP/production-moon.mod"
+          skill_baseline="$RUNNER_TEMP/production-moonhub-skill.version"
+          skill_error="$RUNNER_TEMP/production-moonhub-skill.error"
           gh api "repos/$GITHUB_REPOSITORY/contents/moon.mod?ref=production" \
             -H 'Accept: application/vnd.github.raw+json' > "$baseline"
           node scripts/check-mooncakes-version.cjs --check-bump "$baseline"
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/contents/skills/moonhub.version?ref=production" \
+            -H 'Accept: application/vnd.github.raw+json' > "$skill_baseline" 2> "$skill_error"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if rg -q 'HTTP 404' "$skill_error"; then
+              : > "$skill_baseline"
+            else
+              cat "$skill_error" >&2
+              exit "$status"
+            fi
+          fi
+          registry="$RUNNER_TEMP/mooncakes-skills.json"
+          moonx moonbit-community/skills list --json > "$registry"
+          GITHUB_OUTPUT=/dev/null node scripts/check-mooncakes-skill-version.cjs --detect-bump "$skill_baseline"
+          node scripts/check-mooncakes-skill-version.cjs --check-registry "$registry"
+          if rg -q '^already_published=true$' "$GITHUB_OUTPUT"; then
+            version=$(cat skills/moonhub.version)
+            moonx moonbit-community/skills download "hackwaly/moonhub@$version" \
+              --extract "$RUNNER_TEMP/published-moonhub-skill"
+            diff -ru skills/moonhub "$RUNNER_TEMP/published-moonhub-skill"
+          fi
 
   required:
     name: CI required
