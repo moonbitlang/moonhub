@@ -835,19 +835,19 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
     'release', 'create', 'v1.0.0', '--repo', createdJson.full_name,
     '--body-file', releaseBody, '--json',
   ]));
-  assert.equal(release.tag_name, 'v1.0.0');
+  assert.equal(release.tag, 'v1.0.0');
   assert.equal(release.draft, true);
   const uploaded = JSON.parse(accountCli([
     'release', 'upload', release.id, '--repo', createdJson.full_name,
     '--file', releaseAsset, '--json',
   ]));
   assert.equal(uploaded.name, 'release.tar.gz');
-  assert.equal(uploaded.size, Buffer.byteLength('release payload'));
+  assert.equal(uploaded.size, String(Buffer.byteLength('release payload')));
   const published = JSON.parse(accountCli([
     'release', 'publish', release.id, '--repo', createdJson.full_name, '--json',
   ]));
   assert.equal(published.draft, false);
-  assert.equal(published.tag_name, 'v1.0.0');
+  assert.equal(published.tag, 'v1.0.0');
   assert.equal(JSON.parse(accountCli(['ssh-key', 'delete', added.id, '--json'], sshToken)).revoked, true);
   const revokedKey = spawnSync('git', ['ls-remote', createdJson.clone_url],
     { cwd: repoCheckout, env: pushEnv, stdio: 'pipe', timeout: 30000 });

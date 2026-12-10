@@ -11,7 +11,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
   ctx.add_route(
     Patch,
     "/repos/:owner/:repo/pulls/:number",
-    api_handler(req => {
+    github_json_handler(req => {
       let repo = @web_context.repo_param(req)
       let token = release_token(req).unwrap_or("")
       let actor = coordinator.authenticate_job_api(
@@ -78,7 +78,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
   }
   ctx.get(
     "/repos/:owner/:repo/commits/:sha/check-runs",
-    api_handler(req => {
+    github_json_handler(req => {
       let repo = @web_context.repo_param(req)
       let token = release_token(req).unwrap_or("")
       let actor = @identity.authenticate_access_token(pool, token, "read") catch {
@@ -98,7 +98,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
   )
   ctx.get(
     "/repos/:owner/:repo/actions/runs/:id/artifacts",
-    api_handler(req => {
+    github_json_handler(req => {
       let repo = @web_context.repo_param(req)
       results.list_run_artifacts(
         coordinator,

@@ -73,7 +73,7 @@ all categories are implemented.
   defaults remain stable-only. Retry/draft/authorization behavior stays bounded.
 - #76/#77/#79: schema 51 persists completion, repository dispatch and explicit PR
   lifecycle events. Per-workflow deduplication survives restart; completion chains
-  stop after three levels. Dispatch requires execute authority on both API mounts.
+  stop after three levels. Dispatch requires execute authority on native v1.
   Lifecycle runs are independent of merge gates and retain closed/merged metadata.
 - #80: schedules use installed IANA TZIF data. Deterministic fixtures verify UTC,
   UTC+08:00, spring-gap advancement and first-only autumn overlaps.
@@ -136,7 +136,7 @@ frontend callee. Actual platform scripts and deployment were not executed here.
   secrets. Credentials stay out of assignments/read models; raw delivery cleanup
   and log/output masking remain shared. Deleting an environment secret cannot
   expose its cached value through a repository fallback.
-- Management/review APIs share both mounts; settings and run pages enforce CSRF
+- Management/review APIs use native v1; settings and run pages enforce CSRF
   and business authorization. No administrator approval bypass is introduced.
 
 Validation: affected parser, scheduling, reusable-workflow, credential, migration
@@ -184,7 +184,7 @@ claimed by the mocked tests.
   budgets. Secondary checkouts require an exact repository/ref grant, pin their
   first SHA across the run family and use a separate path. The primary checkout
   remains the captured run SHA; old snapshots retain their shallow behavior.
-- #98: both REST mounts provide bounded smart-HTTP receive-pack. Trusted native
+- #98: native v1 provides bounded smart-HTTP receive-pack. Trusted native
   hooks recheck live job authorization and existing protected-ref rules. Writes
   keep mirror/webhook bookkeeping without recursive workflow events. Credentials
   are URL-scoped and temporary; checkout disables credential persistence.
@@ -193,7 +193,7 @@ Validation: the broad native/HTTP run passed 316/320; all four failures were
 old protocol-version assertions. The affected follow-up run passed 34/35, with
 one mixed-job assertion requiring v9 for its script-only consumer; the final
 file then passed 1/1. JavaScript passed 60/60. Real local HTTP pushes
-passed on both mounts, including protected refs, cross-repository, read-only and
+passed with protected refs, cross-repository, read-only and
 completed-token denial. Unchanged upstream checkout v6 passed full history,
 prior-tag/changelog, secondary path and credential-removal checks. GitHub private
 credential behavior uses equivalent controlled-download fixtures; no external
@@ -289,3 +289,7 @@ publishing permissions retain their existing behavior. Live cloud configuration,
 production deployment and external publication are outside this implementation.
 Real ARM64/VM/container/platform acceptance must be reported separately from
 fixtures; no fixture is evidence of a deployment or external publication.
+
+REST route ownership is now defined by the [v1/v3 API inventory](api.md).
+Native configuration and job Git routes are unavailable under v3; Checks,
+Pull Request metadata, Releases and Actions compatibility routes use v3.

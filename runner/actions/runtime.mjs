@@ -139,7 +139,7 @@ export class ActionRuntime {
   }
   context(extra = {}) {
     const github = { repository: this.config.repository, sha: this.config.sha, server_url: this.config.server,
-      api_url: `${this.config.server}/-/api/v1`, ref: this.config.context?.ref || this.config.sha,
+      api_url: `${this.config.server}/api/v3`, ref: this.config.context?.ref || this.config.sha,
       workflow: this.config.context?.workflow || '', actor: this.config.context?.actor || '', run_id: this.config.context?.run_id || this.config.run_id || '0', run_attempt: this.config.context?.run_attempt || '1', job: this.config.job_id || '',
       ...(this.config.context?.run_number ? { run_number: this.config.context.run_number } : {}),
       event_name: this.config.context?.event_name || 'workflow_dispatch', ...(this.dispatchContext ? { event: this.event, event_path: this.eventPath } : {}), token: this.apiToken || (this.config.contents_read === false ? '' : 'moonhub-local-source'),
@@ -253,7 +253,7 @@ export class ActionRuntime {
     const env = environment(this.baseEnv, this.state.env, extra);
     env.PATH = [...this.state.path, env.PATH].filter(Boolean).join(path.delimiter);
     Object.assign(env, { GITHUB_WORKSPACE: this.workspace, GITHUB_REPOSITORY: this.config.repository, GITHUB_SHA: this.config.sha,
-      GITHUB_SERVER_URL: this.config.server, GITHUB_API_URL: `${this.config.server}/-/api/v1`, GITHUB_EVENT_NAME: context.github.event_name, ...(this.dispatchContext ? { GITHUB_EVENT_PATH: this.eventPath } : {}),
+      GITHUB_SERVER_URL: this.config.server, GITHUB_API_URL: `${this.config.server}/api/v3`, GITHUB_EVENT_NAME: context.github.event_name, ...(this.dispatchContext ? { GITHUB_EVENT_PATH: this.eventPath } : {}),
       GITHUB_WORKFLOW: context.github.workflow, GITHUB_ACTOR: context.github.actor,
       GITHUB_REF: context.github.ref, GITHUB_HEAD_REF: context.github.head_ref, GITHUB_BASE_REF: context.github.base_ref,
       GITHUB_ACTIONS: 'true', GITHUB_ACTION: this.config.step?.id || 'post',

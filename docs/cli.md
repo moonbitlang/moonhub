@@ -388,8 +388,11 @@ and publication. `--target` selects an existing branch or commit, and defaults
 to the repository HEAD. Pass `--prerelease` when creating a prerelease. Asset
 uploads stream a regular file up to 2 GiB. `--name` overrides the basename,
 and `--label` sets an optional label. Publishing a draft makes its contents
-immutable and marks a stable release as latest. The server's release origin
-and account permissions apply.
+immutable and marks a stable release as latest. Account permissions apply.
+These commands use the MoonHub-only v1 contract: `tag`, `target`, `title`,
+string IDs and sizes, and POST `/releases/ID/publish`. JSON output includes
+`web_url` for releases. See the [API migration guide](api.md).
+GitHub-shaped API requests use `/api/v3`; `moonhub api` always uses native v1.
 
 ## Commands
 

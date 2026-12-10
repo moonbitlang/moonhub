@@ -115,7 +115,7 @@ With `permissions: {actions: read}`, an updated runner can execute
 - `GET /repos/OWNER/REPO/actions/runs/ID/artifacts` with `name`, `page`, `per_page`.
 - `GET /repos/OWNER/REPO/actions/artifacts/ID/zip`, which returns a download redirect.
 
-Both `/api/v3` and `/-/api/v1` mounts expose these routes. They require a live job
+Only `/api/v3` exposes these compatibility routes. They require a live job
 token with Actions-read permission for that repository and current repository
 read access. The stable run ID selects its latest workflow attempt; names are
 restricted to that attempt. Only ready, unexpired artifacts are visible. The

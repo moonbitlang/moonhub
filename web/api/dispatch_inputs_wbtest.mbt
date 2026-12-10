@@ -93,7 +93,7 @@ async test "run API requires explicit jobs and a repository grant for a manual r
       assert_eq(api_test_request(port, path, execute, Some(Json(body))).0, 400)
     }
     body["runner_group"] = Json("trusted")
-    for (number, prefix) in [(1L, "/-/api/v1"), (2L, "/api/v3")] {
+    for (number, prefix) in [(1L, "/-/api/v1")] {
       assert_eq(
         api_test_request(port, path, execute, Some(Json(body)), prefix~).0,
         200,

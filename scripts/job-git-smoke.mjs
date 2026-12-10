@@ -19,7 +19,8 @@ try {
   git(['-C', 'work', 'checkout', '--quiet', '-b', 'job-push', input.sha]);
   await fs.writeFile(path.join(root, 'work', 'job-proof'), 'job token push\n');
   git(['-C', 'work', 'add', 'job-proof']); git(['-C', 'work', 'commit', '-qm', 'Job commit']);
-  const suffix = input.prefix === '/api/v3' ? 'v3' : 'v1';
+  assert.equal(input.prefix, '/-/api/v1');
+  const suffix = 'v1';
   const base = `http://127.0.0.1:${input.port}${input.prefix}/repos/alice/demo/git`;
   if (input.denied) git(['-C', 'work', 'push', base, 'HEAD:refs/heads/expired'], input.token, false);
   else {

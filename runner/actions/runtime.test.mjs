@@ -532,6 +532,8 @@ test('Artifact bridge keeps runtime credentials private and canonicalizes upstre
   assert.equal(result.code, 0);
   assert.equal(result.outputs['artifact-url'], 'https://moonhub.example/alice/demo/actions/runs/73/artifacts/42');
   assert.equal(runtime.context().github.server_url, config.server);
+  assert.equal(runtime.context().github.api_url, config.server + "/api/v3");
+  assert.equal(runtime.environment().GITHUB_API_URL, config.server + "/api/v3");
   assert.equal(runtime.baseEnv.MOONHUB_ACTION_ARTIFACT_TOKEN, undefined);
   assert.ok(runtime.state.masks.includes(token));
   await assert.rejects(runtime.action('actions/download-artifact@v4', { 'github-token': 'external-token' }), /Cross-run/);

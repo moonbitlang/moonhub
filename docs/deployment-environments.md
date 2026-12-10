@@ -60,7 +60,7 @@ are at most 48 KiB. Each environment's variable JSON and the merged execution
 variables are at most 256 KiB and 500 entries. The complete public deployment
 snapshot is at most 1 MiB. Oversized configuration fails explicitly.
 
-Both REST mounts (`/-/api/v1` and `/api/v3`) support:
+The native REST API (`/-/api/v1`) supports:
 
 - `GET /repos/:owner/:repo/environments` returns public values and value revisions,
   secret names/revisions, IDs and protection settings; secret values are omitted.
@@ -91,7 +91,7 @@ without a deployment target keep their prior behavior.
 
 Tests read the environment declaration from this repository's `deploy.yml`,
 plan an equivalent job, exercise protection and
-credential boundaries, and verify both API mounts and the browser forms. The complete GitHub deployment workflow still uses
+credential boundaries, and verify the native API and the browser forms. The complete GitHub deployment workflow still uses
 `MOONHUB_DEPLOY_*` application variables that MoonHub intentionally reserves;
 this change does not relax that namespace policy. Tests do
 not configure a real cloud environment or perform a production deployment.

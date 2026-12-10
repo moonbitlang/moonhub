@@ -144,15 +144,23 @@ fn release_handler(
   handler : async (@moonback.Request, @moonback.Responder) -> Unit,
 ) -> @moonback.Handler {
   (req, res) => {
-    handler(req, res) catch {
+    let committed = Ref(false)
+    let tracked = @moonback.Responder((status, headers) => {
+      let writer = res.respond(status~, headers~)
+      committed.val = true
+      writer
+    })
+    handler(req, tracked) catch {
       err => {
+        guard !committed.val else { raise err }
         let (status, message) = match err {
           @domain.Unauthorized(message~) => (401, message)
           @domain.Forbidden(message~) => (403, message)
           @domain.NotFound(message~) => (404, message)
           @domain.BadRequest(message~) | @domain.StaleVersion(message~) =>
             (422, message)
-          @releases.Conflict(message) => (409, message)
+          @releases.Conflict(message) | @runtime.Conflict(message) =>
+            (409, message)
           _ => (500, @domain.internal_error_message)
         }
         res.send_json({ "message": message }, status~, headers={
@@ -172,37 +180,12 @@ fn release_id(req : @moonback.Request) -> Int64 raise {
 }
 
 ///|
-pub let releases_api_module : @moonback.Module = Module(ctx => {
+let github_releases_api_module : @moonback.Module = Module(ctx => {
   let service = ctx.require(@web_context.release_service_key)
   let origin = ctx.require(@web_context.release_origin_key)
   let pool = ctx.require(@web_context.config_db_pool)
   let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
   let transfers = @async.Semaphore(2)
-  ctx.get(
-    "/repos/:owner/:repo/schedules",
-    api_handler(req => {
-      let (enabled, error) = @pipeline.scheduled_runs_status(
-        pool,
-        api_actor(pool, req, "read"),
-        @web_context.repo_param(req),
-      )
-      { "enabled": enabled, "last_error": error }
-    }),
-  )
-  ctx.post(
-    "/repos/:owner/:repo/schedules",
-    api_handler(req => {
-      let actor = api_actor(pool, req, "execute")
-      let body = api_body(req, ["enabled"])
-      @pipeline.set_scheduled_runs(
-        pool,
-        actor,
-        @web_context.repo_param(req),
-        release_bool(body, "enabled", false),
-      )
-      { "ok": true }
-    }),
-  )
   ctx.get(
     "/repos/:owner/:repo/actions/workflows/:workflow/runs",
     release_handler((req, res) => {

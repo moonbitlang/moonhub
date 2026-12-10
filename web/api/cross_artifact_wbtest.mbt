@@ -153,9 +153,9 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
           )
         }
         if i == 1 {
-          for prefix in ["/-/api/v1", "/api/v3"] {
+          for prefix in ["/api/v3"] {
             let base = "/repos/alice/demo/actions"
-            let (code, listed) = api_test_request(
+            let (code, listed) = github_test_request(
               port,
               base + "/runs/" + producer_run.to_string() + "/artifacts",
               api,
@@ -165,7 +165,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
             assert_eq(code, 200, msg=listed.stringify())
             assert_true(listed.stringify().contains("\"expired\":false"))
             assert_eq(
-              api_test_request(
+              github_test_request(
                 port,
                 "/repos/bob/demo/actions/runs/" +
                 producer_run.to_string() +
@@ -230,7 +230,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
             )
           })
           assert_eq(
-            api_test_request(
+            github_test_request(
               port,
               "/repos/alice/demo/actions/runs/" +
               producer_run.to_string() +
@@ -273,7 +273,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
           }),
         )
         assert_eq(
-          api_test_request(
+          github_test_request(
             port,
             "/repos/alice/demo/actions/runs/" +
             producer_run.to_string() +
@@ -312,7 +312,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
           execution_id: "a".repeat(32),
         }).token
       assert_eq(
-        api_test_request(
+        github_test_request(
           port,
           "/repos/alice/demo/actions/runs/" +
           producer_run.to_string() +

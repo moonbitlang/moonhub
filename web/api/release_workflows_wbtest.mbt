@@ -58,7 +58,7 @@ async test "release and manual workflow choices coexist and the release run snap
       pool, actor, "Release executor", "execute", 1,
     )
     let route = "/repos/alice/demo/releases"
-    let (created, draft) = api_test_request(
+    let (created, draft) = github_test_request(
       port,
       route,
       write,
@@ -78,7 +78,7 @@ async test "release and manual workflow choices coexist and the release run snap
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/tags/v1.2.3", sha]))
     ignore(@test_support.merge_test_commit(dir, "master", sha, "New tip"))
     for _ in 0..<2 {
-      let (status, published) = api_test_request(
+      let (status, published) = github_test_request(
         port,
         release_route,
         execute,
@@ -230,7 +230,7 @@ async test "prereleases and untrusted release publishers do not create runs" {
         ("v1.0.2", off_branch, false, execute),
       ] {
       assert_eq(
-        api_test_request(
+        github_test_request(
           port,
           route,
           credential,
@@ -251,7 +251,7 @@ async test "prereleases and untrusted release publishers do not create runs" {
     assert_eq(events[0].error, "Release commit is not on the default branch.")
     assert_true(events[0].runs.is_empty())
     assert_eq(
-      api_test_request(
+      github_test_request(
         port,
         route,
         execute,
@@ -293,7 +293,7 @@ async test "published subscribes to stable and prerelease publication exactly on
       pool, actor, "publisher", "execute", 1,
     )
     for (tag, prerelease) in [("v1", false), ("v2-rc", true)] {
-      let (status, release) = api_test_request(
+      let (status, release) = github_test_request(
         port,
         "/repos/alice/demo/releases",
         token,
@@ -302,7 +302,7 @@ async test "published subscribes to stable and prerelease publication exactly on
       assert_eq(status, 201)
       guard release is { "id": id, .. } else { fail("release missing") }
       assert_eq(
-        api_test_request(
+        github_test_request(
           port,
           "/repos/alice/demo/releases/" + id.stringify(),
           token,

@@ -40,6 +40,8 @@ try {
   const bundle = await fs.readFile(bundlePath), fullWorkspace = path.join(root, 'full-workspace'); await fs.mkdir(fullWorkspace);
   const fullConfig = { ...config, workspace: fullWorkspace, sha: fullSha, source_git: undefined, api_permissions: 3 };
   const fullRuntime = new ActionRuntime(fullConfig, { actions: runtime.state.actions });
+  assert.equal(fullRuntime.context().github.api_url, config.server + '/api/v3');
+  assert.equal(fullRuntime.environment().GITHUB_API_URL, config.server + '/api/v3');
   fullRuntime.apiToken = 'd'.repeat(64); fullRuntime.state.masks.push(fullRuntime.apiToken);
   fullRuntime.dependency = new DependencyClient(fullConfig, 'a'.repeat(64), config.server + '/-/runner-api/v1/dependencies', async (url, options) => {
     if (url.endsWith('/resolve')) return new Response('{"private":false}');

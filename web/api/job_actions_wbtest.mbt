@@ -1,5 +1,5 @@
 ///|
-async test "job PR metadata and owned check writes enforce scopes commit identity lifetime and both mounts" {
+async test "job PR metadata and owned check writes enforce scopes commit identity lifetime on the compatibility surface" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -73,8 +73,8 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
       if i < 2 {
         assert_eq(a.version, 19)
       }
-      for prefix in ["/-/api/v1", "/api/v3"] {
-        let (status, _) = api_test_request(
+      for prefix in ["/api/v3"] {
+        let (status, _) = github_test_request(
           port,
           "/repos/alice/demo/pulls/" + mr.number.to_string(),
           token,
@@ -89,7 +89,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           "status": "in_progress",
           "output": { "title": "Coverage", "summary": "## report " + token },
         }
-        let (status, created) = api_test_request(
+        let (status, created) = github_test_request(
           port,
           "/repos/alice/demo/check-runs",
           token,
@@ -112,7 +112,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           let check_id = check_id.to_int64()
           assert_false(created.stringify().contains(token))
           assert_eq(
-            api_test_request(
+            github_test_request(
               port,
               "/repos/alice/demo/check-runs/" + check_id.to_string(),
               token,
@@ -123,7 +123,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             200,
           )
           assert_eq(
-            api_test_request(
+            github_test_request(
               port,
               "/repos/alice/demo/check-runs",
               token,
@@ -133,7 +133,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             422,
           )
           assert_eq(
-            api_test_request(
+            github_test_request(
               port,
               "/repos/bob/demo/check-runs",
               token,
@@ -142,7 +142,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             ).0,
             403,
           )
-          let (listed, checks) = api_test_request(
+          let (listed, checks) = github_test_request(
             port,
             "/repos/alice/demo/commits/" + sha + "/check-runs",
             token,
@@ -156,7 +156,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             first_token = token
           } else {
             assert_eq(
-              api_test_request(
+              github_test_request(
                 port,
                 "/repos/alice/demo/check-runs/" + first_check.to_string(),
                 token,
@@ -189,7 +189,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
       )
     }
     assert_eq(
-      api_test_request(
+      github_test_request(
         port,
         "/repos/alice/demo/pulls/" + mr.number.to_string(),
         first_token,
@@ -199,7 +199,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
       401,
     )
     assert_eq(
-      api_test_request(
+      github_test_request(
         port,
         "/repos/alice/demo/check-runs/" + first_check.to_string(),
         first_token,

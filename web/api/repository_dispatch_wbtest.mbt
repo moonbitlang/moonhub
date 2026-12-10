@@ -1,5 +1,5 @@
 ///|
-async test "repository dispatch requires execution authority snapshots payload and deduplicates across both API mounts" {
+async test "repository dispatch requires execution authority snapshots payload and deduplicates across repeated native requests" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -33,7 +33,7 @@ async test "repository dispatch requires execution authority snapshots payload a
     let client = @http.Client("http://127.0.0.1:\{port}")
     defer client.close()
     let response = client
-      ..request(Post, "/api/v3" + route, extra_headers={
+      ..request(Post, "/-/api/v1" + route, extra_headers={
         "Authorization": "Bearer " + execute,
         "Content-Type": "application/json",
       })

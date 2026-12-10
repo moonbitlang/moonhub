@@ -660,3 +660,15 @@ async test "API reopen observes closed source updates before a later push synchr
     assert_true(@runtime.list_runs(pool, actor, repo).is_empty())
   })
 }
+
+///|
+async fn github_test_request(
+  port : Int32,
+  path : String,
+  token : String,
+  body : Json?,
+  verb? : @http.RequestMethod,
+  prefix~ : String = "/api/v3",
+) -> (Int32, Json) {
+  api_test_request(port, path, token, body, verb?, prefix~)
+}

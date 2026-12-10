@@ -33,7 +33,7 @@ async test "dependency grant APIs require administrators and never return downlo
       "delete": true,
     }
     assert_eq(
-      api_test_request(port, route, token, Some(remove), prefix="/api/v3").0,
+      api_test_request(port, route, token, Some(remove), prefix="/-/api/v1").0,
       200,
     )
     assert_true(

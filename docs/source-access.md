@@ -127,8 +127,9 @@ jobs:
 Checkout disables credential persistence and sets a non-secret push URL to
 `https://HOST/-/api/v1/repos/OWNER/REPO/git`. `github.token` is installed through
 an invocation-local, URL-scoped Git authorization header; it is absent from
-arguments and persistent Git config. The `/api/v3` mount offers the same
-transport. Use HTTPS outside trusted local tests. Redirects are disabled.
+arguments and persistent Git config. This job Git transport is native-only;
+`/api/v3` serves GitHub-compatible REST operations. Use HTTPS outside trusted
+local tests. Redirects are disabled.
 
 Only the job's repository and `contents: write` permission are accepted. The
 trusted receive hooks recheck authorization and the existing protected-ref

@@ -1,0 +1,29 @@
+///|
+pub let schedules_api_module : @moonback.Module = Module(ctx => {
+  let pool = ctx.require(@web_context.config_db_pool)
+  ctx.get(
+    "/repos/:owner/:repo/schedules",
+    api_handler(req => {
+      let (enabled, error) = @pipeline.scheduled_runs_status(
+        pool,
+        api_actor(pool, req, "read"),
+        @web_context.repo_param(req),
+      )
+      { "enabled": enabled, "last_error": error }
+    }),
+  )
+  ctx.post(
+    "/repos/:owner/:repo/schedules",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "execute")
+      let body = api_body(req, ["enabled"])
+      @pipeline.set_scheduled_runs(
+        pool,
+        actor,
+        @web_context.repo_param(req),
+        release_bool(body, "enabled", false),
+      )
+      { "ok": true }
+    }),
+  )
+})

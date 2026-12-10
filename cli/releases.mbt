@@ -17,9 +17,9 @@ async fn run_release(
         token,
         endpoint,
         Some({
-          "tag_name": tag,
-          "target_commitish": option(matches, "target").unwrap_or("HEAD"),
-          "name": option(matches, "title").unwrap_or(tag),
+          "tag": tag,
+          "target": option(matches, "target").unwrap_or("HEAD"),
+          "title": option(matches, "title").unwrap_or(tag),
           "body": read_body(matches),
           "draft": true,
           "prerelease": options.flags.get("prerelease").unwrap_or(false),
@@ -65,39 +65,26 @@ async fn run_release(
     }
     "publish" => {
       let id = decimal(required(options, "number"))
-      let payload = @utf8.encode(
-        ({ "draft": false, "make_latest": "true" } : Json).stringify(),
+      request(
+        server,
+        token,
+        endpoint + "/" + id + "/publish",
+        Some({ "latest": true }),
+        allow_http~,
       )
-      guard exchange_api(
-          server,
-          token,
-          Patch,
-          endpoint + "/" + id,
-          Some(payload),
-          "application/json",
-          allow_http,
-        )
-        is Some(result) else {
-        raise InvalidResponse
-      }
-      result
     }
     _ => raise Invalid("unsupported release command")
   }
-  let prefix = if action == "upload" { "RA_" } else { "R_" }
-  guard result is Object(fields) &&
-    fields.get("node_id") is Some(String(node)) &&
-    node.strip_prefix(prefix) is Some(id) else {
+  guard result is Object(fields) && fields.get("id") is Some(String(id)) else {
     raise InvalidResponse
   }
-  let id = decimal(id.to_owned()) catch { _ => raise InvalidResponse }
-  fields["id"] = Json(id)
+  let id = decimal(id) catch { _ => raise InvalidResponse }
   if matches.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else if action == "upload" && fields.get("name") is Some(String(name)) {
     println("Uploaded \{terminal_text(name)} (asset ID \{id}).")
-  } else if fields.get("html_url") is Some(String(url)) {
-    println("Release \{id}: \{terminal_text(url)}")
+  } else if fields.get("web_url") is Some(String(url)) {
+    println("Release \{id}: \{terminal_text(server + url)}")
   } else {
     raise InvalidResponse
   }

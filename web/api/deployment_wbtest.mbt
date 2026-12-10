@@ -1,5 +1,5 @@
 ///|
-async test "environment API preserves revisions hides credentials and binds reviews on both mounts" {
+async test "environment API preserves revisions hides credentials and binds reviews on the native surface" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -79,7 +79,7 @@ async test "environment API preserves revisions hides credentials and binds revi
     let client = @http.Client("http://127.0.0.1:\{port}")
     defer client.close()
     let response = client
-      ..request(Post, "/api/v3" + review_route, extra_headers={
+      ..request(Post, "/-/api/v1" + review_route, extra_headers={
         "Authorization": "Bearer " + execute,
         "Content-Type": "application/json",
       })
@@ -143,7 +143,7 @@ async test "environment API requires the observed identity for existing environm
     ]
     for (path, body, status) in checks {
       assert_eq(
-        api_test_request(port, path, token, Some(body), prefix="/api/v3").0,
+        api_test_request(port, path, token, Some(body), prefix="/-/api/v1").0,
         status,
         msg=path,
       )

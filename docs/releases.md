@@ -87,8 +87,7 @@ Use `moonhub release create`, `moonhub release upload` and
 `moonhub release publish` with an account token. See
 [Publish a release](cli.md#publish-a-release) for the draft workflow.
 
-The release REST subset is available under `/-/api/v1` and the GitHub enterprise
-compatible `/api/v3` prefix:
+The GitHub-compatible release REST subset is available under `/api/v3`:
 
 - `GET/POST /repos/OWNER/REPO/releases`
 - `GET /repos/OWNER/REPO/releases/latest` and `/releases/tags/TAG`
@@ -110,6 +109,10 @@ Tested commands include create draft, upload/clobber, download, edit/publish,
 latest and paginated list. A real gh integration test runs over an isolated Unix
 socket without contacting GitHub, changing system certificate trust or publishing
 outside its temporary repository.
+
+Native CLI operations use separate `/-/api/v1` release adapters with `tag`,
+`target`, `title`, string IDs/sizes and POST publication. They require native
+account credentials. See the [API inventory and migration guide](api.md).
 
 ## Job permissions
 

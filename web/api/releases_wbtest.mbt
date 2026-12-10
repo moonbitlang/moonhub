@@ -21,9 +21,9 @@ async test "release REST authorization rejects wrong scopes and origin configura
       "body": "notes",
       "draft": true,
     }
-    assert_eq(api_test_request(port, route, read, Some(body)).0, 403)
-    assert_eq(api_test_request(port, route, outsider, Some(body)).0, 404)
-    let (code, release) = api_test_request(port, route, write, Some(body))
+    assert_eq(github_test_request(port, route, read, Some(body)).0, 403)
+    assert_eq(github_test_request(port, route, outsider, Some(body)).0, 404)
+    let (code, release) = github_test_request(port, route, write, Some(body))
     assert_eq(code, 201)
     assert_true(
       release
@@ -36,7 +36,7 @@ async test "release REST authorization rejects wrong scopes and origin configura
       target == sha &&
       items.is_empty(),
     )
-    assert_eq(api_test_request(port, route, write, Some(body)).0, 409)
+    assert_eq(github_test_request(port, route, write, Some(body)).0, 409)
   })
 }
 
@@ -213,7 +213,7 @@ async test "release job credential publishes only its repository and is revoked 
       "draft": false,
     }
     assert_eq(
-      api_test_request(
+      github_test_request(
         port,
         "/repos/alice/demo/releases",
         grant.token,
@@ -221,9 +221,14 @@ async test "release job credential publishes only its repository and is revoked 
       ).0,
       201,
     )
+    // Job credentials cannot authenticate the equivalent native capability.
+    assert_eq(
+      api_test_request(port, "/repos/alice/demo/releases", grant.token, None).0,
+      401,
+    )
     assert_true(@runtime.list_trigger_events(pool, actor, repo).is_empty())
     assert_eq(
-      api_test_request(
+      github_test_request(
         port,
         "/repos/bob/demo/releases",
         grant.token,
@@ -231,7 +236,7 @@ async test "release job credential publishes only its repository and is revoked 
       ).0,
       403,
     )
-    let (status, history) = api_test_request(
+    let (status, history) = github_test_request(
       port,
       "/repos/alice/demo/actions/workflows/build.yml/runs",
       grant.token,
@@ -241,7 +246,7 @@ async test "release job credential publishes only its repository and is revoked 
     assert_true(history.stringify().contains(sha))
     c.cancel_run(actor, repo, run.number)
     assert_eq(
-      api_test_request(
+      github_test_request(
         port,
         "/repos/alice/demo/releases",
         grant.token,

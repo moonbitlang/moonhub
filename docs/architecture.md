@@ -42,7 +42,7 @@ unchanged.
 | `runner` | Single-job process execution, downloaded JavaScript/composite actions, bounded streaming logs, lease watchdog, cancellation and HTTP protocol client; no database or Web dependency |
 | `ssh` | SSH keys, authentication, Git transport and trusted receive hook entry points |
 | `web` | Application composition, dependency providers and server lifecycle |
-| `web/api` | Bearer-authenticated collaboration JSON API, request validation, error mapping and HTTP tests |
+| `web/api` | Independently assembled native v1 and GitHub-compatible v3 REST adapters, request validation, error mapping and HTTP tests |
 | `web/git_http` | Git Smart HTTP discovery and RPC, Basic token authentication, and bounded transfers |
 | `web/dto` | Shared REST/MCP business-object JSON serialization; no direct Moonback, HTTP or database dependency |
 | `web/pipeline_api` | Runner machine API, Artifact/Cache RPC, Blob and OIDC HTTP endpoints and execution integration tests |
@@ -408,7 +408,7 @@ JSON DTO mapping lives in `web/dto`; business packages do not import MCP. The
 composition boundary reads `MOONHUB_MCP_ALLOWED_ORIGINS`. No Runner credentials
 are converted into MCP credentials. See [MCP](mcp.md).
 
-Release lifecycle and byte storage belong to `releases` and `storage`; Pipeline grants only live repository-scoped job API capabilities. The Web adapter composes these services without business packages importing one another. `web/views/releases` owns browser pages and downloads; `web/api` owns the bounded gh-compatible API. See [releases](releases.md).
+Release lifecycle and byte storage belong to `releases` and `storage`; Pipeline grants only live repository-scoped job API capabilities. The Web adapter composes these services without business packages importing one another. `web/views/releases` owns browser pages and downloads; `web/api` owns separate native v1 and bounded gh-compatible v3 adapters. See the [route inventory](api.md). See [releases](releases.md).
 
 For authorized stable publications, `releases` writes the trigger to the same
 durable ref-event queue as pushes, in the release publication transaction.

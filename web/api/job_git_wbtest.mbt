@@ -1,5 +1,5 @@
 ///|
-async test "job Git smart HTTP pushes obey protected refs live scope and nonrecursive events on both mounts" {
+async test "job Git smart HTTP pushes obey protected refs live scope and nonrecursive events on the native mount" {
   let binary = @fs.realpath("_build/native/debug/build/moonhub.exe")
   @web_testkit.with_repository_test_app(
     (port, pool, root, _, _) => {
@@ -48,7 +48,7 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
         true,
         0L,
       )
-      for prefix in ["/-/api/v1", "/api/v3"] {
+      for prefix in ["/-/api/v1"] {
         @async.with_task_group(group => {
           let (stdin, writer) = @process.write_to_process()
           defer writer.close()
