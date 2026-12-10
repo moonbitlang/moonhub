@@ -3,10 +3,13 @@
 GitHub is this repository's development entry point for code, PRs, Issues,
 merges and CI. See [CI configuration and cutover](../docs/github-ci.md).
 
-A protected fast-forward to `production` triggers `Production deployment`. It
-requires a successful full CI run and `CI required` job for the exact push SHA
-from a `codex/release/**` branch before calling the reusable deployment workflow.
-Manual dispatch on `production` retries deployment and uses the same SHA check.
+A protected rebase merge to `production` triggers `Production deployment`. GitHub
+rewrites commit SHAs during rebase. The workflow resolves a successful full CI run
+and `CI required` job from a `codex/release/**` candidate whose source tree exactly
+matches production and whose commit is reachable from `development` before calling
+the reusable deployment workflow.
+Manual dispatch on `production` retries deployment and resolves the same source-tree
+matched release candidate.
 PRs do not deploy.
 
 Deployment retains the shared `moonhub-production` concurrency group with
@@ -17,7 +20,7 @@ on EC2 and published to ECR. GitHub invokes SSM with the checked SHA.
 On a production push, the workflow compares `moon.mod` with the version at the
 push event's previous production SHA. When the version increases and SSM
 verifies the deployed SHA, `Publish to Mooncakes` packages and publishes
-`hackwaly/moonhub` from that commit. The job uses the production toolchain pin
+`hackwaly/moonhub` from that production commit. The job uses the production toolchain pin
 and rechecks the registry's version history before upload. Unchanged versions
 and manual deployment dispatches skip publication. Mooncakes uploads run in a
 separate concurrency group.

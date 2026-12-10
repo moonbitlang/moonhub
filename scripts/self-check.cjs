@@ -121,7 +121,8 @@ async function main() {
   await run('Script tests', process.execPath, ['--test',
     'scripts/self-check-test.cjs', 'scripts/pre-commit-hook-test.cjs',
     'scripts/resolve-dependencies-test.cjs', 'scripts/github-ci-test.cjs',
-    'scripts/development-ci-changes-test.cjs', 'scripts/linux-ci-smoke-test.cjs',
+    'scripts/development-ci-changes-test.cjs', 'scripts/production-release-candidate-test.cjs',
+    'scripts/linux-ci-smoke-test.cjs',
     'scripts/macos-guest-test.mjs', 'scripts/ssh-entrypoint-test.cjs']);
   await run('Production deployment regression', process.execPath, ['--test', 'scripts/production-deploy-test.cjs', 'scripts/production-dind-test.cjs', 'scripts/github-deploy-test.cjs']);
   await run('Storage SDK dependencies', 'npm', ['ci', '--prefix', 'storage/s3', '--ignore-scripts', '--no-audit', '--no-fund']);

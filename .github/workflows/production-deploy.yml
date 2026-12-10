@@ -19,17 +19,18 @@ jobs:
       contents: read
     outputs:
       image-set: ${{ steps.release.outputs.image_set }}
+      release-sha: ${{ steps.source.outputs.release_sha }}
     steps:
-      - name: Require a commit from development
+      - name: Resolve tested source commit for the production tree
+        id: source
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...development" --jq .status)
-          test "$status" = ahead || test "$status" = identical
+        run: node scripts/production-release-candidate.cjs
       - name: Require successful release CI for this SHA
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ steps.source.outputs.release_sha }}
           PRODUCTION_IMAGE_SOURCE: ${{ vars.PRODUCTION_IMAGE_SOURCE }}
         run: |
           set -euo pipefail
@@ -37,8 +38,12 @@ jobs:
             ec2|ci) ;;
             *) echo '::error::PRODUCTION_IMAGE_SOURCE must be ec2 or ci'; exit 1 ;;
           esac
+          if [ "${PRODUCTION_IMAGE_SOURCE:-ec2}" = ci ] && [ "$RELEASE_SHA" != "$GITHUB_SHA" ]; then
+            echo '::error::CI image deployment requires the production SHA to equal its release CI candidate'
+            exit 1
+          fi
           runs=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f head_sha="$GITHUB_SHA" -f event=push -f status=success -F per_page=100 \
+            -f head_sha="$RELEASE_SHA" -f event=push -f status=success -F per_page=100 \
             --jq '.workflow_runs[] | select(.head_branch | startswith("codex/release/")) | [.id, .run_attempt] | @tsv')
           while read -r run successful_attempt; do
             [ -n "$run" ] || continue
@@ -68,7 +73,7 @@ jobs:
             fi
             exit 0
           done <<< "$runs"
-          echo "::error::No successful release CI with the required image source found for $GITHUB_SHA"
+          echo "::error::No successful release CI with the required image source found for $RELEASE_SHA"
           exit 1
 
   deploy:

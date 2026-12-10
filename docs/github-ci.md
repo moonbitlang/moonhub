@@ -129,16 +129,14 @@ you intend to publish a new CLI package.
    CI run for the pinned SHA. If development moves forward while the run is active,
    keep the candidate pinned.
 3. Confirm the PR is open, its head is the tested SHA, and the current production
-   tip is an ancestor. Push the tested SHA through the PR as a normal fast-forward.
-
-   ```sh
-   git fetch origin production
-   git merge-base --is-ancestor origin/production "$candidate"
-   git push origin "$candidate:refs/heads/production"
-   ```
+   tip is an ancestor. Rebase-merge the PR to preserve production's linear history.
+   Production verification resolves the successful release candidate by requiring
+   its source tree to match production and its commit to be reachable from
+   `development`.
 
 4. Verify GitHub marked the PR as merged with that SHA. The `Production deployment`
-   workflow finds successful release CI for that exact SHA and invokes SSM.
+   workflow finds successful release CI for a candidate with the exact production
+   source tree and invokes SSM for the production SHA.
    Confirm `MOONHUB_DEPLOY_OK:SHA` and matching Web/SSH health and revision labels.
    When `moon.mod` bumped, also confirm `Publish to Mooncakes` succeeded.
    See [deployment operations](../deploy/github-cd.md).

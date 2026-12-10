@@ -86,6 +86,7 @@ jobs:
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
             scripts/development-ci-changes-test.cjs \
+            scripts/production-release-candidate-test.cjs \
             scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
       - name: Test pipeline scheduling

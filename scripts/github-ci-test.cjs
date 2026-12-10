@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const { checkMooncakesVersion } = require('./check-mooncakes-version.cjs');
+const { resolveReleaseCandidate } = require('./production-release-candidate.cjs');
 
 const root = path.resolve(__dirname, '..');
 const ci = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
@@ -200,9 +201,34 @@ test('only production pushes or manual retries can deploy after release verifica
   assert.doesNotMatch(deploy, /^\s+ref:/m, 'deployment must check out the production push commit');
 });
 
-test('production verifies the exact SHA through successful CI runs and a successful gate job', () => {
+test('production resolves successful release CI candidates by identical trees and development ancestry', () => {
+  const productionTree = 'tree-production';
+  const releaseRuns = [
+    { head_sha: 'a'.repeat(40), head_branch: 'codex/release/current' },
+    { head_sha: 'b'.repeat(40), head_branch: 'codex/release/older' },
+    { head_sha: 'c'.repeat(40), head_branch: 'feature/other' },
+  ];
+  const candidate = resolveReleaseCandidate(productionTree, releaseRuns, {
+    getTree: sha => sha === 'c'.repeat(40) ? 'unrelated' : productionTree,
+    isOnDevelopment: sha => sha !== 'b'.repeat(40),
+    hasSuccessfulGate: () => true,
+  });
+  assert.equal(candidate, 'a'.repeat(40));
+  assert.throws(() => resolveReleaseCandidate(productionTree, releaseRuns, {
+    getTree: () => 'different', isOnDevelopment: () => true, hasSuccessfulGate: () => true,
+  }), /No successful release CI candidate/);
+  assert.throws(() => resolveReleaseCandidate(productionTree, releaseRuns, {
+    getTree: () => productionTree, isOnDevelopment: () => true, hasSuccessfulGate: () => false,
+  }), /No successful release CI candidate/);
+});
+
+test('production requires successful release CI for the matching source tree and a successful gate job', () => {
+  assert.match(production, /name: Resolve tested source commit for the production tree\n\s+id: source[\s\S]*run: node scripts\/production-release-candidate\.cjs/);
+  assert.match(production, /release-sha: \$\{\{ steps\.source\.outputs\.release_sha \}\}/);
+  assert.match(production, /RELEASE_SHA: \$\{\{ steps\.source\.outputs\.release_sha \}\}[\s\S]*-f head_sha="\$RELEASE_SHA"/);
   const script = production.match(/      - name: Require successful release CI for this SHA[\s\S]*?        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(script);
+  assert.doesNotMatch(script, /head_sha=\$GITHUB_SHA/);
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-release-ci-'));
   try {
     const publisher = (attempt, { execution = attempt, conclusion = 'success' } = {}) => ({
@@ -216,7 +242,7 @@ test('production verifies the exact SHA through successful CI runs and a success
 case "$*" in
   *actions/workflows/ci.yml/runs*)
     case "$*" in
-      *"head_sha=$GITHUB_SHA"*"event=push"*"status=success"*'startswith("codex/release/")'*)
+      *"head_sha=$RELEASE_SHA"*"event=push"*"status=success"*'startswith("codex/release/")'*)
         [ "$PROBE" != api-error ] || exit 1
         [ "$PROBE" = empty ] || printf '123\\t2\\n'
         ;;
@@ -250,6 +276,7 @@ esac
         env: {
           ...process.env, PATH: fixture + ':' + process.env.PATH, PROBE: probe,
           GITHUB_REPOSITORY: 'moonbitlang/moonhub', GITHUB_SHA: 'a'.repeat(40), GITHUB_OUTPUT: output,
+          RELEASE_SHA: 'a'.repeat(40),
           PRODUCTION_IMAGE_SOURCE: probe.startsWith('ci-') ? 'ci' : 'ec2',
         },
       });
