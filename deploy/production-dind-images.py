@@ -140,7 +140,10 @@ def main():
         parser.add_argument('--' + name, required=True)
     parser.add_argument('--images-file')
     parser.add_argument('--protect-file')
+    parser.add_argument('--prune-obsolete', action='store_true')
     args = parser.parse_args()
+    if args.prune_obsolete and args.operation != 'prepare':
+        parser.error('--prune-obsolete is valid only for prepare')
     if args.operation == 'headroom':
         check_space(args.socket, None, data_directory(args.socket), [])
         return
@@ -156,9 +159,12 @@ def main():
     protected = [args.image, args.current, args.startup] + extra
     if args.operation in ['prepare', 'check']:
         directory = data_directory(args.socket)
-        if args.operation == 'prepare' and not args.protect_file and state and state['current'] == args.current:
-            # The target may not exist yet; only inspect protected installed images.
-            prune_images(args.socket, [args.current, args.startup, state['previous']], args.image)
+        can_prune = not args.protect_file or args.prune_obsolete
+        state_matches = state is not None and state['current'] == args.current
+        if args.operation == 'prepare' and can_prune and state_matches:
+            # Preserve configured environments and the last recovery image while
+            # reclaiming only unreferenced, revision-verified MoonHub runner tags.
+            prune_images(args.socket, [args.current, args.startup, *extra, state['previous']], args.image)
         elif args.operation == 'prepare':
             print('No matching successful-release journal; preserving existing DinD recovery images.', flush=True)
         check_space(args.socket, args.image, directory, images)

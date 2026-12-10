@@ -181,10 +181,14 @@ reserves twice the aggregate uncompressed size of all required variants plus
 1 GiB of task headroom and 65,536 free inodes. It uses layer byte sizes from
 `docker image history --no-trunc --human=false`. Missing sizes, capacity or inode
 headroom stop deployment before pausing claims. Shared layers may be counted more
-than once, making this reservation conservative. Managed deployments preserve all
-existing images, including fixed bindings, historical versions and failed or
-rollback candidates; they never prune volumes or task data. Enlarge the dedicated
-filesystem or perform scoped operator cleanup if retention exhausts capacity.
+than once, making this reservation conservative. Before checking capacity, a
+release deployment removes only unreferenced images whose `moonhub-runner` tag
+matches their full revision label. It protects current provider and environment
+references, the startup image, the last recovery image, the candidate images and
+every image used by a container. Unknown tags, mismatched labels, other projects,
+and volumes or task data are left in place. Cleanup requires a valid saved image
+retention state matching the current provider image. If that state is missing or
+does not match, preflight preserves images and stops for operator inspection.
 
 After pausing providers and draining work, deployment backs up the DinD unit,
 binary and private state under `controller-TIMESTAMP-COMMIT/dind`. It durably writes

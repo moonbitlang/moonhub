@@ -67,7 +67,8 @@ prepare_dind() {
   python3 "$ROOT/deploy/production-dind-images.py" prepare \
     --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$DIND_CURRENT_IMAGE" \
     --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json" \
-    --images-file "$CONTROLLER_STAGE/dind-imports.json" --protect-file "$CONTROLLER_STAGE/dind-inventory.json"
+    --images-file "$CONTROLLER_STAGE/dind-imports.json" --protect-file "$CONTROLLER_STAGE/dind-inventory.json" \
+    --prune-obsolete
   while IFS= read -r image; do
     if ! docker -H "$DIND_SOCKET" image inspect "$image" >/dev/null 2>&1; then
       release_auth "${image%%/*}"

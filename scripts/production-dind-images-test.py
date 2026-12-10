@@ -205,6 +205,60 @@ class RetentionTest(unittest.TestCase):
         self.assertFalse(self.removed)
         self.assertTrue({in_use, unrelated, unlabelled, mismatched}.issubset(self.inner))
 
+    def test_release_preflight_prunes_only_unreferenced_managed_images_when_inventory_is_protected(self):
+        self.journal()
+        obsolete = self.add_image(4)
+        configured = self.add_image(5)
+        in_use = self.add_image(6)
+        unrelated = self.add_image(7, tag='another-project:latest')
+        unlabelled = self.add_image(8)
+        self.inner[unlabelled]['Config']['Labels'] = None
+        mismatched = self.add_image(9, tag='moonhub-runner:ffffffffffff')
+        self.containers = [in_use]
+        protect = self.root / 'inventory.json'
+        protect.write_text(json.dumps({'protected_images':[configured]}))
+        self.inner[self.target] = self.host_images[self.target]
+        self.free = 0
+        arguments = ['images.py','prepare','--socket',self.host,'--image',self.target,
+                     '--current',self.current,'--startup',self.startup,'--state',str(self.state),
+                     '--protect-file',str(protect),'--prune-obsolete']
+        with patch('sys.argv',arguments):
+            images.main()
+        self.assertEqual(self.removed,[obsolete])
+        self.assertTrue({self.current,self.previous,self.target,configured,in_use,unrelated,unlabelled,mismatched}.issubset(self.inner))
+        self.assertEqual(self.checked,[str(self.data)])
+
+    def test_release_preflight_does_not_prune_without_matching_recovery_state(self):
+        obsolete = self.add_image(4)
+        protect = self.root / 'inventory.json'
+        protect.write_text(json.dumps({'protected_images':[]}))
+        self.free = 0
+        arguments = ['images.py','prepare','--socket',self.host,'--image',self.target,
+                     '--current',self.current,'--startup',self.startup,'--state',str(self.state),
+                     '--protect-file',str(protect),'--prune-obsolete']
+        with patch('sys.argv',arguments):
+            with self.assertRaisesRegex(ValueError,'Insufficient DinD'):
+                images.main()
+        self.assertNotIn(obsolete,self.removed)
+
+    def test_release_preflight_prune_preserves_recovery_and_environment_images(self):
+        self.journal()
+        obsolete = self.add_image(4)
+        environment = self.add_image(5)
+        active = self.add_image(6)
+        self.containers = [active]
+        protect = self.root / 'inventory.json'
+        protect.write_text(json.dumps({'protected_images':[environment]}))
+        self.inner[self.target] = self.host_images[self.target]
+        self.free = 0
+        arguments = ['images.py','prepare','--socket',self.host,'--image',self.target,
+                     '--current',self.current,'--startup',self.startup,'--state',str(self.state),
+                     '--protect-file',str(protect),'--prune-obsolete']
+        with patch('sys.argv',arguments):
+            images.main()
+        self.assertEqual(self.removed,[obsolete])
+        self.assertTrue({self.current,self.previous,self.target,environment,active}.issubset(self.inner))
+
     def test_low_bytes_or_inodes_stop_before_import_and_preserve_journal(self):
         self.journal()
         before = self.state.read_bytes()

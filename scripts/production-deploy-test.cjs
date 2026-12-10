@@ -494,6 +494,7 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   assert.equal(dindPaused(),0,'recovery retry did not finish the new deployment');
   assert.ok(!fs.existsSync(path.join(dindState,'pending-release.json')));
   const recoveredPrepare=upgraded.calls.find(a=>a[0]==='dind-images' && a[1]==='prepare');
+  assert.ok(recoveredPrepare.includes('--prune-obsolete'),'release preflight did not request scoped cleanup of obsolete managed images');
   assert.equal(recoveredPrepare[recoveredPrepare.indexOf('--startup')+1],dindConfig.runner_image,'preparation used the interrupted startup image');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_INTERRUPT:'1',TEST_CONTROLLER:'interrupted-candidate',TEST_DIND_DIGEST:'c'});
   assert.equal(upgraded.signal,'SIGKILL');
