@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub const CLI_VERSION : String = "0.1.1"
+pub const CLI_VERSION : String = "0.1.2"
 
 pub fn client_commands(standalone? : Bool) -> Array[@argparse.Command]
 

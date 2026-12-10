@@ -1,5 +1,5 @@
 ///|
-pub const CLI_VERSION : String = "0.1.1"
+pub const CLI_VERSION : String = "0.1.2"
 
 ///|
 fn command_groups() -> Array[(String, Array[String])] {

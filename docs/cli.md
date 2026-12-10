@@ -28,7 +28,7 @@ For the shorter commands below, Bash and Zsh users can define:
 alias moonhub='moonx hackwaly/moonhub/cmd/moonhub@latest'
 ```
 
-`@latest` refreshes the registry version; use `@0.1.1` for a reproducible version.
+`@latest` refreshes the registry version; use `@0.1.2` for a reproducible version.
 Running without arguments or with `--help` shows setup instructions. When the
 server or token is missing, the client explains how to create an access token,
 sign in and verify the saved credentials; a configured server supplies the
