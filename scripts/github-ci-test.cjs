@@ -93,13 +93,13 @@ test('Mooncakes skill CI validates registry history before production publicatio
 
   const bump = production.match(/^  mooncakes-skill-bump:\n([\s\S]+?)(?=^  publish-mooncakes:)/m)?.[1];
   assert.ok(bump);
-  assert.match(bump, /needs: verify[\s\S]*if: github\.event_name == 'push'[\s\S]*--detect-bump "\$baseline"/);
+  assert.match(bump, /needs: verify[\s\S]*if: github\.event_name == 'push' \|\| inputs\.publish_skill_only == true[\s\S]*--detect-bump "\$baseline"/);
   assert.match(bump, /grep -q 'HTTP 404'/);
   assert.doesNotMatch(bump, /\brg\b/);
 
   const publish = production.match(/^  publish-mooncakes:\n([\s\S]+)$/m)?.[1];
   assert.ok(publish);
-  assert.match(publish, /needs: \[deploy, mooncakes-bump, mooncakes-skill-bump\]/);
+  assert.match(publish, /needs: \[verify, deploy, mooncakes-bump, mooncakes-skill-bump\]/);
   assert.match(publish, /steps\.skill-release\.outputs\.already_published == 'true'[\s\S]*diff -ru skills\/moonhub/);
   assert.match(publish, /moonx moonbit-community\/skills --moon-home "\$MOON_HOME" publish skills\/moonhub --version "\$version"/);
   assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 2);
@@ -303,14 +303,24 @@ esac
 });
 
 test('Mooncakes publication requires a verified deployment and cleans up its scoped credentials', () => {
+  assert.match(production, /workflow_dispatch:\n\s+inputs:\n\s+publish_skill_only:[\s\S]*type: boolean[\s\S]*default: false/);
+  const verify = production.match(/^  verify:\n([\s\S]+?)(?=^  deploy:)/m)?.[1];
+  assert.ok(verify);
+  assert.match(verify, /verified-deployment: \$\{\{ steps\.deployment\.outputs\.verified \}\}/);
+  assert.match(verify, /Require an earlier successful deployment for skill-only recovery[\s\S]*event_name == 'workflow_dispatch' && inputs\.publish_skill_only[\s\S]*status=success[\s\S]*deploy \/ deploy[\s\S]*verified=true/);
+  const deployJob = production.match(/^  deploy:\n([\s\S]+?)(?=^  mooncakes-bump:)/m)?.[1];
+  assert.ok(deployJob);
+  assert.match(deployJob, /if: github\.event_name == 'push' \|\| inputs\.publish_skill_only != true/);
   const bump = production.match(/^  mooncakes-bump:\n([\s\S]+?)(?=^  publish-mooncakes:)/m)?.[1];
   assert.ok(bump);
   assert.match(bump, /needs: verify\n\s+if: github\.event_name == 'push'/);
   assert.match(bump, /publish: \$\{\{ steps\.version\.outputs\.publish \}\}/);
   assert.match(bump, /PREVIOUS_PRODUCTION_SHA: \$\{\{ github\.event\.before \}\}[\s\S]*contents\/moon\.mod\?ref=\$PREVIOUS_PRODUCTION_SHA[\s\S]*--detect-bump "\$baseline"/);
+  assert.match(bump, /mooncakes-skill-bump:[\s\S]*if: github\.event_name == 'push' \|\| inputs\.publish_skill_only == true[\s\S]*GITHUB_EVENT_NAME[\s\S]*publish=true/);
   const job = production.match(/^  publish-mooncakes:\n([\s\S]+)$/m)?.[1];
   assert.ok(job);
-  assert.match(job, /needs: \[deploy, mooncakes-bump, mooncakes-skill-bump\]\n\s+if: needs\.deploy\.outputs\.deployed == 'true' && \(needs\.mooncakes-bump\.outputs\.publish == 'true' \|\| needs\.mooncakes-skill-bump\.outputs\.publish == 'true'\)/);
+  assert.match(job, /needs: \[verify, deploy, mooncakes-bump, mooncakes-skill-bump\]/);
+  assert.match(job, /if: >-[\s\S]*always\(\)[\s\S]*needs\.verify\.result == 'success'[\s\S]*needs\.verify\.outputs\.verified-deployment == 'true'[\s\S]*needs\.mooncakes-skill-bump\.outputs\.publish == 'true'/);
   assert.match(job, /environment:\n\s+name: production\n\s+deployment: false/);
   assert.match(job, /concurrency:\n\s+group: moonhub-mooncakes\n\s+cancel-in-progress: false/);
   assert.match(job, /ref: \$\{\{ github\.sha \}\}/);
@@ -318,6 +328,31 @@ test('Mooncakes publication requires a verified deployment and cleans up its sco
   assert.match(deploy, /value: \$\{\{ jobs\.deploy\.outputs\.deployed \}\}[\s\S]*deployed: \$\{\{ steps\.ssm\.outputs\.deployed \}\}/);
   assert.doesNotMatch(ci + development + deploy, /secrets\.MOONCAKES_CREDENTIALS/);
   assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 2);
+  const deploymentRecovery = verify.match(/- name: Require an earlier successful deployment for skill-only recovery[\s\S]*?run: \|\n((?:          .+\n)+)/)?.[1];
+  assert.ok(deploymentRecovery);
+  const recoveryFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-deployment-recovery-'));
+  try {
+    fs.writeFileSync(path.join(recoveryFixture, 'gh'), `#!/bin/sh
+case "$*" in
+  *production-deploy.yml/runs*) printf '123\\n' ;;
+  *actions/runs/123/jobs*) [ "$PROBE" = deployed ] && printf 'deploy / deploy\\n' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    for (const probe of ['deployed', 'missing']) {
+      const output = path.join(recoveryFixture, `output-${probe}`);
+      fs.writeFileSync(output, '');
+      const result = spawnSync('bash', ['-e', '-c', deploymentRecovery], { encoding: 'utf8', env: {
+        ...process.env, PATH: `${recoveryFixture}:${process.env.PATH}`, PROBE: probe,
+        GITHUB_REPOSITORY: 'moonbitlang/moonhub', GITHUB_SHA: 'a'.repeat(40),
+        GITHUB_OUTPUT: output,
+      } });
+      assert.equal(result.status === 0, probe === 'deployed', result.stdout + result.stderr);
+      assert.equal(fs.readFileSync(output, 'utf8'), probe === 'deployed' ? 'verified=true\n' : '');
+    }
+  } finally {
+    fs.rmSync(recoveryFixture, { recursive: true, force: true });
+  }
   const publish = job.match(/- name: Publish module\n\s+if: steps\.release\.outputs\.publish == 'true'[\s\S]*?run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(publish);
 

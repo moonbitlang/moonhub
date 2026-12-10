@@ -143,6 +143,18 @@ you intend to publish a new CLI package.
    When `moon.mod` bumped, also confirm `Publish to Mooncakes` succeeded.
    See [deployment operations](../deploy/github-cd.md).
 
+If a deployment succeeded but skill publication was skipped because its version
+was already present on `production`, rerun only the publication after verifying
+the registry state:
+
+```sh
+gh workflow run production-deploy.yml --ref production -f publish_skill_only=true
+```
+
+This mode requires a successful production deployment for the same commit and
+does not redeploy it. The workflow checks the Mooncakes registry first and
+verifies an existing release instead of publishing it twice.
+
 ## Runtime cutover checklist
 
 These are separate live operations. Source changes do not establish that any
