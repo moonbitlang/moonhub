@@ -40,10 +40,12 @@ async function deploy({ env = process.env, aws = callAws, sleep = ms => new Prom
     if (result.Status !== 'Success') throw new Error(`SSM deployment ${commandId}: ${result.Status} (${result.ResponseCode})`);
     const marker = `MOONHUB_DEPLOY_OK:${revision}`;
     const skipped = `MOONHUB_DEPLOY_SKIPPED:${revision}`;
-    if (!result.StandardOutputContent?.includes(marker) && !result.StandardOutputContent?.includes(skipped)) {
+    const deployed = result.StandardOutputContent?.includes(marker) === true;
+    if (!deployed && !result.StandardOutputContent?.includes(skipped)) {
       throw new Error('SSM returned success without a deployment verification marker');
     }
-    const outcome = result.StandardOutputContent.includes(marker) ? 'Deployed and verified' : 'Skipped superseded commit';
+    const outcome = deployed ? 'Deployed and verified' : 'Skipped superseded commit';
+    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `deployed=${deployed}\n`);
     if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${outcome}: \`${revision}\`\n\nSSM command: \`${commandId}\`\n`);
     return result;
   }

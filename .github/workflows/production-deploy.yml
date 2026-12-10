@@ -80,3 +80,85 @@ jobs:
     with:
       image-set: ${{ needs.verify.outputs.image-set }}
       image-source: ${{ vars.PRODUCTION_IMAGE_SOURCE || 'ec2' }}
+
+  mooncakes-bump:
+    name: Detect Mooncakes version bump
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Compare moon.mod with the pre-push production SHA
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_PRODUCTION_SHA: ${{ github.event.before }}
+        run: |
+          baseline="$RUNNER_TEMP/production-moon.mod"
+          gh api "repos/$GITHUB_REPOSITORY/contents/moon.mod?ref=$PREVIOUS_PRODUCTION_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > "$baseline"
+          node scripts/check-mooncakes-version.cjs --detect-bump "$baseline"
+
+  publish-mooncakes:
+    name: Publish to Mooncakes
+    needs: [deploy, mooncakes-bump]
+    if: needs.deploy.outputs.deployed == 'true' && needs.mooncakes-bump.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      deployment: false
+    concurrency:
+      group: moonhub-mooncakes
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install pinned MoonBit toolchain
+        run: |
+          version=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?\+[A-Za-z0-9-]+$ ]]
+          export MOON_HOME="$RUNNER_TEMP/mooncakes-moon"
+          sh deploy/install-moonbit.sh "$version"
+          actual=$("$MOON_HOME/bin/moonc" -v)
+          test "${actual%% *}" = "v$version"
+          echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
+          echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
+      - name: Prepare release and recheck version
+        id: release
+        shell: bash
+        run: |
+          moon update
+          mkdir "$RUNNER_TEMP/mooncakes-source"
+          git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/mooncakes-source"
+          cd "$RUNNER_TEMP/mooncakes-source"
+          node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
+      - name: Publish module
+        if: steps.release.outputs.publish == 'true'
+        working-directory: ${{ runner.temp }}/mooncakes-source
+        env:
+          MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
+        run: |
+          if [ -z "$MOONCAKES_CREDENTIALS" ]; then
+            echo '::error::Set the MOONCAKES_CREDENTIALS secret in the production environment'
+            exit 1
+          fi
+          credentials="$MOON_HOME/credentials.json"
+          trap 'rm -f "$credentials"' EXIT
+          install -m 600 /dev/null "$credentials"
+          printf '%s' "$MOONCAKES_CREDENTIALS" > "$credentials"
+          unset MOONCAKES_CREDENTIALS
+          moon publish

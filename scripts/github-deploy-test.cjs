@@ -36,6 +36,24 @@ test('SSM uses version 2 with the verified release image set', async () => {
   } });
 });
 
+test('only an SSM health verification marker enables downstream publication', async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-deploy-output-'));
+  const output = path.join(fixture, 'output');
+  try {
+    for (const [reply, deployed] of [
+      [success, true],
+      [{ Status: 'Success', StandardOutputContent: `MOONHUB_DEPLOY_SKIPPED:${revision}` }, false],
+    ]) {
+      fs.writeFileSync(output, '');
+      await deploy({ env: { ...env, GITHUB_OUTPUT: output }, sleep: async () => {}, log: () => {}, aws: args =>
+        args[1] === 'send-command' ? { Command: { CommandId: 'command-1' } } : reply });
+      assert.equal(fs.readFileSync(output, 'utf8'), `deployed=${deployed}\n`);
+    }
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
 for (const reply of [{ Status: 'Failed', ResponseCode: 9 }, { Status: 'TimedOut' }, { Status: 'Success', StandardOutputContent: 'build started' }]) {
   test(`SSM propagates failure or missing verification: ${JSON.stringify(reply)}`, async () => {
     await assert.rejects(deploy({ env, sleep: async () => {}, log: () => {}, aws: args =>

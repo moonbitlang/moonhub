@@ -95,7 +95,16 @@ Both long-lived branches require an up-to-date PR, source-specific checks from
 GitHub Actions, linear history and no force pushes, deletions or administrator
 bypass. `Development required` protects `development`. `CI required` protects
 `production` and accepts only success from all six checks and a SHA reachable
-from `development`. It also requires ECR publication when enabled.
+from `development`. It also requires the Mooncakes version check and ECR
+publication when enabled.
+
+The `Mooncakes version` job compares the candidate's `moon.mod` with the file
+on `production`. An unchanged version passes without querying Mooncakes. A
+version change must increase [SemVer precedence](https://semver.org/spec/v2.0.0.html)
+over the production version and every published version of `hackwaly/moonhub`,
+including yanked releases. The check fails if the histories required for that
+comparison cannot be read or validated. Bump `moon.mod` on `development` when
+you intend to publish a new CLI package.
 
 1. Pin the current `development` commit on a new release branch. Replace the
    example name with a unique release name.
@@ -123,6 +132,7 @@ from `development`. It also requires ECR publication when enabled.
 4. Verify GitHub marked the PR as merged with that SHA. The `Production deployment`
    workflow finds successful release CI for that exact SHA and invokes SSM.
    Confirm `MOONHUB_DEPLOY_OK:SHA` and matching Web/SSH health and revision labels.
+   When `moon.mod` bumped, also confirm `Publish to Mooncakes` succeeded.
    See [deployment operations](../deploy/github-cd.md).
 
 ## Runtime cutover checklist

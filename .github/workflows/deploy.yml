@@ -2,6 +2,10 @@ name: Deploy production
 
 on:
   workflow_call:
+    outputs:
+      deployed:
+        description: Whether SSM verified deployment of the requested SHA
+        value: ${{ jobs.deploy.outputs.deployed }}
     inputs:
       image-set:
         type: string
@@ -28,6 +32,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      deployed: ${{ steps.ssm.outputs.deployed }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -42,6 +48,7 @@ jobs:
           role-session-name: moonhub-deploy-${{ github.run_id }}
           role-duration-seconds: 7200
       - name: Deploy checked production commit through SSM
+        id: ssm
         env:
           MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
           MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy

@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
+const { checkMooncakesVersion } = require('./check-mooncakes-version.cjs');
 
 const root = path.resolve(__dirname, '..');
 const ci = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
@@ -17,7 +18,7 @@ test('the actual aggregate gate rejects every non-success combination', () => {
   const jobs = ['self-check', 'docker-ssh', 'windows-runner', 'macos-runner', 'frontend', 'build-deploy-regressions'];
   const variables = ['SELF_CHECK_RESULT', 'DOCKER_SSH_RESULT', 'WINDOWS_RUNNER_RESULT', 'MACOS_RUNNER_RESULT', 'FRONTEND_RESULT', 'BUILD_DEPLOY_RESULT'];
   const dependencies = ci.match(/name: CI required\n    if: \$\{\{ always\(\) \}\}\n    needs: \[([^\]]+)\]/)?.[1];
-  assert.deepEqual(dependencies?.split(', '), [...jobs, 'publish-images']);
+  assert.deepEqual(dependencies?.split(', '), [...jobs, 'publish-images', 'mooncakes-version']);
   for (const [index, job] of jobs.entries()) {
     assert.ok(ci.includes(`${variables[index]}: \${{ needs.${job}.result }}`), `missing result for ${job}`);
   }
@@ -32,6 +33,125 @@ test('the actual aggregate gate rejects every non-success combination', () => {
     assert.equal(result.status === 0, combination.every(value => value === 'success'), combination.join('/'));
   }
   assert.match(ci, /- name: Require ECR publication when enabled\n\s+if: .*vars\.RELEASE_IMAGE_PUBLISH == '1'\n\s+env:\n\s+PUBLISH_RESULT: \$\{\{ needs\.publish-images\.result \}\}\n\s+run: test "\$PUBLISH_RESULT" = success/);
+});
+
+test('production release CI requires the Mooncakes check on the candidate SHA', () => {
+  const job = ci.match(/^  mooncakes-version:\n([\s\S]*?)(?=^  required:)/m)?.[1];
+  assert.ok(job);
+  assert.match(job, /if: github\.repository == 'moonbitlang\/moonhub'/);
+  assert.match(job, /actions\/checkout@[a-f0-9]+[\s\S]*contents\/moon\.mod\?ref=production[\s\S]*node scripts\/check-mooncakes-version\.cjs --check-bump "\$baseline"/);
+  assert.doesNotMatch(job, /^\s+(ref|continue-on-error|needs):/m);
+  const gate = ci.match(/- name: Require the Mooncakes version check\n\s+if: github\.repository == 'moonbitlang\/moonhub'\n\s+env:\n\s+MOONCAKES_VERSION_RESULT: \$\{\{ needs\.mooncakes-version\.result \}\}\n\s+run: (.+)/)?.[1];
+  assert.ok(gate);
+  for (const result of results) {
+    const { status } = spawnSync('bash', ['-c', gate], { env: { ...process.env, MOONCAKES_VERSION_RESULT: result } });
+    assert.equal(status === 0, result === 'success', result);
+  }
+});
+
+const mooncakesModule = 'hackwaly/moonhub';
+const moonManifest = version => `name = "${mooncakesModule}"\nversion = "${version}"\n`;
+
+test('a version unchanged from production skips Mooncakes while a bump must clear registry history', async () => {
+  const productionManifest = moonManifest('0.1.2');
+  const noRegistry = async () => assert.fail('unexpected Mooncakes request');
+  const unchanged = await checkMooncakesVersion(moonManifest('0.1.2') + '// Other changes\n', noRegistry, { productionManifest });
+  assert.equal(unchanged.publish, false);
+  for (const version of ['0.1.1', '0.1.2-rc.1', '0.1.2+rebuild']) {
+    await assert.rejects(checkMooncakesVersion(moonManifest(version), noRegistry, { productionManifest }), /higher SemVer precedence than production version 0\.1\.2/);
+  }
+  const fetchHistory = async () => Response.json({ module: mooncakesModule, versions: [{ version: '0.1.3' }] });
+  await assert.rejects(checkMooncakesVersion(moonManifest('0.1.3'), fetchHistory, { productionManifest }), /must be newer than 0\.1\.3/);
+  assert.equal((await checkMooncakesVersion(moonManifest('0.1.4'), fetchHistory, { productionManifest })).publish, true);
+});
+
+test('the production push comparison emits a publish decision from both manifests', () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-mooncakes-bump-'));
+  try {
+    const script = path.join(root, 'scripts/check-mooncakes-version.cjs');
+    fs.writeFileSync(path.join(fixture, 'baseline'), moonManifest('0.1.2'));
+    for (const [version, expected] of [['0.1.2', 'false'], ['0.1.3', 'true'], ['0.1.1', null]]) {
+      fs.writeFileSync(path.join(fixture, 'moon.mod'), moonManifest(version));
+      const output = path.join(fixture, 'output');
+      fs.writeFileSync(output, '');
+      const result = spawnSync(process.execPath, [script, '--detect-bump', 'baseline'], {
+        cwd: fixture, env: { ...process.env, GITHUB_OUTPUT: output }, encoding: 'utf8',
+      });
+      assert.equal(result.status === 0, expected !== null, result.stderr);
+      assert.equal(fs.readFileSync(output, 'utf8'), expected === null ? '' : `publish=${expected}\n`);
+    }
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('Mooncakes releases must exceed the global SemVer maximum, including yanked versions', async () => {
+  const history = [
+    { version: '2.0.0-rc.2' }, { version: '1.9.0' }, { version: '2.0.0-rc.10+build.1', yanked: true },
+  ];
+  const fetchHistory = async url => {
+    assert.equal(url, `https://mooncakes.io/api/v0/manifest/${mooncakesModule}`);
+    return Response.json({ module: mooncakesModule, versions: history });
+  };
+  for (const version of ['1.10.0', '2.0.0-rc.3', '2.0.0-rc.10+build.2']) {
+    await assert.rejects(checkMooncakesVersion(moonManifest(version), fetchHistory), /must be newer than 2\.0\.0-rc\.10\+build\.1/);
+  }
+  for (const version of ['2.0.0-rc.10.1', '2.0.0-rc.next', '2.0.0', '3.0.0-alpha']) {
+    const result = await checkMooncakesVersion(moonManifest(version), fetchHistory);
+    assert.equal(result.publish, true);
+    assert.match(result.message, /is newer than 2\.0\.0-rc\.10\+build\.1/);
+  }
+  history.push({ version: '2.0.0' });
+  await assert.rejects(checkMooncakesVersion(moonManifest('2.0.0-rc.next'), fetchHistory), /must be newer than 2\.0\.0,/);
+});
+
+test('Mooncakes version checks fail closed when the manifest or registry history is invalid', async () => {
+  const valid = moonManifest('0.10.0');
+  const releases = [{ version: '0.9.0' }];
+  const fetchHistory = async () => Response.json({ module: mooncakesModule, versions: releases });
+  assert.match((await checkMooncakesVersion(valid, fetchHistory)).message, /0\.10\.0 is newer than 0\.9\.0/);
+  await assert.rejects(checkMooncakesVersion(moonManifest('0.09.0'), fetchHistory), /Invalid SemVer version/);
+  await assert.rejects(checkMooncakesVersion(moonManifest('0.10.0-rc.01'), fetchHistory), /Invalid SemVer version/);
+  await assert.rejects(checkMooncakesVersion(valid + 'version = "0.11.0"\n', fetchHistory), /Expected one version field/);
+  await assert.rejects(checkMooncakesVersion(valid.replace(mooncakesModule, 'other/moonhub'), fetchHistory), /Unexpected module name/);
+  await assert.rejects(checkMooncakesVersion(valid, async () => { throw new Error('offline'); }), /offline/);
+  for (const status of [404, 503]) {
+    await assert.rejects(checkMooncakesVersion(valid, async () => new Response(null, { status })), new RegExp(`HTTP ${status}`));
+  }
+  await assert.rejects(checkMooncakesVersion(valid, async () => new Response('bad json')), SyntaxError);
+  await assert.rejects(checkMooncakesVersion(valid, async () => Response.json({ module: mooncakesModule, versions: [] })), /Expected published version history/);
+  releases.push({ version: 'broken' });
+  await assert.rejects(checkMooncakesVersion(valid, fetchHistory), /Invalid SemVer version/);
+});
+
+test('the publisher accepts an already uploaded version only if its archive matches', async () => {
+  const version = '0.1.2';
+  const checksum = 'a'.repeat(64);
+  let exact = { module: mooncakesModule, version, metadata: { checksum } };
+  const requested = [];
+  const fetchHistory = async url => {
+    requested.push(url);
+    return Response.json(url.endsWith(`@${version}`) ? exact : {
+      module: mooncakesModule, versions: [{ version: '0.1.3' }, { version }],
+    });
+  };
+  const packageChecksum = (name, requestedVersion) => {
+    assert.equal(name, mooncakesModule);
+    assert.equal(requestedVersion, version);
+    return checksum;
+  };
+  const result = await checkMooncakesVersion(moonManifest(version), fetchHistory, { packageChecksum });
+  assert.equal(result.publish, false);
+  assert.match(result.message, /already published with matching package contents/);
+  assert.deepEqual(requested, [
+    `https://mooncakes.io/api/v0/manifest/${mooncakesModule}`,
+    `https://mooncakes.io/api/v0/manifest/${mooncakesModule}@${version}`,
+  ]);
+  exact.metadata.checksum = 'b'.repeat(64);
+  await assert.rejects(checkMooncakesVersion(moonManifest(version), fetchHistory, { packageChecksum }), /different package contents/);
+  exact = { ...exact, version: '0.1.3' };
+  await assert.rejects(checkMooncakesVersion(moonManifest(version), fetchHistory, { packageChecksum }), /Expected Mooncakes metadata/);
+  await assert.rejects(checkMooncakesVersion(moonManifest('0.1.1'), fetchHistory, { packageChecksum }), /must be newer than 0\.1\.3/);
 });
 
 test('additional checks run alongside the standard jobs on the calling commit', () => {
@@ -136,6 +256,52 @@ esac
       const imageSet = imageSets[probe];
       assert.equal(status === 0, probe === 'success' || Boolean(imageSet), probe);
       assert.equal(fs.readFileSync(output, 'utf8'), imageSet ? `image_set=${imageSet}\n` : '');
+    }
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('Mooncakes publication requires a verified deployment and cleans up its scoped credentials', () => {
+  const bump = production.match(/^  mooncakes-bump:\n([\s\S]+?)(?=^  publish-mooncakes:)/m)?.[1];
+  assert.ok(bump);
+  assert.match(bump, /needs: verify\n\s+if: github\.event_name == 'push'/);
+  assert.match(bump, /publish: \$\{\{ steps\.version\.outputs\.publish \}\}/);
+  assert.match(bump, /PREVIOUS_PRODUCTION_SHA: \$\{\{ github\.event\.before \}\}[\s\S]*contents\/moon\.mod\?ref=\$PREVIOUS_PRODUCTION_SHA[\s\S]*--detect-bump "\$baseline"/);
+  const job = production.match(/^  publish-mooncakes:\n([\s\S]+)$/m)?.[1];
+  assert.ok(job);
+  assert.match(job, /needs: \[deploy, mooncakes-bump\]\n\s+if: needs\.deploy\.outputs\.deployed == 'true' && needs\.mooncakes-bump\.outputs\.publish == 'true'/);
+  assert.match(job, /environment:\n\s+name: production\n\s+deployment: false/);
+  assert.match(job, /concurrency:\n\s+group: moonhub-mooncakes\n\s+cancel-in-progress: false/);
+  assert.match(job, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(job, /git archive "\$GITHUB_SHA"[\s\S]*--prepare-publish/);
+  assert.match(deploy, /value: \$\{\{ jobs\.deploy\.outputs\.deployed \}\}[\s\S]*deployed: \$\{\{ steps\.ssm\.outputs\.deployed \}\}/);
+  assert.doesNotMatch(ci + development + deploy, /secrets\.MOONCAKES_CREDENTIALS/);
+  assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 1);
+  const publish = job.match(/- name: Publish module\n\s+if: steps\.release\.outputs\.publish == 'true'[\s\S]*?run: \|\n([\s\S]+)$/)?.[1];
+  assert.ok(publish);
+
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-mooncakes-'));
+  try {
+    const credentials = '{"token":"fixture-secret","username":"hackwaly"}';
+    fs.writeFileSync(path.join(fixture, 'moon'), `#!/bin/bash
+set -eu
+test "$*" = publish
+test -z "\${MOONCAKES_CREDENTIALS+x}"
+test "$(cat "$MOON_HOME/credentials.json")" = "$EXPECTED_CREDENTIALS"
+test "$(ls -l "$MOON_HOME/credentials.json" | cut -c 1-10)" = '-rw-------'
+echo called
+exit "$PUBLISH_STATUS"
+`, { mode: 0o755 });
+    for (const [secret, moonStatus, expected] of [['', '0', 1], [credentials, '0', 0], [credentials, '23', 23]]) {
+      const result = spawnSync('bash', ['-e', '-c', publish], { encoding: 'utf8', env: {
+        ...process.env, MOON_HOME: fixture, PATH: `${fixture}:${process.env.PATH}`,
+        MOONCAKES_CREDENTIALS: secret, EXPECTED_CREDENTIALS: credentials, PUBLISH_STATUS: moonStatus,
+      } });
+      assert.equal(result.status, expected, result.stdout + result.stderr);
+      assert.equal(result.stdout.includes('called'), Boolean(secret));
+      assert.doesNotMatch(result.stdout + result.stderr, /fixture-secret/);
+      assert.ok(!fs.existsSync(path.join(fixture, 'credentials.json')));
     }
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });

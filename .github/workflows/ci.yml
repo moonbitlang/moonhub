@@ -319,10 +319,31 @@ jobs:
       - name: Test pipeline Compose configuration
         run: node scripts/pipeline-deployment-smoke.cjs
 
+  mooncakes-version:
+    name: Mooncakes version
+    if: github.repository == 'moonbitlang/moonhub'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Validate version bumps against Mooncakes history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          baseline="$RUNNER_TEMP/production-moon.mod"
+          gh api "repos/$GITHUB_REPOSITORY/contents/moon.mod?ref=production" \
+            -H 'Accept: application/vnd.github.raw+json' > "$baseline"
+          node scripts/check-mooncakes-version.cjs --check-bump "$baseline"
+
   required:
     name: CI required
     if: ${{ always() }}
-    needs: [self-check, docker-ssh, windows-runner, macos-runner, frontend, build-deploy-regressions, publish-images]
+    needs: [self-check, docker-ssh, windows-runner, macos-runner, frontend, build-deploy-regressions, publish-images, mooncakes-version]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -347,6 +368,12 @@ jobs:
         env:
           PUBLISH_RESULT: ${{ needs.publish-images.result }}
         run: test "$PUBLISH_RESULT" = success
+
+      - name: Require the Mooncakes version check
+        if: github.repository == 'moonbitlang/moonhub'
+        env:
+          MOONCAKES_VERSION_RESULT: ${{ needs.mooncakes-version.result }}
+        run: test "$MOONCAKES_VERSION_RESULT" = success
 
       - name: Require a commit from development
         if: github.event.repository.default_branch != 'master'
