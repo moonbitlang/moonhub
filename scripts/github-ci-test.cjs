@@ -324,7 +324,7 @@ test('Mooncakes publication requires a verified deployment and cleans up its sco
   assert.match(job, /environment:\n\s+name: production\n\s+deployment: false/);
   assert.match(job, /concurrency:\n\s+group: moonhub-mooncakes\n\s+cancel-in-progress: false/);
   assert.match(job, /ref: \$\{\{ github\.sha \}\}/);
-  assert.match(job, /git archive "\$GITHUB_SHA"[\s\S]*--prepare-publish/);
+  assert.match(job, /Prepare release and recheck version[\s\S]*PUBLISH_MODULE: \$\{\{ needs\.mooncakes-bump\.outputs\.publish \}\}[\s\S]*if \[ "\$PUBLISH_MODULE" = true \]; then[\s\S]*moon update[\s\S]*git archive "\$GITHUB_SHA"[\s\S]*if \[ "\$PUBLISH_MODULE" != true \]; then[\s\S]*publish=false[\s\S]*--prepare-publish/);
   assert.match(deploy, /value: \$\{\{ jobs\.deploy\.outputs\.deployed \}\}[\s\S]*deployed: \$\{\{ steps\.ssm\.outputs\.deployed \}\}/);
   assert.doesNotMatch(ci + development + deploy, /secrets\.MOONCAKES_CREDENTIALS/);
   assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 2);
