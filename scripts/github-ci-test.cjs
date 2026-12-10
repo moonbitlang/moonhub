@@ -451,6 +451,9 @@ test('compiler verification rejects a successful install of the wrong version', 
 test('development PR cancellation and production serialization have independent scopes', () => {
   assert.match(development, /pull_request:\n    branches: \[development\]/);
   assert.match(development, /name: Development required/);
+  const linux = development.match(/^  linux:\n([\s\S]*?)(?=^  [a-z-]+:)/m)?.[1];
+  assert.ok(linux);
+  assert.match(linux, /name: Development Linux tests[\s\S]*timeout-minutes: 20/);
   assert.match(development, /group: development-ci-\$\{\{ github.event.pull_request.number \}\}\n  cancel-in-progress: true/);
   assert.doesNotMatch(development, /^    paths/mi, 'required development check must always run');
   assert.doesNotMatch(development, /id-token: write|uses: .*deploy\.yml/);
