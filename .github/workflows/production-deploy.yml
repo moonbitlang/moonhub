@@ -232,4 +232,4 @@ jobs:
           printf '%s' "$MOONCAKES_CREDENTIALS" > "$credentials"
           unset MOONCAKES_CREDENTIALS
           version=$(cat skills/moonhub.version)
-          moonx moonbit-community/skills publish skills/moonhub --version "$version" --moon-home "$MOON_HOME"
+          moonx moonbit-community/skills --moon-home "$MOON_HOME" publish skills/moonhub --version "$version"

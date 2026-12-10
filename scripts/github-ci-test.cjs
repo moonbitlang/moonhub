@@ -97,7 +97,7 @@ test('Mooncakes skill CI validates registry history before production publicatio
   assert.ok(publish);
   assert.match(publish, /needs: \[deploy, mooncakes-bump, mooncakes-skill-bump\]/);
   assert.match(publish, /steps\.skill-release\.outputs\.already_published == 'true'[\s\S]*diff -ru skills\/moonhub/);
-  assert.match(publish, /moonx moonbit-community\/skills publish skills\/moonhub --version "\$version"/);
+  assert.match(publish, /moonx moonbit-community\/skills --moon-home "\$MOON_HOME" publish skills\/moonhub --version "\$version"/);
   assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 2);
 });
 
