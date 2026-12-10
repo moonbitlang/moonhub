@@ -184,7 +184,7 @@ jobs:
     needs: [verify, deploy, mooncakes-bump, mooncakes-skill-bump]
     if: >-
       ${{ always() && needs.verify.result == 'success' &&
-          (needs.deploy.outputs.deployed == 'true' ||
+          ((needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true') ||
            (github.event_name == 'workflow_dispatch' && inputs.publish_skill_only == true &&
             needs.verify.outputs.verified-deployment == 'true')) &&
           (needs.mooncakes-bump.outputs.publish == 'true' ||

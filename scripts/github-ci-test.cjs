@@ -320,7 +320,7 @@ test('Mooncakes publication requires a verified deployment and cleans up its sco
   const job = production.match(/^  publish-mooncakes:\n([\s\S]+)$/m)?.[1];
   assert.ok(job);
   assert.match(job, /needs: \[verify, deploy, mooncakes-bump, mooncakes-skill-bump\]/);
-  assert.match(job, /if: >-[\s\S]*always\(\)[\s\S]*needs\.verify\.result == 'success'[\s\S]*needs\.verify\.outputs\.verified-deployment == 'true'[\s\S]*needs\.mooncakes-skill-bump\.outputs\.publish == 'true'/);
+  assert.match(job, /if: >-[\s\S]*always\(\)[\s\S]*needs\.verify\.result == 'success'[\s\S]*needs\.deploy\.result == 'success'[\s\S]*needs\.verify\.outputs\.verified-deployment == 'true'[\s\S]*needs\.mooncakes-skill-bump\.outputs\.publish == 'true'/);
   assert.match(job, /environment:\n\s+name: production\n\s+deployment: false/);
   assert.match(job, /concurrency:\n\s+group: moonhub-mooncakes\n\s+cancel-in-progress: false/);
   assert.match(job, /ref: \$\{\{ github\.sha \}\}/);
