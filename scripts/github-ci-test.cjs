@@ -418,6 +418,27 @@ test('development PR cancellation and production serialization have independent 
   assert.match(deploy, /environment: production/);
 });
 
+test('Development required accepts only checks selected by the successful change detector', () => {
+  const gate = development.match(/      - name: Require all development checks to succeed[\s\S]*?        run: \|\n((?:          .+\n)+)/)?.[1];
+  assert.ok(gate);
+  const scenarios = [
+    { enabled: ['false', 'false', 'false', 'false'], results: ['skipped', 'skipped', 'skipped', 'skipped'], changes: 'success', expected: true },
+    { enabled: ['true', 'false', 'false', 'false'], results: ['success', 'skipped', 'skipped', 'skipped'], changes: 'success', expected: true },
+    { enabled: ['true', 'false', 'false', 'false'], results: ['skipped', 'skipped', 'skipped', 'skipped'], changes: 'success', expected: false },
+    { enabled: ['false', 'false', 'false', 'false'], results: ['skipped', 'skipped', 'skipped', 'skipped'], changes: 'failure', expected: false },
+  ];
+  for (const scenario of scenarios) {
+    const names = ['LINUX', 'POSTGRES', 'FRONTEND', 'MANAGED_IMAGES'];
+    const env = Object.fromEntries(names.flatMap((name, index) => [
+      [`${name}_ENABLED`, scenario.enabled[index]], [`${name}_RESULT`, scenario.results[index]],
+    ]));
+    const { status } = spawnSync('bash', ['-e', '-c', gate], {
+      env: { ...process.env, ...env, CHANGES_RESULT: scenario.changes },
+    });
+    assert.equal(status === 0, scenario.expected, JSON.stringify(scenario));
+  }
+});
+
 // Application acceptance belongs to its own repository, not the product gate.
 test('required MoonHub CI does not execute openseek application workflows', () => {
   assert.doesNotMatch(ci, /openseek|MOONHUB_DESKTOP_WINDOWS_SMOKE|desktop_windows_wbtest|Dockerfile[.]build/);
@@ -428,11 +449,13 @@ test('required MoonHub CI does not execute openseek application workflows', () =
 
 test('managed-image acceptance is path-triggered on PRs and included in the existing release checks',()=>{
   assert.match(development,/moon build --target native --strip -j 1 --deny-warn cmd\/moonhub-runner\n\s+node scripts\/managed-runner-smoke.cjs --environments/);
-  assert.match(development,/managed-images:\n    uses: \.\/\.github\/workflows\/managed-dind-images.yml\n    with:\n      changed-only: true/);
-  assert.match(development,/needs: \[linux, postgres, frontend, managed-images\]/);
+  assert.match(development,/changes:\n    name: Detect changed areas[\s\S]*development-ci-changes\.cjs/);
+  assert.match(development,/managed-images:\n    needs: changes\n    if: needs\.changes\.outputs\.managed-images == 'true'[\s\S]*uses: \.\/\.github\/workflows\/managed-dind-images.yml\n    with:\n      changed-only: true/);
+  assert.match(development,/needs: \[changes, linux, postgres, frontend, managed-images\]/);
+  assert.match(development,/LINUX_ENABLED: \$\{\{ needs\.changes\.outputs\.linux \}\}/);
   assert.match(development,/POSTGRES_RESULT: \$\{\{ needs\.postgres\.result \}\}/);
-  assert.match(development,/test "\$POSTGRES_RESULT" = success/);
-  assert.match(development,/test "\$MANAGED_IMAGES_RESULT" = success/);
+  assert.match(development,/check_result "\$POSTGRES_ENABLED" "\$POSTGRES_RESULT"/);
+  assert.match(development,/check_result "\$MANAGED_IMAGES_ENABLED" "\$MANAGED_IMAGES_RESULT"/);
   const workflow=fs.readFileSync(path.join(root,'.github/workflows/managed-dind-images.yml'),'utf8');
   assert.match(workflow,/git diff --name-only "\$BASE_SHA" HEAD/);
   assert.match(workflow,/Dockerfile deploy\/ scripts\/ runner\/ provider\/ pipeline\//);

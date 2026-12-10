@@ -26,6 +26,14 @@ The gate also requires Playwright coverage for repository navigation. Web tests
 use built browser assets, and the repository and merge request route tests use
 the native diff worker. A new run for the same PR cancels its earlier run.
 
+Development CI starts with `Detect changed areas`. Linux, PostgreSQL, frontend and
+managed-image jobs run only when their source areas changed. A `moon.mod` version-only
+bump skips those expensive jobs while `Development required` still reports a required
+check. Dependency changes in `moon.mod` run every affected job. The frontend asset
+build remains in Linux CI because Web route tests consume the generated assets.
+TypeScript and browser checks run in the frontend job, so JavaScript-only changes do
+not start the full Linux job.
+
 ## Full release CI
 
 `.github/workflows/ci.yml` runs on pushes to `codex/release/**` using the candidate SHA.

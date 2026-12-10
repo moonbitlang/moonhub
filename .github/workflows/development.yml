@@ -13,8 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.changes.outputs.linux }}
+      postgres: ${{ steps.changes.outputs.postgres }}
+      frontend: ${{ steps.changes.outputs.frontend }}
+      managed-images: ${{ steps.changes.outputs.managedImages }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed areas
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node scripts/development-ci-changes.cjs "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
   linux:
     name: Development Linux tests
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -47,11 +70,10 @@ jobs:
           moon build --target wasm --strip -j 1 --deny-warn cmd/moonhub
           moon test --target wasm --strip -j 1 --deny-warn cli domain
           node scripts/cli-wasm-smoke.cjs
-      - name: Build browser assets and check TypeScript
+      - name: Build browser assets for Web tests
         run: |
           npm ci --prefix js --no-audit --no-fund
           npm run build --prefix js
-          npm run check --prefix js
       - name: Build diff worker for Web test fixtures
         run: moon build --target native --strip -j 1 --deny-warn cmd/moonhub-diff-worker
       - name: Test core Linux packages
@@ -63,6 +85,7 @@ jobs:
         run: |
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
+            scripts/development-ci-changes-test.cjs \
             scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
       - name: Test pipeline scheduling
@@ -95,6 +118,8 @@ jobs:
 
   postgres:
     name: Development PostgreSQL ${{ matrix.postgres-version }} tests
+    needs: changes
+    if: needs.changes.outputs.postgres == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -129,11 +154,15 @@ jobs:
         run: node --test scripts/deploy-script-test.cjs
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     uses: ./.github/workflows/frontend-checks.yml
     with:
       repository-navigation-only: true
 
   managed-images:
+    needs: changes
+    if: needs.changes.outputs.managed-images == 'true'
     uses: ./.github/workflows/managed-dind-images.yml
     with:
       changed-only: true
@@ -141,18 +170,33 @@ jobs:
   required:
     name: Development required
     if: ${{ always() }}
-    needs: [linux, postgres, frontend, managed-images]
+    needs: [changes, linux, postgres, frontend, managed-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require all development checks to succeed
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          LINUX_ENABLED: ${{ needs.changes.outputs.linux }}
+          POSTGRES_ENABLED: ${{ needs.changes.outputs.postgres }}
+          FRONTEND_ENABLED: ${{ needs.changes.outputs.frontend }}
+          MANAGED_IMAGES_ENABLED: ${{ needs.changes.outputs.managed-images }}
           LINUX_RESULT: ${{ needs.linux.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           MANAGED_IMAGES_RESULT: ${{ needs.managed-images.result }}
         run: |
-          test "$LINUX_RESULT" = success
-          test "$POSTGRES_RESULT" = success
-          test "$FRONTEND_RESULT" = success
-          test "$MANAGED_IMAGES_RESULT" = success
+          test "$CHANGES_RESULT" = success
+          check_result() {
+            enabled=$1
+            result=$2
+            if [ "$enabled" = true ]; then
+              test "$result" = success
+            else
+              test "$result" = skipped
+            fi
+          }
+          check_result "$LINUX_ENABLED" "$LINUX_RESULT"
+          check_result "$POSTGRES_ENABLED" "$POSTGRES_RESULT"
+          check_result "$FRONTEND_ENABLED" "$FRONTEND_RESULT"
+          check_result "$MANAGED_IMAGES_ENABLED" "$MANAGED_IMAGES_RESULT"
