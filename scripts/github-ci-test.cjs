@@ -87,11 +87,15 @@ test('Mooncakes skill CI validates registry history before production publicatio
   assert.ok(versionJob);
   assert.match(versionJob, /Install pinned MoonBit toolchain[\s\S]*deploy\/install-moonbit\.sh/);
   assert.match(versionJob, /moonx moonbit-community\/skills list --json[\s\S]*--detect-bump "\$skill_baseline"[\s\S]*--check-registry "\$registry"/);
+  assert.match(versionJob, /grep -q 'HTTP 404'[\s\S]*grep -q '\^already_published=true\$'/);
+  assert.doesNotMatch(versionJob, /\brg\b/);
   assert.match(versionJob, /published-moonhub-skill[\s\S]*diff -ru skills\/moonhub/);
 
   const bump = production.match(/^  mooncakes-skill-bump:\n([\s\S]+?)(?=^  publish-mooncakes:)/m)?.[1];
   assert.ok(bump);
   assert.match(bump, /needs: verify[\s\S]*if: github\.event_name == 'push'[\s\S]*--detect-bump "\$baseline"/);
+  assert.match(bump, /grep -q 'HTTP 404'/);
+  assert.doesNotMatch(bump, /\brg\b/);
 
   const publish = production.match(/^  publish-mooncakes:\n([\s\S]+)$/m)?.[1];
   assert.ok(publish);

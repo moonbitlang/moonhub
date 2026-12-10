@@ -357,7 +357,7 @@ jobs:
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
-            if rg -q 'HTTP 404' "$skill_error"; then
+            if grep -q 'HTTP 404' "$skill_error"; then
               : > "$skill_baseline"
             else
               cat "$skill_error" >&2
@@ -368,7 +368,7 @@ jobs:
           moonx moonbit-community/skills list --json > "$registry"
           GITHUB_OUTPUT=/dev/null node scripts/check-mooncakes-skill-version.cjs --detect-bump "$skill_baseline"
           node scripts/check-mooncakes-skill-version.cjs --check-registry "$registry"
-          if rg -q '^already_published=true$' "$GITHUB_OUTPUT"; then
+          if grep -q '^already_published=true$' "$GITHUB_OUTPUT"; then
             version=$(cat skills/moonhub.version)
             moonx moonbit-community/skills download "hackwaly/moonhub@$version" \
               --extract "$RUNNER_TEMP/published-moonhub-skill"
