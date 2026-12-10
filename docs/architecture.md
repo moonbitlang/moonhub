@@ -408,7 +408,7 @@ JSON DTO mapping lives in `web/dto`; business packages do not import MCP. The
 composition boundary reads `MOONHUB_MCP_ALLOWED_ORIGINS`. No Runner credentials
 are converted into MCP credentials. See [MCP](mcp.md).
 
-Release lifecycle and byte storage belong to `releases` and `storage`; Pipeline grants only live repository-scoped job API capabilities. The Web adapter composes these services without business packages importing one another. `web/views/releases` owns browser pages and downloads; `web/api` owns separate native v1 and bounded gh-compatible v3 adapters. See the [route inventory](api.md). See [releases](releases.md).
+Release lifecycle and byte storage belong to `releases` and `storage`; Pipeline grants only live repository-scoped job API capabilities. The Web adapter composes these services without business packages importing one another. `web/views/releases` owns browser pages and downloads; `web/api` owns separate native v1 and bounded gh-compatible v3 adapters. See the [route inventory and namespace policy](api.md). See [releases](releases.md).
 
 For authorized stable publications, `releases` writes the trigger to the same
 durable ref-event queue as pushes, in the release publication transaction.

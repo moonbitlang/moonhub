@@ -164,8 +164,10 @@ server reads the configured assets directory's `.vite/manifest.json` to load the
 `/assets/` are treated as immutable build artifacts, and `.vite/manifest.json`
 is not served publicly.
 
-The top-level owner name `assets` is reserved for browser assets, so repositories
-under `assets/*.git` are intentionally ignored by the repository browser.
+The namespace names `-`, `assets`, `api` and `twirp` are reserved for system
+routes. Account, namespace and repository admission share this policy. Existing
+conflicts stop startup with a recovery diagnostic; see the
+[API contracts and namespace recovery guide](docs/api.md).
 
 ## Manual Testing
 

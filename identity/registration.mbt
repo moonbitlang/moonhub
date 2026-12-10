@@ -314,7 +314,9 @@ pub async fn register_user(
   let name_key = name_key.trim().to_owned()
   let display_name = display_name.trim().to_owned()
   guard @domain.valid_name_key(name_key) else {
-    raise @domain.BadRequest(message="Enter a valid username.")
+    raise @domain.BadRequest(
+      message="Enter a valid username; assets, api and twirp are reserved for system routes.",
+    )
   }
   guard !display_name.is_empty() && display_name.length() <= 120 else {
     raise @domain.BadRequest(

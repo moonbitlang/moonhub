@@ -31,6 +31,11 @@ pub fn parse_repo_name(path : StringView) -> RepoId raise {
   }
   let owner = parts[0].to_owned()
   let name = parts[1].to_owned()
+  guard !reserved_namespace(owner) else {
+    raise BadRequest(
+      message="namespace is reserved for system routes: " + owner,
+    )
+  }
   guard valid_name_key(owner) && !name.is_empty() && name.length() <= 100 else {
     raise BadRequest(message="invalid repository name")
   }

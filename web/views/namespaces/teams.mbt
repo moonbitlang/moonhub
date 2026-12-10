@@ -42,7 +42,13 @@ pub let teams_module : @moonback.Module = Module(ctx => {
     )
     if !@domain.valid_name_key(name_key) {
       res.send_html(
-        render_new_team(asset_path_map, actor, Some("invalid team name_key")),
+        render_new_team(
+          asset_path_map,
+          actor,
+          Some(
+            "Invalid namespace name; assets, api and twirp are reserved for system routes.",
+          ),
+        ),
         status=400,
       )
     } else if !@identity.create_team(pool, actor, name_key, display_name) {

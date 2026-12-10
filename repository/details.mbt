@@ -8,8 +8,8 @@ pub async fn create_empty_repository(
   addresses : SshAddressConfig,
   write_token~ : String,
 ) -> @domain.RepositoryDetails {
-  guard @domain.valid_repo_owner(repo.owner) &&
-    @identity.get_team_by_name_key(pool, repo.owner) is Some(team) else {
+  ignore(@domain.parse_repo_name(repo.path()[:]))
+  guard @identity.get_team_by_name_key(pool, repo.owner) is Some(team) else {
     raise @domain.NotFound(message="namespace not found")
   }
   let endpoint = effective_ssh_endpoint(pool, addresses)

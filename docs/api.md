@@ -1,4 +1,4 @@
-# REST API contracts
+# REST API contracts and namespace policy
 
 MoonHub assembles two independent REST applications. They share business
 services, repository authorization and locks; they do not alias each other.
@@ -101,3 +101,61 @@ routes are removed. For native release callers, change `tag_name` to `tag`,
 `target_commitish` to `target`, `name` to `title`, and PATCH publication to POST
 `/releases/ID/publish`. Consume string `id` and `size`, and `web_url` instead of
 `node_id` and `html_url`. Native create/upload responses use 200.
+
+## Reserved namespaces
+
+`domain.reserved_namespace` is the single admission policy for system-owned root
+names: `-`, `assets`, `api`, `twirp`. `-` separates platform routes (`/-/` and
+`/OWNER/-/`); `assets` owns browser assets; `api` owns GitHub REST/GraphQL;
+`twirp` owns upstream Actions RPC. New platform routes must live under `/-/`.
+Accounts and personal/organization namespaces cannot use these names.
+Repository identity parsing, creation/import/registration and transfer reject
+these owners before provisioning resources. The same words remain valid
+repository names beneath an ordinary namespace, for example `alice/api`.
+The name `-` is also prohibited as a repository name.
+
+### Reserved namespace recovery
+
+Database initialization and the current-schema check refuse to proceed if any
+existing namespace, account (including disabled accounts), or live pending
+account invitation uses a reserved name. The error lists conflicts and links
+here. This check runs before upgrading an existing schema, on an already current
+schema and on both database backends. It leaves identities, repository rows,
+IDs and Git data intact; it does not rename or delete them automatically.
+
+Before upgrading, back up the database and repository storage together. Finish
+or cancel active provisioning, transfers and executions first, and let cleanup
+and notification delivery finish. Transfer repositories out of each conflicting
+namespace to an ordinary namespace using the previous release's business
+transfer operation, through **Settings > Danger Zone > Transfer**.
+
+The four colliding compatibility mounts also intercept repository settings pages.
+For those repositories, use a private maintenance checkout of the previous
+release: omit its four `ctx.mount` registrations for `/api/v3`, `/api/graphql`,
+ArtifactService and CacheService in `web/app.mbt`. Keep the previous release's
+validators and all browser authentication/CSRF/transfer handlers. Build with
+`moon build --strip -j 1`, bind only to `127.0.0.1`, and keep public proxies,
+SSH services and providers stopped. This makes the existing authenticated
+transfer UI reachable without changing repository identities by hand. Never
+deploy this temporary composition as the normal public service.
+
+The supported transfer updates storage and
+attachment/notification links while preserving repository IDs. Confirm browser,
+Git, releases and attachments work at the new names. Update clone remotes and
+external integrations that identify repositories by their old paths.
+
+Stop every Web/SSH/worker process before the final database maintenance. Rename
+each now-empty conflicting namespace (`team.name_key`) and each conflicting
+account (`user.name_key`) to unique allowed names. For a personal namespace,
+use the same new name for its account and namespace. Preserve IDs and memberships. Revoke live pending account invitations with
+conflicting names, and reissue them using allowed names; update root invitation
+configuration if needed. Inspect the user's remaining old personal namespace
+directory and keep the backup; do not move repositories by editing only SQL.
+Account usernames are normally immutable, so this offline rename is an explicit
+upgrade recovery operation. Revoke affected sessions and notify affected users
+of their new login name.
+
+Run initialization again and confirm the conflict check passes before restarting
+services. If a repository cannot be transferred with the previous release,
+restore the backup and complete recovery before enabling the upgrade. Never
+delete a populated namespace or disable this check to finish an upgrade.

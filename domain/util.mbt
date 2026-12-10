@@ -27,8 +27,18 @@ pub const PUBLIC_ASSETS_OWNER : String = "assets"
 const RESERVED_PATH_SEGMENT : String = "-"
 
 ///|
+/// Root system mounts that cannot identify accounts or repository namespaces.
+/// All other platform routes must use the /-/ separator.
+pub fn reserved_namespace(s : String) -> Bool {
+  s == RESERVED_PATH_SEGMENT ||
+  s == PUBLIC_ASSETS_OWNER ||
+  s == "api" ||
+  s == "twirp"
+}
+
+///|
 pub fn valid_repo_owner(s : String) -> Bool {
-  valid_segment(s) && s != PUBLIC_ASSETS_OWNER && s != RESERVED_PATH_SEGMENT
+  valid_segment(s) && !reserved_namespace(s)
 }
 
 ///|
@@ -51,7 +61,7 @@ pub fn valid_name_key(s : String) -> Bool {
       }
     }
   }
-  s != PUBLIC_ASSETS_OWNER
+  !reserved_namespace(s)
 }
 
 ///|

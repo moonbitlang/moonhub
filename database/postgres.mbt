@@ -188,6 +188,14 @@ pub async fn[G] open_configured_database(
 
 ///|
 async fn initialize_postgres(pool : Database) -> Unit {
+  let has_team : Bool = pool.with_client(client => {
+    client
+    .query_one("SELECT to_regclass('team') IS NOT NULL AS has_team")
+    .get_name("has_team")
+  })
+  if has_team {
+    require_namespace_policy(pool)
+  }
   let functions = @fs.read_file("db/postgres/functions.sql").text()
   let tables = @fs.read_file("db/postgres/tables.sql").text()
   let constraints = @fs.read_file("db/postgres/constraints.sql").text()

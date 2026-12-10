@@ -6,6 +6,7 @@ pub async fn create_managed_repository(
   visibility : String,
   import_existing : Bool,
 ) -> Unit {
+  ignore(@domain.parse_repo_name(repo.path()[:]))
   guard visibility == "public" || visibility == "private" else {
     raise @domain.BadRequest(message="visibility must be public or private")
   }

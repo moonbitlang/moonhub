@@ -3,6 +3,9 @@ pub async fn ensure_root_invitation(
   pool : @database.Database,
   root : RootUserConfig,
 ) -> Unit {
+  guard @domain.valid_name_key(root.name_key) else {
+    raise @domain.BadRequest(message="invalid or reserved root username")
+  }
   pool.with_client(client => {
     let admin_sql =
       #|SELECT id
@@ -203,6 +206,9 @@ async fn ensure_personal_namespace(
   tx : @database.DbTransaction,
   user : @domain.CurrentUser,
 ) -> Unit {
+  guard @domain.valid_name_key(user.name_key) else {
+    raise @domain.BadRequest(message="invalid or reserved username")
+  }
   // A name_key already used by another namespace is left untouched: the account
   // then has no personal namespace instead of taking over someone else's team.
   let existing = tx.query_opt(
@@ -265,6 +271,11 @@ pub async fn accept_invitation(
         let kind : String = row.get_name("kind")
         let email : String = row.get_name("email")
         let name_key : String = row.get_name("name_key")
+        guard @domain.valid_name_key(name_key) else {
+          raise @domain.BadRequest(
+            message="invalid or reserved invitation username",
+          )
+        }
         let display_name : String = row.get_name("display_name")
         let is_site_admin : Bool = row.get_name("is_site_admin")
         let team_id : Int64? = row.get_name("team_id")
@@ -360,6 +371,9 @@ pub async fn create_team(
   name_key : String,
   display_name : String,
 ) -> Bool {
+  guard @domain.valid_name_key(name_key) else {
+    raise @domain.BadRequest(message="invalid or reserved namespace name")
+  }
   pool.with_client(client => {
     client.with_transaction(
       tx => {

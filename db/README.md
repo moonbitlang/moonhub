@@ -95,3 +95,8 @@ the first accepted transition; forced completion closes unfinished steps.
 Schema 071 records the first run terminal transition in `finished_at_ms`.
 Historical completed runs retain NULL; active runs record their finish time when
 they complete.
+
+Database initialization and schema verification also reject existing reserved
+namespace/account conflicts, including on a current schema. See
+[reserved namespace recovery](../docs/api.md#reserved-namespace-recovery) before
+upgrading a database containing `api`, `twirp`, `assets` or `-` identities.

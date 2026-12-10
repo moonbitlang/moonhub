@@ -107,6 +107,91 @@ async test "REST surfaces own their routes and reject the former aliases with in
 }
 
 ///|
+async test "system names reject HTTP resource creation while compatibility RPC and ordinary browser paths remain reachable" {
+  @web_testkit.with_repository_test_app((port, pool, _, cookie, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let token = @identity.create_access_token(
+      pool, actor, "reserved-names", "write", 1,
+    )
+    for
+      (owner, name) in [
+        ("api", "v3"),
+        ("api", "graphql"),
+        ("twirp", "github.actions.results.api.v1.ArtifactService"),
+        ("twirp", "github.actions.results.api.v1.CacheService"),
+        ("assets", "demo"),
+        ("-", "demo"),
+      ] {
+      let (status, error) = api_test_request(
+        port,
+        "/repos",
+        token,
+        Some({ "owner": owner, "name": name }),
+      )
+      assert_eq(status, 400)
+      assert_true(
+        error
+        is {
+          "error": { "code": "invalid_request", "message": String(message), .. },
+          ..
+        } &&
+        message.contains("reserved"),
+      )
+      let (response, _) = @web_testkit.http_post_path_with_cookie(
+        port,
+        "/-/teams",
+        "name_key=" + owner + "&display_name=Reserved",
+        cookie,
+      )
+      assert_eq(response.code, 400)
+    }
+    pool.with_client(client => {
+      assert_eq(
+        (
+          client
+          .query_one(
+            "SELECT count(*) n FROM team WHERE name_key IN ('api','twirp','assets','-')",
+          )
+          .get_name("n") : Int64),
+        0L,
+      )
+      assert_eq(
+        (
+          client
+          .query_one("SELECT count(*) n FROM repository_job")
+          .get_name("n") : Int64),
+        0L,
+      )
+    })
+    assert_eq(
+      @web_testkit.http_get_path_with_cookie(port, "/alice/demo", cookie).0.code,
+      200,
+    )
+    assert_eq(@web_testkit.http_get_path(port, "/api/v3").0.code, 404)
+    let client = @http.Client("http://127.0.0.1:" + port.to_string())
+    defer client.close()
+    // These remain protocol endpoints; browser authentication does not own them.
+    for
+      path in [
+        "/twirp/github.actions.results.api.v1.ArtifactService/ListArtifacts", "/twirp/github.actions.results.api.v1.CacheService/GetCacheEntryDownloadURL",
+      ] {
+      let response = client.post(path, "{}", extra_headers={
+        "Content-Type": "application/json",
+      })
+      assert_eq(response.code, 401)
+      ignore(client.read_all())
+    }
+    let response = client.post("/api/graphql", "{}", extra_headers={
+      "Content-Type": "application/json",
+    })
+    assert_eq(response.code, 422)
+    assert_true(
+      @json.parse(client.read_all().text()) is { "message": String(_), .. },
+    )
+  })
+}
+
+///|
 async test "native release create upload publish uses native fields string IDs and native authorization" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")

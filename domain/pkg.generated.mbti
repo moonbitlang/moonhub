@@ -22,6 +22,8 @@ pub fn public_merge_job_error(String) -> String
 
 pub let repository_error_message : String
 
+pub fn reserved_namespace(String) -> Bool
+
 pub fn split_lines(String) -> Array[String]
 
 pub fn strip_git_suffix(String) -> String?
