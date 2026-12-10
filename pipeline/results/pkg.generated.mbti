@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub/pipeline/protocol",
   "hackwaly/moonhub/pipeline/runtime",
   "hackwaly/moonhub/storage",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
@@ -30,6 +31,24 @@ pub struct ArtifactBlob {
 }
 pub async fn ArtifactBlob::with_reader(Self, async (@storage.Reader) -> Unit) -> Unit
 
+#derive(Eq, @debug.Debug)
+pub struct ArtifactPage {
+  total_count : Int64
+  artifacts : Array[ArtifactSummary]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ArtifactSummary {
+  id : Int64
+  name : String
+  size : Int64
+  digest : String
+  created_at : String
+  expires_at : String
+  public_run_id : Int64
+  head_sha : String
+}
+
 pub struct Service {
   // private fields
 }
@@ -43,7 +62,7 @@ pub async fn Service::authorize_artifact_blob(Self, Int64, String, String) -> Un
 pub async fn Service::cache_rpc(Self, String, String, @json.Json) -> @json.Json
 pub async fn Service::cleanup_artifacts(Self, String) -> Unit
 pub async fn Service::commit_artifact_blocks(Self, String, Int64, String, Array[String]) -> Unit
-pub async fn Service::list_run_artifacts(Self, @runtime.Coordinator, String, @domain.RepoId, Int64, String, name? : String, page? : Int64, per_page? : Int64) -> @json.Json
+pub async fn Service::list_run_artifacts(Self, @runtime.Coordinator, String, @domain.RepoId, Int64, name? : String, page? : Int64, per_page? : Int64) -> ArtifactPage
 pub fn Service::new(@database.Database, storage? : @storage.Config, clock? : () -> Int64) -> Self
 pub async fn Service::stage_artifact_block(Self, String, Int64, String, String, Bytes) -> Unit
 pub async fn Service::user_artifact(Self, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> ArtifactBlob

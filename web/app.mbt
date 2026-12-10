@@ -10,7 +10,7 @@ pub let app_module : @moonback.Module = Module(ctx => {
   ctx.use_(@git_http.git_http_module)
   ctx.use_(@pipeline_api.oidc_module)
   ctx.mount("/\{@domain.PUBLIC_ASSETS_OWNER}", App(assets_module, config~))
-  ctx.mount("/-/api/v1", App(user_api_module, config~))
+  ctx.mount("/-/api/v1", App(native_api_module, config~))
   ctx.mount("/api/v3", App(github_api_module, config~))
   ctx.mount("/api/graphql", App(release_graphql_app_module, config~))
   ctx.mount("/-/mcp", App(mcp_app_module, config~))
@@ -92,14 +92,9 @@ pub let assets_module : @moonback.Module = Module(ctx => {
 })
 
 ///|
-let user_api_module : @moonback.Module = Module(ctx => {
-  ctx.use_(user_api_dependencies_module)
-  ctx.use_(@user_api.api_module)
-  ctx.use_(@user_api.webhooks_api_module)
-  ctx.use_(@user_api.native_releases_api_module)
-  ctx.use_(@user_api.schedules_api_module)
-  ctx.use_(@user_api.repositories_api_module)
-  ctx.use_(@user_api.ssh_keys_api_module)
+let native_api_module : @moonback.Module = Module(ctx => {
+  ctx.use_(native_api_dependencies_module)
+  ctx.use_(@native_api.api_module)
 })
 
 ///|
@@ -110,12 +105,12 @@ let cache_rpc_app_module : @moonback.Module = Module(ctx => {
 
 ///|
 let release_graphql_app_module : @moonback.Module = Module(ctx => {
-  ctx.use_(user_api_dependencies_module)
-  ctx.use_(@user_api.release_graphql_module)
+  ctx.use_(github_graphql_dependencies_module)
+  ctx.use_(@github_api.release_graphql_module)
 })
 
 ///|
 let github_api_module : @moonback.Module = Module(ctx => {
-  ctx.use_(user_api_dependencies_module)
-  ctx.use_(@user_api.github_api_module)
+  ctx.use_(github_rest_dependencies_module)
+  ctx.use_(@github_api.github_api_module)
 })

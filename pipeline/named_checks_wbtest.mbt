@@ -55,11 +55,15 @@ async test "named merge results ignore optional failures but block missing ambig
             let count = if mode == "duplicate-check" { 2 } else { 1 }
             for _ in 0..<count {
               ignore(
-                c.runtime.write_check_run(token, protocol_repo, {
-                  "name": "coverage",
-                  "head_sha": a.commit_sha,
-                  "conclusion": "success",
-                }),
+                c.runtime.write_check_run(
+                  token,
+                  protocol_repo,
+                  @runtime.CheckRunWrite::new(
+                    name="coverage",
+                    head_sha=a.commit_sha,
+                    conclusion="success",
+                  ),
+                ),
               )
             }
             assert_true(

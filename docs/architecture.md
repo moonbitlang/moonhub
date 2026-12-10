@@ -42,7 +42,9 @@ unchanged.
 | `runner` | Single-job process execution, downloaded JavaScript/composite actions, bounded streaming logs, lease watchdog, cancellation and HTTP protocol client; no database or Web dependency |
 | `ssh` | SSH keys, authentication, Git transport and trusted receive hook entry points |
 | `web` | Application composition, dependency providers and server lifecycle |
-| `web/api` | Independently assembled native v1 and GitHub-compatible v3 REST adapters, request validation, error mapping and HTTP tests |
+| `web/api/native` | Complete native v1 REST module, native credentials, DTOs, attachment Markdown and HTTP tests |
+| `web/api/github` | Complete GitHub v3 REST module and bounded GraphQL module, compatibility credentials, DTOs, URLs and HTTP tests |
+| `web/api/common` | Bounded JSON reads, field/number/header parsing, response commitment tracking and bare router misses; protocol policy is injected |
 | `web/git_http` | Git Smart HTTP discovery and RPC, Basic token authentication, and bounded transfers |
 | `web/dto` | Shared REST/MCP business-object JSON serialization; no direct Moonback, HTTP or database dependency |
 | `web/pipeline_api` | Runner machine API, Artifact/Cache RPC, Blob and OIDC HTTP endpoints and execution integration tests |
@@ -64,6 +66,10 @@ web/
   dependencies.mbt
   server.mbt
   context/
+  api/
+    native/
+    github/
+    common/
   dto/
   pipeline_api/
   ui/
@@ -395,6 +401,33 @@ drafts. Collaboration captures and pins branch tips under the write lock, compar
 them under the repository lifetime lock and publishes only the current generation.
 Shared subscription rendering lives in `web/ui`.
 
+The two REST adapters are separate packages and cannot import each other,
+including in tests. `web/api/common` depends in production only on `domain`,
+Moonback, async and core. It takes callbacks for protocol error policy and
+parameters for accepted authorization headers; credential acceptance, DTOs,
+error mapping and URL generation remain in each adapter. Response tracking
+prevents rewriting a response after its headers have been committed. Native
+attachment Markdown preparation stays in the native package, and Job Git
+uses common header parsing without depending on GitHub Release helpers.
+
+`web/dependencies.mbt` assembles each application separately. Native requires
+its repository, diff, SSH, webhook, Runtime and Release resources. GitHub REST
+requires only database, repository root, Runtime, Results, Release service and
+public origin; GraphQL requires only database, Runtime and Release service.
+An injected Release service lets GraphQL initialize without a repository root.
+MCP has its own assembly. Configured service instances retain their clocks and
+storage settings; adapter initialization obtains resources through `ctx.require`.
+Cross-protocol integration tests live in `web`; shared HTTP test requests in
+`web/testkit` always specify the prefix.
+
+Runtime's Checks interface accepts `CheckRunWrite` and returns `CheckRun` or
+`CheckRunPage`, with an Int64 total. Results returns `ArtifactSummary` values
+inside `ArtifactPage`, without a public base URL. The GitHub adapter parses and
+serializes their protocol fields and constructs download links. Runtime still
+owns check validation, limits, ownership and secret redaction; Results owns
+artifact authorization, filtering, pagination and capabilities. Persisted JSON
+formats and database schema are unchanged.
+
 The remote CLI uses `/-/api/v1`, mounted separately from browser cookie/login
 middleware and Runner credentials. Identity owns scoped, expiring access tokens;
 `web/views/account` owns their CSRF-protected creation/revocation pages. API
@@ -408,7 +441,7 @@ JSON DTO mapping lives in `web/dto`; business packages do not import MCP. The
 composition boundary reads `MOONHUB_MCP_ALLOWED_ORIGINS`. No Runner credentials
 are converted into MCP credentials. See [MCP](mcp.md).
 
-Release lifecycle and byte storage belong to `releases` and `storage`; Pipeline grants only live repository-scoped job API capabilities. The Web adapter composes these services without business packages importing one another. `web/views/releases` owns browser pages and downloads; `web/api` owns separate native v1 and bounded gh-compatible v3 adapters. See the [route inventory and namespace policy](api.md). See [releases](releases.md).
+Release lifecycle and byte storage belong to `releases` and `storage`; Pipeline grants only live repository-scoped job API capabilities. The Web adapter composes these services without business packages importing one another. `web/views/releases` owns browser pages and downloads; `web/api/native` and `web/api/github` own the native v1 and bounded gh-compatible v3 adapters. See the [route inventory and namespace policy](api.md). See [releases](releases.md).
 
 For authorized stable publications, `releases` writes the trigger to the same
 durable ref-event queue as pushes, in the release publication transaction.

@@ -16,6 +16,14 @@ Authentication, permission, hidden-resource and conflict errors use 401, 403,
 404 and 409 respectively. Unsupported routes return 404 rather than falling
 through to the browser application.
 
+Release lists in both protocols default to `page=1&per_page=30`. `page`
+must be a canonical decimal integer from 1 through 100000; `per_page` must be
+from 1 through 100. Values are validated as Int64 before conversion to Int32,
+so values such as `4294967297` cannot wrap into a valid page or page size.
+Invalid or overflowing inputs use each protocol's validation status and error
+format above. Native lists retain their `items` envelope; GitHub lists retain
+their array and next-page `Link` header.
+
 ## Native v1 route inventory
 
 Paths below are relative to `/-/api/v1`; `R` means `/repos/OWNER/REPO`.
@@ -84,6 +92,18 @@ See [releases](releases.md), [job APIs](github-actions.md) and
 fields, credentials, scope restrictions and pagination. Native settings,
 collaboration, manual execution, dispatch and scheduling routes are absent.
 All generated compatibility API links point to `/api/v3`.
+
+Check writes accept optional `name`, `head_sha`, `status`, `conclusion` and
+`output`. Creation requires a nonempty name and the current job commit.
+Omitted fields preserve existing values on update. An explicit empty
+`conclusion` can clear it when moving back to `queued` or `in_progress`, while
+a nonempty conclusion completes the check.
+An `output` object requires `title` and `summary`, accepts optional `text`, and
+replaces the entire previous output. Check names remain immutable and output
+is bounded and redacted by Runtime. Check list and artifact list responses
+retain numeric `total_count` and numeric IDs. Artifact filtering and pagination
+count only ready, unexpired artifacts; download capabilities remain bound to a
+live authorized job credential.
 
 The runner sets `GITHUB_API_URL` and `github.api_url` to `/api/v3`. Its job Git
 push URL remains `/-/api/v1/repos/OWNER/REPO/git`. `gh` uses the enterprise v3

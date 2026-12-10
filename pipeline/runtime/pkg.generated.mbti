@@ -16,7 +16,7 @@ import {
 // Values
 pub async fn cancel_run_in_transaction(@database.DbTransaction, Int64, now? : Int64?) -> Unit
 
-pub async fn check_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64) -> @json.Json
+pub async fn check_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64) -> CheckRunPage
 
 pub async fn commit_workflow_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, branch~ : String, sha~ : String) -> Array[CommitWorkflowRun]
 
@@ -79,6 +79,44 @@ pub(all) suberror ExecutionError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CheckOutput {
+  title : String
+  summary : String
+  text : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct CheckRun {
+  id : Int64
+  name : String
+  head_sha : String
+  status : String
+  conclusion : String?
+  output : CheckOutput?
+  writer_id : Int64
+  attempt_id : Int64
+  run_id : Int64
+  created_at : String
+  updated_at : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct CheckRunPage {
+  total_count : Int64
+  check_runs : Array[CheckRun]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CheckRunWrite {
+  name : String?
+  head_sha : String?
+  status : String?
+  conclusion : String?
+  output : CheckOutput?
+}
+pub fn CheckRunWrite::new(name? : String, head_sha? : String, status? : String, conclusion? : String, output? : CheckOutput) -> Self
+
 pub struct CommitWorkflowRun {
   number : Int64
   workflow_name : String
@@ -154,7 +192,7 @@ pub async fn Coordinator::stream_source_archive(Self, String, Int64, String, asy
 pub async fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot
 pub async fn Coordinator::update_step(Self, Int64, String, @protocol.StepRequest) -> @protocol.LeaseState
-pub async fn Coordinator::write_check_run(Self, String, @domain.RepoId, Map[String, @json.Json], id? : Int64) -> @json.Json
+pub async fn Coordinator::write_check_run(Self, String, @domain.RepoId, CheckRunWrite, id? : Int64) -> CheckRun
 pub async fn Coordinator::write_report(Self, Int64, String, @protocol.ReportRequest) -> @protocol.LeaseState
 
 #derive(@debug.Debug, @json.ToJson)

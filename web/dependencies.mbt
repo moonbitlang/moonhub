@@ -122,7 +122,7 @@ let git_hook_dependencies_module : @moonback.Module = Module(ctx => {
 })
 
 ///|
-let user_api_dependencies_module : @moonback.Module = Module(ctx => {
+let native_api_dependencies_module : @moonback.Module = Module(ctx => {
   ctx.use_(git_hook_dependencies_module)
   ctx.use_(diff_dependencies_module)
   guard ctx.config().get_custom(@web_context.config_db_pool) is Some(pool) else {
@@ -137,7 +137,19 @@ let user_api_dependencies_module : @moonback.Module = Module(ctx => {
     .get_custom(@web_context.config_ssh_addresses)
     .unwrap_or(@repository.no_ssh_address_config),
   )
-  ctx.use_(pipeline_dependencies_module)
+  let config = ctx.config()
+  let root = config
+    .get_custom(@web_context.config_root)
+    .unwrap_or_else(() => {
+      raise @domain.BadRequest(message="missing moonhub.root")
+    })
+  ctx.provide(@web_context.config_root, root)
+  ctx.provide(
+    @web_context.pipeline_coordinator_key,
+    config
+    .get_custom(@web_context.pipeline_coordinator_key)
+    .unwrap_or_else(() => @runtime.Coordinator::new(pool)),
+  )
   ctx.use_(webhook_dependencies_module)
   ctx.use_(release_dependencies_module)
 })
@@ -167,7 +179,30 @@ let webhook_dependencies_module : @moonback.Module = Module(ctx => {
 
 ///|
 let mcp_app_module : @moonback.Module = Module(ctx => {
-  ctx.use_(user_api_dependencies_module)
+  let config = ctx.config()
+  guard config.get_custom(@web_context.config_db_pool) is Some(pool) else {
+    raise @domain.BadRequest(message="missing moonhub.db_pool")
+  }
+  let root = config
+    .get_custom(@web_context.config_root)
+    .unwrap_or_else(() => {
+      raise @domain.BadRequest(message="missing moonhub.root")
+    })
+  ctx.provide(@web_context.config_db_pool, pool)
+  ctx.provide(@web_context.config_root, root)
+  ctx.provide(
+    @web_context.pipeline_coordinator_key,
+    config
+    .get_custom(@web_context.pipeline_coordinator_key)
+    .unwrap_or_else(() => @runtime.Coordinator::new(pool)),
+  )
+  ctx.provide(
+    @web_context.config_ssh_addresses,
+    config
+    .get_custom(@web_context.config_ssh_addresses)
+    .unwrap_or(@repository.no_ssh_address_config),
+  )
+  ctx.use_(diff_dependencies_module)
   ctx.provide(
     @mcp.allowed_origins_key,
     @config.env_value("MOONHUB_MCP_ALLOWED_ORIGINS")
@@ -195,21 +230,56 @@ let diff_dependencies_module : @moonback.Module = Module(ctx => {
 ///|
 let release_dependencies_module : @moonback.Module = Module(ctx => {
   let config = ctx.config()
-  let pool = config
-    .get_custom(@web_context.config_db_pool)
-    .unwrap_or_else(() => {
-      raise @domain.BadRequest(message="missing release database")
-    })
-  let root = config
-    .get_custom(@web_context.config_root)
-    .unwrap_or_else(() => {
-      raise @domain.BadRequest(message="missing release root")
-    })
+  let pool = ctx.require(@web_context.config_db_pool)
   ctx.provide(
     @web_context.release_service_key,
     config
     .get_custom(@web_context.release_service_key)
-    .unwrap_or_else(() => @releases.Service::new(pool, root)),
+    .unwrap_or_else(() => {
+      let root = config
+        .get_custom(@web_context.config_root)
+        .unwrap_or_else(() => {
+          raise @domain.BadRequest(message="missing release root")
+        })
+      @releases.Service::new(pool, root)
+    }),
+  )
+})
+
+///|
+let github_graphql_dependencies_module : @moonback.Module = Module(ctx => {
+  let config = ctx.config()
+  guard config.get_custom(@web_context.config_db_pool) is Some(pool) else {
+    raise @domain.BadRequest(message="missing moonhub.db_pool")
+  }
+  ctx.provide(@web_context.config_db_pool, pool)
+  ctx.provide(
+    @web_context.pipeline_coordinator_key,
+    config
+    .get_custom(@web_context.pipeline_coordinator_key)
+    .unwrap_or_else(() => @runtime.Coordinator::new(pool)),
+  )
+  ctx.use_(release_dependencies_module)
+})
+
+///|
+let github_rest_dependencies_module : @moonback.Module = Module(ctx => {
+  ctx.use_(github_graphql_dependencies_module)
+  let config = ctx.config()
+  let pool = ctx.require(@web_context.config_db_pool)
+  ctx.provide(
+    @web_context.config_root,
+    config
+    .get_custom(@web_context.config_root)
+    .unwrap_or_else(() => {
+      raise @domain.BadRequest(message="missing moonhub.root")
+    }),
+  )
+  ctx.provide(
+    @web_context.pipeline_results_key,
+    config
+    .get_custom(@web_context.pipeline_results_key)
+    .unwrap_or_else(() => @results.Service::new(pool)),
   )
   ctx.provide(
     @web_context.release_origin_key,

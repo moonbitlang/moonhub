@@ -49,13 +49,15 @@ const allowed = {
   web: [
     'gitops', 'storage', 'releases', 'web/views/releases',
     'domain', 'config', 'database', 'identity', 'repository', 'collaboration', 'mail', 'pipeline', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc', 'attachments', 'webhooks',
-    'web/assets', 'web/api', 'web/git_http', 'web/mcp', 'web/pipeline_api', 'web/context', 'web/views/auth', 'web/views/account',
+    'web/assets', 'web/api/native', 'web/api/github', 'web/git_http', 'web/mcp', 'web/pipeline_api', 'web/context', 'web/views/auth', 'web/views/account',
     'web/views/namespaces', 'web/views/repositories', 'web/views/issues',
     'web/views/merge_requests', 'web/views/settings', 'web/views/pipelines', 'web/views/notifications', 'web/views/attachments',
   ],
   'web/views/releases': ['releases','domain','repository','web/context','web/ui'],
   'web/git_http': ['database', 'domain', 'git_transport', 'identity', 'repository', 'web/context'],
-  'web/api': ['pipeline/results', 'releases', 'webhooks', 'domain', 'database', 'identity', 'repository', 'ssh', 'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/context'],
+  'web/api/native': ['web/api/common', 'releases', 'webhooks', 'domain', 'database', 'identity', 'repository', 'ssh', 'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/context'],
+  'web/api/github': ['web/api/common', 'domain', 'database', 'identity', 'repository', 'collaboration', 'pipeline/runtime', 'pipeline/results', 'releases', 'web/context'],
+  'web/api/common': ['domain'],
   'web/mcp': ['domain', 'database', 'identity', 'repository', 'ssh', 'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/context'],
   'web/dto': ['domain', 'collaboration', 'pipeline/runtime', 'ssh'],
   'web/pipeline_api': ['domain', 'identity', 'pipeline/protocol', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc', 'web/context'],
@@ -120,6 +122,12 @@ for (const edge of graph.edges) {
     (local.has(edge.to) && target.rel === 'database')
   )) {
     failures.push('web/dto must not directly depend on Moonback, HTTP or database packages');
+  }
+  if (from === 'web/api/common' && production && !['moonbitlang/core', 'moonbitlang/moonback', 'moonbitlang/async'].includes(target.module) && !(local.has(edge.to) && target.rel === 'domain')) {
+    failures.push('web/api/common must depend only on domain, Moonback, async and core');
+  }
+  if (['web/api/native', 'web/api/github'].includes(from) && ['web/api/native', 'web/api/github'].includes(target.rel) && from !== target.rel) {
+    failures.push(`${from} must not depend on sibling API adapter ${target.rel}, including in tests`);
   }
   const fromWeb = from === 'web' || from.startsWith('web/');
   if (target.module === 'moonbitlang/moonback' && !fromWeb) {

@@ -1,0 +1,91 @@
+///|
+async test "release REST authorization rejects wrong scopes and origin configuration before mutations" {
+  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let write = @identity.create_access_token(
+      pool, alice, "release", "write", 1,
+    )
+    let read = @identity.create_access_token(
+      pool, alice, "release-read", "read", 1,
+    )
+    let outsider = @identity.create_access_token(
+      pool, bob, "outside", "write", 1,
+    )
+    let sha = @gitops.branch_sha(root + "/alice/demo.git", "master")
+    let route = "/repos/alice/demo/releases"
+    let body : Json = {
+      "tag_name": "v1.2.3",
+      "target_commitish": sha,
+      "name": "Version <script>",
+      "body": "notes",
+      "draft": true,
+    }
+    assert_eq(
+      @web_testkit.api_request(port, route, read, Some(body), prefix="/api/v3").0,
+      403,
+    )
+    assert_eq(
+      @web_testkit.api_request(
+        port,
+        route,
+        outsider,
+        Some(body),
+        prefix="/api/v3",
+      ).0,
+      404,
+    )
+    let (code, release) = @web_testkit.api_request(
+      port,
+      route,
+      write,
+      Some(body),
+      prefix="/api/v3",
+    )
+    assert_eq(code, 201)
+    assert_true(
+      release
+      is {
+        "draft": True,
+        "target_commitish": String(target),
+        "assets": Array(items),
+        ..
+      } &&
+      target == sha &&
+      items.is_empty(),
+    )
+    assert_eq(
+      @web_testkit.api_request(port, route, write, Some(body), prefix="/api/v3").0,
+      409,
+    )
+  })
+}
+
+///|
+async test "real gh release commands create replace download publish and paginate through MoonHub" {
+  guard @env.get_env_var("MOONHUB_RELEASE_GH") == Some("1") else { return }
+  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let token = @identity.create_access_token(
+      pool, alice, "gh release smoke", "write", 1,
+    )
+    let sha = @gitops.branch_sha(root + "/alice/demo.git", "master")
+    @async.with_task_group(group => {
+      let (stdin, writer) = @process.write_to_process()
+      defer writer.close()
+      group.spawn_bg(() => {
+        writer.write(
+          ({ "port": port, "token": token, "sha": sha } : Json).stringify(),
+        )
+        writer.close()
+      })
+      let (code, stdout, stderr) = @process.collect_output(
+        "node",
+        ["scripts/release-gh-smoke.mjs"],
+        stdin~,
+      )
+      assert_eq(code, 0, msg=stderr.text())
+      assert_true(stdout.text().contains("\"publish\":true"))
+    })
+  })
+}

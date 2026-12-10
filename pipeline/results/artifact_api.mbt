@@ -1,23 +1,21 @@
 ///|
-fn artifact_api_json(row : @database.DbRow, base : String) -> Json raise {
-  let id : Int64 = row.get_name("id")
-  let url = base + "/actions/artifacts/" + id.to_string()
-  {
-    "id": id.to_double(),
-    "name": (row.get_name("name") : String),
-    "size_in_bytes": (row.get_name("size") : Int64).to_double(),
-    "expired": false,
-    "digest": (row.get_name("digest") : String),
-    "url": url,
-    "archive_download_url": url + "/zip",
-    "created_at": (row.get_name("created_iso") : String),
-    "updated_at": (row.get_name("created_iso") : String),
-    "expires_at": (row.get_name("expires_iso") : String),
-    "workflow_run": {
-      "id": (row.get_name("public_id") : Int64).to_double(),
-      "head_sha": (row.get_name("commit_sha") : String),
-    },
-  }
+#derive(Debug, Eq)
+pub struct ArtifactSummary {
+  id : Int64
+  name : String
+  size : Int64
+  digest : String
+  created_at : String
+  expires_at : String
+  public_run_id : Int64
+  head_sha : String
+}
+
+///|
+#derive(Debug, Eq)
+pub struct ArtifactPage {
+  total_count : Int64
+  artifacts : Array[ArtifactSummary]
 }
 
 ///|
@@ -27,11 +25,10 @@ pub async fn Service::list_run_artifacts(
   token : String,
   repo : @domain.RepoId,
   public_run : Int64,
-  base : String,
   name~ : String = "",
   page~ : Int64 = 1L,
   per_page~ : Int64 = 30L,
-) -> Json {
+) -> ArtifactPage {
   let actor = coordinator.authenticate_job_api(token, repo, "actions:read")
   let scope = @repository.repository_scope(self.pool, actor, repo)
   @repository.authorize_repository(self.pool, actor, repo, Read)
@@ -64,8 +61,17 @@ pub async fn Service::list_run_artifacts(
       params=[run_id, now, name, name, per_page, (page - 1L) * per_page],
     )
     {
-      "total_count": count.to_double(),
-      "artifacts": items.map(row => artifact_api_json(row, base)),
+      total_count: count,
+      artifacts: items.map(row => {
+        id: row.get_name("id"),
+        name: row.get_name("name"),
+        size: row.get_name("size"),
+        digest: row.get_name("digest"),
+        created_at: row.get_name("created_iso"),
+        expires_at: row.get_name("expires_iso"),
+        public_run_id: row.get_name("public_id"),
+        head_sha: row.get_name("commit_sha"),
+      }),
     }
   })
 }

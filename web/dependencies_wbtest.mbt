@@ -145,3 +145,187 @@ async test "service initialization publishes optional import settings and SSH de
     defer configured.close()
   })
 }
+
+///|
+async test "GitHub application assemblies initialize with only their own dependencies" {
+  @test_support.with_ssh_test_db(pool => {
+    let coordinator = @runtime.Coordinator::new(pool, clock=() => 12345L)
+    let results = @results.Service::new(pool, clock=() => 12345L)
+    let releases = @releases.Service::new(pool, "/unused-injected-release-root")
+    for graphql in [false, true] {
+      let app = @moonback.App(
+        Module(ctx => {
+          ctx.use_(
+            if graphql {
+              github_graphql_dependencies_module
+            } else {
+              github_rest_dependencies_module
+            },
+          )
+          for
+            missing in [
+              ctx.resolve(@web_context.asset_paths_key) is None,
+              ctx.resolve(@web_context.diff_executor_key) is None,
+              ctx.resolve(@web_context.config_ssh_addresses) is None,
+              ctx.resolve(@web_context.webhook_policy_key) is None,
+              ctx.resolve(@web_context.pipeline_oidc_key) is None,
+            ] {
+            assert_true(missing)
+          }
+          assert_true(ctx.resolve(@web_context.config_db_pool) is Some(_))
+          assert_true(
+            ctx.resolve(@web_context.pipeline_coordinator_key) is Some(_),
+          )
+          assert_true(ctx.resolve(@web_context.release_service_key) is Some(_))
+          assert_true(
+            physical_equal(
+              ctx.require(@web_context.pipeline_coordinator_key),
+              coordinator,
+            ),
+          )
+          assert_true(
+            physical_equal(
+              ctx.require(@web_context.release_service_key),
+              releases,
+            ),
+          )
+          if !graphql {
+            assert_true(
+              physical_equal(
+                ctx.require(@web_context.pipeline_results_key),
+                results,
+              ),
+            )
+          }
+          if graphql {
+            assert_true(ctx.resolve(@web_context.config_root) is None)
+            assert_true(ctx.resolve(@web_context.pipeline_results_key) is None)
+            assert_true(ctx.resolve(@web_context.release_origin_key) is None)
+            ctx.use_(@github_api.release_graphql_module)
+          } else {
+            assert_eq(
+              ctx.require(@web_context.config_root),
+              "/unused-repo-root",
+            )
+            assert_eq(
+              ctx.require(@web_context.release_origin_key),
+              "https://api.example.test",
+            )
+            ctx.use_(@github_api.github_api_module)
+          }
+        }),
+        config=Config(
+          custom=if graphql {
+            [
+              @moonback.Config::custom(@web_context.config_db_pool, pool),
+              @moonback.Config::custom(
+                @web_context.pipeline_coordinator_key, coordinator,
+              ),
+              @moonback.Config::custom(
+                @web_context.release_service_key, releases,
+              ),
+            ]
+          } else {
+            [
+              @moonback.Config::custom(@web_context.config_db_pool, pool),
+              @moonback.Config::custom(
+                @web_context.config_root, "/unused-repo-root",
+              ),
+              @moonback.Config::custom(
+                @web_context.pipeline_coordinator_key, coordinator,
+              ),
+              @moonback.Config::custom(
+                @web_context.pipeline_results_key, results,
+              ),
+              @moonback.Config::custom(
+                @web_context.release_service_key, releases,
+              ),
+              @moonback.Config::custom(
+                @web_context.release_origin_key, "https://api.example.test",
+              ),
+            ]
+          },
+        ),
+      )
+      app.close()
+    }
+    for
+      missing in [
+        "moonhub.db_pool", "moonhub.root", "moonhub.pipeline_coordinator", "moonhub.pipeline_results",
+        "moonhub.releases", "moonhub.release_origin",
+      ] {
+      try {
+        let app = @moonback.App(
+          Module(ctx => {
+            if missing != "moonhub.db_pool" {
+              ctx.provide(@web_context.config_db_pool, pool)
+            }
+            if missing != "moonhub.root" {
+              ctx.provide(@web_context.config_root, "/unused")
+            }
+            if missing != "moonhub.pipeline_coordinator" {
+              ctx.provide(@web_context.pipeline_coordinator_key, coordinator)
+            }
+            if missing != "moonhub.pipeline_results" {
+              ctx.provide(@web_context.pipeline_results_key, results)
+            }
+            if missing != "moonhub.releases" {
+              ctx.provide(@web_context.release_service_key, releases)
+            }
+            if missing != "moonhub.release_origin" {
+              ctx.provide(
+                @web_context.release_origin_key, "https://example.test",
+              )
+            }
+            ctx.use_(@github_api.github_api_module)
+          }),
+        )
+        app.close()
+      } catch {
+        @moonback.MissingDependency(name~) => assert_eq(name, missing)
+        err => raise err
+      } noraise {
+        _ => fail("GitHub accepted missing " + missing)
+      }
+    }
+  })
+}
+
+///|
+async test "GraphQL adapter rejects each missing required app dependency at initialization" {
+  @test_support.with_ssh_test_db(pool => {
+    for
+      missing in [
+        "moonhub.db_pool", "moonhub.pipeline_coordinator", "moonhub.releases",
+      ] {
+      try {
+        let app = @moonback.App(
+          Module(ctx => {
+            if missing != "moonhub.db_pool" {
+              ctx.provide(@web_context.config_db_pool, pool)
+            }
+            if missing != "moonhub.pipeline_coordinator" {
+              ctx.provide(
+                @web_context.pipeline_coordinator_key,
+                @runtime.Coordinator::new(pool),
+              )
+            }
+            if missing != "moonhub.releases" {
+              ctx.provide(
+                @web_context.release_service_key,
+                @releases.Service::new(pool, "/unused"),
+              )
+            }
+            ctx.use_(@github_api.release_graphql_module)
+          }),
+        )
+        app.close()
+      } catch {
+        @moonback.MissingDependency(name~) => assert_eq(name, missing)
+        err => raise err
+      } noraise {
+        _ => fail("GraphQL accepted missing " + missing)
+      }
+    }
+  })
+}

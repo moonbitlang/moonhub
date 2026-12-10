@@ -22,6 +22,9 @@ MoonBit warnings, formatting, generated interfaces, package boundaries, the Wasm
 browser asset compilation, TypeScript and CI scripts. It also runs selected native
 tests for repositories, the pipeline protocol, parsing and scheduling, runner
 platform logic, implicit checkout, Git tree history, authentication and key Web routes.
+The native and GitHub REST adapters, common HTTP mechanisms and Web application
+composition tests run after the native executable is built, including the
+explicitly enabled real `gh` Release smoke test.
 The gate also requires Playwright coverage for repository navigation. Web tests
 use built browser assets, and the repository and merge request route tests use
 the native diff worker. A new run for the same PR cancels its earlier run.

@@ -17,25 +17,90 @@ async fn report_text(
 }
 
 ///|
-fn check_json(row : @database.DbRow) -> Json raise {
+#derive(Debug, Eq)
+pub(all) struct CheckOutput {
+  title : String
+  summary : String
+  text : String?
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct CheckRunWrite {
+  name : String?
+  head_sha : String?
+  status : String?
+  conclusion : String?
+  output : CheckOutput?
+}
+
+///|
+pub fn CheckRunWrite::new(
+  name? : String,
+  head_sha? : String,
+  status? : String,
+  conclusion? : String,
+  output? : CheckOutput,
+) -> CheckRunWrite {
+  { name, head_sha, status, conclusion, output, }
+}
+
+///|
+#derive(Debug, Eq)
+pub struct CheckRun {
+  id : Int64
+  name : String
+  head_sha : String
+  status : String
+  conclusion : String?
+  output : CheckOutput?
+  writer_id : Int64
+  attempt_id : Int64
+  run_id : Int64
+  created_at : String
+  updated_at : String
+}
+
+///|
+#derive(Debug, Eq)
+pub struct CheckRunPage {
+  total_count : Int64
+  check_runs : Array[CheckRun]
+}
+
+///|
+fn check_run(row : @database.DbRow) -> CheckRun raise {
+  let output = @json.parse((row.get_name("output_json") : String))
+  let conclusion : String = row.get_name("conclusion")
   {
-    "id": (row.get_name("id") : Int64).to_double(),
-    "name": (row.get_name("name") : String),
-    "head_sha": (row.get_name("head_sha") : String),
-    "status": (row.get_name("status") : String),
-    "conclusion": if (row.get_name("conclusion") : String).is_empty() {
-      Json::null()
+    id: row.get_name("id"),
+    name: row.get_name("name"),
+    head_sha: row.get_name("head_sha"),
+    status: row.get_name("status"),
+    conclusion: if conclusion.is_empty() {
+      None
     } else {
-      Json::string(row.get_name("conclusion"))
+      Some(conclusion)
     },
-    "output": @json.parse((row.get_name("output_json") : String)),
-    "writer": {
-      "user_id": (row.get_name("writer_id") : Int64).to_double(),
-      "attempt_id": (row.get_name("attempt_id") : Int64).to_double(),
-      "run_record_id": (row.get_name("run_id") : Int64).to_double(),
+    output: if output
+      is { "title": String(title), "summary": String(summary), .. } {
+      Some({
+        title,
+        summary,
+        text: if output is { "text": String(text), .. } {
+          Some(text)
+        } else {
+          None
+        },
+      })
+    } else {
+      None
     },
-    "created_at": (row.get_name("created_at") : String),
-    "updated_at": (row.get_name("updated_at") : String),
+    writer_id: row.get_name("writer_id"),
+    attempt_id: row.get_name("attempt_id"),
+    run_id: row.get_name("run_id"),
+    created_at: row.get_name("created_at"),
+    updated_at: row.get_name("updated_at"),
   }
 }
 
@@ -44,9 +109,9 @@ pub async fn Coordinator::write_check_run(
   self : Coordinator,
   token : String,
   repo : @domain.RepoId,
-  fields : Map[String, Json],
+  fields : CheckRunWrite,
   id? : Int64,
-) -> Json {
+) -> CheckRun {
   let (actor, attempt) = self.job_api_access(token, repo, "checks:write")
   self.pool.with_client(c => {
     c.with_transaction(
@@ -64,25 +129,15 @@ pub async fn Coordinator::write_check_run(
             message="check belongs to another job attempt",
           )
         }
-        let string_value : (String, String) -> String raise = (name, fallback) => {
-          match fields.get(name) {
-            None => fallback
-            Some(String(s)) => s
-            _ =>
-              raise @domain.BadRequest(message="check field must be a string")
-          }
-        }
-        let name = string_value(
-          "name",
-          existing.map(r => r.get_name("name")).unwrap_or(""),
-        )
+        let name = fields.name.unwrap_or_else(() => {
+          existing.map(r => r.get_name("name")).unwrap_or("")
+        })
         guard report_text(tx, attempt.id, name) == name else {
           raise @domain.BadRequest(message="check name cannot contain a secret")
         }
-        let sha = string_value(
-          "head_sha",
-          existing.map(r => r.get_name("head_sha")).unwrap_or(""),
-        )
+        let sha = fields.head_sha.unwrap_or_else(() => {
+          existing.map(r => r.get_name("head_sha")).unwrap_or("")
+        })
         guard !name.trim().is_empty() &&
           name.length() <= 200 &&
           !name.iter().any(c => c.to_int() < 32) &&
@@ -94,17 +149,15 @@ pub async fn Coordinator::write_check_run(
         if existing is Some(row) && name != (row.get_name("name") : String) {
           raise @domain.BadRequest(message="check name is immutable")
         }
-        let conclusion = string_value(
-          "conclusion",
-          existing.map(r => r.get_name("conclusion")).unwrap_or(""),
-        )
-        let status = if fields.contains("conclusion") && !conclusion.is_empty() {
+        let conclusion = fields.conclusion.unwrap_or_else(() => {
+          existing.map(r => r.get_name("conclusion")).unwrap_or("")
+        })
+        let status = if fields.conclusion is Some(_) && !conclusion.is_empty() {
           "completed"
         } else {
-          string_value(
-            "status",
-            existing.map(r => r.get_name("status")).unwrap_or("queued"),
-          )
+          fields.status.unwrap_or_else(() => {
+            existing.map(r => r.get_name("status")).unwrap_or("queued")
+          })
         }
         guard ["queued", "in_progress", "completed"].contains(status) &&
           (
@@ -119,31 +172,27 @@ pub async fn Coordinator::write_check_run(
           ) else {
           raise @domain.BadRequest(message="invalid check status or conclusion")
         }
-        let output = match fields.get("output") {
+        let output = match fields.output {
           None => existing.map(r => r.get_name("output_json")).unwrap_or("{}")
-          Some(Object(values)) => {
-            guard values
-              .keys()
-              .all(k => ["title", "summary", "text"].contains(k)) else {
-              raise @domain.BadRequest(message="unsupported check output field")
+          Some(output) => {
+            guard output.title.length() <= 200 &&
+              output.summary.length() <= 65535 &&
+              output.text.map(t => t.length() <= 65535).unwrap_or(true) else {
+              raise @domain.BadRequest(
+                message="check output requires bounded title and summary",
+              )
             }
-            let safe : Map[String, Json] = Map([])
-            for key in ["title", "summary", "text"] {
-              match values.get(key) {
-                Some(String(s)) if s.length() <=
-                  (if key == "title" { 200 } else { 65535 }) =>
-                  safe[key] = Json::string(report_text(tx, attempt.id, s))
-                None if key == "text" => ()
-                _ =>
-                  raise @domain.BadRequest(
-                    message="check output requires bounded title and summary",
-                  )
-              }
+            let safe : Map[String, Json] = {
+              "title": Json::string(report_text(tx, attempt.id, output.title)),
+              "summary": Json::string(
+                report_text(tx, attempt.id, output.summary),
+              ),
+            }
+            if output.text is Some(text) {
+              safe["text"] = Json::string(report_text(tx, attempt.id, text))
             }
             Json::object(safe).stringify()
           }
-          _ =>
-            raise @domain.BadRequest(message="check output must be an object")
         }
         let check_id = match id {
           Some(id) => {
@@ -183,7 +232,7 @@ pub async fn Coordinator::write_check_run(
             .get_name("id")
           }
         }
-        check_json(
+        check_run(
           tx.query_one("SELECT * FROM pipeline_check_run WHERE id=?", params=[
             check_id,
           ]),
@@ -202,7 +251,7 @@ pub async fn check_runs(
   sha : String,
   page~ : Int64 = 1L,
   per_page~ : Int64 = 30L,
-) -> Json {
+) -> CheckRunPage {
   let scope = @repository.repository_scope(pool, actor, repo)
   @repository.authorize_repository(pool, actor, repo, Read)
   guard sha.length() == 40 &&
@@ -221,13 +270,13 @@ pub async fn check_runs(
       )
       .get_name("n")
     {
-      "total_count": count.to_double(),
-      "check_runs": c
+      total_count: count,
+      check_runs: c
       .query_all(
         "SELECT * FROM pipeline_check_run WHERE repository_id=? AND head_sha=? ORDER BY id DESC LIMIT ? OFFSET ?",
         params=[scope.id, sha, per_page, (page - 1L) * per_page],
       )
-      .map(check_json),
+      .map(check_run),
     }
   })
 }

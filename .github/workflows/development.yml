@@ -103,12 +103,17 @@ jobs:
         run: |
           node --test runner/actions/dependencies.test.mjs
           moon test --target native --strip -j 1 --deny-warn \
-            web/views/repositories web/views/pipelines web/pipeline_api/source_lfs_wbtest.mbt \
-            web/api/delegated_access_tokens_wbtest.mbt web/api/repositories_wbtest.mbt web/mcp
+            web/views/repositories web/views/pipelines web/pipeline_api/source_lfs_wbtest.mbt web/mcp
       - name: Test Git over HTTPS
         run: |
           moon build --target native --strip -j 1 --deny-warn .
           moon test --target native --strip -j 1 --deny-warn web/git_http
+      - name: Test REST adapters and application composition
+        env:
+          MOONHUB_RELEASE_GH: '1'
+        run: |
+          moon test --target native --strip -j 1 --deny-warn \
+            web/api/common web/api/native web/api/github web
       - name: Test native CLI workflow
         run: |
           moon test --target native --strip -j 1 --deny-warn -p hackwaly/moonhub

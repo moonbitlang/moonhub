@@ -12,6 +12,8 @@ import {
 }
 
 // Values
+pub async fn api_request(Int32, String, String, @json.Json?, verb? : @http.RequestMethod, prefix~ : String) -> (Int32, @json.Json)
+
 pub let browser_app_module : @moonback.Module
 
 pub fn extract_attr(String, String, String) -> String

@@ -6,7 +6,8 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/env",
   "hackwaly/moonhub/web/mcp",
-  "hackwaly/moonhub/web/api" @user_api,
+  "hackwaly/moonhub/web/api/native" @native_api,
+  "hackwaly/moonhub/web/api/github" @github_api,
   "hackwaly/moonhub/collaboration",
   "hackwaly/moonhub/attachments",
   "hackwaly/moonhub/webhooks",
@@ -43,6 +44,8 @@ import {
 import {
   "hackwaly/moonhub/test_support",
   "hackwaly/moonhub/web/testkit" @web_testkit,
+  "moonbitlang/async/http",
+  "moonbitlang/core/json",
 } for "wbtest"
 
 supported_targets = "native"

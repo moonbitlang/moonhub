@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub/web/api/common"
+
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/moonback",
+}
+
+// Values
+pub fn authorization_token(@moonback.Request, Array[String], String, max_header? : Int32, max_token? : Int32) -> String? raise
+
+pub fn bool_field(Map[String, @json.Json], String, Bool) -> Bool raise
+
+pub fn field(Map[String, @json.Json], String, fallback? : String) -> String raise
+
+pub async fn json_body(@moonback.Request, Array[String], body_limit? : Int32) -> Map[String, @json.Json]
+
+pub fn number(String, zero? : Bool) -> Int64 raise
+
+pub fn page(@moonback.Request) -> Int64 raise
+
+pub fn pagination(@moonback.Request) -> (Int32, Int32) raise
+
+pub fn resource_id(@moonback.Request, String) -> Int64 raise
+
+pub fn response_handler(async (@moonback.Request, @moonback.Responder) -> Unit, (Error) -> (Int32, @json.Json)) -> async (@moonback.Request, @moonback.Responder) -> Unit
+
+pub fn rest_error_middleware((async (@moonback.Request, @moonback.Responder) -> Unit) -> async (@moonback.Request, @moonback.Responder) -> Unit) -> @moonback.Middleware
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
