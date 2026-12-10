@@ -118,11 +118,11 @@ async test "CI required selects the six checks, optional publication, and pinned
     .iter()
     .find_first(job => job.id == "required")
     .unwrap()
-  assert_eq(required.needs.length(), 8)
+  assert_eq(required.needs.length(), 9)
   for
     name in [
       "self-check", "docker-ssh", "windows-runner", "macos-runner", "frontend", "build-deploy-regressions",
-      "publish-images",
+      "publish-images", "mooncakes-version",
     ] {
     assert_true(
       workflow.jobs.any(job => job.id == name || job.matrix_group == name),
