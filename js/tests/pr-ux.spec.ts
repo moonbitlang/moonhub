@@ -70,6 +70,8 @@ test('PR commits show only titles, group UTC committer dates, copy SHAs and remo
   await native.close();
   await page.getByRole('link', { name: /^Conversation/ }).click();
   await expect(page).toHaveURL(/tab=discussion&version=1$/);
+  await expect(page.locator('.pr-conversation-timeline')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('aria-busy');
   await page.goBack();
   await expect(page).toHaveURL(/tab=commits&version=1$/);
   await expect(rows).toHaveCount(3);
