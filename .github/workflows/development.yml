@@ -106,6 +106,8 @@ jobs:
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
       - name: Test pipeline scheduling
         run: moon -C moonhub_server test --target native --strip --deny-warn pipeline pipeline/runtime
+      - name: Install action runtime test dependencies
+        run: npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
       - name: Test managed runner environments
         run: |
           moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform runner
@@ -113,7 +115,6 @@ jobs:
           node scripts/managed-runner-smoke.cjs --environments
       - name: Test implicit checkout and Git tree history
         run: |
-          npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
           moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner --filter 'implicit checkout*'
           moon -C moonhub_server test --target native --strip --deny-warn gitops --filter 'tree history*'
       - name: Test repository and pipeline Web routes

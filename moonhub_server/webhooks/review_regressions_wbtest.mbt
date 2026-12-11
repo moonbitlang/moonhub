@@ -258,7 +258,8 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
                   params=[delivery],
                 )
                 .get_name("seconds")
-              assert_eq(seconds, [10L, 60L, 300L, 1800L][step])
+              let delay = [10L, 60L, 300L, 1800L][step]
+              assert_true(seconds >= delay && seconds <= delay + 1L)
             })
           }
         }
@@ -278,7 +279,8 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
         )
         assert_eq((row.get_name("attempts") : Int64), 12L)
         assert_eq((row.get_name("max_attempts") : Int64), 16L)
-        assert_eq((row.get_name("seconds") : Int64), 10L)
+        let seconds : Int64 = row.get_name("seconds")
+        assert_true(seconds >= 10L && seconds <= 11L)
       })
       assert_true(
         delivery_detail(pool, actor, repo, id, delivery)

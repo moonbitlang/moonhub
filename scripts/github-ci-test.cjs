@@ -557,6 +557,16 @@ test('Wasm CI selects only packages that declare Wasm support', () => {
   assert.doesNotMatch(wasmStep, /pipeline\/actions|pipeline\/protocol/);
 });
 
+test('runner action dependencies are installed before runtime tests', () => {
+  const install = development.indexOf('      - name: Install action runtime test dependencies');
+  const runtimeTests = development.indexOf('      - name: Test managed runner environments');
+  assert.ok(install >= 0 && install < runtimeTests);
+  assert.equal(
+    development.split('npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund').length - 1,
+    1,
+  );
+});
+
 // Application acceptance belongs to its own repository, not the product gate.
 test('required MoonHub CI does not execute openseek application workflows', () => {
   assert.doesNotMatch(ci, /openseek|MOONHUB_DESKTOP_WINDOWS_SMOKE|desktop_windows_wbtest|Dockerfile[.]build/);
