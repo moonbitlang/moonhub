@@ -1,0 +1,18 @@
+import {
+  "hackwaly/moonhub_shared/diff/protocol" @diff_protocol,
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/core/argparse",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/percent",
+  "moonbitlang/async",
+  "moonbitlang/async/http",
+  "moonbitlang/async/socket",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/process",
+  "moonbitlang/async/stdio",
+}
+
+supported_targets = "native+wasm"

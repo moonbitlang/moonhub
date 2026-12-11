@@ -2,15 +2,16 @@
 
 `moonhub-runner` is a separate native executable. MoonHub owns repository grants,
 job scheduling and durable configuration; the runner owns its backend and worker
-resources. The server has no AWS dependency. Existing `moonhub pipeline-provider`
-and `moonhub runner` commands remain supported. The baseline schema stores
+resources. The server has no AWS dependency. Server administration retains the
+`moonhub_server pipeline-provider` and `moonhub_server runner` commands. The
+standalone runner executable owns controller and worker operation. The baseline schema stores
 provider credentials and task history.
 
 ## Build and register
 
 ```sh
-moon build --strip -j 1
-_build/native/debug/build/cmd/moonhub-runner/moonhub-runner.exe --help
+moon -C moonhub_runner build --strip cmd/moonhub-runner
+_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe --help
 ```
 
 Install the executable as `/usr/local/bin/moonhub-runner`. Build the Docker
@@ -125,7 +126,9 @@ to 64 KiB and schemas to 24 fields. Browser settings require admin access and CS
 After building assets and native binaries, run:
 
 ```sh
-moon test --strip -j 1
+node scripts/test-module.cjs moonhub_runner_runtime
+node scripts/test-module.cjs moonhub_runner
+node scripts/test-module.cjs moonhub_server
 node scripts/check-package-boundaries.cjs
 node scripts/managed-runner-smoke.cjs
 node scripts/provider-config-browser-smoke.cjs

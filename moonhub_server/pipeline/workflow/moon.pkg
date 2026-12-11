@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/x/time",
+  "hackwaly/moonhub_runner_protocol/pipeline/environment",
+  "hackwaly/moonhub_runner_protocol/pipeline/actions",
+  "moonbitlang/core/debug",
+  "moonbit-community/yaml",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+} for "wbtest"
+
+supported_targets = "native"

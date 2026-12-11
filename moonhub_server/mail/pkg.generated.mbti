@@ -1,0 +1,74 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/mail"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared/domain",
+  "moonbit-community/email/transport",
+  "moonbitlang/async",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub async fn claim_next_email(@database.Database, String) -> EmailOutboxMessage?
+
+pub async fn deliver_next_email(@database.Database, String, MailTransportConfig) -> Bool
+
+pub async fn load_mail_settings(@database.Database) -> MailSettings
+
+pub async fn mail_transport_from_db(@database.Database) -> MailTransportConfig
+
+pub async fn mark_email_delivered(@database.Database, EmailOutboxMessage, String) -> Unit
+
+pub async fn mark_email_failed(@database.Database, EmailOutboxMessage, String) -> Unit
+
+pub async fn run_mail_worker(@database.Database, String) -> Unit
+
+pub async fn save_mail_settings(@database.Database, @domain.CurrentUser, Map[String, String], MailSettings) -> Unit
+
+pub fn start_mail_worker(@database.Database, @async.TaskGroup[Unit]) -> Unit
+
+// Errors
+#derive(@debug.Debug)
+type MailConfigError
+pub fn MailConfigError::to_repr(Self) -> @debug.Repr
+
+#derive(@debug.Debug)
+type MailDeliveryError
+pub fn MailDeliveryError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+pub struct EmailOutboxMessage {
+  id : Int64
+  to_email : String
+  subject : String
+  body : String
+  // private fields
+}
+
+pub struct MailSettings {
+  transport : String
+  smtp : SmtpSettings
+}
+
+pub(all) enum MailTransportConfig {
+  File(outbox_dir~ : String)
+  Smtp(config~ : @transport.SmtpConfig, from~ : String)
+}
+
+pub struct SmtpSettings {
+  host : String
+  port : Int32
+  security : String
+  auth : String
+  username : String
+  password : String
+  tls_trust : String
+  tls_root_cert_file : String
+  helo_name : String
+  from : String
+}
+
+// Type aliases
+
+// Traits

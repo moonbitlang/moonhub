@@ -115,8 +115,8 @@ composite inputs, post handlers, nonrecursive values, no automatic environment
 injection and legacy context gates.
 
 ```sh
-moon test --strip -j 1 --deny-warn
-node --test runner/actions/*.test.mjs
+moon -C moonhub_server test --strip --deny-warn
+node --test moonhub_runner_runtime/runner/actions/*.test.mjs
 node scripts/check-package-boundaries.cjs
 ```
 

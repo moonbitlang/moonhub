@@ -125,8 +125,10 @@ any reusable ASGs to dedicated one-job pools before deploying the ASG-only
 coordinator. Rollback requires the matching database backup.
 
 ```sh
-moon test --strip -j 1 database provider pipeline runner
-moon build --strip -j 1 cmd/moonhub-runner
+moon -C moonhub_server test --strip database pipeline
+moon -C moonhub_runner_runtime test --strip runner
+moon -C moonhub_runner test --strip provider
+moon -C moonhub_runner build --strip cmd/moonhub-runner
 node scripts/linux-ci-lifecycle.cjs
 MOONHUB_LINUX_CI_IMAGE=moonhub-runner:linux-ci-dev node scripts/linux-ci-smoke.cjs
 ```

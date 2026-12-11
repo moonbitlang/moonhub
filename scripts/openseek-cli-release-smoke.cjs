@@ -11,9 +11,9 @@ const { pipeline } = require('node:stream/promises');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const root = path.resolve(__dirname, '..');
-const binary = path.resolve(process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/moonhub.exe'));
+const binary = path.resolve(process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe'));
 const diffWorker = path.resolve(process.env.MOONHUB_DIFF_WORKER
-  || path.join(root, '_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'));
+  || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'));
 const sha = 'dbe424220ddf20a9a78312850a7d6d801c7b9831';
 const workflow = '.github/workflows/cli-release.yml';
 const repo = 'root/openseek';

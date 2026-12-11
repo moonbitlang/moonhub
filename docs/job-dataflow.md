@@ -127,7 +127,7 @@ Actions in that same chain:
 ```sh
 MOONHUB_DATAFLOW_UPSTREAM=1 \
 MOONHUB_ARTIFACT_NODE20=/absolute/path/to/node20 \
-moon test --strip -j 1 web/pipeline_api \
+moon -C moonhub_server test --strip web/pipeline_api \
   --filter '*real runner carries version*'
 ```
 

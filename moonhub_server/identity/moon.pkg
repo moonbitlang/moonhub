@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/x/bcrypt",
+  "moonbitlang/x/crypto",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/core/env",
+  "moonbitstack/moondb",
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
+  "moonbitlang/async",
+  "hackwaly/moonhub_server/test_support",
+} for "wbtest"
+
+supported_targets = "native"

@@ -194,7 +194,7 @@ git --git-dir /tmp/openseek-cli-source.git fetch --depth=1 --no-tags \
   dbe424220ddf20a9a78312850a7d6d801c7b9831
 npm ci --prefix js
 npm run build --prefix js
-moon build --strip -j 1 . cmd/moonhub-diff-worker
+moon -C moonhub_server build --strip . cmd/moonhub-diff-worker
 node scripts/openseek-cli-release-smoke.cjs /tmp/openseek-cli-source.git \
   moonhub-runner:ubuntu-22.04
 ```

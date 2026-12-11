@@ -63,24 +63,43 @@ jobs:
           node scripts/resolve-dependencies.cjs
       - name: Check MoonBit, formatting, interfaces and package boundaries
         run: |
-          sh .githooks/pre-commit
+          moon -C moonhub_server check --deny-warn
+          moon -C moonhub check --deny-warn
+          moon -C moonhub_shared check --deny-warn
+          moon -C moonhub_runner check --deny-warn
+          moon -C moonhub_runner_runtime check --deny-warn
+          moon -C moonhub_runner_protocol check --deny-warn
+          moon fmt
+          moon -C moonhub_server info
+          moon -C moonhub info
+          moon -C moonhub_shared info
+          moon -C moonhub_runner info
+          moon -C moonhub_runner_runtime info
+          moon -C moonhub_runner_protocol info
           node scripts/check-package-boundaries.cjs
       - name: Test Wasm CLI
         run: |
-          moon build --target wasm --strip -j 1 --deny-warn cmd/moonhub
-          moon test --target wasm --strip -j 1 --deny-warn cli domain
+          moon -C moonhub build --target wasm --strip --deny-warn cmd/moonhub
+          moon -C moonhub test --target wasm --strip --deny-warn -p hackwaly/moonhub/cli
+          moon -C moonhub_shared test --target wasm --strip --deny-warn domain diff/protocol
+          moon -C moonhub_runner_protocol test --target wasm --strip --deny-warn \
+            -p hackwaly/moonhub_runner_protocol/pipeline/environment \
+            -p hackwaly/moonhub_runner_protocol/pipeline/actions \
+            -p hackwaly/moonhub_runner_protocol/pipeline/protocol
           node scripts/cli-wasm-smoke.cjs
       - name: Build browser assets for Web tests
         run: |
           npm ci --prefix js --no-audit --no-fund
           npm run build --prefix js
       - name: Build diff worker for Web test fixtures
-        run: moon build --target native --strip -j 1 --deny-warn cmd/moonhub-diff-worker
+        run: moon -C moonhub_server build --target native --strip --deny-warn cmd/moonhub-diff-worker
+      - name: Build server executable for process-backed Web tests
+        run: moon -C moonhub_server build --target native --strip --deny-warn .
       - name: Test core Linux packages
         run: |
-          moon test --target native --strip -j 1 --deny-warn \
-            cli domain filelock repository database collaboration gitops diff/compute pipeline/protocol pipeline/workflow \
-            runner/platform web/context web/views/auth
+          moon -C moonhub_server test --target native --strip --deny-warn \
+            repository database collaboration gitops diff/compute pipeline/workflow web/context web/views/auth
+          moon -C moonhub_shared test --target native --strip --deny-warn filelock
       - name: Test CI and tooling scripts
         run: |
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
@@ -89,37 +108,40 @@ jobs:
             scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
       - name: Test pipeline scheduling
-        run: moon test --target native --strip -j 1 --deny-warn pipeline pipeline/runtime
+        run: moon -C moonhub_server test --target native --strip --deny-warn pipeline pipeline/runtime
       - name: Test managed runner environments
         run: |
-          moon build --target native --strip -j 1 --deny-warn cmd/moonhub-runner
+          moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform runner
+          moon -C moonhub_runner build --target native --strip --deny-warn cmd/moonhub-runner
           node scripts/managed-runner-smoke.cjs --environments
       - name: Test implicit checkout and Git tree history
         run: |
-          npm ci --prefix runner/actions --ignore-scripts --no-audit --no-fund
-          moon test --target native --strip -j 1 --deny-warn runner --filter 'implicit checkout*'
-          moon test --target native --strip -j 1 --deny-warn gitops --filter 'tree history*'
+          npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
+          moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner --filter 'implicit checkout*'
+          moon -C moonhub_server test --target native --strip --deny-warn gitops --filter 'tree history*'
       - name: Test repository and pipeline Web routes
         run: |
-          node --test runner/actions/dependencies.test.mjs
-          moon test --target native --strip -j 1 --deny-warn \
+          node --test moonhub_runner_runtime/runner/actions/dependencies.test.mjs
+          moon -C moonhub_server test --target native --strip --deny-warn \
             web/views/repositories web/views/pipelines web/pipeline_api/source_lfs_wbtest.mbt web/mcp
       - name: Test Git over HTTPS
         run: |
-          moon build --target native --strip -j 1 --deny-warn .
-          moon test --target native --strip -j 1 --deny-warn web/git_http
+          moon -C moonhub_server build --target native --strip --deny-warn .
+          moon -C moonhub_server test --target native --strip --deny-warn web/git_http
       - name: Test REST adapters and application composition
         env:
           MOONHUB_RELEASE_GH: '1'
         run: |
-          moon test --target native --strip -j 1 --deny-warn \
+          moon -C moonhub_server test --target native --strip --deny-warn \
             web/api/common web/api/native web/api/github web
       - name: Test native CLI workflow
         run: |
-          moon test --target native --strip -j 1 --deny-warn -p hackwaly/moonhub
+          moon -C moonhub build --target native --strip --deny-warn cmd/moonhub
+          moon -C moonhub test --target native --strip --deny-warn -p hackwaly/moonhub
+          moon -C moonhub_server test --target native --strip --deny-warn -p hackwaly/moonhub_server
           node scripts/cli-smoke.cjs --repository-only
       - name: Test merge request Web routes
-        run: moon test --target native --strip -j 1 --deny-warn web/views/merge_requests
+        run: moon -C moonhub_server test --target native --strip --deny-warn web/views/merge_requests
 
   postgres:
     name: Development PostgreSQL ${{ matrix.postgres-version }} tests

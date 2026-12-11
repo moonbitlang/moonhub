@@ -10,10 +10,10 @@ pin=re.search(r'^ARG MOONBIT_VERSION=(.+)$',(root/'deploy/base.Dockerfile').read
 assert run('moonc','-v').split()[0]=='v'+pin,'Select the production MoonBit toolchain first'
 os.environ['MACOSX_DEPLOYMENT_TARGET']='14.0'
 build=root/'.tmp/macos-native-14'
-subprocess.check_call(['moon','build','--strip','-j','1','--deny-warn','--target-dir',str(build),'cmd/moonhub-runner'],cwd=root)
+subprocess.check_call(['moon','-C','moonhub_runner','build','--strip','--deny-warn','--target-dir',str(build),'cmd/moonhub-runner'],cwd=root)
 for name in ['bin','lib','actions','licenses']:(output/name).mkdir(parents=True)
-shutil.copy2(build/'native/debug/build/cmd/moonhub-runner/moonhub-runner.exe',output/'bin/moonhub-runner')
-subprocess.check_call(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','runner/step-launcher.c','-o',str(output/'bin/moonhub-runner-step')],cwd=root)
+shutil.copy2(build/'native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe',output/'bin/moonhub-runner')
+subprocess.check_call(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','moonhub_runner_runtime/runner/step-launcher.c','-o',str(output/'bin/moonhub-runner-step')],cwd=root)
 # Bundle non-system dylibs and rewrite references to sibling files, including
 # transitive dependencies. A guest must not depend on the build host's Homebrew.
 queue=[output/'bin/moonhub-runner'];seen=set()
@@ -28,9 +28,9 @@ while queue:
    subprocess.check_call(['install_name_tool','-id','@loader_path/'+target.name,str(target)])
   subprocess.check_call(['install_name_tool','-change',library,'@loader_path/'+target.name,str(binary)])
 for library in (output/'lib').glob('*.dylib'):shutil.copy2(library,output/'bin'/library.name)
-subprocess.check_call(['npm','ci','--prefix','runner/actions','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],cwd=root)
-for file in (root/'runner/actions').glob('*.mjs'):shutil.copy2(file,output/'actions'/file.name)
-shutil.copytree(root/'runner/actions/node_modules',output/'actions/node_modules')
+subprocess.check_call(['npm','ci','--prefix','moonhub_runner_runtime/runner/actions','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],cwd=root)
+for file in (root/'moonhub_runner_runtime/runner/actions').glob('*.mjs'):shutil.copy2(file,output/'actions'/file.name)
+shutil.copytree(root/'moonhub_runner_runtime/runner/actions/node_modules',output/'actions/node_modules')
 shutil.copy2(root/'deploy/macos/guest.mjs',output/'macos-guest.mjs');shutil.copy2(root/'deploy/macos/install-guest.sh',output/'install-guest.sh')
 for name in ['install-asg-host.sh','asg-host.sh','asg-worker.plist']:
  shutil.copy2(root/'deploy/macos'/name,output/name)

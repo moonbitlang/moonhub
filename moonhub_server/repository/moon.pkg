@@ -1,0 +1,26 @@
+import {
+  "hackwaly/moonhub_shared/filelock",
+  "moonbitlang/core/debug",
+  "moonbitlang/x/crypto",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/async",
+  "hackwaly/moonhub_server/config",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/os_error",
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/identity",
+  "moonbitlang/x/encoding/percent",
+  "moonbitlang/async/process",
+  "moonbitlang/async/socket",
+  "moonbitlang/core/string",
+  "moonbitlang/core/encoding/utf8",
+  "moonbit-community/cmark/cmark",
+}
+
+import {
+  "hackwaly/moonhub_server/test_support",
+} for "wbtest"
+
+supported_targets = "native"

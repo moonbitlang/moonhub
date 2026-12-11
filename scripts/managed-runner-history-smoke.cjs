@@ -109,7 +109,7 @@ else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify(
     const bootstrap = path.join(root, 'bootstrap.json');
     fs.writeFileSync(bootstrap, JSON.stringify({server:`http://127.0.0.1:${server.address().port}`,
       token:'a'.repeat(64), allow_http:true, runner_image:current.environment.image}), {mode:0o600});
-    child = spawn(path.resolve('_build/native/debug/build/cmd/moonhub-runner/moonhub-runner.exe'),
+    child = spawn(path.resolve('_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe'),
       ['worker', '--bootstrap-file', bootstrap, '--docker', adapter, '--workspace-root', path.join(root, 'workspace')],
       {stdio:['ignore','pipe','pipe']});
     child.stdout.on('data', bytes => {output += bytes;}); child.stderr.on('data', bytes => {output += bytes;});
@@ -186,6 +186,10 @@ else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify(
 }
 
 module.exports = async () => {
+  if (process.platform !== 'linux') {
+    console.log('Managed history smoke skipped: worker bootstrap validation requires Linux.');
+    return;
+  }
   if (!process.argv.includes('--background')) {
     for (const missing of [1, 2, 3]) await scenario(missing);
     await scenario(0, 'prepared');

@@ -10,7 +10,7 @@ import {execFileSync, spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {forwardAcceptanceRequest} from './acceptance-http-proxy.mjs';
-const {parse} = createRequire(new URL('../runner/actions/package.json',import.meta.url))('yaml');
+const {parse} = createRequire(new URL('../moonhub_runner_runtime/runner/actions/package.json',import.meta.url))('yaml');
 const config = JSON.parse(await fs.readFile(process.argv[2],'utf8'));
 assert.equal(process.platform,'win32'); assert.equal(process.arch,'x64');
 const sha = '62a6fba1dccf92c98d4b3c26f5dcf12a5788a8b5';

@@ -2,7 +2,7 @@
   "name": "js",
   "private": true,
   "scripts": {
-    "prebuild": "cd .. && moon build --target js --release web/client && cd js && node scripts/generate-icons.mjs",
+    "prebuild": "cd .. && moon -C moonhub_server build --target js --release web/client && cd js && node scripts/generate-icons.mjs",
     "build": "vite build",
     "check": "tsc -b",
     "test:browser": "playwright test"

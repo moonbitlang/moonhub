@@ -1,0 +1,11 @@
+import {
+  "hackwaly/moonhub_server/attachments" @image_store,
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/web/context" @web_context,
+  "hackwaly/moonhub_server/web/ui" @web_ui,
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/moonback",
+}
+
+supported_targets = "native"

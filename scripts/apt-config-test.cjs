@@ -52,6 +52,7 @@ try {
   assert.ok(dockerfile.includes('RUN npm ci --no-audit --no-fund'));
   const mainDockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
   assert.ok(mainDockerfile.includes('ARG MOONHUB_BASE_IMAGE=moonhub-base:local'));
+  assert.ok(mainDockerfile.includes('COPY --from=build /src/_build/native/release/build/hackwaly/moonhub_server/moonhub_server.exe /usr/local/bin/moonhub'));
   assert.ok(mainDockerfile.includes('FROM ${MOONHUB_BASE_IMAGE} AS base'));
   const sharedBase = mainDockerfile.split('FROM base AS assets')[0];
   const basePath = sharedBase.match(/^ENV PATH="([^"]+)"$/m)?.[1].split(':');
@@ -62,8 +63,11 @@ try {
   assert.ok(sharedBase.includes('RUN --network=none command -v groupadd && command -v useradd && command -v usermod && command -v gosu'));
   assert.ok(mainDockerfile.includes('ENV PATH="/opt/moon/bin:/usr/local/bin:/usr/bin:/bin"\nUSER 10001:10001'), 'job Runner must retain its narrower PATH');
   assert.ok(mainDockerfile.includes('RUN --network=none npm run build'));
+  assert.ok(mainDockerfile.includes('COPY moonhub_server/web/client/ moonhub_server/web/client/'));
+  assert.ok(mainDockerfile.includes('COPY moonhub_server/storage/s3/*.mjs /app/moonhub_server/storage/s3/'));
+  assert.ok(mainDockerfile.includes('COPY --from=base /opt/moonhub-storage/node_modules /app/moonhub_server/storage/s3/node_modules'));
   assert.ok(mainDockerfile.includes('RUN --network=none mkdir -p /out'));
-  assert.ok(mainDockerfile.includes('moon build --target native --release --deny-warn'));
+  assert.ok(mainDockerfile.includes('moon -C moonhub_server build --target native --release --deny-warn'));
   assert.ok(!/\bmoon\s+test\b/.test(mainDockerfile), 'image assembly must not execute the test suite');
   assert.ok(dockerfile.includes('RUN sh /tmp/configure-apt.sh && rm /tmp/configure-apt.sh'));
   console.log('APT configuration tests passed: domestic/default source switch, security updates, signatures, fail-fast policy, overrides and all Debian stages.');

@@ -1,0 +1,18 @@
+import {
+  "hackwaly/moonhub_shared/filelock",
+  "hackwaly/moonhub_runner_protocol/pipeline/environment",
+  "hackwaly/moonhub_runner_runtime/runner/platform",
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/http",
+  "moonbitlang/async/process",
+  "moonbitlang/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/x/time",
+}
+
+supported_targets = "native"

@@ -1,0 +1,333 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/collaboration"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/async",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub async fn activate_merge_request(@database.Database, @repository.RepositoryScope, String, @domain.CurrentUser, MergeRequest, Int64, Bool) -> MergeRequest
+
+pub async fn approve_merge_checks(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64) -> Unit
+
+pub async fn branch_rules(@database.Database, @repository.RepositoryScope) -> Array[BranchRule]
+
+pub async fn change_branch_rule(@database.Database, String, @domain.CurrentUser, @repository.RepositoryScope, String, Bool, Int64, checks? : Array[String], allow_self_approval? : Bool, write_token? : String) -> Unit
+
+pub async fn check_received_ref_rules(@database.Database, @repository.RepositoryScope, String, ref_transaction? : Bool) -> Unit
+
+pub fn closing_issue_numbers(String) -> Array[Int64]
+
+pub async fn create_issue(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, String, String, Int64, delegated_token? : String) -> Int64
+
+pub async fn create_merge_request(@database.Database, @repository.RepositoryScope, String, @domain.CurrentUser, String, String, String, String, Bool, issue? : Int64, authorize_checks? : Bool) -> MergeRequest
+
+pub async fn create_prepared_merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, PreparedDiscussion) -> Int64
+
+pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, String, String, String, expected? : Int64) -> Unit
+
+pub async fn enqueue_merge(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, edit_version? : Int64?) -> Unit
+
+pub async fn inbox_groups(@database.Database, @domain.CurrentUser, String, Int64) -> Array[InboxGroup]
+
+pub async fn inbox_items(@database.Database, @domain.CurrentUser, String, Int64) -> Array[InboxItem]
+
+pub async fn issue_assignees(@database.Database, @repository.RepositoryScope) -> Array[IssueAssignee]
+
+pub async fn issue_merge_requests(@database.Database, @repository.RepositoryScope, Issue) -> Array[MergeRequest]
+
+pub async fn list_issue_activity(@database.Database, Issue, Int64, include_opened? : Bool) -> Array[IssueActivity]
+
+pub async fn list_issues(@database.Database, @repository.RepositoryScope, String, Int64, Bool, Int64, String) -> Array[Issue]
+
+pub async fn list_merge_activity(@database.Database, MergeRequest, Int64) -> Array[MergeActivity]
+
+pub async fn list_merge_discussions(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, filter? : String, anchor_version? : Int64, comparison? : @gitops.RevisionComparison?) -> Array[MergeDiscussion]
+
+pub async fn list_merge_requests(@database.Database, @repository.RepositoryScope, String, Int64, query? : String, author? : Int64, reviewer? : Int64) -> Array[MergeRequest]
+
+pub async fn managed_branch_rules(@database.Database, @domain.CurrentUser, @repository.RepositoryScope) -> Array[BranchRule]
+
+pub async fn mark_all_notifications_read(@database.Database, @domain.CurrentUser, Int64) -> Unit
+
+pub async fn mark_notification_read(@database.Database, @domain.CurrentUser, Int64) -> InboxItem
+
+pub async fn mark_thread_notifications_read(@database.Database, @domain.CurrentUser, Int64, Int64) -> Unit
+
+pub async fn merge_blocker(@database.Database, @repository.RepositoryScope, MergeRequest, @gitops.Revision) -> String
+
+pub async fn merge_check_details(@database.Database, @repository.RepositoryScope, MergeRequest, Int64) -> Array[MergeCheckDetail]
+
+pub async fn merge_checks(@database.Database, MergeRequest, version? : Int64) -> Array[MergeCheck]
+
+pub fn merge_comparison_status(MergeRequest) -> String
+
+pub async fn merge_conversation(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, before~ : Int64?, filter~ : String, selected~ : Int64?, reply_page~ : Int64) -> Array[(MergeActivity, MergeDiscussion?)]
+
+pub async fn merge_conversation_count(@database.Database, MergeRequest) -> Int64
+
+pub async fn merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, page? : Int64) -> MergeDiscussion
+
+pub async fn merge_discussion_comment_page(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64) -> Int64
+
+pub async fn merge_discussion_replies_after(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64) -> Array[MergeActivity]
+
+pub async fn merge_file_discussions(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @gitops.DiffManifest, @gitops.DiffFile, after? : Int64) -> Array[MergeDiscussion]
+
+pub async fn merge_file_progress(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @gitops.DiffManifest) -> @json.Json
+
+pub async fn merge_list_metadata(@database.Database, @repository.RepositoryScope, Array[MergeRequest]) -> Map[Int64, MergeListMeta]
+
+pub async fn merge_review_counts(@database.Database, @repository.RepositoryScope, MergeRequest) -> (Int64, Int64)
+
+pub async fn merge_revision(@database.Database, MergeRequest, version? : Int64) -> @gitops.Revision
+
+pub async fn merge_self_approval_allowed(@database.Database, MergeRequest) -> Bool
+
+pub async fn mutate_issue(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, Issue, Int64, String, String, String, Int64, String, delegated_token? : String) -> Unit
+
+pub async fn notification_email_enabled(@database.Database, @domain.CurrentUser) -> Bool
+
+pub fn notification_label(String) -> String
+
+pub async fn observe_merge_checks(@database.Database, @domain.CurrentUser, @repository.RepositoryScope, Int64) -> (Int64, Array[MergeCheck], MergeReadiness)
+
+pub async fn prepare_anchored_merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, String, Int64, String?, String, String, Int64, Int64, String, structured? : (@gitops.DiffExecutor, @gitops.DiffSelection)) -> PreparedDiscussion
+
+pub async fn prepare_merge_checks(@database.Database, @repository.RepositoryScope, MergeRequest, actor? : @domain.CurrentUser, workflows? : Array[String]) -> Unit
+
+pub async fn refresh_merge_request(@database.Database, @repository.RepositoryScope, String, MergeRequest) -> MergeRequest
+
+pub async fn refresh_next_merge_request(@database.Database, String, request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit) -> Bool
+
+pub async fn reply_merge_discussion(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, String) -> Int64
+
+pub async fn repository_open_counts(@database.Database, @repository.RepositoryScope) -> (Int64, Int64)
+
+pub async fn request_merge_review(@database.Database, @domain.CurrentUser, @repository.RepositoryScope, MergeRequest, Int64, Int64) -> Unit
+
+pub async fn require_current_merge_comparison(@database.Database, String, MergeRequest, Int64) -> Unit
+
+pub async fn require_issue(@database.Database, @repository.RepositoryScope, Int64) -> Issue
+
+pub async fn require_merge_request(@database.Database, @repository.RepositoryScope, Int64) -> MergeRequest
+
+pub async fn required_merge_approvals(@database.Database, @repository.RepositoryScope, String) -> Int64
+
+pub async fn required_merge_checks(@database.Database, @repository.RepositoryScope, String) -> Array[String]
+
+pub async fn review_candidates(@database.Database, @domain.CurrentUser, @repository.RepositoryScope, MergeRequest) -> Array[IssueAssignee]
+
+pub async fn review_requests(@database.Database, @domain.CurrentUser, @repository.RepositoryScope, MergeRequest) -> Array[ReviewRequest]
+
+pub async fn run_next_merge_job(@database.Database, String) -> Bool
+
+pub async fn save_branch_rule(@database.Database, @repository.RepositoryScope, String, @domain.CurrentUser, String, Bool, Int64, checks? : Array[String], allow_self_approval? : Bool, write_token? : String) -> Unit
+
+pub async fn set_merge_comment_deleted(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64, Bool) -> Unit
+
+pub async fn set_merge_discussion_resolved(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64, Int64, Bool) -> Unit
+
+pub async fn set_merge_file_viewed(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @gitops.DiffFile, Bool) -> Unit
+
+pub async fn set_merge_file_viewed_from_comparison(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, String, @gitops.DiffExecutor, Int64, String?, Int32, String, Bool) -> Unit
+
+pub async fn set_notification_email(@database.Database, @domain.CurrentUser, Bool) -> Unit
+
+pub async fn set_thread_subscription(@database.Database, @domain.CurrentUser, Int64, Bool) -> String
+
+pub fn start_merge_comparison_worker(@database.Database, String, @async.TaskGroup[Unit], request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit) -> Unit
+
+pub fn start_merge_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+
+pub async fn submit_merge_review(@database.Database, @domain.CurrentUser, MergeRequest, Int64, String, String) -> Unit
+
+pub async fn thread_subscription(@database.Database, @domain.CurrentUser, @repository.RepositoryScope, Int64, Bool) -> ThreadSubscription
+
+pub async fn unread_notification_count(@database.Database, @domain.CurrentUser) -> Int64
+
+pub async fn unresolved_merge_discussions(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest) -> Int64
+
+pub async fn update_merge_request(@database.Database, @repository.RepositoryScope, String, @domain.CurrentUser, MergeRequest, String, String, String, Int64, authorize_checks? : Bool) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct BranchRule {
+  branch : String
+  required_approvals : Int64
+  allow_self_approval : Bool
+  checks : Array[String]
+}
+
+pub struct InboxGroup {
+  item : InboxItem
+  status : String
+  unread : Int64
+  events : Array[InboxItem]
+}
+pub fn InboxGroup::url(Self) -> String
+
+pub struct InboxItem {
+  id : Int64
+  thread_id : Int64
+  repo : @domain.RepoId
+  number : Int64
+  title : String
+  issue : Bool
+  kind : String
+  actor : String
+  version : Int64
+  discussion_id : Int64?
+  comment_id : Int64?
+  read : Bool
+  created_at : String
+}
+pub fn InboxItem::url(Self) -> String
+
+pub struct Issue {
+  id : Int64
+  number : Int64
+  author_id : Int64
+  author : String
+  assignee_id : Int64
+  assignee : String
+  title : String
+  description : String
+  status : String
+  edit_version : Int64
+  created_at : String
+  updated_at : String
+}
+
+pub struct IssueActivity {
+  actor : String
+  kind : String
+  body : String
+  created_at : String
+}
+
+pub struct IssueAssignee {
+  id : Int64
+  display_name : String
+  name_key : String
+}
+
+pub struct MergeActivity {
+  id : Int64
+  actor_id : Int64?
+  actor : String
+  kind : String
+  body : String
+  created_at : String
+  version : Int64
+  discussion_id : Int64?
+}
+
+pub struct MergeCheck {
+  workflow_path : String
+  required : Bool
+  state : String
+  conclusion : String
+  run_number : Int64?
+  error : String
+}
+
+pub struct MergeCheckDetail {
+  path : String
+  name : String
+  state : String
+  run_number : Int64?
+  candidate : String
+  completed : Bool
+  error : String
+  whole_required : Bool
+  recorded_required : Bool
+  results : Array[MergeCheckResult]
+}
+
+pub struct MergeCheckResult {
+  kind : String
+  name : String
+  job_id : Int64?
+  state : String
+  required : Bool
+}
+
+pub struct MergeDiscussion {
+  id : Int64
+  version : Int64
+  resolved : Bool
+  state_version : Int64
+  state_actor : String
+  state_changed_at : String
+  can_resolve : Bool
+  root : MergeActivity
+  replies : Array[MergeActivity]
+  reply_count : Int64
+  anchor : @gitops.DiffAnchor?
+}
+
+pub struct MergeListMeta {
+  approvals : Int64
+  requested : Int64
+  checks : String
+  updated : String
+}
+
+pub enum MergeReadiness {
+  Ready
+  Waiting(String, String)
+  Blocked(String, String)
+}
+
+pub struct MergeRequest {
+  id : Int64
+  repository_id : Int64
+  number : Int64
+  author_id : Int64
+  author : String
+  title : String
+  description : String
+  created_at : String
+  source : String
+  target : String
+  draft : Bool
+  status : String
+  version : Int64
+  merged_sha : String
+  job_status : String
+  job_error : String
+  issue_number : Int64
+  edit_version : Int64
+  check_generation : Int64
+  comparison_requested : Int64
+  comparison_processed : Int64
+  comparison_state : String
+}
+
+pub struct PreparedDiscussion {
+  // private fields
+}
+
+pub struct ReviewRequest {
+  user_id : Int64
+  display_name : String
+  version : Int64
+  pending : Bool
+}
+
+pub struct ThreadSubscription {
+  id : Int64
+  subscribed : Bool
+}
+
+// Type aliases
+pub using @gitops {type Revision as MergeRevision}
+
+// Traits

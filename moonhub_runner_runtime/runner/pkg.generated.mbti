@@ -1,0 +1,49 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_runner_runtime/runner"
+
+import {
+  "hackwaly/moonhub_runner_protocol/pipeline/environment",
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub async fn environment_probe() -> @environment.Probe
+
+pub async fn run(@protocol.Assignment, String, Options, action_node? : String, action_node20? : String, action_runtime? : String) -> Report
+
+// Errors
+pub(all) suberror RunnerError {
+  InvalidConfiguration(String)
+  TransportFailure
+  Rejected(Int32)
+  InvalidResponse
+  Stopped(String)
+}
+
+// Types and methods
+pub(all) struct Options {
+  server : String
+  workspace : String
+  launcher : String
+  allow_http : Bool
+  unsafe_local : Bool
+  linux_ci : Bool
+  windows_vm : Bool
+  macos_vm : Bool
+  heartbeat_ms : Int32
+}
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct Report {
+  conclusion : String
+  reported : Bool
+  steps : Array[@protocol.StepState]
+}
+pub fn Report::to_json(Self) -> @json.Json
+pub fn Report::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

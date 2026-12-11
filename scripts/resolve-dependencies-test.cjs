@@ -4,17 +4,22 @@ const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const { resolveDependencies } = require('./resolve-dependencies.cjs');
 
-test('dependency resolution runs once in the module root', () => {
+test('dependency resolution checks every workspace module', () => {
   const root = os.tmpdir();
   const commands = [];
   resolveDependencies(root, (command, args, options) => {
     commands.push([command, args, options]);
     return { status: 0 };
   });
-  assert.deepEqual(commands, [['moon', ['tree', '--package'], {
-    cwd: root, encoding: 'utf8', timeout: 120000,
-    stdio: ['ignore', 'ignore', 'pipe'],
-  }]]);
+  assert.deepEqual(commands.map(([command, args]) => [command, args]), [
+    ['moon', ['-C', 'moonhub_server', 'tree', '--package']],
+    ['moon', ['-C', 'moonhub', 'tree', '--package']],
+    ['moon', ['-C', 'moonhub_shared', 'tree', '--package']],
+    ['moon', ['-C', 'moonhub_runner', 'tree', '--package']],
+    ['moon', ['-C', 'moonhub_runner_runtime', 'tree', '--package']],
+    ['moon', ['-C', 'moonhub_runner_protocol', 'tree', '--package']],
+  ]);
+  assert.ok(commands.every(([, , options]) => options.cwd === root));
 });
 
 test('resolver failures stop without attempting to migrate dependencies', () => {

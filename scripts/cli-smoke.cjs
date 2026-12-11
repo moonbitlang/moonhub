@@ -13,7 +13,9 @@ const { fillMarkdown, pressMarkdown } = require('./markdown-browser-helpers.cjs'
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, '_build/cli-smoke');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-cli-'));
-const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/moonhub.exe');
+const serverBinary = process.env.MOONHUB_SERVER_BINARY || process.env.MOONHUB_BINARY ||
+  path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
+const binary = path.join(root, '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe');
 const database = path.join(temp, 'moonhub.db');
 const password = randomBytes(24).toString('hex');
 const env = {
@@ -22,7 +24,7 @@ const env = {
   MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
   MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
   MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER ||
-    path.join(root, '_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
+    path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
   MOONHUB_SSH_PUBLIC_URL: 'ssh://git@127.0.0.2:2222',
   MOONHUB_RELEASE_ORIGIN: 'https://release.example.invalid',
 };
@@ -46,7 +48,7 @@ async function main() {
   await new Promise(resolve => listener.close(resolve));
   const base = `http://127.0.0.1:${port}`;
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
-  server = spawn(binary, [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')], { cwd: temp, env, stdio: ['ignore', log, log] });
+  server = spawn(serverBinary, [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')], { cwd: temp, env, stdio: ['ignore', 'pipe', log] });
   fs.closeSync(log);
   await until(async () => { if (server.exitCode !== null) throw new Error(fs.readFileSync(path.join(output, 'server.log'), 'utf8')); try { return (await fetch(base + '/-/login')).ok; } catch { return false; } }, 'server did not start');
   let cookie;
@@ -59,7 +61,7 @@ async function main() {
   }
   await form('/-/login', { name_key: 'root', password });
   await form('/-/change-password', { new_password: password, confirm_password: password });
-  execFileSync(binary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
+  execFileSync(serverBinary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
   const db = new DatabaseSync(database, { timeout: 5000 });
   db.exec(`INSERT INTO "user"(name_key, display_name, password_hash) SELECT 'reviewer', 'Reviewer', password_hash FROM "user" WHERE name_key = 'root';
     INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';
@@ -723,14 +725,15 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
     assert.equal(result.status, expected, result.stdout + result.stderr);
     return result.stdout;
   }
+  const serverHelp = execFileSync(serverBinary, ['--help'], { cwd: temp, env: cliEnv, encoding: 'utf8' });
+  assert.match(serverHelp, /\bserve\b/);
+  assert.match(serverHelp, /\brepo-create\b/);
+  assert.doesNotMatch(serverHelp, /^\s+(repo|mr|issue|auth)\s/m);
   const help = execFileSync(binary, ['--help'], { cwd: temp, env: cliEnv, encoding: 'utf8' });
-  for (const name of ['serve', 'repo-create', 'release', 'storage-check']) {
+  for (const name of ['auth', 'repo', 'mr', 'issue']) {
     assert.match(help, new RegExp('\\b' + name + '\\b'));
   }
-  assert.equal(
-    execFileSync(binary, ['help', 'repo-create'], { cwd: temp, env: cliEnv, encoding: 'utf8' }),
-    execFileSync(binary, ['repo-create', '--help'], { cwd: temp, env: cliEnv, encoding: 'utf8' }),
-  );
+  assert.doesNotMatch(help, /^\s+(serve|repo-create|storage-check)\s/m);
   const reader = await tokenFile('read', 'reader');
   const sshToken = await tokenFile('ssh', 'ssh');
   const keyFile = path.join(temp, 'cli-key');
@@ -779,7 +782,7 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
     GIT_SSH_VARIANT: 'ssh',
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
-    MOONHUB_BIN: binary,
+    MOONHUB_BIN: serverBinary,
     MOONHUB_HOOKS_PATH: hooks,
     MOONHUB_TEST_KEY_ID: added.id,
   };

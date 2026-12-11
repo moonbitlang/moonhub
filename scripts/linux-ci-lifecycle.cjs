@@ -7,7 +7,7 @@ const path = require('node:path');
 const http = require('node:http');
 const {spawn} = require('node:child_process');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const binary = path.resolve('_build/native/debug/build/cmd/moonhub-runner/moonhub-runner.exe');
+const binary = path.resolve('_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe');
 async function scenario(failed, vanished = false, profile = 'linux-ci', macosTimeout = false) {
   const windows = profile === 'windows-vm';
   const macos = profile === 'macos-vm';

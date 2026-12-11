@@ -1,0 +1,15 @@
+import {
+  "hackwaly/moonhub_server/releases" @release_store,
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/web/context" @web_context,
+  "hackwaly/moonhub_server/web/ui" @web_ui,
+  "moonbitlang/async",
+  "moonbitlang/moonback",
+}
+
+import {
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/web/testkit" @web_testkit,
+} for "wbtest"
+
+supported_targets = "native"

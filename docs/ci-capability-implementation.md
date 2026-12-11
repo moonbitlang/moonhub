@@ -7,7 +7,7 @@ an issue for a closing reference in the final PR.
 ## Expression and YAML compatibility
 
 - #117: retained the existing missing-matrix string conversion fix and its
-  function and selected-step regression tests in `runner/actions/runtime.test.mjs`.
+  function and selected-step regression tests in `moonhub_runner_runtime/runner/actions/runtime.test.mjs`.
 - #118: output syntax/context validation is separate from runtime evaluation;
   `join`, JSON conversion and relational operators are accepted. The HTTP dataflow
   fixture checks output publication and consumption by dependent jobs.
@@ -247,8 +247,8 @@ platform acceptance is tracked on the PR.
 
 ## Original feature-branch validation
 
-The pinned production compiler passed `moon build --strip -j 1` and the complete
-`moon test --strip -j 1` suite: **899/899 tests**. Runner JavaScript passed 63/63;
+The pinned production compiler passed the native server build and test gate with
+`--strip`: **899/899 tests**. Runner JavaScript passed 63/63;
 CI orchestration and deployment-script regressions passed 51/51. TypeScript,
 browser asset generation, the three affected browser flows and the final report
 rendering check passed. The package-boundary check passed for all 56 packages.

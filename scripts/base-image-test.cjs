@@ -7,11 +7,12 @@ const { spawnSync } = require('node:child_process');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-base-test-'));
 try {
   const inputs = ['deploy/base.Dockerfile', 'deploy/configure-apt.sh', 'deploy/install-moonbit.sh',
-    '.dockerignore', 'moon.mod', 'js/package.json', 'js/package-lock.json', 'runner/actions/package.json', 'runner/actions/package-lock.json', 'storage/s3/package.json', 'storage/s3/package-lock.json', 'deploy/package.json', 'deploy/package-lock.json', 'scripts/resolve-dependencies.cjs'];
+    '.dockerignore', 'moon.work', 'moonhub/moon.mod', 'moonhub_server/moon.mod', 'moonhub_shared/moon.mod', 'moonhub_runner/moon.mod', 'moonhub_runner_runtime/moon.mod', 'moonhub_runner_protocol/moon.mod', 'js/package.json', 'js/package-lock.json', 'moonhub_runner_runtime/runner/actions/package.json', 'moonhub_runner_runtime/runner/actions/package-lock.json', 'moonhub_server/storage/s3/package.json', 'moonhub_server/storage/s3/package-lock.json', 'deploy/package.json', 'deploy/package-lock.json', 'scripts/resolve-dependencies.cjs'];
   for (const file of [...inputs, 'deploy/base-image.sh']) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
   }
+  for (const directory of ['moonhub', 'moonhub_server', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol', 'moonhub_server/storage/s3']) fs.mkdirSync(path.join(root, directory), { recursive: true });
   fs.mkdirSync(path.join(root, 'bin'));
   const log = path.join(root, 'commands.jsonl');
   const store = path.join(root, 'images.json');
@@ -102,7 +103,7 @@ else if (a[0] === 'build') {
   result = run({ DOCKER_DEFAULT_PLATFORM: 'windows/amd64' });
   assert.notEqual(result.status, 0);
   assert.equal(built(result).length, 0);
-  fs.unlinkSync(path.join(root, 'moon.mod'));
+  fs.unlinkSync(path.join(root, 'moon.work'));
   result = run();
   assert.notEqual(result.status, 0);
   assert.equal(built(result).length, 0, 'missing fingerprint input silently reused a base');

@@ -28,12 +28,16 @@ if ! command -v moon >/dev/null 2>&1; then
   exit 1
 fi
 
-printf '%s\n' 'pre-commit: moon check --deny-warn'
-moon check --deny-warn
+printf '%s\n' 'pre-commit: checking all workspace modules'
+for module in moonhub_server moonhub moonhub_shared moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
+  moon -C "$module" check --deny-warn
+done
 printf '%s\n' 'pre-commit: moon fmt'
 moon fmt
-printf '%s\n' 'pre-commit: moon info'
-moon info
+printf '%s\n' 'pre-commit: updating module interfaces'
+for module in moonhub_server moonhub moonhub_shared moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
+  moon -C "$module" info
+done
 
 # Formatting and interface generation must not silently bypass the Git index.
 require_staged_inputs

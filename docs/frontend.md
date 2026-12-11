@@ -1,16 +1,16 @@
 # Browser rendering
 
 MoonHub uses Rabbita for a hydrated, document-level SPA. The native server and
-the JS entry point compile the same `web/spa.document` view. A direct visit
-renders real HTML with Rabbita `App.render`; `web/client.start` calls
+the JS entry point compile the same `moonhub_server/web/spa.document` view. A direct visit
+renders real HTML with Rabbita `App.render`; `moonhub_server/web/client.start` calls
 `App.hydrate` to adopt it. Initial fields use HTML attributes rather than live
 property assignments, preserving input entered before JavaScript loads.
 
 ## Migration boundary
 
 Feature route handlers and their existing Moonback templates still resolve
-page data on the server. `web/ui.page_middleware` adapts their trusted, escaped
-full-page output into `web/spa.Page`, a serializable tree of elements, string
+page data on the server. `moonhub_server/web/ui.page_middleware` adapts their trusted, escaped
+full-page output into `moonhub_server/web/spa.Page`, a serializable tree of elements, string
 attributes and text. It is intentionally not a general HTML parser or a path
 for accepting untrusted HTML. Markdown sanitization and repository authorization
 remain upstream of this boundary. This first migration installs the common
@@ -79,7 +79,7 @@ remains a calendar date. Without JavaScript, UTC instants stay explicitly marked
 UTC; an unsupported browser time zone falls back to UTC.
 
 The server validates choices against the public-domain IANA tzdb 2026f Zone/Link
-identifier catalog in `identity/time_zones.mbt`. The browser supplies offset and
+identifier catalog in `moonhub_server/identity/time_zones.mbt`. The browser supplies offset and
 daylight-saving rules. Regenerate it with
 `python3 scripts/update-time-zones.py /path/to/tzdataYYYYx.tar.gz` after downloading
 an official release, then run `moon fmt`. Do not store numeric offsets as account
@@ -88,15 +88,15 @@ preferences.
 ## Framework source and builds
 
 Both SSR and JS use the published `moonbit-community/rabbita@0.17.0` dependency
-declared in `moon.mod`. The template adapter uses its public `Attrs::attribute`
+declared in `moonhub_server/moon.mod`. The template adapter uses its public `Attrs::attribute`
 escape hatch; no local framework patches are needed. The dependency base downloads
 the package before offline application builds. Rabbita is Apache-2.0 licensed;
 its license text is identical to the root `LICENSE`, which the final images also
 install as `rabbita-LICENSE`.
-The project builds as a single module. The native debug CLI is:
+The workspace builds the server module from its root. The native debug server is:
 
 ```sh
-_build/native/debug/build/moonhub.exe --help
+_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe --help
 ```
 
 Build the browser before starting the server, because its manifest is loaded
@@ -105,13 +105,13 @@ once at startup. Restart the server after rebuilding assets:
 ```sh
 npm ci --prefix js
 npm run build --prefix js
-moon build --strip -j 1
+moon -C moonhub_server build --strip
 npm run check --prefix js
-moon test --strip -j 1
+node scripts/test-module.cjs moonhub_server
 node scripts/check-package-boundaries.cjs
 ```
 
-The JS build first compiles `web/client` to ESM, then Vite bundles it with the
+The JS build first compiles `moonhub_server/web/client` to ESM, then Vite bundles it with the
 existing browser modules. Generated `assets/` files and icon CSS stay ignored.
 Docker's asset stage copies the shared SPA and client packages. Its native and
 browser stages resolve the same published Rabbita version. The dependency base

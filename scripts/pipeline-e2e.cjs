@@ -77,7 +77,7 @@ function seed(cancel = false, fail = false) {
     `if curl --noproxy '*' -fsS --max-time 2 http://${settings.MOONHUB_PIPELINE_PREFIX}.11:2375/_ping; then exit 91; fi`,
     'grep -qx pinned-original README.md', 'test -x verify.sh', './verify.sh',
     'test "$(od -An -tx1 binary.dat | tr -d " \\n")" = 00ff8041',
-    'moon run --strip -j 1 .',
+    'moon run --strip .',
     'printf "CHECKOUT_OK:%s\\n" "$GITHUB_SHA"',
     cancel ? 'sleep 90' : fail ? 'exit 1' : 'sleep 6',
   ];

@@ -23,13 +23,16 @@ function fixture(t, options = {}) {
     GIT_CONFIG_NOSYSTEM: '1',
     MOON_HOOK_LOG: log,
     MOON_HOOK_FAIL: options.fail || '',
+    MOON_HOOK_FAIL_MODULE: options.failModule || '',
     MOON_HOOK_MUTATE: options.mutate || '',
   });
   fs.writeFileSync(path.join(bin, 'moon'), `#!/usr/bin/env node
 const fs = require('node:fs');
-const command = process.argv[2];
-fs.appendFileSync(process.env.MOON_HOOK_LOG, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n');
-if (command === process.env.MOON_HOOK_FAIL) process.exit(9);
+const args = process.argv.slice(2);
+const command = args.includes('check') ? 'check' : args.at(-1);
+fs.appendFileSync(process.env.MOON_HOOK_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\\n');
+if (command === process.env.MOON_HOOK_FAIL &&
+    (!process.env.MOON_HOOK_FAIL_MODULE || args[1] === process.env.MOON_HOOK_FAIL_MODULE)) process.exit(9);
 if (command === 'fmt' && process.env.MOON_HOOK_MUTATE === 'fmt') fs.appendFileSync('main.mbt', '// formatted\\n');
 if (command === 'info' && process.env.MOON_HOOK_MUTATE === 'info') fs.writeFileSync('pkg.generated.mbti', '// generated interface\\n');
 `, { mode: 0o755 });
@@ -51,22 +54,36 @@ if (command === 'info' && process.env.MOON_HOOK_MUTATE === 'info') fs.writeFileS
   return { repo, git, commands, commit };
 }
 
-test('the actual Git hook runs check, fmt, info in order from the repository root', t => {
+test('the actual Git hook checks each module, formats, and updates module interfaces from the repository root', t => {
   const f = fixture(t);
   const result = f.commit();
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(f.commands().map(entry => entry.args), [['check', '--deny-warn'], ['fmt'], ['info']]);
+  const modules = ['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol'];
+  assert.deepEqual(f.commands().map(entry => entry.args), [
+    ...modules.map(module => ['-C', module, 'check', '--deny-warn']),
+    ['fmt'],
+    ...modules.map(module => ['-C', module, 'info']),
+  ]);
   assert.ok(f.commands().every(entry => fs.realpathSync(entry.cwd) === fs.realpathSync(f.repo)));
   assert.equal(f.git('status', '--porcelain'), '');
 });
 
-for (const [fail, expected] of [
-  ['check', [['check', '--deny-warn']]],
-  ['fmt', [['check', '--deny-warn'], ['fmt']]],
-  ['info', [['check', '--deny-warn'], ['fmt'], ['info']]],
+for (const [fail, expected, module] of [
+  ['check', [['-C', 'moonhub_server', 'check', '--deny-warn']], 'moonhub_server'],
+  ['fmt', [
+    ...['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']
+      .map(module => ['-C', module, 'check', '--deny-warn']),
+    ['fmt'],
+  ], ''],
+  ['info', [
+    ...['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']
+      .map(module => ['-C', module, 'check', '--deny-warn']),
+    ['fmt'],
+    ['-C', 'moonhub_server', 'info'],
+  ], 'moonhub_server'],
 ]) {
   test(`failure in ${fail} stops the commit without advancing or changing the index`, t => {
-    const f = fixture(t, { fail });
+    const f = fixture(t, { fail, failModule: module });
     const staged = f.git('diff', '--cached', '--binary');
     assert.notEqual(f.commit().status, 0);
     assert.deepEqual(f.commands().map(entry => entry.args), expected);
@@ -82,7 +99,7 @@ for (const mutate of ['fmt', 'info']) {
     const result = f.commit();
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /review and stage/);
-    assert.equal(f.commands().length, 3);
+    assert.equal(f.commands().length, 13);
     assert.equal(f.git('diff', '--cached', '--binary'), staged);
     if (mutate === 'info') {
       assert.match(f.git('ls-files', '--others', '--exclude-standard'), /pkg\.generated\.mbti/);
@@ -116,5 +133,5 @@ test('untracked non-MoonBit notes do not prevent committing', t => {
   const f = fixture(t);
   fs.writeFileSync(path.join(f.repo, 'notes.txt'), 'untracked notes\n');
   assert.equal(f.commit().status, 0);
-  assert.equal(f.commands().length, 3);
+  assert.equal(f.commands().length, 13);
 });

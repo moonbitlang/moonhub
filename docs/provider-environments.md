@@ -139,10 +139,14 @@ already pinned jobs continue to require a matching named environment.
 ## Verification
 
 ```sh
-moon test --strip -j 1 pipeline/environment pipeline/protocol pipeline/workflow pipeline provider runner database
+moon -C moonhub_runner_protocol test --strip pipeline/environment pipeline/protocol pipeline/actions
+moon -C moonhub_runner_runtime test --strip runner
+moon -C moonhub_runner test --strip provider
+moon -C moonhub_server test --strip pipeline/workflow pipeline provider database
 npm run build --prefix js
-moon test --strip -j 1 web/views/pipelines web/pipeline_api web/api/native web/api/github web/api/common
-moon build --strip -j 1 . cmd/moonhub-runner cmd/moonhub-diff-worker
+moon -C moonhub_server test --strip web/views/pipelines web/pipeline_api web/api/native web/api/github web/api/common
+moon -C moonhub_runner build --strip cmd/moonhub-runner
+moon -C moonhub_server build --strip . cmd/moonhub-diff-worker
 node scripts/managed-runner-smoke.cjs --environments
 node scripts/provider-config-browser-smoke.cjs --environments
 node scripts/check-package-boundaries.cjs

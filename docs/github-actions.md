@@ -240,16 +240,16 @@ baseline schema includes durable scheduling state; upgrade coordinator, provider
 and runner together. See [workflow scheduling](workflow-scheduling.md).
 
 The dependency base installs locked YAML dependencies and pinned Node 20/24
-binaries. Its fingerprint includes `runner/actions/package*.json`. Application
+binaries. Its fingerprint includes `moonhub_runner_runtime/runner/actions/package*.json`. Application
 image stages continue to run without network access. Rebuild the dependency base
 when deploying this change; an older manually supplied base image lacks the runtime.
 
 Offline regression:
 
 ```sh
-npm ci --prefix runner/actions --ignore-scripts
-node --test runner/actions/runtime.test.mjs
-moon test --strip -j 1
+npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts
+node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs
+node scripts/test-module.cjs moonhub_server
 node scripts/check-package-boundaries.cjs
 # After building the updated dependency base:
 docker build --target action-runtime-check -t moonhub-actions:check .

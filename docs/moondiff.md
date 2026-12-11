@@ -88,9 +88,9 @@ leave saved discussion context visible with an explanation.
 Build before local tests or startup:
 
 ```sh
-moon build --strip -j 1
-export MOONHUB_DIFF_WORKER="$PWD/_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe"
-moon run --strip -j 1 . -- testdata/repos --assets ./assets
+moon -C moonhub_server build --strip cmd/moonhub-diff-worker
+export MOONHUB_DIFF_WORKER="$PWD/_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe"
+moon run moonhub_server -- testdata/repos --assets ./assets
 ```
 
 The runtime image installs `moonhub-diff-worker` on PATH. It reads one bounded
@@ -233,7 +233,7 @@ file lists, options and selected-file contents without JavaScript.
 
 ## Initial measurements
 
-On 2026-11-05, the native debug worker built with `--strip -j 1` compared the
+On 2026-11-05, the native debug worker built with `--strip` compared the
 repository's `gitops/operations.mbt` (13,052 UTF-8 bytes / 460 lines), changing one
 error string. Three fresh processes per mode, including startup, measured with
 `/usr/bin/time`:

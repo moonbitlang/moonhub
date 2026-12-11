@@ -116,12 +116,12 @@ immutable re-save using separate job credentials. The same acceptance also runs
 unmodified actions/setup-node@v4 with npm caching and verifies a restored marker
 in the next job, covering its embedded cache client. Run:
 
-    npm ci --prefix runner/actions
+    npm ci --prefix moonhub_runner_runtime/runner/actions
     npm ci --prefix js
     npm run build --prefix js
-    node --test runner/actions/runtime.test.mjs
-    moon test --strip -j 1
-    MOONHUB_CACHE_UPSTREAM=1 moon test --strip -j 1 web/pipeline_api --filter '*Cache*'
+    node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs
+    node scripts/test-module.cjs moonhub_server
+    MOONHUB_CACHE_UPSTREAM=1 moon -C moonhub_server test --strip web/pipeline_api --filter '*Cache*'
 
 Use MOONHUB_CACHE_NODE20=/absolute/path/to/node for Node 20 upstream entry points.
 Legacy Cache Service v1 is not implemented; v1-only clients need newer Actions.

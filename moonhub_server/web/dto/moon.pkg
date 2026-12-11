@@ -1,0 +1,8 @@
+import {
+  "hackwaly/moonhub_server/collaboration",
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/ssh",
+  "hackwaly/moonhub_server/pipeline/runtime",
+}
+
+supported_targets = "native"

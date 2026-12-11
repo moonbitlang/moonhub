@@ -119,8 +119,8 @@ the matching database and images together.
 ## Verification
 
 ```sh
-moon test --strip -j 1
-moon build --strip -j 1
+node scripts/test-module.cjs moonhub_server
+moon -C moonhub_server build --strip
 node scripts/deploy-keys-smoke.cjs
 MOONHUB_SMOKE_DOCKER=1 MOONHUB_IMAGE=moonhub:local node scripts/deploy-keys-smoke.cjs
 bash scripts/docker-smoke.sh

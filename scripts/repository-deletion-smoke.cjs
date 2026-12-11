@@ -10,7 +10,7 @@ const { spawn, execFileSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 
 const root = path.resolve(__dirname, '..');
-const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/moonhub.exe');
+const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-deletion-'));
 const repos = path.join(temp, 'repos');
 const gitDir = path.join(repos, 'root/demo.git');
@@ -18,7 +18,7 @@ const lockPath = path.join(repos, '.locks/repositories', createHash('sha256').up
 const password = randomBytes(24).toString('hex');
 const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'), MOONHUB_REPO_ROOT: repos,
   MOONHUB_HOOKS_PATH: path.join(temp, 'hooks'), MOONHUB_BIN: binary, MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
-  MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER || path.join(root, '_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe') };
+  MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe') };
 const children = new Set();
 let cookie = '', base;
 const run = (command, args, options = {}) => execFileSync(command, args,

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { snapshotInputs, assertUnchanged, runStage, toolchainEnvironment } = require('./self-check.cjs');
+const { snapshotInputs, assertUnchanged, runStage, toolchainEnvironment, nativePackageSelectors } = require('./self-check.cjs');
 
 test('cold jobs initialize the registry before check and stop at the first failure', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-self-check-'));
@@ -23,8 +23,19 @@ printf '%s\\n' "$*" >> "$TEST_LOG"
 case "$1" in
   version) exit 0 ;;
   update) touch "$TEST_LOG.registry" ;;
-  tree) test -f "$TEST_LOG.registry" || exit 99 ;;
-  check) test -f "$TEST_LOG.registry" || exit 99; exit 7 ;;
+  -C)
+    module="$2"
+    shift 2
+    case "$*" in
+      'tree --package') test -f "$TEST_LOG.registry" || exit 99 ;;
+      'check --deny-warn')
+        test "$module" = moonhub_server || exit 99
+        test -f "$TEST_LOG.registry" || exit 99
+        exit 7
+        ;;
+      *) exit 98 ;;
+    esac
+    ;;
   *) exit 98 ;;
 esac
 `, { mode: 0o755 });
@@ -33,11 +44,20 @@ esac
       env: { ...process.env, TEST_LOG: log, PATH: path.join(root, 'bin') + ':' + process.env.PATH },
     });
     assert.notEqual(result.status, 0);
-    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['version --all', 'update', 'tree --package', 'check --deny-warn']);
-    assert.match(result.stderr, /MoonBit check: exit 7/);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), [
+      'version --all', 'update',
+      '-C moonhub_server tree --package',
+      '-C moonhub tree --package',
+      '-C moonhub_shared tree --package',
+      '-C moonhub_runner tree --package',
+      '-C moonhub_runner_runtime tree --package',
+      '-C moonhub_runner_protocol tree --package',
+      '-C moonhub_server check --deny-warn',
+    ]);
+    assert.match(result.stderr, /MoonBit check moonhub_server: exit 7/);
     assert.match(result.stdout, /START Mooncakes index/);
     assert.match(result.stdout, /PASS Mooncakes index \(\d+\.\ds\)/);
-    assert.match(result.stdout, /FAIL MoonBit check/);
+    assert.match(result.stdout, /FAIL MoonBit check moonhub_server/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -89,6 +109,40 @@ test('archive checks ignore generated builds, dependency trees and runner HOME',
     }
     assertUnchanged(before, snapshotInputs(root));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('native package selectors include module packages and omit JS-only packages', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-native-selectors-'));
+  try {
+    fs.mkdirSync(path.join(root, 'fixture/packages/server'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'fixture/packages/browser'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'fixture/moon.mod'), 'name = "test/fixture"\n');
+    fs.writeFileSync(path.join(root, 'fixture/packages/server/moon.pkg'), 'supported_targets = "native"\n');
+    fs.writeFileSync(path.join(root, 'fixture/packages/browser/moon.pkg'), 'supported_targets = "js"\n');
+    const run = (command, args) => {
+      assert.equal(command, 'moon');
+      assert.deepEqual(args, ['-C', 'fixture', 'tree', '--package', '--json', '--target', 'native']);
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          root: [0, 1, 2],
+          nodes: [
+            { module: 'test/fixture', rel: '' },
+            { module: 'test/fixture', rel: 'packages/server' },
+            { module: 'test/fixture', rel: 'packages/browser' },
+          ],
+        }),
+      };
+    };
+    assert.deepEqual(nativePackageSelectors(root, 'fixture', run), [
+      'test/fixture', 'test/fixture/packages/server',
+    ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('module test entry point rejects module names outside the workspace', () => {
+  const { main } = require('./test-module.cjs');
+  assert.throws(() => main('unknown'), /Usage: node scripts\/test-module\.cjs/);
 });
 
 for (const pin of ['0.10.19+testpin-nightly', '1.0.0-rc1+testpin', '1.0.0-rc2+testpin']) for (const mode of ['install', 'failure', 'wrong-version']) {

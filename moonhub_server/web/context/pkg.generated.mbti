@@ -1,0 +1,155 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/web/context"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/pipeline/oidc",
+  "hackwaly/moonhub_server/pipeline/results",
+  "hackwaly/moonhub_server/pipeline/runtime",
+  "hackwaly/moonhub_server/releases",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/webhooks",
+  "hackwaly/moonhub_shared/diff/protocol",
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/async/http",
+  "moonbitlang/async/io",
+  "moonbitlang/moonback",
+}
+
+// Values
+pub fn app_error_middleware(Map[String, String], browser_access? : BrowserAccess) -> @moonback.Middleware
+
+pub let asset_paths_key : @moonback.TypedKey[Map[String, String]]
+
+pub fn attachment_disposition(String, inline~ : Bool) -> String
+
+pub fn auth_middleware(@database.Database) -> @moonback.Middleware
+
+pub fn authorize_image_form(@moonback.Request) -> Unit raise
+
+pub fn bearer_access_token(@moonback.Request) -> String raise
+
+pub let browser_access_key : @moonback.TypedKey[BrowserAccess]
+
+pub fn client_error(Error) -> (Int32, String, String)?
+
+pub let collaboration_form_limit : Int32
+
+pub fn commit_param(@moonback.Request) -> String raise @domain.AppError
+
+pub let config_assets_root : @moonback.TypedKey[String]
+
+pub let config_db_pool : @moonback.TypedKey[@database.Database]
+
+pub let config_mirror : @moonback.TypedKey[@repository.MirrorConfig]
+
+pub let config_repo_import : @moonback.TypedKey[@repository.RepoImportConfig]
+
+pub let config_root : @moonback.TypedKey[String]
+
+pub let config_ssh_addresses : @moonback.TypedKey[@repository.SshAddressConfig]
+
+pub fn current_invitation_from_request(@moonback.Request) -> @identity.InvitationSession?
+
+pub fn current_user_from_request(@moonback.Request) -> @domain.CurrentUser?
+
+pub let diff_enabled_key : @moonback.TypedKey[Bool]
+
+pub let diff_executor_key : @moonback.TypedKey[@gitops.DiffExecutor]
+
+pub fn diff_page(@moonback.Request) -> Int32 raise
+
+pub fn diff_selection(Map[String, String]) -> @gitops.DiffSelection? raise
+
+pub fn form_csrf_token(String, String) -> String
+
+pub let git_hook_binary_key : @moonback.TypedKey[String]
+
+pub let git_https_origin_key : @moonback.TypedKey[String?]
+
+pub fn login_headers(String, String) -> @moonback.Headers
+
+pub fn logout_headers() -> @moonback.Headers
+
+pub fn optional_form_value(Map[String, String], String) -> String?
+
+pub fn parse_form(String) -> Map[String, String]
+
+pub fn path_param(@moonback.Request) -> String raise @domain.AppError
+
+pub let pipeline_coordinator_key : @moonback.TypedKey[@runtime.Coordinator]
+
+pub let pipeline_oidc_key : @moonback.TypedKey[@oidc.Service]
+
+pub let pipeline_results_key : @moonback.TypedKey[@results.Service]
+
+pub fn positive_resource_number(String) -> Int64 raise
+
+pub fn private_page_headers(location? : String, refresh? : Bool) -> @moonback.Headers
+
+pub async fn protected_form(@moonback.Request, String, limit? : Int32) -> Map[String, String]
+
+pub fn query_rev(@moonback.Request) -> String?
+
+pub async fn read_bounded_body(@moonback.Request, Int32) -> Bytes
+
+pub async fn read_form(@moonback.Request, limit? : Int32) -> Map[String, String]
+
+pub fn redirect_headers(String) -> @moonback.Headers
+
+pub let release_origin_key : @moonback.TypedKey[String]
+
+pub let release_service_key : @moonback.TypedKey[@releases.Service]
+
+pub fn repo_param(@moonback.Request) -> @domain.RepoId raise @domain.AppError
+
+pub fn request_form_token(@moonback.Request, String) -> String raise @domain.AppError
+
+pub fn require_current_user(@moonback.Request) -> @domain.CurrentUser raise @domain.AppError
+
+pub fn require_invitation_session(@moonback.Request) -> @identity.InvitationSession raise @domain.AppError
+
+pub fn require_login_middleware() -> @moonback.Middleware
+
+pub async fn require_organization_namespace(@database.Database, @moonback.Request) -> @identity.TeamSummary
+
+pub async fn require_owner_namespace(@database.Database, @moonback.Request) -> @identity.TeamSummary
+
+pub fn required_form_value(Map[String, String], String, String) -> String raise @domain.AppError
+
+pub fn required_param(@moonback.Request, String, String) -> String raise @domain.AppError
+
+pub fn rev_param(@moonback.Request) -> String raise @domain.AppError
+
+pub fn session_cookie(String) -> @http.Cookie
+
+pub let session_cookie_name : String
+
+pub async fn stream_artifact(async () -> Bytes?, &@io.Writer, async () -> Unit, timeout_ms? : Int32) -> Unit
+
+pub fn structured_diff_options(@moonback.Request) -> @protocol.Options raise
+
+pub let tree_history_key : @moonback.TypedKey[@gitops.TreeHistory]
+
+pub fn url_escape_path(String) -> String
+
+pub fn valid_form_token(String, String) -> Bool
+
+pub let webhook_policy_key : @moonback.TypedKey[@webhooks.Policy]
+
+// Errors
+
+// Types and methods
+pub(all) struct BrowserAccess {
+  repositories : async (@moonback.Request) -> Array[@domain.RepoId]
+  personal_owner : async (@moonback.Request) -> String?
+  clone_url : async (@domain.RepoId) -> String?
+  manager : async (@moonback.Request, @domain.RepoId) -> Bool
+  repository_open_counts : async (@moonback.Request, @domain.RepoId) -> (Int64, Int64)
+}
+
+// Type aliases
+
+// Traits

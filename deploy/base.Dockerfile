@@ -29,7 +29,13 @@ RUN sh /tmp/moonhub-install-moonbit.sh "$MOONBIT_VERSION" \
 
 # Resolve and download module dependencies without copying application sources.
 WORKDIR /src
-COPY moon.mod ./
+COPY moon.work ./
+COPY moonhub_server/moon.mod moonhub_server/moon.mod
+COPY moonhub/moon.mod moonhub/moon.mod
+COPY moonhub_shared/moon.mod moonhub_shared/moon.mod
+COPY moonhub_runner/moon.mod moonhub_runner/moon.mod
+COPY moonhub_runner_runtime/moon.mod moonhub_runner_runtime/moon.mod
+COPY moonhub_runner_protocol/moon.mod moonhub_runner_protocol/moon.mod
 COPY scripts/resolve-dependencies.cjs /src/scripts/resolve-dependencies.cjs
 RUN moon update && node scripts/resolve-dependencies.cjs
 
@@ -37,10 +43,10 @@ WORKDIR /src/js
 COPY js/package.json js/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 WORKDIR /opt/moonhub-actions
-COPY runner/actions/package.json runner/actions/package-lock.json ./
+COPY moonhub_runner_runtime/runner/actions/package.json moonhub_runner_runtime/runner/actions/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 WORKDIR /opt/moonhub-storage
-COPY storage/s3/package.json storage/s3/package-lock.json ./
+COPY moonhub_server/storage/s3/package.json moonhub_server/storage/s3/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 WORKDIR /opt/moonhub-deploy
 COPY deploy/package.json deploy/package-lock.json ./

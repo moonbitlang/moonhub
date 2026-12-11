@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/x/codec/base64",
+  "moonbitlang/x/crypto",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/core/env",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/pipeline/runtime",
+  "hackwaly/moonhub_server/storage",
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "native"

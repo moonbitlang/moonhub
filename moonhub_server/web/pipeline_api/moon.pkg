@@ -1,0 +1,36 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/buffer",
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/async/http",
+  "hackwaly/moonhub_server/identity",
+  "moonbitlang/core/json",
+  "moonbitlang/moonback",
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "hackwaly/moonhub_server/pipeline/results",
+  "hackwaly/moonhub_server/pipeline/runtime",
+  "moonbitlang/core/string",
+  "moonbitlang/core/encoding/utf8",
+  "hackwaly/moonhub_server/web/context" @web_context,
+}
+
+import {
+  "hackwaly/moonhub_server/collaboration",
+  "hackwaly/moonhub_server/database",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/env",
+  "moonbitlang/async/fs",
+  "hackwaly/moonhub_server/gitops",
+  "moonbitlang/async/io",
+  "hackwaly/moonhub_server/pipeline/oidc",
+  "hackwaly/moonhub_server/pipeline",
+  "moonbitlang/async/process",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_runner_runtime/runner",
+  "hackwaly/moonhub_server/storage",
+  "hackwaly/moonhub_server/test_support",
+  "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "hackwaly/moonhub_server/pipeline/workflow",
+} for "wbtest"
+
+supported_targets = "native"

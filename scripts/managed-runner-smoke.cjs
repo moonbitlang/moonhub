@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
-const binary = path.resolve('_build/native/debug/build/cmd/moonhub-runner/moonhub-runner.exe');
+const binary = path.resolve('_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe');
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const registration = 'a'.repeat(64);
 
@@ -277,4 +277,46 @@ if (result !== null) console.log(typeof result === 'string' ? result : JSON.stri
     fs.rmSync(root,{recursive:true,force:true});
   }
 }
-(async () => {if(process.argv.includes('--environments')) {await scenario('docker',false,false,false,false,'multiple');await scenario('docker',false,false,false,false,'mismatch');await require('./managed-runner-history-smoke.cjs')();return;}if(process.argv.includes('--asg-boot')) {await scenario('asg');return;}if(process.argv.includes('--claim-race')) {await scenario('docker',false,false,false,true);return;}if(process.argv.includes('--terminal')) {await scenario('docker',false,false,true);return;}await scenario('docker'); await scenario('docker',true); await scenario('asg'); await scenario('asg',false,true);await scenario('docker',false,false,true);await scenario('docker',false,false,false,true);await scenario('docker',false,false,false,false,'multiple');await scenario('docker',false,false,false,false,'mismatch');await require('./managed-runner-history-smoke.cjs')();})().catch(e => {console.error(e);process.exitCode=1;});
+async function main() {
+  if (process.argv.includes('--environments')) {
+    await scenario('docker', false, false, false, false, 'multiple');
+    await scenario('docker', false, false, false, false, 'mismatch');
+    await require('./managed-runner-history-smoke.cjs')();
+    return;
+  }
+  if (process.argv.includes('--asg-boot')) {
+    if (process.platform !== 'linux') {
+      console.log('Managed ASG bootstrap skipped: the fixture provisions Linux workers.');
+      return;
+    }
+    await scenario('asg');
+    return;
+  }
+  if (process.argv.includes('--claim-race')) {
+    await scenario('docker', false, false, false, true);
+    return;
+  }
+  if (process.argv.includes('--terminal')) {
+    await scenario('docker', false, false, true);
+    return;
+  }
+
+  await scenario('docker');
+  await scenario('docker', true);
+  if (process.platform === 'linux') {
+    await scenario('asg');
+    await scenario('asg', false, true);
+  } else {
+    console.log('Managed ASG bootstrap and stale-worker scenarios skipped: the fixture provisions Linux workers.');
+  }
+  await scenario('docker', false, false, true);
+  await scenario('docker', false, false, false, true);
+  await scenario('docker', false, false, false, false, 'multiple');
+  await scenario('docker', false, false, false, false, 'mismatch');
+  await require('./managed-runner-history-smoke.cjs')();
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

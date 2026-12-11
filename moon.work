@@ -1,0 +1,8 @@
+members = [
+  "./moonhub_server",
+  "./moonhub",
+  "./moonhub_shared",
+  "./moonhub_runner",
+  "./moonhub_runner_runtime",
+  "./moonhub_runner_protocol",
+]

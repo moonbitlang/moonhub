@@ -135,9 +135,9 @@ Twirp/Block Blob contract, production browser authorization and native runner
 credential/file-command handling:
 
 ```sh
-node --test runner/actions/runtime.test.mjs
+node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs
 npm run build --prefix js
-moon test --strip -j 1
+node scripts/test-module.cjs moonhub_server
 node scripts/check-package-boundaries.cjs
 ```
 
@@ -148,7 +148,7 @@ producer and consumer separate attempts/workspaces:
 ```sh
 MOONHUB_ARTIFACT_UPSTREAM=1 \
 MOONHUB_ARTIFACT_NODE20=/absolute/path/to/node20 \
-moon test --strip -j 1 web/pipeline_api --filter '*Artifact*'
+moon -C moonhub_server test --strip web/pipeline_api --filter '*Artifact*'
 ```
 
 The Node 20 override selects the upstream Action's declared runtime; without it

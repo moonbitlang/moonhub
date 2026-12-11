@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ActionRuntime } from '../runner/actions/runtime.mjs';
+import { ActionRuntime } from '../moonhub_runner_runtime/runner/actions/runtime.mjs';
 
 const { directory, repository, sha, server, token, oid } = JSON.parse(await fs.readFile(process.argv[2]));
 const checkout = 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803';

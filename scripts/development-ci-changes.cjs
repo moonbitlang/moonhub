@@ -7,12 +7,16 @@ function changedFiles(base, head, run = execFileSync) {
 
 function moonModOnlyChanges(base, head, run = execFileSync) {
   const paths = changedFiles(base, head, run);
-  if (!paths.includes('moon.mod')) return false;
-  const diff = run('git', ['diff', '--unified=0', base, head, '--', 'moon.mod'], { encoding: 'utf8' });
-  const edits = diff.split('\n').filter(line => /^[+-]/.test(line) && !line.startsWith('+++') && !line.startsWith('---'));
-  const removed = edits.filter(line => /^-\s*version\s*=/.test(line));
-  const added = edits.filter(line => /^\+\s*version\s*=/.test(line));
-  return edits.length === 2 && removed.length === 1 && added.length === 1;
+  const manifests = paths.filter(file => file === 'moon.mod' || file.endsWith('/moon.mod'));
+  if (!manifests.length) return false;
+  const diff = run('git', ['diff', '--unified=0', base, head, '--', ...manifests], { encoding: 'utf8' });
+  const files = diff.split(/^diff --git /m).slice(1);
+  return files.length === manifests.length && files.every(file => {
+    const edits = file.split('\n').filter(line => /^[+-]/.test(line) && !line.startsWith('+++') && !line.startsWith('---'));
+    const removed = edits.filter(line => /^-\s*version\s*=/.test(line));
+    const added = edits.filter(line => /^\+\s*version\s*=/.test(line));
+    return edits.length === 2 && removed.length === 1 && added.length === 1;
+  });
 }
 
 function matchesPath(file, prefixes, exactPaths = []) {
@@ -20,12 +24,12 @@ function matchesPath(file, prefixes, exactPaths = []) {
 }
 
 function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
-  const source = files.filter(file => file !== 'moon.mod');
+  const source = files.filter(file => file !== 'moon.mod' && !file.endsWith('/moon.mod'));
   const moonBitSource = /(^|\/)(?:[^/]+\.(?:mbt|mbti|mbt\.md)|moon\.pkg(?:\.json)?)$/;
   const linuxDirectories = [
-    '.github/workflows/', '.githooks/', 'cmd/', 'cli/', 'collaboration/', 'database/', 'db/',
-    'deploy/', 'diff/', 'domain/', 'filelock/', 'gitops/', 'identity/', 'pipeline/',
-    'repository/', 'runner/', 'scripts/', 'web/',
+    '.github/workflows/', '.githooks/', 'moonhub/', 'moonhub_server/', 'moonhub_shared/',
+    'moonhub_runner/', 'moonhub_runner_runtime/', 'moonhub_runner_protocol/', 'collaboration/', 'database/', 'db/',
+    'deploy/', 'scripts/',
   ];
   const linuxRootFiles = [
     'management.mbt', 'management_wbtest.mbt', 'provider_cli.mbt', 'provider_cli_wbtest.mbt',
@@ -35,11 +39,11 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
   const frontendDirectories = ['js/', 'web/', 'assets/'];
   const frontendWorkflow = ['.github/workflows/frontend-checks.yml'];
   const managedImageDirectories = [
-    'deploy/', 'filelock/', 'pipeline/', 'provider/', 'runner/', 'cmd/moonhub-runner/',
+    'deploy/', 'moonhub_runner/', 'moonhub_runner_runtime/', 'moonhub_runner_protocol/', 'moonhub_shared/',
   ];
   const managedImageFiles = [
     'Dockerfile', '.github/workflows/ci.yml', '.github/workflows/managed-dind-images.yml',
-    'scripts/managed-images-ci.sh', 'scripts/managed-runner-smoke.cjs',
+    'scripts/managed-images-ci.sh', 'scripts/managed-runner-smoke.cjs', 'moonhub_runner/', 'moonhub_runner_runtime/',
     'scripts/build-production-images.sh', 'scripts/docker-smoke.sh',
     'scripts/production-dind-test.cjs', 'scripts/production-managed-dind-test.cjs',
   ];
@@ -64,8 +68,10 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
 function classifyDiff(base, head, run = execFileSync) {
   const files = changedFiles(base, head, run);
   const versionOnlyMoonMod = moonModOnlyChanges(base, head, run);
+  const hasMoonManifest = files.some(file => file === 'moon.mod' || file.endsWith('/moon.mod'));
+  const workspaceChange = files.includes('moon.work');
   return classifyChangedFiles(files, {
-    moonModDependencyChange: files.includes('moon.mod') && !versionOnlyMoonMod,
+    moonModDependencyChange: (hasMoonManifest && !versionOnlyMoonMod) || workspaceChange,
   });
 }
 

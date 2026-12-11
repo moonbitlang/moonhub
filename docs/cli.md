@@ -1,9 +1,10 @@
 # Collaboration CLI
 
-The native `moonhub` executable also acts as a remote collaboration client.
+The published `moonhub` executable is a remote collaboration client.
 `auth`, `repo`, `ssh-key`, `mr`, `issue`, `ci`, `secret` and `inbox` connect to the Web
 service through `/-/api/v1`. They do not open the server database. Existing Web startup,
-Runner/provider and administration commands retain their entry points.
+Runner/provider and administration commands belong to the separate
+`moonhub_server` executable.
 
 These commands document the MoonHub product. Development and CI for this source
 repository use GitHub; see [repository CI and migration](github-ci.md). Workflow
@@ -28,7 +29,7 @@ For the shorter commands below, Bash and Zsh users can define:
 alias moonhub='moonx hackwaly/moonhub/cmd/moonhub@latest'
 ```
 
-`@latest` refreshes the registry version; use `@0.1.2` for a reproducible version.
+`@latest` refreshes the registry version; use `@0.1.3` for a reproducible version.
 Running without arguments or with `--help` shows setup instructions. When the
 server or token is missing, the client explains how to create an access token,
 sign in and verify the saved credentials; a configured server supplies the
@@ -40,9 +41,9 @@ Every subcommand has focused options and examples in `--help`; for example,
 `moonhub mr merge --help` explains where to obtain the required revision and how
 to inspect the issues that a merge will close. `moonhub --version` (or `-V`)
 prints the client release; subcommands use `--version VALUE` for resource revisions.
-The client uses the same credentials, environment variables, commands and exit
-codes as the native `moonhub` executable used in the examples below. Git must be
-installed when inferring `--repo` from the current repository. For `--repo` and
+The native executable published by the `moonhub` module uses the same
+credentials, environment variables, commands and exit codes as the Wasm client.
+Git must be installed when inferring `--repo` from the current repository. For `--repo` and
 `MOONHUB_REPOSITORY`, use the exact `OWNER/NAME`, such as the `full_name` from
 `repo view --json`. When copying a path from a Git clone URL, remove its final
 transport `.git` suffix. The published entry point is a remote client;
@@ -51,8 +52,9 @@ server, runner and administration commands use the native executable.
 To build and check the client from source:
 
 ```sh
-moon build --target wasm --strip -j 1 --deny-warn cmd/moonhub
-moon test --target wasm --strip -j 1 --deny-warn cli domain
+moon -C moonhub build --target wasm --strip --deny-warn cmd/moonhub
+moon -C moonhub test --target wasm --strip --deny-warn cli
+moon -C moonhub_shared test --target wasm --strip --deny-warn domain diff/protocol
 node scripts/cli-wasm-smoke.cjs
 ```
 
@@ -396,11 +398,11 @@ GitHub-shaped API requests use `/api/v3`; `moonhub api` always uses native v1.
 
 ## Commands
 
-Run `moonhub --help` on the native executable for remote, server and
-administrative command discovery. `moonhub help COMMAND` and
+Run `moonhub_server --help` for server and administrative commands. The
+published `moonhub --help` shows remote client commands. `moonhub help COMMAND` and
 `moonhub COMMAND --help` show command options. Put remote client options
 after the command group, for example `moonhub mr --repo OWNER/NAME list`.
-The standalone client also accepts them before the group.
+The client also accepts them before the group.
 
 ```sh
 moonhub mr list --repo compiler/moonhub
@@ -649,12 +651,14 @@ Web/SSH executables together. Preserve credentials through complete deployment
 backups; see [database compatibility](../db/README.md).
 
 ```sh
-moon check --deny-warn
+moon -C moonhub check --deny-warn
+moon -C moonhub_shared check --deny-warn
 moon fmt
-moon info
-moon test --strip -j 1
+moon -C moonhub info
+moon -C moonhub_shared info
+moon -C moonhub test --strip -p hackwaly/moonhub/
 node scripts/check-package-boundaries.cjs
-moon build --strip -j 1
+moon -C moonhub build --strip cmd/moonhub
 node scripts/cli-smoke.cjs
 ```
 

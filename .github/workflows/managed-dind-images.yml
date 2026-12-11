@@ -29,7 +29,7 @@ jobs:
           run_images=true
           if [ "$CHANGED_ONLY" = true ]; then
             changed_paths=$(git diff --name-only "$BASE_SHA" HEAD -- \
-              Dockerfile deploy/ scripts/ runner/ provider/ pipeline/ cmd/moonhub-runner/ filelock/ \
+              Dockerfile deploy/ scripts/ moonhub_runner/ moonhub_runner_runtime/ moonhub_runner_protocol/ moonhub_shared/ \
               moon.mod .github/workflows/)
             if [ -z "$changed_paths" ]; then run_images=false; fi
           fi

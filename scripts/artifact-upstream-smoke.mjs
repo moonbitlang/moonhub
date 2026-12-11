@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { ActionRuntime } from '../runner/actions/runtime.mjs';
+import { ActionRuntime } from '../moonhub_runner_runtime/runner/actions/runtime.mjs';
 
 const config = JSON.parse(await fs.readFile(process.argv[2], 'utf8'));
 process.env.MOONHUB_ACTION_ARTIFACT_TOKEN = config.token;
