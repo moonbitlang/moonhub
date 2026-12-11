@@ -567,6 +567,14 @@ test('runner action dependencies are installed before runtime tests', () => {
   );
 });
 
+test('native CLI CI tests only native packages in each module', () => {
+  const nativeStep = development.match(/      - name: Test native CLI workflow\n        run: \|\n((?:          .+\n)+)/)?.[1];
+  assert.ok(nativeStep);
+  assert.match(nativeStep, /moon -C moonhub test --target native --strip --deny-warn -p hackwaly\/moonhub\/cli\n/);
+  assert.match(nativeStep, /node scripts\/test-module\.cjs moonhub_server\n/);
+  assert.doesNotMatch(nativeStep, /-p hackwaly\/moonhub(?:_server)?\n/);
+});
+
 // Application acceptance belongs to its own repository, not the product gate.
 test('required MoonHub CI does not execute openseek application workflows', () => {
   assert.doesNotMatch(ci, /openseek|MOONHUB_DESKTOP_WINDOWS_SMOKE|desktop_windows_wbtest|Dockerfile[.]build/);

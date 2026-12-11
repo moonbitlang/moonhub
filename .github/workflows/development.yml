@@ -135,8 +135,8 @@ jobs:
       - name: Test native CLI workflow
         run: |
           moon -C moonhub build --target native --strip --deny-warn cmd/moonhub
-          moon -C moonhub test --target native --strip --deny-warn -p hackwaly/moonhub
-          moon -C moonhub_server test --target native --strip --deny-warn -p hackwaly/moonhub_server
+          moon -C moonhub test --target native --strip --deny-warn -p hackwaly/moonhub/cli
+          node scripts/test-module.cjs moonhub_server
           node scripts/cli-smoke.cjs --repository-only
       - name: Test merge request Web routes
         run: moon -C moonhub_server test --target native --strip --deny-warn web/views/merge_requests
