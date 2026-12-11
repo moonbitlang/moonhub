@@ -123,7 +123,7 @@ async function main([mode, baseline]) {
     ? compareWithProduction(moduleVersion(manifest, moduleName), moduleVersion(productionManifest, moduleName), moduleName)
     : await checkMooncakesVersion(manifest, fetch, { packageChecksum, productionManifest, moduleName });
   console.log(message);
-  if (preparePublish || mode === '--detect-bump') {
+  if (preparePublish || mode === '--detect-bump' || mode === '--check-bump') {
     const output = selected === 'cli' ? 'publish' : `publish_${selected}`;
     appendFileSync(process.env.GITHUB_OUTPUT, `${output}=${publish}\n`);
   }

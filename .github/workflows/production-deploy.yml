@@ -293,19 +293,19 @@ jobs:
              [ "$PUBLISH_RUNNER" = true ]; then
             moon update
           fi
-          if [ "$PUBLISH_RUNNER_PROTOCOL" = true ]; then
+          if [ "${PUBLISH_RUNNER_PROTOCOL:-false}" = true ]; then
             MOONHUB_MODULE=runner_protocol node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
           fi
-          if [ "$PUBLISH_SHARED" = true ]; then
+          if [ "${PUBLISH_SHARED:-false}" = true ]; then
             MOONHUB_MODULE=shared node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
           fi
-          if [ "$PUBLISH_RUNNER_RUNTIME" = true ]; then
+          if [ "${PUBLISH_RUNNER_RUNTIME:-false}" = true ]; then
             MOONHUB_MODULE=runner_runtime node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
           fi
-          if [ "$PUBLISH_RUNNER" = true ]; then
+          if [ "${PUBLISH_RUNNER:-false}" = true ]; then
             MOONHUB_MODULE=runner node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
           fi
-          if [ "$PUBLISH_CLI" = true ]; then
+          if [ "${PUBLISH_CLI:-false}" = true ]; then
             MOONHUB_MODULE=cli node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
           fi
       - name: Publish module
@@ -333,19 +333,19 @@ jobs:
           install -m 600 /dev/null "$credentials"
           printf '%s' "$MOONCAKES_CREDENTIALS" > "$credentials"
           unset MOONCAKES_CREDENTIALS
-          if [ "$PUBLISH_RUNNER_PROTOCOL" = true ]; then
+          if [ "${PUBLISH_RUNNER_PROTOCOL:-false}" = true ]; then
             moon -C moonhub_runner_protocol publish
           fi
-          if [ "$PUBLISH_SHARED" = true ]; then
+          if [ "${PUBLISH_SHARED:-false}" = true ]; then
             moon -C moonhub_shared publish
           fi
-          if [ "$PUBLISH_RUNNER_RUNTIME" = true ]; then
+          if [ "${PUBLISH_RUNNER_RUNTIME:-false}" = true ]; then
             moon -C moonhub_runner_runtime publish
           fi
-          if [ "$PUBLISH_RUNNER" = true ]; then
+          if [ "${PUBLISH_RUNNER:-false}" = true ]; then
             moon -C moonhub_runner publish
           fi
-          if [ "$PUBLISH_CLI" = true ]; then
+          if [ "${PUBLISH_CLI:-false}" = true ]; then
             moon -C moonhub publish
           fi
       - name: Check published skill version

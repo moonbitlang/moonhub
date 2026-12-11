@@ -67,7 +67,7 @@ test('a version unchanged from production skips Mooncakes while a bump must clea
 });
 
 test('runner protocol, runtime and provider modules support their first Mooncakes release', async () => {
-  for (const key of ['runner_protocol', 'runner_runtime', 'runner']) {
+  for (const key of ['shared', 'runner_protocol', 'runner_runtime', 'runner']) {
     const { name } = moonhubModules[key];
     const manifest = `name = "${name}"\nversion = "0.1.0"\n`;
     const result = await checkMooncakesVersion(manifest, async url => {
@@ -76,6 +76,33 @@ test('runner protocol, runtime and provider modules support their first Mooncake
     }, { moduleName: name });
     assert.equal(result.publish, true, name);
     assert.match(result.message, /first Mooncakes release/);
+  }
+});
+
+test('each module version check writes the module-specific publication output', () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-module-version-check-'));
+  try {
+    const script = path.join(root, 'scripts/check-mooncakes-version.cjs');
+    for (const [key, { name, directory }] of Object.entries(moonhubModules)) {
+      const outputName = key === 'cli' ? 'publish' : `publish_${key}`;
+      const baselineVersion = key === 'cli' ? '0.1.2' : '0.0.0';
+      const candidateVersion = key === 'cli' ? '0.1.3' : '0.1.0';
+      fs.mkdirSync(path.join(fixture, directory), { recursive: true });
+      fs.writeFileSync(path.join(fixture, directory, 'moon.mod'), `name = "${name}"\nversion = "${candidateVersion}"\n`);
+      const baseline = path.join(fixture, `${key}-baseline.mod`);
+      fs.writeFileSync(baseline, `name = "${name}"\nversion = "${baselineVersion}"\n`);
+      const output = path.join(fixture, `${key}-output`);
+      fs.writeFileSync(output, '');
+      const result = spawnSync(process.execPath, [script, '--check-bump', baseline], {
+        cwd: fixture,
+        env: { ...process.env, MOONHUB_MODULE: key, GITHUB_OUTPUT: output },
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.readFileSync(output, 'utf8'), `${outputName}=true\n`, key);
+    }
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
   }
 });
 
@@ -344,7 +371,8 @@ test('Mooncakes publication requires a verified deployment and cleans up its sco
   assert.match(job, /MOONHUB_MODULE=runner_protocol[\s\S]*MOONHUB_MODULE=shared[\s\S]*MOONHUB_MODULE=runner_runtime[\s\S]*MOONHUB_MODULE=runner[\s\S]*MOONHUB_MODULE=cli/);
   assert.match(job, /PUBLISH_RUNNER_PROTOCOL: \$\{\{ needs\.mooncakes-bump\.outputs\.publish_runner_protocol \}\}[\s\S]*PUBLISH_RUNNER_RUNTIME: \$\{\{ needs\.mooncakes-bump\.outputs\.publish_runner_runtime \}\}[\s\S]*PUBLISH_RUNNER: \$\{\{ needs\.mooncakes-bump\.outputs\.publish_runner \}\}/);
   assert.match(job, /moon -C moonhub_runner_protocol publish[\s\S]*moon -C moonhub_shared publish[\s\S]*moon -C moonhub_runner_runtime publish[\s\S]*moon -C moonhub_runner publish[\s\S]*moon -C moonhub publish/);
-  assert.match(job, /PUBLISH_CLI: \$\{\{ steps\.release\.outputs\.publish \}\}[\s\S]*PUBLISH_SHARED: \$\{\{ steps\.release\.outputs\.publish_shared \}\}[\s\S]*moon -C moonhub_shared publish[\s\S]*moon -C moonhub publish/);
+  assert.match(job, /PUBLISH_CLI: \$\{\{ steps\.release\.outputs\.publish \}\}[\s\S]*PUBLISH_SHARED: \$\{\{ steps\.release\.outputs\.publish_shared \}\}[\s\S]*PUBLISH_RUNNER_PROTOCOL: \$\{\{ steps\.release\.outputs\.publish_runner_protocol \}\}[\s\S]*PUBLISH_RUNNER_RUNTIME: \$\{\{ steps\.release\.outputs\.publish_runner_runtime \}\}[\s\S]*PUBLISH_RUNNER: \$\{\{ steps\.release\.outputs\.publish_runner \}\}[\s\S]*moon -C moonhub_shared publish[\s\S]*moon -C moonhub publish/);
+  assert.match(job, /if: >-[\s\S]*steps\.release\.outputs\.publish_shared == 'true'[\s\S]*steps\.release\.outputs\.publish_runner_protocol == 'true'/);
   assert.match(deploy, /value: \$\{\{ jobs\.deploy\.outputs\.deployed \}\}[\s\S]*deployed: \$\{\{ steps\.ssm\.outputs\.deployed \}\}/);
   assert.doesNotMatch(ci + development + deploy, /secrets\.MOONCAKES_CREDENTIALS/);
   assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 2);
@@ -382,30 +410,33 @@ esac
     fs.writeFileSync(path.join(fixture, 'moon'), `#!/bin/bash
 set -eu
 case "$*" in
-  '-C moonhub_shared publish') echo shared-called ;;
-  '-C moonhub publish') echo cli-called ;;
+  '-C moonhub_runner_protocol publish') module=runner_protocol ;;
+  '-C moonhub_shared publish') module=shared ;;
+  '-C moonhub_runner_runtime publish') module=runner_runtime ;;
+  '-C moonhub_runner publish') module=runner ;;
+  '-C moonhub publish') module=cli ;;
   *) exit 90 ;;
 esac
 test -z "\${MOONCAKES_CREDENTIALS+x}"
 test "$(cat "$MOON_HOME/credentials.json")" = "$EXPECTED_CREDENTIALS"
 test "$(ls -l "$MOON_HOME/credentials.json" | cut -c 1-10)" = '-rw-------'
-echo called
-exit "$PUBLISH_STATUS"
+echo "$module-called"
+test "\${PUBLISH_FAIL_MODULE:-}" != "$module"
 `, { mode: 0o755 });
-    for (const [secret, moonStatus, expected] of [['', '0', 1], [credentials, '0', 0], [credentials, '23', 23]]) {
+    const scenarios = [
+      { secret: '', flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'true' }, expected: 1, calls: [] },
+      { secret: credentials, flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'true' }, expected: 0, calls: ['shared-called', 'cli-called'] },
+      { secret: credentials, flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'false' }, expected: 0, calls: ['cli-called'] },
+      { secret: credentials, flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'true', PUBLISH_FAIL_MODULE: 'shared' }, expected: 1, calls: ['shared-called'] },
+    ];
+    for (const scenario of scenarios) {
       const result = spawnSync('bash', ['-e', '-c', publish], { encoding: 'utf8', env: {
         ...process.env, MOON_HOME: fixture, PATH: `${fixture}:${process.env.PATH}`,
-        MOONCAKES_CREDENTIALS: secret, EXPECTED_CREDENTIALS: credentials, PUBLISH_STATUS: moonStatus,
-        PUBLISH_CLI: 'true', PUBLISH_SHARED: 'true',
+        MOONCAKES_CREDENTIALS: scenario.secret, EXPECTED_CREDENTIALS: credentials,
+        PUBLISH_STATUS: '0', ...scenario.flags,
       } });
-      assert.equal(result.status, expected, result.stdout + result.stderr);
-      assert.equal(result.stdout.includes('shared-called'), Boolean(secret));
-      assert.equal(result.stdout.includes('cli-called'), Boolean(secret) && moonStatus === '0');
-      if (secret && moonStatus === '0') {
-        const calls = ['shared-called', 'cli-called'];
-        const positions = calls.map(name => result.stdout.indexOf(name));
-        assert.ok(positions.every((position, index) => index === 0 || position > positions[index - 1]));
-      }
+      assert.equal(result.status, scenario.expected, result.stdout + result.stderr);
+      assert.deepEqual(result.stdout.split('\n').filter(line => line.endsWith('-called')), scenario.calls);
       assert.doesNotMatch(result.stdout + result.stderr, /fixture-secret/);
       assert.ok(!fs.existsSync(path.join(fixture, 'credentials.json')));
     }
