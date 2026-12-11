@@ -52,6 +52,7 @@ COPY deploy/install-moonbit.sh /tmp/install-moonbit.sh
 RUN sh /tmp/install-moonbit.sh "$MOONBIT_VERSION" && chmod -R a+rX /opt/moon
 WORKDIR /src
 COPY . .
+RUN moon update && node scripts/resolve-dependencies.cjs
 RUN MOON_CC=clang moon -C moonhub_runner build --deny-warn cmd/moonhub-runner \
     && cc -std=c11 -O2 -Wall -Wextra -Werror moonhub_runner_runtime/runner/step-launcher.c -o /src/step-launcher
 

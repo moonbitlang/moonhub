@@ -82,10 +82,7 @@ jobs:
           moon -C moonhub build --target wasm --strip --deny-warn cmd/moonhub
           moon -C moonhub test --target wasm --strip --deny-warn -p hackwaly/moonhub/cli
           moon -C moonhub_shared test --target wasm --strip --deny-warn domain diff/protocol
-          moon -C moonhub_runner_protocol test --target wasm --strip --deny-warn \
-            -p hackwaly/moonhub_runner_protocol/pipeline/environment \
-            -p hackwaly/moonhub_runner_protocol/pipeline/actions \
-            -p hackwaly/moonhub_runner_protocol/pipeline/protocol
+          moon -C moonhub_runner_protocol test --target wasm --strip --deny-warn pipeline/environment
           node scripts/cli-wasm-smoke.cjs
       - name: Build browser assets for Web tests
         run: |

@@ -49,6 +49,10 @@ try {
   }
   for (const [key, value] of Object.entries(args)) assert.ok(dockerfile.includes(`ARG ${key}=${value}`));
   assert.ok(dockerfile.includes('RUN moon update && node scripts/resolve-dependencies.cjs'));
+  const runnerDockerfile = fs.readFileSync(path.join(root, 'deploy/ubuntu/Dockerfile'), 'utf8');
+  const runnerDependencies = runnerDockerfile.indexOf('RUN moon update && node scripts/resolve-dependencies.cjs');
+  const runnerBuild = runnerDockerfile.indexOf('RUN MOON_CC=clang moon -C moonhub_runner build');
+  assert.ok(runnerDependencies >= 0 && runnerDependencies < runnerBuild, 'standalone runner image must resolve workspace dependencies before building');
   assert.ok(dockerfile.includes('RUN npm ci --no-audit --no-fund'));
   const mainDockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
   assert.ok(mainDockerfile.includes('ARG MOONHUB_BASE_IMAGE=moonhub-base:local'));

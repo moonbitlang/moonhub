@@ -548,6 +548,15 @@ test('Development required accepts only checks selected by the successful change
   }
 });
 
+test('Wasm CI selects only packages that declare Wasm support', () => {
+  const wasmStep = development.match(/      - name: Test Wasm CLI\n        run: \|\n((?:          .+\n)+)/)?.[1];
+  assert.ok(wasmStep);
+  assert.match(wasmStep, /moon -C moonhub test --target wasm --strip --deny-warn -p hackwaly\/moonhub\/cli\n/);
+  assert.match(wasmStep, /moon -C moonhub_shared test --target wasm --strip --deny-warn domain diff\/protocol/);
+  assert.match(wasmStep, /moon -C moonhub_runner_protocol test --target wasm --strip --deny-warn pipeline\/environment/);
+  assert.doesNotMatch(wasmStep, /pipeline\/actions|pipeline\/protocol/);
+});
+
 // Application acceptance belongs to its own repository, not the product gate.
 test('required MoonHub CI does not execute openseek application workflows', () => {
   assert.doesNotMatch(ci, /openseek|MOONHUB_DESKTOP_WINDOWS_SMOKE|desktop_windows_wbtest|Dockerfile[.]build/);
