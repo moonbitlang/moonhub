@@ -105,7 +105,7 @@ pub async fn record_received_transaction(
             continue
           }
           // Automatic execution does not broaden the existing manager-only run policy.
-          guard @identity.can_manage_team(pool, actor, scope.team_id) else {
+          guard @identity.can_manage_team_tx(tx, actor, scope.team_id) else {
             continue
           }
           ignore(

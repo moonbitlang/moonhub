@@ -27,6 +27,7 @@ pub async fn assert_foreign_keys_valid(pool : @database.Database) -> Unit {
 pub async fn with_ssh_test_db(
   f : async (@database.Database) -> Unit,
   persistent~ : Bool = false,
+  connections~ : Int32 = 8,
 ) -> Unit {
   let temporary = if persistent {
     Some(@fs.tmpdir(prefix="moonhub-db-test-"))
@@ -71,6 +72,7 @@ pub async fn with_ssh_test_db(
           group,
           config,
           schema~,
+          connections~,
           postgres_config=path,
         )
       }

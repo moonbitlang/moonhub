@@ -17,6 +17,7 @@ export MOONHUB_TEST_POSTGRES_CONFIG="$temporary/postgres.json"
 printf '{"host":"127.0.0.1","port":%d,"user":"postgres","database":"moonhub","password":"fixture-password","tls":false}\n' \
   "$MOONHUB_TEST_POSTGRES_PORT" > "$MOONHUB_TEST_POSTGRES_CONFIG"
 moon test --strip -j 1 --deny-warn database --filter 'PostgreSQL*'
+moon test --strip -j 1 --deny-warn repository/ref_events_wbtest.mbt
 moon test --strip -j 1 --deny-warn identity --filter 'API token scope*'
 moon test --strip -j 1 --deny-warn identity/delegated_access_tokens_wbtest.mbt
 moon test --strip -j 1 --deny-warn web/api/native/delegated_access_tokens_wbtest.mbt web/api/native/repositories_wbtest.mbt
