@@ -99,7 +99,7 @@ test('each module version check writes the module-specific publication output', 
       fs.writeFileSync(baseline, `name = "${name}"\nversion = "${baselineVersion}"\n`);
       const output = path.join(fixture, `${key}-output`);
       fs.writeFileSync(output, '');
-      const result = spawnSync(process.execPath, [script, '--check-bump', baseline], {
+      const result = spawnSync(process.execPath, [script, '--detect-bump', baseline], {
         cwd: fixture,
         env: { ...process.env, MOONHUB_MODULE: key, GITHUB_OUTPUT: output },
         encoding: 'utf8',
@@ -422,7 +422,33 @@ test('Mooncakes publication requires a verified deployment and cleans up its sco
   assert.match(bump, /publish: \$\{\{ steps\.version\.outputs\.publish \}\}[\s\S]*publish_shared: \$\{\{ steps\.version\.outputs\.publish_shared \}\}/);
   assert.match(bump, /publish_runner_protocol: \$\{\{ steps\.version\.outputs\.publish_runner_protocol \}\}[\s\S]*publish_runner_runtime: \$\{\{ steps\.version\.outputs\.publish_runner_runtime \}\}[\s\S]*publish_runner: \$\{\{ steps\.version\.outputs\.publish_runner \}\}/);
   assert.match(bump, /PREVIOUS_PRODUCTION_SHA: \$\{\{ github\.event\.before \}\}[\s\S]*contents\/moonhub\/moon\.mod\?ref=\$PREVIOUS_PRODUCTION_SHA[\s\S]*MOONHUB_MODULE=cli node scripts\/check-mooncakes-version\.cjs --detect-bump "\$cli_baseline"[\s\S]*MOONHUB_MODULE=shared node scripts\/check-mooncakes-version\.cjs --detect-bump "\$shared_baseline"/);
-  assert.match(bump, /if: github\.event_name == 'push' \|\| inputs\.publish_mooncakes_only == true/);
+  assert.match(bump, /if: github\.event_name == 'push' \|\| inputs\.publish_mooncakes_only == true[\s\S]*PUBLISH_MOONCAKES_ONLY: \$\{\{ inputs\.publish_mooncakes_only \}\}[\s\S]*for output in publish publish_shared publish_runner_protocol publish_runner_runtime publish_runner/);
+  const versionStep = bump.match(/- name: Compare publishable modules with the pre-push production SHA[\s\S]*?run: \|\n((?:          .+\n)+)/)?.[1];
+  assert.ok(versionStep);
+  const publishRecoveryFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-mooncakes-recovery-output-'));
+  try {
+    fs.writeFileSync(path.join(publishRecoveryFixture, 'gh'), '#!/bin/sh\nexit 90\n', { mode: 0o755 });
+    const output = path.join(publishRecoveryFixture, 'output');
+    fs.writeFileSync(output, '');
+    const result = spawnSync('bash', ['-e', '-c', versionStep], { encoding: 'utf8', env: {
+      ...process.env,
+      PATH: `${publishRecoveryFixture}:${process.env.PATH}`,
+      GITHUB_EVENT_NAME: 'workflow_dispatch',
+      PUBLISH_MOONCAKES_ONLY: 'true',
+      GITHUB_OUTPUT: output,
+    } });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(fs.readFileSync(output, 'utf8'), [
+      'publish=true',
+      'publish_shared=true',
+      'publish_runner_protocol=true',
+      'publish_runner_runtime=true',
+      'publish_runner=true',
+      '',
+    ].join('\n'));
+  } finally {
+    fs.rmSync(publishRecoveryFixture, { recursive: true, force: true });
+  }
   const skillBump = production.match(/^  mooncakes-skill-bump:\n([\s\S]+?)(?=^  publish-mooncakes:)/m)?.[1];
   assert.ok(skillBump);
   assert.match(skillBump, /if: github\.event_name == 'push' \|\| inputs\.publish_skill_only == true[\s\S]*GITHUB_EVENT_NAME[\s\S]*publish=true/);
