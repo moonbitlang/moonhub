@@ -189,6 +189,7 @@ async test "PostgreSQL schema 68 through 70 upgrades run timing and initializes 
   for version in [68L, 69L, 70L] {
     @test_support.with_ssh_test_db(db => {
       db.with_client(client => {
+        @test_support.revert_mirror_branch_schema(client)
         client.batch_execute(
           "ALTER TABLE pipeline_run DROP COLUMN finished_at_ms",
         )

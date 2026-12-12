@@ -23,6 +23,8 @@ pub fn postgres_test_configured() -> Bool
 
 pub async fn ref_events(@database.Database, @repository.RepositoryScope) -> Array[RefEvent]
 
+pub async fn revert_mirror_branch_schema(@database.DbClient, postgres? : Bool) -> Unit
+
 pub async fn run_one_message_smtp_server(@socket.TcpServer, TestSmtpTranscript) -> Unit
 
 pub async fn seed_registration_code(@database.Database) -> String

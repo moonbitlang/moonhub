@@ -1,17 +1,63 @@
 # Push mirrors
 
 Repository owners and administrators configure **Mirrors** in repository settings.
-A push mirror copies all `refs/heads/*` and `refs/tags/*` to an SSH destination,
-for example `git@github.com:organization/repository.git`. A repository can have
-up to five destinations. Enabling or editing a mirror queues an initial full
-sync; subsequent managed SSH pushes (including write deploy keys) and MR merges
-queue another sync. CI and Webhooks do not need to be enabled.
+A push mirror copies Git refs to an SSH destination such as
+`git@github.com:organization/repository.git`. A repository can have up to five
+destinations. Set **Sync branch** when creating or editing a mirror.
+
+- Leave the field blank to copy all branches and tags. Upgrading to schema 72
+  keeps this behavior and all existing mirror settings.
+- Enter one exact, case-sensitive branch name such as `main` or `release/stable`
+  to copy just that branch to the same name. Tags, other branches and internal
+  refs are excluded. Wildcards and lists are unsupported. Force updates and
+  remote deletion must both be off. If the source branch disappears, the
+  attempt fails and the destination branch stays intact. A diverged destination
+  also fails without overwriting its history.
+
+Enabling a mirror or editing an enabled mirror queues a sync. Managed Git
+pushes (including write deploy keys) and MR merges queue another sync when
+they change the selected refs. CI and Webhooks can stay disabled.
 
 MoonHub is the source of truth. This is one-way push mirroring; external changes
 are not imported. Private merge, pipeline and other internal refs are excluded.
 Annotated tag objects are preserved. Git LFS objects and submodule repositories
 are not transferred. Changes made directly to repository files outside MoonHub
 are not automatic triggers; **Sync now** reconciles the current refs.
+
+## Set up one GitHub branch from the terminal
+
+Use this for a repository that already exists under the same owner and name
+on both services. The source branch must exist in MoonHub. Sign in with the
+[MoonHub CLI](cli.md#push-mirrors) as a repository manager using an account
+token with write permission. Sign in to github.com with GitHub CLI (`gh`)
+as a repository administrator who can list and add writable deploy keys.
+Use a recent `gh` supporting `gh api --paginate --slurp` and Node.js 22 or later.
+
+```sh
+node scripts/setup-github-mirror.cjs --repo moonbit-community/mooncram --branch main --dry-run
+node scripts/setup-github-mirror.cjs --repo moonbit-community/mooncram --branch main --apply
+```
+
+The default is a dry run. It checks both logins, permissions, mirror and deploy
+key conflicts, and commit history. The GitHub branch may be absent, equal to
+the MoonHub tip, or an ancestor of that tip. Resolve any divergence manually
+before retrying. A dry run cannot test deploy-key creation or a protected push.
+
+With `--apply`, the script creates or reuses the single-branch mirror, verifies
+the [GitHub Ed25519 host fingerprint](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints),
+and registers its public key with [write access](https://cli.github.com/manual/gh_repo_deploy-key_add).
+The GitHub login stays local. The script enables sync, waits up to five minutes
+for a successful attempt, and prints the matching commit IDs. The server handles
+subsequent changes without a scheduled job. The script leaves branch protection
+and other remote branches and tags untouched.
+
+If interrupted, rerun the same command. The script reuses the matching mirror
+and writable key. It stops on conflicting settings, read-only keys, failed
+sync or unexpected host identity. Inspect `moonhub mirror history ID --repo OWNER/NAME`
+and destination rules before retrying. If GitHub rotates its host key, verify
+the new fingerprint independently and update the script pin before proceeding.
+Removing the mirror leaves its GitHub deploy key in place. Revoke that key
+separately when retiring the mirror.
 
 ## Credentials and destination policy
 
@@ -24,8 +70,8 @@ before the first transfer. The browser only displays the public key.
 **Rotate SSH key** replaces that mirror's key pair and disables automatic sync.
 Authorize the new public key, remove the old deploy key at the destination, then
 enable sync again. Other mirrors keep their keys. Deleting a mirror removes its
-key pair from the database. Existing mirrors are paused on upgrade; save each
-mirror to generate its independent key, authorize it, and enable it again.
+key pair from the database. For a legacy mirror without a dedicated key, save
+its settings to generate one, authorize it, and enable sync again.
 
 Private keys are stored as plaintext because the worker needs to authenticate
 unattended. Protect the database and its backups as credentials. The worker
@@ -75,7 +121,7 @@ output. It does not authenticate with or expose the mirror identity.
 
 ## Force updates and deletion
 
-Both options default to off and apply to branches **and** tags:
+Full mirrors support two options. Both default to off and apply to branches and tags.
 
 - **Allow force updates** replaces diverged branches and moved tags. Without it,
   Git rejects conflicting updates and the attempt is recorded as failed.
@@ -94,7 +140,7 @@ Updates are durable and coalesced: several pushes may be represented by one sync
 of the latest refs rather than one external push per commit. A successful attempt
 records its generation; an update arriving during a transfer remains queued.
 
-Each transfer snapshots branches, tags and reachable objects under the source
+Each transfer snapshots the selected refs and reachable objects under the source
 repository write lock, then releases it before external network I/O. Incoming
 pushes and MR merges never wait on the destination network. Per-mirror locks
 serialize transfers, edits, key rotation, deletion and manual retry across server processes.

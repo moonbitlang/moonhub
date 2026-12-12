@@ -770,6 +770,7 @@ CREATE TABLE repository_mirror (
   last_error TEXT NOT NULL DEFAULT '',
   last_success_at TEXT,
   host_keys TEXT NOT NULL DEFAULT '',
+  branch TEXT CHECK (branch IS NULL OR (branch <> '' AND force_push=0 AND prune=0)),
   UNIQUE(repository_id,url)
 
 );

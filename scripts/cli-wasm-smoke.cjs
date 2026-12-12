@@ -71,6 +71,13 @@ const watchPayloads = new Map([
 ]);
 const delegatedValue = 'mhr_' + randomBytes(32).toString('hex');
 const repositoryPrefix = '/-/api/v1/repos/fixture/demo';
+const mirror = {
+  id: '6', version: '4', url: 'git@github.com:fixture/demo.git', branch: 'main',
+  public_key: publicKey, status: 'disabled', error: '', force_push: false, prune: false, fingerprints: [],
+};
+const mirrors = repositoryPrefix + '/mirrors';
+const mirrorPath = mirrors + '/6';
+let scannedKeys = ['SHA256:fixture'];
 const server = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -114,6 +121,22 @@ const server = http.createServer(async (request, response) => {
   } else if (request.url === repositoryPrefix + '/access-tokens' && request.method === 'POST') {
     const { permission } = JSON.parse(requests.at(-1).body);
     response.end(JSON.stringify({ id: '9', repository: 'fixture/demo', permission, expires_at: '2026-12-08 05:00:00', token: delegatedValue }));
+  } else if (request.url === mirrors) {
+    response.end(JSON.stringify(request.method === 'GET' ? { items: [mirror], can_write: true } : mirror));
+  } else if (request.url === mirrorPath || request.url === mirrorPath + '/sync') {
+    response.end(JSON.stringify(mirror));
+  } else if (request.url === mirrorPath + '/initialize-host') {
+    assert.equal(request.method, 'POST');
+    response.end(JSON.stringify({ ...mirror, host_check: { challenge: 'fixture', fingerprints: scannedKeys } }));
+  } else if (request.url === mirrorPath + '/confirm-host') {
+    assert.equal(request.method, 'POST');
+    response.end(JSON.stringify({ ...mirror, version: '5', fingerprints: scannedKeys }));
+  } else if (request.url === mirrorPath + '/history') {
+    assert.equal(request.method, 'GET');
+    response.end(JSON.stringify({ items: [{ status: 'failed', started_at: '2026-12-08', error: 'failure' }] }));
+  } else if (request.url === mirrorPath + '/delete') {
+    assert.equal(request.method, 'POST');
+    response.end(JSON.stringify({ ok: true }));
   } else if (request.url === repositoryPrefix + '/branch-protection') {
     assert.equal(request.method, 'GET');
     response.end(JSON.stringify({ items: [] }));
@@ -338,6 +361,50 @@ async function main() {
   assert.equal((await cli([...fileArgs, ...connection.slice(0, -1)])).stdout, 'fixture\n');
   const log = await cli(['repo', 'log', ...connection]);
   assert.equal(JSON.parse(log.stdout).items[0].subject, 'Initial commit');
+  const pushMirror = (...args) => cli(['mirror', ...args, '--repo', 'fixture/demo', ...connection])
+    .then(result => JSON.parse(result.stdout));
+  assert.deepEqual(await pushMirror('list'), { items: [mirror], can_write: true });
+  assert.deepEqual(await pushMirror('create', '--url', mirror.url, '--branch', 'main'), mirror);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { url: mirror.url, branch: 'main' });
+  assert.deepEqual(await pushMirror('view', '6'), mirror);
+  assert.deepEqual(await pushMirror('status', '6'), mirror);
+  assert.deepEqual(await pushMirror('public-key', '6'), { public_key: publicKey });
+  assert.equal((await cli(['mirror', 'public-key', '6', '--allow-http'])).stdout.trim(), publicKey);
+  assert.match((await cli(['mirror', 'list', '--allow-http'])).stdout, /branch main/);
+  assert.match((await cli(['mirror', 'view', '6', '--allow-http'])).stdout, /Host unverified/);
+  assert.equal((await pushMirror('history', '6')).items[0].status, 'failed');
+  const beforeMirrorErrors = requests.length;
+  for (const args of [
+    ['create', '--url', mirror.url, '--branch='],
+    ['edit', '6', '--branch', 'main', '--all-branches'],
+    ['edit', '6'], ['enable', '6', '--version='], ['verify-host', '6'],
+    ['sync', '6', '--branch', 'main'], ['create', '--url', mirror.url, '--version', '1'],
+  ]) await cli(['mirror', ...args, ...connection], 2);
+  assert.equal(requests.length, beforeMirrorErrors);
+  await pushMirror('edit', '6', '--all-branches', '--force-push', 'false', '--version', '3');
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { branch: null, force_push: false, version: '3' });
+  const verifyHost = ['verify-host', '6', '--fingerprint', 'SHA256:fixture', '--version', '4'];
+  for (const fingerprints of [[], ['SHA256:other'], ['SHA256:fixture', 'SHA256:other']]) {
+    scannedKeys = fingerprints;
+    const before = requests.length;
+    const mismatch = await cli(['mirror', ...verifyHost, ...connection], 2);
+    assert.match(JSON.parse(mismatch.stderr).error.message, /fingerprint mismatch/);
+    assert.deepEqual(requests.slice(before).map(r => r.url), [mirrorPath + '/initialize-host']);
+  }
+  scannedKeys = ['SHA256:fixture'];
+  assert.deepEqual((await pushMirror(...verifyHost)).fingerprints, scannedKeys);
+  assert.deepEqual(JSON.parse(requests.at(-2).body), { version: '4' });
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '4', challenge: 'fixture' });
+  for (const action of ['enable', 'disable', 'sync', 'delete']) {
+    const before = requests.length;
+    await pushMirror(action, '6');
+    const toggle = action === 'enable' || action === 'disable';
+    assert.deepEqual(requests.slice(before).map(r => [r.method, r.url]), [
+      ['GET', mirrorPath], ['POST', toggle ? mirrorPath : mirrorPath + '/' + action],
+    ]);
+    assert.deepEqual(JSON.parse(requests.at(-1).body), toggle
+      ? { version: '4', active: action === 'enable' } : { version: '4' });
+  }
   const delegatedFile = path.join(temp, 'delegated.token');
   const issueToken = ['auth', 'token', 'create', '--repo', 'fixture/demo', '--name', 'review', '--permission', 'read', '--minutes', '60', '--output', delegatedFile, ...connection];
   const issued = await cli(issueToken);
@@ -454,7 +521,7 @@ async function main() {
   assert.ok(requests.every(request => request.authorized));
   await cli(['auth', 'logout']);
   assert.ok(!fs.existsSync(credentials));
-  console.log(runtime + ' CLI smoke passed: auth, repository provisioning, account SSH keys, Git discovery and errors.');
+  console.log(runtime + ' CLI smoke passed: auth, repository provisioning, push mirrors, account SSH keys, Git discovery and errors.');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

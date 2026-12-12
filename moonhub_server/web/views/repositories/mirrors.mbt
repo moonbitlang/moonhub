@@ -30,8 +30,10 @@ pub let mirrors_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       let scope = @repository.require_mirror_manager(pool, actor, repo)
       let mirror = if editing {
-        find_mirror(
-          @repository.push_mirrors(pool, actor, repo),
+        @repository.push_mirror(
+          pool,
+          actor,
+          repo,
           @web_context.positive_resource_number(
             @web_context.required_param(req, "mirror", "mirror"),
           ),
@@ -78,7 +80,7 @@ pub let mirrors_module : @moonback.Module = Module(ctx => {
         0L
       }
       let persisted = if editing {
-        Some(find_mirror(@repository.push_mirrors(pool, actor, repo), id))
+        Some(@repository.push_mirror(pool, actor, repo, id))
       } else {
         None
       }
@@ -93,6 +95,11 @@ pub let mirrors_module : @moonback.Module = Module(ctx => {
         id,
         version,
         url: form.get("url").unwrap_or(""),
+        branch: match form.get("branch") {
+          None => current.branch
+          Some("") => None
+          Some(name) => Some(name)
+        },
         active: form.get("active") == Some("1"),
         force_push: form.get("force_push") == Some("1"),
         prune: form.get("prune") == Some("1"),
@@ -108,6 +115,7 @@ pub let mirrors_module : @moonback.Module = Module(ctx => {
         mirror.active,
         mirror.force_push,
         mirror.prune,
+        branch?=mirror.branch,
       ) catch {
         @domain.BadRequest(message~) => {
           res.send_html(
@@ -178,10 +186,7 @@ pub let mirrors_module : @moonback.Module = Module(ctx => {
         }
       } catch {
         @domain.BadRequest(message~) => {
-          let mirror = find_mirror(
-            @repository.push_mirrors(pool, actor, repo),
-            id,
-          )
+          let mirror = @repository.push_mirror(pool, actor, repo, id)
           res.send_html(
             render_mirror_form(
               assets,
@@ -220,6 +225,7 @@ pub let mirrors_module : @moonback.Module = Module(ctx => {
 let new_mirror : @repository.PushMirror = {
   id: 0L,
   url: "",
+  branch: None,
   public_key: "",
   host_keys: "",
   host_check: None,
@@ -232,15 +238,4 @@ let new_mirror : @repository.PushMirror = {
   error: "",
   last_success_at: None,
   next_attempt_at: "",
-}
-
-///|
-fn find_mirror(
-  mirrors : Array[@repository.PushMirror],
-  id : Int64,
-) -> @repository.PushMirror raise {
-  guard mirrors.iter().find_first(mirror => mirror.id == id) is Some(mirror) else {
-    raise @domain.NotFound(message="mirror not found")
-  }
-  mirror
 }
