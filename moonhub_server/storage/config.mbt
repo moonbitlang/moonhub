@@ -11,7 +11,7 @@ pub struct Config {
 pub fn Config::parse(
   value : Json,
   node~ : String = "node",
-  helper~ : String = "moonhub_server/storage/s3/bridge.mjs",
+  helper~ : String = "storage/s3/bridge.mjs",
 ) -> Config raise {
   guard value is Object(fields) &&
     fields
