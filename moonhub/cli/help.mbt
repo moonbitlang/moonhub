@@ -6,6 +6,8 @@ fn option_description(name : String, group~ : String = "") -> String {
         "MR version from mr view --json; for delete/restore-comment, use the comment activity's own version."
       "secret" | "variable" =>
         "Current version from \{group} list --json; 0 creates a new value."
+      "mirror" =>
+        "Observed version from mirror view --json. Defaults to a fresh read."
       "webhook" => "Current version from webhook list --json."
       _ => "Observed resource revision from view/list --json."
     }
@@ -24,6 +26,14 @@ fn option_description(name : String, group~ : String = "") -> String {
       "Private file containing an account or repository token; overrides MOONHUB_TOKEN and saved login."
     "repo" =>
       "Exact repository name as OWNER/NAME. Otherwise infer from origin matching the server."
+    "url" => "Destination SSH Git URL."
+    "fingerprint" =>
+      "Expected Ed25519 host fingerprint from a trusted source (SHA256:...)."
+    "force-push" =>
+      "Allow non-fast-forward updates (true or false, full mirrors only)."
+    "prune" =>
+      "Delete remote refs missing from MoonHub (true or false, full mirrors only)."
+    "branch" if group == "mirror" => "Sync one exact branch and exclude tags."
     "rules-file" =>
       "JSON file with required_approvals, allow_self_approval and required_checks."
     "ref" => "Branch, tag or full commit SHA. Defaults to the repository HEAD."
@@ -124,6 +134,25 @@ fn command_description(group : String, action : String) -> String {
     ("repo", "tree") => "List the root or a directory at a repository revision."
     ("repo", "file") => "Read a file at a repository revision."
     ("repo", "log") => "List commits from a repository revision."
+    ("mirror", "") =>
+      "Manage SSH push mirrors as repository owner or administrator."
+    ("mirror", "create") =>
+      "Create a disabled mirror. Specify --branch to limit it to one branch."
+    ("mirror", "list") => "List push mirrors, sync scopes and statuses."
+    ("mirror", "view") => "Show mirror settings, version and sync status."
+    ("mirror", "edit") => "Update mirror settings, preserving omitted fields."
+    ("mirror", "public-key") =>
+      "Print the mirror's public SSH key for write access at the destination."
+    ("mirror", "verify-host") =>
+      "Scan a disabled mirror's SSH host and trust only an exact fingerprint match."
+    ("mirror", "enable") =>
+      "Enable automatic sync and queue the first transfer."
+    ("mirror", "disable") => "Disable automatic sync."
+    ("mirror", "sync") => "Queue a transfer for an enabled mirror."
+    ("mirror", "status") => "Show the latest sync status and error."
+    ("mirror", "history") => "List the ten most recent transfer attempts."
+    ("mirror", "delete") =>
+      "Delete the mirror configuration and its dedicated SSH key."
     ("branch-protection", "") => "Manage repository branch protection rules."
     ("branch-protection", "list") =>
       "List branch protection rules and requirements."
@@ -264,6 +293,16 @@ fn command_examples(group : String, action : String) -> String {
       "moonhub repo branches --repo OWNER/NAME\nmoonhub repo tree --ref release/stable --path src --json\nmoonhub repo file README.md --ref release/stable --json\nmoonhub repo log --ref release/stable --page 2"
     ("repo", "view") =>
       "moonhub repo view OWNER/NAME --json\nstate is ready, pending, running or failed. clone_url is null until the server's SSH address is configured."
+    ("mirror", "" | "create") =>
+      "moonhub mirror create --repo OWNER/NAME --url git@github.com:OWNER/NAME.git --branch main --json"
+    ("mirror", "list") => "moonhub mirror list --repo OWNER/NAME --json"
+    ("mirror", "edit") =>
+      "moonhub mirror edit 1 --repo OWNER/NAME --branch release/stable --version 2"
+    ("mirror", "verify-host") =>
+      "moonhub mirror verify-host 1 --repo OWNER/NAME --fingerprint SHA256:EXPECTED --version 1"
+    ("mirror", "enable" | "disable" | "sync" | "delete") =>
+      "moonhub mirror \{action} 1 --repo OWNER/NAME --version 2 --json"
+    ("mirror", _) => "moonhub mirror \{action} 1 --repo OWNER/NAME --json"
     ("branch-protection", _) =>
       "moonhub branch-protection list --repo OWNER/NAME --json\nmoonhub branch-protection set release/stable --rules-file rules.json\nmoonhub branch-protection remove release/stable"
     ("ssh-key", "" | "add") =>

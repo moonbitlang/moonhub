@@ -1,7 +1,7 @@
 # Collaboration CLI
 
 The published `moonhub` executable is a remote collaboration client.
-`auth`, `repo`, `ssh-key`, `mr`, `issue`, `ci`, `secret` and `inbox` connect to the Web
+`auth`, `repo`, `ssh-key`, `mirror`, `mr`, `issue`, `ci`, `secret` and `inbox` connect to the Web
 service through `/-/api/v1`. They do not open the server database. Existing Web startup,
 Runner/provider and administration commands belong to the separate
 `moonhub_server` executable.
@@ -336,6 +336,54 @@ Use `GET /repos/OWNER/NAME/branch-protection` to list rules and `POST` or
 `DELETE` on the same endpoint to set or remove one. For writes, pass the exact
 branch as the URL-encoded `branch` query parameter. `POST` takes the JSON policy
 above. These paths are relative to `/-/api/v1`.
+
+## Push mirrors
+
+A repository owner or administrator can manage [push mirrors](mirrors.md)
+with the native or Wasm client. Use an account token with read permission for
+queries and write permission for changes. Every command supports `--json`.
+
+Create a disabled mirror and use the returned ID in subsequent commands.
+This example assumes ID `1`. Register the output of `public-key` as a writable
+deploy key at the destination. Obtain the destination's Ed25519 host fingerprint
+from a trusted source and set `FINGERPRINT` to its complete `SHA256:...` value.
+
+```sh
+export MOONHUB_REPOSITORY=OWNER/NAME
+moonhub mirror list --json
+moonhub mirror create --url git@github.com:OWNER/NAME.git --branch main --json
+moonhub mirror public-key 1
+moonhub mirror verify-host 1 --fingerprint "$FINGERPRINT"
+moonhub mirror enable 1
+moonhub mirror status 1 --json
+moonhub mirror history 1
+```
+
+`verify-host` scans a disabled mirror and confirms the challenge only when
+the scan returns exactly the expected fingerprint. Enabling queues the first
+sync. Use `sync` to queue another transfer and `history` for the last ten
+attempts. The JSON output of `list` includes `items` and `can_write`.
+`public-key --json` returns a `public_key` field.
+
+Every change to an existing mirror uses a version check. By default the CLI
+reads the version just before the change. In scripts, pass the `--version`
+observed by `view` or `list` to guard decisions based on an earlier read.
+Review the current settings after a conflict.
+
+```sh
+moonhub mirror view 1 --json
+moonhub mirror edit 1 --branch release/stable --version 3
+moonhub mirror sync 1
+moonhub mirror disable 1
+moonhub mirror delete 1
+```
+
+Omit `--branch` on creation to sync all branches and tags. Edits preserve
+omitted fields. Use `edit --all-branches` to return to full sync. Full mirrors
+also accept `--force-push true|false` and `--prune true|false`. Set both to
+`false` when switching to a single branch. Deleting a mirror removes its
+configuration and local key pair. Remove its deploy key separately at the
+destination.
 
 ## Account SSH keys
 

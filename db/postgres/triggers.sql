@@ -555,7 +555,8 @@ BEGIN
     UPDATE repository_mirror SET generation=generation+1,
    status=CASE WHEN status='syncing' THEN status ELSE 'pending' END,
    attempts=0,next_attempt_at=datetime('now'),last_error=''
-   WHERE repository_id=NEW.repository_id AND active=1;
+   WHERE repository_id=NEW.repository_id AND active=1
+   AND (branch IS NULL OR NEW.reference='refs/heads/' || branch);
   END IF;
   RETURN NEW;
 END;
@@ -571,7 +572,8 @@ BEGIN
     UPDATE repository_mirror SET generation=generation+1,
    status=CASE WHEN status='syncing' THEN status ELSE 'pending' END,
    attempts=0,next_attempt_at=datetime('now'),last_error=''
-   WHERE repository_id=(SELECT repository_id FROM merge_request WHERE id=NEW.merge_request_id) AND active=1;
+   WHERE repository_id=(SELECT repository_id FROM merge_request WHERE id=NEW.merge_request_id) AND active=1
+   AND (branch IS NULL OR branch=(SELECT target_branch FROM merge_request WHERE id=NEW.merge_request_id));
   END IF;
   RETURN NEW;
 END;

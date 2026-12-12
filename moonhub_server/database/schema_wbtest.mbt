@@ -165,6 +165,7 @@ async fn revert_comparison_schema(client : DbClient) -> Unit {
 
 ///|
 async fn revert_to_schema_65(client : DbClient) -> Unit {
+  @test_support.revert_mirror_branch_schema(client, postgres=false)
   client.batch_execute(
     "ALTER TABLE pipeline_step DROP COLUMN started_at_ms; ALTER TABLE pipeline_step DROP COLUMN finished_at_ms; ALTER TABLE pipeline_job_attempt DROP COLUMN finished_at_ms; ALTER TABLE pipeline_run DROP COLUMN finished_at_ms;",
   )

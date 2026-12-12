@@ -25,7 +25,7 @@ async fn record_mirror_refs(
     if phase == "prepared" {
       ignore(
         tx.execute(
-          "INSERT INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=? AND active=1) ON CONFLICT DO NOTHING",
+          "INSERT INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=? AND active=1 AND (branch IS NULL OR 'refs/heads/' || branch=?)) ON CONFLICT DO NOTHING",
           params=[
             repository_id,
             source_key,
@@ -33,6 +33,7 @@ async fn record_mirror_refs(
             fields[0],
             fields[1],
             repository_id,
+            fields[2],
           ],
         ),
       )

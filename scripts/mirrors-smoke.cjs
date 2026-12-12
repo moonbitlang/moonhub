@@ -10,13 +10,14 @@ const { once } = require('node:events');
 const { DatabaseSync } = require('node:sqlite');
 const root = path.resolve(__dirname, '..');
 const { chromium } = require(path.join(root, 'js/node_modules/playwright'));
-const review = path.join(root, '.impeccable/review/mirrors');
+const review = path.join(root, '_build/mirrors-smoke');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-mirrors-'));
 const binary = path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const database = path.join(temp, 'moonhub.db');
 const password = randomBytes(24).toString('hex');
 let server, browser;
-const env = { ...process.env, DB_PATH: database, MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
+const env = { ...process.env, DB_PATH: database, MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
+  MOONHUB_DIFF_WORKER: path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'), MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
   MOONHUB_MIRROR_SSH_COMMAND: path.join(temp, 'outbound-ssh'),
   MOONHUB_MIRROR_KEYSCAN: path.join(temp, 'keyscan') };
 function sql(statement, ...params) {
@@ -50,7 +51,7 @@ async function until(check, message) {
   async function form(route, fields, expected = 303) {
     const r = await fetch(base + route, { method: 'POST', body: new URLSearchParams(fields), headers: cookie ? { Cookie: cookie } : {}, redirect: 'manual' });
     if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0];
-    const body = await r.text(); assert.equal(r.status, expected, body); return r;
+    const body = await r.text(); assert.equal(r.status, expected); return body;
   }
   const html = async route => (await fetch(base + route, { headers: { Cookie: cookie } })).text();
   const csrf = text => text.match(/name="csrf_token" value="([^"]+)"/)[1];
@@ -110,13 +111,29 @@ async function until(check, message) {
   sourceGit(['push', 'fixture:/root/demo.git', ':refs/heads/topic', ':refs/tags/received']);
   await until(() => mirror().status === 'succeeded' && !git(remote, ['for-each-ref', '--format=%(refname)']).includes('topic'), 'deleted refs not pruned');
   assert.ok(!git(remote, ['for-each-ref', '--format=%(refname)']).includes('received'));
+  // Scope an existing mirror. Destination-only refs and unrelated pushes stay untouched.
+  git(remote, ['update-ref', 'refs/heads/remote-only', initial]);
+  await form(edit, { csrf_token: csrf(await html(edit)), version: String(mirror().version), url: mirror().url, active: '1', branch: 'main' });
+  await until(() => mirror().status === 'succeeded', 'single branch initial sync failed');
+  const generation = mirror().generation;
+  sourceGit(['push', 'fixture:/root/demo.git', 'HEAD:refs/heads/development', 'HEAD:refs/tags/skipped']);
+  assert.equal(mirror().generation, generation);
+  sourceGit(['fetch', 'fixture:/root/demo.git', 'refs/heads/main']);
+  sourceGit(['checkout', '-q', '-b', 'main', 'FETCH_HEAD']);
+  sourceGit(['commit', '--allow-empty', '-qm', 'Push main']);
+  sourceGit(['push', 'fixture:/root/demo.git', 'main']);
+  const pushed = sourceGit(['rev-parse', 'HEAD']);
+  await until(() => mirror().status === 'succeeded' && git(remote, ['rev-parse', 'refs/heads/main']) === pushed, 'main push not mirrored');
+  assert.equal(git(remote, ['for-each-ref', 'refs/heads/development', 'refs/tags/skipped']), '');
+  assert.equal(git(remote, ['rev-parse', 'refs/heads/remote-only']), initial);
   // MR merge is another real source trigger, independent of CI/webhooks.
-  const changed = git(dir, ['commit-tree', tree, '-p', initial, '-m', 'Merge fixture']);
+  const changed = git(dir, ['commit-tree', tree, '-p', pushed, '-m', 'Merge fixture']);
   git(dir, ['update-ref', 'refs/heads/feature', changed]);
   await form('/root/demo/merge-requests', { csrf_token: csrf(await html('/root/demo/merge-requests/new')), title: 'Mirror a merged change', source: 'feature', target: 'main' });
   await form('/root/demo/merge-requests/1/merge', { csrf_token: csrf(await html('/root/demo/merge-requests/1')), version: '1' });
   await until(() => sql('SELECT status FROM merge_request')[0].status === 'merged', 'MR did not merge');
   await until(() => mirror().status === 'succeeded' && git(remote, ['rev-parse', 'refs/heads/main']) === git(dir, ['rev-parse', 'refs/heads/main']), 'merged commit not mirrored');
+  assert.equal(git(remote, ['for-each-ref', 'refs/heads/feature']), '');
   // Browser evidence, desktop/mobile, and native no-JavaScript forms.
   browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}) });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -125,6 +142,7 @@ async function until(check, message) {
   await page.goto(base + route); await page.getByRole('heading', { name: 'Push mirrors', exact: true }).waitFor();
   await page.screenshot({ path: path.join(review, 'desktop.png'), fullPage: true });
   await page.goto(base + edit); await page.getByRole('heading', { name: 'Mirror settings', exact: true }).waitFor();
+  assert.equal(await page.getByLabel('Sync branch (optional)').inputValue(), 'main');
   await page.screenshot({ path: path.join(review, 'desktop-settings.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => document.querySelector('#app-sidebar').getBoundingClientRect().right <= 1);
@@ -164,7 +182,70 @@ async function until(check, message) {
   await until(() => mirror().status === 'succeeded', 'rotated key could not sync');
   assert.deepEqual(fs.readdirSync(path.join(temp, 'repos/.mirrors')).filter(name => name.startsWith('key-') || name.startsWith('snapshot-')), []);
   await native.close(); assert.deepEqual(errors, []);
-  fs.writeFileSync(path.join(review, 'receipt.json'), JSON.stringify({ result: 'passed', cases: ['initial branches and annotated tags', 'internal refs excluded', 'real SSH receive hooks', 'branch and tag deletion', 'real MR merge triggers mirror', 'desktop and mobile layouts', 'native disable form', 'database-backed independent SSH identity', 'save without SSH import configuration or directories', 'self-service initialization and host fingerprint confirmation without JavaScript', 'native key rotation and reauthorization', 'temporary key cleanup'], errors }, null, 2));
+  // Use the real Native CLI and HTTP API. Only GitHub and the SSH commands are simulated.
+  await form(edit + '/delete', { csrf_token: csrf(await html(edit)), version: String(mirror().version) });
+  const tokenPage = '/-/settings/tokens';
+  const tokenForm = await form(tokenPage, { csrf_token: csrf(await html(tokenPage)), name: 'mirror', permission: 'write', days: '1' }, 200);
+  const tokenFile = path.join(temp, 'mirror.token');
+  fs.writeFileSync(tokenFile, tokenForm.match(/value="(mh_[a-f0-9]{64})"/)[1], { mode: 0o600 });
+  const cli = path.join(root, '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe');
+  const keys = [];
+  let admin = false;
+  const execute = (command, args) => {
+    if (command === 'moonhub') {
+      return execFileSync(cli, [...args, '--server', base, '--allow-http', '--token-file', tokenFile],
+        { cwd: temp, encoding: 'utf8', stdio: 'pipe', timeout: 30000 });
+    }
+    assert.equal(command, 'gh');
+    if (args[0] === 'auth') return '';
+    if (args[0] === 'api') {
+      if (args[1] === 'repos/root/demo') return JSON.stringify({ full_name: 'root/demo', permissions: { admin } });
+      assert.ok(args.includes('--paginate') && args.includes('--slurp'));
+      if (args[1] === 'repos/root/demo/keys?per_page=100') return JSON.stringify([keys]);
+      assert.equal(args[1], 'repos/root/demo/branches?per_page=100');
+      return JSON.stringify([[{ name: 'main', commit: { sha: git(remote, ['rev-parse', 'refs/heads/main']) } }]]);
+    }
+    assert.deepEqual(args.slice(0, 3), ['repo', 'deploy-key', 'add']);
+    assert.ok(args.includes('--allow-write') && args.includes('github.com/root/demo'));
+    const key = fs.readFileSync(args[3], 'utf8').trim();
+    assert.equal(key, keyPair().public_key.split(' ').slice(0, 2).join(' '));
+    fs.writeFileSync(authorized, key);
+    keys.push({ key, title: args.at(-1), read_only: false });
+    return '';
+  };
+  const { setup } = require('./setup-github-mirror.cjs');
+  const args = ['--repo', 'root/demo', '--branch', 'main'];
+  git(remote, ['update-ref', 'refs/heads/main', initial]);
+  await assert.rejects(setup([...args, '--apply'], execute), /admin access/);
+  admin = true;
+  assert.equal((await setup(args, execute)).mode, 'dry-run');
+  assert.equal(mirror(), undefined);
+  args.push('--apply');
+  await assert.rejects(setup(args, execute), /fingerprint mismatch/);
+  assert.equal(mirror().host_keys, '');
+  assert.equal(keys.length, 0);
+  fs.writeFileSync(env.MOONHUB_MIRROR_KEYSCAN, "#!/bin/sh\necho 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'\n");
+  const applied = await setup(args, execute);
+  assert.equal(applied.target, git(dir, ['rev-parse', 'refs/heads/main']));
+  const version = mirror().version;
+  keys[0].read_only = true;
+  await assert.rejects(setup(args, execute), /read-only/);
+  keys[0].read_only = false;
+  assert.deepEqual(await setup(args, execute), applied);
+  assert.equal(sql('SELECT COUNT(*) AS n FROM repository_mirror')[0].n, 1);
+  assert.equal(mirror().version, version);
+  assert.equal(keys.length, 1);
+  await assert.rejects(setup(['--repo', 'root/demo', '--branch', 'development', '--apply'], execute), /Conflicting mirror/);
+  const divergent = git(remote, ['commit-tree', tree, '-p', initial, '-m', 'Destination only']);
+  git(remote, ['update-ref', 'refs/heads/main', divergent]);
+  await assert.rejects(setup(args, execute), /diverged/);
+  assert.equal(mirror().version, version);
+  execute('moonhub', ['mirror', 'sync', applied.mirror, '--repo', 'root/demo', '--json']);
+  await until(() => mirror().last_error !== '', 'divergent push did not fail');
+  assert.equal(git(remote, ['rev-parse', 'refs/heads/main']), divergent);
+  assert.equal(git(remote, ['rev-parse', 'refs/heads/remote-only']), initial);
+  assert.equal(git(remote, ['for-each-ref', 'refs/heads/development', 'refs/tags/skipped']), '');
+  fs.writeFileSync(path.join(review, 'receipt.json'), JSON.stringify({ result: 'passed', cases: ['single branch push and MR', 'unrelated refs excluded', 'deploy key and script idempotence', 'pin mismatch', 'divergent histories', 'initial branches and annotated tags', 'internal refs excluded', 'real SSH receive hooks', 'branch and tag deletion', 'real MR merge triggers mirror', 'desktop and mobile layouts', 'native disable form', 'database-backed independent SSH identity', 'save without SSH import configuration or directories', 'self-service initialization and host fingerprint confirmation without JavaScript', 'native key rotation and reauthorization', 'temporary key cleanup'], errors }, null, 2));
   console.log('Mirror integration and browser acceptance passed. Screenshots: ' + review);
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close(); if (server && server.exitCode === null) { server.kill('SIGTERM'); await once(server, 'exit'); }

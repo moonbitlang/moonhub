@@ -214,6 +214,9 @@ async fn initialize_postgres(pool : Database) -> Unit {
   let run_timing = @fs.read_file(
     database_asset_path("db/migrations/071_run_timing.sql"),
   ).text()
+  let mirror_branch = @fs.read_file(
+    database_asset_path("db/postgres/072_mirror_branch.sql"),
+  ).text()
   pool.with_client(client => {
     client.with_transaction(tx => {
       tx.batch_execute(
@@ -231,14 +234,17 @@ async fn initialize_postgres(pool : Database) -> Unit {
           ]),
         )
       } else if current is Some(row) &&
-        [68L, 69L, 70L].contains(row.get_name("version")) {
+        [68L, 69L, 70L, 71L].contains(row.get_name("version")) {
         if (row.get_name("version") : Int64) == 68L {
           tx.batch_execute(delegated_tokens)
         }
         if (row.get_name("version") : Int64) < 70L {
           tx.batch_execute(step_timing)
         }
-        tx.batch_execute(run_timing)
+        if (row.get_name("version") : Int64) < 71L {
+          tx.batch_execute(run_timing)
+        }
+        tx.batch_execute(mirror_branch)
         ignore(
           tx.execute("UPDATE moonhub_schema SET version = ?", params=[
             database_schema_version,

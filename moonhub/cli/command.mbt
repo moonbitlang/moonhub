@@ -11,6 +11,13 @@ fn command_groups() -> Array[(String, Array[String])] {
     ("ssh-key", ["add", "list", "delete"]),
     ("branch-protection", ["list", "set", "remove"]),
     (
+      "mirror",
+      [
+        "list", "create", "view", "edit", "public-key", "verify-host", "enable",
+        "disable", "sync", "status", "history", "delete",
+      ],
+    ),
+    (
       "mr",
       [
         "list", "create", "view", "diff", "checks", "comment", "review", "request-review",
@@ -80,6 +87,10 @@ fn client_option(
       is ("timeout"
       | "ref"
       | "rules-file"
+      | "url"
+      | "fingerprint"
+      | "force-push"
+      | "prune"
       | "namespace"
       | "body"
       | "name"
@@ -92,6 +103,10 @@ fn client_option(
 ///|
 fn action_options(group : String, action : String) -> Array[String] {
   match (group, action) {
+    ("mirror", "create") => ["url", "branch", "force-push", "prune"]
+    ("mirror", "edit") => ["url", "branch", "force-push", "prune", "version"]
+    ("mirror", "verify-host") => ["fingerprint", "version"]
+    ("mirror", "enable" | "disable" | "sync" | "delete") => ["version"]
     ("branch-protection", "set") => ["rules-file"]
     ("mr" | "issue", "list") => ["status", "page"]
     ("repo", "list") => ["namespace", "page"]
@@ -153,6 +168,8 @@ fn required_action_options(group : String, action : String) -> Array[String] {
   match (group, action) {
     ("branch-protection", "set") => ["rules-file"]
     ("ssh-key", "add") => ["title", "key-file"]
+    ("mirror", "create") => ["url"]
+    ("mirror", "verify-host") => ["fingerprint"]
     ("mr", "create") => ["title"]
     ("release", "upload") => ["file"]
     ("mr", "diff" | "merge" | "approve-checks") => ["version"]
@@ -323,7 +340,9 @@ fn client_commands() -> Array[@argparse.Command] {
                 "number", "Resource number from list/view output (positive decimal).",
               ),
             )
-          ("webhook", "list" | "create") => None
+          ("webhook" | "mirror", "list" | "create") => None
+          ("mirror", _) =>
+            Some(("number", "Mirror ID from mirror list --json."))
           ("webhook", _) =>
             Some(("number", "Webhook ID from webhook list --json."))
           ("inbox", "read") =>
@@ -336,7 +355,15 @@ fn client_commands() -> Array[@argparse.Command] {
           options=action_options(group, action).map(name => {
             client_option(name, group~, action~)
           }),
-          flags=if group == "ci" && action == "rerun" {
+          flags=if group == "mirror" && action == "edit" {
+            [
+              @argparse.FlagArg(
+                "all-branches",
+                about="Return to syncing all branches and tags.",
+                conflicts_with=["branch"],
+              ),
+            ]
+          } else if group == "ci" && action == "rerun" {
             [
               @argparse.FlagArg(
                 "failed",

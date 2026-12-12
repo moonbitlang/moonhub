@@ -352,6 +352,10 @@ async fn run_client(
     )
     return 0
   }
+  if group == "mirror" {
+    run_mirror(action, base, matches, options, server, token, allow_http~)
+    return 0
+  }
   if group == "branch-protection" {
     run_branch_protection(
       action,

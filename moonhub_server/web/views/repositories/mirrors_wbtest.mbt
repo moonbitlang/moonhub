@@ -21,7 +21,7 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         assert_false(form.contains("name=\"active\" value=\"1\" checked"))
         assert_false(form.contains("name=\"force_push\" value=\"1\" checked"))
         assert_false(form.contains("name=\"prune\" value=\"1\" checked"))
-        let fields = "csrf_token=\{csrf}&url=git%40source.example%3Aorg%2Fdemo.git"
+        let fields = "csrf_token=\{csrf}&url=git%40source.example%3Aorg%2Fdemo.git&branch=release%2Fstable"
         let (bad_csrf, _) = @web_testkit.http_post_path_with_cookie(
           port, route, "url=git%40source.example%3Aorg%2Fdemo.git", alice,
         )
@@ -46,6 +46,20 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         let (_, settings) = @web_testkit.http_get_path_with_cookie(
           port, edit, alice,
         )
+        assert_eq(mirror.branch, Some("release/stable"))
+        assert_true(settings.contains("value=\"release/stable\""))
+        let (_, listing) = @web_testkit.http_get_path_with_cookie(
+          port, route, alice,
+        )
+        assert_true(listing.contains("Branch release/stable only"))
+        let (conflict, rejected) = @web_testkit.http_post_path_with_cookie(
+          port,
+          edit,
+          fields + "&version=1&force_push=1",
+          alice,
+        )
+        assert_eq(conflict.code, 400)
+        assert_true(rejected.contains("value=\"release/stable\""))
         assert_true(settings.contains(mirror.public_key))
         assert_true(settings.contains("readonly"))
         assert_false(settings.contains("PRIVATE KEY"))

@@ -42,6 +42,7 @@ The named actions are the bounded operations described in [CLI](cli.md),
 | POST | `R/attachments` |
 | GET | `/inbox`; POST `/inbox/NUMBER/read` |
 | GET, POST | `R/hooks`; POST `R/hooks/ID`; POST its ping/delete; GET deliveries/detail; POST delivery redelivery |
+| GET, POST | `R/mirrors`, `R/mirrors/ID`. GET `R/mirrors/ID/history`. POST `initialize-host`, `confirm-host`, `sync` or `delete` under `R/mirrors/ID` |
 | GET, POST | `R/dependency-grants` |
 | GET | `R/environments`; POST `R/environments/NAME`, its delete, variables/NAME and secrets/NAME |
 | POST | `R/runs/NUMBER/deployments/JOB`; `R/dispatches` |
@@ -66,6 +67,40 @@ and `created_at`. Lists return `{ "items": [...] }`. These operations require
 native account credentials and return the native error envelope; job credentials
 cannot authenticate them. Publishing only triggers workflows when the account
 token also grants execution authority.
+
+### Push mirrors
+
+All [push mirror](mirrors.md) requests require repository management access
+and an account token with `read` for GET or `write` for POST. Delegated repository
+tokens and job credentials cannot manage mirrors. GET `R/mirrors` returns
+`{ "items": [...], "can_write": true }`. The boolean indicates whether the
+current credential also permits writes.
+
+Create a disabled mirror with POST `R/mirrors` and a JSON body such as
+`{ "url": "git@github.com:org/demo.git", "branch": "main" }`.
+Omit `branch` or set it to `null` for all branches and tags. A single branch
+excludes tags and requires `force_push` and `prune` to be false. Both default to
+false. POST `R/mirrors/ID` takes `version` and at least one of `url`, `branch`,
+`active`, `force_push` or `prune`. Omitted settings keep their previous values.
+Changing the host or port clears trust and requires `active: false`.
+
+GET `R/mirrors/ID` and successful writes except deletion return the current
+mirror with its settings, `id`, `version`, SSH `public_key`, trusted
+`fingerprints`, pending `host_check` or `null`, `status`, `attempts`, `error`,
+`last_success_at` and `next_attempt_at`. Private keys stay on the server.
+GET `R/mirrors/ID/history` returns `items` with the ten most recent attempts,
+newest first. Each has `status`, `error`, `started_at` and `completed_at`.
+
+Every POST on an existing mirror requires its current decimal-string `version`.
+Reload on a stale version (400). For a disabled mirror, POST
+`R/mirrors/ID/initialize-host` with `{ "version": "1" }`. Check **all**
+`host_check.fingerprints` against a trusted source. Only on a match, POST
+`R/mirrors/ID/confirm-host` with that version and `host_check.challenge` in the
+`challenge` field. The challenge expires after ten minutes or another scan.
+Confirmation increments the version and leaves the mirror disabled. Grant the
+public key write access at the destination before setting `active` to true.
+POST `R/mirrors/ID/sync` with the version to queue an enabled mirror, or POST
+`R/mirrors/ID/delete` with the version to remove it and receive `{ "ok": true }`.
 
 ## GitHub v3 route inventory
 
