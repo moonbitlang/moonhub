@@ -7,6 +7,15 @@ async fn Store::s3_exchange(
   consume : async (@process.ReadFromProcess) -> Json,
 ) -> Json {
   @async.with_timeout(600000, () => {
+    let helper = if self.helper == "moonhub_server/storage/s3/bridge.mjs" &&
+      !@fs.exists(self.helper) &&
+      @fs.exists("storage/s3/bridge.mjs") {
+      // Moon module tests launch from moonhub_server, while the service and
+      // production image launch from the repository/application root.
+      "storage/s3/bridge.mjs"
+    } else {
+      self.helper
+    }
     let (stdin, writer) = @process.write_to_process()
     defer writer.close()
     let (reader, stdout) = @process.read_from_process()
@@ -17,7 +26,7 @@ async fn Store::s3_exchange(
       let child = @process.spawn(
         group,
         self.node,
-        [self.helper],
+        [helper],
         stdin~,
         stdout~,
         stderr~,
