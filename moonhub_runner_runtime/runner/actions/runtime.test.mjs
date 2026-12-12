@@ -34,7 +34,7 @@ test('expressions parse without JavaScript evaluation and interpolate once', () 
 });
 
 test('scheduler and runner share literal index fixtures', async () => {
-  const fixture = JSON.parse(await fs.readFile(new URL('../../pipeline/workflow/fixtures/expression-indexes.json', import.meta.url), 'utf8'));
+  const fixture = JSON.parse(await fs.readFile(new URL('../../../moonhub_server/pipeline/workflow/fixtures/expression-indexes.json', import.meta.url), 'utf8'));
   for (const [expression, expected] of fixture.valid) {
     assert.equal(interpolate('${{ ' + expression + ' }}', fixture.context), expected, expression);
   }
@@ -933,7 +933,7 @@ test('public run identity, workflow run number and attempts reach expressions an
 });
 
 test('scheduler and runner share extended scheduling expression cases', async () => {
-  const fixture = JSON.parse(await fs.readFile(new URL('../../pipeline/workflow/fixtures/expression-scheduling.json', import.meta.url), 'utf8'));
+  const fixture = JSON.parse(await fs.readFile(new URL('../../../moonhub_server/pipeline/workflow/fixtures/expression-scheduling.json', import.meta.url), 'utf8'));
   for (const [expression, expected] of fixture.valid) assert.deepEqual(JSON.parse(JSON.stringify(evaluate(expression, fixture.context))), expected, expression);
   for (const expression of fixture.invalid) assert.throws(() => evaluate(expression, fixture.context), undefined, expression);
 });
