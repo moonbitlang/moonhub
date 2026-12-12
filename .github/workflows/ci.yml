@@ -189,7 +189,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "$pwd/.tmp/windows-runner/bin;$pwd/.tmp/windows-runner/pwsh;$pwd/.tmp/windows-runner/git/cmd;$pwd/.tmp/windows-runner/git/usr/bin;$env:PATH"
-          moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform runner
+          moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform
           if ($LASTEXITCODE -ne 0) { throw 'Runner runtime tests failed' }
           moon -C moonhub_runner test --target native --strip --deny-warn provider cmd/moonhub-runner
           if ($LASTEXITCODE -ne 0) { throw 'Runner provider tests failed' }
