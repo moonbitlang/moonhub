@@ -51,13 +51,24 @@ int wmain(int argc, wchar_t **argv) {
   wchar_t executable[32768];
   DWORD found = SearchPathW(NULL, program, NULL, 32768, executable, NULL);
   if (!found || found >= 32768) return 127;
-  size_t capacity = 2 * (wcslen(executable) + wcslen(argv[2])) + wcslen(args) + 16;
+  wchar_t script[32768];
+  const wchar_t *script_arg = argv[2];
+  if (wcscmp(program, L"pwsh.exe") != 0) {
+    size_t length = wcslen(argv[2]);
+    if (length >= 32768) return 125;
+    wcscpy_s(script, 32768, argv[2]);
+    for (size_t i = 0; i < length; ++i) {
+      if (script[i] == L'\\') script[i] = L'/';
+    }
+    script_arg = script;
+  }
+  size_t capacity = 2 * (wcslen(executable) + wcslen(script_arg)) + wcslen(args) + 16;
   if (capacity > 32768) return 125;
   wchar_t *command = (wchar_t *)calloc(capacity, sizeof(wchar_t));
   if (!command) return 125;
   wchar_t *cursor = quote(command, executable);
   if (wcscpy_s(cursor, capacity - (size_t)(cursor - command), args) != 0) { free(command); return 125; }
-  cursor += wcslen(args); quote(cursor, argv[2]);
+  cursor += wcslen(args); quote(cursor, script_arg);
   HANDLE job = CreateJobObjectW(NULL, NULL);
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
