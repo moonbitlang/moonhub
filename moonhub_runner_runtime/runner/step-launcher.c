@@ -57,8 +57,8 @@ int wmain(int argc, wchar_t **argv) {
     size_t length = wcslen(argv[2]);
     if (length >= 32768) return 125;
     wcscpy_s(script, 32768, argv[2]);
-    if (length >= 3 && script[1] == L':' && script[2] == L'/' ||
-        length >= 3 && script[1] == L':' && script[2] == L'\\') {
+    if (length >= 3 && script[1] == L':' &&
+        (script[2] == L'/' || script[2] == L'\\')) {
       wchar_t drive = script[0];
       script[0] = L'/';
       script[1] = drive;
