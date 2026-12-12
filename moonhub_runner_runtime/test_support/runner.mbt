@@ -23,7 +23,11 @@ pub async fn with_runner_workspace(
 ) -> Unit {
   let root = runner_tmpdir("moonhub-runner-test-")
   defer @fs.rmdir(root, recursive=true)
-  let launcher = "\{root}/step-launcher"
+  let launcher = if @async.platform is Windows {
+    "\{root}/step-launcher.exe"
+  } else {
+    "\{root}/step-launcher"
+  }
   let compiler_args = [
     "-std=c11", "-Wall", "-Wextra", "-Werror", "../moonhub_runner_runtime/runner/step-launcher.c",
     "-o", launcher,
