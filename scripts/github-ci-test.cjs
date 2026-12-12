@@ -2,10 +2,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const vm = require('node:vm');
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { test } = require('node:test');
-const { checkMooncakesVersion, modules: moonhubModules } = require('./check-mooncakes-version.cjs');
+const {
+  archiveContentsMatch,
+  checkMooncakesVersion,
+  modules: moonhubModules,
+  publishedPackageMatches,
+} = require('./check-mooncakes-version.cjs');
 const { checkBump: checkMooncakesSkillBump, checkRegistry: checkMooncakesSkillRegistry } = require('./check-mooncakes-skill-version.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -86,7 +92,7 @@ test('each module version check writes the module-specific publication output', 
     for (const [key, { name, directory }] of Object.entries(moonhubModules)) {
       const outputName = key === 'cli' ? 'publish' : `publish_${key}`;
       const baselineVersion = key === 'cli' ? '0.1.2' : '0.0.0';
-      const candidateVersion = key === 'cli' ? '0.1.3' : '0.1.0';
+      const candidateVersion = key === 'cli' ? '0.1.3' : '0.1.1';
       fs.mkdirSync(path.join(fixture, directory), { recursive: true });
       fs.writeFileSync(path.join(fixture, directory, 'moon.mod'), `name = "${name}"\nversion = "${candidateVersion}"\n`);
       const baseline = path.join(fixture, `${key}-baseline.mod`);
@@ -206,7 +212,60 @@ test('Mooncakes version checks fail closed when the manifest or registry history
   await assert.rejects(checkMooncakesVersion(valid, fetchHistory), /Invalid SemVer version/);
 });
 
-test('the publisher accepts an already uploaded version only if its archive matches', async () => {
+test('the publisher accepts a matching package despite ZIP entry order differences', async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-mooncakes-archive-'));
+  try {
+    const localDirectory = path.join(fixture, 'local');
+    const publishedDirectory = path.join(fixture, 'published');
+    const changedDirectory = path.join(fixture, 'changed');
+    for (const directory of [localDirectory, publishedDirectory, changedDirectory]) {
+      fs.mkdirSync(directory);
+    }
+    for (const [directory, files] of [
+      [localDirectory, [['moon.mod', 'module'], ['a.txt', 'first'], ['z.txt', 'last']]],
+      [publishedDirectory, [['moon.mod', 'module'], ['z.txt', 'last'], ['a.txt', 'first']]],
+      [changedDirectory, [['moon.mod', 'module'], ['z.txt', 'modified'], ['a.txt', 'first']]],
+    ]) {
+      for (const [name, contents] of files) fs.writeFileSync(path.join(directory, name), contents);
+    }
+    const localArchive = path.join(fixture, 'local.zip');
+    const publishedArchive = path.join(fixture, 'published.zip');
+    const changedArchive = path.join(fixture, 'changed.zip');
+    for (const [directory, archive, files] of [
+      [localDirectory, localArchive, ['moon.mod', 'a.txt', 'z.txt']],
+      [publishedDirectory, publishedArchive, ['moon.mod', 'z.txt', 'a.txt']],
+      [changedDirectory, changedArchive, ['moon.mod', 'z.txt', 'a.txt']],
+    ]) {
+      execFileSync('zip', ['-q', archive, ...files], { cwd: directory });
+    }
+
+    assert.notEqual(
+      createHash('sha256').update(fs.readFileSync(localArchive)).digest('hex'),
+      createHash('sha256').update(fs.readFileSync(publishedArchive)).digest('hex'),
+    );
+    assert.equal(archiveContentsMatch(localArchive, publishedArchive), true);
+    assert.equal(archiveContentsMatch(localArchive, changedArchive), false);
+
+    const publishedBytes = fs.readFileSync(publishedArchive);
+    const checksum = createHash('sha256').update(publishedBytes).digest('hex');
+    const fetchPackage = async url => {
+      assert.equal(url, 'https://download.mooncakes.io/user/hackwaly/moonhub/0.1.2.zip');
+      return new Response(publishedBytes);
+    };
+    assert.equal(
+      await publishedPackageMatches('hackwaly/moonhub', '0.1.2', checksum, localArchive, fetchPackage),
+      true,
+    );
+    await assert.rejects(
+      publishedPackageMatches('hackwaly/moonhub', '0.1.2', 'b'.repeat(64), localArchive, fetchPackage),
+      /does not match its registry checksum/,
+    );
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('the publisher accepts an already uploaded version only if its package contents match', async () => {
   const version = '0.1.2';
   const checksum = 'a'.repeat(64);
   let exact = { module: mooncakesModule, version, metadata: { checksum } };
@@ -217,12 +276,12 @@ test('the publisher accepts an already uploaded version only if its archive matc
       module: mooncakesModule, versions: [{ version: '0.1.3' }, { version }],
     });
   };
-  const packageChecksum = (name, requestedVersion) => {
+  const publishedPackageMatches = async (name, requestedVersion, registryChecksum) => {
     assert.equal(name, mooncakesModule);
     assert.equal(requestedVersion, version);
-    return checksum;
+    return registryChecksum === exact.metadata.checksum && registryChecksum === checksum;
   };
-  const result = await checkMooncakesVersion(moonManifest(version), fetchHistory, { packageChecksum });
+  const result = await checkMooncakesVersion(moonManifest(version), fetchHistory, { publishedPackageMatches });
   assert.equal(result.publish, false);
   assert.match(result.message, /already published with matching package contents/);
   assert.deepEqual(requested, [
@@ -230,10 +289,13 @@ test('the publisher accepts an already uploaded version only if its archive matc
     `https://mooncakes.io/api/v0/manifest/${mooncakesModule}@${version}`,
   ]);
   exact.metadata.checksum = 'b'.repeat(64);
-  await assert.rejects(checkMooncakesVersion(moonManifest(version), fetchHistory, { packageChecksum }), /different package contents/);
+  await assert.rejects(
+    checkMooncakesVersion(moonManifest(version), fetchHistory, { publishedPackageMatches }),
+    /different package contents/,
+  );
   exact = { ...exact, version: '0.1.3' };
-  await assert.rejects(checkMooncakesVersion(moonManifest(version), fetchHistory, { packageChecksum }), /Expected Mooncakes metadata/);
-  await assert.rejects(checkMooncakesVersion(moonManifest('0.1.1'), fetchHistory, { packageChecksum }), /must be newer than 0\.1\.3/);
+  await assert.rejects(checkMooncakesVersion(moonManifest(version), fetchHistory, { publishedPackageMatches }), /Expected Mooncakes metadata/);
+  await assert.rejects(checkMooncakesVersion(moonManifest('0.1.1'), fetchHistory, { publishedPackageMatches }), /must be newer than 0\.1\.3/);
 });
 
 test('additional checks run alongside the standard jobs on the calling commit', () => {
@@ -345,38 +407,43 @@ esac
 });
 
 test('Mooncakes publication requires a verified deployment and cleans up its scoped credentials', () => {
-  assert.match(production, /workflow_dispatch:\n\s+inputs:\n\s+publish_skill_only:[\s\S]*type: boolean[\s\S]*default: false/);
+  assert.match(production, /workflow_dispatch:\n\s+inputs:\n\s+publish_skill_only:[\s\S]*type: boolean[\s\S]*default: false[\s\S]*publish_mooncakes_only:[\s\S]*type: boolean[\s\S]*default: false/);
+  assert.match(production, /publish_mooncakes_only:[\s\S]*type: boolean[\s\S]*default: false/);
   const verify = production.match(/^  verify:\n([\s\S]+?)(?=^  deploy:)/m)?.[1];
   assert.ok(verify);
   assert.match(verify, /verified-deployment: \$\{\{ steps\.deployment\.outputs\.verified \}\}/);
-  assert.match(verify, /Require an earlier successful deployment for skill-only recovery[\s\S]*event_name == 'workflow_dispatch' && inputs\.publish_skill_only[\s\S]*status=success[\s\S]*deploy \/ deploy[\s\S]*verified=true/);
+  assert.match(verify, /Require an earlier successful deployment for publication recovery[\s\S]*publish_skill_only == true \|\| inputs\.publish_mooncakes_only == true[\s\S]*status=completed[\s\S]*deploy \/ deploy[\s\S]*verified=true/);
   const deployJob = production.match(/^  deploy:\n([\s\S]+?)(?=^  mooncakes-bump:)/m)?.[1];
   assert.ok(deployJob);
-  assert.match(deployJob, /if: github\.event_name == 'push' \|\| inputs\.publish_skill_only != true/);
-  const bump = production.match(/^  mooncakes-bump:\n([\s\S]+?)(?=^  publish-mooncakes:)/m)?.[1];
+  assert.match(deployJob, /if: github\.event_name == 'push' \|\| \(inputs\.publish_skill_only != true && inputs\.publish_mooncakes_only != true\)/);
+  const bump = production.match(/^  mooncakes-bump:\n([\s\S]+?)(?=^  mooncakes-skill-bump:)/m)?.[1];
   assert.ok(bump);
-  assert.match(bump, /needs: verify\n\s+if: github\.event_name == 'push'/);
+  assert.match(bump, /needs: verify\n\s+if: github\.event_name == 'push' \|\| inputs\.publish_mooncakes_only == true/);
   assert.match(bump, /publish: \$\{\{ steps\.version\.outputs\.publish \}\}[\s\S]*publish_shared: \$\{\{ steps\.version\.outputs\.publish_shared \}\}/);
   assert.match(bump, /publish_runner_protocol: \$\{\{ steps\.version\.outputs\.publish_runner_protocol \}\}[\s\S]*publish_runner_runtime: \$\{\{ steps\.version\.outputs\.publish_runner_runtime \}\}[\s\S]*publish_runner: \$\{\{ steps\.version\.outputs\.publish_runner \}\}/);
   assert.match(bump, /PREVIOUS_PRODUCTION_SHA: \$\{\{ github\.event\.before \}\}[\s\S]*contents\/moonhub\/moon\.mod\?ref=\$PREVIOUS_PRODUCTION_SHA[\s\S]*MOONHUB_MODULE=cli node scripts\/check-mooncakes-version\.cjs --detect-bump "\$cli_baseline"[\s\S]*MOONHUB_MODULE=shared node scripts\/check-mooncakes-version\.cjs --detect-bump "\$shared_baseline"/);
-  assert.match(bump, /mooncakes-skill-bump:[\s\S]*if: github\.event_name == 'push' \|\| inputs\.publish_skill_only == true[\s\S]*GITHUB_EVENT_NAME[\s\S]*publish=true/);
+  assert.match(bump, /if: github\.event_name == 'push' \|\| inputs\.publish_mooncakes_only == true/);
+  const skillBump = production.match(/^  mooncakes-skill-bump:\n([\s\S]+?)(?=^  publish-mooncakes:)/m)?.[1];
+  assert.ok(skillBump);
+  assert.match(skillBump, /if: github\.event_name == 'push' \|\| inputs\.publish_skill_only == true[\s\S]*GITHUB_EVENT_NAME[\s\S]*publish=true/);
   const job = production.match(/^  publish-mooncakes:\n([\s\S]+)$/m)?.[1];
   assert.ok(job);
   assert.match(job, /needs: \[verify, deploy, mooncakes-bump, mooncakes-skill-bump\]/);
   assert.match(job, /if: >-[\s\S]*always\(\)[\s\S]*needs\.verify\.result == 'success'[\s\S]*needs\.deploy\.result == 'success'[\s\S]*needs\.verify\.outputs\.verified-deployment == 'true'[\s\S]*needs\.mooncakes-skill-bump\.outputs\.publish == 'true'/);
+  assert.match(job, /publish_skill_only == true \|\| inputs\.publish_mooncakes_only == true/);
   assert.match(job, /environment:\n\s+name: production\n\s+deployment: false/);
   assert.match(job, /concurrency:\n\s+group: moonhub-mooncakes\n\s+cancel-in-progress: false/);
   assert.match(job, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(job, /Prepare release and recheck version[\s\S]*PUBLISH_CLI: \$\{\{ needs\.mooncakes-bump\.outputs\.publish \}\}[\s\S]*PUBLISH_SHARED: \$\{\{ needs\.mooncakes-bump\.outputs\.publish_shared \}\}[\s\S]*git archive "\$GITHUB_SHA"[\s\S]*moon update[\s\S]*MOONHUB_MODULE=shared[\s\S]*--prepare-publish[\s\S]*MOONHUB_MODULE=cli[\s\S]*--prepare-publish/);
   assert.match(job, /MOONHUB_MODULE=runner_protocol[\s\S]*MOONHUB_MODULE=shared[\s\S]*MOONHUB_MODULE=runner_runtime[\s\S]*MOONHUB_MODULE=runner[\s\S]*MOONHUB_MODULE=cli/);
   assert.match(job, /PUBLISH_RUNNER_PROTOCOL: \$\{\{ needs\.mooncakes-bump\.outputs\.publish_runner_protocol \}\}[\s\S]*PUBLISH_RUNNER_RUNTIME: \$\{\{ needs\.mooncakes-bump\.outputs\.publish_runner_runtime \}\}[\s\S]*PUBLISH_RUNNER: \$\{\{ needs\.mooncakes-bump\.outputs\.publish_runner \}\}/);
-  assert.match(job, /moon -C moonhub_runner_protocol publish[\s\S]*moon -C moonhub_shared publish[\s\S]*moon -C moonhub_runner_runtime publish[\s\S]*moon -C moonhub_runner publish[\s\S]*moon -C moonhub publish/);
+  assert.match(job, /moon -C moonhub_runner_protocol publish\n\s+moon update[\s\S]*moon -C moonhub_shared publish\n\s+moon update[\s\S]*moon -C moonhub_runner_runtime publish\n\s+moon update[\s\S]*moon -C moonhub_runner publish\n\s+moon update[\s\S]*moon -C moonhub publish/);
   assert.match(job, /PUBLISH_CLI: \$\{\{ steps\.release\.outputs\.publish \}\}[\s\S]*PUBLISH_SHARED: \$\{\{ steps\.release\.outputs\.publish_shared \}\}[\s\S]*PUBLISH_RUNNER_PROTOCOL: \$\{\{ steps\.release\.outputs\.publish_runner_protocol \}\}[\s\S]*PUBLISH_RUNNER_RUNTIME: \$\{\{ steps\.release\.outputs\.publish_runner_runtime \}\}[\s\S]*PUBLISH_RUNNER: \$\{\{ steps\.release\.outputs\.publish_runner \}\}[\s\S]*moon -C moonhub_shared publish[\s\S]*moon -C moonhub publish/);
   assert.match(job, /if: >-[\s\S]*steps\.release\.outputs\.publish_shared == 'true'[\s\S]*steps\.release\.outputs\.publish_runner_protocol == 'true'/);
   assert.match(deploy, /value: \$\{\{ jobs\.deploy\.outputs\.deployed \}\}[\s\S]*deployed: \$\{\{ steps\.ssm\.outputs\.deployed \}\}/);
   assert.doesNotMatch(ci + development + deploy, /secrets\.MOONCAKES_CREDENTIALS/);
   assert.equal([...production.matchAll(/secrets\.MOONCAKES_CREDENTIALS/g)].length, 2);
-  const deploymentRecovery = verify.match(/- name: Require an earlier successful deployment for skill-only recovery[\s\S]*?run: \|\n((?:          .+\n)+)/)?.[1];
+  const deploymentRecovery = verify.match(/- name: Require an earlier successful deployment for publication recovery[\s\S]*?run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(deploymentRecovery);
   const recoveryFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-deployment-recovery-'));
   try {
@@ -415,6 +482,7 @@ case "$*" in
   '-C moonhub_runner_runtime publish') module=runner_runtime ;;
   '-C moonhub_runner publish') module=runner ;;
   '-C moonhub publish') module=cli ;;
+  'update') echo 'registry-updated'; exit 0 ;;
   *) exit 90 ;;
 esac
 test -z "\${MOONCAKES_CREDENTIALS+x}"
@@ -425,9 +493,24 @@ test "\${PUBLISH_FAIL_MODULE:-}" != "$module"
 `, { mode: 0o755 });
     const scenarios = [
       { secret: '', flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'true' }, expected: 1, calls: [] },
-      { secret: credentials, flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'true' }, expected: 0, calls: ['shared-called', 'cli-called'] },
+      { secret: credentials, flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'true' }, expected: 0, calls: ['shared-called', 'registry-updated', 'cli-called'] },
       { secret: credentials, flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'false' }, expected: 0, calls: ['cli-called'] },
       { secret: credentials, flags: { PUBLISH_CLI: 'true', PUBLISH_SHARED: 'true', PUBLISH_FAIL_MODULE: 'shared' }, expected: 1, calls: ['shared-called'] },
+      {
+        secret: credentials,
+        flags: {
+          PUBLISH_RUNNER_PROTOCOL: 'true', PUBLISH_SHARED: 'true',
+          PUBLISH_RUNNER_RUNTIME: 'true', PUBLISH_RUNNER: 'true', PUBLISH_CLI: 'true',
+        },
+        expected: 0,
+        calls: [
+          'runner_protocol-called', 'registry-updated',
+          'shared-called', 'registry-updated',
+          'runner_runtime-called', 'registry-updated',
+          'runner-called', 'registry-updated',
+          'cli-called',
+        ],
+      },
     ];
     for (const scenario of scenarios) {
       const result = spawnSync('bash', ['-e', '-c', publish], { encoding: 'utf8', env: {
@@ -436,7 +519,10 @@ test "\${PUBLISH_FAIL_MODULE:-}" != "$module"
         PUBLISH_STATUS: '0', ...scenario.flags,
       } });
       assert.equal(result.status, scenario.expected, result.stdout + result.stderr);
-      assert.deepEqual(result.stdout.split('\n').filter(line => line.endsWith('-called')), scenario.calls);
+      assert.deepEqual(
+        result.stdout.split('\n').filter(line => line.endsWith('-called') || line === 'registry-updated'),
+        scenario.calls,
+      );
       assert.doesNotMatch(result.stdout + result.stderr, /fixture-secret/);
       assert.ok(!fs.existsSync(path.join(fixture, 'credentials.json')));
     }
