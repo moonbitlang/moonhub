@@ -168,7 +168,11 @@ async test "S3 live storage preserves the filesystem contract without local stag
   guard @env.get_env_var("MOONHUB_TEST_S3_CONFIG") is Some(value) else {
     return
   }
-  let config = Config::parse(@json.parse(value))
+  let directory = @fs.tmpdir(prefix="moonhub-s3-config-")
+  defer @fs.rmdir(directory, recursive=true)
+  let path = directory + "/storage.json"
+  @fs.write_file(path, value)
+  let config = Config::load(path)
   storage_test_contract(config.resolve(config.artifacts, legacy_root="unused"))
 }
 
