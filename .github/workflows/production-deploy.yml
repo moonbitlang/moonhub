@@ -10,6 +10,11 @@ on:
         required: false
         type: boolean
         default: false
+      publish_mooncakes_only:
+        description: Retry all changed module publications for an already deployed commit without redeploying
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -78,14 +83,16 @@ jobs:
           echo "::error::No successful release CI with the required image source found for $GITHUB_SHA"
           exit 1
 
-      - name: Require an earlier successful deployment for skill-only recovery
+      - name: Require an earlier successful deployment for publication recovery
         id: deployment
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_skill_only
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          (inputs.publish_skill_only == true || inputs.publish_mooncakes_only == true)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           runs=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/production-deploy.yml/runs" \
-            -f head_sha="$GITHUB_SHA" -f event=push -f status=success -F per_page=100 \
+            -f head_sha="$GITHUB_SHA" -f event=push -f status=completed -F per_page=100 \
             --jq '.workflow_runs[].id')
           while read -r run; do
             [ -n "$run" ] || continue
@@ -101,7 +108,7 @@ jobs:
 
   deploy:
     needs: verify
-    if: github.event_name == 'push' || inputs.publish_skill_only != true
+    if: github.event_name == 'push' || (inputs.publish_skill_only != true && inputs.publish_mooncakes_only != true)
     permissions:
       contents: read
       id-token: write
@@ -113,7 +120,7 @@ jobs:
   mooncakes-bump:
     name: Detect Mooncakes version bump
     needs: verify
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.publish_mooncakes_only == true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -131,6 +138,7 @@ jobs:
           node-version: '24'
       - name: Compare publishable modules with the pre-push production SHA
         id: version
+        if: github.event_name == 'push' || inputs.publish_mooncakes_only == true
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_PRODUCTION_SHA: ${{ github.event.before }}
@@ -241,7 +249,8 @@ jobs:
     if: >-
       ${{ always() && needs.verify.result == 'success' &&
           ((needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true') ||
-           (github.event_name == 'workflow_dispatch' && inputs.publish_skill_only == true &&
+           (github.event_name == 'workflow_dispatch' &&
+            (inputs.publish_skill_only == true || inputs.publish_mooncakes_only == true) &&
             needs.verify.outputs.verified-deployment == 'true')) &&
           (needs.mooncakes-bump.outputs.publish == 'true' ||
            needs.mooncakes-bump.outputs.publish_shared == 'true' ||
@@ -335,15 +344,19 @@ jobs:
           unset MOONCAKES_CREDENTIALS
           if [ "${PUBLISH_RUNNER_PROTOCOL:-false}" = true ]; then
             moon -C moonhub_runner_protocol publish
+            moon update
           fi
           if [ "${PUBLISH_SHARED:-false}" = true ]; then
             moon -C moonhub_shared publish
+            moon update
           fi
           if [ "${PUBLISH_RUNNER_RUNTIME:-false}" = true ]; then
             moon -C moonhub_runner_runtime publish
+            moon update
           fi
           if [ "${PUBLISH_RUNNER:-false}" = true ]; then
             moon -C moonhub_runner publish
+            moon update
           fi
           if [ "${PUBLISH_CLI:-false}" = true ]; then
             moon -C moonhub publish

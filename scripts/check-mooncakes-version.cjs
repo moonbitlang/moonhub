@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { appendFileSync, readFileSync } = require('node:fs');
+const { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const modules = {
   cli: { name: 'hackwaly/moonhub', directory: 'moonhub' },
   shared: { name: 'hackwaly/moonhub_shared', directory: 'moonhub_shared' },
@@ -65,7 +67,7 @@ function compareWithProduction(candidate, production, moduleName) {
 }
 
 async function checkMooncakesVersion(manifest, fetchManifest = fetch, {
-  packageChecksum, productionManifest, moduleName = modules.cli.name,
+  publishedPackageMatches, productionManifest, moduleName = modules.cli.name,
 } = {}) {
   const candidate = moduleVersion(manifest, moduleName);
   if (productionManifest !== undefined) {
@@ -85,15 +87,15 @@ async function checkMooncakesVersion(manifest, fetchManifest = fetch, {
     `Expected published version history for ${moduleName}`);
 
   const versions = history.versions.map(release => parseVersion(release?.version));
-  if (packageChecksum && versions.some(release => release.version === candidate.version)) {
+  if (publishedPackageMatches && versions.some(release => release.version === candidate.version)) {
     // A rerun can find an upload completed by an earlier attempt. Verify its bytes.
     const exact = await fetchManifest(`${manifestUrl}@${candidate.version}`, { signal: AbortSignal.timeout(15_000) });
     assert.ok(exact.ok, `Mooncakes release request failed with HTTP ${exact.status}`);
     const published = await exact.json();
     assert.ok(published?.module === moduleName && published.version === candidate.version,
       `Expected Mooncakes metadata for ${moduleName}@${candidate.version}`);
-    const checksum = packageChecksum(moduleName, candidate.version);
-    assert.ok(checksum === published.metadata?.checksum,
+    const matches = await publishedPackageMatches(moduleName, candidate.version, published.metadata?.checksum);
+    assert.ok(matches,
       `${moduleName}@${candidate.version} is already published with different package contents`);
     return { publish: false, message: `${moduleName}@${candidate.version} is already published with matching package contents` };
   }
@@ -105,6 +107,62 @@ async function checkMooncakesVersion(manifest, fetchManifest = fetch, {
   return { publish: true, message: `${moduleName}@${candidate.version} is newer than ${highest.version}, the highest published Mooncakes version` };
 }
 
+function archiveContents(archivePath) {
+  const names = execFileSync('unzip', ['-Z1', archivePath], { encoding: 'utf8' })
+    .split('\n')
+    .filter(name => name !== '' && !name.endsWith('/'))
+    .sort();
+  assert.equal(new Set(names).size, names.length, 'Mooncakes package archive contains duplicate paths');
+  const contents = new Map();
+  for (const name of names) {
+    assert.ok(!name.startsWith('/') && !name.includes('\\') && !name.includes('\0') && !name.split('/').includes('..'),
+      'Mooncakes package archive contains an invalid path');
+    const entry = execFileSync('unzip', ['-p', archivePath, name], {
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    const stream = createHash('sha256').update(entry).digest();
+    contents.set(name, { length: entry.length, digest: stream });
+  }
+  return contents;
+}
+
+function archiveContentsMatch(leftPath, rightPath) {
+  const left = archiveContents(leftPath);
+  const right = archiveContents(rightPath);
+  if (left.size !== right.size) return false;
+  for (const [name, entry] of left) {
+    const other = right.get(name);
+    if (!other || entry.length !== other.length || !entry.digest.equals(other.digest)) return false;
+  }
+  return true;
+}
+
+async function publishedPackageMatches(
+  name,
+  version,
+  registryChecksum,
+  localArchivePath,
+  fetchPackage = fetch,
+) {
+  assert.match(registryChecksum ?? '', /^[0-9a-f]{64}$/, 'Published package metadata has no valid checksum');
+  const response = await fetchPackage(`https://download.mooncakes.io/user/${name}/${version}.zip`, {
+    signal: AbortSignal.timeout(60_000),
+  });
+  assert.ok(response.ok, `Mooncakes package download failed with HTTP ${response.status}`);
+  const archive = Buffer.from(await response.arrayBuffer());
+  assert.equal(createHash('sha256').update(archive).digest('hex'), registryChecksum,
+    'Downloaded Mooncakes package does not match its registry checksum');
+
+  const directory = mkdtempSync(join(tmpdir(), 'moonhub-mooncakes-package-'));
+  const downloadedArchivePath = join(directory, 'published.zip');
+  try {
+    writeFileSync(downloadedArchivePath, archive);
+    return archiveContentsMatch(downloadedArchivePath, localArchivePath);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 async function main([mode, baseline]) {
   assert.ok(mode === undefined || ['--prepare-publish', '--check-bump', '--detect-bump'].includes(mode), 'Unknown version check mode');
   const selected = process.env.MOONHUB_MODULE || 'cli';
@@ -114,14 +172,18 @@ async function main([mode, baseline]) {
   const manifest = readFileSync(`${moduleDirectory}/moon.mod`, 'utf8');
   const productionManifest = mode === '--check-bump' || mode === '--detect-bump' ? readFileSync(baseline, 'utf8') : undefined;
   const preparePublish = mode === '--prepare-publish';
-  const packageChecksum = preparePublish ? (name, version) => {
+  const verifyPublishedPackage = preparePublish ? (name, version, registryChecksum) => {
     execFileSync('moon', ['-C', moduleDirectory, 'package'], { stdio: 'inherit' });
-    const zip = `_build/publish/${name.replace('/', '-')}-${version}.zip`;
-    return createHash('sha256').update(readFileSync(zip)).digest('hex');
+    const localArchivePath = `_build/publish/${name.replace('/', '-')}-${version}.zip`;
+    return publishedPackageMatches(name, version, registryChecksum, localArchivePath);
   } : undefined;
   const { publish, message } = mode === '--detect-bump'
     ? compareWithProduction(moduleVersion(manifest, moduleName), moduleVersion(productionManifest, moduleName), moduleName)
-    : await checkMooncakesVersion(manifest, fetch, { packageChecksum, productionManifest, moduleName });
+    : await checkMooncakesVersion(manifest, fetch, {
+      publishedPackageMatches: verifyPublishedPackage,
+      productionManifest,
+      moduleName,
+    });
   console.log(message);
   if (preparePublish || mode === '--detect-bump' || mode === '--check-bump') {
     const output = selected === 'cli' ? 'publish' : `publish_${selected}`;
@@ -136,4 +198,10 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkMooncakesVersion, modules, moduleVersion };
+module.exports = {
+  archiveContentsMatch,
+  checkMooncakesVersion,
+  modules,
+  moduleVersion,
+  publishedPackageMatches,
+};
