@@ -16,13 +16,13 @@ const script = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $env:MOONBIT_INSTALL_VERSION = '${version}'
-$env:MOON_HOME = Join-Path (Get-Location) 'moonhub-moon'
+$env:MOON_HOME = Join-Path $env:TEMP 'moonhub-moon'
 $installer = Join-Path $env:TEMP 'install-moonbit.ps1'
 Invoke-WebRequest https://cli.moonbitlang.com/install/powershell.ps1 -OutFile $installer
 & $installer
 if ($LASTEXITCODE -ne 0) { throw "MoonBit installation failed: $LASTEXITCODE" }
 
-$project = Join-Path (Get-Location) 'moonhub-core-probe'
+$project = Join-Path $env:TEMP 'moonhub-core-probe'
 New-Item -ItemType Directory $project | Out-Null
 Set-Content (Join-Path $project 'moon.mod') 'name = "moonhub/core-probe"' -Encoding utf8NoBOM
 Set-Content (Join-Path $project 'moon.pkg') 'pkgtype(kind: "executable")' -Encoding utf8NoBOM
