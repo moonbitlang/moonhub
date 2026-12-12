@@ -176,7 +176,7 @@ async fn run_native_command(
             cli_value(options, "config"),
             node=@config.env_value("MOONHUB_STORAGE_NODE").unwrap_or("node"),
             helper=@config.env_value("MOONHUB_S3_HELPER").unwrap_or(
-              "storage/s3/bridge.mjs",
+              "moonhub_server/storage/s3/bridge.mjs",
             ),
           ),
         )
