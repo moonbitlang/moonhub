@@ -62,7 +62,9 @@ int wmain(int argc, wchar_t **argv) {
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
   if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
-    if (job) CloseHandle(job); free(command); return 125;
+    if (job) CloseHandle(job);
+    free(command);
+    return 125;
   }
   // Assign atomically during creation: cancellation cannot strand an unowned
   // suspended child between CreateProcess and AssignProcessToJobObject.
