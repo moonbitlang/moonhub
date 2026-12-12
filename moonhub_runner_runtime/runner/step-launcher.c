@@ -60,6 +60,7 @@ int wmain(int argc, wchar_t **argv) {
     if (length >= 3 && script[1] == L':' &&
         (script[2] == L'/' || script[2] == L'\\')) {
       wchar_t drive = script[0];
+      if (drive >= L'A' && drive <= L'Z') drive = drive - L'A' + L'a';
       script[0] = L'/';
       script[1] = drive;
       script[2] = L'/';
