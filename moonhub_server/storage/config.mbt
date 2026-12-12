@@ -50,7 +50,7 @@ pub fn Config::parse(
 pub async fn Config::load(
   path : String,
   node~ : String = "node",
-  helper~ : String = "storage/s3/bridge.mjs",
+  helper~ : String = "moonhub_server/storage/s3/bridge.mjs",
 ) -> Config {
   let file = @fs.open(path, mode=ReadOnly)
   defer file.close()
@@ -90,7 +90,11 @@ pub fn resolve(location : String, legacy_root~ : String) -> Store raise {
   if location == "legacy-fs" {
     filesystem(legacy_root)
   } else {
-    parse_store(@json.parse(location), "node", "storage/s3/bridge.mjs")
+    parse_store(
+      @json.parse(location),
+      "node",
+      "moonhub_server/storage/s3/bridge.mjs",
+    )
   }
 }
 

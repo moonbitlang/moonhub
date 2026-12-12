@@ -7,12 +7,12 @@ async fn Store::s3_exchange(
   consume : async (@process.ReadFromProcess) -> Json,
 ) -> Json {
   @async.with_timeout(600000, () => {
-    let helper = if self.helper == "storage/s3/bridge.mjs" &&
+    let helper = if self.helper == "moonhub_server/storage/s3/bridge.mjs" &&
       !@fs.exists(self.helper) &&
-      @fs.exists("moonhub_server/storage/s3/bridge.mjs") {
+      @fs.exists("storage/s3/bridge.mjs") {
       // Moon module tests launch from moonhub_server, while the service and
       // production image launch from the repository/application root.
-      "moonhub_server/storage/s3/bridge.mjs"
+      "storage/s3/bridge.mjs"
     } else {
       self.helper
     }
