@@ -606,6 +606,16 @@ test('native CLI CI tests only native packages in each module', () => {
   assert.doesNotMatch(nativeStep, /-p hackwaly\/moonhub(?:_server)?\n/);
 });
 
+test('Development CI tests PostgreSQL 18 once and keeps deployment recovery in that job', () => {
+  const postgres = development.match(/^  postgres:\n([\s\S]+?)(?=^  frontend:)/m)?.[1];
+  assert.ok(postgres);
+  assert.match(postgres, /name: Development PostgreSQL 18 tests/);
+  assert.match(postgres, /MOONHUB_TEST_POSTGRES_VERSION: '18'/);
+  assert.match(postgres, /run: bash scripts\/postgres-backend-test\.sh[\s\S]*name: Test deployment recovery\n\s+run: node --test scripts\/deploy-script-test\.cjs/);
+  assert.doesNotMatch(postgres, /strategy:|matrix:|postgres-version:|postgres:16/);
+  assert.match(development, /needs: \[changes, linux, postgres, frontend, managed-images\]/);
+});
+
 // Application acceptance belongs to its own repository, not the product gate.
 test('required MoonHub CI does not execute openseek application workflows', () => {
   assert.doesNotMatch(ci, /openseek|MOONHUB_DESKTOP_WINDOWS_SMOKE|desktop_windows_wbtest|Dockerfile[.]build/);
