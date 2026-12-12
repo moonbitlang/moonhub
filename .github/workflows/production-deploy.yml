@@ -142,7 +142,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_PRODUCTION_SHA: ${{ github.event.before }}
+          PUBLISH_MOONCAKES_ONLY: ${{ inputs.publish_mooncakes_only }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            [ "$PUBLISH_MOONCAKES_ONLY" = true ] || exit 0
+            for output in publish publish_shared publish_runner_protocol publish_runner_runtime publish_runner; do
+              echo "$output=true" >> "$GITHUB_OUTPUT"
+            done
+            exit 0
+          fi
           cli_baseline="$RUNNER_TEMP/production-moonhub-cli.mod"
           cli_error="$RUNNER_TEMP/production-moonhub-cli.error"
           shared_baseline="$RUNNER_TEMP/production-moonhub-shared.mod"
