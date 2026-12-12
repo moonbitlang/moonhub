@@ -63,12 +63,7 @@ let services_module : @moonback.Module = Module(ctx => {
     @web_context.git_https_origin_key,
     config.get_custom(@web_context.git_https_origin_key).unwrap_or(None),
   )
-  ctx.provide(
-    @web_context.config_mirror,
-    config
-    .get_custom(@web_context.config_mirror)
-    .unwrap_or(@repository.default_mirror_config),
-  )
+  ctx.use_(mirror_dependencies_module)
   if config.get_custom(@web_context.config_repo_import) is Some(import_config) {
     ctx.provide(@web_context.config_repo_import, import_config)
   }
@@ -125,6 +120,7 @@ let git_hook_dependencies_module : @moonback.Module = Module(ctx => {
 let native_api_dependencies_module : @moonback.Module = Module(ctx => {
   ctx.use_(git_hook_dependencies_module)
   ctx.use_(diff_dependencies_module)
+  ctx.use_(mirror_dependencies_module)
   guard ctx.config().get_custom(@web_context.config_db_pool) is Some(pool) else {
     raise @domain.BadRequest(message="missing moonhub.db_pool")
   }
@@ -152,6 +148,17 @@ let native_api_dependencies_module : @moonback.Module = Module(ctx => {
   )
   ctx.use_(webhook_dependencies_module)
   ctx.use_(release_dependencies_module)
+})
+
+///|
+let mirror_dependencies_module : @moonback.Module = Module(ctx => {
+  ctx.provide(
+    @web_context.config_mirror,
+    ctx
+    .config()
+    .get_custom(@web_context.config_mirror)
+    .unwrap_or(@repository.default_mirror_config),
+  )
 })
 
 ///|

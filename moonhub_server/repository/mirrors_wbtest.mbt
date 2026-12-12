@@ -756,3 +756,101 @@ async test "mirror trust is scoped versioned and temporary host files are cleane
     assert_false(@fs.exists(root + "/credentials"))
   })
 }
+
+///|
+async test "single branch push mirrors ignore tags and other heads and preserve missing or divergent destinations" {
+  mirror_fixture((pool, root, actor, repo, config, remote) => {
+    let dir = repo.git_dir(root)
+    let url = "git@source.example:org/demo.git"
+    let id = save_fixture_mirror(
+      pool,
+      root,
+      actor,
+      repo,
+      0L,
+      0L,
+      url,
+      false,
+      false,
+      false,
+      host_keys=@test_support.test_ssh_public_key,
+    )
+    let sha = @gitops.branch_sha(dir, "master")
+    let branch = "release/stable"
+    let reference = "refs/heads/" + branch
+    ignore(@gitops.merge_git(dir, ["update-ref", reference, sha]))
+    ignore(
+      @gitops.merge_git(dir, ["tag", "-a", "version", "-m", "example", sha]),
+    )
+    ignore(
+      save_push_mirror(
+        pool,
+        root,
+        actor,
+        repo,
+        id,
+        1L,
+        url,
+        true,
+        false,
+        false,
+        branch~,
+      ),
+    )
+    assert_true(sync_next_mirror(pool, root, config))
+    assert_eq(mirror_refs(remote).trim(), "\{reference} \{sha}")
+    ignore(@gitops.merge_git(remote, ["update-ref", "refs/heads/other", sha]))
+    let zero = "0".repeat(40)
+    let unrelated = "\{zero} \{sha} refs/heads/release/other\n\{zero} \{sha} refs/tags/release/stable"
+    for phase in ["prepared", "committed"] {
+      record_received_transaction(
+        pool,
+        actor,
+        repo,
+        "a".repeat(32),
+        phase,
+        unrelated,
+      )
+    }
+    assert_false(sync_next_mirror(pool, root, config))
+    let deleted = "\{sha} \{zero} \{reference}"
+    record_received_transaction(
+      pool,
+      actor,
+      repo,
+      "b".repeat(32),
+      "prepared",
+      deleted,
+    )
+    ignore(@gitops.merge_git(dir, ["update-ref", "-d", reference]))
+    record_received_transaction(
+      pool,
+      actor,
+      repo,
+      "b".repeat(32),
+      "committed",
+      deleted,
+    )
+    assert_true(sync_next_mirror(pool, root, config))
+    assert_true(
+      push_mirror(pool, actor, repo, id).error.contains(
+        "Source branch is missing",
+      ),
+    )
+    assert_eq(@gitops.branch_sha(remote, branch), sha)
+    let tree = @gitops.merge_git(dir, ["rev-parse", "master^{tree}"])
+      .trim()
+      .to_owned()
+    let unrelated_commit = @gitops.merge_git(dir, [
+        "commit-tree", tree, "-m", "unrelated",
+      ])
+      .trim()
+      .to_owned()
+    ignore(@gitops.merge_git(dir, ["update-ref", reference, unrelated_commit]))
+    push_mirror_action(pool, root, actor, repo, id, 2L, "sync")
+    assert_true(sync_next_mirror(pool, root, config))
+    assert_eq(mirror_history(pool, actor, repo, id)[0].status, "failed")
+    assert_eq(@gitops.branch_sha(remote, branch), sha)
+    assert_eq(@gitops.branch_sha(remote, "other"), sha)
+  })
+}

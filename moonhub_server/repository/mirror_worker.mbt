@@ -4,6 +4,7 @@ priv struct MirrorJob {
   scope : RepositoryScope
   actor : @domain.CurrentUser
   url : String
+  branch : String?
   host_keys : String
   force_push : Bool
   prune : Bool
@@ -85,6 +86,7 @@ async fn claim_mirror(pool : @database.Database, id : Int64) -> MirrorJob? {
           scope,
           actor,
           url: row.get_name("url"),
+          branch: row.get_name("branch"),
           host_keys: row.get_name("host_keys"),
           force_push: row.get_name("force_push"),
           prune: row.get_name("prune"),
@@ -97,6 +99,9 @@ async fn claim_mirror(pool : @database.Database, id : Int64) -> MirrorJob? {
     )
   })
 }
+
+///|
+priv suberror MissingMirrorBranch
 
 ///|
 async fn transfer_mirror(
@@ -131,13 +136,28 @@ async fn transfer_mirror(
     ["-c", "core.hooksPath=/dev/null", "init", "--bare", stage],
     environment,
   )
-  {
+  let refspecs = {
     let lock = repository_write_lock(root, job.scope.repo)
     defer lock.close()
     require_current_scope(pool, job.scope)
     let dir = resolve_repository_dir(root, job.scope.repo)
     ignore(require_mirror_manager(pool, job.actor, job.scope.repo))
     recover_ref_events_locked(pool, job.scope, dir)
+    let refs = match job.branch {
+      Some(branch) => {
+        let reference = mirror_branch_ref(
+          dir,
+          branch,
+          job.force_push,
+          job.prune,
+        )
+        guard @gitops.branch_shas(dir, [branch]).contains(branch) else {
+          raise MissingMirrorBranch
+        }
+        [reference + ":" + reference]
+      }
+      None => ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]
+    }
     // Copy objects rather than sharing them: source GC cannot invalidate an in-flight snapshot.
     run_repository_command(
       [
@@ -152,11 +172,11 @@ async fn transfer_mirror(
         "--no-tags",
         "--",
         dir,
-        "+refs/heads/*:refs/heads/*",
-        "+refs/tags/*:refs/tags/*",
+        ..refs,
       ],
       environment,
     )
+    refs
   }
   // Recheck the current account and namespace permission immediately before external I/O.
   ignore(
@@ -204,14 +224,20 @@ async fn transfer_mirror(
     "push",
     "--porcelain",
   ]
-  if job.prune {
+  if job.branch is None && job.prune {
     args.push("--prune")
   }
   args.push("--")
   args.push(target.url)
-  let prefix = if job.force_push { "+" } else { "" }
-  args.push(prefix + "refs/heads/*:refs/heads/*")
-  args.push(prefix + "refs/tags/*:refs/tags/*")
+  for spec in refspecs {
+    args.push(
+      if job.branch is None && job.force_push {
+        "+" + spec
+      } else {
+        spec
+      },
+    )
+  }
   run_repository_command(args, environment)
 }
 
@@ -252,8 +278,8 @@ pub async fn sync_next_mirror(
     })
     ""
   } catch {
-    @domain.BadRequest(_) =>
-      "Sync failed. Check that this mirror’s public key has write access, and verify the destination’s host fingerprint and branch protection; then retry."
+    MissingMirrorBranch =>
+      "Source branch is missing or has no commit. The destination was left unchanged. Restore the branch or edit the mirror."
     _ =>
       "Sync failed. Check that this mirror’s public key has write access, and verify the destination’s host fingerprint and branch protection; then retry."
   }

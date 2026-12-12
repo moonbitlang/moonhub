@@ -5,6 +5,7 @@ async test "schema 69 timing upgrade preserves historical NULLs and repeats safe
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
+      @test_support.revert_mirror_branch_schema(client, postgres=false)
       client.batch_execute(
         (
           #|ALTER TABLE pipeline_step DROP COLUMN started_at_ms;

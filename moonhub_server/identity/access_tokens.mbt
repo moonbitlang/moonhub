@@ -159,6 +159,30 @@ pub async fn authenticate_access_token_tx(
   token : String,
   required : String,
 ) -> @domain.CurrentUser {
+  authenticate_account_tx(tx, token, required).actor
+}
+
+///|
+/// Report the credential's write capability alongside its authenticated reader.
+/// Callers must still check repository membership and management rights.
+pub async fn authenticate_account_reader(
+  pool : @database.Database,
+  token : String,
+) -> (@domain.CurrentUser, Bool) {
+  pool.with_client(client => {
+    client.with_transaction(tx => {
+      let access = authenticate_account_tx(tx, token, "read")
+      (access.actor, allows_access_permission(access, "write"))
+    })
+  })
+}
+
+///|
+async fn authenticate_account_tx(
+  tx : @database.DbTransaction,
+  token : String,
+  required : String,
+) -> AuthenticatedToken {
   guard valid_access_token(token) else {
     raise @domain.Unauthorized(message="valid access token required")
   }
@@ -166,7 +190,7 @@ pub async fn authenticate_access_token_tx(
   require_unscoped_token(access)
   require_access_permission(access, required)
   touch_access_token(tx, access)
-  access.actor
+  access
 }
 
 ///|
@@ -258,15 +282,23 @@ fn require_access_permission(
   access : AuthenticatedToken,
   required : String,
 ) -> Unit raise {
-  let permission = access.permission
-  guard permission != "git:write" &&
-    (
-      required == "read" ||
-      permission == required ||
-      (required == "write" && ["execute", "merge"].contains(permission))
-    ) else {
+  guard allows_access_permission(access, required) else {
     raise @domain.Forbidden(message="access token lacks \{required} permission")
   }
+}
+
+///|
+fn allows_access_permission(
+  access : AuthenticatedToken,
+  required : String,
+) -> Bool {
+  let permission = access.permission
+  permission != "git:write" &&
+  (
+    required == "read" ||
+    permission == required ||
+    (required == "write" && ["execute", "merge"].contains(permission))
+  )
 }
 
 ///|

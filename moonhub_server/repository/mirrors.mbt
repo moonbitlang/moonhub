@@ -2,6 +2,7 @@
 pub(all) struct PushMirror {
   id : Int64
   url : String
+  branch : String?
   public_key : String
   host_keys : String
   host_check : MirrorHostCheck?
@@ -38,6 +39,24 @@ pub async fn require_mirror_manager(
 }
 
 ///|
+// Body reads, lock acquisition, key generation and scans can all outlive
+// the account credential that started an API request.
+async fn require_mirror_write_tx(
+  tx : @database.DbTransaction,
+  actor : @domain.CurrentUser,
+  scope : RepositoryScope,
+  write_token : String?,
+) -> Unit {
+  if write_token is Some(token) {
+    let current = @identity.authenticate_access_token_tx(tx, token, "write")
+    guard current.id == actor.id &&
+      @identity.can_manage_team_tx(tx, current, scope.team_id) else {
+      raise @domain.Forbidden(message="repository owner or admin required")
+    }
+  }
+}
+
+///|
 pub async fn push_mirrors(
   pool : @database.Database,
   actor : @domain.CurrentUser,
@@ -47,12 +66,13 @@ pub async fn push_mirrors(
   pool.with_client(client => {
     client
     .query_all(
-      "SELECT m.id,m.url,m.host_keys,m.active,m.force_push,m.prune,m.version,m.status,m.attempts,m.last_error,m.last_success_at,m.next_attempt_at,COALESCE(k.public_key,'') AS public_key,c.challenge AS challenge,c.host_keys AS candidate_keys FROM repository_mirror m LEFT JOIN mirror_ssh_key k ON k.mirror_id=m.id LEFT JOIN mirror_host_check c ON c.mirror_id=m.id AND c.version=m.version AND c.url=m.url AND c.created_at>=datetime('now','-10 minutes') WHERE m.repository_id=? ORDER BY m.id",
+      "SELECT m.id,m.url,m.branch,m.host_keys,m.active,m.force_push,m.prune,m.version,m.status,m.attempts,m.last_error,m.last_success_at,m.next_attempt_at,COALESCE(k.public_key,'') AS public_key,c.challenge AS challenge,c.host_keys AS candidate_keys FROM repository_mirror m LEFT JOIN mirror_ssh_key k ON k.mirror_id=m.id LEFT JOIN mirror_host_check c ON c.mirror_id=m.id AND c.version=m.version AND c.url=m.url AND c.created_at>=datetime('now','-10 minutes') WHERE m.repository_id=? ORDER BY m.id",
       params=[scope.id],
     )
     .map(row => {
       id: row.get_name("id"),
       url: row.get_name("url"),
+      branch: row.get_name("branch"),
       public_key: row.get_name("public_key"),
       host_keys: row.get_name("host_keys"),
       host_check: (row.get_name("challenge") : String?).map(challenge => {
@@ -70,6 +90,20 @@ pub async fn push_mirrors(
       next_attempt_at: row.get_name("next_attempt_at"),
     })
   })
+}
+
+///|
+pub async fn push_mirror(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+  id : Int64,
+) -> PushMirror {
+  let mirrors = push_mirrors(pool, actor, repo)
+  guard mirrors.iter().find_first(mirror => mirror.id == id) is Some(mirror) else {
+    raise @domain.NotFound(message="mirror not found")
+  }
+  mirror
 }
 
 ///|
@@ -112,6 +146,40 @@ async fn mirror_work_root(root : String) -> String {
 }
 
 ///|
+async fn mirror_branch_ref(
+  git_dir : String,
+  branch : String,
+  force_push : Bool,
+  prune : Bool,
+) -> String {
+  guard !force_push && !prune else {
+    raise @domain.BadRequest(
+      message="Disable force updates and remote deletion for single-branch mirrors",
+    )
+  }
+  guard !branch.is_empty() &&
+    branch.length() <= 200 &&
+    !branch.contains_char('\u{0}') &&
+    !branch.has_prefix("-") &&
+    !branch.has_prefix("refs/") &&
+    branch != "HEAD" else {
+    raise @domain.BadRequest(
+      message="Enter one valid branch name, such as main",
+    )
+  }
+  let reference = "refs/heads/\{branch}"
+  let (code, _) = @gitops.merge_git_command(git_dir, [
+    "check-ref-format", reference,
+  ])
+  guard code == 0 else {
+    raise @domain.BadRequest(
+      message="Enter one valid branch name, such as main",
+    )
+  }
+  reference
+}
+
+///|
 pub async fn save_push_mirror(
   pool : @database.Database,
   root : String,
@@ -123,6 +191,8 @@ pub async fn save_push_mirror(
   active : Bool,
   force_push : Bool,
   prune : Bool,
+  branch? : String,
+  write_token? : String,
 ) -> Int64 {
   let scope = require_mirror_manager(pool, actor, repo)
   let target = parse_ssh_import_source(url.trim().to_owned())
@@ -133,6 +203,16 @@ pub async fn save_push_mirror(
   defer repository_lock.close()
   require_current_scope(pool, scope)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
+  if branch is Some(name) {
+    ignore(
+      mirror_branch_ref(
+        resolve_repository_dir(root, repo),
+        name,
+        force_push,
+        prune,
+      ),
+    )
+  }
   let inherited : String = if id != 0L {
     let previous = pool.with_client(client => {
       guard client.query_opt(
@@ -174,6 +254,7 @@ pub async fn save_push_mirror(
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   pool.with_client(client => {
     client.with_transaction(tx => {
+      require_mirror_write_tx(tx, actor, scope, write_token)
       guard tx.query_opt(
           "SELECT id FROM repository_mirror WHERE repository_id=? AND url=? AND id<>?",
           params=[scope.id, target.url, id],
@@ -196,11 +277,12 @@ pub async fn save_push_mirror(
         }
         tx
         .query_one(
-          "INSERT INTO repository_mirror(repository_id,creator_id,url,active,force_push,prune,status,host_keys) VALUES(?,?,?,?,?,?,?,?) RETURNING id",
+          "INSERT INTO repository_mirror(repository_id,creator_id,url,branch,active,force_push,prune,status,host_keys) VALUES(?,?,?,NULLIF(?,''),?,?,?,?,?) RETURNING id",
           params=[
             scope.id,
             actor.id,
             target.url,
+            branch.unwrap_or(""),
             active,
             force_push,
             prune,
@@ -215,10 +297,11 @@ pub async fn save_push_mirror(
         .get_name("id")
       } else {
         guard tx.query_opt(
-            "UPDATE repository_mirror SET creator_id=?,url=?,host_keys=?,active=?,force_push=?,prune=?,version=version+1,generation=generation+1,status=?,attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=? AND repository_id=? AND version=? RETURNING id",
+            "UPDATE repository_mirror SET creator_id=?,url=?,branch=NULLIF(?,''),host_keys=?,active=?,force_push=?,prune=?,version=version+1,generation=generation+1,status=?,attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=? AND repository_id=? AND version=? RETURNING id",
             params=[
               actor.id,
               target.url,
+              branch.unwrap_or(""),
               host_keys,
               active,
               force_push,
@@ -273,6 +356,7 @@ pub async fn push_mirror_action(
   id : Int64,
   version : Int64,
   action : String,
+  write_token? : String,
 ) -> Unit {
   let scope = require_mirror_manager(pool, actor, repo)
   let lock = mirror_lock(root, id)
@@ -283,6 +367,7 @@ pub async fn push_mirror_action(
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   pool.with_client(client => {
     client.with_transaction(tx => {
+      require_mirror_write_tx(tx, actor, scope, write_token)
       guard tx.query_opt(
           "SELECT active FROM repository_mirror WHERE id=? AND repository_id=? AND version=?",
           params=[id, scope.id, version],

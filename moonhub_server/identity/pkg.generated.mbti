@@ -20,6 +20,8 @@ pub async fn authenticate_access_token(@database.Database, String, String) -> @d
 
 pub async fn authenticate_access_token_tx(@database.DbTransaction, String, String) -> @domain.CurrentUser
 
+pub async fn authenticate_account_reader(@database.Database, String) -> (@domain.CurrentUser, Bool)
+
 pub async fn authenticate_git_token(@database.Database, String, write~ : Bool, touch~ : Bool) -> @domain.CurrentUser
 
 pub async fn authenticate_repository_token(@database.Database, String, String, @domain.RepoId) -> (@domain.CurrentUser, Int64?)

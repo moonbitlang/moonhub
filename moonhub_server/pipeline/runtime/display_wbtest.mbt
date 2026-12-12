@@ -178,6 +178,7 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
       })
     })
     pool.with_client(client => {
+      @test_support.revert_mirror_branch_schema(client)
       client.batch_execute(
         "ALTER TABLE pipeline_run DROP COLUMN finished_at_ms",
       )

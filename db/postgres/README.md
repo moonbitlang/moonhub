@@ -27,8 +27,9 @@ add `-f deploy/compose.postgres.yaml` to the project's Compose files.
 `deploy/deploy.sh` includes this overlay when the directory is configured.
 Ship the new release on the existing backend first, then perform the data
 cutover manually. Starting the Web process on an empty PostgreSQL database
-sets up the current schema and its triggers. Existing schema 68, 69 and 70 databases
-are migrated to schema 71 on service startup.
+sets up the current schema and its triggers. Existing databases on schemas 68
+through 71 upgrade to schema 72 on startup. Mirrors keep their previous full
+scope until a branch is selected.
 
 The initial PostgreSQL backend preserves existing read-modify-write ordering
 with a transaction-scoped advisory lock shared by MoonHub and the deployment
@@ -51,7 +52,7 @@ Run the PostgreSQL integration checks with `bash scripts/postgres-backend-test.s
    SQLite writers, including Web, SSH and Git hooks. Keep a full backup of the
    deployment and its Git and file stores. Create a consistent SQLite snapshot
    using SQLite's backup command. If the deployed SQLite schema is earlier
-   than 69, upgrade a separate copy with the matching MoonHub initializer
+   than 72, upgrade a separate copy with the matching MoonHub initializer
    before importing it.
 2. Create an empty PostgreSQL database owned by the MoonHub database role.
    Leave Web and SSH stopped until the migration commits. From the checkout,

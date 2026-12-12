@@ -112,6 +112,7 @@ pub async fn initialize_mirror_host(
   id : Int64,
   version : Int64,
   config : MirrorConfig,
+  write_token? : String,
 ) -> Unit {
   let scope = require_mirror_manager(pool, actor, repo)
   let lock = mirror_lock(root, id)
@@ -121,35 +122,39 @@ pub async fn initialize_mirror_host(
   require_current_scope(pool, scope)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   let url : String = pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT url FROM repository_mirror WHERE id=? AND repository_id=? AND version=? AND active=0",
-        params=[id, scope.id, version],
+    client.with_transaction(tx => {
+      require_mirror_write_tx(tx, actor, scope, write_token)
+      guard tx.query_opt(
+          "SELECT url FROM repository_mirror WHERE id=? AND repository_id=? AND version=? AND active=0",
+          params=[id, scope.id, version],
+        )
+        is Some(row) else {
+        raise @domain.BadRequest(
+          message="Save this mirror with automatic sync disabled, then initialize its destination",
+        )
+      }
+      ignore(
+        tx.execute("DELETE FROM mirror_host_check WHERE mirror_id=?", params=[
+          id,
+        ]),
       )
-      is Some(row) else {
-      raise @domain.BadRequest(
-        message="Save this mirror with automatic sync disabled, then initialize its destination",
-      )
-    }
-    row.get_name("url")
-  })
-  pool.with_client(client => {
-    ignore(
-      client.execute("DELETE FROM mirror_host_check WHERE mirror_id=?", params=[
-        id,
-      ]),
-    )
+      row.get_name("url")
+    })
   })
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   let keys = scan_mirror_host(config, parse_ssh_import_source(url))
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   pool.with_client(client => {
     // The mirror lock binds the scan to this saved destination and version.
-    ignore(
-      client.execute(
-        "INSERT INTO mirror_host_check(mirror_id,version,url,challenge,host_keys) VALUES(?,?,?,?,?) ON CONFLICT(mirror_id) DO UPDATE SET version=excluded.version,url=excluded.url,challenge=excluded.challenge,host_keys=excluded.host_keys,created_at=datetime('now')",
-        params=[id, version, url, @identity.random_hex(24), keys],
-      ),
-    )
+    client.with_transaction(tx => {
+      require_mirror_write_tx(tx, actor, scope, write_token)
+      ignore(
+        tx.execute(
+          "INSERT INTO mirror_host_check(mirror_id,version,url,challenge,host_keys) VALUES(?,?,?,?,?) ON CONFLICT(mirror_id) DO UPDATE SET version=excluded.version,url=excluded.url,challenge=excluded.challenge,host_keys=excluded.host_keys,created_at=datetime('now')",
+          params=[id, version, url, @identity.random_hex(24), keys],
+        ),
+      )
+    })
   })
 }
 
@@ -162,6 +167,7 @@ pub async fn confirm_mirror_host(
   id : Int64,
   version : Int64,
   challenge : String,
+  write_token? : String,
 ) -> Unit {
   let scope = require_mirror_manager(pool, actor, repo)
   let lock = mirror_lock(root, id)
@@ -170,9 +176,9 @@ pub async fn confirm_mirror_host(
   defer repository_lock.close()
   require_current_scope(pool, scope)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
-  ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   pool.with_client(client => {
     client.with_transaction(tx => {
+      require_mirror_write_tx(tx, actor, scope, write_token)
       guard tx.query_opt(
           "SELECT c.host_keys FROM mirror_host_check c JOIN repository_mirror m ON m.id=c.mirror_id WHERE m.id=? AND m.repository_id=? AND m.version=? AND m.active=0 AND c.version=m.version AND c.url=m.url AND c.challenge=? AND c.created_at>=datetime('now','-10 minutes')",
           params=[id, scope.id, version, challenge],

@@ -23,15 +23,19 @@ fn render_mirrors(
     assets,
     Html(b => {
       b <+
-        "<section class=\"ssh-settings mirror-settings\"><div class=\"page-heading page-heading--actions\"><div><h1>Push mirrors</h1><p class=\"muted\">Keep another remote up to date with this repository.</p></div><a class=\"button-link\" href=\"\{base}/new\">Add mirror</a></div><p>After a push or merge, MoonHub syncs all branches and tags in the background. Enabling a mirror also syncs existing refs.</p>"
+        "<section class=\"ssh-settings mirror-settings\"><div class=\"page-heading page-heading--actions\"><div><h1>Push mirrors</h1><p class=\"muted\">Keep another remote up to date with this repository.</p></div><a class=\"button-link\" href=\"\{base}/new\">Add mirror</a></div><p>Choose one branch or all branches and tags. MoonHub syncs when you enable a mirror and after a matching push or merge.</p>"
       if mirrors.is_empty() {
         b <+
           "<p class=\"ssh-keys-empty muted\">No push mirrors yet. Add an SSH destination, such as a GitHub repository, to start syncing.</p>"
       } else {
         b <+ "<ul class=\"ssh-key-list\" aria-label=\"Push mirrors\">"
         for mirror in mirrors {
+          let scope = match mirror.branch {
+            Some(branch) => "Branch " + branch + " only"
+            None => "All branches and tags"
+          }
           b <+
-            "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2><a href=\"\{base}/\{mirror.id.to_string()}\">\{mirror.url}</a></h2><span class=\"ssh-key-state\">\{mirror_status(mirror.status)}</span></div><p class=\"muted\">Branches and tags · Force updates: \{if mirror.force_push {"allowed"} else {"off"}} · Delete remote refs: \{if mirror.prune {"on"} else {"off"}}</p>"
+            "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2><a href=\"\{base}/\{mirror.id.to_string()}\">\{mirror.url}</a></h2><span class=\"ssh-key-state\">\{mirror_status(mirror.status)}</span></div><p class=\"muted\">\{scope} · Force updates: \{if mirror.force_push {"allowed"} else {"off"}} · Delete remote refs: \{if mirror.prune {"on"} else {"off"}}</p>"
           if mirror.last_success_at is Some(time) {
             b <+
               "<p class=\"muted\">Last successful sync: \{@web_ui.timestamp(time)}</p>"
@@ -90,7 +94,7 @@ fn render_mirror_form(
     assets,
     Html(b => {
       b <+
-        "<section class=\"ssh-settings ssh-settings--form mirror-settings\"><nav class=\"ssh-settings-back\" aria-label=\"Settings\"><a href=\"\{base}\">Push mirrors</a></nav><h1>\{title}</h1><p class=\"muted\">Push this repository’s branches and tags to another remote.</p>"
+        "<section class=\"ssh-settings ssh-settings--form mirror-settings\"><nav class=\"ssh-settings-back\" aria-label=\"Settings\"><a href=\"\{base}\">Push mirrors</a></nav><h1>\{title}</h1><p class=\"muted\">Choose a destination and which branches to sync.</p>"
       if error is Some(message) {
         b <+ "<p class=\"flash-error\" role=\"alert\">\{message}</p>"
       }
@@ -151,13 +155,15 @@ fn render_mirror_form(
           "<p class=\"settings-notice\">Save the destination address with automatic sync disabled before initializing it.</p>"
       }
       b <+
-        "<form class=\"form-stack\" method=\"post\" action=\"\{action}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{mirror.version.to_string()}\"><div class=\"field\"><label for=\"mirror-url\">Destination SSH URL</label><input id=\"mirror-url\" name=\"url\" type=\"text\" maxlength=\"2048\" value=\"\{mirror.url}\" placeholder=\"git@github.com:organization/repository.git\" required aria-describedby=\"mirror-url-help\"><p id=\"mirror-url-help\" class=\"muted\">Use user@host:path or ssh://user@host:port/path. Save address changes with automatic sync disabled, then initialize the destination to confirm its SSH host fingerprint.</p></div><fieldset><legend>Sync behavior</legend>"
+        "<form class=\"form-stack\" method=\"post\" action=\"\{action}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{mirror.version.to_string()}\"><div class=\"field\"><label for=\"mirror-url\">Destination SSH URL</label><input id=\"mirror-url\" name=\"url\" type=\"text\" maxlength=\"2048\" value=\"\{mirror.url}\" placeholder=\"git@github.com:organization/repository.git\" required aria-describedby=\"mirror-url-help\"><p id=\"mirror-url-help\" class=\"muted\">Use user@host:path or ssh://user@host:port/path. Save address changes with automatic sync disabled, then initialize the destination to confirm its SSH host fingerprint.</p></div>"
+      b <+
+        "<div class=\"field\"><label for=\"mirror-branch\">Sync branch (optional)</label><input id=\"mirror-branch\" name=\"branch\" type=\"text\" value=\"\{mirror.branch.unwrap_or("")}\" placeholder=\"main\" spellcheck=\"false\" aria-describedby=\"mirror-branch-help\"><p id=\"mirror-branch-help\" class=\"muted\">Leave blank to sync all branches and tags. Enter one branch name to sync only that branch. Single-branch sync excludes tags and requires both force updates and remote deletion to be off.</p></div><fieldset><legend>Sync behavior</legend>"
       for
         (name, label, help, checked) in [
           (
             "active",
             "Enable automatic sync",
-            "Queue a full sync when enabled, then sync after every push and merge.",
+            "Sync now and after each push or merge that changes the selected refs.",
             mirror.active,
           ),
           (
