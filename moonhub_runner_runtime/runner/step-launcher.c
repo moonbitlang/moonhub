@@ -52,25 +52,14 @@ int wmain(int argc, wchar_t **argv) {
   DWORD found = SearchPathW(NULL, program, NULL, 32768, executable, NULL);
   if (!found || found >= 32768) return 127;
   wchar_t script[32768];
-  wchar_t working_directory[32768];
   const wchar_t *script_arg = argv[2];
-  const wchar_t *working_directory_arg = NULL;
   if (wcscmp(program, L"pwsh.exe") != 0) {
     size_t length = wcslen(argv[2]);
     if (length >= 32768) return 125;
-    const wchar_t *separator = wcsrchr(argv[2], L'\\');
-    const wchar_t *slash = wcsrchr(argv[2], L'/');
-    if (!separator || (slash && slash > separator)) separator = slash;
-    if (separator) {
-      size_t directory_length = (size_t)(separator - argv[2]);
-      if (directory_length == 0 || directory_length >= 32768) return 125;
-      wcsncpy_s(working_directory, 32768, argv[2], directory_length);
-      wcscpy_s(script, 32768, separator + 1);
-      working_directory_arg = working_directory;
-    } else {
-      wcscpy_s(script, 32768, argv[2]);
+    wcscpy_s(script, 32768, argv[2]);
+    for (size_t i = 0; i < length; ++i) {
+      if (script[i] == L'\\') script[i] = L'/';
     }
-    if (!*script) return 125;
     script_arg = script;
   }
   size_t capacity = 2 * (wcslen(executable) + wcslen(script_arg)) + wcslen(args) + 16;
@@ -107,8 +96,7 @@ int wmain(int argc, wchar_t **argv) {
   startup.StartupInfo.hStdError = GetStdHandle(STD_ERROR_HANDLE);
   startup.lpAttributeList = attributes;
   BOOL started = CreateProcessW(executable, command, NULL, NULL, TRUE,
-      EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP, NULL, working_directory_arg,
-      &startup.StartupInfo, &child);
+      EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP, NULL, NULL, &startup.StartupInfo, &child);
   DeleteProcThreadAttributeList(attributes); free(attributes); free(command);
   if (!started) { CloseHandle(job); return 126; }
   WaitForSingleObject(child.hProcess, INFINITE);
