@@ -134,8 +134,8 @@ JavaScript Action input delivery, nested composite input isolation, nonrecursive
 values and fresh pre/main/post event files.
 
 ```sh
-moon test --strip -j 1
-node --test runner/actions/runtime.test.mjs
+node scripts/test-module.cjs moonhub_server
+node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs
 ```
 
 Scheduled triggers, dynamic matrices, environment policy and

@@ -6,9 +6,15 @@ RUN --network=none command -v groupadd && command -v useradd && command -v userm
 
 FROM base AS assets
 WORKDIR /src
-COPY moon.mod ./
-COPY web/spa/ web/spa/
-COPY web/client/ web/client/
+COPY moon.work ./
+COPY moonhub_server/moon.mod moonhub_server/moon.mod
+COPY moonhub/moon.mod moonhub/moon.mod
+COPY moonhub_shared/moon.mod moonhub_shared/moon.mod
+COPY moonhub_runner/moon.mod moonhub_runner/moon.mod
+COPY moonhub_runner_runtime/moon.mod moonhub_runner_runtime/moon.mod
+COPY moonhub_runner_protocol/moon.mod moonhub_runner_protocol/moon.mod
+COPY moonhub_server/web/spa/ moonhub_server/web/spa/
+COPY moonhub_server/web/client/ moonhub_server/web/client/
 COPY js/ js/
 WORKDIR /src/js
 RUN --network=none npm run build
@@ -17,20 +23,20 @@ FROM base AS build
 COPY . .
 COPY --from=assets /src/assets/ /src/assets/
 # Use Clang for large MoonBit-generated C translation units in release builds.
-RUN --network=none MOON_CC=clang moon build --target native --release --deny-warn -j 1 \
+RUN --network=none MOON_CC=clang moon -C moonhub_server build --target native --release --deny-warn \
     . cmd/moonhub-diff-worker
 
 # Runner and controller images compile only their standalone entry point.
 FROM base AS runner-build
 COPY . .
 RUN --network=none mkdir -p /out \
-    && cc -std=c11 -O2 -Wall -Wextra -Werror runner/step-launcher.c -o /out/moonhub-runner-step \
-    && MOON_CC=clang moon build --target native --release --deny-warn -j 1 cmd/moonhub-runner
+    && cc -std=c11 -O2 -Wall -Wextra -Werror moonhub_runner_runtime/runner/step-launcher.c -o /out/moonhub-runner-step \
+    && MOON_CC=clang moon -C moonhub_runner build --target native --release --deny-warn cmd/moonhub-runner
 
 # Offline Linux runtime checks use the same dependency base as the runner.
 FROM base AS action-runtime-check
 WORKDIR /opt/moonhub-actions
-COPY runner/actions/*.mjs ./
+COPY moonhub_runner_runtime/runner/actions/*.mjs ./
 CMD ["node", "--test", "runtime.test.mjs"]
 
 FROM base AS runner-environment
@@ -43,10 +49,10 @@ USER 10001:10001
 WORKDIR /workspace
 
 FROM runner-environment AS runner
-COPY --from=runner-build /src/_build/native/release/build/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
+COPY --from=runner-build /src/_build/native/release/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
 COPY --from=runner-build /out/moonhub-runner-step /usr/local/bin/moonhub-runner-step
 COPY --from=base /opt/moonhub-actions/node_modules /usr/local/lib/moonhub/actions/node_modules
-COPY runner/actions/*.mjs /usr/local/lib/moonhub/actions/
+COPY moonhub_runner_runtime/runner/actions/*.mjs /usr/local/lib/moonhub/actions/
 
 COPY LICENSE /usr/share/doc/moonhub/LICENSE
 COPY LICENSE /usr/share/doc/moonhub/rabbita-LICENSE
@@ -61,7 +67,7 @@ RUN groupadd --gid 10001 provider \
     && useradd --uid 10001 --gid provider --create-home provider \
     && mkdir -p /var/lib/moonhub/provider \
     && chown provider:provider /var/lib/moonhub/provider
-COPY --from=build /src/_build/native/release/build/moonhub.exe /usr/local/bin/moonhub
+COPY --from=build /src/_build/native/release/build/hackwaly/moonhub_server/moonhub_server.exe /usr/local/bin/moonhub
 COPY LICENSE /usr/share/doc/moonhub/LICENSE
 COPY LICENSE /usr/share/doc/moonhub/rabbita-LICENSE
 COPY --chmod=755 deploy/provider-entrypoint.sh /usr/local/bin/moonhub-provider-entrypoint
@@ -70,7 +76,7 @@ ENTRYPOINT ["/usr/local/bin/moonhub-provider-entrypoint"]
 
 # Standalone Docker controller. ASG users additionally supply AWS CLI.
 FROM base AS runner-controller
-COPY --from=runner-build /src/_build/native/release/build/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
+COPY --from=runner-build /src/_build/native/release/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
 COPY LICENSE /usr/share/doc/moonhub/LICENSE
 WORKDIR /var/lib/moonhub-runner
 ENTRYPOINT ["/usr/local/bin/moonhub-runner", "run"]
@@ -80,19 +86,19 @@ RUN groupadd --gid 10001 git \
     && useradd --uid 10001 --gid git --create-home --shell /bin/sh git \
     && usermod --password '*' git \
     && chown root:root /home/git
-COPY --from=build /src/_build/native/release/build/moonhub.exe /usr/local/bin/moonhub
-COPY --from=build /src/_build/native/release/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe /usr/local/bin/moonhub-diff-worker
+COPY --from=build /src/_build/native/release/build/hackwaly/moonhub_server/moonhub_server.exe /usr/local/bin/moonhub
+COPY --from=build /src/_build/native/release/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe /usr/local/bin/moonhub-diff-worker
 COPY --from=assets /src/assets/ /app/assets/
 COPY LICENSE /usr/share/doc/moonhub/rabbita-LICENSE
 COPY LICENSE /usr/share/doc/moonhub/LICENSE
 COPY db/ /app/db/
-COPY storage/s3/*.mjs /app/storage/s3/
-COPY --from=base /opt/moonhub-storage/node_modules /app/storage/s3/node_modules
+COPY moonhub_server/storage/s3/*.mjs /app/moonhub_server/storage/s3/
+COPY --from=base /opt/moonhub-storage/node_modules /app/moonhub_server/storage/s3/node_modules
 # The git service user needs to read the migrations and S3 bridge. Preserve
 # traversal on the bridge's directories and keep its scripts non-executable.
 RUN chmod -R a+rX /app/db \
-    && chmod a+rx /app /app/storage /app/storage/s3 \
-    && chmod a+r /app/storage/s3/*.mjs
+    && chmod a+rx /app /app/moonhub_server /app/moonhub_server/storage /app/moonhub_server/storage/s3 \
+    && chmod a+r /app/moonhub_server/storage/s3/*.mjs
 COPY deploy/postgres-client.cjs /app/deploy/postgres-client.cjs
 COPY --from=base /opt/moonhub-deploy/node_modules /app/deploy/node_modules
 COPY deploy/sshd_config /etc/ssh/moonhub_sshd_config

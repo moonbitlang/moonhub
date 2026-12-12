@@ -244,12 +244,12 @@ Token possession does not constitute user approval of every operation.
 Build browser assets if missing, then run:
 
 ```sh
-moon check --deny-warn
+moon -C moonhub_server check --deny-warn
 moon fmt
-moon info
+moon -C moonhub_server info
 node scripts/check-package-boundaries.cjs
-moon test --strip -j 1 web/mcp
-moon test --strip -j 1
+moon -C moonhub_server test --strip web/mcp
+node scripts/test-module.cjs moonhub_server
 ```
 
 Official specification: [base protocol](https://modelcontextprotocol.io/specification/2026-07-28/basic),

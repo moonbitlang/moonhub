@@ -89,7 +89,7 @@ async function scenario(cancel) {
     'printf \'name = "test/runner_probe"\\npreferred_target = "native"\\n\' > moon.mod',
     'printf \'pkgtype(kind: "executable")\\n\' > moon.pkg',
     'printf \'fn main { println("native-ok") }\\n\' > main.mbt',
-    'moon run --strip -j 1 .',
+    'moon run --strip .',
   ].join('\n');
   const assignment = {
     version: 1, attempt_id: '1', run_id: '1', job_id: '1', repository: 'test/probe',

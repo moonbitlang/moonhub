@@ -1,0 +1,11 @@
+import {
+  "hackwaly/moonhub_shared/diff/protocol",
+  "hackwaly/moonhub_server/diff/compute",
+  "moonbitlang/async/stdio",
+  "moonbitlang/core/json",
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")

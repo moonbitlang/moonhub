@@ -2,13 +2,17 @@
 
 ## Pre-commit Hook
 
-The tracked pre-commit hook runs these commands in this exact order and stops
-immediately if any command fails:
+The tracked pre-commit hook checks every workspace module, formats the workspace,
+then updates each module's interface files. It stops on the first command failure.
 
 ```sh
-moon check --deny-warn
+for module in moonhub_server moonhub moonhub_shared moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
+  moon -C "$module" check --deny-warn
+done
 moon fmt
-moon info
+for module in moonhub_server moonhub moonhub_shared moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
+  moon -C "$module" info
+done
 ```
 
 ### Usage Instructions

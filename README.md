@@ -1,4 +1,4 @@
-# hackwaly/moonhub
+# MoonHub
 
 Run the remote collaboration CLI from Mooncakes with a current MoonBit toolchain:
 
@@ -8,8 +8,7 @@ moonx hackwaly/moonhub/cmd/moonhub@latest --help
 
 The client supports `auth`, `repo`, `ssh-key`, `mr`, `issue`, `ci`, `inbox`, `attachment`, `webhook`,
 `secret` and `variable`. Create an access token in Account settings and see
-[CLI setup and commands](docs/cli.md). The native server executable includes
-the same client commands.
+[CLI setup and commands](docs/cli.md). The server and CLI are separate modules.
 
 AI clients can use the native [MCP 2.0 endpoint](docs/mcp.md) at `/-/mcp`
 (protocol revision 2026-07-28), authenticated with the same scoped access tokens.
@@ -175,28 +174,23 @@ Use a Git version that supports `git merge-tree --write-tree` for the full suite
 Git 2.34.1 lacks this operation; select a newer Git on `PATH` instead of skipping
 merge assertions. The reader-lock acceptance changes were validated with Git 2.48.1.
 
-### Temporary Compiler Workaround
+### Native Development
 
-Until a verified compiler fix is available, use `--strip -j 1` for native
-development builds, tests, and runs:
+The current compiler pin supports ordinary native debug builds and tests.
+MoonBit schedules test executables using the CPU capacity available to the
+process. `--strip` is optional and removes source-level debugger information
+while keeping the normal debug build's `-O0`. On this workstation, a cold full
+server build with the pinned compiler took 22.95 seconds and peaked at 2.43 GB
+RSS without `--strip`, and 20.25 seconds and 1.81 GB with it. Choose it as a
+local resource/performance setting. The build outputs were placed in separate
+temporary target directories.
 
 ```sh
-moon build --strip -j 1
-moon test --strip -j 1
+moon -C moonhub_server build
+node scripts/test-module.cjs moonhub_server
+moon -C moonhub build --target wasm cmd/moonhub
+moon -C moonhub_runner build cmd/moonhub-runner
 ```
-
-With `moonc v0.10.12+ef027fb8a` (2026-09-11), local profiling found excessive
-CPU time in the new native backend's debug-location generation. Removing only
-`-g` reduced the same cached-input code-generation step from more than 20 seconds
-to about 5 seconds. `--strip` omits source-level debugger information while
-keeping the normal debug build's `-O0`; `-j 1` limits concurrent build jobs.
-This does not change application behavior or require release mode. Type checks,
-formatting, and production release builds do not need this workaround.
-
-After upgrading MoonBit, verify that an unstripped native build and the full
-test suite complete promptly before removing `--strip` from development
-commands, the self-check script, and `AGENTS.md`. A new version alone is not
-confirmation that the issue is fixed.
 
 ### Local Server
 
@@ -217,13 +211,13 @@ to upgrade them first. See
 Use the tracked test fixture under `testdata/repos`:
 
 ```sh
-MOONHUB_DIFF_WORKER="$PWD/_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe" moon run --strip -j 1 . -- testdata/repos --assets ./assets --host 127.0.0.1 --port 8080 --root-password change-me
+MOONHUB_DIFF_WORKER="$PWD/_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe" moon run moonhub_server -- testdata/repos --assets ./assets --host 127.0.0.1 --port 8080 --root-password change-me
 ```
 
 After activating the root account, create an `alice` team and register the fixture:
 
 ```sh
-moon run --strip -j 1 . -- repo-create alice/demo --root testdata/repos --import
+moon run moonhub_server -- repo-create alice/demo --root testdata/repos --import
 ```
 
 Then open these pages in a browser:

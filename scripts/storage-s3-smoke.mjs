@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
-const require = createRequire(new URL('../storage/s3/package.json', import.meta.url));
+const require = createRequire(new URL('../moonhub_server/storage/s3/package.json', import.meta.url));
 const { S3Client, CreateBucketCommand, ListObjectsV2Command, ListMultipartUploadsCommand } = require('@aws-sdk/client-s3');
 const name = `moonhub-s3-smoke-${randomBytes(5).toString('hex')}`;
 const docker = args => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -29,7 +29,7 @@ try {
   const env = { ...process.env, AWS_ACCESS_KEY_ID: credentials.accessKeyId, AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
     AWS_SESSION_TOKEN: '', MOONHUB_TEST_S3_CONFIG: JSON.stringify(config), MOONHUB_ARTIFACT_UPSTREAM: '1', MOONHUB_CACHE_UPSTREAM: '1' };
   async function tests(args, expected) {
-    const child = spawn('moon', ['test', '--strip', '-j', '1', '--deny-warn', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('moon', ['-C', 'moonhub_server', 'test', '--strip', '--deny-warn', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk;process.stdout.write(chunk); });
     const code = await new Promise((resolve, reject) => { child.once('error', reject);child.once('close', resolve); });

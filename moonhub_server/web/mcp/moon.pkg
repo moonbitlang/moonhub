@@ -1,0 +1,28 @@
+import {
+  "hackwaly/moonhub_server/attachments",
+  "hackwaly/moonhub_server/collaboration",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/pipeline",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/ssh",
+  "hackwaly/moonhub_server/web/context" @web_context,
+  "moonbitlang/async",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/moonback",
+  "hackwaly/moonhub_server/web/dto",
+  "hackwaly/moonhub_server/pipeline/runtime",
+}
+
+import {
+  "moonbitlang/async/http",
+  "hackwaly/moonhub_server/test_support",
+  "hackwaly/moonhub_server/web/testkit" @web_testkit,
+} for "wbtest"
+
+supported_targets = "native"

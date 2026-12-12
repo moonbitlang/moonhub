@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, '..');
 const { chromium } = require(path.join(root, 'js/node_modules/playwright'));
 const review = path.join(root, '.impeccable/review/mirrors');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-mirrors-'));
-const binary = path.join(root, '_build/native/debug/build/moonhub.exe');
+const binary = path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const database = path.join(temp, 'moonhub.db');
 const password = randomBytes(24).toString('hex');
 let server, browser;

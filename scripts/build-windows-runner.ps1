@@ -14,13 +14,13 @@ $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Componen
 if (-not $vs) { throw 'Visual Studio C++ Build Tools are required' }
 Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-& moon build --target native --strip -j 1 --deny-warn cmd/moonhub-runner
+& moon -C moonhub_runner build --target native --strip --deny-warn cmd/moonhub-runner
 if ($LASTEXITCODE -ne 0) { throw 'Windows runner build failed' }
 $outputRoot = [IO.Path]::GetFullPath($Output, $root)
 if (Test-Path $outputRoot) { throw 'Output must be a new directory' }
 New-Item -ItemType Directory -Path "$outputRoot/bin", "$outputRoot/actions", "$outputRoot/licenses" | Out-Null
-Copy-Item '_build/native/debug/build/cmd/moonhub-runner/moonhub-runner.exe' "$outputRoot/bin/"
-& cl.exe /nologo /W4 /WX /O2 /MT runner/step-launcher.c "/Fe:$outputRoot/bin/moonhub-runner-step.exe" "/Fo:$outputRoot/bin/step-launcher.obj"
+Copy-Item '_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe' "$outputRoot/bin/"
+& cl.exe /nologo /W4 /WX /O2 /MT moonhub_runner_runtime/runner/step-launcher.c "/Fe:$outputRoot/bin/moonhub-runner-step.exe" "/Fo:$outputRoot/bin/step-launcher.obj"
 if ($LASTEXITCODE -ne 0) { throw 'Windows launcher build failed' }
 Remove-Item "$outputRoot/bin/step-launcher.obj"
 # Keep the host worker self-contained. Task images also install the runtime
@@ -28,10 +28,10 @@ Remove-Item "$outputRoot/bin/step-launcher.obj"
 $crt = Get-ChildItem "$env:VCToolsRedistDir/x64/Microsoft.VC*.CRT" -Directory | Select-Object -First 1
 if (-not $crt) { throw 'MSVC x64 redistributable directory is missing' }
 Copy-Item "$($crt.FullName)/*.dll" "$outputRoot/bin/"
-& npm.cmd ci --prefix runner/actions --omit=dev --ignore-scripts --no-audit --no-fund
+& npm.cmd ci --prefix moonhub_runner_runtime/runner/actions --omit=dev --ignore-scripts --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { throw 'Action dependencies failed' }
-Copy-Item runner/actions/*.mjs "$outputRoot/actions/"
-Copy-Item runner/actions/node_modules "$outputRoot/actions/" -Recurse
+Copy-Item moonhub_runner_runtime/runner/actions/*.mjs "$outputRoot/actions/"
+Copy-Item moonhub_runner_runtime/runner/actions/node_modules "$outputRoot/actions/" -Recurse
 Copy-Item LICENSE "$outputRoot/licenses/MoonHub.txt"
 Copy-Item deploy/windows/runtime.json "$outputRoot/runtime.json"
 Copy-Item deploy/windows/install-vc-runtime.ps1 $outputRoot

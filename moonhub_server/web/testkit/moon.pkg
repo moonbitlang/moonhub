@@ -1,0 +1,19 @@
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/releases",
+  "hackwaly/moonhub_server/test_support",
+  "hackwaly/moonhub_server/web",
+  "hackwaly/moonhub_server/web/context" @web_context,
+  "hackwaly/moonhub_server/web/views/repositories" @repository_views,
+  "moonbitlang/async",
+  "moonbitlang/async/http",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/moonback",
+  "moonbitlang/core/json",
+}
+
+supported_targets = "native"

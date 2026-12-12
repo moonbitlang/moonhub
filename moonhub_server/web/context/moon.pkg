@@ -1,0 +1,33 @@
+import {
+  "hackwaly/moonhub_server/releases",
+  "hackwaly/moonhub_shared/diff/protocol" @diff_protocol,
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/webhooks",
+  "hackwaly/moonhub_server/web/ui" @web_ui,
+  "moonbitlang/async",
+  "moonbitlang/async/http",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/percent",
+  "moonbitlang/core/string",
+  "moonbitlang/moonback",
+  "moonbitlang/x/crypto",
+  "moonbitlang/async/io",
+  "hackwaly/moonhub_server/pipeline/oidc",
+  "hackwaly/moonhub_server/pipeline/results",
+  "hackwaly/moonhub_server/pipeline/runtime",
+}
+
+import {
+  "moonbitstack/moondb",
+  "hackwaly/moonhub_server/collaboration",
+  "hackwaly/moonhub_server/test_support",
+  "hackwaly/moonhub_server/web/assets" @web_assets,
+  "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "moonbitlang/async/fs",
+} for "wbtest"
+
+supported_targets = "native"

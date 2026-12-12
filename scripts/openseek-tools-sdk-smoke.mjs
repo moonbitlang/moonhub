@@ -8,7 +8,7 @@ import http from 'node:http';
 import {execFileSync, spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
-const require = createRequire(new URL('../runner/actions/package.json',import.meta.url));
+const require = createRequire(new URL('../moonhub_runner_runtime/runner/actions/package.json',import.meta.url));
 const {parse} = require('yaml');
 const sha = '9e8b15a59b40b62b018e53b4b85a3bea971e1acf';
 const source = process.argv[2];

@@ -154,7 +154,7 @@ For those repositories, use a private maintenance checkout of the previous
 release: omit its four `ctx.mount` registrations for `/api/v3`, `/api/graphql`,
 ArtifactService and CacheService in `web/app.mbt`. Keep the previous release's
 validators and all browser authentication/CSRF/transfer handlers. Build with
-`moon build --strip -j 1`, bind only to `127.0.0.1`, and keep public proxies,
+`moon -C moonhub_server build --strip`, bind only to `127.0.0.1`, and keep public proxies,
 SSH services and providers stopped. This makes the existing authenticated
 transfer UI reachable without changing repository identities by hand. Never
 deploy this temporary composition as the normal public service.

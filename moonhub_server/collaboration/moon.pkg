@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/json",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/attachments",
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/repository",
+}
+
+import {
+  "hackwaly/moonhub_server/test_support",
+} for "wbtest"
+
+supported_targets = "native"

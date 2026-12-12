@@ -190,7 +190,7 @@ else process.exit(2);
         remoteImage ? 'ghcr.io/example/macos@sha256:'+'a'.repeat(64) : 'local:template',
       ];
       child = spawn(
-        path.resolve('_build/native/debug/build/cmd/moonhub-runner/moonhub-runner.exe'),
+        path.resolve('_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe'),
         [
           ...args,
           '--workspace-root',

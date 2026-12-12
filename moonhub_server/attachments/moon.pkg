@@ -1,0 +1,18 @@
+import {
+  "hackwaly/moonhub_shared/filelock",
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/repository",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/os_error",
+  "moonbitlang/async",
+  "moonbitlang/x/codec/base64",
+  "moonbitlang/x/crypto",
+}
+
+import {
+  "hackwaly/moonhub_server/test_support",
+} for "wbtest"
+
+supported_targets = "native"

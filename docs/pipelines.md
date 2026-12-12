@@ -120,7 +120,7 @@ jobs:
       - uses: moonhub/checkout@v1
       - run: |
           printf 'Testing %s from %s\n' "$TESTED_SHA" "$SOURCE_BRANCH"
-          moon test --target native --strip -j 1
+          moon -C moonhub_server test --target native --strip
 ```
 
 These fields are resolved on the server once at run creation after env
@@ -268,7 +268,7 @@ jobs:
         with:
           version: nightly
       - run: moon version --all
-      - run: moon test --target native --strip -j 1
+      - run: moon -C moonhub_server test --target native --strip
 ```
 
 Setup downloads the official installer over HTTPS from
@@ -326,7 +326,7 @@ jobs:
     runs-on: [self-hosted, linux]
     steps:
       - uses: moonhub/checkout@v1
-      - run: moon test --target native --strip -j 1
+      - run: moon -C moonhub_server test --target native --strip
 ```
 
 ```yaml
@@ -388,11 +388,11 @@ of retained Git snapshots.
 ## Acceptance
 
 ```sh
-moon test --strip -j 1 pipeline/workflow
-moon test --strip -j 1 pipeline
-moon test --strip -j 1 gitops database
+moon -C moonhub_server test --strip pipeline/workflow
+moon -C moonhub_server test --strip pipeline
+moon -C moonhub_server test --strip gitops database
 npm run build --prefix js
-moon test --strip -j 1
+moon -C moonhub_server test --strip
 node scripts/check-package-boundaries.cjs
 ```
 
@@ -595,7 +595,7 @@ and writes connection details to `_build/pipeline-logs-browser/preview.json`.
 ### Additional Acceptance
 
 ```sh
-moon test --strip -j 1 --deny-warn pipeline database web/views/pipelines web/pipeline_api
+moon -C moonhub_server test --strip --deny-warn pipeline database web/views/pipelines web/pipeline_api
 ```
 
 Tests exercise production bearer-vs-cookie authentication, a simulated HTTP
@@ -768,7 +768,9 @@ Native execution and real HTTP integration tests need the system C compiler but
 no Docker daemon:
 
 ```sh
-moon test --strip -j 1 --deny-warn runner pipeline web/views/pipelines web/pipeline_api
+moon -C moonhub_runner_runtime test --strip --deny-warn runner
+moon -C moonhub_runner test --strip --deny-warn provider
+moon -C moonhub_server test --strip --deny-warn pipeline web/views/pipelines web/pipeline_api
 ```
 
 Built-in checkout and older runners download a tar snapshot of the pinned commit.
@@ -958,7 +960,7 @@ The provider smoke test uses a real provider binary and mock HTTP/Docker
 adapters:
 
 ```sh
-moon build --strip -j 1 --deny-warn
+moon -C moonhub_server build --strip --deny-warn
 node scripts/provider-smoke.cjs
 ```
 
@@ -1019,10 +1021,10 @@ under `.tmp/self-check-moon/` when necessary, verifies it, and passes the select
 before calling the script. Neither path changes the production checkout.
 
 The script initializes the Mooncakes index and dependencies, then runs
-`moon check --deny-warn`, `moon fmt` and `moon info` in order. It rejects modified,
+per-module `moon check --deny-warn`, `moon fmt` and per-module `moon info` in order. It rejects modified,
 added or deleted MoonBit inputs and interfaces, checks package boundaries, runs
 script regressions, builds frontend assets, and runs native tests and builds
-with `--strip -j 1`. Each stage reports progress and has a deadline; failure
+with `--strip`. Each stage reports progress and has a deadline; failure
 stops later stages. The GitHub job has a 40-minute timeout. Production deployment
 and Docker SSH smoke run separately from this script.
 

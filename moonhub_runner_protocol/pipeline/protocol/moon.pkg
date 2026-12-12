@@ -1,0 +1,8 @@
+import {
+  "hackwaly/moonhub_runner_protocol/pipeline/environment",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+supported_targets = "native"

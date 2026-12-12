@@ -156,13 +156,13 @@ schema 38 using a historical release; see [database
 compatibility](../db/README.md).
 
 ~~~sh
-moon check --deny-warn
+moon -C moonhub_server check --deny-warn
 moon fmt
-moon info
-moon test --strip -j 1
+moon -C moonhub_server info
+node scripts/test-module.cjs moonhub_server
 node scripts/check-package-boundaries.cjs
 npm run build --prefix js
-moon build --strip -j 1
+moon -C moonhub_server build --strip
 node scripts/webhooks-smoke.cjs
 ~~~
 

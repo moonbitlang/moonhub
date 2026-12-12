@@ -1,0 +1,14 @@
+import {
+  "hackwaly/moonhub_runner_runtime/runner/platform",
+  "hackwaly/moonhub_runner_runtime/runner",
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol" @runner_protocol,
+  "moonbitlang/core/argparse",
+  "moonbitlang/core/json",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/stdio",
+  "moonbitlang/async/signal",
+}
+
+supported_targets = "native"

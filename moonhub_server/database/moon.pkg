@@ -1,0 +1,21 @@
+import {
+  "moonbitlang/async",
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/core/env",
+  "moonbitlang/async/fs",
+  "moonbitstack/moondb",
+  "moonbitstack/moonsqlite" @sqlite,
+  "moonbit-community/postgres/client" @pgclient,
+  "moonbit-community/postgres/pgpool",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+import {
+  "hackwaly/moonhub_server/mail",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/test_support",
+} for "wbtest"
+
+supported_targets = "native"

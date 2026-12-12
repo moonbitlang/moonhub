@@ -1,0 +1,20 @@
+import {
+  "hackwaly/moonhub_shared/filelock",
+  "hackwaly/moonhub_shared/diff/protocol" @diff_protocol,
+  "moonbitlang/x/crypto",
+  "moonbitlang/async",
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/os_error",
+  "moonbitlang/async/process",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
+  "moonbitlang/core/json",
+}
+
+import {
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/test_support",
+} for "wbtest"
+
+supported_targets = "native"

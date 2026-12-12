@@ -8,7 +8,8 @@ const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const version = fs.readFileSync(path.join(root, 'moon.mod'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)[1];
+const moduleRoot = path.join(root, 'moonhub');
+const version = fs.readFileSync(path.join(moduleRoot, 'moon.mod'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)[1];
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-wasm-'));
 const token = 'mh_' + randomBytes(32).toString('hex');
 const tokenFile = path.join(temp, 'token');
@@ -25,8 +26,8 @@ const native = process.argv.includes('--native');
 const published = native ? undefined : process.env.MOONHUB_CLI_PACKAGE;
 const runtime = native ? 'Native' : 'Wasm';
 const executable = published || path.join(root, native
-  ? '_build/native/debug/build/cmd/moonhub/moonhub.exe'
-  : '_build/wasm/debug/build/cmd/moonhub/moonhub.wasm');
+  ? '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe'
+  : '_build/wasm/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.wasm');
 const requests = [];
 let repositoryReads = 0;
 let revokedAt = null;

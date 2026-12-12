@@ -7,7 +7,7 @@ import http from 'node:http';
 import {execFileSync,spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
-const {parse}=createRequire(new URL('../runner/actions/package.json',import.meta.url))('yaml');
+const {parse}=createRequire(new URL('../moonhub_runner_runtime/runner/actions/package.json',import.meta.url))('yaml');
 const sha='62a6fba1dccf92c98d4b3c26f5dcf12a5788a8b5',source=path.resolve(process.argv[2] || '.tmp/openseek-source.git');
 const image=process.env.MOONHUB_WINDOWS_BUILD_IMAGE || 'moonhub:build-windows-2025';
 const docker=(...args)=>execFileSync('docker.exe',['--host','npipe:////./pipe/docker_engine',...args],{encoding:'utf8',timeout:120000,maxBuffer:4194304}).trim();

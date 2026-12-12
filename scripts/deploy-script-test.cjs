@@ -14,12 +14,16 @@ try {
   fs.mkdirSync(path.join(root, 'bin'));
   fs.copyFileSync(path.join(__dirname, '../deploy/deploy.sh'), path.join(root, 'deploy/deploy.sh'));
   for (const file of ['package.json', 'package-lock.json', 'recovery.sh', 'recovery.jq', 'base-image.sh', 'base.Dockerfile', 'configure-apt.sh', 'install-moonbit.sh', 'shared-build.sh', 'active-attempts.cjs', 'buildkitd.toml', 'compose.oidc.yaml', 'compose.storage.yaml', 'compose.storage-aws.yaml']) fs.copyFileSync(path.join(__dirname, '../deploy', file), path.join(root, 'deploy', file));
-  for (const file of ['moon.mod', 'moon.pkg', '.dockerignore']) fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
+  for (const file of ['moon.work', '.dockerignore']) fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
+  for (const moduleDirectory of ['moonhub', 'moonhub_server', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']) {
+    fs.mkdirSync(path.join(root, moduleDirectory), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, '..', moduleDirectory, 'moon.mod'), path.join(root, moduleDirectory, 'moon.mod'));
+  }
   for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(__dirname, '../js', file), path.join(root, 'js', file));
-  fs.mkdirSync(path.join(root, 'runner/actions'), { recursive: true });
-  for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(__dirname, '../runner/actions', file), path.join(root, 'runner/actions', file));
-  fs.mkdirSync(path.join(root, 'storage/s3'), { recursive: true });
-  for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(__dirname, '../storage/s3', file), path.join(root, 'storage/s3', file));
+  fs.mkdirSync(path.join(root, 'moonhub_runner_runtime/runner/actions'), { recursive: true });
+  for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(__dirname, '../moonhub_runner_runtime/runner/actions', file), path.join(root, 'moonhub_runner_runtime/runner/actions', file));
+  fs.mkdirSync(path.join(root, 'moonhub_server/storage/s3'), { recursive: true });
+  for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(__dirname, '../moonhub_server/storage/s3', file), path.join(root, 'moonhub_server/storage/s3', file));
   fs.writeFileSync(path.join(root, '.gitignore'), 'bin/\nbackups/\n*.log\ndeploy/deploy.env\nsecret\n');
   const git = args => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
   git(['init', '-q']);

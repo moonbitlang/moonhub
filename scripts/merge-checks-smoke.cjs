@@ -13,7 +13,7 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.join(_
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, '_build/merge-checks-smoke');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-merge-checks-'));
-const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/moonhub.exe');
+const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const database = path.join(temp, 'moonhub.db');
 const env = { ...process.env, DB_PATH: database, MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
 const password = randomBytes(24).toString('hex');
@@ -144,7 +144,7 @@ async function main() {
   fs.mkdirSync(path.join(temp, 'repos'));
   fs.cpSync(path.join(root, 'db'), path.join(temp, 'db'), { recursive: true });
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
-  execFileSync('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', path.join(root, 'runner/step-launcher.c'), '-o', path.join(temp, 'step-launcher')]);
+  execFileSync('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', path.join(root, 'moonhub_runner_runtime/runner/step-launcher.c'), '-o', path.join(temp, 'step-launcher')]);
   const listener = net.createServer();
   await new Promise((resolve, reject) => { listener.once('error', reject); listener.listen(0, '127.0.0.1', resolve); });
   port = listener.address().port;

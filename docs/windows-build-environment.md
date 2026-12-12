@@ -164,7 +164,7 @@ cleanup must succeed before the test removes its resources.
 Run the same acceptance on a dedicated Windows build host after building the
 image and preparing the single-commit source repository above:
 
-    moon test --build-only --strip -j 1 web/pipeline_api/desktop_windows_wbtest.mbt
+    moon -C moonhub_server test --build-only --strip web/pipeline_api/desktop_windows_wbtest.mbt
     $env:MOONHUB_DESKTOP_WINDOWS_SMOKE = '1'
     $env:MOONHUB_OPENSEEK_SOURCE = "$pwd/.tmp/openseek-source.git"
     node scripts/run-native-test.cjs _build/native/debug/test/web/pipeline_api/pipeline_api.whitebox_test.exe desktop_windows_wbtest.mbt

@@ -1,0 +1,32 @@
+import {
+  "hackwaly/moonhub_shared/diff/protocol" @diff_protocol,
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/collaboration",
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/web/assets" @web_assets,
+  "moonbitlang/moonback",
+  "hackwaly/moonhub_server/web/spa",
+  "moonbit-community/cmark/cmark",
+  "moonbit-community/cmark/cmark_html",
+  "moonbit-community/cmark/cmark_renderer",
+  "moonbit-community/cmark/char" @cmark_char,
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/html",
+  "moonbitlang/async/io",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
+  "hackwaly/moonhub_server/test_support",
+  "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "moonbitlang/async",
+  "moonbitlang/async/http",
+  "moonbitlang/core/json",
+} for "wbtest"
+
+supported_targets = "native"
+
+warnings = "-alert_experimental"

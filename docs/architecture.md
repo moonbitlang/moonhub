@@ -1,16 +1,26 @@
 # Package Architecture
 
-The root package contains only the command-line interface and process entry
-point. `moon run --strip -j 1 . -- ...` and the deployed executable path are
-unchanged.
+The workspace contains six modules. `moonhub` publishes the standalone client,
+`moonhub_server` contains the server and administration entry point,
+`moonhub_shared` contains shared domain types, `moonhub_runner_protocol`
+contains runner wire/data protocols, `moonhub_runner_runtime` executes leased
+jobs, and `moonhub_runner` contains provider/controller services and the runner
+executable. The CLI does not depend on server or runner modules.
 
 ## Responsibilities
 
 | Package | Owns |
 | --- | --- |
-| `domain` | Shared account/repository identities, name and path validation, public errors and diagnostic redaction |
-| `cli` | Remote collaboration commands, HTTP client, private credential storage and terminal output; no database or Web dependency |
-| `cmd/moonhub` | Standalone remote CLI entry point for native builds and Wasm execution through `moonx` |
+| `moonhub_shared/domain` | Shared account/repository identities, name and path validation, public errors and diagnostic redaction |
+| `moonhub_shared/diff/protocol` | Shared versioned diff worker/data protocol and resource limits |
+| `moonhub_runner_protocol/pipeline/*` | Action, environment and runner wire protocols shared with server services |
+| `moonhub_runner_runtime/runner` | Single-job process execution, downloaded JavaScript/composite actions, bounded streaming logs, lease watchdog, cancellation and HTTP protocol client |
+| `moonhub_runner_runtime/runner/cli` | Single-assignment execution CLI used by the runner executable and server administration commands |
+| `moonhub_runner_runtime/runner/platform` | OS detection, safe paths, minimal OS environment and private Windows directory ACLs |
+| `moonhub_runner/cmd/moonhub-runner` | Standalone provider/controller and worker executable |
+| `moonhub_runner/provider` | Standalone Docker/ASG controllers, local Tart VM workers, config synchronization and execution cleanup |
+| `moonhub/cli` | Remote collaboration commands, HTTP client, private credential storage and terminal output; no database or Web dependency |
+| `moonhub/cmd/moonhub` | Standalone remote CLI entry point for native builds and Wasm execution through `moonx` |
 | `config` | Environment loading and primitive configuration parsing |
 | `releases` | Repository versions, immutable published assets, fs/S3 locations and cleanup journals; no Pipeline or Web dependency |
 | `storage` | Backend-neutral object storage, filesystem and S3 adapters, bounded streams and integrity checks; no business, database or Web dependency |
@@ -18,28 +28,22 @@ unchanged.
 | `filelock` | Ownership of open lock files, shared/exclusive acquisition, timeout/cancellation cleanup and explicit idempotent release; only async filesystem dependencies |
 | `gitops` | Git reads, bounded merge operations, revision parsing and safe lock paths with repository timeout policy |
 | `git_transport` | Shared Git process protections, receive hook input, and authenticated user HTTP receive hooks |
-| `diff/protocol` | Versioned worker/data protocol and resource limits; no Git, Web or database dependency |
 | `diff/compute` | Pure MoonDiff calculation and original-file coordinate projection |
-| `cmd/moonhub-diff-worker` | One-request isolated diff executable; protocol IO and pure calculation only |
+| `moonhub_server/cmd/moonhub-diff-worker` | One-request isolated diff executable; protocol IO and pure calculation only |
 | `identity` | Login sessions, accounts, personal namespaces, teams, invitations and profiles |
 | `mail` | Delivery settings, transactional outbox claiming and delivery worker |
 | `repository` | Repository authorization, registration, provisioning/import jobs, SSH endpoint configuration, durable ref-update events, recovery, outbound push mirrors, settings and repository file cleanup |
 | `attachments` | Repository-scoped image/file metadata, filesystem storage, inline image conversion, transactional references and durable attachment file cleanup |
 | `webhooks` | Repository webhook configuration, signed delivery, leased retries and history; push capture belongs to repository and event projections to database triggers |
 | `collaboration` | Issues, merge requests, reviews, scoped queries, branch rules, versioned check requirements, review requests, transactional notifications and workers |
-| `pipeline/actions` | Shared action-reference, path and input-name validation; no execution, database or Web dependency |
-| `pipeline/environment` | Shared Linux environment definitions, immutable-image validation and actual userspace checks; core packages only |
+| `moonhub_runner_protocol/pipeline/actions` | Shared action-reference, path and input-name validation; no execution, database or Web dependency |
+| `moonhub_runner_protocol/pipeline/environment` | Shared Linux environment definitions, immutable-image validation and actual userspace checks; core packages only |
 | `pipeline/workflow` | Bounded GitHub Actions workflow subset, normalized definitions and validation; no database or Web dependency |
 | `pipeline` | Manual creation/reruns, workflow discovery, push/release/schedule trigger consumption and MR check orchestration, trusted job Git receive transport; composes atomic Runtime and Results snapshots |
 | `pipeline/runtime` | Run records and queries, transactional snapshots, providers, scheduling, leases, steps, logs, bounded job reports, source delivery and dependency grants, secrets/variables, owned named checks and live Job API authorization |
 | `pipeline/results` | Artifact/Cache credentials, RPCs, capabilities, block/object storage, quotas, downloads and cleanup |
 | `pipeline/oidc` | Optional issuer configuration, live execution credentials, claims, bounded signing, discovery and JWKS |
-| `pipeline/protocol` | Versioned runner request/response types and limits; no database or HTTP dependency |
-| `provider` | Standalone Docker/ASG controllers, local Tart VM workers, config synchronization and execution cleanup; no database or Web dependency |
-| `runner/platform` | OS detection, safe paths, minimal OS environment and private Windows directory ACLs; no database or Web dependency |
-| `runner/cli` | Shared single-assignment CLI for the standalone and legacy executable |
-| `cmd/moonhub-runner` | Independent runner executable; no Web server or database dependencies |
-| `runner` | Single-job process execution, downloaded JavaScript/composite actions, bounded streaming logs, lease watchdog, cancellation and HTTP protocol client; no database or Web dependency |
+| `moonhub_runner_protocol/pipeline/protocol` | Versioned runner request/response types and limits; no database or HTTP dependency |
 | `ssh` | SSH keys, authentication, Git transport and trusted receive hook entry points |
 | `web` | Application composition, dependency providers and server lifecycle |
 | `web/api/native` | Complete native v1 REST module, native credentials, DTOs, attachment Markdown and HTTP tests |
@@ -51,8 +55,8 @@ unchanged.
 | `web/mcp` | Stateless MCP 2026-07-28 HTTP transport, tool catalog, business-service adapters and HTTP tests |
 | `web/context` | Typed dependency keys, request/session context, authentication, CSRF and request validation |
 | `web/ui` | Shared page layout, navigation, reusable presentation and HTML/page-response negotiation |
-| `web/spa` | Serializable authorized page trees, trusted-template adapter and shared Rabbita document view; native and JS |
-| `web/client` | Browser-only Rabbita state, page subscriptions and hydration entry point |
+| `moonhub_server/web/spa` | Serializable authorized page trees, trusted-template adapter and shared Rabbita document view; native and JS |
+| `moonhub_server/web/client` | Browser-only Rabbita state, page subscriptions and hydration entry point |
 | `web/assets` | Asset manifest, asset tags and static file serving |
 | `web/views/*` | Feature-specific routes, request handling, rendering and HTTP tests |
 | `test_support` | Disposable database/Git fixtures, mock import transport and SMTP server |
@@ -100,16 +104,25 @@ initialization](../db/README.md).
 
 ## Dependency Direction
 
-`domain`, `config` and `filelock` have no local package dependencies. `database`
-and `gitops` depend on `domain`; `gitops` also uses `filelock`. `identity` and
+`moonhub_shared` exports `domain`, `diff/protocol` and `filelock`. `moonhub`
+depends on shared. `moonhub_server` uses shared types, runner protocols and
+`moonhub_runner` provider services. The server launches the standalone runner
+for job execution instead of embedding its runtime commands.
+`moonhub_runner_runtime` depends on `moonhub_runner_protocol`, while
+`moonhub_runner` depends on runtime, protocol and shared. `moonhub_runner_protocol`
+is independent of both application modules. `config`
+and `filelock` have no local package dependencies. `database` and `gitops`
+depend on shared `domain`; `gitops` also uses `filelock`. `identity` and
 `mail` use `database` and `domain`.
 `repository` composes identity, database, Git and configuration services;
 `collaboration` builds on repository authorization. `ssh` uses repository and
 collaboration services. `web` is the outer application adapter.
 
 `pipeline/workflow` depends only on `pipeline/actions`, `pipeline/environment`,
-`moonbit-community/yaml` and core packages. Protocol, provider and runner share
-the environment package without database or Web dependencies.
+`moonbit-community/yaml` and core packages. Protocol, provider and runtime share
+the environment package without Web dependencies. The runner runtime owns task
+execution. The runner module owns provider/controller lifecycle and composes the
+runtime for standalone operation.
 `pipeline → pipeline/results → pipeline/runtime` is the production service
 direction. Orchestration may also call Runtime directly; OIDC depends on Runtime.
 None of the three service packages may import orchestration, even in tests.
@@ -138,11 +151,12 @@ secrets/variables forms and authorized durable downloads. Artifact and Cache RPC
 and signed blob routes remain independent of browser authentication, while
 durable download links require repository read access; see
 [Artifact v4](artifact-v4.md). The independent
-`runner` package executes assigned shell steps
-and JavaScript/composite actions. The `provider` package owns Docker/ASG
-controllers and workers plus the local Tart backend; `runner/cli` owns single-assignment execution arguments,
-and `cmd/moonhub-runner` is the standalone entry point. The root package retains
-the legacy CLI entry points. The default Web/SSH services do not include a
+`moonhub_runner_runtime/runner` package executes assigned shell steps and
+JavaScript/composite actions. `moonhub_runner/provider` owns Docker/ASG
+controllers and workers plus the local Tart backend.
+`moonhub_runner/cmd/moonhub-runner` is the standalone runner and provider entry
+point. Server administration retains local runner and provider commands.
+`moonhub_server` owns the server and administration command entry point. The default Web/SSH services do not include a
 provider; use the dedicated Compose overlay or standalone controller. See
 [Pipeline operation](pipelines.md).
 
@@ -332,16 +346,21 @@ the repository lock. Mirror network transfers release the repository lock after
 taking their local snapshot.
 
 The browser rendering boundary is described in [frontend architecture](frontend.md).
-`web/spa` has no business or HTTP dependency. It holds only presentation data;
-`web/client` never imports server or business packages. Existing feature templates
+`moonhub_server/web/spa` has no business or HTTP dependency. It holds only presentation data;
+`moonhub_server/web/client` never imports business service packages. Existing feature templates
 remain server-owned during migration, while both initial rendering and later
 navigation use the same Rabbita document view. Both targets use the published
-Rabbita version declared in `moon.mod`, including its public attribute escape hatch.
+Rabbita version declared in `moonhub_server/moon.mod`, including its public attribute escape hatch.
 
 Rendering functions retain explicit page data arguments. DI is confined to
 initialization, not used as a global service locator inside business code.
 
 ## Tests
+
+For package subsets, run `moon -C <module> test --strip <package paths>`.
+Package paths are relative to the selected module, so runner protocol packages
+are tested from `moonhub_runner_protocol` and server orchestration packages
+from `moonhub_server`.
 
 The `filelock` suite runs on Linux, macOS and Windows. Unix tests retain a libc
 `dup()` descriptor and require immediate independent acquisition after the lock
@@ -359,21 +378,19 @@ the repository before completing secret form and JSON submissions. Python 3
 supplies the fixture's control-lock holder; no external SSH server or service is
 required.
 
-Each production package owns its tests. Run the entire suite or a single
-package from the module root:
+Each production package owns its tests. Run a module's native suite with:
 
 ```sh
-npm ci --prefix runner/actions --ignore-scripts
-node --test runner/actions/runtime.test.mjs
+npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts
+node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs
 npm ci --prefix js
 npm run build --prefix js
-moon test --strip -j 1
-moon test --strip -j 1 identity
-moon test --strip -j 1 repository
-moon test --strip -j 1 collaboration
-moon test --strip -j 1 web
-moon test --strip -j 1 web/views/issues
-moon test --strip -j 1 web/views/repositories
+node scripts/test-module.cjs moonhub_server
+node scripts/test-module.cjs moonhub_shared
+node scripts/test-module.cjs moonhub_runner_protocol
+node scripts/test-module.cjs moonhub_runner_runtime
+node scripts/test-module.cjs moonhub_runner
+node scripts/test-module.cjs moonhub
 ```
 
 The frontend build generates the ignored `assets/` directory and icon CSS.
@@ -386,10 +403,11 @@ loopback ports. Tests retain existing authorization, migration, concurrency,
 recovery and error-redaction coverage, plus DI failure/isolation checks and
 typed query pagination coverage.
 
-Before committing, run `moon check --deny-warn`, `moon fmt`, and `moon info`, in
-that order. Review the generated `.mbti` and formatting changes, then run the
-tests and the package-boundary check. The tracked pre-commit hook enforces the
-three-command sequence; see [hook setup and index safety](../.githooks/README.md).
+Before committing, run `moon check --deny-warn` in each workspace module, then
+`moon fmt`, followed by `moon info` in each module. Review the generated `.mbti`
+and formatting changes, then run the tests and the package-boundary check. The
+tracked pre-commit hook enforces this sequence; see
+[hook setup and index safety](../.githooks/README.md).
 
 Collaboration owns review requests, subscriptions, event fan-out and Inbox
 queries. Database triggers create notifications and optional email outbox rows

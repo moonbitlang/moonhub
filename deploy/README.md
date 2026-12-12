@@ -792,7 +792,12 @@ migration. Upgrade Web and SSH together; database migrations and trusted receive
 hooks require matching executables. Rollback restores the matching backup.
 
 ```sh
-moon test --strip -j 1
+node scripts/test-module.cjs moonhub_server
+node scripts/test-module.cjs moonhub_shared
+node scripts/test-module.cjs moonhub_runner_protocol
+node scripts/test-module.cjs moonhub_runner_runtime
+node scripts/test-module.cjs moonhub_runner
+node scripts/test-module.cjs moonhub
 bash scripts/docker-smoke.sh
 node scripts/deploy-script-test.cjs
 node scripts/recovery-e2e.cjs
@@ -800,10 +805,9 @@ node scripts/recovery-e2e.cjs
 
 Tests run separately from Docker image builds, through the commands above or
 [GitHub CI](../docs/github-ci.md). Build browser assets before local Web tests
-as described in the root README. Run checks before deploying a revision; a
-successful image build is not a test result. Native tests use the temporary
-[compiler workaround](../README.md#temporary-compiler-workaround).
-Production image builds retain `moon build --target native --release --deny-warn`
+as described in the root README. Run checks before deploying a revision. A
+successful image build is not a test result.
+Production image builds retain module-scoped `moon -C moonhub_server build --target native --release --deny-warn`
 and the C launcher's compiler warnings as errors.
 
 The smoke test builds the image and uses a uniquely named Compose project,

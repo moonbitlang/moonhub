@@ -1,0 +1,24 @@
+import {
+  "hackwaly/moonhub_runner_protocol/pipeline/environment",
+  "hackwaly/moonhub_runner_runtime/runner/platform",
+  "hackwaly/moonhub_runner_protocol/pipeline/actions",
+  "moonbitlang/core/debug",
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/process",
+  "moonbitlang/async/http",
+  "moonbitlang/core/env",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+
+import {
+  "hackwaly/moonhub_runner_runtime/test_support",
+} for "wbtest"
+
+supported_targets = "native"
+
+options(
+  "native-stub": [ "native.c" ],
+)

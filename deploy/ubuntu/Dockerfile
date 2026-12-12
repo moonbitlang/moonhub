@@ -5,7 +5,7 @@ FROM docker:27.5.1-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1
 FROM node:24-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6 AS action-dependencies
 RUN node -p 'require("node:tls").rootCertificates.join("\n")' > /tmp/moonhub-apt-ca.pem
 WORKDIR /opt/moonhub-actions
-COPY runner/actions/package.json runner/actions/package-lock.json ./
+COPY moonhub_runner_runtime/runner/actions/package.json moonhub_runner_runtime/runner/actions/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 # Each supported version uses the corresponding Ubuntu userspace.
@@ -40,7 +40,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=node20 /usr/local/bin/node /opt/actions/node20/bin/node
 COPY --from=action-dependencies /opt/moonhub-actions/node_modules /usr/local/lib/moonhub/actions/node_modules
-COPY --chmod=0644 runner/actions/*.mjs /usr/local/lib/moonhub/actions/
+COPY --chmod=0644 moonhub_runner_runtime/runner/actions/*.mjs /usr/local/lib/moonhub/actions/
 ENV PATH=/opt/moon/bin:/usr/local/bin:/usr/bin:/bin
 LABEL io.moonhub.runner.environment="ubuntu-${UBUNTU_VERSION}"
 
@@ -51,25 +51,13 @@ ENV MOON_HOME=/opt/moon
 COPY deploy/install-moonbit.sh /tmp/install-moonbit.sh
 RUN sh /tmp/install-moonbit.sh "$MOONBIT_VERSION" && chmod -R a+rX /opt/moon
 WORKDIR /src
-COPY moon.mod ./
-# Retain root-version pins, resolving only this binary's two direct modules.
-# Web/database/email dependencies do not belong to the standalone runner.
-RUN node -e 'const fs=require("fs"); const source=fs.readFileSync("moon.mod","utf8"); fs.writeFileSync("moon.mod",source.replace(/import \{[^}]*\}/,block => block.split("\n").filter(line => !line.includes("@") || /"moonbitlang\/(async|x)@/.test(line)).join("\n")));' \
-    && moon update && moon tree --package > /dev/null
-COPY cmd/moonhub-runner/ cmd/moonhub-runner/
-COPY filelock/ filelock/
-COPY provider/ provider/
-COPY runner/ runner/
-COPY pipeline/protocol/ pipeline/protocol/
-COPY pipeline/environment/ pipeline/environment/
-COPY pipeline/actions/ pipeline/actions/
-# The standalone source slice intentionally excludes database/Web test fixtures.
-RUN node -e 'const fs=require("fs"),path=require("path"); function visit(dir){ for(const item of fs.readdirSync(dir,{withFileTypes:true})){ const file=path.join(dir,item.name); if(item.isDirectory()) visit(file); else if(item.name==="moon.pkg") fs.writeFileSync(file,fs.readFileSync(file,"utf8").replace(/import\s*\{[^}]*\}\s*for\s*"(?:wbtest|test)"/g,"")); }} for(const dir of ["cmd","filelock","provider","runner","pipeline"]) visit(dir);' \
-    && moon build --strip -j 1 --deny-warn cmd/moonhub-runner \
-    && cc -std=c11 -O2 -Wall -Wextra -Werror runner/step-launcher.c -o /src/step-launcher
+COPY . .
+RUN moon update && node scripts/resolve-dependencies.cjs
+RUN MOON_CC=clang moon -C moonhub_runner build --deny-warn cmd/moonhub-runner \
+    && cc -std=c11 -O2 -Wall -Wextra -Werror moonhub_runner_runtime/runner/step-launcher.c -o /src/step-launcher
 
 FROM environment AS runner
-COPY --from=native-build /src/_build/native/debug/build/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
+COPY --from=native-build /src/_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
 COPY --from=native-build /src/step-launcher /usr/local/bin/moonhub-runner-step
 COPY --from=native-build /opt/moon /opt/moon
 COPY LICENSE /usr/share/doc/moonhub/LICENSE

@@ -1,0 +1,15 @@
+import {
+  "hackwaly/moonhub_shared/domain",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/os_error",
+  "moonbitlang/core/json",
+  "moonbitlang/moonback",
+}
+
+import {
+  "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "moonbitlang/async",
+  "moonbitlang/async/http",
+} for "wbtest"
+
+supported_targets = "native"

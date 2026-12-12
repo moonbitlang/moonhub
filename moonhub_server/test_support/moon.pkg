@@ -1,0 +1,12 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/env",
+  "hackwaly/moonhub_server/database",
+  "moonbitlang/async/fs",
+  "hackwaly/moonhub_server/gitops",
+  "moonbitlang/async/process",
+  "hackwaly/moonhub_server/repository",
+  "moonbitlang/async/socket",
+}
+
+supported_targets = "native"

@@ -42,7 +42,7 @@ not start the full Linux job.
 `.github/workflows/ci.yml` runs on pushes to `codex/release/**` using the candidate SHA.
 `Self-check` selects Node 24, installs the exact MoonBit pin and runs
 `node scripts/self-check.cjs`. The script runs the checks, native tests and build
-with `--strip -j 1`, followed by storage, Docker and runner lifecycle integration
+with `--strip`, followed by storage, Docker and runner lifecycle integration
 tests. `Docker SSH` builds the Linux AMD64 Web/SSH, runner and controller images
 from the candidate's Git archive with the same Bake recipe as production. It
 loads those images into the CI runner's local Docker store, tests HTTP and Git
@@ -109,13 +109,16 @@ bypass. `Development required` protects `development`. `CI required` protects
 from `development`. It also requires the Mooncakes version check and ECR
 publication when enabled.
 
-The `Mooncakes version` job compares the candidate's `moon.mod` with the file
-on `production`. An unchanged version passes without querying Mooncakes. A
-version change must increase [SemVer precedence](https://semver.org/spec/v2.0.0.html)
-over the production version and every published version of `hackwaly/moonhub`,
-including yanked releases. The check fails if the histories required for that
-comparison cannot be read or validated. Bump `moon.mod` on `development` when
-you intend to publish a new CLI package.
+The `Mooncakes version` job compares all publishable CLI, shared and runner
+modules with their production versions and Mooncakes histories. The root
+`moon.mod` remains a migration baseline for the first CLI release after the
+initial module split. Runner protocol, runtime and provider modules use a
+`0.0.0` baseline when absent from production. A changed module version must increase
+[SemVer precedence](https://semver.org/spec/v2.0.0.html) over production and
+every published version, including yanked releases. Publication follows the
+dependency order `moonhub_runner_protocol`, `moonhub_shared`,
+`moonhub_runner_runtime`, `moonhub_runner`, then `moonhub`.
+Bump the relevant module manifest when its package contents need a new release.
 
 1. Pin the current `development` commit on a new release branch. Replace the
    example name with a unique release name.
@@ -143,7 +146,7 @@ you intend to publish a new CLI package.
 4. Verify GitHub marked the PR as merged with that SHA. The `Production deployment`
    workflow finds successful release CI for that exact SHA and invokes SSM.
    Confirm `MOONHUB_DEPLOY_OK:SHA` and matching Web/SSH health and revision labels.
-   When `moon.mod` bumped, also confirm `Publish to Mooncakes` succeeded.
+   When a publishable module version changed, also confirm `Publish to Mooncakes` succeeded.
    See [deployment operations](../deploy/github-cd.md).
 
 If a deployment succeeded but skill publication was skipped because its version
@@ -195,7 +198,10 @@ Historical MRs and Issues remain available on MoonHub.
 ## Verification
 
 Run `actionlint .github/workflows/*.yml`, then the
-repository's `moon check --deny-warn`, `moon fmt`, `moon info` sequence.
+repository's per-module `moon check --deny-warn`, `moon fmt`, and per-module
+`moon info` sequence. Native development builds and tests use the module test
+selector described in the root README. `--strip` remains an optional local
+speed setting with the pinned compiler.
 `node --test scripts/github-ci-test.cjs` executes the aggregate shell gate for
 all 4,096 combinations of success/failure/cancelled/skipped results, checks deployment
 conditions across events, refs and repositories, checks exact-SHA release

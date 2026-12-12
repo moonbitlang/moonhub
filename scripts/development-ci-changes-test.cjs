@@ -9,6 +9,7 @@ const { classifyChangedFiles, classifyDiff, moonModOnlyChanges } = require('./de
 test('a version-only moon.mod change skips every expensive development job', () => {
   const run = (_command, args) => {
     if (args[1] === '--name-only') return 'moon.mod\n';
+    if (args.at(-1) === 'moon.mod') return 'diff --git a/moon.mod b/moon.mod\n-version = "0.1.1"\n+version = "0.1.2"\n';
     return '-version = "0.1.1"\n+version = "0.1.2"\n';
   };
   assert.equal(moonModOnlyChanges('base', 'head', run), true);
@@ -49,6 +50,18 @@ test('source areas select only their related jobs', () => {
 
 test('dependency changes in moon.mod run all consumers', () => {
   assert.deepEqual(classifyChangedFiles(['moon.mod'], { moonModDependencyChange: true }), {
+    linux: true, postgres: true, frontend: true, managedImages: true,
+  });
+});
+
+test('workspace module dependency changes run every consumer while version-only module bumps are skipped', () => {
+  assert.deepEqual(classifyChangedFiles(['moonhub/moon.mod'], { moonModDependencyChange: true }), {
+    linux: true, postgres: true, frontend: true, managedImages: true,
+  });
+  assert.deepEqual(classifyChangedFiles(['moonhub_shared/moon.mod'], { moonModDependencyChange: false }), {
+    linux: false, postgres: false, frontend: false, managedImages: false,
+  });
+  assert.deepEqual(classifyChangedFiles(['moon.work'], { moonModDependencyChange: true }), {
     linux: true, postgres: true, frontend: true, managedImages: true,
   });
 });

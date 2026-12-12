@@ -12,7 +12,7 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 const root = path.resolve(__dirname, '..');
-const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/moonhub.exe');
+const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const baseline = process.env.MOONHUB_BASELINE_BINARY;
 const samples = baseline ? 20 : 1;
 const measureBrowser = process.env.MOONHUB_BENCHMARK_BROWSER === '1';
@@ -123,7 +123,7 @@ async function fixture(label, executable) {
   const env = {
     ...process.env, DB_PATH: path.join(temporary, 'moonhub.db'), MOONHUB_BIN: executable,
     MOONHUB_REPO_ROOT: repos, MOONHUB_HOOKS_PATH: hooks, MAIL_OUTBOX_DIR: path.join(temporary, 'mail'),
-    MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER || path.join(root, '_build/native/debug/build/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
+    MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
     GIT_SSH_VARIANT: 'simple',
   };
   const traceArgs = ['-f', '-ttt', '-T', '-y', '-e', 'trace=flock,execve'];

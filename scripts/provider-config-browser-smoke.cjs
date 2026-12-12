@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, '..');
 const output = path.join(root, '_build', 'provider-config-browser');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-provider-config-'));
 const password = randomBytes(24).toString('hex');
-const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/moonhub.exe');
+const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'), MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
 let server, browser, controller, keep = false;
 let controllerOutput = '';
@@ -161,7 +161,7 @@ else if (args[0] === 'autoscaling' && args[1] === 'describe-auto-scaling-groups'
 } else throw Error('Unexpected AWS command: '+args.slice(0,2).join(' '));
 if (result !== null) console.log(JSON.stringify(result));
 `, { mode: 0o700 });
-  const runnerBinary = process.env.MOONHUB_RUNNER_BINARY || path.join(root, '_build/native/debug/build/cmd/moonhub-runner/moonhub-runner.exe');
+  const runnerBinary = process.env.MOONHUB_RUNNER_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe');
   const controllerState = path.join(temp, 'controller');
   controller = spawn(runnerBinary, [
     'run', '--server', base, '--allow-http', '--name', 'dind', '--mode', 'asg', '--linux-ci',

@@ -2,7 +2,13 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { appendFileSync, readFileSync } = require('node:fs');
-const moduleName = 'hackwaly/moonhub';
+const modules = {
+  cli: { name: 'hackwaly/moonhub', directory: 'moonhub' },
+  shared: { name: 'hackwaly/moonhub_shared', directory: 'moonhub_shared' },
+  runner_protocol: { name: 'hackwaly/moonhub_runner_protocol', directory: 'moonhub_runner_protocol' },
+  runner_runtime: { name: 'hackwaly/moonhub_runner_runtime', directory: 'moonhub_runner_runtime' },
+  runner: { name: 'hackwaly/moonhub_runner', directory: 'moonhub_runner' },
+};
 
 function manifestField(manifest, field) {
   const matches = [...manifest.matchAll(new RegExp(`^[ \\t]*${field}[ \\t]*=[ \\t]*"([^"\\r\\n]+)"[ \\t]*(?://[^\\r\\n]*)?$`, 'gm'))];
@@ -41,12 +47,12 @@ function compareVersions(left, right) {
   return left.prerelease.length - right.prerelease.length;
 }
 
-function moduleVersion(manifest) {
+function moduleVersion(manifest, moduleName) {
   assert.equal(manifestField(manifest, 'name'), moduleName, 'Unexpected module name in moon.mod');
   return parseVersion(manifestField(manifest, 'version'));
 }
 
-function compareWithProduction(candidate, production) {
+function compareWithProduction(candidate, production, moduleName) {
   const unchanged = candidate.version === production.version;
   assert.ok(unchanged || compareVersions(candidate, production) > 0,
     `${moduleName}@${candidate.version} must have higher SemVer precedence than production version ${production.version}`);
@@ -58,16 +64,21 @@ function compareWithProduction(candidate, production) {
   };
 }
 
-async function checkMooncakesVersion(manifest, fetchManifest = fetch, { packageChecksum, productionManifest } = {}) {
-  const candidate = moduleVersion(manifest);
+async function checkMooncakesVersion(manifest, fetchManifest = fetch, {
+  packageChecksum, productionManifest, moduleName = modules.cli.name,
+} = {}) {
+  const candidate = moduleVersion(manifest, moduleName);
   if (productionManifest !== undefined) {
-    const bump = compareWithProduction(candidate, moduleVersion(productionManifest));
+    const bump = compareWithProduction(candidate, moduleVersion(productionManifest, moduleName), moduleName);
     if (!bump.publish) return bump;
   }
 
   // Query the public manifest used by `moon view --versions`, including yanked releases.
   const manifestUrl = `https://mooncakes.io/api/v0/manifest/${moduleName}`;
   const response = await fetchManifest(manifestUrl, { signal: AbortSignal.timeout(15_000) });
+  if (response.status === 404 && moduleName !== modules.cli.name) {
+    return { publish: true, message: `${moduleName}@${candidate.version} is the first Mooncakes release` };
+  }
   assert.ok(response.ok, `Mooncakes manifest request failed with HTTP ${response.status}`);
   const history = await response.json();
   assert.ok(history?.module === moduleName && Array.isArray(history.versions) && history.versions.length > 0,
@@ -96,19 +107,26 @@ async function checkMooncakesVersion(manifest, fetchManifest = fetch, { packageC
 
 async function main([mode, baseline]) {
   assert.ok(mode === undefined || ['--prepare-publish', '--check-bump', '--detect-bump'].includes(mode), 'Unknown version check mode');
-  const manifest = readFileSync('moon.mod', 'utf8');
+  const selected = process.env.MOONHUB_MODULE || 'cli';
+  assert.ok(Object.hasOwn(modules, selected), `Unknown MoonHub module ${selected}`);
+  if (mode === '--prepare-publish') execFileSync('moon', ['work', 'sync'], { stdio: 'inherit' });
+  const { name: moduleName, directory: moduleDirectory } = modules[selected];
+  const manifest = readFileSync(`${moduleDirectory}/moon.mod`, 'utf8');
   const productionManifest = mode === '--check-bump' || mode === '--detect-bump' ? readFileSync(baseline, 'utf8') : undefined;
   const preparePublish = mode === '--prepare-publish';
   const packageChecksum = preparePublish ? (name, version) => {
-    execFileSync('moon', ['package'], { stdio: 'inherit' });
+    execFileSync('moon', ['-C', moduleDirectory, 'package'], { stdio: 'inherit' });
     const zip = `_build/publish/${name.replace('/', '-')}-${version}.zip`;
     return createHash('sha256').update(readFileSync(zip)).digest('hex');
   } : undefined;
   const { publish, message } = mode === '--detect-bump'
-    ? compareWithProduction(moduleVersion(manifest), moduleVersion(productionManifest))
-    : await checkMooncakesVersion(manifest, fetch, { packageChecksum, productionManifest });
+    ? compareWithProduction(moduleVersion(manifest, moduleName), moduleVersion(productionManifest, moduleName), moduleName)
+    : await checkMooncakesVersion(manifest, fetch, { packageChecksum, productionManifest, moduleName });
   console.log(message);
-  if (preparePublish || mode === '--detect-bump') appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publish}\n`);
+  if (preparePublish || mode === '--detect-bump' || mode === '--check-bump') {
+    const output = selected === 'cli' ? 'publish' : `publish_${selected}`;
+    appendFileSync(process.env.GITHUB_OUTPUT, `${output}=${publish}\n`);
+  }
 }
 
 if (require.main === module) {
@@ -118,4 +136,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkMooncakesVersion };
+module.exports = { checkMooncakesVersion, modules, moduleVersion };

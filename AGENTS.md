@@ -12,13 +12,17 @@ You can browse and install extra skills here:
   blackbox test files (ending in `_test.mbt`) and whitebox test files (ending in
   `_wbtest.mbt`).
 
-- In the toplevel directory, there is a `moon.mod` file listing module
-  metadata.
+- The root `moon.work` contains six modules: `moonhub_server`, `moonhub`,
+  `moonhub_shared`, `moonhub_runner`, `moonhub_runner_runtime`, and
+  `moonhub_runner_protocol`. Each module has its own `moon.mod` manifest in
+  its directory.
 
 ## Package Boundaries
 
-- See `docs/architecture.md` for package responsibilities and dependency
-  direction. Keep the root package limited to the CLI and process entry point.
+- See `docs/architecture.md` for module responsibilities and dependency
+  direction. The CLI is independent of the server and shares domain types
+  through `moonhub_shared`. The server consumes the runner protocol, runtime,
+  and provider modules.
 - Business packages must not import Web packages or Moonback, including in tests.
 - Group Web features under `web/views/<feature>`. Each package owns its routes,
   rendering and HTTP tests; related list/detail/edit pages belong together.
@@ -57,17 +61,46 @@ You can browse and install extra skills here:
   change does not bring the visible changes to the external package users, it is
   typically a safe refactoring.
 
-- Temporarily use `moon build --strip -j 1`, `moon test --strip -j 1`, and
-  `moon run --strip -j 1 . -- ...` for native development. The 2026-09-11
-  compiler (`moonc v0.10.12+ef027fb8a`) spends excessive CPU time generating
-  native debug locations; `--strip` avoids that path while retaining `-O0`.
-  Do not retry long-running unstripped builds or switch to release mode as a
-  workaround. See README.md for evidence and the removal criteria. Keep this
-  policy until a compiler update has been verified to fix the issue.
+- `--strip` is optional for native development builds and tests. The current
+  pin is `moonc v1.0.0-rc2+ca74ebe6d`. It keeps the normal debug build's `-O0`
+  while omitting source-level debugger information. See README.md for a cold
+  build time and peak-memory comparison.
 
-- Run `moon test --strip -j 1` to check tests pass. MoonBit supports snapshot
-  testing; when changes affect outputs, run `moon test --strip -j 1 --update`
-  to refresh snapshots.
+- Run a module's complete native test suite with
+  `node scripts/test-module.cjs <module>`. The script selects native packages
+  from Moon's resolved graph, and Moon uses the CPU capacity available to the
+  test process. Use `node scripts/test-module.cjs <module> --update` when
+  snapshot outputs need to change.
+
+- Keep the CPU-contention regression in `moonhub_server/gitops` genuinely
+  CPU-bound. It verifies that the event loop and unrelated Git work continue
+  while a child process consumes CPU, then verifies timeout and cancellation
+  reap it. Synchronize through a fresh PID file for each child, and never use
+  a stale PID or a fixed short sleep as a startup signal. When contention makes
+  unrelated short-deadline tests flaky, improve those tests' synchronization
+  or budget. Do not restore global `-j 1`. Check whether Moon supports a local
+  package-level concurrency option before changing runner-wide parallelism.
+
+- Preserve existing workspace build artifacts when benchmarking compiler
+  options. Use separate new `--target-dir` directories for comparable builds.
+
+- For complete workspace-member test runs, use `scripts/test-module.cjs`.
+  It resolves the module graph and selects all native packages, excluding
+  packages that declare JS-only support. Package-prefix selectors end in `/`
+  when they should include descendant packages. Keep module checks, Wasm CLI
+  package tests and package-boundary checks in the self-check sequence.
+
+- When moving a module directory, update runtime-relative paths used by the
+  executable and deployment image as well as source paths in scripts and docs.
+  The S3 bridge default follows the server source path and its container copy
+  path must match. Refresh the renderer and deployment path tests with these
+  moves.
+
+- Mooncakes version checks and production publishing cover `moonhub`,
+  `moonhub_shared`, `moonhub_runner_protocol`, `moonhub_runner_runtime` and
+  `moonhub_runner`. Publish in dependency order, starting with runner protocol,
+  then shared types, runner runtime, runner/provider and CLI. Server is a
+  workspace module and is not published.
 
 - Prefer `assert_eq` or `assert_true(pattern is Pattern(...))` for results that
   are stable or very unlikely to change. For snapshot tests that record
@@ -125,7 +158,7 @@ supported). Verify fetch and push URLs before pushing; remove obsolete MoonHub
 push URLs from local clones. Do not use a remote with multiple push destinations.
 
 Build browser assets before Web tests, run the checks above, relevant tests with
-`--strip -j 1`, and the package-boundary check when imports change. Review and
+`--strip`, and the package-boundary check when imports change. Review and
 stage only intended changes. Write PR descriptions to a UTF-8 temporary file and
 use `gh pr create --base development --body-file /absolute/path/to/description.md`.
 Verify the created PR and report its URL. Attach the PR to the chat when a

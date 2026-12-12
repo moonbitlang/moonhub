@@ -118,6 +118,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       publish: ${{ steps.version.outputs.publish }}
+      publish_shared: ${{ steps.version.outputs.publish_shared }}
+      publish_runner_protocol: ${{ steps.version.outputs.publish_runner_protocol }}
+      publish_runner_runtime: ${{ steps.version.outputs.publish_runner_runtime }}
+      publish_runner: ${{ steps.version.outputs.publish_runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -125,16 +129,68 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - name: Compare moon.mod with the pre-push production SHA
+      - name: Compare publishable modules with the pre-push production SHA
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_PRODUCTION_SHA: ${{ github.event.before }}
         run: |
-          baseline="$RUNNER_TEMP/production-moon.mod"
-          gh api "repos/$GITHUB_REPOSITORY/contents/moon.mod?ref=$PREVIOUS_PRODUCTION_SHA" \
-            -H 'Accept: application/vnd.github.raw+json' > "$baseline"
-          node scripts/check-mooncakes-version.cjs --detect-bump "$baseline"
+          cli_baseline="$RUNNER_TEMP/production-moonhub-cli.mod"
+          cli_error="$RUNNER_TEMP/production-moonhub-cli.error"
+          shared_baseline="$RUNNER_TEMP/production-moonhub-shared.mod"
+          shared_error="$RUNNER_TEMP/production-moonhub-shared.error"
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/contents/moonhub/moon.mod?ref=$PREVIOUS_PRODUCTION_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > "$cli_baseline" 2> "$cli_error"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if grep -q 'HTTP 404' "$cli_error"; then
+              gh api "repos/$GITHUB_REPOSITORY/contents/moon.mod?ref=$PREVIOUS_PRODUCTION_SHA" \
+                -H 'Accept: application/vnd.github.raw+json' > "$cli_baseline"
+            else
+              cat "$cli_error" >&2
+              exit "$status"
+            fi
+          fi
+          MOONHUB_MODULE=cli node scripts/check-mooncakes-version.cjs --detect-bump "$cli_baseline"
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/contents/moonhub_shared/moon.mod?ref=$PREVIOUS_PRODUCTION_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > "$shared_baseline" 2> "$shared_error"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if grep -q 'HTTP 404' "$shared_error"; then
+              printf 'name = "hackwaly/moonhub_shared"\nversion = "0.0.0"\n' > "$shared_baseline"
+            else
+              cat "$shared_error" >&2
+              exit "$status"
+            fi
+          fi
+          MOONHUB_MODULE=shared node scripts/check-mooncakes-version.cjs --detect-bump "$shared_baseline"
+          for module in runner_protocol runner_runtime runner; do
+            case "$module" in
+              runner_protocol) directory=moonhub_runner_protocol; name=hackwaly/moonhub_runner_protocol ;;
+              runner_runtime) directory=moonhub_runner_runtime; name=hackwaly/moonhub_runner_runtime ;;
+              runner) directory=moonhub_runner; name=hackwaly/moonhub_runner ;;
+            esac
+            baseline="$RUNNER_TEMP/production-$module.mod"
+            error="$RUNNER_TEMP/production-$module.error"
+            set +e
+            gh api "repos/$GITHUB_REPOSITORY/contents/$directory/moon.mod?ref=$PREVIOUS_PRODUCTION_SHA" \
+              -H 'Accept: application/vnd.github.raw+json' > "$baseline" 2> "$error"
+            status=$?
+            set -e
+            if [ "$status" -ne 0 ]; then
+              if grep -q 'HTTP 404' "$error"; then
+                printf 'name = "%s"\nversion = "0.0.0"\n' "$name" > "$baseline"
+              else
+                cat "$error" >&2
+                exit "$status"
+              fi
+            fi
+            MOONHUB_MODULE=$module node scripts/check-mooncakes-version.cjs --detect-bump "$baseline"
+          done
 
   mooncakes-skill-bump:
     name: Detect Mooncakes skill version bump
@@ -188,6 +244,10 @@ jobs:
            (github.event_name == 'workflow_dispatch' && inputs.publish_skill_only == true &&
             needs.verify.outputs.verified-deployment == 'true')) &&
           (needs.mooncakes-bump.outputs.publish == 'true' ||
+           needs.mooncakes-bump.outputs.publish_shared == 'true' ||
+           needs.mooncakes-bump.outputs.publish_runner_protocol == 'true' ||
+           needs.mooncakes-bump.outputs.publish_runner_runtime == 'true' ||
+           needs.mooncakes-bump.outputs.publish_runner == 'true' ||
            needs.mooncakes-skill-bump.outputs.publish == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -218,25 +278,51 @@ jobs:
       - name: Prepare release and recheck version
         id: release
         env:
-          PUBLISH_MODULE: ${{ needs.mooncakes-bump.outputs.publish }}
+          PUBLISH_CLI: ${{ needs.mooncakes-bump.outputs.publish }}
+          PUBLISH_SHARED: ${{ needs.mooncakes-bump.outputs.publish_shared }}
+          PUBLISH_RUNNER_PROTOCOL: ${{ needs.mooncakes-bump.outputs.publish_runner_protocol }}
+          PUBLISH_RUNNER_RUNTIME: ${{ needs.mooncakes-bump.outputs.publish_runner_runtime }}
+          PUBLISH_RUNNER: ${{ needs.mooncakes-bump.outputs.publish_runner }}
         shell: bash
         run: |
-          if [ "$PUBLISH_MODULE" = true ]; then
-            moon update
-          fi
           mkdir "$RUNNER_TEMP/mooncakes-source"
           git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/mooncakes-source"
-          if [ "$PUBLISH_MODULE" != true ]; then
-            echo 'publish=false' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           cd "$RUNNER_TEMP/mooncakes-source"
-          node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
+          if [ "$PUBLISH_CLI" = true ] || [ "$PUBLISH_SHARED" = true ] || \
+             [ "$PUBLISH_RUNNER_PROTOCOL" = true ] || [ "$PUBLISH_RUNNER_RUNTIME" = true ] || \
+             [ "$PUBLISH_RUNNER" = true ]; then
+            moon update
+          fi
+          if [ "${PUBLISH_RUNNER_PROTOCOL:-false}" = true ]; then
+            MOONHUB_MODULE=runner_protocol node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
+          fi
+          if [ "${PUBLISH_SHARED:-false}" = true ]; then
+            MOONHUB_MODULE=shared node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
+          fi
+          if [ "${PUBLISH_RUNNER_RUNTIME:-false}" = true ]; then
+            MOONHUB_MODULE=runner_runtime node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
+          fi
+          if [ "${PUBLISH_RUNNER:-false}" = true ]; then
+            MOONHUB_MODULE=runner node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
+          fi
+          if [ "${PUBLISH_CLI:-false}" = true ]; then
+            MOONHUB_MODULE=cli node "$GITHUB_WORKSPACE/scripts/check-mooncakes-version.cjs" --prepare-publish
+          fi
       - name: Publish module
-        if: steps.release.outputs.publish == 'true'
+        if: >-
+          steps.release.outputs.publish == 'true' ||
+          steps.release.outputs.publish_shared == 'true' ||
+          steps.release.outputs.publish_runner_protocol == 'true' ||
+          steps.release.outputs.publish_runner_runtime == 'true' ||
+          steps.release.outputs.publish_runner == 'true'
         working-directory: ${{ runner.temp }}/mooncakes-source
         env:
           MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
+          PUBLISH_CLI: ${{ steps.release.outputs.publish }}
+          PUBLISH_SHARED: ${{ steps.release.outputs.publish_shared }}
+          PUBLISH_RUNNER_PROTOCOL: ${{ steps.release.outputs.publish_runner_protocol }}
+          PUBLISH_RUNNER_RUNTIME: ${{ steps.release.outputs.publish_runner_runtime }}
+          PUBLISH_RUNNER: ${{ steps.release.outputs.publish_runner }}
         run: |
           if [ -z "$MOONCAKES_CREDENTIALS" ]; then
             echo '::error::Set the MOONCAKES_CREDENTIALS secret in the production environment'
@@ -247,7 +333,21 @@ jobs:
           install -m 600 /dev/null "$credentials"
           printf '%s' "$MOONCAKES_CREDENTIALS" > "$credentials"
           unset MOONCAKES_CREDENTIALS
-          moon publish
+          if [ "${PUBLISH_RUNNER_PROTOCOL:-false}" = true ]; then
+            moon -C moonhub_runner_protocol publish
+          fi
+          if [ "${PUBLISH_SHARED:-false}" = true ]; then
+            moon -C moonhub_shared publish
+          fi
+          if [ "${PUBLISH_RUNNER_RUNTIME:-false}" = true ]; then
+            moon -C moonhub_runner_runtime publish
+          fi
+          if [ "${PUBLISH_RUNNER:-false}" = true ]; then
+            moon -C moonhub_runner publish
+          fi
+          if [ "${PUBLISH_CLI:-false}" = true ]; then
+            moon -C moonhub publish
+          fi
       - name: Check published skill version
         id: skill-release
         if: needs.mooncakes-skill-bump.outputs.publish == 'true'

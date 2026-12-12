@@ -10,7 +10,7 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="Downloaded tzdataYYYYx.tar.gz")
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / "identity/time_zones.mbt")
+    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / "moonhub_server/identity/time_zones.mbt")
     args = parser.parse_args()
     names = {"UTC"}
     with tarfile.open(args.archive) as archive:

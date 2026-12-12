@@ -1,0 +1,38 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub/cli"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const CLI_VERSION : String = "0.1.3"
+
+pub fn contextual_help(String) -> String
+
+pub async fn execute(ArrayView[String]) -> Int32
+
+pub async fn request(String, String, String, @json.Json?, allow_http? : Bool, raw_body? : Bytes) -> @json.Json
+
+pub async fn run(ArrayView[String]) -> Int32
+
+pub fn terminal_text(String, multiline? : Bool) -> String
+
+pub fn validate_server(String, Bool) -> String raise CliError
+
+// Errors
+pub suberror CliError {
+  Invalid(String)
+  Rejected(Int32, String, String)
+  InvalidResponse
+  InvalidHttpResponse(Int32)
+  TimedOut
+  WatchTimedOut
+  StaleWatchVersion
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits

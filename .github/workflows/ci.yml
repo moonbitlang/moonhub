@@ -189,9 +189,15 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "$pwd/.tmp/windows-runner/bin;$pwd/.tmp/windows-runner/pwsh;$pwd/.tmp/windows-runner/git/cmd;$pwd/.tmp/windows-runner/git/usr/bin;$env:PATH"
-          moon test --target native --strip -j 1 --deny-warn filelock runner/platform provider
-          if ($LASTEXITCODE -ne 0) { throw 'Platform tests failed' }
-          node --test runner/actions/runtime.windows.test.mjs
+          moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform runner
+          if ($LASTEXITCODE -ne 0) { throw 'Runner runtime tests failed' }
+          moon -C moonhub_runner test --target native --strip --deny-warn provider cmd/moonhub-runner
+          if ($LASTEXITCODE -ne 0) { throw 'Runner provider tests failed' }
+          moon -C moonhub_runner_protocol test --target native --strip --deny-warn pipeline/protocol pipeline/environment pipeline/actions
+          if ($LASTEXITCODE -ne 0) { throw 'Runner protocol tests failed' }
+          moon -C moonhub_shared test --target native --strip --deny-warn filelock
+          if ($LASTEXITCODE -ne 0) { throw 'Shared module tests failed' }
+          node --test moonhub_runner_runtime/runner/actions/runtime.windows.test.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Action runtime tests failed' }
           node scripts/windows-launcher-test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Process cleanup tests failed' }
@@ -266,9 +272,12 @@ jobs:
           python3 scripts/build-macos-runner.py
       - name: Test native runtime and prepared-slot lifecycle
         run: |
-          moon build --strip -j 1 --deny-warn cmd/moonhub-runner
-          moon test --strip -j 1 --deny-warn filelock runner/platform provider pipeline/protocol
-          node --test runner/actions/runtime.test.mjs scripts/macos-guest-test.mjs
+          moon -C moonhub_runner build --strip --deny-warn cmd/moonhub-runner
+          moon -C moonhub_runner_runtime test --strip --deny-warn runner/platform runner
+          moon -C moonhub_runner test --strip --deny-warn provider cmd/moonhub-runner
+          moon -C moonhub_runner_protocol test --strip --deny-warn pipeline/protocol pipeline/environment pipeline/actions
+          moon -C moonhub_shared test --strip --deny-warn filelock
+          node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs scripts/macos-guest-test.mjs
           node --test scripts/macos-runner-lifecycle-test.cjs
           node scripts/linux-ci-lifecycle.cjs --macos-vm
           for script in deploy/macos/*.sh; do bash -n "$script"; done
@@ -345,12 +354,64 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          baseline="$RUNNER_TEMP/production-moon.mod"
+          cli_baseline="$RUNNER_TEMP/production-moonhub-cli.mod"
+          cli_error="$RUNNER_TEMP/production-moonhub-cli.error"
+          shared_baseline="$RUNNER_TEMP/production-moonhub-shared.mod"
+          shared_error="$RUNNER_TEMP/production-moonhub-shared.error"
           skill_baseline="$RUNNER_TEMP/production-moonhub-skill.version"
           skill_error="$RUNNER_TEMP/production-moonhub-skill.error"
-          gh api "repos/$GITHUB_REPOSITORY/contents/moon.mod?ref=production" \
-            -H 'Accept: application/vnd.github.raw+json' > "$baseline"
-          node scripts/check-mooncakes-version.cjs --check-bump "$baseline"
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/contents/moonhub/moon.mod?ref=production" \
+            -H 'Accept: application/vnd.github.raw+json' > "$cli_baseline" 2> "$cli_error"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if grep -q 'HTTP 404' "$cli_error"; then
+              gh api "repos/$GITHUB_REPOSITORY/contents/moon.mod?ref=production" \
+                -H 'Accept: application/vnd.github.raw+json' > "$cli_baseline"
+            else
+              cat "$cli_error" >&2
+              exit "$status"
+            fi
+          fi
+          MOONHUB_MODULE=cli node scripts/check-mooncakes-version.cjs --check-bump "$cli_baseline"
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/contents/moonhub_shared/moon.mod?ref=production" \
+            -H 'Accept: application/vnd.github.raw+json' > "$shared_baseline" 2> "$shared_error"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if grep -q 'HTTP 404' "$shared_error"; then
+              printf 'name = "hackwaly/moonhub_shared"\nversion = "0.0.0"\n' > "$shared_baseline"
+            else
+              cat "$shared_error" >&2
+              exit "$status"
+            fi
+          fi
+          MOONHUB_MODULE=shared node scripts/check-mooncakes-version.cjs --check-bump "$shared_baseline"
+          for module in runner_protocol runner_runtime runner; do
+            case "$module" in
+              runner_protocol) directory=moonhub_runner_protocol; name=hackwaly/moonhub_runner_protocol ;;
+              runner_runtime) directory=moonhub_runner_runtime; name=hackwaly/moonhub_runner_runtime ;;
+              runner) directory=moonhub_runner; name=hackwaly/moonhub_runner ;;
+            esac
+            baseline="$RUNNER_TEMP/production-$module.mod"
+            error="$RUNNER_TEMP/production-$module.error"
+            set +e
+            gh api "repos/$GITHUB_REPOSITORY/contents/$directory/moon.mod?ref=production" \
+              -H 'Accept: application/vnd.github.raw+json' > "$baseline" 2> "$error"
+            status=$?
+            set -e
+            if [ "$status" -ne 0 ]; then
+              if grep -q 'HTTP 404' "$error"; then
+                printf 'name = "%s"\nversion = "0.0.0"\n' "$name" > "$baseline"
+              else
+                cat "$error" >&2
+                exit "$status"
+              fi
+            fi
+            MOONHUB_MODULE=$module node scripts/check-mooncakes-version.cjs --check-bump "$baseline"
+          done
           set +e
           gh api "repos/$GITHUB_REPOSITORY/contents/skills/moonhub.version?ref=production" \
             -H 'Accept: application/vnd.github.raw+json' > "$skill_baseline" 2> "$skill_error"

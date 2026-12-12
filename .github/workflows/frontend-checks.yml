@@ -61,7 +61,7 @@ jobs:
       - name: Check TypeScript
         run: npm run check --prefix js
       - name: Build browser fixture server and diff worker
-        run: moon build --target native --strip -j 1 --deny-warn . cmd/moonhub-diff-worker
+        run: moon -C moonhub_server build --target native --strip --deny-warn . cmd/moonhub-diff-worker
       - name: Test browser interactions
         env:
           REPOSITORY_NAVIGATION_ONLY: ${{ inputs.repository-navigation-only }}

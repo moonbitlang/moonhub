@@ -266,7 +266,7 @@ test runs real SSH pushes and verifies desktop/mobile layout geometry using
 disposable test volumes.
 
 ```sh
-moon test --target native --strip -j 1
+moon -C moonhub_server test --target native --strip
 docker build -t moonhub:collaboration .
 node scripts/collaboration-smoke.cjs
 ```
@@ -276,4 +276,4 @@ module search path. `MOONHUB_COLLABORATION_IMAGE` selects an alternate image.
 Its Compose project uses unique names, dynamic loopback ports and disposable
 volumes; it never connects to the prepared preview's data.
 
-Native tests use the temporary [compiler workaround](../README.md#temporary-compiler-workaround).
+Native tests use the available runner CPU capacity for parallel execution.
