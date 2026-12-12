@@ -9,19 +9,19 @@
   },
   "dependencies": {
     "@pierre/diffs": "1.4.2",
-    "@vitejs/plugin-react": "latest",
     "easymde": "2.21.0",
-    "lucide": "1.45.0",
     "react": "latest",
     "react-dom": "latest",
-    "typescript": "latest",
-    "vite": "latest",
     "shiki": "3.23.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
     "@types/node": "latest",
     "@types/react": "latest",
-    "@types/react-dom": "latest"
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "latest",
+    "lucide": "1.45.0",
+    "typescript": "latest",
+    "vite": "latest"
   }
 }
