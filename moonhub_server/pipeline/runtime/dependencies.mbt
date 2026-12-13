@@ -155,7 +155,12 @@ pub async fn Coordinator::dependency_runtime(
   self.pool.with_client(c => {
     c.with_transaction(
       tx => {
-        let row = live_attempt(tx, id, request.execution_id, (self.clock)())
+        let row = live_attempt(
+          tx.reader(),
+          id,
+          request.execution_id,
+          (self.clock)(),
+        )
         guard row.job().source_access else {
           raise @domain.Forbidden(
             message="dependency runtime requires assignment v17",
@@ -216,7 +221,7 @@ async fn Coordinator::dependency_attempt(
     raise @domain.Unauthorized(message="invalid dependency credential")
   }
   let row = live_attempt(
-    tx,
+    tx.reader(),
     grant.get_name("attempt_id"),
     grant.get_name("execution_id"),
     (self.clock)(),

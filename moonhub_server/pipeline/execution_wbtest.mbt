@@ -1693,3 +1693,20 @@ async test "PostgreSQL serializes competing pipeline claims" {
     })
   })
 }
+
+///|
+async test "PostgreSQL runner demand and idle lease checks bypass the write lock" {
+  guard @test_support.postgres_test_configured() else { return }
+  with_protocol_fixture((fixture, pool, _, _, provider, _) => {
+    let admin = @identity.active_user_by_name(pool, "admin")
+    @async.with_timeout(4000, () => {
+      pool.with_client(client => {
+        client.with_transaction(_ => {
+          assert_eq(fixture.runtime.expire_attempts(), 0)
+          let control = fixture.runtime.provider_control(admin, provider.id)
+          assert_eq(control.snapshot.queued_jobs, 1)
+        })
+      })
+    })
+  })
+}

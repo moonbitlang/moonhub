@@ -8,7 +8,7 @@ pub enum RerunEnvironmentChange {
 
 ///|
 pub async fn rerun_environment_change(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   run_id : Int64,
 ) -> RerunEnvironmentChange {
   let query =
@@ -73,7 +73,7 @@ pub async fn Coordinator::rerun_environment_changes(
   }
   let scope = require_run_author(self.pool, actor, repo)
   self.pool.with_client(client => {
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       let changes : Map[Int64, RerunEnvironmentChange] = Map([])
       for
         row in tx.query_all(
@@ -92,7 +92,7 @@ pub async fn Coordinator::rerun_environment_changes(
 
 ///|
 async fn provider_environments(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   provider_id : Int64,
 ) -> Array[@environment.Profile] {
   tx
@@ -111,7 +111,7 @@ async fn provider_environments(
 
 ///|
 async fn configurable_environments(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   row : @database.DbRow,
 ) -> Bool {
   (row.get_name("mode") : String) == "docker" &&
@@ -129,7 +129,7 @@ async fn validate_environment_provider_labels(
   provider_id : Int64,
   labels : Array[String],
 ) -> Unit {
-  let environments = provider_environments(tx, provider_id)
+  let environments = provider_environments(tx.reader(), provider_id)
   guard environments.is_empty() || labels.contains("linux") else {
     raise @domain.BadRequest(
       message="Remove named Linux environments before changing the provider operating system.",
@@ -172,7 +172,7 @@ pub async fn Coordinator::save_provider_environments(
         guard (row.get_name("config_revision") : Int64) == revision else {
           raise Conflict("Configuration changed. Reload before saving.")
         }
-        guard configurable_environments(tx, row) else {
+        guard configurable_environments(tx.reader(), row) else {
           raise @domain.BadRequest(
             message="Multiple environments require a Linux Docker provider.",
           )
@@ -195,7 +195,7 @@ pub async fn Coordinator::save_provider_environments(
             )
           }
         }
-        let previous = provider_environments(tx, provider_id)
+        let previous = provider_environments(tx.reader(), provider_id)
         if (
             profile_ids is None ||
             profile_ids == Some(previous.map(profile => Some(profile.id)))

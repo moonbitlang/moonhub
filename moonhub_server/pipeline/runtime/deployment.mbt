@@ -189,7 +189,7 @@ async fn admit_deployment(
 
 ///|
 async fn deployment_authorized(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   job_id : Int64,
 ) -> Bool {
   tx.query_opt("SELECT job_id FROM pipeline_job_deployment WHERE job_id=?", params=[

@@ -311,6 +311,12 @@ async fn DbTransaction::batch_execute(
 }
 
 ///|
+// Borrow a query-only view of the current write transaction.
+pub fn DbTransaction::reader(self : DbTransaction) -> DbReadSnapshot {
+  { transaction: self, }
+}
+
+///|
 pub async fn[A] DbClient::with_read_snapshot(
   self : DbClient,
   f : async (DbReadSnapshot) -> A,

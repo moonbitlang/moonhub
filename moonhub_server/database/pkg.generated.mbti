@@ -57,6 +57,7 @@ pub async fn DbTransaction::execute(Self, String, params? : Array[&DbParam]) -> 
 pub async fn DbTransaction::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
 pub async fn DbTransaction::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
 pub async fn DbTransaction::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
+pub fn DbTransaction::reader(Self) -> DbReadSnapshot
 
 // Type aliases
 

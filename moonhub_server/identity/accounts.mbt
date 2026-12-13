@@ -59,46 +59,39 @@ pub async fn authenticate_user(
     ("name_key", identifier.trim().to_owned())
   }
   guard !identifier.is_empty() else { return None }
+  let login_sql =
+    $|SELECT * FROM (
+    $|  SELECT id, password_hash, status, 0 AS invitation FROM "user"
+    $|  WHERE \{column} = ?
+    $|  UNION ALL
+    $|  SELECT id, password_hash, status, 1 AS invitation FROM invitation
+    $|  WHERE \{column} = ? AND invited_user_id IS NULL AND status = 'sent'
+    $|    AND expires_at > datetime('now') AND password_hash <> ''
+    $|) AS credential ORDER BY invitation, id DESC LIMIT 1
+  let params : Array[&@database.DbParam] = [identifier, identifier]
   pool.with_client(client => {
+    guard client.query_opt(login_sql, params~) is Some(row) else { return None }
+    let invitation : Bool = row.get_name("invitation")
+    let status : String = row.get_name("status")
+    guard invitation || status == "active" else { return None }
+    let password_hash : String = row.get_name("password_hash")
+    guard verify_password(password, password_hash) else { return None }
+    let id : Int64 = row.get_name("id")
     client.with_transaction(tx => {
-      let user_sql =
-        $|SELECT id, name_key, display_name, is_site_admin, password_hash, status
-        $|FROM "user"
-        $|WHERE \{column} = ?
-      if tx.query_opt(user_sql, params=[identifier]) is Some(row) {
-        guard (row.get_name("status") : String) == "active" else { return None }
-        let password_hash : String = row.get_name("password_hash")
-        guard verify_password(password, password_hash) else { return None }
-        let user : @domain.CurrentUser = {
-          id: row.get_name("id"),
-          name_key: row.get_name("name_key"),
-          display_name: row.get_name("display_name"),
-          is_site_admin: row.get_name("is_site_admin"),
-          time_zone: None,
-        }
-        let token = create_session_token(tx, user.id)
-        let _ = user
-        Some({ token, invitation: None, })
+      // The winning account or invitation may change during bcrypt verification.
+      guard tx.query_opt(login_sql, params~) is Some(current) &&
+        (current.get_name("id") : Int64) == id &&
+        (current.get_name("invitation") : Bool) == invitation &&
+        (current.get_name("status") : String) == status &&
+        (current.get_name("password_hash") : String) == password_hash else {
+        return None
+      }
+      if invitation {
+        let token = create_invitation_session_token(tx, id)
+        Some({ token, invitation: Some({ id, }), })
       } else {
-        let invitation_sql =
-          $|SELECT id, name_key, display_name, password_hash
-          $|FROM invitation
-          $|WHERE \{column} = ?
-          $|  AND invited_user_id IS NULL
-          $|  AND status = 'sent'
-          $|  AND expires_at > datetime('now')
-          $|  AND password_hash <> ''
-          $|ORDER BY id DESC
-          $|LIMIT 1
-        if tx.query_opt(invitation_sql, params=[identifier]) is Some(row) {
-          let password_hash : String = row.get_name("password_hash")
-          guard verify_password(password, password_hash) else { return None }
-          let invitation : InvitationLogin = { id: row.get_name("id"), }
-          let token = create_invitation_session_token(tx, invitation.id)
-          Some({ token, invitation: Some(invitation), })
-        } else {
-          None
-        }
+        let token = create_session_token(tx, id)
+        Some({ token, invitation: None, })
       }
     })
   })

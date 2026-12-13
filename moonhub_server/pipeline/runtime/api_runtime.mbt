@@ -11,7 +11,7 @@ pub async fn Coordinator::api_runtime(
     c.with_transaction(
       tx => {
         let now = (self.clock)()
-        let row = live_attempt(tx, id, request.execution_id, now)
+        let row = live_attempt(tx.reader(), id, request.execution_id, now)
         guard row.definition_version >= 8 && row.job().api_permissions != 0 else {
           raise @domain.Forbidden(message="job API permissions required")
         }
@@ -79,7 +79,7 @@ pub async fn Coordinator::job_api_access_hash(
   permission : String,
 ) -> (@domain.CurrentUser, LiveAttempt) {
   let (username, attempt) = self.pool.with_client(c => {
-    c.with_transaction(tx => {
+    c.with_read_snapshot(tx => {
       let now = (self.clock)()
       let grant = tx.query_opt(
         "SELECT * FROM pipeline_api_runtime WHERE token_hash=? AND expires_ms>?",

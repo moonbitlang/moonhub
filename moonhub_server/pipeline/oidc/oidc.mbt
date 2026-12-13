@@ -13,7 +13,7 @@ async fn oidc_live(
   execution : String,
   now : Int64,
 ) -> @runtime.LiveAttempt {
-  let row = @runtime.live_attempt(tx, attempt, execution, now)
+  let row = @runtime.live_attempt(tx.reader(), attempt, execution, now)
   guard row.definition_version >= 7 && row.job().id_token_write else {
     raise @domain.Unauthorized(message="job does not grant id-token: write")
   }

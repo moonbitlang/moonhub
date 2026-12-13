@@ -281,7 +281,7 @@ pub async fn rerun_run(
   @repository.with_repository_write(pool, root, actor, scope, (scope, git_dir) => {
     ignore(@runtime.require_run_author(pool, actor, repo))
     let (merge_check_id, mr_number) = pool.with_client(client => {
-      client.with_transaction(tx => {
+      client.with_read_snapshot(tx => {
         let merge_check_id : Int64 = tx
           .query_one(
             "SELECT COALESCE(merge_check_id, 0) AS check_id FROM pipeline_run WHERE id = ?",
@@ -350,7 +350,7 @@ pub async fn rerun_run(
             // The pull request may have changed while the Git commands ran.
             ignore(
               require_rerunnable_merge_check(
-                tx,
+                tx.reader(),
                 scope.id,
                 merge_check_id,
                 previous.number,
@@ -360,7 +360,7 @@ pub async fn rerun_run(
             )
           }
           if use_saved_runner {
-            match @runtime.rerun_environment_change(tx, previous.id) {
+            match @runtime.rerun_environment_change(tx.reader(), previous.id) {
               @runtime.Changed | @runtime.MayChange => ()
               @runtime.SavedUnavailable =>
                 raise @domain.BadRequest(

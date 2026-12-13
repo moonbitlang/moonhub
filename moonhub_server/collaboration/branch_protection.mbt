@@ -69,7 +69,7 @@ pub async fn save_branch_rule(
           raise @domain.Forbidden(message="team owner or admin required")
         }
       }
-      let previous = required_result_strings(tx, scope.id, branch)
+      let previous = required_result_strings(tx.reader(), scope.id, branch)
       let required = if protect { checks } else { [] }
       let changed = previous.length() != required.length() ||
         previous.iter().any(path => !required.contains(path))
@@ -249,7 +249,7 @@ pub async fn branch_rules(
   scope : @repository.RepositoryScope,
 ) -> Array[BranchRule] {
   pool.with_client(client => {
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       let rows = tx.query_all(
         "SELECT branch, required_approvals, allow_self_approval FROM branch_rule WHERE repository_id = ? ORDER BY branch",
         params=[scope.id],

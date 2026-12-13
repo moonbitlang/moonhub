@@ -58,7 +58,7 @@ pub async fn list_registration_codes(
     $|    AND (instr(lower(mnemonic), lower(?)) > 0 OR instr(lower(COALESCE(name_key, '')), lower(?)) > 0)
     $|)
   pool.with_client(client => {
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       let row = tx.query_one(
         filtered + " SELECT count(*) AS total FROM filtered",
         params=[status, status, query, query],

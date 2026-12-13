@@ -231,3 +231,38 @@ async test "PostgreSQL schema 68 through 70 upgrades run timing and initializes 
     })
   }
 }
+
+///|
+async test "PostgreSQL and SQLite upgrade schema 72 with pipeline queue indexes" {
+  @test_support.with_ssh_test_db(db => {
+    let postgres = @test_support.postgres_test_configured()
+    db.with_client(client => {
+      client.batch_execute(
+        "DROP INDEX pipeline_run_active; DROP INDEX pipeline_concurrency_unadmitted_run;",
+      )
+      client.batch_execute(
+        if postgres {
+          "UPDATE moonhub_schema SET version=72"
+        } else {
+          "PRAGMA user_version=72"
+        },
+      )
+    })
+    initialize_db(db)
+    initialize_db(db)
+    require_current_schema(db)
+    db.with_client(client => {
+      let source = if postgres {
+        "SELECT indexname::text AS name FROM pg_indexes WHERE schemaname=current_schema()"
+      } else {
+        "SELECT name FROM sqlite_schema WHERE type='index'"
+      }
+      let indexes = client.query_all(
+        "SELECT name FROM (\{source}) AS index_catalog WHERE name IN ('pipeline_concurrency_unadmitted_run','pipeline_run_active') ORDER BY name",
+      )
+      assert_eq(indexes.map(row => (row.get_name("name") : String)), [
+        "pipeline_concurrency_unadmitted_run", "pipeline_run_active",
+      ])
+    })
+  })
+}

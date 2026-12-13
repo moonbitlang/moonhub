@@ -18,7 +18,7 @@ fn required_result_selector(value : String) -> (String, String, String) raise {
 
 ///|
 async fn required_result_strings(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   repository : Int64,
   branch : String,
 ) -> Array[String] {

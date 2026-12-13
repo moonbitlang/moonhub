@@ -154,7 +154,7 @@ pub async fn Coordinator::read_log_page(
   }
   self.pool.with_client(client => {
     // Completion and the final flushed log tail must come from one snapshot.
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       guard tx.query_opt(
           "SELECT a.status FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE a.id = ? AND j.run_id = ?",
           params=[attempt_id, run.id],

@@ -45,7 +45,12 @@ pub async fn Service::artifact_runtime(
     client.with_transaction(
       tx => {
         let now = (self.clock)()
-        let row = @runtime.live_attempt(tx, id, request.execution_id, now)
+        let row = @runtime.live_attempt(
+          tx.reader(),
+          id,
+          request.execution_id,
+          now,
+        )
         let expires = Int64::min(now + 3600000L, row.deadline_ms)
         let run : Int64 = row.run_id
         let payload : Json = {
@@ -96,7 +101,7 @@ pub async fn Service::artifact_runtime(
 
 ///|
 async fn artifact_access(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   hash : String,
   now : Int64,
 ) -> ArtifactAccess {
