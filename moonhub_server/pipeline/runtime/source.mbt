@@ -73,6 +73,30 @@ fn validate_source_tree(
 }
 
 ///|
+fn source_git_error(
+  operation : String,
+  code : Int32,
+  output : String,
+) -> String {
+  let diagnostic = output
+    .replace_all(old="\r", new=" ")
+    .replace_all(old="\n", new=" ")
+    .trim()
+  let chars = diagnostic.to_array()
+  let diagnostic = if chars.is_empty() {
+    "no Git diagnostic was produced"
+  } else {
+    String::from_array(chars[:Int32::min(chars.length(), 512)])
+  }
+  "Git failed while attempting to " +
+  operation +
+  " (exit code " +
+  code.to_string() +
+  "): " +
+  diagnostic
+}
+
+///|
 pub async fn Coordinator::read_source(
   self : Coordinator,
   root : String,
@@ -89,12 +113,17 @@ pub async fn Coordinator::read_source(
       strict_utf8=true,
     )
     guard code == 0 else {
-      raise @domain.BadRequest(message="source checkout failed")
+      raise @domain.BadRequest(
+        message="source checkout failed: " +
+          source_git_error("inspect the pinned tree", code, tree),
+      )
     }
     validate_source_tree(tree)
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()
       defer reader.close()
+      let (error_reader, error_output) = @process.read_from_process()
+      defer error_reader.close()
       let process = @process.spawn(
         group,
         "git",
@@ -111,8 +140,9 @@ pub async fn Coordinator::read_source(
         },
         stdin=@process.redirect_from_file("/dev/null"),
         stdout=output,
-        stderr=@process.redirect_to_file("/dev/null"),
+        stderr=error_output,
       )
+      let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
       let bytes : Array[Byte] = []
       while reader.read_some(max_len=8192) is Some(chunk) {
         guard bytes.length().to_int64() + chunk.length().to_int64() <=
@@ -121,8 +151,13 @@ pub async fn Coordinator::read_source(
         }
         bytes.push_iter(chunk.iter())
       }
-      guard process.wait() == 0 else {
-        raise @domain.BadRequest(message="source checkout failed")
+      let code = process.wait()
+      let diagnostic = diagnostic.wait().trim().to_owned()
+      guard code == 0 else {
+        raise @domain.BadRequest(
+          message="source checkout failed: " +
+            source_git_error("create the source archive", code, diagnostic),
+        )
       }
       Bytes::from_array(bytes)
     })
@@ -147,6 +182,44 @@ pub async fn Coordinator::read_source_bundle(
 }
 
 ///|
+async fn read_source_diagnostic(reader : @process.ReadFromProcess) -> String {
+  let diagnostic : Array[Byte] = []
+  while reader.read_some(max_len=8192) is Some(chunk) {
+    let remaining = 512 - diagnostic.length()
+    if remaining > 0 {
+      diagnostic.push_iter(chunk[:remaining].iter())
+    }
+  }
+  @utf8.decode_lossy(Bytes::from_array(diagnostic))
+  .replace_all(old="\r", new=" ")
+  .replace_all(old="\n", new=" ")
+}
+
+///|
+async fn source_bundle_command(
+  command : String,
+  args : Array[String],
+  env : Map[String, String],
+) -> (Int32, String) {
+  @async.with_task_group(group => {
+    let (reader, output) = @process.read_from_process()
+    defer reader.close()
+    let process = @process.spawn(
+      group,
+      command,
+      args,
+      inherit_env=false,
+      extra_env=env,
+      stdin=@process.redirect_from_file("/dev/null"),
+      stdout=@process.redirect_to_file("/dev/null"),
+      stderr=output,
+    )
+    let diagnostic = read_source_diagnostic(reader)
+    (process.wait(), diagnostic)
+  })
+}
+
+///|
 async fn source_bundle(
   root : String,
   repo : @domain.RepoId,
@@ -163,7 +236,9 @@ async fn source_bundle(
       strict_utf8=true,
     )
     guard code == 0 else {
-      raise @domain.BadRequest(message="source checkout failed")
+      raise @domain.BadRequest(
+        message=source_git_error("inspect the pinned tree", code, tree),
+      )
     }
     validate_source_tree(tree, git_bundle=true)
     let temporary = @fs.tmpdir(prefix="moonhub-source-bundle-")
@@ -190,7 +265,9 @@ async fn source_bundle(
         limit=1048576,
       )
       guard code == 0 else {
-        raise @domain.BadRequest(message="cannot enumerate source tags")
+        raise @domain.BadRequest(
+          message=source_git_error("enumerate source tags", code, refs),
+        )
       }
       for line in @domain.split_lines(refs) {
         guard line.split_once(" ") is Some((object, ref_)) &&
@@ -209,7 +286,11 @@ async fn source_bundle(
         limit=4194304,
       )
       guard code == 0 else {
-        raise @domain.BadRequest(message="source history exceeds object limits")
+        raise @domain.BadRequest(
+          message=source_git_error(
+            "enumerate source history objects", code, objects,
+          ),
+        )
       }
       let (code, sizes) = @gitops.merge_git_command(
         git_dir,
@@ -218,7 +299,11 @@ async fn source_bundle(
         limit=1048576,
       )
       guard code == 0 else {
-        raise @domain.BadRequest(message="cannot inspect source history")
+        raise @domain.BadRequest(
+          message=source_git_error(
+            "inspect source history object sizes", code, sizes,
+          ),
+        )
       }
       let mut total = 0L
       for size in @domain.split_lines(sizes) {
@@ -230,6 +315,10 @@ async fn source_bundle(
         }
       }
     }
+    let stage_names = [
+      "initialize temporary repository", "fetch pinned source", "set source ref",
+    ]
+    let mut stage = 0
     for
       args in [
         ["init", "--bare", "--quiet", repository],
@@ -253,22 +342,33 @@ async fn source_bundle(
           "--git-dir", repository, "update-ref", "refs/heads/moonhub-source", sha,
         ],
       ] {
-      let code = @process.run(
+      let (code, diagnostic) = source_bundle_command(
         "git",
         ["-c", "core.hooksPath=/dev/null", ..args],
-        inherit_env=false,
-        extra_env=env,
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout=@process.redirect_to_file("/dev/null"),
-        stderr=@process.redirect_to_file("/dev/null"),
+        env,
       )
       guard code == 0 else {
-        raise @domain.BadRequest(message="source bundle preparation failed")
+        let detail = if diagnostic.trim().is_empty() {
+          "no Git diagnostic was produced"
+        } else {
+          diagnostic.trim().to_owned()
+        }
+        raise @domain.BadRequest(
+          message="source bundle preparation failed while attempting to " +
+            stage_names[stage] +
+            " (exit code " +
+            code.to_string() +
+            "): " +
+            detail,
+        )
       }
+      stage += 1
     }
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()
       defer reader.close()
+      let (error_reader, error_output) = @process.read_from_process()
+      defer error_reader.close()
       let process = @process.spawn(
         group,
         "git",
@@ -291,8 +391,9 @@ async fn source_bundle(
         extra_env=env,
         stdin=@process.redirect_from_file("/dev/null"),
         stdout=output,
-        stderr=@process.redirect_to_file("/dev/null"),
+        stderr=error_output,
       )
+      let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
       let data : Array[Byte] = []
       while reader.read_some(max_len=8192) is Some(chunk) {
         guard data.length().to_int64() + chunk.length().to_int64() <=
@@ -301,8 +402,20 @@ async fn source_bundle(
         }
         data.push_iter(chunk.iter())
       }
-      guard process.wait() == 0 else {
-        raise @domain.BadRequest(message="source bundle creation failed")
+      let code = process.wait()
+      let diagnostic = diagnostic.wait().trim()
+      let detail = if diagnostic.is_empty() {
+        "no Git diagnostic was produced"
+      } else {
+        diagnostic.to_owned()
+      }
+      guard code == 0 else {
+        raise @domain.BadRequest(
+          message="source bundle creation failed (exit code " +
+            code.to_string() +
+            "): " +
+            detail,
+        )
       }
       Bytes::from_array(data)
     })

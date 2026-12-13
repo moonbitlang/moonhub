@@ -177,6 +177,28 @@ async test "pull request workflows discover without branch rules deduplicate and
 }
 
 ///|
+async test "pull request checks run workflows that also declare merge_group" {
+  let workflow = @test_support.single_job_workflow.replace_all(
+    old="on: workflow_dispatch",
+    new="on: [pull_request, merge_group]",
+  )
+  with_merge_check_fixture(
+    (pool, root, _, actor, _) => {
+      poll_merge_checks(pool, root)
+      let runs = @runtime.list_runs(pool, actor, protocol_repo)
+      assert_eq(runs.length(), 1)
+      assert_eq(runs[0].context.unwrap().event_name, "pull_request")
+      let coordinator = merge_check_provider(pool)
+      let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
+      assert_eq(assignment.job.context.get("event_name"), Some("pull_request"))
+    },
+    workflow~,
+    source_workflow=Some(workflow),
+    required=false,
+  )
+}
+
+///|
 async test "pull request execution approval survives discovery but not a new source or reopen generation" {
   with_merge_check_fixture(
     (pool, root, scope, actor, mr) => {

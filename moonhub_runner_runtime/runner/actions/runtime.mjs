@@ -73,12 +73,13 @@ export async function metadata(directory) {
   const value = mapping(document.toJS({ maxAliasCount: 0 }), 'action');
   const runs = mapping(value.runs, 'action.runs');
   if (!['node20', 'node24', 'composite', 'docker'].includes(runs.using)) throw new Error(`Unsupported action runtime: ${runs.using}; supported: node20, node24, composite, docker`);
-  const allowed = runs.using === 'composite' ? ['using', 'steps'] : runs.using === 'docker' ? ['using', 'image', 'entrypoint', 'args'] : ['using', 'main', 'pre', 'pre-if', 'post', 'post-if'];
+  const allowed = runs.using === 'composite' ? ['using', 'steps'] : runs.using === 'docker' ? ['using', 'image', 'entrypoint', 'args', 'env'] : ['using', 'main', 'pre', 'pre-if', 'post', 'post-if'];
   for (const field of Object.keys(runs)) if (!allowed.includes(field)) throw new Error(`Unsupported action.runs.${field}`);
   if (runs.using === 'composite') {
     if (!Array.isArray(runs.steps) || !runs.steps.length || runs.steps.length > 64) throw new Error('Composite action requires 1 to 64 steps');
   } else if (runs.using === 'docker') {
     if (typeof runs.image !== 'string' || (runs.args !== undefined && (!Array.isArray(runs.args) || runs.args.length > 128 || runs.args.some(value => typeof value !== 'string')))) throw new Error('Invalid Docker action metadata');
+    scalarMap(runs.env, 'action.runs.env');
   } else if (typeof runs.main !== 'string') throw new Error('JavaScript action requires runs.main');
   const inputNames = new Set();
   for (const [name, input] of Object.entries(value.inputs || {})) {
@@ -439,7 +440,12 @@ export class ActionRuntime {
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(name) || typeof value !== 'string') throw new Error('Invalid Docker action input');
       inputEnv[`INPUT_${name.toUpperCase()}`] = value;
     }
-    const env = this.environment({ ...supplied, ...inputEnv, GITHUB_ACTION_PATH: action.directory }, context);
+    const actionEnv = {};
+    for (const [name, item] of Object.entries(scalarMap(value.runs.env, 'action.runs.env'))) {
+      if (!validEnvName(name)) throw new Error('Invalid Docker action environment variable');
+      actionEnv[name] = await interpolate(item, { ...context, inputs });
+    }
+    const env = this.environment({ ...supplied, ...inputEnv, ...actionEnv, GITHUB_ACTION_PATH: action.directory }, context);
     const result = { outputs: {}, state: {}, failed: false };
     const args = value.runs.args ? await Promise.all(value.runs.args.map(value => interpolate(value, { ...context, inputs }))) : argumentWords(inputs.args || '');
     const entrypoint = value.runs.entrypoint || inputs.entrypoint || '';

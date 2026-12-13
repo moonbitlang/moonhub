@@ -303,7 +303,7 @@ async test "malformed assignment strings are rejected before execution" {
           },
         },
       ] {
-      let server = fake_server()
+      let server = fake_server(dataflow=true)
       try
         ignore(
           execute_assignment(invalid, test_options(launcher, workspace), (
@@ -327,7 +327,7 @@ async test "malformed assignment strings are rejected before execution" {
 ///|
 async test "malformed lease strings stop runner before executing steps" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
-    let server = fake_server()
+    let server = fake_server(dataflow=true)
     let assignment = test_assignment([test_step("check", "touch executed")])
     for
       field in [
@@ -725,6 +725,62 @@ async test "checkout failure is attributed to the action and prevents subsequent
       server.logs.any(log => {
         log.step_id == "checkout" && log.text.contains("source checkout failed")
       }),
+    )
+  })
+}
+
+///|
+async test "implicit checkout service errors preserve coordinator diagnostics" {
+  @test_support.with_runner_workspace((_, launcher, workspace) => {
+    for code in [300, 400, 401, 403, 404, 408, 409, 413, 422, 425, 429, 500] {
+      let server = fake_server(dataflow=true)
+      let workspace = workspace + "/source-error-" + code.to_string()
+      @fs.mkdir(workspace)
+      let assignment = {
+        ..test_assignment([test_step("run", "touch executed")]),
+        version: @protocol.source_assignment_version,
+      }
+      let report = execute_assignment(
+        assignment,
+        test_options(launcher, workspace),
+        (operation, body, until) => server.post(operation, body, until),
+        implicit_source=_ => raise Rejected(code),
+        action_node=default_action_node(),
+        action_runtime=default_action_runtime(),
+      )
+      let retryable = code < 400 ||
+        code >= 500 ||
+        [401, 408, 409, 425, 429].contains(code)
+      assert_eq(report.conclusion, if retryable { "lost" } else { "failure" })
+      assert_eq(report.reported, !retryable, msg=code.to_string())
+      assert_true(!@fs.exists(workspace + "/repository/executed"))
+    }
+    let server = fake_server(dataflow=true)
+    let workspace = workspace + "/source-error-diagnostic"
+    @fs.mkdir(workspace)
+    let assignment = {
+      ..test_assignment([test_step("run", "touch executed")]),
+      version: @protocol.source_assignment_version,
+    }
+    let report = execute_assignment(
+      assignment,
+      test_options(launcher, workspace),
+      (operation, body, until) => server.post(operation, body, until),
+      implicit_source=_ => {
+        raise ServiceFailure(400, "fatal: pinned commit is unavailable")
+      },
+      action_node=default_action_node(),
+      action_runtime=default_action_runtime(),
+    )
+    assert_eq(report.conclusion, "failure")
+    assert_true(!@fs.exists(workspace + "/repository/executed"))
+    assert_true(
+      server.logs.any(log => {
+        log.stream == "stderr" &&
+        log.text.contains("source archive service failed (HTTP 400)") &&
+        log.text.contains("fatal: pinned commit is unavailable")
+      }),
+      msg=server.logs.map(log => log.text).join(""),
     )
   })
 }

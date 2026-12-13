@@ -3,6 +3,7 @@ pub(all) suberror RunnerError {
   InvalidConfiguration(String)
   TransportFailure
   Rejected(Int32)
+  ServiceFailure(Int32, String)
   InvalidResponse
   Stopped(String)
 }

@@ -76,6 +76,16 @@ test('dependency access errors and foreign origins fail closed', async t => {
   await assert.rejects(client.source('other/action', 'refs/heads/main', false, process.env), /403/);
 });
 
+test('dependency access errors retain bounded coordinator diagnostics', async t => {
+  const { config } = await fixture(t);
+  const client = new DependencyClient(config, 'a'.repeat(64), config.server + '/-/runner-api/v1/dependencies', async () =>
+    new Response(JSON.stringify({ error: { message: 'source bundle preparation failed during fetch pinned source' } }), { status: 500 }));
+  await assert.rejects(
+    client.resolve('alice/other', 'main'),
+    /Dependency access failed \(500\): source bundle preparation failed during fetch pinned source/,
+  );
+});
+
 test('LFS streams handle split manifest and object boundaries and reject corrupt objects', async t => {
   const { root, config } = await fixture(t);
   const original = Buffer.from([0, 255, 52, 10]);

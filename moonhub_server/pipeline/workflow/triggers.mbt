@@ -111,10 +111,15 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     fields,
     [
       "push", "pull_request", "workflow_dispatch", "schedule", "release", "repository_dispatch",
-      "workflow_run", "workflow_call",
+      "workflow_run", "workflow_call", "merge_group",
     ],
     "on",
   )
+  guard !fields.contains("merge_group") || fields.length() > 1 else {
+    raise InvalidWorkflow(
+      "on.merge_group requires another trigger supported by MoonHub",
+    )
+  }
   let call_options = match fields.get("workflow_call") {
     None | Some(Null) => Map([])
     Some(value) => yaml_as_obj(value, "on.workflow_call")

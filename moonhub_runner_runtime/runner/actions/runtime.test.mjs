@@ -33,6 +33,44 @@ test('expressions parse without JavaScript evaluation and interpolate once', () 
   for (const expression of ['process.exit()', 'inputs.constructor', 'inputs[true]', 'true;process.exit()', 'unknown()']) assert.throws(() => evaluate(expression, context));
 });
 
+test('Docker action manifests validate and pass interpolated runs.env values', async t => {
+  const { config } = await fixture(t);
+  const directory = path.join(config.workspace, 'docker-env');
+  await fs.mkdir(directory);
+  await fs.writeFile(path.join(directory, 'Dockerfile'), 'FROM scratch\n');
+  await fs.writeFile(path.join(directory, 'action.yml'), `runs:
+  using: docker
+  image: Dockerfile
+  env:
+    REVIEWDOG: \${{ inputs.reviewdog }}
+`);
+  const value = await metadata(directory);
+  assert.deepEqual(value.runs.env, { REVIEWDOG: '${{ inputs.reviewdog }}' });
+  const runtime = new ActionRuntime({
+    ...config,
+    container_isolation: true,
+    container_id: 'a'.repeat(32),
+    container_plan: { job: { image: 'debian:bookworm', env: {}, ports: [], options: [] }, services: {} },
+  }, {}, { docker: async () => {}, wait: async () => {} });
+  runtime.containerSession.ensure = async () => {};
+  runtime.containerSession.build = async () => 'fixture/image';
+  let containerEnvironment;
+  runtime.containerSession.action = async (_image, _args, _entrypoint, env) => {
+    containerEnvironment = env;
+    return 0;
+  };
+  const result = await runtime.action('./docker-env', { reviewdog: 'true' });
+  assert.equal(result.code, 0);
+  assert.equal(containerEnvironment.REVIEWDOG, 'true');
+  const invalid = path.join(config.workspace, 'invalid-docker-env');
+  await fs.mkdir(invalid);
+  await fs.writeFile(path.join(invalid, 'action.yml'), `runs: {using: docker, image: Dockerfile, env: {REVIEWDOG: [true]}}\n`);
+  await assert.rejects(
+    metadata(invalid),
+    /action\.runs\.env\.REVIEWDOG must be a scalar/,
+  );
+});
+
 test('scheduler and runner share literal index fixtures', async () => {
   const fixture = JSON.parse(await fs.readFile(new URL('../../../moonhub_server/pipeline/workflow/fixtures/expression-indexes.json', import.meta.url), 'utf8'));
   for (const [expression, expected] of fixture.valid) {

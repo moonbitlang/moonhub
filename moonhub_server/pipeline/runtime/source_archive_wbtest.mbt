@@ -1,4 +1,53 @@
 ///|
+async test "implicit source tree failures retain bounded Git diagnostics" {
+  @test_support.with_git_test_repo((_, dir) => {
+    try validate_archive_tree(dir, "f".repeat(40)) catch {
+      @domain.BadRequest(message~) => {
+        assert_true(message.contains("inspect the pinned tree"))
+        assert_true(message.contains("fatal:"))
+        assert_true(message.length() < 700)
+      }
+      err => raise err
+    } noraise {
+      _ => fail("accepted a missing source commit")
+    }
+  })
+}
+
+///|
+async test "implicit archive bytes are released only after Git succeeds" {
+  let env : Map[String, String] = { "PATH": "/bin:/usr/bin" }
+  let delivered = Ref(0)
+  let scratch = @fs.tmpdir(prefix="moonhub-source-archive-failure-")
+  defer @fs.rmdir(scratch, recursive=true)
+  let path = scratch + "/archive.tar.gz"
+  let result = try {
+    ignore(
+      source_archive_bytes(
+        "sh",
+        ["-c", "printf archive; printf 'pinned archive failure' >&2; exit 17"],
+        env,
+        path,
+        limit=1048576L,
+      ),
+    )
+    stream_source_archive_file(path, () => (), bytes => {
+      ignore(bytes)
+      delivered.val += 1
+    })
+  } catch {
+    @domain.BadRequest(message~) => Some(message)
+    err => raise err
+  } noraise {
+    _ => None
+  }
+  assert_true(
+    result is Some(message) && message.contains("pinned archive failure"),
+  )
+  assert_eq(delivered.val, 0)
+}
+
+///|
 async test "saved source archive capacity counts unique live blobs and removes orphaned refs" {
   @test_support.with_repository_test_data((pool, root) => {
     let dir = root + "/alice/demo.git"
