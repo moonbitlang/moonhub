@@ -51,6 +51,8 @@ test('one transaction updates all managed variants and preserves fixed environme
   assert.equal(provider().config_revision,3);
   assert.deepEqual(JSON.parse(provider().config_json),{runner_image:saved.after.config.runner_image,memory_mib:'3584'});
   assert.equal(db.prepare('SELECT count(*) AS n FROM pipeline_provider_environment WHERE current_environment_id IS NOT NULL').get().n,3);
+  const inventory=JSON.parse(command('inventory','dind'));
+  assert.deepEqual(new Set(inventory.protected_images),new Set([saved.after.config.runner_image,JSON.parse(fixed.environment_json).image]));
   assert.deepEqual(db.prepare("SELECT * FROM pipeline_provider_environment WHERE name='fixed'").get(),fixed);
   assert.deepEqual(db.prepare('SELECT * FROM pipeline_provider WHERE id=2').get(),unrelated);
   const repeated=journal();command('switch-release','dind',JSON.stringify(repeated));assert.equal(provider().config_revision,3,'identical target advanced revision');

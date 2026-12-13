@@ -37,7 +37,6 @@ class RetentionTest(unittest.TestCase):
         self.variants = [self.target]
         self.startup = self.current['image']
         self.configured = [self.current['image']]
-        self.historical = [self.previous['image']]
         self.switch = {'before': {'config': {'runner_image': self.current['image']}, 'environments': []}}
         self.current_release = self.root / 'current-release.json'
         stack = contextlib.ExitStack()
@@ -110,19 +109,21 @@ class RetentionTest(unittest.TestCase):
 
     def run_policy(self, operation):
         inventory = self.root / 'inventory.json'
-        inventory.write_text(json.dumps({'protected_images': self.configured, 'historical_images': self.historical}))
+        inventory.write_text(json.dumps({'protected_images': self.configured}))
         manifest = self.root / 'manifest.json'
         manifest.write_text(json.dumps({'variants': self.variants}))
         switch = self.root / 'switch.json'
         switch.write_text(json.dumps(self.switch))
         arguments = ['images.py', operation, '--socket', self.host, '--inventory', str(inventory),
-                     '--manifest', str(manifest), '--startup', self.startup, '--repository', REPOSITORY]
+                     '--current-release', str(self.current_release), '--startup', self.startup, '--repository', REPOSITORY]
         if operation == 'prepare':
-            arguments.extend(['--current-release', str(self.current_release), '--switch-journal', str(switch)])
+            arguments.extend(['--manifest', str(manifest), '--switch-journal', str(switch)])
+        elif operation == 'prune':
+            self.current_release.write_text(json.dumps({'release': {'variants': self.variants}}))
         with patch('sys.argv', arguments):
             images.main()
 
-    def test_prepare_reclaims_archived_registry_digest_without_legacy_retention_state(self):
+    def test_prepare_reclaims_previous_release_without_legacy_retention_state(self):
         self.free = 4 * GIB
         self.inner[self.previous['image']]['Config']['Labels'] = {images.REVISION_LABEL: '000000000002' + 'a' * 28}
         self.run_policy('prepare')
@@ -170,11 +171,9 @@ class RetentionTest(unittest.TestCase):
         unlabelled = self.add_image(7)
         self.inner[unlabelled['image']]['Config']['Labels'] = None
         mismatch = self.add_image(8, local=True, tag='moonhub-runner:ffffffffffff')
-        local_history = self.add_image(9, local=True)
-        self.historical.append(local_history['image'])
         self.run_policy('prepare')
         self.assertCountEqual(self.removed, [self.previous['image'], old_tag['image'], ubuntu['image']])
-        self.assertEqual(set(self.inner), {variant['image'] for variant in [self.current, unrelated, unlabelled, mismatch, local_history]})
+        self.assertEqual(set(self.inner), {variant['image'] for variant in [self.current, unrelated, unlabelled, mismatch]})
 
     def test_missing_live_or_verified_image_stops_cleanup(self):
         self.configured.append(self.target['image'])
@@ -183,6 +182,13 @@ class RetentionTest(unittest.TestCase):
         self.configured = [self.current['image']]
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_policy('prune')
+        self.assertEqual(self.removed, [])
+
+    def test_incomplete_switch_prevents_pruning_the_recovery_image(self):
+        (self.root / 'pending-release.json').write_text('{}')
+        for operation in ['prepare', 'prune']:
+            with self.subTest(operation=operation), self.assertRaisesRegex(ValueError, 'Unfinished DinD recovery'):
+                self.run_policy(operation)
         self.assertEqual(self.removed, [])
 
     def test_headroom_counts_missing_variants_and_uncompressed_layers(self):

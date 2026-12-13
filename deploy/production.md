@@ -139,8 +139,8 @@ use a literal unit so the managed binary and socket can be verified.
 Configure image ownership once, before the first managed deployment:
 
 1. Run `deploy/production.sh inventory`. This reads the existing provider ID,
-   names, selectors, architectures, image bindings and historical
-   references without reading credentials or changing configuration.
+   names, selectors, architectures and current image bindings without reading
+   credentials or changing configuration.
 2. Copy `deploy/dind-environments.example.json` to an operator-owned private
    file, such as `/etc/moonhub/dind-environments.json`, with mode `0600`. Replace
    its provider identity and environment declarations with exact inventory values.
@@ -149,9 +149,7 @@ Configure image ownership once, before the first managed deployment:
    use the correct provider identity with `"environments": []`; this also keeps
    an unnamed legacy default image pinned. A missing policy
    with existing named environments fails preflight; names never imply ownership.
-4. Confirm registry retention preserves current, rollback and task-referenced
-   release digests. Historical jobs that need to pull images use the controller's
-   Docker registry credentials.
+4. Confirm registry retention preserves current and rollback release digests.
 
 Managed images support Debian 12, Ubuntu 22.04 and Ubuntu 24.04 on x64. A declared
 ARM64 environment fails before any image build or production pause. Other
@@ -186,12 +184,11 @@ than once. Before checking capacity, deployment removes obsolete local MoonHub
 runner tags that match their revision labels and obsolete runner digests from
 the configured ECR repositories with MoonHub release labels. It keeps the last
 verified batch, the candidate batch, current provider and environment bindings,
-the startup image, and images used by containers. Historical ECR digests can be
-pulled again. Locally named historical bindings keep their cached images. After
-verifying the switch, restoring provider state and removing the recovery
-pointer, the script prunes the superseded batch. The latest release can include
-several distro variants. Cleanup is scoped to the DinD daemon's local runner
-images.
+the startup image, and images used by containers. A historical rerun whose image
+is missing and cannot be pulled reports the environment unavailable. After verifying
+the switch, restoring provider state and removing the recovery pointer, the
+script prunes the superseded batch. The latest release can include several
+distro variants. Cleanup is scoped to the DinD daemon's local runner images.
 
 After pausing providers and draining work, deployment backs up the DinD unit,
 binary and private state under `controller-TIMESTAMP-COMMIT/dind`. It durably writes

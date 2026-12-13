@@ -124,7 +124,7 @@ with open(os.environ['TEST_LOG'], 'a') as output:
 if os.environ.get('TEST_DIND_SPACE_FAIL') == '1' and sys.argv[1] == 'prepare':
     sys.exit('Insufficient DinD import/task headroom')
 if sys.argv[1] == 'prune':
-    state = Path(sys.argv[sys.argv.index('--manifest')+1]).parent
+    state = Path(sys.argv[sys.argv.index('--current-release')+1]).parent
     assert not (state / 'pending-release.json').exists(), 'pruned before completing recovery transaction'
     assert (state / 'current-release.json').exists(), 'pruned before recording verified release'
     assert sys.argv[sys.argv.index('--startup')+1] == json.loads((state / 'current-release.json').read_text())['after']['config']['runner_image']

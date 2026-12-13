@@ -61,7 +61,7 @@ dind_image_retention() {
   dind_state inventory > "$CONTROLLER_STAGE/dind-inventory.json" || return 1
   python3 "$ROOT/deploy/production-dind-images.py" "$operation" \
     --socket "$DIND_SOCKET" --inventory "$CONTROLLER_STAGE/dind-inventory.json" \
-    --manifest "$DIND_MANIFEST" --startup "$startup" "${repositories[@]}" "$@"
+    --current-release "$DIND_STATE/current-release.json" --startup "$startup" "${repositories[@]}" "$@"
 }
 prepare_dind() {
   [ "$DIND_ENABLED" = 1 ] || return 0
@@ -74,7 +74,7 @@ prepare_dind() {
   DIND_TARGET_IMAGE=$(jq -r .after.config.runner_image "$CONTROLLER_STAGE/dind-journal.json")
   python3 "$ROOT/deploy/controller-unit.py" --docker-render "$DIND_UNIT" "$DIND_TARGET_IMAGE" > "$CONTROLLER_STAGE/dind.service"
   dind_image_retention prepare "$DIND_STARTUP_IMAGE" \
-    --switch-journal "$CONTROLLER_STAGE/dind-journal.json" --current-release "$DIND_STATE/current-release.json"
+    --switch-journal "$CONTROLLER_STAGE/dind-journal.json" --manifest "$DIND_MANIFEST"
   while IFS= read -r image; do
     if ! docker -H "$DIND_SOCKET" image inspect "$image" >/dev/null 2>&1; then
       release_auth "${image%%/*}"

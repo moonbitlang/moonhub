@@ -16,7 +16,9 @@ const script = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $env:MOONBIT_INSTALL_VERSION = '${version}'
-$env:MOON_HOME = Join-Path (Get-Location) 'moonhub-moon'
+# Install in the normal ContainerUser profile so publishing the staged tools
+# uses the account's own directory permissions. Keep the probe in the workspace.
+$env:MOON_HOME = Join-Path $env:USERPROFILE '.moon'
 $installer = Join-Path $env:TEMP 'install-moonbit.ps1'
 Invoke-WebRequest https://cli.moonbitlang.com/install/powershell.ps1 -OutFile $installer
 & $installer

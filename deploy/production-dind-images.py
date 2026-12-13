@@ -41,16 +41,13 @@ def release_digest(reference, repositories):
     return bool(separator and repository in repositories and re.fullmatch(r'sha256:[0-9a-f]{64}', digest))
 
 
-def prune_images(host, images, required, retained, historical, repositories):
+def prune_images(host, images, required, retained, repositories):
     # Resolve live references through Docker so that aliases and image IDs work too.
     protected = {image['Id'] for image in inspect_images(sorted(set(required)), host)}
     containers = docker(['ps', '-aq'], host).split()
     if containers:
         protected.update(container['Image'] for container in json.loads(docker(['inspect', *containers], host)))
-    # Historical images with locally named bindings can have no retrievable
-    # registry copy. Keep those references while allowing ECR digests to be repulled.
-    retained = set(retained) | {reference.removeprefix('docker.io/').removeprefix('library/')
-                               for reference in historical if not release_digest(reference, repositories)}
+    retained = set(retained)
     for image in images:
         tags = image.get('RepoTags') or []
         digests = image.get('RepoDigests') or []
@@ -139,24 +136,34 @@ def main():
     if args.operation == 'headroom':
         check_space(data_directory(args.socket), [], set())
         return
-    if not all([args.inventory, args.manifest, args.startup]):
-        parser.error('image cleanup requires inventory, manifest and startup image')
-    if args.operation == 'prepare' and not args.switch_journal:
-        parser.error('prepare requires the switch journal to protect recovery bindings')
+    if not all([args.inventory, args.startup, args.current_release]):
+        parser.error('image cleanup requires inventory, startup image and current-release path')
     inventory = read(args.inventory)
     required = [args.startup, *inventory['protected_images']]
-    variants = read(args.manifest)['variants']
-    retained = [variant[key] for variant in variants for key in ['image', 'local_image']]
-    if args.switch_journal:
+    state = os.path.dirname(os.path.abspath(args.current_release))
+    if os.path.lexists(os.path.join(state, 'pending-release.json')):
+        raise ValueError('Unfinished DinD recovery prevents image cleanup')
+    if args.operation == 'prepare':
+        if not args.switch_journal or not args.manifest:
+            parser.error('prepare requires the candidate manifest and switch journal')
+        variants = read(args.manifest)['variants']
         before = read(args.switch_journal)['before']
         required.extend([before['config']['runner_image'], *(row['environment']['image'] for row in before['environments'])])
-    if args.current_release and os.path.exists(args.current_release):
-        retained.extend(variant['image'] for variant in read(args.current_release)['release']['variants'])
-    if args.operation == 'prune':
+        current = read(args.current_release)['release']['variants'] if os.path.exists(args.current_release) else []
+    else:
+        variants = read(args.current_release)['release']['variants']
+        current = []
+        # Persist the pointer's removal before deleting images recovery would need.
+        descriptor = os.open(state, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
         required.extend(variant['image'] for variant in variants)
+    retained = [variant[key] for variant in variants + current for key in ['image', 'local_image']]
     directory = data_directory(args.socket)
     images = image_inventory(args.socket)
-    prune_images(args.socket, images, required, retained, inventory['historical_images'], args.repository)
+    prune_images(args.socket, images, required, retained, args.repository)
     if args.operation == 'prepare':
         loaded_digests = {digest for image in images for digest in image.get('RepoDigests') or []}
         check_space(directory, variants, loaded_digests)
