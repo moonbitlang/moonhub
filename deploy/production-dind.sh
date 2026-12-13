@@ -51,6 +51,18 @@ dind_policy_matches() {
   expected=$(jq -Sc .policy "$1") || return 1
   [ "$current" = "$expected" ] || { printf 'DinD ownership policy changed; inspect recovery journal: %s\n' "$1" >&2; return 1; }
 }
+dind_image_retention() {
+  local operation=$1 startup=$2
+  shift 2
+  local repositories=(--repository "$MOONHUB_ECR_REPOSITORY")
+  if [ -n "${MOONHUB_RELEASE_ECR_PREFIX:-}" ]; then
+    repositories+=(--repository "$MOONHUB_RELEASE_ECR_PREFIX/runner")
+  fi
+  dind_state inventory > "$CONTROLLER_STAGE/dind-inventory.json" || return 1
+  python3 "$ROOT/deploy/production-dind-images.py" "$operation" \
+    --socket "$DIND_SOCKET" --inventory "$CONTROLLER_STAGE/dind-inventory.json" \
+    --manifest "$DIND_MANIFEST" --startup "$startup" "${repositories[@]}" "$@"
+}
 prepare_dind() {
   [ "$DIND_ENABLED" = 1 ] || return 0
   local expected
@@ -60,15 +72,9 @@ prepare_dind() {
   }
   python3 "$ROOT/deploy/production-dind-release.py" journal --preflight "$DIND_PREFLIGHT" --manifest "$DIND_MANIFEST" --output "$CONTROLLER_STAGE/dind-journal.json"
   DIND_TARGET_IMAGE=$(jq -r .after.config.runner_image "$CONTROLLER_STAGE/dind-journal.json")
-  DIND_CURRENT_IMAGE=$(jq -r .before.config.runner_image "$CONTROLLER_STAGE/dind-journal.json")
   python3 "$ROOT/deploy/controller-unit.py" --docker-render "$DIND_UNIT" "$DIND_TARGET_IMAGE" > "$CONTROLLER_STAGE/dind.service"
-  dind_state inventory > "$CONTROLLER_STAGE/dind-inventory.json"
-  jq '[.variants[].local_image]' "$DIND_MANIFEST" > "$CONTROLLER_STAGE/dind-imports.json"
-  python3 "$ROOT/deploy/production-dind-images.py" prepare \
-    --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$DIND_CURRENT_IMAGE" \
-    --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json" \
-    --images-file "$CONTROLLER_STAGE/dind-imports.json" --protect-file "$CONTROLLER_STAGE/dind-inventory.json" \
-    --prune-obsolete
+  dind_image_retention prepare "$DIND_STARTUP_IMAGE" \
+    --switch-journal "$CONTROLLER_STAGE/dind-journal.json" --current-release "$DIND_STATE/current-release.json"
   while IFS= read -r image; do
     if ! docker -H "$DIND_SOCKET" image inspect "$image" >/dev/null 2>&1; then
       release_auth "${image%%/*}"
@@ -140,6 +146,7 @@ start_dind() {
   rm -f "$DIND_STATE/current-release.json.new"
   DIND_VERIFIED=1
 }
+
 recover_dind() {
   local pointer saved deadline image
   pointer=$(cat "$DIND_STATE/pending-release.json")
@@ -188,8 +195,7 @@ verify_dind_status() {
     printf 'Installed DinD release differs from the requested SHA or image set.\n' >&2; return 1;
   }
   python3 "$ROOT/deploy/production-dind-images.py" headroom \
-    --socket "$DIND_SOCKET" --image "$LOCAL_RUNNER_IMAGE" --current "$DIND_STARTUP_IMAGE" \
-    --startup "$DIND_STARTUP_IMAGE" --state "$DIND_STATE/deployed-images.json" || return 1
+    --socket "$DIND_SOCKET" || return 1
   dind_state verify-release "$(cat "$DIND_STATE/current-release.json")"
   python3 "$ROOT/deploy/production-dind-release.py" verify --manifest <(jq .release "$DIND_STATE/current-release.json") --socket "$DIND_SOCKET"
   local expected

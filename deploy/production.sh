@@ -370,12 +370,13 @@ upgrade() {
   # does not retire the workers just because of the temporary deployment pause.
   start_dind
   restore_provider
+  if [ "$unchanged" = 1 ]; then systemctl start "$SERVICE"; fi
+  RESTART_CONTROLLER=0
   if [ "$DIND_ENABLED" = 1 ]; then
     rm -f "$DIND_STATE/pending-release.json"
     DIND_KEEP_PAUSED=0
+    dind_image_retention prune "$DIND_TARGET_IMAGE" || printf 'DinD old-image pruning failed after verified switch; it will be retried during a later release preflight.\n' >&2
   fi
-  if [ "$unchanged" = 1 ]; then systemctl start "$SERVICE"; fi
-  RESTART_CONTROLLER=0
   printf 'Production checkout %s; task image %s; controller backup %s\n' "$REVISION" "$TASK_IMAGE" "$backup"
 }
 # shellcheck source=deploy/production-dind.sh

@@ -6,11 +6,15 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 RESERVE_BYTES = 1024 ** 3
 RESERVE_INODES = 65536
-MANAGED_IMAGE = re.compile(r'moonhub-runner:([0-9a-f]{12})(?:-ci-[1-9][0-9]*-[1-9][0-9]*)?')
+REVISION_LABEL = 'org.opencontainers.image.revision'
+MANAGED_IMAGE = re.compile(
+    r'moonhub-runner:([0-9a-f]{12})'
+    r'(?:-ci-[1-9][0-9]*-[1-9][0-9]*)?'
+    r'(?:-ubuntu-(?:22\.04|24\.04))?'
+)
 
 
 def docker(args, host=None):
@@ -22,55 +26,51 @@ def inspect_images(references, host=None):
     return json.loads(docker(['image', 'inspect', *references], host)) if references else []
 
 
-def load_state(path):
-    if os.path.islink(path):
-        raise ValueError('Image retention state must not be a symbolic link')
-    if not os.path.exists(path):
-        return None
+def read(path):
     with open(path) as source:
-        state = json.load(source)
-    if not isinstance(state, dict) or state.get('format') != 1 or not all(
-        isinstance(state.get(key), str) and state[key] and not re.search(r'\s', state[key])
-        for key in ['current', 'previous']
-    ):
-        raise ValueError('Invalid image retention state; preserve it and inspect before retrying')
-    return state
+        return json.load(source)
 
 
-def save_state(path, current, previous):
-    # The controller state directory is already operator-owned and private.
-    descriptor, temporary = tempfile.mkstemp(prefix='.deployed-images-', dir=os.path.dirname(path))
-    try:
-        with os.fdopen(descriptor, 'w') as destination:
-            json.dump({'format': 1, 'current': current, 'previous': previous}, destination)
-            destination.write('\n')
-            destination.flush()
-            os.fsync(destination.fileno())
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+def image_inventory(host):
+    identifiers = sorted(set(docker(['image', 'ls', '-aq', '--no-trunc'], host).split()))
+    return inspect_images(identifiers, host)
 
 
-def prune_images(host, references, candidate=None):
-    # Protect immutable IDs too: a task or another tag may refer to the same image.
-    protected = {image['Id'] for image in inspect_images(list(set(references)), host)}
+def release_digest(reference, repositories):
+    repository, separator, digest = reference.partition('@')
+    return bool(separator and repository in repositories and re.fullmatch(r'sha256:[0-9a-f]{64}', digest))
+
+
+def prune_images(host, images, required, retained, historical, repositories):
+    # Resolve live references through Docker so that aliases and image IDs work too.
+    protected = {image['Id'] for image in inspect_images(sorted(set(required)), host)}
     containers = docker(['ps', '-aq'], host).split()
     if containers:
         protected.update(container['Image'] for container in json.loads(docker(['inspect', *containers], host)))
-    identifiers = list(set(docker(['image', 'ls', '-aq', '--no-trunc'], host).split()))
-    for image in inspect_images(identifiers, host):
-        if image['Id'] in protected or candidate in (image.get('RepoTags') or []):
+    # Historical images with locally named bindings can have no retrievable
+    # registry copy. Keep those references while allowing ECR digests to be repulled.
+    retained = set(retained) | {reference.removeprefix('docker.io/').removeprefix('library/')
+                               for reference in historical if not release_digest(reference, repositories)}
+    for image in images:
+        tags = image.get('RepoTags') or []
+        digests = image.get('RepoDigests') or []
+        if image['Id'] in protected or retained.intersection([image['Id'], *tags, *digests]):
             continue
-        revision = (image.get('Config', {}).get('Labels') or {}).get('org.opencontainers.image.revision', '')
+        labels = image.get('Config', {}).get('Labels') or {}
+        revision = labels.get(REVISION_LABEL, '')
         if not re.fullmatch(r'[0-9a-f]{40}', revision):
             continue
-        for tag in image.get('RepoTags') or []:
+        # Both configured repositories are dedicated to published runner images.
+        # Legacy Debian images predate the environment and build arguments labels.
+        obsolete = [digest for digest in digests if release_digest(digest, repositories)]
+        for tag in tags:
             match = MANAGED_IMAGE.fullmatch(tag)
             if match and revision.startswith(match[1]):
-                print('Removing obsolete DinD release image: ' + tag, flush=True)
-                # Never force removal: Docker must still reject a newly referenced image.
-                docker(['image', 'rm', tag], host)
+                obsolete.append(tag)
+        for reference in obsolete:
+            print('Removing obsolete DinD release image: ' + reference, flush=True)
+            # Docker must still reject an image a new container references.
+            docker(['image', 'rm', '--no-prune', reference], host)
 
 
 def data_directory(host):
@@ -100,31 +100,23 @@ def data_directory(host):
     return os.path.realpath(candidates[0])
 
 
-def check_space(host, image, directory, images=None):
+def check_space(directory, variants, loaded_digests):
     available = os.statvfs(directory)
     free_bytes = available.f_bavail * available.f_frsize
     free_inodes = available.f_favail
-    # docker load can temporarily hold the archive and extracted layers together.
+    # Pulls may hold both compressed data and extracted layers.
     size = 0
-    for image in sorted(set([image] if images is None else images)):
-        source = inspect_images([image])[0]
-        revision = (source.get('Config', {}).get('Labels') or {}).get('org.opencontainers.image.revision', '')
-        if not re.fullmatch(r'[0-9a-f]{40}', revision):
-            raise ValueError('Candidate image must have a full production revision label')
-        loaded = docker(['image', 'ls', '-aq', '--no-trunc'], host).splitlines()
-        matching = source['Id'] in loaded and ((inspect_images([source['Id']], host)[0].get('Config', {}).get('Labels') or {})
-                                       .get('org.opencontainers.image.revision') == revision)
-        image_size = 0
-        if not matching:
-            # Containerd's image-inspect Size includes compressed content as well as
-            # unpacked data. History reports each layer's uncompressed bytes on both
-            # image stores, so summing it avoids double-counting the source blobs.
-            sizes = docker(['image', 'history', '--no-trunc', '--human=false', '--format', '{{.Size}}', image]).splitlines()
-            if not sizes or any(not re.fullmatch(r'[0-9]+', value) for value in sizes):
-                raise ValueError('Cannot determine uncompressed image layer sizes')
-            image_size = sum(map(int, sizes))
-            if image_size <= 0:
-                raise ValueError('Candidate image must have positive uncompressed layer sizes')
+    for variant in variants:
+        if variant['image'] in loaded_digests:
+            continue
+        # History reports uncompressed bytes on both Docker image stores.
+        sizes = docker(['image', 'history', '--no-trunc', '--human=false', '--format', '{{.Size}}',
+                        variant['local_image']]).splitlines()
+        if not sizes or any(not re.fullmatch(r'[0-9]+', value) for value in sizes):
+            raise ValueError('Cannot determine uncompressed image layer sizes')
+        image_size = sum(map(int, sizes))
+        if image_size <= 0:
+            raise ValueError('Candidate image must have positive uncompressed layer sizes')
         size += image_size
     required = 2 * size + RESERVE_BYTES
     print(f'DinD storage {directory}: {free_bytes} bytes and {free_inodes} inodes free; '
@@ -135,51 +127,39 @@ def check_space(host, image, directory, images=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['prepare', 'commit', 'check', 'headroom'])
-    for name in ['socket', 'image', 'current', 'startup', 'state']:
-        parser.add_argument('--' + name, required=True)
-    parser.add_argument('--images-file')
-    parser.add_argument('--protect-file')
-    parser.add_argument('--prune-obsolete', action='store_true')
+    parser.add_argument('operation', choices=['prepare', 'prune', 'headroom'])
+    parser.add_argument('--socket', required=True)
+    parser.add_argument('--inventory')
+    parser.add_argument('--manifest')
+    parser.add_argument('--startup')
+    parser.add_argument('--current-release')
+    parser.add_argument('--switch-journal')
+    parser.add_argument('--repository', action='append', default=[])
     args = parser.parse_args()
-    if args.prune_obsolete and args.operation != 'prepare':
-        parser.error('--prune-obsolete is valid only for prepare')
     if args.operation == 'headroom':
-        check_space(args.socket, None, data_directory(args.socket), [])
+        check_space(data_directory(args.socket), [], set())
         return
-    state = load_state(args.state)
-    extra = []
-    if args.protect_file:
-        with open(args.protect_file) as source:
-            extra = json.load(source)['protected_images']
-    images = None
-    if args.images_file:
-        with open(args.images_file) as source:
-            images = json.load(source)
-    protected = [args.image, args.current, args.startup] + extra
-    if args.operation in ['prepare', 'check']:
-        directory = data_directory(args.socket)
-        can_prune = not args.protect_file or args.prune_obsolete
-        state_matches = state is not None and state['current'] == args.current
-        if args.operation == 'prepare' and can_prune and state_matches:
-            # Preserve configured environments and the last recovery image while
-            # reclaiming only unreferenced, revision-verified MoonHub runner tags.
-            prune_images(args.socket, [args.current, args.startup, *extra, state['previous']], args.image)
-        elif args.operation == 'prepare':
-            print('No matching successful-release journal; preserving existing DinD recovery images.', flush=True)
-        check_space(args.socket, args.image, directory, images)
-    else:
-        if args.current == args.image:
-            if not state or state['current'] != args.image:
-                print('No previous successful release recorded; preserving existing DinD images.', flush=True)
-                return
-            previous = state['previous']
-        else:
-            previous = args.current
-        # Persist before deleting anything, so interrupted cleanup is safe to retry.
-        save_state(args.state, args.image, previous)
-        if not args.protect_file:
-            prune_images(args.socket, protected + [previous])
+    if not all([args.inventory, args.manifest, args.startup]):
+        parser.error('image cleanup requires inventory, manifest and startup image')
+    if args.operation == 'prepare' and not args.switch_journal:
+        parser.error('prepare requires the switch journal to protect recovery bindings')
+    inventory = read(args.inventory)
+    required = [args.startup, *inventory['protected_images']]
+    variants = read(args.manifest)['variants']
+    retained = [variant[key] for variant in variants for key in ['image', 'local_image']]
+    if args.switch_journal:
+        before = read(args.switch_journal)['before']
+        required.extend([before['config']['runner_image'], *(row['environment']['image'] for row in before['environments'])])
+    if args.current_release and os.path.exists(args.current_release):
+        retained.extend(variant['image'] for variant in read(args.current_release)['release']['variants'])
+    if args.operation == 'prune':
+        required.extend(variant['image'] for variant in variants)
+    directory = data_directory(args.socket)
+    images = image_inventory(args.socket)
+    prune_images(args.socket, images, required, retained, inventory['historical_images'], args.repository)
+    if args.operation == 'prepare':
+        loaded_digests = {digest for image in images for digest in image.get('RepoDigests') or []}
+        check_space(directory, variants, loaded_digests)
 
 
 if __name__ == '__main__':

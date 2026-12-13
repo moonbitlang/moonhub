@@ -139,7 +139,7 @@ use a literal unit so the managed binary and socket can be verified.
 Configure image ownership once, before the first managed deployment:
 
 1. Run `deploy/production.sh inventory`. This reads the existing provider ID,
-   names, selectors, architectures, image bindings and protected historical
+   names, selectors, architectures, image bindings and historical
    references without reading credentials or changing configuration.
 2. Copy `deploy/dind-environments.example.json` to an operator-owned private
    file, such as `/etc/moonhub/dind-environments.json`, with mode `0600`. Replace
@@ -150,7 +150,8 @@ Configure image ownership once, before the first managed deployment:
    an unnamed legacy default image pinned. A missing policy
    with existing named environments fails preflight; names never imply ownership.
 4. Confirm registry retention preserves current, rollback and task-referenced
-   release digests. This change adds no historical-image cleanup policy.
+   release digests. Historical jobs that need to pull images use the controller's
+   Docker registry credentials.
 
 Managed images support Debian 12, Ubuntu 22.04 and Ubuntu 24.04 on x64. A declared
 ARM64 environment fails before any image build or production pause. Other
@@ -180,15 +181,17 @@ The import preflight resolves the daemon's actual mounted data filesystem, then
 reserves twice the aggregate uncompressed size of all required variants plus
 1 GiB of task headroom and 65,536 free inodes. It uses layer byte sizes from
 `docker image history --no-trunc --human=false`. Missing sizes, capacity or inode
-headroom stop deployment before pausing claims. Shared layers may be counted more
-than once, making this reservation conservative. Before checking capacity, a
-release deployment removes only unreferenced images whose `moonhub-runner` tag
-matches their full revision label. It protects current provider and environment
-references, the startup image, the last recovery image, the candidate images and
-every image used by a container. Unknown tags, mismatched labels, other projects,
-and volumes or task data are left in place. Cleanup requires a valid saved image
-retention state matching the current provider image. If that state is missing or
-does not match, preflight preserves images and stops for operator inspection.
+headroom stop deployment before pausing claims. Shared layers may count more
+than once. Before checking capacity, deployment removes obsolete local MoonHub
+runner tags that match their revision labels and obsolete runner digests from
+the configured ECR repositories with MoonHub release labels. It keeps the last
+verified batch, the candidate batch, current provider and environment bindings,
+the startup image, and images used by containers. Historical ECR digests can be
+pulled again. Locally named historical bindings keep their cached images. After
+verifying the switch, restoring provider state and removing the recovery
+pointer, the script prunes the superseded batch. The latest release can include
+several distro variants. Cleanup is scoped to the DinD daemon's local runner
+images.
 
 After pausing providers and draining work, deployment backs up the DinD unit,
 binary and private state under `controller-TIMESTAMP-COMMIT/dind`. It durably writes
@@ -294,9 +297,13 @@ remove obsolete controller bundles manually after verifying a newer recovery poi
 
 When an independent DinD controller is installed, pause its provider and wait for
 its attempts to finish, then stop its systemd service too. Restore its binary,
-unit and private state from the matching `dind/` backup alongside Web. If only the
-saved image needs recovery, while that provider is paused and has no active
-attempts, pass `dind/image.json` to the host helper:
+unit and private state from the matching `dind/` backup alongside Web. Before
+starting the restored controller, authenticate to ECR and pull any missing
+digests from the backup's `dind/journal.json` (`before` bindings) and
+`dind/state/current-release.json` (release variants). Use the dedicated DinD
+socket from the saved unit for these pulls. For a legacy backup containing
+`dind/image.json`, restore the saved image binding with the host helper while the
+provider is paused with no active attempts:
 
 ```sh
 docker exec -i --user git PROJECT-web-1 node --no-warnings - restore-image dind \

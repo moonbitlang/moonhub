@@ -118,10 +118,16 @@ e['MOONHUB_SPOT_ASG']='spot'; assert '--spot-asg' in m.render(e)
   // The policy helper is exercised against a stateful Docker fixture separately.
   // Keep this integration fixture focused on upgrade ordering and failure recovery.
   fs.writeFileSync(path.join(fixture,'deploy/production-dind-images.py'),`import os, sys, json
+from pathlib import Path
 with open(os.environ['TEST_LOG'], 'a') as output:
     output.write(json.dumps(['dind-images', *sys.argv[1:]]) + '\\n')
 if os.environ.get('TEST_DIND_SPACE_FAIL') == '1' and sys.argv[1] == 'prepare':
     sys.exit('Insufficient DinD import/task headroom')
+if sys.argv[1] == 'prune':
+    state = Path(sys.argv[sys.argv.index('--manifest')+1]).parent
+    assert not (state / 'pending-release.json').exists(), 'pruned before completing recovery transaction'
+    assert (state / 'current-release.json').exists(), 'pruned before recording verified release'
+    assert sys.argv[sys.argv.index('--startup')+1] == json.loads((state / 'current-release.json').read_text())['after']['config']['runner_image']
 `);
   fs.writeFileSync(path.join(fixture,'deploy/deploy.sh'),`#!${process.execPath}
 const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite');
@@ -472,11 +478,13 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   assert.ok(!fs.existsSync(path.join(dindState,'pending-release.json')));
   assert.ok(upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='stop'&&a[2]==='moonhub-dind-controller.service')<upgraded.calls.findIndex(a=>a.includes('retire')));
   assert.ok(upgraded.calls.findIndex(a=>a.includes('restore'))>upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='start'&&a[2]==='moonhub-dind-controller.service'));
+  assert.ok(upgraded.calls.findIndex(a=>a[0]==='dind-images' && a[1]==='prune')>upgraded.calls.findIndex(a=>a.includes('restore')));
+  assert.doesNotMatch(upgraded.stderr,/DinD old-image pruning failed/);
   const dindJournals=fs.readdirSync(upgradeEnv.MOONHUB_BACKUP_DIR).map(n=>path.join(upgradeEnv.MOONHUB_BACKUP_DIR,n,'dind','journal.json')).filter(p=>fs.existsSync(p));
   assert.equal(JSON.parse(fs.readFileSync(dindJournals[0],'utf8')).before.config.runner_image,'moonhub-runner:old');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_NOT_READY:'1'});
   assert.notEqual(upgraded.status,0,'reported success before the replacement controller acknowledged its release');
-  assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='commit'),'failed verification advanced image retention');
+  assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='prune'),'failed verification advanced image retention');
   assert.equal(dindPaused(),1);
   assert.match(upgraded.stderr,/recovery backup:/);
   upgraded=runUpgrade(dindEnv);
@@ -484,7 +492,7 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   assert.equal(dindPaused(),0,'retry did not recover the provider original pause state');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_INTERRUPT:'1',TEST_CONTROLLER:'interrupted-candidate',TEST_DIND_DIGEST:'c'});
   assert.equal(upgraded.signal,'SIGKILL','did not interrupt the installed candidate before verification');
-  assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='commit'),'failed verification advanced image retention');
+  assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='prune'),'failed verification advanced image retention');
   assert.equal(dindPaused(),1);
   assert.equal(fs.readFileSync(dindBinary,'utf8'),'interrupted-candidate');
   assert.ok(fs.readFileSync(dindUnit,'utf8').includes('@sha256:'+'c'.repeat(64)));
@@ -494,7 +502,7 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   assert.equal(dindPaused(),0,'recovery retry did not finish the new deployment');
   assert.ok(!fs.existsSync(path.join(dindState,'pending-release.json')));
   const recoveredPrepare=upgraded.calls.find(a=>a[0]==='dind-images' && a[1]==='prepare');
-  assert.ok(recoveredPrepare.includes('--prune-obsolete'),'release preflight did not request scoped cleanup of obsolete managed images');
+  assert.ok(recoveredPrepare.includes('--current-release'),'release preflight did not protect the recovered batch');
   assert.equal(recoveredPrepare[recoveredPrepare.indexOf('--startup')+1],dindConfig.runner_image,'preparation used the interrupted startup image');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_INTERRUPT:'1',TEST_CONTROLLER:'interrupted-candidate',TEST_DIND_DIGEST:'c'});
   assert.equal(upgraded.signal,'SIGKILL');
