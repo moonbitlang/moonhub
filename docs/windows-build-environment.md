@@ -112,11 +112,11 @@ real containers and standalone provider installation. On 2025, the original
 2022 image tests also exercise the supported host/image combination.
 
 GitHub CI runs scripts/windows-moonbit-runtime-smoke.cjs against the Server 2022
-task image on both Windows hosts. The smoke test installs the production MoonBit
-version as ContainerUser, restricts PATH to MoonBit's bin alone, checks all four
-core bundles, checks a small project for all targets and builds/runs it on
-wasm-gc. This catches a successful-looking install that left core unbuilt
-because moon.exe could not load the VC++ runtime with the installer's PATH.
+task image on both Windows hosts. The smoke test extracts the pinned MoonBit
+toolchain and core archives as ContainerUser, restricts PATH to MoonBit's bin
+alone, bundles core for all four targets, checks a small project for all targets
+and builds/runs it on wasm-gc. This checks that the downloaded `moon.exe` can
+load the system VC++ runtime during core bundling.
 
 On a dedicated Windows 2025 host, run the same runtime check after building the
 generic C++ image:
