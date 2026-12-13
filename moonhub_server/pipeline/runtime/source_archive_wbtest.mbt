@@ -15,6 +15,34 @@ async test "implicit source tree failures retain bounded Git diagnostics" {
 }
 
 ///|
+async test "implicit archive bytes are released only after Git succeeds" {
+  let env : Map[String, String] = { "PATH": "/bin:/usr/bin" }
+  let chunks = Ref(0)
+  let scratch = @fs.tmpdir(prefix="moonhub-source-archive-failure-")
+  defer @fs.rmdir(scratch, recursive=true)
+  let path = scratch + "/archive.tar.gz"
+  let result = try
+    source_archive_bytes(
+      "sh",
+      ["-c", "printf archive; printf 'pinned archive failure' >&2; exit 17"],
+      env,
+      path,
+      limit=1048576L,
+      on_chunk=() => chunks.val += 1,
+    )
+  catch {
+    @domain.BadRequest(message~) => Some(message)
+    err => raise err
+  } noraise {
+    _ => None
+  }
+  assert_true(
+    result is Some(message) && message.contains("pinned archive failure"),
+  )
+  assert_eq(chunks.val, 1)
+}
+
+///|
 async test "saved source archive capacity counts unique live blobs and removes orphaned refs" {
   @test_support.with_repository_test_data((pool, root) => {
     let dir = root + "/alice/demo.git"

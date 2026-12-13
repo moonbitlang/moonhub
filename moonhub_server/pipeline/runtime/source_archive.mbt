@@ -128,6 +128,63 @@ async fn validate_archive_tree(git_dir : String, sha : String) -> Unit {
 }
 
 ///|
+async fn source_archive_bytes(
+  command : String,
+  args : Array[String],
+  env : Map[String, String],
+  path : String,
+  limit~ : Int64,
+  on_chunk~ : async () -> Unit = () => (),
+) -> Int64 {
+  let file = @fs.open(
+    path,
+    mode=WriteOnly,
+    create_mode=CreateNew,
+    permission=0o600,
+  )
+  defer file.close()
+  @async.with_task_group(group => {
+    let (reader, output) = @process.read_from_process()
+    defer reader.close()
+    let (error_reader, error_output) = @process.read_from_process()
+    defer error_reader.close()
+    let child = @process.spawn(
+      group,
+      command,
+      args,
+      inherit_env=false,
+      extra_env=env,
+      stdin=@process.redirect_from_file("/dev/null"),
+      stdout=output,
+      stderr=error_output,
+      cancel_handler=@process.hard_cancel(),
+    )
+    let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
+    let mut size = 0L
+    while reader.read_some(max_len=65536) is Some(chunk) {
+      size += chunk.length().to_int64()
+      guard size <= limit else {
+        raise @domain.BadRequest(
+          message="implicit source archive exceeds 1 GiB",
+        )
+      }
+      file.write(chunk)
+      on_chunk()
+    }
+    let code = child.wait()
+    let diagnostic = diagnostic.wait()
+    guard code == 0 else {
+      raise @domain.BadRequest(
+        message=source_git_error(
+          "generate the source archive", code, diagnostic,
+        ),
+      )
+    }
+    size
+  })
+}
+
+///|
 async fn write_archive_refs(
   git_dir : String,
   sha : String,
@@ -487,40 +544,22 @@ pub async fn Coordinator::stream_source_archive(
       prepare_source_archive_repository(git_dir, sha, view)
       archive_git_args(view, sha)
     }
-    @async.with_task_group(group => {
-      let (reader, output) = @process.read_from_process()
-      defer reader.close()
-      let (error_reader, error_output) = @process.read_from_process()
-      defer error_reader.close()
-      ignore(self.source_snapshot(id, token))
-      let process = @process.spawn(
-        group,
+    ignore(self.source_snapshot(id, token))
+    let path = temporary + "/source.tar.gz"
+    ignore(
+      source_archive_bytes(
         "git",
         args,
-        inherit_env=false,
-        extra_env=archive_git_env(git_dir),
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout=output,
-        stderr=error_output,
-        cancel_handler=@process.hard_cancel(),
-      )
-      let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
-      let mut chunk = reader.read_some(max_len=65536)
-      while chunk is Some(bytes) {
-        let next = reader.read_some(max_len=65536)
-        ignore(self.source_snapshot(id, token))
-        consume(bytes)
-        chunk = next
-      }
-      let code = process.wait()
-      let diagnostic = diagnostic.wait()
-      guard code == 0 else {
-        raise @domain.BadRequest(
-          message=source_git_error(
-            "create the implicit checkout archive", code, diagnostic,
-          ),
-        )
-      }
-    })
+        archive_git_env(git_dir),
+        path,
+        limit=repository_source_archive_limit,
+        on_chunk=() => ignore(self.source_snapshot(id, token)),
+      ),
+    )
+    let file = @fs.open(path, mode=ReadOnly)
+    defer file.close()
+    while file.read_some(max_len=65536) is Some(bytes) {
+      consume(bytes)
+    }
   })
 }
