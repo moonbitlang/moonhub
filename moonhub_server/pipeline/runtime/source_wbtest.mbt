@@ -1,4 +1,18 @@
 ///|
+async test "source bundle Git diagnostics are streamed and bounded" {
+  let (code, diagnostic) = source_bundle_command(
+    "sh",
+    [
+      "-c", "i=0; while [ $i -lt 2000 ]; do printf x >&2; i=$((i + 1)); done; exit 17",
+    ],
+    { "PATH": "/bin:/usr/bin" },
+  )
+  assert_eq(code, 17)
+  assert_eq(diagnostic.length(), 512)
+  assert_true(diagnostic.all(ch => ch == 'x'))
+}
+
+///|
 test "tar rejects symlinks and submodules while both formats reject unsafe paths" {
   let hash = "a".repeat(40)
   validate_source_tree(

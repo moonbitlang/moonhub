@@ -695,5 +695,26 @@ async test "source bundle rejection reports a failed job before executing steps"
         )
       }
     }
+    let workspace = root + "/source-service-failure"
+    @fs.mkdir(workspace)
+    let assignment = {
+      ..test_assignment([test_step("never", "touch executed")]),
+      version: @protocol.remote_assignment_version,
+    }
+    let server = fake_server()
+    let report = execute_assignment(
+      assignment,
+      test_options(launcher, workspace),
+      (operation, body, until) => server.post(operation, body, until),
+      bundle=() => raise ServiceFailure(500, "pinned-source fetch failed"),
+    )
+    assert_eq(report.conclusion, "failure")
+    assert_true(
+      server.logs.any(log => {
+        log.stream == "stderr" &&
+        log.text.contains("source bundle service failed (HTTP 500)") &&
+        log.text.contains("pinned-source fetch failed")
+      }),
+    )
   })
 }

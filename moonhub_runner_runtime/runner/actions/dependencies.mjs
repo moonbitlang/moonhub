@@ -21,7 +21,16 @@ export class DependencyClient {
   async request(operation, repository, ref, full_history = false) {
     reference(`${repository}@${ref}`);
     const response = await this.fetcher(this.url + '/' + operation, { method: 'POST', headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ repository, ref, ...(operation === 'source' ? { full_history } : {}) }), redirect: 'error', signal: AbortSignal.timeout(70000) });
-    if (!response.ok && operation !== 'source-lfs') throw new Error(`Dependency access failed (${response.status}); verify repository/ref grants, token lifetime and source limits`);
+    if (!response.ok && operation !== 'source-lfs') {
+      let detail = '';
+      try {
+        const body = JSON.parse((await this.bytes(response, 4096)).toString());
+        if (typeof body.error?.message === 'string') detail = body.error.message;
+      } catch {
+        // Keep the status useful when older coordinators return another format.
+      }
+      throw new Error(`Dependency access failed (${response.status})${detail ? `: ${detail}` : '; verify repository/ref grants, token lifetime and source limits'}`);
+    }
     return response;
   }
   async resolve(repository, ref) {

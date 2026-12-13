@@ -81,6 +81,20 @@ test "pull request types default correctly and unsupported filters fail closed" 
 }
 
 ///|
+test "merge group is accepted alongside pull request and push triggers" {
+  let trigger = triggers(
+    basic_workflow.replace_all(
+      old="on: workflow_dispatch",
+      new="on: [push, pull_request, merge_group]",
+    ),
+  )
+  assert_true(trigger.push)
+  assert_true(trigger.pull_request)
+  assert_true(trigger.merge_group)
+  assert_false(triggers(basic_workflow).merge_group)
+}
+
+///|
 test "stable release triggers can coexist with workflow dispatch" {
   for trigger in ["release", "[release, push]", "{release: {}}"] {
     let source = basic_workflow.replace_all(

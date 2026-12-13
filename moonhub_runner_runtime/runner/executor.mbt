@@ -1088,11 +1088,21 @@ async fn execute_assignment(
                 )
                 raise Stopped("failure")
               }
+              ServiceFailure(code, detail) => {
+                runtime.upload(
+                  "",
+                  "stderr",
+                  "runner: source bundle service failed (HTTP \{code}): " +
+                  detail[:Int32::min(detail.length(), 1024)].to_owned() +
+                  "\n",
+                )
+                raise Stopped("failure")
+              }
               TransportFailure | Rejected(_) | InvalidResponse =>
                 raise Stopped("lost")
               _ => {
                 runtime.upload(
-                  "", "stderr", "runner: source bundle preparation failed\n",
+                  "", "stderr", "runner: source bundle preparation failed during Git setup; inspect the preceding setup log lines\n",
                 )
                 raise Stopped("failure")
               }

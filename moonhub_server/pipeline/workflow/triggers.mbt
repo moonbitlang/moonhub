@@ -22,6 +22,7 @@ pub struct Triggers {
   release_types : Array[String]
   repository_dispatch : Bool
   dispatch_types : Array[String]
+  merge_group : Bool
   workflow_run : Bool
   workflow_names : Array[String]
   workflow_run_filters : EventFilters
@@ -111,7 +112,7 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     fields,
     [
       "push", "pull_request", "workflow_dispatch", "schedule", "release", "repository_dispatch",
-      "workflow_run", "workflow_call",
+      "workflow_run", "workflow_call", "merge_group",
     ],
     "on",
   )
@@ -224,6 +225,7 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     release: fields.contains("release"),
     release_types,
     repository_dispatch: fields.contains("repository_dispatch"),
+    merge_group: fields.contains("merge_group"),
     dispatch_types,
     workflow_run: fields.contains("workflow_run"),
     workflow_names,

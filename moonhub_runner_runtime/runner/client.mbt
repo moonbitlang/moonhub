@@ -140,7 +140,22 @@ async fn fetch_source(
   let response = client.get("/-/runner-api/v1/attempts/\{id}/\{suffix}", extra_headers={
     "Authorization": "Bearer " + token,
   })
-  guard response.code == 200 else { raise Rejected(response.code) }
+  if response.code != 200 {
+    if response.code >= 500 {
+      let body : Array[Byte] = []
+      while client.read_some(max_len=4096) is Some(chunk) {
+        let remaining = 4096 - body.length()
+        if remaining > 0 {
+          body.push_iter(chunk[:remaining].iter())
+        }
+      }
+      let detail = @utf8.decode_lossy(Bytes::from_array(body))
+        .replace_all(old="\r", new=" ")
+        .replace_all(old="\n", new=" ")
+      raise ServiceFailure(response.code, detail)
+    }
+    raise Rejected(response.code)
+  }
   let bytes : Array[Byte] = []
   while client.read_some(max_len=8192) is Some(chunk) {
     guard bytes.length().to_int64() + chunk.length().to_int64() <=

@@ -147,6 +147,39 @@ pub async fn Coordinator::read_source_bundle(
 }
 
 ///|
+async fn source_bundle_command(
+  command : String,
+  args : Array[String],
+  env : Map[String, String],
+) -> (Int32, String) {
+  @async.with_task_group(group => {
+    let (reader, output) = @process.read_from_process()
+    defer reader.close()
+    let process = @process.spawn(
+      group,
+      command,
+      args,
+      inherit_env=false,
+      extra_env=env,
+      stdin=@process.redirect_from_file("/dev/null"),
+      stdout=@process.redirect_to_file("/dev/null"),
+      stderr=output,
+    )
+    let diagnostic : Array[Byte] = []
+    while reader.read_some(max_len=8192) is Some(chunk) {
+      let remaining = 512 - diagnostic.length()
+      if remaining > 0 {
+        diagnostic.push_iter(chunk[:remaining].iter())
+      }
+    }
+    let text = @utf8.decode_lossy(Bytes::from_array(diagnostic))
+      .replace_all(old="\r", new=" ")
+      .replace_all(old="\n", new=" ")
+    (process.wait(), text)
+  })
+}
+
+///|
 async fn source_bundle(
   root : String,
   repo : @domain.RepoId,
@@ -230,6 +263,10 @@ async fn source_bundle(
         }
       }
     }
+    let stage_names = [
+      "initialize temporary repository", "fetch pinned source", "set source ref",
+    ]
+    let mut stage = 0
     for
       args in [
         ["init", "--bare", "--quiet", repository],
@@ -253,18 +290,27 @@ async fn source_bundle(
           "--git-dir", repository, "update-ref", "refs/heads/moonhub-source", sha,
         ],
       ] {
-      let code = @process.run(
+      let (code, diagnostic) = source_bundle_command(
         "git",
         ["-c", "core.hooksPath=/dev/null", ..args],
-        inherit_env=false,
-        extra_env=env,
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout=@process.redirect_to_file("/dev/null"),
-        stderr=@process.redirect_to_file("/dev/null"),
+        env,
       )
       guard code == 0 else {
-        raise @domain.BadRequest(message="source bundle preparation failed")
+        let detail = if diagnostic.trim().is_empty() {
+          "no Git diagnostic was produced"
+        } else {
+          diagnostic.trim().to_owned()
+        }
+        raise @domain.BadRequest(
+          message="source bundle preparation failed while attempting to " +
+            stage_names[stage] +
+            " (exit code " +
+            code.to_string() +
+            "): " +
+            detail,
+        )
       }
+      stage += 1
     }
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()

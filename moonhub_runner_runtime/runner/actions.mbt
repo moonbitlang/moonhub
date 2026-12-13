@@ -16,28 +16,29 @@ async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
     if @platform.windows() {
       (
         #|& git -c core.hooksPath=NUL init --bare --quiet $env:MOONHUB_SOURCE_GIT
-        #|if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        #|if ($LASTEXITCODE -ne 0) { Write-Error "source git init failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
         #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT bundle unbundle $env:MOONHUB_SOURCE_BUNDLE | Out-Null
-        #|if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        #|if ($LASTEXITCODE -ne 0) { Write-Error "source bundle unbundle failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
         #|[IO.File]::WriteAllText(($env:MOONHUB_SOURCE_GIT + '/shallow'), ($env:GITHUB_SHA + "`n"), [Text.UTF8Encoding]::new($false))
         #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT update-ref refs/heads/moonhub-source $env:GITHUB_SHA
-        #|if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        #|if ($LASTEXITCODE -ne 0) { Write-Error "source ref update failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
         #|if ($env:MOONHUB_RELEASE_REF) {
         #|  & git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT update-ref $env:MOONHUB_RELEASE_REF $env:GITHUB_SHA
-        #|  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        #|  if ($LASTEXITCODE -ne 0) { Write-Error "release ref update failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
         #|}
         #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT symbolic-ref HEAD refs/heads/moonhub-source
+        #|if ($LASTEXITCODE -ne 0) { Write-Error "source HEAD update failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
       )
     } else {
       (
-        #|git -c core.hooksPath=/dev/null init --bare --quiet "$MOONHUB_SOURCE_GIT" || exit $?
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" bundle unbundle "$MOONHUB_SOURCE_BUNDLE" > /dev/null || exit $?
-        #|printf '%s\n' "$GITHUB_SHA" > "$MOONHUB_SOURCE_GIT/shallow" || exit $?
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref refs/heads/moonhub-source "$GITHUB_SHA" || exit $?
+        #|git -c core.hooksPath=/dev/null init --bare --quiet "$MOONHUB_SOURCE_GIT" || { code=$?; echo "source git init failed with exit code $code" >&2; exit "$code"; }
+        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" bundle unbundle "$MOONHUB_SOURCE_BUNDLE" || { code=$?; echo "source bundle unbundle failed with exit code $code" >&2; exit "$code"; }
+        #|printf '%s\n' "$GITHUB_SHA" > "$MOONHUB_SOURCE_GIT/shallow" || { code=$?; echo "source shallow file write failed with exit code $code" >&2; exit "$code"; }
+        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref refs/heads/moonhub-source "$GITHUB_SHA" || { code=$?; echo "source ref update failed with exit code $code" >&2; exit "$code"; }
         #|if [ -n "$MOONHUB_RELEASE_REF" ]; then
-        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref "$MOONHUB_RELEASE_REF" "$GITHUB_SHA" || exit $?
+        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref "$MOONHUB_RELEASE_REF" "$GITHUB_SHA" || { code=$?; echo "release ref update failed with exit code $code" >&2; exit "$code"; }
         #|fi
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" symbolic-ref HEAD refs/heads/moonhub-source || exit $?
+        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" symbolic-ref HEAD refs/heads/moonhub-source || { code=$?; echo "source HEAD update failed with exit code $code" >&2; exit "$code"; }
       )
     },
     create_mode=CreateNew,
@@ -64,7 +65,9 @@ async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
     30000,
   )
   guard code == 0 else {
-    raise InvalidConfiguration("source bundle preparation failed")
+    raise InvalidConfiguration(
+      "source bundle preparation failed during Git setup, see step log for the failing operation",
+    )
   }
 }
 
