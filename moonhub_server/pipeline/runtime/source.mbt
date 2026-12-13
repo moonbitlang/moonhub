@@ -147,6 +147,20 @@ pub async fn Coordinator::read_source_bundle(
 }
 
 ///|
+async fn read_source_diagnostic(reader : @process.ReadFromProcess) -> String {
+  let diagnostic : Array[Byte] = []
+  while reader.read_some(max_len=8192) is Some(chunk) {
+    let remaining = 512 - diagnostic.length()
+    if remaining > 0 {
+      diagnostic.push_iter(chunk[:remaining].iter())
+    }
+  }
+  @utf8.decode_lossy(Bytes::from_array(diagnostic))
+  .replace_all(old="\r", new=" ")
+  .replace_all(old="\n", new=" ")
+}
+
+///|
 async fn source_bundle_command(
   command : String,
   args : Array[String],
@@ -165,17 +179,8 @@ async fn source_bundle_command(
       stdout=@process.redirect_to_file("/dev/null"),
       stderr=output,
     )
-    let diagnostic : Array[Byte] = []
-    while reader.read_some(max_len=8192) is Some(chunk) {
-      let remaining = 512 - diagnostic.length()
-      if remaining > 0 {
-        diagnostic.push_iter(chunk[:remaining].iter())
-      }
-    }
-    let text = @utf8.decode_lossy(Bytes::from_array(diagnostic))
-      .replace_all(old="\r", new=" ")
-      .replace_all(old="\n", new=" ")
-    (process.wait(), text)
+    let diagnostic = read_source_diagnostic(reader)
+    (process.wait(), diagnostic)
   })
 }
 
@@ -315,6 +320,8 @@ async fn source_bundle(
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()
       defer reader.close()
+      let (error_reader, error_output) = @process.read_from_process()
+      defer error_reader.close()
       let process = @process.spawn(
         group,
         "git",
@@ -337,8 +344,9 @@ async fn source_bundle(
         extra_env=env,
         stdin=@process.redirect_from_file("/dev/null"),
         stdout=output,
-        stderr=@process.redirect_to_file("/dev/null"),
+        stderr=error_output,
       )
+      let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
       let data : Array[Byte] = []
       while reader.read_some(max_len=8192) is Some(chunk) {
         guard data.length().to_int64() + chunk.length().to_int64() <=
@@ -347,8 +355,20 @@ async fn source_bundle(
         }
         data.push_iter(chunk.iter())
       }
-      guard process.wait() == 0 else {
-        raise @domain.BadRequest(message="source bundle creation failed")
+      let code = process.wait()
+      let diagnostic = diagnostic.wait().trim()
+      let detail = if diagnostic.is_empty() {
+        "no Git diagnostic was produced"
+      } else {
+        diagnostic.to_owned()
+      }
+      guard code == 0 else {
+        raise @domain.BadRequest(
+          message="source bundle creation failed (exit code " +
+            code.to_string() +
+            "): " +
+            detail,
+        )
       }
       Bytes::from_array(data)
     })
