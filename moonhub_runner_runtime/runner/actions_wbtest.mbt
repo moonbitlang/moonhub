@@ -706,14 +706,20 @@ async test "source bundle rejection reports a failed job before executing steps"
       assignment,
       test_options(launcher, workspace),
       (operation, body, until) => server.post(operation, body, until),
-      bundle=() => raise ServiceFailure(500, "pinned-source fetch failed"),
+      bundle=() => {
+        raise ServiceFailure(
+          400, "source bundle preparation failed while attempting to fetch pinned source",
+        )
+      },
     )
     assert_eq(report.conclusion, "failure")
     assert_true(
       server.logs.any(log => {
         log.stream == "stderr" &&
-        log.text.contains("source bundle service failed (HTTP 500)") &&
-        log.text.contains("pinned-source fetch failed")
+        log.text.contains("source bundle service failed (HTTP 400)") &&
+        log.text.contains(
+          "source bundle preparation failed while attempting to fetch pinned source",
+        )
       }),
     )
   })
