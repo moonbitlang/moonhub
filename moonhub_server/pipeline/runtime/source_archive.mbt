@@ -120,7 +120,9 @@ async fn validate_archive_tree(git_dir : String, sha : String) -> Unit {
     strict_utf8=true,
   )
   guard code == 0 else {
-    raise @domain.BadRequest(message="source checkout failed")
+    raise @domain.BadRequest(
+      message=source_git_error("inspect the pinned tree", code, tree),
+    )
   }
   validate_source_tree(tree, git_bundle=true)
 }
@@ -146,26 +148,37 @@ async fn write_archive_refs(
   } else {
     // Archive substitutions can inspect refs. Limit the view to public refs
     // and stream it directly to disk so long ref names do not fill a buffer.
-    let code = @process.run(
-      "git",
-      @gitops.git_args(git_dir, [
-        "-c",
-        "core.commitGraph=false",
-        "for-each-ref",
-        "--merged=" + sha,
-        "--sort=refname",
-        "--format=%(objectname) %(refname)",
-        "refs/heads/",
-        "refs/tags/",
-      ]),
-      inherit_env=false,
-      extra_env=archive_git_env(git_dir),
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout=@process.redirect_to_file(temporary + "/packed-refs"),
-      stderr=@process.redirect_to_file("/dev/null"),
-      cancel_handler=@process.hard_cancel(),
-    )
-    guard code == 0 else { raise InvalidRecord }
+    let (code, diagnostic) = @async.with_task_group(group => {
+      let (error_reader, error_output) = @process.read_from_process()
+      defer error_reader.close()
+      let process = @process.spawn(
+        group,
+        "git",
+        @gitops.git_args(git_dir, [
+          "-c",
+          "core.commitGraph=false",
+          "for-each-ref",
+          "--merged=" + sha,
+          "--sort=refname",
+          "--format=%(objectname) %(refname)",
+          "refs/heads/",
+          "refs/tags/",
+        ]),
+        inherit_env=false,
+        extra_env=archive_git_env(git_dir),
+        stdin=@process.redirect_from_file("/dev/null"),
+        stdout=@process.redirect_to_file(temporary + "/packed-refs"),
+        stderr=error_output,
+        cancel_handler=@process.hard_cancel(),
+      )
+      let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
+      (process.wait(), diagnostic.wait())
+    })
+    guard code == 0 else {
+      raise @domain.BadRequest(
+        message=source_git_error("enumerate archive refs", code, diagnostic),
+      )
+    }
     if @gitops.commit_at_ref(git_dir, "HEAD") == Some(sha) {
       let (code, target) = @gitops.merge_git_command(git_dir, [
         "symbolic-ref", "--quiet", "HEAD",
@@ -273,6 +286,8 @@ async fn write_bounded_source_archive(
   @async.with_task_group(group => {
     let (reader, stdout) = @process.read_from_process()
     defer reader.close()
+    let (error_reader, stderr) = @process.read_from_process()
+    defer error_reader.close()
     let child = @process.spawn(
       group,
       "git",
@@ -281,9 +296,10 @@ async fn write_bounded_source_archive(
       extra_env=archive_git_env(git_dir),
       stdin=@process.redirect_from_file("/dev/null"),
       stdout~,
-      stderr=@process.redirect_to_file("/dev/null"),
+      stderr~,
       cancel_handler=@process.hard_cancel(),
     )
+    let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
     let mut size = 0L
     while reader.read_some(max_len=65536) is Some(chunk) {
       size += chunk.length().to_int64()
@@ -294,8 +310,14 @@ async fn write_bounded_source_archive(
       }
       file.write(chunk)
     }
-    guard child.wait() == 0 else {
-      raise @domain.BadRequest(message="source archive could not be generated")
+    let code = child.wait()
+    let diagnostic = diagnostic.wait()
+    guard code == 0 else {
+      raise @domain.BadRequest(
+        message=source_git_error(
+          "generate the saved source archive", code, diagnostic,
+        ),
+      )
     }
     size
   })
@@ -468,6 +490,8 @@ pub async fn Coordinator::stream_source_archive(
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()
       defer reader.close()
+      let (error_reader, error_output) = @process.read_from_process()
+      defer error_reader.close()
       ignore(self.source_snapshot(id, token))
       let process = @process.spawn(
         group,
@@ -477,21 +501,25 @@ pub async fn Coordinator::stream_source_archive(
         extra_env=archive_git_env(git_dir),
         stdin=@process.redirect_from_file("/dev/null"),
         stdout=output,
-        stderr=@process.redirect_to_file("/dev/null"),
+        stderr=error_output,
         cancel_handler=@process.hard_cancel(),
       )
+      let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
       let mut chunk = reader.read_some(max_len=65536)
       while chunk is Some(bytes) {
         let next = reader.read_some(max_len=65536)
-        if next is None && process.wait() != 0 {
-          raise @domain.BadRequest(message="source checkout failed")
-        }
         ignore(self.source_snapshot(id, token))
         consume(bytes)
         chunk = next
       }
-      guard process.wait() == 0 else {
-        raise @domain.BadRequest(message="source checkout failed")
+      let code = process.wait()
+      let diagnostic = diagnostic.wait()
+      guard code == 0 else {
+        raise @domain.BadRequest(
+          message=source_git_error(
+            "create the implicit checkout archive", code, diagnostic,
+          ),
+        )
       }
     })
   })

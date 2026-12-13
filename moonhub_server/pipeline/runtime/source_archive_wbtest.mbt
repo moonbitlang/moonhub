@@ -1,4 +1,20 @@
 ///|
+async test "implicit source tree failures retain bounded Git diagnostics" {
+  @test_support.with_git_test_repo((_, dir) => {
+    try validate_archive_tree(dir, "f".repeat(40)) catch {
+      @domain.BadRequest(message~) => {
+        assert_true(message.contains("inspect the pinned tree"))
+        assert_true(message.contains("fatal:"))
+        assert_true(message.length() < 700)
+      }
+      err => raise err
+    } noraise {
+      _ => fail("accepted a missing source commit")
+    }
+  })
+}
+
+///|
 async test "saved source archive capacity counts unique live blobs and removes orphaned refs" {
   @test_support.with_repository_test_data((pool, root) => {
     let dir = root + "/alice/demo.git"

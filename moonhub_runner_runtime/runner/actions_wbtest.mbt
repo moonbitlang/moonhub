@@ -666,7 +666,8 @@ async test "implicit checkout uses the server archive and preserves source tags"
 ///|
 async test "source bundle rejection reports a failed job before executing steps" {
   @test_support.with_runner_workspace((root, launcher, _) => {
-    for rejection in [400, 403, 404, 413, 422, 401, 409] {
+    for
+      rejection in [300, 400, 403, 404, 408, 413, 422, 425, 429, 500, 401, 409] {
       let workspace = root + "/source-rejected-" + rejection.to_string()
       @fs.mkdir(workspace)
       let assignment = {
@@ -680,7 +681,9 @@ async test "source bundle rejection reports a failed job before executing steps"
         (operation, body, until) => server.post(operation, body, until),
         bundle=() => raise Rejected(rejection),
       )
-      let fenced = rejection == 401 || rejection == 409
+      let fenced = rejection < 400 ||
+        rejection >= 500 ||
+        [401, 408, 409, 425, 429].contains(rejection)
       assert_eq(report.conclusion, if fenced { "lost" } else { "failure" })
       assert_eq(report.reported, !fenced)
       assert_true(report.steps.all(step => step.state == "skipped"))

@@ -10,6 +10,13 @@ async test "source bundle Git diagnostics are streamed and bounded" {
   assert_eq(code, 17)
   assert_eq(diagnostic.length(), 512)
   assert_true(diagnostic.all(ch => ch == 'x'))
+  assert_eq(
+    source_git_error("fetch pinned source", 128, "fatal: missing object\r\n"),
+    "Git failed while attempting to fetch pinned source (exit code 128): fatal: missing object",
+  )
+  assert_true(
+    source_git_error("fetch pinned source", 128, "x".repeat(600)).length() < 600,
+  )
 }
 
 ///|

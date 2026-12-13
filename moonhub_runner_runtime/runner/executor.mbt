@@ -1122,7 +1122,9 @@ async fn execute_assignment(
               }
             } catch {
               Stopped(reason) => raise Stopped(reason)
-              Rejected(code) if code == 401 || code == 409 =>
+              Rejected(code) if code < 400 ||
+                code >= 500 ||
+                [401, 408, 409, 425, 429].contains(code) =>
                 raise Stopped("lost")
               TransportFailure | InvalidResponse => raise Stopped("lost")
               Rejected(code) => {
@@ -1130,6 +1132,16 @@ async fn execute_assignment(
                   "",
                   "stderr",
                   "runner: source archive request rejected (HTTP \{code})\n",
+                )
+                raise Stopped("failure")
+              }
+              ServiceFailure(code, detail) => {
+                runtime.upload(
+                  "",
+                  "stderr",
+                  "runner: source archive service failed (HTTP \{code}): " +
+                  detail[:Int32::min(detail.length(), 1024)].to_owned() +
+                  "\n",
                 )
                 raise Stopped("failure")
               }

@@ -32,7 +32,7 @@ async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
     } else {
       (
         #|git -c core.hooksPath=/dev/null init --bare --quiet "$MOONHUB_SOURCE_GIT" || { code=$?; echo "source git init failed with exit code $code" >&2; exit "$code"; }
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" bundle unbundle "$MOONHUB_SOURCE_BUNDLE" || { code=$?; echo "source bundle unbundle failed with exit code $code" >&2; exit "$code"; }
+        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" bundle unbundle "$MOONHUB_SOURCE_BUNDLE" > /dev/null || { code=$?; echo "source bundle unbundle failed with exit code $code" >&2; exit "$code"; }
         #|printf '%s\n' "$GITHUB_SHA" > "$MOONHUB_SOURCE_GIT/shallow" || { code=$?; echo "source shallow file write failed with exit code $code" >&2; exit "$code"; }
         #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref refs/heads/moonhub-source "$GITHUB_SHA" || { code=$?; echo "source ref update failed with exit code $code" >&2; exit "$code"; }
         #|if [ -n "$MOONHUB_RELEASE_REF" ]; then
