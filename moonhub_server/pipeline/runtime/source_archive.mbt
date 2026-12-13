@@ -134,7 +134,6 @@ async fn source_archive_bytes(
   env : Map[String, String],
   path : String,
   limit~ : Int64,
-  on_chunk~ : async () -> Unit = () => (),
 ) -> Int64 {
   let file = @fs.open(
     path,
@@ -169,7 +168,6 @@ async fn source_archive_bytes(
         )
       }
       file.write(chunk)
-      on_chunk()
     }
     let code = child.wait()
     let diagnostic = diagnostic.wait()
@@ -182,6 +180,20 @@ async fn source_archive_bytes(
     }
     size
   })
+}
+
+///|
+async fn stream_source_archive_file(
+  path : String,
+  recheck : async () -> Unit,
+  consume : async (Bytes) -> Unit,
+) -> Unit {
+  let file = @fs.open(path, mode=ReadOnly)
+  defer file.close()
+  while file.read_some(max_len=65536) is Some(bytes) {
+    recheck()
+    consume(bytes)
+  }
 }
 
 ///|
@@ -553,13 +565,12 @@ pub async fn Coordinator::stream_source_archive(
         archive_git_env(git_dir),
         path,
         limit=repository_source_archive_limit,
-        on_chunk=() => ignore(self.source_snapshot(id, token)),
       ),
     )
-    let file = @fs.open(path, mode=ReadOnly)
-    defer file.close()
-    while file.read_some(max_len=65536) is Some(bytes) {
-      consume(bytes)
-    }
+    stream_source_archive_file(
+      path,
+      () => ignore(self.source_snapshot(id, token)),
+      consume,
+    )
   })
 }
