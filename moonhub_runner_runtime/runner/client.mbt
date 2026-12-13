@@ -145,8 +145,9 @@ async fn fetch_source(
       let body : Array[Byte] = []
       while client.read_some(max_len=4096) is Some(chunk) {
         let remaining = 4096 - body.length()
-        if remaining > 0 {
-          body.push_iter(chunk[:remaining].iter())
+        body.push_iter(chunk[:remaining].iter())
+        if body.length() == 4096 {
+          break
         }
       }
       let detail = @utf8.decode_lossy(Bytes::from_array(body))
