@@ -81,7 +81,7 @@ test "pull request types default correctly and unsupported filters fail closed" 
 }
 
 ///|
-test "merge group is accepted alongside pull request and push triggers" {
+test "merge group can accompany supported triggers but cannot run on its own" {
   let trigger = triggers(
     basic_workflow.replace_all(
       old="on: workflow_dispatch",
@@ -89,9 +89,14 @@ test "merge group is accepted alongside pull request and push triggers" {
     ),
   )
   assert_true(trigger.push)
-  assert_true(trigger.pull_request)
-  assert_true(trigger.merge_group)
-  assert_false(triggers(basic_workflow).merge_group)
+  assert_true(trigger.matches_pull_request("opened"))
+  expect_invalid(
+    basic_workflow.replace_all(
+      old="on: workflow_dispatch",
+      new="on: merge_group",
+    ),
+    "on.merge_group",
+  )
 }
 
 ///|

@@ -22,7 +22,6 @@ pub struct Triggers {
   release_types : Array[String]
   repository_dispatch : Bool
   dispatch_types : Array[String]
-  merge_group : Bool
   workflow_run : Bool
   workflow_names : Array[String]
   workflow_run_filters : EventFilters
@@ -116,6 +115,11 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     ],
     "on",
   )
+  guard !fields.contains("merge_group") || fields.length() > 1 else {
+    raise InvalidWorkflow(
+      "on.merge_group requires another trigger supported by MoonHub",
+    )
+  }
   let call_options = match fields.get("workflow_call") {
     None | Some(Null) => Map([])
     Some(value) => yaml_as_obj(value, "on.workflow_call")
@@ -225,7 +229,6 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     release: fields.contains("release"),
     release_types,
     repository_dispatch: fields.contains("repository_dispatch"),
-    merge_group: fields.contains("merge_group"),
     dispatch_types,
     workflow_run: fields.contains("workflow_run"),
     workflow_names,
