@@ -15,7 +15,9 @@ pub async fn required_merge_checks(
   branch : String,
 ) -> Array[String] {
   pool.with_client(client => {
-    client.with_transaction(tx => required_result_strings(tx, scope.id, branch))
+    client.with_read_snapshot(tx => {
+      required_result_strings(tx, scope.id, branch)
+    })
   })
 }
 

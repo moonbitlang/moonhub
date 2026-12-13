@@ -10,7 +10,7 @@ pub struct ProviderControl {
 
 ///|
 async fn worker_views(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   provider_id : Int64,
 ) -> Array[@protocol.WorkerView] {
   tx
@@ -37,7 +37,7 @@ fn worker_view(row : @database.DbRow) -> @protocol.WorkerView raise {
 
 ///|
 async fn control_snapshot(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   row : @database.DbRow,
 ) -> @protocol.ProviderSnapshot {
   let id : Int64 = row.get_name("id")
@@ -47,11 +47,15 @@ async fn control_snapshot(
     0L
   } else {
     tx
-    .query_one("SELECT count(*) AS count FROM (\{eligible_provider_jobs})", params=[
-      id,
-      @workflow.format_version.to_int64(),
-      id,
-    ])
+    .query_one(
+      (
+        $|SELECT count(*) AS count FROM (
+        $|  \{provider_job_candidates}
+        $|  AND EXISTS (\{provider_job_route_select} LIMIT 1 OFFSET 0)
+        $|) AS eligible
+      ),
+      params=[id, @workflow.format_version.to_int64()],
+    )
     .get_name("count")
   }
   {
@@ -168,7 +172,7 @@ pub async fn Coordinator::register_runner(
               "Provider already registered with another identity, mode or schema.",
             )
           }
-          return control_snapshot(tx, row)
+          return ()
         }
         guard tx.query_opt(
             "SELECT id FROM pipeline_provider WHERE token_hash=? OR registration_hash=? UNION SELECT id FROM pipeline_worker WHERE token_hash=? UNION SELECT id FROM pipeline_job_attempt WHERE token_hash=?",
@@ -199,13 +203,15 @@ pub async fn Coordinator::register_runner(
             ],
           ),
         )
-        control_snapshot(
-          tx,
-          tx.query_one("SELECT * FROM pipeline_provider WHERE id=?", params=[id]),
-        )
       },
       immediate=true,
     )
+    client.with_read_snapshot(snapshot => {
+      control_snapshot(
+        snapshot,
+        authenticate_provider(snapshot, request.provider_token),
+      )
+    })
   })
 }
 
@@ -217,7 +223,7 @@ pub async fn Coordinator::provider_control(
 ) -> ProviderControl {
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       let row = tx.query_opt(
         "SELECT * FROM pipeline_provider WHERE id=? AND revoked=0",
         params=[id],
@@ -320,10 +326,10 @@ pub async fn Coordinator::sync_provider(
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
-        let row = authenticate_provider(tx, token)
+        let row = authenticate_provider(tx.reader(), token)
         let id : Int64 = row.get_name("id")
         guard [Some(1), Some(2)].contains(request.environment_protocol) ||
-          provider_environments(tx, id).is_empty() else {
+          provider_environments(tx.reader(), id).is_empty() else {
           raise Conflict(
             "This provider requires a controller with multiple-environment support.",
           )
@@ -433,13 +439,12 @@ pub async fn Coordinator::sync_provider(
             ],
           ),
         )
-        control_snapshot(
-          tx,
-          tx.query_one("SELECT * FROM pipeline_provider WHERE id=?", params=[id]),
-        )
       },
       immediate=true,
     )
+    client.with_read_snapshot(snapshot => {
+      control_snapshot(snapshot, authenticate_provider(snapshot, token))
+    })
   })
 }
 
@@ -457,7 +462,7 @@ pub async fn Coordinator::register_worker(
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
-        let parent = authenticate_provider(tx, token)
+        let parent = authenticate_provider(tx.reader(), token)
         let id : Int64 = parent.get_name("id")
         guard !(parent.get_name("mode") : String).is_empty() else {
           raise @domain.BadRequest(message="Not a managed provider.")
@@ -541,7 +546,7 @@ pub async fn Coordinator::sync_worker(
         let id : Int64 = row.get_name("id")
         let revision : Int64 = row.get_name("config_revision")
         let environments = provider_environments(
-          tx,
+          tx.reader(),
           (row.get_name("provider_id") : Int64),
         )
         guard applied <= revision else {
@@ -686,7 +691,7 @@ pub async fn Coordinator::drain_worker(
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
-        let parent = authenticate_provider(tx, token)
+        let parent = authenticate_provider(tx.reader(), token)
         let id : Int64 = parent.get_name("id")
         guard tx.execute(
             "UPDATE pipeline_worker SET draining=1 WHERE id=? AND provider_id=?",
@@ -712,7 +717,7 @@ pub async fn Coordinator::arm_ci_worker(
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
-        let parent = authenticate_provider(tx, token)
+        let parent = authenticate_provider(tx.reader(), token)
         guard (parent.get_name("mode") : String) == "asg" &&
           disposable_provider_os(parent) is Some(_) &&
           (parent.get_name("controller_id") : String) == controller_id &&
@@ -742,11 +747,21 @@ async fn next_historical_environment(
   after : Int64?,
 ) -> @environment.Profile? {
   let row = tx.query_opt(
-    "SELECT e.id,e.environment_json,e.is_default FROM (\{eligible_provider_jobs}) eligible JOIN pipeline_provider_job_routing route ON route.job_id=eligible.id AND route.provider_id=? JOIN pipeline_provider_environment e ON e.id=route.environment_id WHERE e.current_environment_id IS NOT NULL ORDER BY CASE WHEN CAST(? AS BIGINT)<0 THEN eligible.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END,e.id LIMIT 1",
+    (
+      $|SELECT e.id, e.environment_json
+      $|FROM (\{provider_job_candidates}) queued
+      $|JOIN pipeline_provider_environment e ON e.provider_id=? AND e.current_environment_id IS NOT NULL
+      $|WHERE EXISTS (
+      $|  SELECT 1 FROM pipeline_provider_job_routing route
+      $|  WHERE route.provider_id=e.provider_id AND route.job_id=queued.id AND route.environment_id=e.id
+      $|  LIMIT 1 OFFSET 0
+      $|)
+      $|ORDER BY CASE WHEN CAST(? AS BIGINT)<0 THEN queued.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END, e.id
+      $|LIMIT 1
+    ),
     params=[
       provider_id,
       @workflow.format_version.to_int64(),
-      provider_id,
       provider_id,
       after.unwrap_or(-1L),
       after.unwrap_or(-1L),

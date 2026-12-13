@@ -19,9 +19,10 @@ printf '{"host":"127.0.0.1","port":%d,"user":"postgres","database":"moonhub","pa
 moon -C moonhub_server test --strip --deny-warn database --filter 'PostgreSQL*'
 moon -C moonhub_server test --strip --deny-warn repository/ref_events_wbtest.mbt
 moon -C moonhub_server test --strip --deny-warn identity --filter 'API token scope*'
+moon -C moonhub_server test --strip --deny-warn identity/login_wbtest.mbt
 moon -C moonhub_server test --strip --deny-warn identity/delegated_access_tokens_wbtest.mbt
 moon -C moonhub_server test --strip --deny-warn web/api/native/delegated_access_tokens_wbtest.mbt web/api/native/repositories_wbtest.mbt
-moon -C moonhub_server test --strip --deny-warn pipeline --filter 'PostgreSQL serializes competing pipeline claims'
+moon -C moonhub_server test --strip --deny-warn pipeline --filter 'PostgreSQL *'
 moon -C moonhub_server test --strip --deny-warn pipeline/runtime/display_wbtest.mbt pipeline/run_timing_wbtest.mbt
 moon -C moonhub_server test --strip --deny-warn pipeline/display_wbtest.mbt --filter 'timeout and lost*'
 moon -C moonhub_server test --strip --deny-warn pipeline/environments_wbtest.mbt pipeline/provider_scope_wbtest.mbt

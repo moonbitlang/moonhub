@@ -16,7 +16,7 @@ async fn Service::capture_storage_location(
 }
 
 ///|
-async fn blob_location(tx : @database.DbTransaction, id : Int64) -> String {
+async fn blob_location(tx : @database.DbReadSnapshot, id : Int64) -> String {
   tx
   .query_opt(
     "SELECT location FROM pipeline_artifact_location WHERE artifact_id=?",

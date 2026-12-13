@@ -59,7 +59,11 @@ pub async fn Service::artifact_rpc(
     client.with_transaction(
       tx => {
         let now = (self.clock)()
-        let access = artifact_access(tx, @identity.hash_token(token), now)
+        let access = artifact_access(
+          tx.reader(),
+          @identity.hash_token(token),
+          now,
+        )
         guard artifact_string(fields, "workflow_run_backend_id") ==
           access.run_id.to_string() else {
           raise @domain.Forbidden(message="artifact run scope mismatch")

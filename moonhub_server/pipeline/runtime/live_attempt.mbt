@@ -38,7 +38,7 @@ pub fn LiveAttempt::job(self : LiveAttempt) -> @workflow.Job raise {
 
 ///|
 pub async fn live_attempt(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   attempt : Int64,
   execution : String,
   now : Int64,

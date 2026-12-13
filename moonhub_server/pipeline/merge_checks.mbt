@@ -296,18 +296,18 @@ pub async fn run_next_merge_check(
       is Some(attempt) else {
       return None
     }
-    client.with_transaction(
-      tx => {
-        for
-          run in tx.query_all(
-            "SELECT p.id FROM merge_check c JOIN pipeline_run p ON p.merge_check_id = c.id WHERE c.merge_request_id = ? AND p.status <> 'completed' AND p.cancel_requested = 1",
-            params=[id],
-          ) {
-          @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
-        }
-      },
-      immediate=true,
-    )
+    let pending_cancellations = "SELECT p.id FROM merge_check c JOIN pipeline_run p ON p.merge_check_id = c.id WHERE c.merge_request_id = ? AND p.status <> 'completed' AND p.cancel_requested = 1"
+    if client.query_opt(pending_cancellations + " LIMIT 1", params=[id])
+      is Some(_) {
+      client.with_transaction(
+        tx => {
+          for run in tx.query_all(pending_cancellations, params=[id]) {
+            @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
+          }
+        },
+        immediate=true,
+      )
+    }
     Some(attempt)
   })
   guard attempt is Some(attempt) else { return true }
@@ -497,7 +497,7 @@ pub async fn run_next_merge_check(
 
 ///|
 async fn require_rerunnable_merge_check(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   repository_id : Int64,
   check_id : Int64,
   previous_number : Int64,

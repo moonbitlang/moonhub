@@ -535,6 +535,12 @@ CREATE UNIQUE INDEX pipeline_concurrency_run ON pipeline_concurrency_slot(run_id
 
 CREATE INDEX pipeline_concurrency_pending ON pipeline_concurrency_slot(repository_id,group_key,admitted,id);
 
+CREATE INDEX pipeline_run_active ON pipeline_run(id)
+    WHERE status IN ('queued', 'running');
+
+CREATE INDEX pipeline_concurrency_unadmitted_run ON pipeline_concurrency_slot(run_id, job_id)
+    WHERE admitted = 0;
+
 CREATE INDEX pipeline_job_deployment_environment ON pipeline_job_deployment(environment_id,job_id);
 
 CREATE INDEX pipeline_deployment_review_job ON pipeline_deployment_review(job_id,policy_version,id);

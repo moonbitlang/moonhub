@@ -12,7 +12,7 @@ pub fn[T] new_db_pool(
 }
 
 ///|
-pub let database_schema_version : Int64 = 72L
+pub let database_schema_version : Int64 = 73L
 
 ///|
 async fn database_asset_path(path : String) -> String {
@@ -80,7 +80,7 @@ async fn initialize_database_schema(
           target in [
             39L, 40L, 41L, 42L, 43L, 44L, 45L, 46L, 47L, 48L, 49L, 50L, 51L, 52L,
             53L, 54L, 55L, 56L, 57L, 58L, 59L, 60L, 61L, 62L, 63L, 64L, 65L, 66L,
-            67L, 68L, 69L, 70L, 71L, 72L,
+            67L, 68L, 69L, 70L, 71L, 72L, 73L,
           ] {
           if version < target {
             guard migrations.iter().find_first(item => item.0 == target)
@@ -161,6 +161,7 @@ pub async fn initialize_db(pool : Database) -> Unit {
         (70L, "db/migrations/070_step_timing.sql"),
         (71L, "db/migrations/071_run_timing.sql"),
         (72L, "db/migrations/072_mirror_branch.sql"),
+        (73L, "db/migrations/073_pipeline_queue_indexes.sql"),
       ] {
       if version < target {
         migrations.push(

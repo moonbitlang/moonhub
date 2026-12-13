@@ -11,7 +11,7 @@ let merge_check_execution_allowed : String =
   #|))
 
 ///|
-let eligible_provider_jobs : String =
+let provider_job_candidates : String =
   $|SELECT j.id, j.run_id FROM pipeline_job j JOIN pipeline_run r ON r.id = j.run_id
   $|JOIN pipeline_provider provider ON provider.id = ?
   $|JOIN repository repo ON repo.id = r.repository_id JOIN "user" u ON u.id = r.requested_by_user_id
@@ -30,8 +30,13 @@ let eligible_provider_jobs : String =
   $|OR EXISTS (SELECT 1 FROM pipeline_provider_label os WHERE os.provider_id=provider.id AND os.label=
   $|  CASE WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='windows') THEN 'windows'
   $|  WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='macos') THEN 'macos' ELSE 'linux' END))
-  $|AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate
-  $|  WHERE candidate.job_id=j.id AND candidate.provider_id=?)
+
+///|
+// Apply routing to each queued candidate. OFFSET 0 prevents PostgreSQL from
+// pulling up EXISTS and expanding the routing view across historical jobs.
+let provider_job_route_select : String =
+  #|SELECT 1 FROM pipeline_provider_job_routing candidate
+  #|WHERE candidate.job_id=j.id AND candidate.provider_id=provider.id
 
 ///|
 let attempt_select : String =
@@ -115,7 +120,7 @@ fn attempt_job(row : @database.DbRow) -> @workflow.Job raise {
 
 ///|
 async fn attempt_authorized(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   row : @database.DbRow,
 ) -> Bool {
   guard deployment_authorized(tx, row.get_name("job_id")) else { return false }
@@ -175,7 +180,7 @@ async fn load_live_attempt(
     raise Conflict("attempt is completed or its lease expired")
   }
   let cancelled : Bool = row.get_name("cancel_requested")
-  if cancelled || !attempt_authorized(tx, row) {
+  if cancelled || !attempt_authorized(tx.reader(), row) {
     let _ = tx.execute(
       "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, ?) WHERE id = ?",
       params=[now, id],
@@ -324,13 +329,26 @@ async fn finish_attempt(
 }
 
 ///|
+let expired_attempt_condition : String = "a.status <> 'completed' AND (a.lease_until_ms IS NULL OR a.lease_until_ms <= ? OR a.deadline_ms <= ? OR a.cancel_at_ms + ? <= ?)"
+
+///|
 pub async fn Coordinator::expire_attempts(self : Coordinator) -> Int32 {
   self.pool.with_client(client => {
+    let now = (self.clock)()
+    // Most lease polls have nothing to expire. Check without taking the write
+    // lock, then recheck in the transaction before changing any attempt.
+    guard client.query_opt(
+        "SELECT a.id FROM pipeline_job_attempt a WHERE \{expired_attempt_condition} LIMIT 1",
+        params=[now, now, @protocol.cancel_grace_ms, now],
+      )
+      is Some(_) else {
+      return 0
+    }
     client.with_transaction(
       tx => {
         let now = (self.clock)()
         let rows = tx.query_all(
-          "SELECT a.*, j.run_id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE a.status <> 'completed' AND (a.lease_until_ms IS NULL OR a.lease_until_ms <= ? OR a.deadline_ms <= ? OR a.cancel_at_ms + ? <= ?) ORDER BY a.lease_until_ms, a.id LIMIT 100",
+          "SELECT a.*, j.run_id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE \{expired_attempt_condition} ORDER BY a.lease_until_ms, a.id LIMIT 100",
           params=[now, now, @protocol.cancel_grace_ms, now],
         )
         for row in rows {
@@ -399,7 +417,7 @@ pub async fn Coordinator::claim(
             (w.get_name("provider_id") : Int64),
           ])
         } else {
-          let p = authenticate_provider(tx, token)
+          let p = authenticate_provider(tx.reader(), token)
           guard (p.get_name("mode") : String).is_empty() else {
             raise @domain.Forbidden(
               message="Managed controllers cannot claim tasks.",
@@ -548,12 +566,18 @@ pub async fn Coordinator::claim(
             guard active < limit else { return None }
           }
           let job = tx.query_opt(
-            eligible_provider_jobs +
-            " AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate WHERE candidate.provider_id=provider.id AND candidate.job_id=j.id AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))) ORDER BY j.id LIMIT 1",
+            (
+              $|\{provider_job_candidates}
+              $|AND EXISTS (
+              $|  \{provider_job_route_select}
+              $|  AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))
+              $|  LIMIT 1 OFFSET 0
+              $|)
+              $|ORDER BY j.id LIMIT 1
+            ),
             params=[
               provider_id,
               @workflow.format_version.to_int64(),
-              provider_id,
               ToJson::to_json(prepared).stringify(),
             ],
           )

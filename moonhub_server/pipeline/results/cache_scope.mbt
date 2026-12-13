@@ -69,7 +69,7 @@ pub async fn snapshot_cache_scope(
 
 ///|
 async fn cache_scopes(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   access : ArtifactAccess,
 ) -> Array[String] {
   let row = tx.query_opt("SELECT * FROM pipeline_cache_scope WHERE run_id=?", params=[
@@ -119,7 +119,13 @@ async fn Service::make_cache_space(
   let evicted = self.pool.with_client(client => {
     client.with_transaction(
       tx => {
-        let row = artifact_blob_access(tx, id, sig, "write", (self.clock)())
+        let row = artifact_blob_access(
+          tx.reader(),
+          id,
+          sig,
+          "write",
+          (self.clock)(),
+        )
         if (row.get_name("kind") : String) != "cache" {
           return false
         }

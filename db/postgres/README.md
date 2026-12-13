@@ -28,7 +28,7 @@ add `-f deploy/compose.postgres.yaml` to the project's Compose files.
 Ship the new release on the existing backend first, then perform the data
 cutover manually. Starting the Web process on an empty PostgreSQL database
 sets up the current schema and its triggers. Existing databases on schemas 68
-through 71 upgrade to schema 72 on startup. Mirrors keep their previous full
+through 72 upgrade to schema 73 on startup. Mirrors keep their previous full
 scope until a branch is selected.
 
 The initial PostgreSQL backend preserves existing read-modify-write ordering

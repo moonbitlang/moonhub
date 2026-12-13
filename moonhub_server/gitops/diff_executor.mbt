@@ -247,16 +247,19 @@ async fn DiffExecutor::compute_cached(
         state.finished = true
         state.cleaned.release()
       }
-      if !admitted {
+      let started = if admitted {
+        queued_at
+      } else {
         defer {
           self.waiting -= 1
         }
         // Later joiners inherit the original admission deadline.
-        let remaining = @diff_protocol.queue_wait_ms.to_int64() -
-          (@async.now() - queued_at)
-        guard remaining > 0L else {
-          raise DiffFailure("diff queue wait exceeded; retry shortly")
-        }
+        let queue_deadline = queued_at + @diff_protocol.queue_wait_ms.to_int64()
+        let queue_timeout = DiffFailure(
+          "diff queue wait exceeded; retry shortly",
+        )
+        let remaining = queue_deadline - @async.now()
+        guard remaining > 0L else { raise queue_timeout }
         @async.with_timeout(
           remaining.to_int(),
           () => {
@@ -264,10 +267,13 @@ async fn DiffExecutor::compute_cached(
             // The timeout scope can still fail or be cancelled after acquire.
             acquired = true
           },
-          error=DiffFailure("diff queue wait exceeded; retry shortly"),
+          error=queue_timeout,
         )
+        // The permit can arrive before the timeout task runs at the deadline.
+        let started = @async.now()
+        guard started < queue_deadline else { raise queue_timeout }
+        started
       }
-      let started = if admitted { queued_at } else { @async.now() }
       self.compute(key, phase, queued_at, started, load)
     })
     self.inflight[key] = (state, result)

@@ -44,13 +44,13 @@ pub async fn list_trigger_events(@database.Database, @domain.CurrentUser, @domai
 
 pub async fn list_variables(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[RepositoryVariable]
 
-pub async fn live_attempt(@database.DbTransaction, Int64, String, Int64) -> LiveAttempt
+pub async fn live_attempt(@database.DbReadSnapshot, Int64, String, Int64) -> LiveAttempt
 
 pub async fn merge_check_context(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> MergeCheckContext?
 
 pub async fn require_run_author(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope
 
-pub async fn rerun_environment_change(@database.DbTransaction, Int64) -> RerunEnvironmentChange
+pub async fn rerun_environment_change(@database.DbReadSnapshot, Int64) -> RerunEnvironmentChange
 
 pub async fn run_attempts(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[Run]
 

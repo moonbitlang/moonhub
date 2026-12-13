@@ -38,8 +38,12 @@ pub async fn Service::cache_rpc(
     client.with_transaction(
       tx => {
         let now = (self.clock)()
-        let access = artifact_access(tx, @identity.hash_token(token), now)
-        let scopes = cache_scopes(tx, access)
+        let access = artifact_access(
+          tx.reader(),
+          @identity.hash_token(token),
+          now,
+        )
+        let scopes = cache_scopes(tx.reader(), access)
         ignore(
           tx.execute(
             "UPDATE pipeline_cache SET state='deleted' WHERE repository_id=? AND artifact_id IN (SELECT id FROM pipeline_artifact WHERE repository_id=? AND (state='deleted' OR expires_ms<=?))",

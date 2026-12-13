@@ -10,7 +10,7 @@ pub struct ArtifactBlob {
 
 ///|
 async fn artifact_blob_access(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   id : Int64,
   sig : String,
   operation : String,
@@ -68,7 +68,7 @@ pub async fn Service::authorize_artifact_blob(
   operation : String,
 ) -> Unit {
   self.pool.with_client(client => {
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       ignore(artifact_blob_access(tx, id, sig, operation, (self.clock)()))
     })
   })
@@ -98,7 +98,7 @@ pub async fn Service::stage_artifact_block(
   }
   self.make_cache_space(root, id, sig, block, bytes.length().to_int64())
   let (key, location) : (String, String) = self.pool.with_client(client => {
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       let row = artifact_blob_access(tx, id, sig, "write", (self.clock)())
       guard bytes.length() <=
         (if (row.get_name("kind") : String) == "cache" {
@@ -155,7 +155,13 @@ pub async fn Service::stage_artifact_block(
   let old_file : String? = self.pool.with_client(client => {
     client.with_transaction(
       tx => {
-        let row = artifact_blob_access(tx, id, sig, "write", (self.clock)())
+        let row = artifact_blob_access(
+          tx.reader(),
+          id,
+          sig,
+          "write",
+          (self.clock)(),
+        )
         guard (row.get_name("state") : String) == "pending" else {
           raise @runtime.Conflict("artifact already committed")
         }
@@ -272,7 +278,13 @@ pub async fn Service::commit_artifact_blocks(
   let pending : (String, String, Array[@storage.Part], Int64)? = self.pool.with_client(client => {
       client.with_transaction(
         tx => {
-          let row = artifact_blob_access(tx, id, sig, "write", (self.clock)())
+          let row = artifact_blob_access(
+            tx.reader(),
+            id,
+            sig,
+            "write",
+            (self.clock)(),
+          )
           let is_cache = (row.get_name("kind") : String) == "cache"
           guard !is_cache || blocks.length() <= 64 else {
             raise @domain.BadRequest(message="cache block count exceeded")
@@ -316,7 +328,7 @@ pub async fn Service::commit_artifact_blocks(
             ),
           )
           let key : String = row.get_name("storage_key")
-          let location = blob_location(tx, id)
+          let location = blob_location(tx.reader(), id)
           reserve_blob(
             tx,
             location,
@@ -365,7 +377,9 @@ pub async fn Service::commit_artifact_blocks(
   self.pool.with_client(client => {
     client.with_transaction(
       tx => {
-        ignore(artifact_blob_access(tx, id, sig, "write", (self.clock)()))
+        ignore(
+          artifact_blob_access(tx.reader(), id, sig, "write", (self.clock)()),
+        )
         guard tx.execute(
             "UPDATE pipeline_artifact SET state='uploaded',size=?,digest=? WHERE id=? AND generation=? AND state='assembling'",
             params=[total, digest, id, generation],
@@ -389,7 +403,7 @@ pub async fn Service::artifact_blob(
   sig : String,
 ) -> ArtifactBlob {
   self.pool.with_client(client => {
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       let row = artifact_blob_access(tx, id, sig, "read", (self.clock)())
       guard (row.get_name("state") : String) == "ready" else {
         raise @domain.NotFound(message="artifact not finalized")
@@ -513,7 +527,7 @@ pub async fn Service::user_artifact(
   @repository.authorize_repository(self.pool, actor, repo, Read)
   self.pool.with_client(client => {
     let row = client.query_opt(
-      "SELECT * FROM pipeline_artifact WHERE id=? AND run_id=? AND repository_id=? AND kind='artifact' AND state='ready' AND expires_ms>?",
+      "SELECT a.*, COALESCE(l.location,'legacy-fs') AS storage_location FROM pipeline_artifact a LEFT JOIN pipeline_artifact_location l ON l.artifact_id=a.id WHERE a.id=? AND a.run_id=? AND a.repository_id=? AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>?",
       params=[id, run_id, scope.id, (self.clock)()],
     )
     guard row is Some(row) else {
@@ -521,10 +535,7 @@ pub async fn Service::user_artifact(
     }
     {
       id,
-      store: self.blob_store(
-        root,
-        client.with_transaction(tx => blob_location(tx, id)),
-      ),
+      store: self.blob_store(root, row.get_name("storage_location")),
       downloads: self.downloads,
       key: (row.get_name("storage_key") : String) +
       "/archive-" +
@@ -542,7 +553,7 @@ pub async fn Service::artifact_block_limit(
   sig : String,
 ) -> Int32 {
   self.pool.with_client(client => {
-    client.with_transaction(tx => {
+    client.with_read_snapshot(tx => {
       let row = artifact_blob_access(tx, id, sig, "write", (self.clock)())
       if (row.get_name("kind") : String) == "cache" {
         134217728

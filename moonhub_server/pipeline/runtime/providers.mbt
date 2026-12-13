@@ -423,7 +423,7 @@ pub async fn Coordinator::list_providers(
 
 ///|
 async fn authenticate_provider(
-  tx : @database.DbTransaction,
+  tx : @database.DbReadSnapshot,
   token : String,
 ) -> @database.DbRow {
   check_token(token)
