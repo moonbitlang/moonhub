@@ -47,11 +47,15 @@ async fn control_snapshot(
     0L
   } else {
     tx
-    .query_one("SELECT count(*) AS count FROM (\{eligible_provider_jobs})", params=[
-      id,
-      @workflow.format_version.to_int64(),
-      id,
-    ])
+    .query_one(
+      (
+        $|SELECT count(*) AS count FROM (
+        $|  \{provider_job_candidates}
+        $|  AND EXISTS (\{provider_job_route_select} LIMIT 1 OFFSET 0)
+        $|) AS eligible
+      ),
+      params=[id, @workflow.format_version.to_int64()],
+    )
     .get_name("count")
   }
   {
@@ -743,11 +747,21 @@ async fn next_historical_environment(
   after : Int64?,
 ) -> @environment.Profile? {
   let row = tx.query_opt(
-    "SELECT e.id,e.environment_json,e.is_default FROM (\{eligible_provider_jobs}) eligible JOIN pipeline_provider_job_routing route ON route.job_id=eligible.id AND route.provider_id=? JOIN pipeline_provider_environment e ON e.id=route.environment_id WHERE e.current_environment_id IS NOT NULL ORDER BY CASE WHEN CAST(? AS BIGINT)<0 THEN eligible.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END,e.id LIMIT 1",
+    (
+      $|SELECT e.id, e.environment_json
+      $|FROM (\{provider_job_candidates}) queued
+      $|JOIN pipeline_provider_environment e ON e.provider_id=? AND e.current_environment_id IS NOT NULL
+      $|WHERE EXISTS (
+      $|  SELECT 1 FROM pipeline_provider_job_routing route
+      $|  WHERE route.provider_id=e.provider_id AND route.job_id=queued.id AND route.environment_id=e.id
+      $|  LIMIT 1 OFFSET 0
+      $|)
+      $|ORDER BY CASE WHEN CAST(? AS BIGINT)<0 THEN queued.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END, e.id
+      $|LIMIT 1
+    ),
     params=[
       provider_id,
       @workflow.format_version.to_int64(),
-      provider_id,
       provider_id,
       after.unwrap_or(-1L),
       after.unwrap_or(-1L),

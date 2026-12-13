@@ -11,9 +11,7 @@ let merge_check_execution_allowed : String =
   #|))
 
 ///|
-// OFFSET 0 keeps the routing lookup correlated in PostgreSQL. Flattening it
-// into a join lets the planner expand routing across the historical job queue.
-let eligible_provider_jobs : String =
+let provider_job_candidates : String =
   $|SELECT j.id, j.run_id FROM pipeline_job j JOIN pipeline_run r ON r.id = j.run_id
   $|JOIN pipeline_provider provider ON provider.id = ?
   $|JOIN repository repo ON repo.id = r.repository_id JOIN "user" u ON u.id = r.requested_by_user_id
@@ -32,8 +30,13 @@ let eligible_provider_jobs : String =
   $|OR EXISTS (SELECT 1 FROM pipeline_provider_label os WHERE os.provider_id=provider.id AND os.label=
   $|  CASE WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='windows') THEN 'windows'
   $|  WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='macos') THEN 'macos' ELSE 'linux' END))
-  $|AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate
-  $|  WHERE candidate.job_id=j.id AND candidate.provider_id=? LIMIT 1 OFFSET 0)
+
+///|
+// Apply routing to each queued candidate. OFFSET 0 prevents PostgreSQL from
+// pulling up EXISTS and expanding the routing view across historical jobs.
+let provider_job_route_select : String =
+  #|SELECT 1 FROM pipeline_provider_job_routing candidate
+  #|WHERE candidate.job_id=j.id AND candidate.provider_id=provider.id
 
 ///|
 let attempt_select : String =
@@ -563,12 +566,18 @@ pub async fn Coordinator::claim(
             guard active < limit else { return None }
           }
           let job = tx.query_opt(
-            eligible_provider_jobs +
-            " AND EXISTS (SELECT 1 FROM pipeline_provider_job_routing candidate WHERE candidate.provider_id=provider.id AND candidate.job_id=j.id AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))) ORDER BY j.id LIMIT 1",
+            (
+              $|\{provider_job_candidates}
+              $|AND EXISTS (
+              $|  \{provider_job_route_select}
+              $|  AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))
+              $|  LIMIT 1 OFFSET 0
+              $|)
+              $|ORDER BY j.id LIMIT 1
+            ),
             params=[
               provider_id,
               @workflow.format_version.to_int64(),
-              provider_id,
               ToJson::to_json(prepared).stringify(),
             ],
           )
