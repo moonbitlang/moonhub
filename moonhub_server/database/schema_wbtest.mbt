@@ -15,7 +15,7 @@ async test "empty database initializes the complete baseline and repeats safely"
       for
         (kind, count) in [
           ("table", 119L),
-          ("index", 96L),
+          ("index", 99L),
           ("view", 12L),
           ("trigger", 73L),
         ] {

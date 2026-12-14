@@ -145,3 +145,46 @@ test "expanded context retains source coordinates and default semantic options" 
   })
   assert_true(defaults == legacy)
 }
+
+///|
+test "Whole ranges preserve absent empty mixed and unterminated lines" {
+  for
+    (source, count, eol) in [
+      (None, 0, "absent"),
+      (Some(""), 0, "none"),
+      (Some("\n"), 1, "lf"),
+      (Some("🌙\r\n\n末尾"), 3, "mixed"),
+      (Some("\r\n\r\n"), 2, "crlf"),
+      (Some("first\rsecond"), 1, "none"),
+    ] {
+    let doc = calculate(source, source, path="notes.txt")
+    assert_eq(doc.old_eol, eol)
+    assert_eq(doc.new_eol, eol)
+    assert_eq(doc.sections[0].old.unwrap().length, count)
+    assert_eq(doc.sections[0].new.unwrap().length, count)
+  }
+  let syntax = calculate(Some("fn a(\r\n"), Some("fn b(\n\n"), mode="ast")
+  assert_eq(syntax.kind, "whole")
+  assert_eq(syntax.sections[0].old.unwrap().length, 1)
+  assert_eq(syntax.sections[0].new.unwrap().length, 2)
+}
+
+///|
+test "line limit includes a final unterminated line and byte limit counts Unicode" {
+  let exact = "a\n".repeat(@protocol.line_limit)
+  let doc = calculate(Some(exact), Some(exact), mode="line")
+  assert_eq(doc.sections[0].old.unwrap().length, @protocol.line_limit)
+  for mode in ["line", "lexical", "ast"] {
+    for text in [exact + "a", "🌙".repeat(@protocol.source_limit / 4 + 1)] {
+      let response = @compute.compute({
+        protocol: @protocol.protocol_version,
+        old_path: "a.mbt",
+        new_path: "a.mbt",
+        old_source: None,
+        new_source: Some(text),
+        options: @protocol.Options::new(mode~),
+      })
+      assert_true(response.error == Some("source limit exceeded"))
+    }
+  }
+}

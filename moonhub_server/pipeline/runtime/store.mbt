@@ -233,6 +233,16 @@ pub async fn list_runs(
 }
 
 ///|
+let commit_workflow_runs_sql =
+  #|WITH runs AS (
+  #|  SELECT number, workflow_name, status, conclusion,
+  #|         ROW_NUMBER() OVER (PARTITION BY workflow_path ORDER BY number DESC) AS position
+  #|  FROM pipeline_run
+  #|  WHERE repository_id = ? AND (? = '' OR source_branch = ?) AND commit_sha = ? AND merge_check_id IS NULL
+  #|)
+  #|SELECT number, workflow_name, status, conclusion FROM runs WHERE position = 1 ORDER BY number DESC
+
+///|
 /// Latest branch run for each workflow file at this commit.
 /// Pull request merge checks belong to their own revision and are excluded.
 pub async fn commit_workflow_runs(
@@ -245,18 +255,7 @@ pub async fn commit_workflow_runs(
   let scope = @repository.repository_scope(pool, actor, repo)
   pool.with_client(client => {
     client
-    .query_all(
-      (
-        #|WITH runs AS (
-        #|  SELECT number, workflow_name, status, conclusion,
-        #|         ROW_NUMBER() OVER (PARTITION BY workflow_path ORDER BY number DESC) AS position
-        #|  FROM pipeline_run
-        #|  WHERE repository_id = ? AND (? = '' OR source_branch = ?) AND commit_sha = ? AND merge_check_id IS NULL
-        #|)
-        #|SELECT number, workflow_name, status, conclusion FROM runs WHERE position = 1 ORDER BY number DESC
-      ),
-      params=[scope.id, branch, branch, sha],
-    )
+    .query_all(commit_workflow_runs_sql, params=[scope.id, branch, branch, sha])
     .map(row => {
       number: row.get_name("number"),
       workflow_name: row.get_name("workflow_name"),

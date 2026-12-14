@@ -1,6 +1,7 @@
 ///|
 #derive(Eq, Hash)
 priv enum BrowseKey {
+  BranchTips(Int64)
   Commit(Int64, String)
   Count(Int64, String)
   Directory(Int64, String)
@@ -12,6 +13,7 @@ priv enum BrowseKey {
 
 ///|
 priv enum BrowseValue {
+  Tips(BranchSnapshot)
   Summary(BrowseCommit)
   CommitCount(Int64)
   Entries(Array[TreeEntry])
@@ -72,6 +74,7 @@ fn BrowseKey::retained_bytes(self : BrowseKey) -> Int32 {
   // Includes the key, value wrapper, map buckets and linked entry overhead.
   256 +
   (match self {
+    BranchTips(_) => 0
     Commit(_, oid)
     | Count(_, oid)
     | Directory(_, oid)
@@ -85,6 +88,7 @@ fn BrowseKey::retained_bytes(self : BrowseKey) -> Int32 {
 ///|
 fn BrowseValue::retained_bytes(self : BrowseValue) -> Int32 {
   match self {
+    Tips(snapshot) => snapshot.bytes
     Summary(item) =>
       64 +
       browse_string_bytes(item.commit.hash) +
@@ -123,6 +127,10 @@ fn BrowseValue::retained_bytes(self : BrowseValue) -> Int32 {
 ///|
 fn TreeHistory::cached(self : TreeHistory, key : BrowseKey) -> BrowseValue? {
   guard self.cache.remove_and_get(key) is Some(entry) else { return None }
+  if entry.0 is Tips(snapshot) && @async.now() >= snapshot.expires_at {
+    self.cache_bytes -= entry.1
+    return None
+  }
   self.cache[key] = entry
   Some(entry.0)
 }

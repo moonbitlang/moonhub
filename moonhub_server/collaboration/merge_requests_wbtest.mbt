@@ -738,3 +738,52 @@ async test "self approvals retain version, contributor and independent review ga
     }
   })
 }
+
+///|
+async test "commit PRs match current revisions and merges once within the repository" {
+  @test_support.with_ssh_test_db(pool => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, {
+      owner: "alice",
+      name: "demo",
+    })
+    let sha = "a".repeat(40)
+    pool.with_client(client => {
+      client.batch_execute(
+        (
+          #|INSERT INTO merge_request(id, repository_id, number, author_id, title, source_branch, target_branch, current_version, merged_sha) VALUES
+          #|(1,1,1,1,'source','one','main',1,NULL),
+          #|(2,1,2,1,'historical','two','main',2,NULL),
+          $|(3,1,3,1,'both','three','main',1,'\{sha}'),
+          $|(4,1,4,1,'merged','four','main',1,'\{sha}'),
+          $|(5,2,5,1,'another repository','five','main',1,'\{sha}');
+          #|INSERT INTO merge_revision(merge_request_id, version, source_sha, target_sha, base_sha) VALUES
+          $|(1,1,'\{sha}','t','b'), (2,1,'\{sha}','t','b'), (2,2,'other','t','b'),
+          $|(3,1,'\{sha}','t','b'), (4,1,'other','t','b'), (5,1,'\{sha}','t','b');
+        ),
+      )
+      if !@test_support.postgres_test_configured() {
+        let plan = client
+          .query_all("EXPLAIN QUERY PLAN " + commit_pull_requests_sql, params=[
+            scope.id,
+            sha,
+            sha,
+            scope.id,
+          ])
+          .map(row => (row.get_name("detail") : String))
+          .join("\n")
+        assert_true(plan.contains("merge_request_merged_sha"), msg=plan)
+        assert_true(plan.contains("merge_revision_source_sha"), msg=plan)
+        assert_false(plan.contains("CORRELATED"))
+      }
+    })
+    assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 1L])
+    assert_eq(commit_pull_requests(pool, scope, "missing"), [])
+    pool.with_client(client => {
+      client.batch_execute(
+        "UPDATE merge_request SET current_version=1 WHERE id=2",
+      )
+    })
+    assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 2L, 1L])
+  })
+}

@@ -1,6 +1,7 @@
 ///|
 priv enum DiffCacheValue {
   Manifest(FullManifest)
+  Summary(DiffSummary)
   Document(String)
 }
 
@@ -16,6 +17,7 @@ fn diff_string_bytes(value : String) -> Int64 {
 ///|
 async fn DiffCacheValue::retained_bytes(self : DiffCacheValue) -> Int64 {
   match self {
+    Summary(_) => 128L
     Document(serialized) => diff_string_bytes(serialized)
     Manifest({ files, .. }) => {
       // Array/header: 64 bytes plus 8 bytes per allocated reference slot.

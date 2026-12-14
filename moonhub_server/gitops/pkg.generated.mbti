@@ -180,6 +180,7 @@ pub async fn DiffExecutor::file(Self, String, DiffManifest, String, @protocol.Op
 pub async fn DiffExecutor::locate_anchor(Self, String, DiffAnchor) -> (DiffManifest, String)?
 pub async fn DiffExecutor::manifest(Self, String, String, String, page? : Int32, object_mode? : GitObjectMode) -> DiffManifest
 pub fn DiffExecutor::new(worker? : String, concurrency? : Int32, deadline_ms? : Int32, observe? : (@json.Json) -> Unit, cache_limit_bytes? : Int64) -> Self raise
+pub async fn DiffExecutor::patch_summary(Self, String, String, String, object_mode~ : GitObjectMode) -> DiffSummary
 pub fn DiffExecutor::retry_unavailable_statistics(Self, String, String, String, object_mode? : GitObjectMode) -> Bool
 pub async fn DiffExecutor::structured(Self, String, String, String, @protocol.Options, page? : Int32, file_id? : String, object_mode? : GitObjectMode) -> @json.Json
 pub async fn DiffExecutor::validate_anchor(Self, String, Revision, String?, DiffSelection, String, String, Int64, Int64) -> DiffAnchor
@@ -305,7 +306,7 @@ pub struct TreeHistory {
 }
 pub fn TreeHistory::cached_count(Self, Int64, String) -> Int64?
 pub fn TreeHistory::cached_history(Self, Int64, String, String) -> PathHistory
-pub async fn TreeHistory::commit_detail(Self, String, String) -> CommitDetail
+pub async fn TreeHistory::commit_detail(Self, Int64, String, String) -> CommitDetail
 pub async fn TreeHistory::count(Self, Int64, String, String) -> Int64
 pub async fn TreeHistory::directory(Self, Int64, String, String, String, deferred? : Bool) -> Array[TreeEntry]
 pub async fn TreeHistory::files(Self, Int64, String, String) -> (Array[String], Bool)

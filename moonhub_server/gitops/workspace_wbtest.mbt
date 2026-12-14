@@ -1,6 +1,15 @@
 ///|
 async test "workspace numstat preserves byte paths rename records and binary state" {
   let raw = b"2\t3\tplain\tname\n.txt\x00-\t-\tbinary\x000\t0\t\x00old\xff\x00new\xfe\x00"
+  assert_true(
+    summarize_numstat(raw)
+    is {
+      total_files: 3,
+      additions: Some(2L),
+      deletions: Some(3L),
+      binary_files: 1,
+    },
+  )
   let stats = parse_diff_numstat(raw)
   assert_eq(stats.length(), 3)
   let key = (old : Bytes, new : Bytes) => {
@@ -133,6 +142,10 @@ async test "summary widens raw counts and never reports partial totals" {
       binary_files: 1,
     },
   )
+  assert_true(
+    summarize_numstat(@utf8.encode(stats + "1\t2147483647\textra\u{0}")) ==
+    complete.summary,
+  )
   let empty = parse_diff_files(b"")
   assert_true(
     empty.summary
@@ -159,4 +172,101 @@ test "older manifests can omit the summary" {
     "files": [],
   })
   assert_true(old.summary is None)
+}
+
+///|
+async test "patch summaries share admission and cache without building a manifest" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let (base, head) = @test_support.structured_diff_fixture(dir)
+    let executor = DiffExecutor::new(worker="/missing/worker")
+    executor.slots.acquire()
+    @async.with_task_group(group => {
+      async fn read() {
+        executor.patch_summary(dir, base, head, object_mode=RawObjects)
+      }
+      let first = group.spawn(read)
+      let second = group.spawn(read)
+      @async.with_timeout(1000, () => {
+        while executor.waiting < 2 {
+          @async.sleep(0)
+        }
+      })
+      executor.slots.release()
+      assert_true(first.wait() == second.wait())
+    })
+    assert_eq(executor.coalesced_requests, 1L)
+    assert_eq(executor.completed, 1)
+    assert_eq(executor.cache.length(), 1)
+    assert_true(executor.cache.keys().next().unwrap().has_prefix("summary:"))
+    let bytes = executor.output_bytes
+    // Account for exactly one Git output in the cold path and none on a hit.
+    let expected = browse_git(
+      dir,
+      [
+        "diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--find-renames",
+        base, head, "--",
+      ],
+      16777216,
+    )
+    assert_eq(bytes, expected.length().to_int64())
+    let summary = executor.patch_summary(
+      dir,
+      base,
+      head,
+      object_mode=RawObjects,
+    )
+    assert_eq(executor.output_bytes, bytes)
+    assert_eq(executor.cache_hits, 1)
+    let manifest = executor.manifest(dir, base, head, object_mode=RawObjects)
+    assert_true(manifest.summary == Some(summary))
+    assert_eq(executor.completed, 2)
+    assert_diff_cache_budget(executor)
+    let fresh = DiffExecutor::new()
+    let manifest = fresh.manifest(dir, base, head)
+    assert_true(
+      Some(
+        fresh.patch_summary(dir, base, head, object_mode=RespectReplacements),
+      ) ==
+      manifest.summary,
+    )
+    assert_eq(fresh.completed, 1)
+    assert_eq(fresh.cache_hits, 1)
+    let empty = fresh.patch_summary(dir, base, base, object_mode=RawObjects)
+    assert_true(empty == parse_diff_files(b"").summary)
+  })
+}
+
+///|
+async test "patch stats never cache failures or lose a known raw count" {
+  let sha = "b".repeat(40)
+  let executor = DiffExecutor::new()
+  let key = manifest_cache_key("missing", sha, sha, RawObjects)
+  let partial = parse_diff_files(
+    @utf8.encode(":100644 100644 \{sha} \{sha} M\u{0}file\u{0}"),
+  )
+  let value = Manifest(partial)
+  executor.cache_result(key, value, value.retained_bytes())
+  for _ in 0..<2 {
+    let summary = executor.patch_summary(
+      "missing",
+      sha,
+      sha,
+      object_mode=RawObjects,
+    )
+    assert_true(
+      summary is { total_files: 1, additions: None, deletions: None, .. },
+    )
+  }
+  assert_eq(executor.failures, 2)
+  assert_eq(executor.cache.length(), 1)
+  assert_eq(executor.completed, 0)
+  @test_support.with_git_test_repo((_, dir) => {
+    let head = branch_sha(dir, "master")
+    let empty = DiffExecutor::new(cache_limit_bytes=0L)
+    for _ in 0..<2 {
+      ignore(empty.patch_summary(dir, head, head, object_mode=RawObjects))
+    }
+    assert_eq(empty.completed, 2)
+    assert_eq(empty.cache_bytes, 0L)
+  })
 }

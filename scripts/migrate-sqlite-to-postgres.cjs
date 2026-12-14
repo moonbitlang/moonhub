@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openPostgres } = require('../deploy/postgres-client.cjs');
 
-const schemaVersion = 72n;
+const schemaVersion = 74n;
 const schemaDir = path.join(__dirname, '../db/postgres');
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
 
@@ -88,7 +88,10 @@ async function migrate(snapshot, config) {
   try {
     sqlite.exec('BEGIN');
     const version = statement(sqlite, 'PRAGMA user_version').get().user_version;
-    if (version !== schemaVersion) throw new Error(`expected SQLite schema ${schemaVersion}, found ${version}`);
+    // Versions 73 and 74 only add indexes. PostgreSQL builds them after loading.
+    if (![72n, 73n, schemaVersion].includes(version)) {
+      throw new Error(`expected SQLite schema 72–${schemaVersion}, found ${version}`);
+    }
     const integrity = sqlite.prepare('PRAGMA integrity_check').all();
     if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') throw new Error('SQLite integrity check failed');
     if (sqlite.prepare('PRAGMA foreign_key_check').get()) throw new Error('SQLite contains broken foreign keys');

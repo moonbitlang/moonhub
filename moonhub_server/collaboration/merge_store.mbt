@@ -258,20 +258,27 @@ pub async fn list_merge_activity(
 }
 
 ///|
+// Sort only the matching numbers. ORDER BY directly on the UNION can
+// make SQLite scan both arms in repository/number order to avoid sorting.
+let commit_pull_requests_sql =
+  #|SELECT number FROM (
+  #|  SELECT m.number FROM merge_request m
+  #|  WHERE m.repository_id = ? AND m.merged_sha = ?
+  #|  UNION
+  #|  SELECT m.number FROM merge_revision r
+  #|  JOIN merge_request m ON m.id = r.merge_request_id AND m.current_version = r.version
+  #|  WHERE r.source_sha = ? AND m.repository_id = ?
+  #|) AS matches ORDER BY number DESC
+
+///|
 pub async fn commit_pull_requests(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   sha : String,
 ) -> Array[Int64] {
   pool.with_client(client => {
-    let sql =
-      #|SELECT m.number FROM merge_request m
-      #|WHERE m.repository_id = ? AND (m.merged_sha = ? OR EXISTS (
-      #|  SELECT 1 FROM merge_revision r WHERE r.merge_request_id = m.id
-      #|  AND r.version = m.current_version AND r.source_sha = ?))
-      #|ORDER BY m.number DESC
     client
-    .query_all(sql, params=[scope.id, sha, sha])
+    .query_all(commit_pull_requests_sql, params=[scope.id, sha, sha, scope.id])
     .map(row => row.get_name("number"))
   })
 }

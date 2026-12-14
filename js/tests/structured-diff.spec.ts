@@ -22,6 +22,7 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   page.on('pageerror', e => errors.push(e.message));
   await login(page);
   await commitPage(page);
+  await expect(page.locator('.commit-revisions').getByRole('link', { name: 'moondiff-feature', exact: true })).toHaveAttribute('href', '/alice/demo/tree/moondiff-feature');
   const commit = page.url();
   const header = page.locator('.site-header');
   const algorithm = page.locator('.workspace-toolbar').getByRole('group', { name: 'Diff algorithm', exact: true });

@@ -28,8 +28,14 @@ add `-f deploy/compose.postgres.yaml` to the project's Compose files.
 Ship the new release on the existing backend first, then perform the data
 cutover manually. Starting the Web process on an empty PostgreSQL database
 sets up the current schema and its triggers. Existing databases on schemas 68
-through 72 upgrade to schema 73 on startup. Mirrors keep their previous full
+through 73 upgrade to schema 74 on startup. Mirrors keep their previous full
 scope until a branch is selected.
+
+Schema 74 adds indexes for commit lookups on merge requests, revisions and
+workflow runs. Building them during startup scans these tables and can block
+writes. Before rollout, measure build time, lock waits and disk growth on a
+production-sized copy. Allow for this time during deployment and keep a
+pre-upgrade backup for recovery.
 
 The initial PostgreSQL backend preserves existing read-modify-write ordering
 with a transaction-scoped advisory lock shared by MoonHub and the deployment
@@ -51,9 +57,10 @@ Run the PostgreSQL integration checks with `bash scripts/postgres-backend-test.s
 1. For the cutover, pause Runner intake and drain active work. Stop all
    SQLite writers, including Web, SSH and Git hooks. Keep a full backup of the
    deployment and its Git and file stores. Create a consistent SQLite snapshot
-   using SQLite's backup command. If the deployed SQLite schema is earlier
-   than 72, upgrade a separate copy with the matching MoonHub initializer
-   before importing it.
+   using SQLite's backup command. The importer accepts schemas 72 through 74
+   and creates schema 74. Versions 73 and 74 only added indexes. If the deployed
+   SQLite schema is earlier than 72, upgrade a separate copy with the matching
+   MoonHub initializer before importing it.
 2. Create an empty PostgreSQL database owned by the MoonHub database role.
    Leave Web and SSH stopped until the migration commits. From the checkout,
    with Node.js 24 and the destination configuration above, run:

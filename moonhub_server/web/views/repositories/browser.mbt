@@ -317,34 +317,29 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     if diff_enabled && !@gitops.valid_commit_sha(commit) {
       raise @domain.BadRequest(message="full commit SHA required")
     }
-    let detail = tree_history.commit_detail(git_dir, commit)
+    let detail = tree_history.commit_detail(scope.id, git_dir, commit)
     let base = detail.base_sha
     let head = detail.sha
-    let options = if diff_enabled {
-      Some(@web_context.structured_diff_options(req))
-    } else {
-      None
-    }
-    let page = if diff_enabled { @web_context.diff_page(req) } else { 1 }
-    if req.query().get("retry_stats") == Some("true") {
-      ignore(
-        diff_executor.retry_unavailable_statistics(
-          git_dir,
-          base,
-          head,
-          object_mode=RawObjects,
-        ),
+    let (summary, diff_view, diff_toolbar) = if diff_enabled {
+      let options = @web_context.structured_diff_options(req)
+      let page = @web_context.diff_page(req)
+      if req.query().get("retry_stats") == Some("true") {
+        ignore(
+          diff_executor.retry_unavailable_statistics(
+            git_dir,
+            base,
+            head,
+            object_mode=RawObjects,
+          ),
+        )
+      }
+      let manifest = diff_executor.manifest(
+        git_dir,
+        base,
+        head,
+        page~,
+        object_mode=RawObjects,
       )
-    }
-    let manifest = Some(
-      diff_executor.manifest(git_dir, base, head, page~, object_mode=RawObjects),
-    ) catch {
-      err if diff_enabled || @async.is_being_cancelled() => raise err
-      // The streamed patch remains usable even if manifest admission or Git fails.
-      _ => None
-    }
-    let (diff_view, diff_toolbar) = if options is Some(options) &&
-      manifest is Some(manifest) {
       let selected = if req.query().get("file_id").filter(id => !id.is_empty())
         is Some(id) {
         Some(
@@ -365,6 +360,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
         "?fixed=1&page=\{manifest.page}" +
         selected.map(file => "&file_id=\{file.file.id}").unwrap_or("")
       (
+        manifest.summary,
         Some(
           @web_ui.render_structured_diff(
             manifest,
@@ -384,7 +380,14 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
         ),
       )
     } else {
-      (None, None)
+      // Failed summaries are never cached, so retrying needs no eviction.
+      let summary = Some(
+        diff_executor.patch_summary(git_dir, base, head, object_mode=RawObjects),
+      ) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => None
+      }
+      (summary, None, None)
     }
     let page = render_commit(
       access~,
@@ -393,7 +396,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       git_dir~,
       asset_path_map~,
       detail~,
-      summary=manifest.bind(m => m.summary),
+      summary~,
       diff_view~,
       diff_toolbar~,
       current_user=@web_context.current_user_from_request(req),

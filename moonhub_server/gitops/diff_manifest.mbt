@@ -244,21 +244,9 @@ async fn DiffExecutor::full_manifest(
       @async.with_timeout(
         stats_budget.min(2000),
         () => {
-          let output = bounded_process(
-            "git",
-            git_args(
-              git_dir,
-              [
-                "diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--find-renames",
-                base_sha, head_sha, "--",
-              ],
-              object_mode~,
-            ),
-            "",
-            16777216,
+          parse_diff_numstat(
+            self.read_numstat(git_dir, base_sha, head_sha, object_mode),
           )
-          self.output_bytes += output.length().to_int64()
-          parse_diff_numstat(output)
         },
         error=DiffFailure("statistics unavailable"),
       ) catch {
@@ -382,62 +370,68 @@ pub async fn DiffExecutor::locate_anchor(
 }
 
 ///|
+async fn DiffExecutor::read_numstat(
+  self : DiffExecutor,
+  git_dir : String,
+  base_sha : String,
+  head_sha : String,
+  object_mode : GitObjectMode,
+) -> Bytes {
+  let output = bounded_process(
+    "git",
+    git_args(
+      git_dir,
+      [
+        "diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--find-renames",
+        base_sha, head_sha, "--",
+      ],
+      object_mode~,
+    ),
+    "",
+    16777216,
+  )
+  self.output_bytes += output.length().to_int64()
+  output
+}
+
+///|
 // Only the two counts are text. Paths stay byte-exact through NUL parsing,
 // including rename records whose first path is empty after the second tab.
-async fn parse_diff_numstat(
+async fn read_numstat_records(
   raw : Bytes,
-) -> Map[String, (Int32?, Int32?, String)] {
-  let fields : Array[BytesView] = []
+  consume : (BytesView, BytesView, (Int32, Int32)?) -> Unit,
+) -> Unit {
   let mut start = 0
-  for i in 0..<raw.length() {
-    if i % 65536 == 0 {
-      @async.sleep(0)
-    }
-    if raw[i] == 0 {
-      fields.push(raw[start:i])
-      start = i + 1
-    }
-  }
-  guard start == raw.length() else {
-    raise DiffFailure("invalid Git statistics")
-  }
-  let stats = Map([])
-  let mut i = 0
-  while i < fields.length() {
-    if i % 256 == 0 {
-      @async.sleep(0)
-    }
-    let record = fields[i]
-    let tabs : Array[Int32] = []
-    for j in 0..<record.length() {
-      if record[j] == 9 {
-        tabs.push(j)
-      }
-      if tabs.length() == 2 {
-        break
-      }
-    }
-    guard tabs.length() == 2 else {
+  fn field() -> BytesView raise {
+    guard raw[start:].find(b"\x00") is Some(length) && length > 0 else {
       raise DiffFailure("invalid Git statistics")
     }
-    let added = diff_text(record[:tabs[0]])
-    let removed = diff_text(record[tabs[0] + 1:tabs[1]])
-    let mut old_path = record[tabs[1] + 1:]
-    let mut new_path = old_path
-    i += 1
-    if old_path.length() == 0 {
-      guard i + 1 < fields.length() else {
-        raise DiffFailure("invalid Git rename statistics")
-      }
-      old_path = fields[i]
-      new_path = fields[i + 1]
-      i += 2
+    let value = raw[start:start + length]
+    start += length + 1
+    value
+  }
+  let mut records = 0
+  let mut batch_start = 0
+  while start < raw.length() {
+    if records % 256 == 0 || start - batch_start >= 65536 {
+      @async.sleep(0)
+      batch_start = start
     }
-    let key = @crypto.bytes_to_hex_string(old_path.to_owned()) +
-      ":" +
-      @crypto.bytes_to_hex_string(new_path.to_owned())
-    stats[key] = if added == "-" || removed == "-" {
-      (None, None, "binary")
+    let record = field()
+    guard record.find(b"\t") is Some(first) &&
+      record[first + 1:].find(b"\t") is Some(second) else {
+      raise DiffFailure("invalid Git statistics")
+    }
+    let added = diff_text(record[:first])
+    let removed = diff_text(record[first + 1:first + 1 + second])
+    let path = record[first + 2 + second:]
+    let (old_path, new_path) = if path.is_empty() {
+      (field(), field())
+    } else {
+      (path, path)
+    }
+    if added == "-" && removed == "-" {
+      consume(old_path, new_path, None)
     } else {
       let a = @string.parse_int(added) catch {
         _ => raise DiffFailure("invalid Git statistics")
@@ -448,10 +442,91 @@ async fn parse_diff_numstat(
       guard a >= 0 && d >= 0 else {
         raise DiffFailure("invalid Git statistics")
       }
-      (Some(a), Some(d), "text")
+      consume(old_path, new_path, Some((a, d)))
     }
+    records += 1
   }
+}
+
+///|
+async fn parse_diff_numstat(
+  raw : Bytes,
+) -> Map[String, (Int32?, Int32?, String)] {
+  let stats = Map([])
+  read_numstat_records(raw, (old_path, new_path, stat) => {
+    let key = @crypto.bytes_to_hex_string(old_path.to_owned()) +
+      ":" +
+      @crypto.bytes_to_hex_string(new_path.to_owned())
+    stats[key] = match stat {
+      Some((a, d)) => (Some(a), Some(d), "text")
+      None => (None, None, "binary")
+    }
+  })
   stats
+}
+
+///|
+async fn summarize_numstat(raw : Bytes) -> DiffSummary {
+  let mut total_files = 0
+  let mut additions = 0L
+  let mut deletions = 0L
+  let mut binary_files = 0
+  read_numstat_records(raw, (_, _, stat) => {
+    total_files += 1
+    if stat is Some((added, removed)) {
+      additions += added.to_int64()
+      deletions += removed.to_int64()
+    } else {
+      binary_files += 1
+    }
+  })
+  {
+    total_files,
+    additions: Some(additions),
+    deletions: Some(deletions),
+    binary_files,
+  }
+}
+
+///|
+// A patch page never needs per-file identities or a sorted manifest. Keep a
+// reliable raw file count if a previous manifest lacked line statistics.
+pub async fn DiffExecutor::patch_summary(
+  self : DiffExecutor,
+  git_dir : String,
+  base_sha : String,
+  head_sha : String,
+  object_mode~ : GitObjectMode,
+) -> DiffSummary {
+  guard valid_commit_sha(base_sha) && valid_commit_sha(head_sha) else {
+    raise @domain.BadRequest(message="fixed comparison SHAs are required")
+  }
+  let key = manifest_cache_key(git_dir, base_sha, head_sha, object_mode)
+  let partial = if self.cached(key, "manifest") is Some(Manifest(full)) {
+    if full.summary.additions is Some(_) && full.summary.deletions is Some(_) {
+      return full.summary
+    }
+    Some(full.summary)
+  } else {
+    None
+  }
+  let value = self.compute_cached("summary:" + key, "summary", () => {
+    @async.with_timeout(
+      2000,
+      () => {
+        let raw = self.read_numstat(git_dir, base_sha, head_sha, object_mode)
+        Summary(summarize_numstat(raw))
+      },
+      error=DiffFailure("statistics unavailable"),
+    )
+  }) catch {
+    err if @async.is_being_cancelled() => raise err
+    err => if partial is Some(summary) { return summary } else { raise err }
+  }
+  guard value is Summary(summary) else {
+    raise DiffFailure("invalid diff cache entry")
+  }
+  summary
 }
 
 ///|

@@ -228,3 +228,52 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
     )
   })
 }
+
+///|
+async test "commit workflows select the newest branch runs and exclude merge checks" {
+  @test_support.with_ssh_test_db(pool => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let sha = "a".repeat(40)
+    pool.with_client(client => {
+      client.batch_execute(
+        (
+          #|INSERT INTO merge_request(id,repository_id,number,author_id,title,source_branch,target_branch,current_version)
+          #|VALUES(1,1,1,1,'check','feature','main',1);
+          #|INSERT INTO merge_revision(merge_request_id,version,source_sha,target_sha,base_sha)
+          $|VALUES(1,1,'\{sha}','t','b');
+          #|INSERT INTO merge_check(id,merge_request_id,version,generation,workflow_path) VALUES(1,1,1,1,'build');
+          #|INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,merge_check_id)
+          $|VALUES(1,1,1,'build','Build','main','\{sha}','r1',3,'src','{}',NULL),
+          $|(1,2,1,'build','Build','main','\{sha}','r2',3,'src','{}',NULL),
+          $|(1,3,1,'build','Build','feature','\{sha}','r3',3,'src','{}',NULL),
+          $|(1,4,1,'lint','Lint','main','\{sha}','r4',3,'src','{}',NULL),
+          $|(1,5,1,'build','Build','main','\{sha}','r5',3,'src','{}',1),
+          $|(2,6,1,'lint','Lint','main','\{sha}','r6',3,'src','{}',NULL);
+        ),
+      )
+      if !@test_support.postgres_test_configured() {
+        let plan = client
+          .query_all("EXPLAIN QUERY PLAN " + commit_workflow_runs_sql, params=[
+            1L, "", "", sha,
+          ])
+          .map(row => (row.get_name("detail") : String))
+          .join("\n")
+        assert_true(plan.contains("pipeline_run_commit_workflow"), msg=plan)
+      }
+    })
+    assert_eq(
+      commit_workflow_runs(pool, actor, repo, sha~).map(run => run.number),
+      [4L, 3L],
+    )
+    assert_eq(
+      commit_workflow_runs(pool, actor, repo, sha~, branch="main").map(run => {
+        run.number
+      }),
+      [4L, 2L],
+    )
+    assert_true(
+      commit_workflow_runs(pool, actor, repo, sha="missing").is_empty(),
+    )
+  })
+}

@@ -363,7 +363,7 @@ async test "commit statistics timeout keeps the root navigable and a retry resto
 }
 
 ///|
-async test "patch pages survive manifest queue timeout and reuse stats without a worker" {
+async test "patch pages survive summary queue timeout and reuse stats without a worker" {
   let executor = @gitops.DiffExecutor::new(worker="/missing/diff-worker")
   @web_testkit.with_repository_test_app(
     (port, _, root, cookie, _) => {

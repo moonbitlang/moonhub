@@ -4,16 +4,16 @@
 including their final tables, columns, defaults, constraints, indexes, views and
 triggers. Historical data backfills are no longer part of fresh initialization.
 The minimum supported existing database version is 38. The current
-`database_schema_version` is 72. Migrations 039–072 extend the baseline.
+`database_schema_version` is 74. Migrations 039–074 extend the baseline.
 
 Web calls `database.initialize_db` before becoming healthy. A database at version
-72 is accepted without replaying DDL or reading schema files. Versions 38–71
+74 is accepted without replaying DDL or reading schema files. Versions 38–73
 read and apply only their missing incremental migrations in version order.
 Version 0 is initialized only when it contains no user-defined database objects,
 including views. For an empty database, the initializer reads `base.sql` and
-migrations 039–072, obtains a write reservation with `BEGIN IMMEDIATE`, rechecks
+migrations 039–074, obtains a write reservation with `BEGIN IMMEDIATE`, rechecks
 version and objects, then creates the baseline, applies the migrations and sets
-`PRAGMA user_version=72` in the same transaction. Any failure rolls back DDL,
+`PRAGMA user_version=74` in the same transaction. Any failure rolls back DDL,
 data and version. Existing database upgrades use the same write reservation and
 atomic commit. Do not run `base.sql` directly against an existing database or
 change `user_version` manually to bypass the checks.
@@ -33,7 +33,7 @@ The complete backup/restore workflow is unchanged. It preserves the database,
 repositories, attachment bytes and deployment state together. Legacy identity-only
 transfer tools are no longer supplied.
 
-Keep schema 38 as the existing-database floor. Migrations 039–072 continue above
+Keep schema 38 as the existing-database floor. Migrations 039–074 continue above
 this baseline; future incremental migrations must extend the supported-version
 logic in `database/schema.mbt`. Fresh databases must reach the same schema as
 upgraded databases in one atomic initialization transaction.
@@ -100,6 +100,12 @@ Schema 072 adds a nullable `repository_mirror.branch` and updates push and merge
 triggers. Existing rows keep NULL and continue syncing every branch and tag.
 A named branch only schedules matching changes and excludes force pushes and
 remote pruning.
+
+Schema 073 indexes active pipeline runs and pending concurrency slots.
+Schema 074 indexes merge results, revision source SHAs and branch workflow runs
+for commit pages. Both migrations add indexes only. Creating indexes scans
+existing rows while the initializer holds the writer reservation. Rehearse on a
+production-sized copy to estimate startup time and extra disk usage.
 
 Database initialization and schema verification also reject existing reserved
 namespace/account conflicts, including on a current schema. See

@@ -1,13 +1,67 @@
 ///|
-fn lines(source : String) -> Array[String] {
-  if source.is_empty() {
-    return []
+priv struct PreparedSource {
+  lines : Array[String]
+  count : Int32
+  eol : String
+}
+
+///|
+// Only line mode needs owned strings. Syntax mode can still fall back to a
+// Whole document, so keep its original line count and line endings too.
+fn prepare_source(source : String?, syntax : Bool) -> PreparedSource? {
+  guard source is Some(text) else {
+    return Some({ lines: [], count: 0, eol: "absent", })
   }
-  let result = source.split("\n").map(s => s.to_owned()).collect()
-  if source.has_suffix("\n") {
-    ignore(result.pop())
+  // Each UTF-16 code unit requires at most three UTF-8 bytes.
+  if text.length() > @protocol.source_limit ||
+    (
+      text.length() > @protocol.source_limit / 3 &&
+      @utf8.encode(text).length() > @protocol.source_limit
+    ) {
+    return None
   }
-  result
+  let lines = []
+  let mut count = 0
+  let mut start = 0
+  let mut crlf = false
+  let mut lf = false
+  for i in 0..<text.length() {
+    if text[i] != 10 {
+      continue
+    }
+    count += 1
+    if count > @protocol.line_limit {
+      return None
+    }
+    if i > 0 && text[i - 1] == 13 {
+      crlf = true
+    } else {
+      lf = true
+    }
+    if !syntax {
+      lines.push(text[start:i].to_owned())
+    }
+    start = i + 1
+  }
+  if start < text.length() {
+    count += 1
+    if count > @protocol.line_limit {
+      return None
+    }
+    if !syntax {
+      lines.push(text[start:].to_owned())
+    }
+  }
+  let eol = if crlf && lf {
+    "mixed"
+  } else if crlf {
+    "crlf"
+  } else if lf {
+    "lf"
+  } else {
+    "none"
+  }
+  Some({ lines, count, eol, })
 }
 
 ///|
@@ -90,22 +144,6 @@ fn section(
 }
 
 ///|
-fn eol(source : String?) -> String {
-  guard source is Some(source) else { return "absent" }
-  let crlf = source.contains("\r\n")
-  let bare = source.replace(old="\r\n", new="").contains("\n")
-  if crlf && bare {
-    "mixed"
-  } else if crlf {
-    "crlf"
-  } else if bare {
-    "lf"
-  } else {
-    "none"
-  }
-}
-
-///|
 pub fn compute(request : @protocol.Request) -> @protocol.Response {
   let error = if request.protocol != @protocol.protocol_version {
     Some("unsupported diff protocol")
@@ -115,16 +153,7 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
   } else if !["lexical", "ast", "line"].contains(request.options.mode) {
     Some("unsupported diff mode")
   } else {
-    let mut problem : String? = None
-    for source in [request.old_source, request.new_source] {
-      if source is Some(source) {
-        if @utf8.encode(source).length() > @protocol.source_limit ||
-          lines(source).length() > @protocol.line_limit {
-          problem = Some("source limit exceeded")
-        }
-      }
-    }
-    problem
+    None
   }
   if error is Some(_) {
     return { protocol: @protocol.protocol_version, document: None, error, }
@@ -133,6 +162,14 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
   let new = request.new_source.unwrap_or("")
   let syntax = request.options.mode != "line" &&
     (request.old_path.has_suffix(".mbt") || request.new_path.has_suffix(".mbt"))
+  guard prepare_source(request.old_source, syntax) is Some(left) &&
+    prepare_source(request.new_source, syntax) is Some(right) else {
+    return {
+      protocol: @protocol.protocol_version,
+      document: None,
+      error: Some("source limit exceeded"),
+    }
+  }
   let options = if syntax {
     request.options
   } else {
@@ -172,8 +209,8 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
     (
       @model.DiffDocument::Whole({
         document: @linediff.line_diff(
-          old=lines(old)[:],
-          new=lines(new)[:],
+          old=left.lines[:],
+          new=right.lines[:],
           context=options.context_lines.unwrap_or(3),
         ),
         fallbacks: [],
@@ -196,8 +233,8 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
         section(
           "0",
           "whole",
-          Some({ start: 0, len: lines(old).length(), }),
-          Some({ start: 0, len: lines(new).length(), }),
+          Some({ start: 0, len: left.count, }),
+          Some({ start: 0, len: right.count, }),
           None,
           None,
           fragment,
@@ -261,8 +298,8 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
       reordered,
       old_order,
       new_order,
-      old_eol: eol(request.old_source),
-      new_eol: eol(request.new_source),
+      old_eol: left.eol,
+      new_eol: right.eol,
       old_final_newline: request.old_source.map(s => s.has_suffix("\n")),
       new_final_newline: request.new_source.map(s => s.has_suffix("\n")),
       sections,
