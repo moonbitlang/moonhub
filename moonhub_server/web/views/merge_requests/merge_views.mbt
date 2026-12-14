@@ -442,6 +442,26 @@ fn render_merge_detail(
     contributor &&
     (user.id == mr.author_id || manager) &&
     queue_items.any(item => item.number == mr.number)
+  let state_action = if editable || can_withdraw {
+    let action = if mr.status == "open" { "close" } else { "reopen" }
+    let label = if action == "close" {
+      "Close pull request"
+    } else {
+      "Reopen pull request"
+    }
+    Some(
+      merge_action(
+        base,
+        csrf,
+        action,
+        label,
+        version,
+        edit_version=mr.edit_version,
+      ),
+    )
+  } else {
+    None
+  }
   @web_ui.layout(
     "!\{mr.number} \{mr.title}",
     assets,
@@ -689,24 +709,7 @@ fn render_merge_detail(
       }
       if tab == "discussion" {
         b <+
-          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
-        if editable || can_withdraw {
-          let action = if mr.status == "open" { "close" } else { "reopen" }
-          let label = if action == "close" {
-            "Close pull request"
-          } else {
-            "Reopen pull request"
-          }
-          let action_form = merge_action(
-            base,
-            csrf,
-            action,
-            label,
-            version,
-            edit_version=mr.edit_version,
-          )
-          b <+ "<div class=\"mr-actions\">\{action_form}</div>"
-        }
+          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, state_action~, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
         if user.id == mr.author_id &&
           mr.status == "open" &&
           !allow_self_approval &&
