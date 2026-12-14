@@ -4,8 +4,8 @@ Open **Inbox** from the site header or workspace sidebar (`/-/notifications`).
 It includes unread updates, all notifications, ready MRs waiting for your review,
 and open Issues assigned to you. Reading a notification does not complete a
 review request or close an Issue. The header loads the current unread count and
-refreshes it once per minute while the page is visible; the link works without
-JavaScript. Lists are paginated at 50 items.
+refreshes it once per minute while the page is visible. Lists are paginated
+at 50 items.
 
 ## Request and Complete a Review
 

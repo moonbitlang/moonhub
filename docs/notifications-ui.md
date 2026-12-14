@@ -10,10 +10,9 @@ not a new visual system.
 
 Signed-in users reach `/-/notifications` from the persistent header Inbox link
 or the workspace sidebar. The Inbox uses workspace navigation; Issues and
-Merge Requests retain repository navigation. The header badge is an optional
-script enhancement: it hides at zero, caps its visible value at `99+`, and
-includes the full unread count in the link's accessible name. The link itself
-works without scripts.
+Merge Requests retain repository navigation. The header badge hides at zero,
+caps its visible value at `99+`, and includes the full unread count in the
+link's accessible name.
 
 The page composes a heading and subtitle, a Notification settings link, four
 filter links in one horizontally scrollable row, a separator list and pagination.

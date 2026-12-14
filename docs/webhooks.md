@@ -170,6 +170,5 @@ The smoke requires Node with node:sqlite, Playwright/Chromium and Git. It create
 an isolated database, repository, session and HTTP receiver. It verifies exact
 signature bytes, CLI/stale versions, Issue events, prepared tag recovery,
 real receive-pack branch/tag creation and deletion, retry after server restart,
-stable IDs, attempt history, no-JavaScript forms and
-desktop/mobile rendering. Evidence: _build/webhooks-smoke and
-.impeccable/review/webhooks.
+stable IDs, attempt history, form submissions and desktop/mobile rendering.
+Evidence is in `_build/webhooks-smoke` and `.impeccable/review/webhooks`.

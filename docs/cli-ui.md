@@ -34,7 +34,7 @@ implemented permission choices and their labels:
 Server validation errors appear above the list using `role="alert"`; the
 creation form retains the submitted name, selected permission and expiry so
 the user can correct the request. Creation and revocation use protected native
-POST forms and remain usable without scripts.
+POST forms.
 
 Successful creation adds a New access token notice above the list. It instructs
 the user to copy the token immediately and store it in a private file for CLI

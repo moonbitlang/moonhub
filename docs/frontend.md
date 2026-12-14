@@ -75,8 +75,8 @@ attributes with a UTC marker or existing offset, `data-local-time`, an explicit
 fallback and optional `data-relative-time`. `js/src/time.ts` enhances these after
 hydration and each navigation, using the browser locale and selected time zone.
 Relative times keep exact local times in their title. Date-only Git metadata
-remains a calendar date. Without JavaScript, UTC instants stay explicitly marked
-UTC; an unsupported browser time zone falls back to UTC.
+remains a calendar date. The server marks UTC instants explicitly. An unsupported
+browser time zone falls back to UTC.
 
 The server validates choices against the public-domain IANA tzdb 2026f Zone/Link
 identifier catalog in `moonhub_server/identity/time_zones.mbt`. The browser supplies offset and
@@ -130,9 +130,10 @@ npm run test:browser
 
 The suite starts its own loopback server on port 18092, clones the Git fixture
 and creates an isolated temporary database. It tests initial DOM identity and
-pre-hydration input, no-JS pages, SPA/history navigation, POST validation and lost
-responses, login/logout, issue creation, repository status refresh and completion,
-Markdown preview/editor remounting, private repository authorization and CSRF.
+pre-hydration input, server-rendered pages, SPA/history navigation, POST
+validation and lost responses, login/logout, issue creation, repository status
+refresh and completion, Markdown preview/editor remounting, private repository
+authorization and CSRF.
 Its server and fixtures are cleaned up afterward; it never opens the development
 database.
 

@@ -579,10 +579,9 @@ preserved while polling drains the final backlog. Job and step selection share
 the same output area.
 Search and error-keyword navigation scroll the page to real matching output;
 the explicit Follow control keeps the end visible. Polling preserves the page's
-reading position when Follow is off. No log
-contents or UI state are stored in browser storage. Without JavaScript the page
-remains a static snapshot that can be reloaded manually. Persistence uses SQLite;
-retention policy and external storage are not implemented. The enhanced view
+reading position when Follow is off. No log contents or UI state are stored in
+browser storage. Persistence uses SQLite. Retention policy and external storage
+are not implemented. The enhanced view
 bounds a running/search window to 5,000 lines; search covers loaded output, and Copy and
 Download include all loaded output for the selected step(s).
 

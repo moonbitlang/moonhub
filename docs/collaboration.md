@@ -117,9 +117,9 @@ threads are collapsed in the overview with a root-text preview and stable ID;
 selecting a thread opens it. Deleted roots keep an explicit placeholder. Reply
 drafts are isolated by discussion and revision. The Web view uses native
 disclosures and separator-based threads, with replies indented one level. Reply
-and resolve/reopen actions use CSRF-protected POST forms and work without
-JavaScript. Overview pages show at most 50 threads and the latest three replies
-per thread; thread detail pages expose every reply in chronological pages of 50.
+and resolve/reopen actions use CSRF-protected POST forms. Overview pages show
+at most 50 threads and the latest three replies per thread. Thread detail pages
+show every reply in chronological pages of 50.
 The database preserves original comment IDs, review decisions and deletion
 tombstones. The existing activity history remains available as a secondary
 disclosure. Replies and resolve/reopen events use the existing MR subscription
@@ -156,14 +156,12 @@ their original location when another range is selected and survive file
 collapse. When session storage is available, drafts also survive reloads in the
 same browser tab for up to 24 hours, isolated by revision and comparison.
 Discard draft explicitly clears the body before a different location can be
-used. Enter a code location manually provides the path, side, start and end
-fields, including without JavaScript; validation errors retain the submitted
-location and body. Native discussion threads appear below their anchored lines
-with replies, links to further replies and permitted resolve/reopen controls;
-compact links below the enhanced diff provide a discussion index. Without the
-enhanced diff, the native discussion list and forms remain available. Repository
-readers can inspect discussions without a create action. Small diffs retain
-their natural height; larger diffs use bounded scrolling.
+used. The form submits the path, side, start line and end line. Validation
+errors retain the submitted location and body. Discussion threads appear below
+their anchored lines with replies, links to further replies and permitted
+resolve/reopen controls. Repository readers can inspect discussions without a
+create action. Small diffs retain their natural height. Larger diffs use
+bounded scrolling.
 
 Discussion list API responses contain 512-scalar body previews with an explicit
 `body_truncated` flag. Inline anchors also preview at most 512 context scalars,
@@ -183,9 +181,8 @@ selected MR version and review context. A separate Commit details link opens the
 repository commit page. Selecting another MR version
 resets the commit selection to All changes.
 
-The labeled native Changes selector uses a URL-backed GET form and retains a
-View button without JavaScript. Long selected commit titles wrap within the
-existing workspace, including on mobile.
+The labeled Changes selector uses a URL-backed GET form. Long selected commit
+titles wrap within the existing workspace, including on mobile.
 
 Commit selection uses a full lowercase SHA and is validated against the saved
 version's source-minus-target ancestry, including commits beyond the first page.

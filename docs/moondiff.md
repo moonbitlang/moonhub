@@ -21,10 +21,9 @@ NUL-delimited bytes. Each file has an optional `path_error`: non-UTF-8 paths use
 quoted byte-escaped display names and IDs derived from the original bytes.
 Normal UTF-8 paths retain their existing IDs. If either path is invalid, that
 file returns `document: null` and an error without reading blobs or launching a
-worker. Web (including no-JavaScript pages) and CLI lists show the error; these
-files have no retry button or structured inline comment controls. Other files
-remain usable. Retain the returned MR version
-and commit selection for later requests.
+worker. Web and CLI lists show the error. These files have no retry button or
+structured inline comment controls. Other files remain usable. Retain the
+returned MR version and commit selection for later requests.
 
 Adding `file_id` selects a file on that manifest page. File IDs are opaque and
 resolved from the authorized comparison, never interpreted as object IDs or
@@ -79,9 +78,9 @@ comparison. Source links with `code` correct stale/missing `page` and `file_id`;
 notification and post-comment links without a file page also locate the file.
 Explicit pagination without `code` is respected. Redirects retain the version,
 commit, discussion, reply and source target, without changing stored comments.
-The target file is loaded by the server for no-JavaScript clients; the browser
-scrolls to original file line numbers. Missing files or unavailable manifests
-leave saved discussion context visible with an explanation.
+The server loads the target file and the browser scrolls to the original
+line numbers. Missing files or unavailable manifests leave saved discussion
+context visible with an explanation.
 
 ## Worker and operation
 
@@ -221,8 +220,8 @@ No persistent process pool is used.
 
 Browser files load when expanded and near the viewport, with at most two active
 body requests per view. The directory loads all manifest pages internally, while
-server and no-JavaScript URLs retain their 100-file pagination. The body order
-keeps generated `.mbti` files first; the directory groups paths in folders.
+the server returns up to 100 files per page. The body shows generated `.mbti`
+files first. The directory groups paths in folders.
 Search includes both rename paths. Directory loading and failures remain visible
 until the comparison index is complete. Outside the viewport, file bodies release
 their documents and syntax tokens, retaining a measured-height placeholder.
@@ -231,7 +230,7 @@ The browser document LRU has a conservative 32 MiB retained-memory budget. Mode 
 obsolete results cannot replace it. React owns the custom element's appended
 subtree; Rabbita owns page navigation. Shiki coloring runs in a browser worker
 and preserves the server's row alignment and changed spans. SSR provides linked
-file lists, options and selected-file contents without JavaScript.
+file lists, options and selected-file contents.
 
 ## Initial measurements
 
@@ -279,7 +278,7 @@ read access. It resolves the file from the authorized comparison before an
 idempotent insert/delete. Marks follow the same path/mode/blob identity across
 PR versions; algorithm and filter changes do not invalidate them. Only explicit
 marks count. A successful mark collapses a clean file; drafts and uploads keep
-the editor. Failed saves restore the prior state. Native forms work without JS.
+the editor. Failed saves restore the prior state.
 Commit workspaces do not offer Viewed or PR reviews.
 
 PR `GET …/diff/discussions` pins version/commit/page/file and accepts an `after`
@@ -313,7 +312,7 @@ Statistics have their own timeout (at most two seconds, within the manifest
 execution deadline), so an unavailable count can still return a navigable index.
 `retry_stats=true` on file-index or page reads evicts only a manifest with
 unavailable statistics, accounting for its retained memory before recomputing.
-Complete manifests remain cached. Both enhanced and native views offer a retry.
+Complete manifests remain cached.
 A successful retry refreshes the commit header and the file counts on the
 requested page.
 

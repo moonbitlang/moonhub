@@ -3,8 +3,7 @@
 MR and Issue descriptions and comments support managed images and files. MR
 discussion roots, line/range comments and replies use the same service.
 The first release keeps the Markdown source textarea and adds Write/Preview,
-Attach files, clipboard file paste, file drop, upload status and retry. Plain forms
-continue to work without JavaScript using existing managed attachment URLs.
+Attach files, clipboard file paste, file drop, upload status and retry.
 
 MoonHub renders CommonMark in descriptions, comments, repository Markdown files
 and editor previews. It displays raw HTML as text and renders inline images

@@ -127,7 +127,7 @@ visual system.
 - Restrained, task-focused workspace.
 - Flat sections and separator-based lists.
 - Textual state with semantic color support.
-- Native server-rendered controls with progressive enhancement.
+- Native HTML controls in server-rendered pages.
 
 ## Colors
 
@@ -179,11 +179,11 @@ a fixed-height vertical scroller. Diff navigation uses a (150px) column, changin
 to a compact horizontal file strip on phones; its code canvas retains bounded
 code-view scrolling.
 
-At (900px) and below the shell becomes an enhanced mobile drawer; no-script
-navigation remains in document flow. At (600px) buttons inherit a (44px) minimum
-height. Filters stack at (700px), Inbox rows/actions at (600px). Pipeline, Issue
-and Inbox page links stay one horizontally scrollable row with a clear selected
-view. The mobile drawer is dismissible and keyboard-accessible.
+At (900px) and below the shell becomes a mobile drawer. At (600px) buttons
+inherit a (44px) minimum height. Filters stack at (700px), Inbox rows/actions
+at (600px). Pipeline, Issue and Inbox page links stay in one horizontally
+scrollable row with a clear selected view. The mobile drawer is dismissible and
+keyboard-accessible.
 
 Shell pages keep breadcrumbs visible on mobile in a second (44px) header row,
 bringing the header to (100px). Long context trails scroll within that row;
@@ -252,8 +252,7 @@ Keep the native, labeled Markdown textarea as the submission and draft contract
 for Issue and MR descriptions and comments, including discussion roots, inline
 comments and replies. Lazy-loaded EasyMDE (2.21.0) owns the visible Markdown
 source, selection and undo/redo history, synchronizing changes back to that
-textarea. Hidden replies mount the source editor when opened. If JavaScript is
-disabled or enhancement fails to load, retain the usable native textarea.
+textarea. Hidden replies mount the source editor when opened.
 
 A quiet, wrapping toolbar keeps Write, Preview and Attach files. These are native
 buttons in a named group; Write and Preview expose their selected state with
@@ -295,20 +294,18 @@ until the upload finishes.
 Managed attachments use the private, access-checked repository attachment service.
 Rendered images remain inside the reading column (maximum width 100%, maximum
 height 640px), preserve aspect ratio and use modest corners (4px), without cropping.
-External image URLs remain text or links. Native forms still accept existing
-managed attachment URLs without JavaScript. `docs/attachments.md` owns limits,
+External image URLs remain text or links. See `docs/attachments.md` for limits,
 authorization and storage behavior.
 
 ### MR review and Changes
 
 Discussion / Commits / Changes are URL-backed. A labeled native version select
-lists real revisions newest first and marks Latest. Enhanced change navigation
-retains a View submit fallback. Historical selections keep their warning and
-version-bound action restrictions. Revision commits and preferences use secondary
-disclosure. Readiness keeps permission reasons beside actions. Explain the
-author's approval restriction when the target branch disables self-approval;
-when that branch explicitly enables it, offer approval under the existing
-version and contributor-access checks.
+lists real revisions newest first and marks Latest. Historical selections keep
+their warning and version-bound action restrictions. Revision commits and
+preferences use secondary disclosure. Readiness keeps permission reasons beside
+actions. Explain the author's approval restriction when the target branch
+disables self-approval. When that branch explicitly enables it, offer approval
+under the existing version and contributor-access checks.
 
 Changes has file navigation, Split/Unified selection and Wrap lines. Desktop
 defaults to split; (900px) and below to unified unless manually chosen. Wrap starts
@@ -356,7 +353,7 @@ feedback. Shared subscriptions retain the direct-request/assignment exception.
 - **Do** preserve the restrained shell, shared tokens and native controls.
 - **Do** keep identity, current state and the next permitted action close together.
 - **Do** distinguish page navigation, filters, selection and action visually.
-- **Do** retain textual status, visible focus and useful no-script fallbacks.
+- **Do** retain textual status and visible focus.
 - **Do** use actual revisions, counts, workflow choices and log output.
 - **Do** preserve submitted values, draft text and manual selection during updates.
 

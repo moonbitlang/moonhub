@@ -69,8 +69,7 @@ Actions subset. See [the workflow and runner contract](docs/pipelines.md) and
 
 The browser uses Rabbita with native server-side rendering and client hydration.
 Direct URLs return a complete page; subsequent same-origin page navigation and
-ordinary forms update the Rabbita view without replacing the document. Pages
-remain usable through native links and forms when JavaScript is unavailable.
+ordinary forms update the Rabbita view without replacing the document.
 See [SSR, hydration and browser tests](docs/frontend.md) for the current migration
 boundary and development workflow.
 
