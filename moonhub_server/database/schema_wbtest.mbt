@@ -14,8 +14,8 @@ async test "empty database initializes the complete baseline and repeats safely"
       )
       for
         (kind, count) in [
-          ("table", 119L),
-          ("index", 99L),
+          ("table", 121L),
+          ("index", 105L),
           ("view", 12L),
           ("trigger", 73L),
         ] {
@@ -90,6 +90,7 @@ async test "permission set migration preserves existing access tokens" {
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
+      @test_support.revert_merge_queue_schema(client)
       client.batch_execute(
         (
           #|ALTER TABLE access_token DROP COLUMN permission_set;

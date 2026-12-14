@@ -8,6 +8,9 @@ let merge_check_execution_allowed : String =
   #|    AND (c.automatic = 1 OR EXISTS (
   #|      SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path
   #|    ))
+  #|)) AND (r.merge_group_id IS NULL OR EXISTS (
+  #|  SELECT 1 FROM merge_queue_group g WHERE g.id = r.merge_group_id
+  #|    AND g.state IN ('pending', 'checking', 'merged') AND g.head_sha = r.commit_sha
   #|))
 
 ///|
@@ -664,6 +667,9 @@ pub async fn Coordinator::claim(
         if (row.get_name("definition_version") : Int64) >= 7L {
           context["actor"] = captured.get_name("actor_name")
         }
+        if saved is Some({ event_name: "merge_group", .. }) {
+          context["dispatch_context"] = "true"
+        }
         let run_attempt : Int64 = captured.get_name("run_attempt")
         if run_attempt > 1L ||
           job.containers is Some(_) ||
@@ -706,7 +712,8 @@ pub async fn Coordinator::claim(
               saved.variables,
             )
           }
-          if (row.get_name("definition_version") : Int64) >= 5L {
+          if saved.event_name == "merge_group" ||
+            (row.get_name("definition_version") : Int64) >= 5L {
             dispatch_inputs = job.call_inputs.unwrap_or(saved.inputs)
             event = run_event_context(saved, event_ref=context["ref"])
           }

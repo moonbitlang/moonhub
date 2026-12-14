@@ -14,7 +14,7 @@ pub fn activity_json(@collaboration.MergeActivity, preview? : Bool) -> @json.Jso
 
 pub fn branch_rule_json(@collaboration.BranchRule) -> @json.Json
 
-pub fn branch_rule_requirements(Map[String, @json.Json]) -> (Int64, Bool, Array[String]) raise
+pub fn branch_rule_requirements(Map[String, @json.Json]) -> (Int64, Bool, Array[String], @collaboration.MergeQueuePolicy?) raise
 
 pub fn check_json(@collaboration.MergeCheck) -> @json.Json
 
@@ -25,6 +25,8 @@ pub fn discussion_json(@collaboration.MergeDiscussion, preview? : Bool) -> @json
 pub fn issue_json(@collaboration.Issue) -> @json.Json
 
 pub fn merge_checks_json(Int64, Array[@collaboration.MergeCheck], @collaboration.MergeReadiness) -> @json.Json
+
+pub fn merge_queue_json(String, Array[@collaboration.MergeQueueItem]) -> @json.Json
 
 pub fn mr_json(@collaboration.MergeRequest) -> @json.Json
 

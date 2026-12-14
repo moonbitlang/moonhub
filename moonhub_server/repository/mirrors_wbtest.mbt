@@ -107,6 +107,8 @@ async test "push mirrors copy branches and annotated tags without private refs, 
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", sha]))
     ignore(@gitops.merge_git(dir, ["tag", "-a", "v1", "-m", "release", sha]))
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/moonhub/secret", sha]))
+    let candidate = "refs/heads/gh-readonly-queue/master/pr-1-fixture"
+    ignore(@gitops.merge_git(dir, ["update-ref", candidate, sha]))
     let id = save_fixture_mirror(
       pool,
       root,
@@ -122,7 +124,10 @@ async test "push mirrors copy branches and annotated tags without private refs, 
     )
     assert_true(sync_next_mirror(pool, root, config))
     assert_eq(push_mirrors(pool, actor, repo)[0].status, "succeeded")
-    assert_eq(mirror_refs(dir), mirror_refs(remote))
+    assert_eq(
+      mirror_refs(remote),
+      mirror_refs(dir).replace_all(old="\{candidate} \{sha}\n", new=""),
+    )
     assert_eq(@gitops.merge_git(remote, ["for-each-ref", "refs/moonhub/"]), "")
     // Rewind the source branch to exercise a rejected non-fast-forward.
     let previous = @gitops.merge_git(dir, ["rev-parse", "master^"])
@@ -179,7 +184,10 @@ async test "push mirrors copy branches and annotated tags without private refs, 
       ),
     )
     assert_true(sync_next_mirror(pool, root, config))
-    assert_eq(mirror_refs(dir), mirror_refs(remote))
+    assert_eq(
+      mirror_refs(remote),
+      mirror_refs(dir).replace_all(old="\{candidate} \{sha}\n", new=""),
+    )
     assert_eq(mirror_history(pool, actor, repo, id).length(), 4)
     push_mirror_action(pool, root, actor, repo, id, 4L, "delete")
     assert_true(push_mirrors(pool, actor, repo).is_empty())

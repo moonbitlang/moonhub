@@ -201,6 +201,8 @@ pub struct Triggers {
   call_outputs : Map[String, String]
   push : Bool
   pull_request : Bool
+  merge_group : Bool
+  merge_group_filters : EventFilters
   release : Bool
   release_types : Array[String]
   repository_dispatch : Bool
@@ -212,6 +214,7 @@ pub struct Triggers {
   push_filters : EventFilters
   pull_request_filters : EventFilters
 }
+pub fn Triggers::matches_merge_group(Self, String) -> Bool
 pub fn Triggers::matches_pull_request(Self, String, branch? : String, paths? : Array[String]?) -> Bool
 pub fn Triggers::matches_push(Self, String, paths? : Array[String]?, tag? : Bool) -> Bool
 pub fn Triggers::matches_repository_dispatch(Self, String) -> Bool

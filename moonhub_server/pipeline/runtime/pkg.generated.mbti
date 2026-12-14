@@ -28,7 +28,7 @@ pub async fn dependency_grants(@database.Database, @domain.CurrentUser, @domain.
 
 pub async fn get_run(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Run
 
-pub async fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @workflow.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool, now? : Int64) -> Run
+pub async fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @workflow.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, merge_group_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool, now? : Int64) -> Run
 
 pub async fn job_deployments(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobDeployment]
 

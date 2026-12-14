@@ -40,6 +40,12 @@ pub async fn snapshot_cache_scope(
       "/merge",
       "refs/heads/" + context.base_ref,
     )
+  } else if context.event_name == "merge_group" {
+    guard context.event is Some(event) &&
+      event.get("merge_group") is Some({ "base_ref": String(base), .. }) else {
+      return
+    }
+    (@runtime.run_event_ref(Some(context), run.source_branch), base)
   } else if context.event_name == "pull_request" {
     guard context.event is Some(event) &&
       event.get("pull_request") is Some({ "id": Number(id, ..), .. }) &&

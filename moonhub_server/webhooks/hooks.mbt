@@ -1,6 +1,6 @@
 ///|
 pub let event_kinds : Array[String] = [
-  "push", "issue", "merge_request", "review", "workflow_run", "ping",
+  "push", "issue", "merge_request", "merge_group", "review", "workflow_run", "ping",
 ]
 
 ///|

@@ -6,9 +6,61 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openPostgres } = require('../deploy/postgres-client.cjs');
 
-const schemaVersion = 75n;
+const schemaVersion = 76n;
 const schemaDir = path.join(__dirname, '../db/postgres');
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
+
+function compatibleColumnDefault(table, column, sourceVersion) {
+  if (table === 'access_token' && column === 'permission_set' && sourceVersion < 75n) {
+    return 'NULL';
+  }
+  if (sourceVersion < 76n && table === 'pipeline_run' && column === 'merge_group_id') {
+    return 'NULL';
+  }
+  if (sourceVersion < 76n && table === 'branch_rule') {
+    return new Map([
+      ['merge_queue', '0'],
+      ['queue_build_concurrency', '5'],
+      ['queue_timeout_minutes', '60'],
+      ['queue_merge_method', "'merge'"],
+      ['queue_minimum_batch', '1'],
+      ['queue_maximum_batch', '1'],
+      ['queue_batch_wait_minutes', '5'],
+      ['queue_only_passing', '1'],
+    ]).get(column) ?? null;
+  }
+  return null;
+}
+
+function compatibleAddedColumns(table, sourceVersion) {
+  const columns = new Set();
+  if (table === 'access_token' && sourceVersion < 75n) {
+    columns.add('permission_set');
+  }
+  if (sourceVersion < 76n && table === 'pipeline_run') {
+    columns.add('merge_group_id');
+  }
+  if (sourceVersion < 76n && table === 'branch_rule') {
+    for (const column of [
+      'merge_queue',
+      'queue_build_concurrency',
+      'queue_timeout_minutes',
+      'queue_merge_method',
+      'queue_minimum_batch',
+      'queue_maximum_batch',
+      'queue_batch_wait_minutes',
+      'queue_only_passing',
+    ]) {
+      columns.add(column);
+    }
+  }
+  return columns;
+}
+
+function isEmptyMergeQueueTable(table, sourceVersion) {
+  return sourceVersion < 76n &&
+    (table === 'merge_queue_entry' || table === 'merge_queue_group');
+}
 
 function statement(db, sql) {
   const query = db.prepare(sql);
@@ -24,14 +76,14 @@ function valueForPostgres(value, type) {
   throw new Error('value does not match the target PostgreSQL type ' + type);
 }
 
-async function copyTable(sqlite, pg, name, columns, sourceVersion) {
+async function copyTable(sqlite, pg, name, columns, sourceColumns, sourceVersion) {
   const table = quote(name);
   const names = columns.map(column => quote(column.column_name)).join(', ');
-  const sourceColumns = columns.map(({ column_name }) =>
-    name === 'access_token' && column_name === 'permission_set' && sourceVersion < 75n
-      ? 'NULL'
-      : quote(column_name));
-  const select = statement(sqlite, `SELECT ${sourceColumns.join(', ')} FROM ${table}`);
+  const expressions = columns.map(({ column_name }) =>
+    sourceColumns.has(column_name)
+      ? quote(column_name)
+      : compatibleColumnDefault(name, column_name, sourceVersion));
+  const select = statement(sqlite, `SELECT ${expressions.join(', ')} FROM ${table}`);
   select.setReturnArrays(true);
   const batch = [];
   let bytes = 0;
@@ -92,8 +144,9 @@ async function migrate(snapshot, config) {
   try {
     sqlite.exec('BEGIN');
     const version = statement(sqlite, 'PRAGMA user_version').get().user_version;
-    // Versions 73 and 74 only add indexes. Version 75 adds token permission sets.
-    if (![72n, 73n, 74n, schemaVersion].includes(version)) {
+    // Versions 73 and 74 add indexes. Version 75 adds token permission sets.
+    // Version 76 adds the merge queue.
+    if (![72n, 73n, 74n, 75n, 76n].includes(version)) {
       throw new Error(`expected SQLite schema 72 through ${schemaVersion}, found ${version}`);
     }
     const integrity = sqlite.prepare('PRAGMA integrity_check').all();
@@ -117,6 +170,7 @@ async function migrate(snapshot, config) {
     const apply = file => pg.query(fs.readFileSync(path.join(schemaDir, file), 'utf8'));
     await apply('functions.sql');
     await apply('tables.sql');
+    await apply('076_merge_queue.sql');
 
     phase = 'Schema comparison';
     const tables = sqlite.prepare(`
@@ -129,7 +183,11 @@ async function migrate(snapshot, config) {
       ORDER BY table_name COLLATE "C", ordinal_position
     `);
     const target = Map.groupBy(columns.rows, column => column.table_name);
-    if (target.size !== tables.length || tables.some(table => !target.has(table))) throw new Error('source and target table names differ');
+    const unexpectedTargetTables = [...target.keys()].filter(table =>
+      !tables.includes(table) && !isEmptyMergeQueueTable(table, version));
+    if (unexpectedTargetTables.length || tables.some(table => !target.has(table))) {
+      throw new Error('source and target table names differ');
+    }
 
     let rows = 0n;
     for (const table of tables) {
@@ -138,25 +196,25 @@ async function migrate(snapshot, config) {
       const destination = target.get(table);
       const sourceNames = new Set(source.map(column => column.name));
       const destinationNames = new Set(destination.map(column => column.column_name));
-      const compatibleExtraColumn = version < 75n && table === 'access_token'
-        ? 'permission_set'
-        : null;
+      const compatibleColumns = compatibleAddedColumns(table, version);
       const missingColumns = destination.filter(column =>
-        !sourceNames.has(column.column_name) && column.column_name !== compatibleExtraColumn
+        !sourceNames.has(column.column_name) &&
+        !compatibleColumns.has(column.column_name)
       );
       const unexpectedColumns = source.filter(column =>
         !destinationNames.has(column.name)
       );
       if (missingColumns.length || unexpectedColumns.length ||
-          destination.length !== source.length + Number(compatibleExtraColumn !== null)) {
+          destination.length !== source.length + compatibleColumns.size) {
         throw new Error('source and target column names differ');
       }
-      rows += await copyTable(sqlite, pg, table, destination, version);
+      rows += await copyTable(sqlite, pg, table, destination, sourceNames, version);
       await resetIdentities(sqlite, pg, table, destination);
     }
     phase = 'Constraint and trigger installation';
     await apply('constraints.sql');
     await apply('triggers.sql');
+    await apply('076_merge_queue_constraints.sql');
     await pg.query('CREATE TABLE moonhub_schema (version bigint PRIMARY KEY)');
     await pg.query('INSERT INTO moonhub_schema VALUES ($1)', [String(schemaVersion)]);
     phase = 'PostgreSQL commit';

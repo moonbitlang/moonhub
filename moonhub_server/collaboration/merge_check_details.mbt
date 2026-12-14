@@ -72,6 +72,9 @@ pub async fn merge_check_details(
       let raw_state : String = row.get_name("state")
       let candidate = (row.get_name("commit_sha") : String?).unwrap_or("")
       let run_id : Int64? = row.get_name("run_id")
+      let deferred = raw_state == "completed" &&
+        run_id is None &&
+        (row.get_name("conclusion") : String) == "skipped"
       let results = []
       let selectors = rules.get(path).unwrap_or([])
       for kind in ["job", "check"] {
@@ -116,6 +119,8 @@ pub async fn merge_check_details(
           if count != 1 {
             let state = if count > 1 {
               "ambiguous"
+            } else if deferred {
+              "deferred"
             } else if raw_state == "completed" || raw_state == "error" {
               "missing"
             } else {
@@ -128,7 +133,11 @@ pub async fn merge_check_details(
       groups[path] = {
         path,
         name: (row.get_name("workflow_name") : String?).unwrap_or(path),
-        state: check_result_state(raw_state, row.get_name("conclusion")),
+        state: if deferred {
+          "deferred"
+        } else {
+          check_result_state(raw_state, row.get_name("conclusion"))
+        },
         run_number: row.get_name("linked_run_number"),
         candidate,
         completed: raw_state == "completed",

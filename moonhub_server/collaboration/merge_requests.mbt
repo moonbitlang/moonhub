@@ -162,6 +162,12 @@ pub async fn create_merge_request(
       message="title must be 1-200 characters and description at most 20000 characters",
     )
   }
+  guard !@gitops.is_merge_queue_branch(source) &&
+    !@gitops.is_merge_queue_branch(target) else {
+    raise @domain.BadRequest(
+      message="merge queue branches cannot be used in pull requests",
+    )
+  }
   let comparison = @gitops.compare_branches(git_dir, source, target)
   let issue_id = if issue == 0L {
     0L
@@ -256,6 +262,7 @@ async fn require_merge_editor(
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   expected : Int64,
+  closing_queued~ : Bool = false,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   guard mr.repository_id == scope.id else {
@@ -266,7 +273,9 @@ async fn require_merge_editor(
       message="merge request changed; reload before saving",
     )
   }
-  require_mutable_merge(mr)
+  if !closing_queued {
+    require_mutable_merge(mr)
+  }
   guard actor.id == mr.author_id ||
     @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(
@@ -317,6 +326,11 @@ pub async fn update_merge_request(
     title.length() <= 200 &&
     description.length() <= 20000 else {
     raise @domain.BadRequest(message="invalid title or description length")
+  }
+  guard !@gitops.is_merge_queue_branch(target) else {
+    raise @domain.BadRequest(
+      message="merge queue branches cannot be used in pull requests",
+    )
   }
   let comparison = @gitops.compare_branches(git_dir, current.source, target)
   guard comparison.source_sha != comparison.base_sha else {
@@ -402,15 +416,44 @@ pub async fn edit_merge_request(
   description : String,
   expected? : Int64,
 ) -> Unit {
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  let expected = expected.unwrap_or(mr.edit_version)
+  let mr = require_merge_request(pool, scope, mr.number)
+  let queue_entry : Int64? = if ["close", "draft"].contains(action) &&
+    mr.job_status == "pending" {
+    pool.with_client(client => {
+      client
+      .query_opt(
+        "SELECT q.id FROM merge_queue_entry q JOIN merge_job j ON j.merge_request_id = q.merge_request_id WHERE q.merge_request_id = ? AND q.active = 1 AND j.result_sha IS NULL",
+        params=[mr.id],
+      )
+      .map(row => row.get_name("id"))
+    })
+  } else {
+    None
+  }
   require_merge_editor(
     pool,
     scope,
     actor,
     mr,
-    expected.unwrap_or(mr.edit_version),
+    expected,
+    closing_queued=queue_entry is Some(_),
   )
   pool.with_client(client => {
     client.with_transaction(tx => {
+      if queue_entry is Some(entry) {
+        withdraw_queue_entry(
+          tx,
+          mr,
+          entry,
+          actor.id,
+          "Removed from the merge queue.",
+          dequeued=true,
+        )
+      }
       write_merge_request_edit(tx, scope, actor, mr, action, title, description)
     })
   })
@@ -825,8 +868,14 @@ pub async fn enqueue_merge(
   mr : MergeRequest,
   version : Int64,
   edit_version~ : Int64? = None,
+  jump_queue~ : Bool = false,
+  authorize_queue_checks~ : Bool = false,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  let mr = require_merge_request(pool, scope, mr.number)
   require_mutable_merge(mr)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="team owner or admin required to merge")
@@ -850,14 +899,66 @@ pub async fn enqueue_merge(
       message="edit_version is required to confirm closing_issue_numbers before merging",
     )
   }
-  let blocked = merge_blocker(pool, scope, mr, merge_revision(pool, mr))
+  let revision = merge_revision(pool, mr)
+  let blocked = merge_blocker(pool, scope, mr, revision)
   guard blocked.is_empty() else { raise @domain.BadRequest(message=blocked) }
+  if merge_queue_policy(pool, scope.id, mr.target) is Some(_) {
+    prepare_merge_checks(
+      pool,
+      scope,
+      mr,
+      actor?=if authorize_queue_checks { Some(actor) } else { None },
+    )
+  }
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let _ = tx.execute(
-        "INSERT INTO merge_job (merge_request_id, actor_id, version) VALUES (?, ?, ?) ON CONFLICT (merge_request_id) DO UPDATE SET actor_id = excluded.actor_id, version = excluded.version, status = 'pending', result_sha = NULL, last_error = NULL, updated_at = datetime('now')",
+      let queued = tx.query_opt(
+          "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ? AND merge_queue = 1",
+          params=[scope.id, mr.target],
+        )
+        is Some(_)
+      guard !jump_queue || queued else {
+        raise @domain.BadRequest(
+          message="the target branch does not have a merge queue",
+        )
+      }
+      let changed = tx.execute(
+        "INSERT INTO merge_job (merge_request_id, actor_id, version) VALUES (?, ?, ?) ON CONFLICT (merge_request_id) DO UPDATE SET actor_id = excluded.actor_id, version = excluded.version, status = 'pending', result_sha = NULL, last_error = NULL, updated_at = datetime('now') WHERE merge_job.status = 'failed'",
         params=[mr.id, actor.id, mr.version],
       )
+      guard changed == 1 else {
+        raise @domain.BadRequest(message="a merge is already in progress")
+      }
+      if queued {
+        guard queue_execution_approved(
+          tx.reader(),
+          scope.team_id,
+          mr,
+          revision.source_sha,
+        ) else {
+          raise @domain.Forbidden(
+            message="Approve checks for the current source before adding this pull request to the merge queue.",
+          )
+        }
+        let priority : Int64 = if jump_queue {
+          let previous : Int64 = tx
+            .query_one(
+              "SELECT COALESCE(MIN(q.priority), 0) AS priority FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id WHERE m.repository_id = ? AND m.target_branch = ? AND q.active = 1",
+              params=[scope.id, mr.target],
+            )
+            .get_name("priority")
+          invalidate_queue_groups(tx, scope.id, mr.target)
+          previous - 1L
+        } else {
+          0L
+        }
+        ignore(
+          tx.execute(
+            "INSERT INTO merge_queue_entry (merge_request_id, priority) VALUES (?, ?)",
+            params=[mr.id, priority],
+          ),
+        )
+      }
       merge_activity(tx, mr, actor.id, "merge_queued")
     })
   })

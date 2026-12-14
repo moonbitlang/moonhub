@@ -41,6 +41,8 @@ pub fn git_args(String, Array[String], object_mode? : GitObjectMode) -> Array[St
 
 pub async fn is_directory(String) -> Bool
 
+pub fn is_merge_queue_branch(String) -> Bool
+
 pub async fn is_unborn_default_ref(String, String) -> Bool
 
 pub async fn list_commits(String, String, object_mode? : GitObjectMode) -> Array[CommitInfo]
@@ -53,7 +55,7 @@ pub async fn lookup_blob(String, String, String) -> Blob?
 
 pub async fn merge_git(String, Array[String], input? : String) -> String
 
-pub async fn merge_git_command(String, Array[String], input? : String, limit? : Int32, identity? : String, strict_utf8? : Bool) -> (Int32, String)
+pub async fn merge_git_command(String, Array[String], input? : String, limit? : Int32, identity? : String, author? : (String, String, String), strict_utf8? : Bool) -> (Int32, String)
 
 pub async fn merged_tree(String, Revision) -> String
 

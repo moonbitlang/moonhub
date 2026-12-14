@@ -273,6 +273,13 @@ pub async fn rerun_run(
 ) -> @runtime.Run {
   let scope = @runtime.require_run_author(pool, actor, repo)
   let previous = @runtime.get_run(pool, actor, repo, number)
+  guard !previous.context
+    .map(context => context.event_name == "merge_group")
+    .unwrap_or(false) else {
+    raise @domain.BadRequest(
+      message="Requeue the pull request to check a new merge group.",
+    )
+  }
   guard previous.state is Completed else {
     raise @domain.BadRequest(
       message="This run is still in progress. Wait for it to finish, then retry.",

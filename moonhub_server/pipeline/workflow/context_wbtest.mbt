@@ -69,6 +69,24 @@ test "env references resolve once after workflow job step precedence" {
 }
 
 ///|
+test "event path survives workflow resolution for runner-time delivery" {
+  let workflow = parse(
+    basic_workflow.replace_all(
+      old="echo hello",
+      new="echo hello\n        env: {EVENT_PATH: '${{ github.event_path }}'}",
+    ),
+  )
+  let resolved = resolve_context(workflow, {
+    ..mr_context,
+    event_name: "merge_group",
+  })
+  assert_eq(
+    resolved.jobs[0].steps[0].templates.get("env:EVENT_PATH"),
+    Some("${{ github.event_path }}"),
+  )
+}
+
+///|
 test "runtime expressions retain templates while invalid interpolation is rejected" {
   for expression in ["${{ secrets.TOKEN }}suffix", "${{ }}", "${{ github.sha"] {
     expect_invalid(

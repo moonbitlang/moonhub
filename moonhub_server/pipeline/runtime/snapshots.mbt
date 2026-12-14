@@ -15,6 +15,7 @@ pub async fn insert_run_snapshot(
   event_id~ : Int64 = 0L,
   workflow_event_id~ : Int64 = 0L,
   merge_check_id~ : Int64 = 0L,
+  merge_group_id~ : Int64 = 0L,
   capture_variables~ : Bool = true,
   rerun_source~ : Int64 = 0L,
   failed_only~ : Bool = false,
@@ -109,7 +110,7 @@ pub async fn insert_run_snapshot(
     title
   }
   let row = tx.query_one(
-    "INSERT INTO pipeline_run (repository_id, number, requested_by_user_id, workflow_path, workflow_name, display_title, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json, trigger_event_id, merge_check_id, context_json, public_run_id, run_attempt, workflow_event_id, workflow_run_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(CAST(? AS BIGINT), 0), NULLIF(CAST(? AS BIGINT), 0), NULLIF(?, ''), NULLIF(CAST(? AS BIGINT), 0), ?, NULLIF(CAST(? AS BIGINT), 0), NULLIF(CAST(? AS BIGINT), 0)) RETURNING *",
+    "INSERT INTO pipeline_run (repository_id, number, requested_by_user_id, workflow_path, workflow_name, display_title, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json, trigger_event_id, merge_check_id, context_json, public_run_id, run_attempt, workflow_event_id, workflow_run_number, merge_group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(CAST(? AS BIGINT), 0), NULLIF(CAST(? AS BIGINT), 0), NULLIF(?, ''), NULLIF(CAST(? AS BIGINT), 0), ?, NULLIF(CAST(? AS BIGINT), 0), NULLIF(CAST(? AS BIGINT), 0), NULLIF(CAST(? AS BIGINT), 0)) RETURNING *",
     params=[
       repository_id,
       number,
@@ -130,6 +131,7 @@ pub async fn insert_run_snapshot(
       run_attempt,
       workflow_event_id,
       workflow_run_number.unwrap_or(0L),
+      merge_group_id,
     ],
   )
   let run = Run::from_row(row)

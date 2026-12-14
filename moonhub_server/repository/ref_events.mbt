@@ -150,15 +150,17 @@ pub async fn record_merged_ref(
   merge_id : Int64,
   branch : String,
   sha : String,
+  previous~ : String = "",
 ) -> Unit {
   request_comparisons_for_ref(tx, repository_id, "refs/heads/" + branch)
   ignore(
     tx.execute(
-      "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, ?, ?, ?, '', ?, ?, 'ready' FROM repository WHERE id = ? AND (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) ON CONFLICT DO NOTHING",
+      "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, ?, ?, ?, ?, ?, ?, 'ready' FROM repository WHERE id = ? AND (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) ON CONFLICT DO NOTHING",
       params=[
         actor_id,
         "merge:" + merge_id.to_string(),
         "refs/heads/" + branch,
+        previous,
         sha,
         "refs/moonhub/merges/" + merge_id.to_string(),
         repository_id,

@@ -941,6 +941,17 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         @collaboration.review_candidates(pool, actor, scope, mr),
         @collaboration.thread_subscription(pool, actor, scope, mr.id, false),
         @web_context.request_form_token(req, "notifications"),
+        queue_policy=@collaboration.merge_queue_policy(
+          pool,
+          scope.id,
+          mr.target,
+        ),
+        queue_items=@collaboration.merge_queue_items(
+          pool,
+          scope,
+          Some(actor),
+          mr.target,
+        ),
         diff_toolbar~,
         branches~,
         action_error~,
@@ -1168,8 +1179,20 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               form.get("version").unwrap_or(""),
             ),
           )
+        } else if action == "dequeue" {
+          @collaboration.dequeue_merge(
+            pool,
+            scope,
+            git_dir,
+            actor,
+            number,
+            @web_context.positive_resource_number(
+              form.get("queue_entry").unwrap_or(""),
+            ),
+          )
         } else if action == "review" ||
           action == "merge" ||
+          action == "jump-queue" ||
           action == "approve-checks" {
           let version = @web_context.positive_resource_number(
             form.get("version").unwrap_or(""),
@@ -1180,13 +1203,15 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               pool, git_dir, mr, version,
             )
           }
-          if action == "merge" {
+          if action == "merge" || action == "jump-queue" {
             @collaboration.enqueue_merge(
               pool,
               scope,
               actor,
               mr,
               version,
+              jump_queue=action == "jump-queue",
+              authorize_queue_checks=true,
               edit_version=form
                 .get("edit_version")
                 .map(@web_context.positive_resource_number),
@@ -1431,6 +1456,25 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       headers=@web_context.private_page_headers(location~),
     )
   })
+  ctx.get("/:owner/:repo/merge-queue", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = @repository.repository_scope(
+      pool,
+      actor,
+      @web_context.repo_param(req),
+    )
+    let branch = req.query().get("branch").unwrap_or("")
+    let items = @collaboration.merge_queue_items(
+      pool,
+      scope,
+      Some(actor),
+      branch,
+    )
+    res.send_html(
+      render_merge_queue(assets, actor, scope.repo, branch, items),
+      headers=@web_context.private_page_headers(refresh=!items.is_empty()),
+    )
+  })
   ctx.get("/:owner/:repo/settings/branches", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let scope = @repository.repository_scope(
@@ -1470,6 +1514,38 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         form.get("action") != Some("remove"),
         approvals,
         allow_self_approval=form.get("allow_self_approval") == Some("on"),
+        merge_queue=if form.get("merge_queue") == Some("on") &&
+          form.get("action") != Some("remove") {
+          let defaults = @collaboration.default_merge_queue_policy()
+          Some({
+            merge_method: form
+            .get("queue_merge_method")
+            .unwrap_or(defaults.merge_method),
+            build_concurrency: form
+            .get("queue_build_concurrency")
+            .map(@web_context.positive_resource_number)
+            .unwrap_or(defaults.build_concurrency),
+            timeout_minutes: form
+            .get("queue_timeout_minutes")
+            .map(@web_context.positive_resource_number)
+            .unwrap_or(defaults.timeout_minutes),
+            minimum_batch: form
+            .get("queue_minimum_batch")
+            .map(@web_context.positive_resource_number)
+            .unwrap_or(defaults.minimum_batch),
+            maximum_batch: form
+            .get("queue_maximum_batch")
+            .map(@web_context.positive_resource_number)
+            .unwrap_or(defaults.maximum_batch),
+            batch_wait_minutes: form
+            .get("queue_batch_wait_minutes")
+            .map(@web_context.positive_resource_number)
+            .unwrap_or(defaults.batch_wait_minutes),
+            only_passing: form.get("queue_only_passing") == Some("on"),
+          })
+        } else {
+          None
+        },
         checks=@domain.split_lines(form.get("checks").unwrap_or(""))
           .map(path => path.trim().to_owned())
           .filter(path => !path.is_empty()),

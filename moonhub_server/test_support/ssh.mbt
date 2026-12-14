@@ -24,8 +24,42 @@ pub async fn assert_foreign_keys_valid(pool : @database.Database) -> Unit {
 }
 
 ///|
-// Migration fixtures start on the current schema. Remove the newer columns,
-// indexes and version 72 triggers before setting their older schema version.
+pub async fn revert_merge_queue_schema(
+  client : @database.DbClient,
+  postgres~ : Bool = postgres_test_configured(),
+) -> Unit {
+  if !postgres {
+    let baseline = @fs.read_file("../db/base.sql").text() catch {
+      _ => @fs.read_file("db/base.sql").text()
+    }
+    let (_, trigger) = baseline
+      .split_once("CREATE TRIGGER webhook_merge_push")
+      .unwrap()
+    let (trigger, _) = trigger.split_once("\n\n").unwrap()
+    client.batch_execute(
+      "DROP TRIGGER webhook_merge_push; CREATE TRIGGER webhook_merge_push" +
+      trigger.to_owned(),
+    )
+  }
+  let sql =
+    #|DROP INDEX pipeline_run_merge_group_unique;
+    #|ALTER TABLE pipeline_run DROP COLUMN merge_group_id;
+    #|DROP TABLE merge_queue_group;
+    #|DROP TABLE merge_queue_entry;
+    #|ALTER TABLE branch_rule DROP COLUMN merge_queue;
+    #|ALTER TABLE branch_rule DROP COLUMN queue_build_concurrency;
+    #|ALTER TABLE branch_rule DROP COLUMN queue_timeout_minutes;
+    #|ALTER TABLE branch_rule DROP COLUMN queue_merge_method;
+    #|ALTER TABLE branch_rule DROP COLUMN queue_minimum_batch;
+    #|ALTER TABLE branch_rule DROP COLUMN queue_maximum_batch;
+    #|ALTER TABLE branch_rule DROP COLUMN queue_batch_wait_minutes;
+    #|ALTER TABLE branch_rule DROP COLUMN queue_only_passing;
+  client.batch_execute(sql)
+}
+
+///|
+// Migration fixtures start on the current schema. Remove later migration data
+// before setting an older version so migrations can be replayed.
 pub async fn revert_mirror_branch_schema(
   client : @database.DbClient,
   postgres~ : Bool = postgres_test_configured(),
@@ -34,6 +68,7 @@ pub async fn revert_mirror_branch_schema(
   client.batch_execute(
     "DROP INDEX IF EXISTS merge_request_merged_sha; DROP INDEX IF EXISTS merge_revision_source_sha; DROP INDEX IF EXISTS pipeline_run_commit_workflow",
   )
+  revert_merge_queue_schema(client, postgres~)
   if !postgres {
     client.batch_execute(
       "DROP TRIGGER mirror_ref_ready; DROP TRIGGER mirror_merge_push;",

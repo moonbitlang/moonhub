@@ -347,7 +347,7 @@ fn require_secret_event(context : @workflow.RunContext?) -> Unit raise {
     event.get("ref") is Some(String(reference)) &&
     reference.has_prefix("refs/tags/")) else {
     raise @domain.Forbidden(
-      message="Repository secrets are available only to authorized branch, dispatch, completion, schedule and release workflows, never MR checks or tag pushes.",
+      message="Repository secrets are available only to authorized branch, dispatch, completion, schedule and release workflows, never MR checks, merge groups or tag pushes.",
     )
   }
 }

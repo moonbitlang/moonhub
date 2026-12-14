@@ -410,6 +410,8 @@ fn render_merge_detail(
   candidates : Array[@collaboration.IssueAssignee],
   subscription : @collaboration.ThreadSubscription,
   notification_csrf : String,
+  queue_policy~ : @collaboration.MergeQueuePolicy? = None,
+  queue_items~ : Array[@collaboration.MergeQueueItem] = [],
   inline_form~ : Map[String, String] = Map([]),
   diff_toolbar~ : @moonback.Html? = None,
   branches~ : Array[String] = [],
@@ -436,6 +438,10 @@ fn render_merge_detail(
     (user.id == mr.author_id || manager) &&
     mr.status != "merged" &&
     !busy
+  let can_withdraw = mr.job_status == "pending" &&
+    contributor &&
+    (user.id == mr.author_id || manager) &&
+    queue_items.any(item => item.number == mr.number)
   @web_ui.layout(
     "!\{mr.number} \{mr.title}",
     assets,
@@ -679,30 +685,28 @@ fn render_merge_detail(
         version == mr.version
       if tab == "discussion" {
         b <+
-          "\{render_merge_box(scope.repo, base, csrf, mr, revision, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks)}"
+          "\{render_merge_box(scope.repo, base, csrf, mr, revision, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id))}"
       }
       if tab == "discussion" {
-        let state_action = if editable {
-          let action = if mr.status == "open" { "close" } else { "reopen" }
-          Some(
-            merge_action(
-              base,
-              csrf,
-              action,
-              if action == "close" {
-                "Close pull request"
-              } else {
-                "Reopen pull request"
-              },
-              version,
-              edit_version=mr.edit_version,
-            ),
-          )
-        } else {
-          None
-        }
         b <+
-          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, state_action~, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
+          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
+        if editable || can_withdraw {
+          let action = if mr.status == "open" { "close" } else { "reopen" }
+          let label = if action == "close" {
+            "Close pull request"
+          } else {
+            "Reopen pull request"
+          }
+          let action_form = merge_action(
+            base,
+            csrf,
+            action,
+            label,
+            version,
+            edit_version=mr.edit_version,
+          )
+          b <+ "<div class=\"mr-actions\">\{action_form}</div>"
+        }
         if user.id == mr.author_id &&
           mr.status == "open" &&
           !allow_self_approval &&
@@ -749,7 +753,10 @@ fn render_merge_detail(
           }
           b <+ "</ul>"
         }
-        if editable && mr.status == "open" && !mr.draft && version == mr.version {
+        if (editable || can_withdraw) &&
+          mr.status == "open" &&
+          !mr.draft &&
+          version == mr.version {
           b <+
             "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", version, edit_version=mr.edit_version)}</div>"
         }
@@ -800,6 +807,10 @@ fn render_branch_rules(
         let approvals = rule.required_approvals
         b <+
           "<li class=\"mr-rule\"><div><strong class=\"path\">\{branch}</strong><p class=\"muted\">Pull requests only · \{approvals.to_string()} approvals required · \{if rule.allow_self_approval { "Author approval allowed" } else { "Author approval disabled" }}</p></div>"
+        if rule.merge_queue is Some(queue) {
+          b <+
+            "<p><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-queue?branch=\{@web_context.url_escape_path(branch)}\">View merge queue</a> · \{queue.merge_method} · \{queue.build_concurrency.to_string()} concurrent builds</p>"
+        }
         for path in rule.checks {
           b <+ "<p class=\"path\">\{path}</p>"
         }
@@ -859,6 +870,21 @@ fn render_branch_rule_form(
   } else {
     submitted.get("allow_self_approval") == Some("on")
   }
+  let saved_queue = rule.bind(rule => rule.merge_queue)
+  let queue = saved_queue.unwrap_or(@collaboration.default_merge_queue_policy())
+  let enabled = if submitted.is_empty() {
+    saved_queue is Some(_)
+  } else {
+    submitted.get("merge_queue") == Some("on")
+  }
+  let only_passing = if submitted.is_empty() {
+    queue.only_passing
+  } else {
+    submitted.get("queue_only_passing") == Some("on")
+  }
+  let merge_method = submitted
+    .get("queue_merge_method")
+    .unwrap_or(queue.merge_method)
   Html(b => {
     b <+
       "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Branch name</span><input name=\"branch\" value=\"\{branch}\" required maxlength=\"200\" spellcheck=\"false\""
@@ -880,6 +906,113 @@ fn render_branch_rule_form(
       b <+ " checked"
     }
     b <+
-      "><span>Allow authors to approve their own pull requests</span></label><p class=\"muted\">Author approval counts toward required approvals for this branch. Disabled by default.</p><label class=\"field\"><span>Required results (one per line)</span><textarea name=\"checks\" aria-label=\"Required results (one per line)\" rows=\"3\" maxlength=\"4096\" spellcheck=\"false\" placeholder=\".github/workflows/build.yml\">\{checks}</textarea><small>Use a workflow path, or append ::job::name or ::check::name. Results must pass on the current merge candidate.</small></label><button type=\"submit\">\{if rule is Some(_) { "Save rule" } else { "Protect branch" }}</button></form>"
+      "><span>Allow authors to approve their own pull requests</span></label><p class=\"muted\">Author approval counts toward required approvals for this branch. Disabled by default.</p><label class=\"field\"><span>Required results (one per line)</span><textarea name=\"checks\" aria-label=\"Required results (one per line)\" rows=\"3\" maxlength=\"4096\" spellcheck=\"false\" placeholder=\".github/workflows/build.yml\">\{checks}</textarea><small>Use a workflow path, or append ::job::name or ::check::name. Results must pass on the current merge candidate.</small></label>"
+    b <+
+      "<fieldset><legend>Merge queue</legend><label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"merge_queue\""
+    if enabled {
+      b <+ " checked"
+    }
+    b <+
+      "><span>Require merge queue</span></label><label class=\"field\"><span>Merge method</span><select name=\"queue_merge_method\">"
+    for
+      (value, label) in [
+        ("merge", "Merge commit"),
+        ("squash", "Squash"),
+        ("rebase", "Rebase"),
+      ] {
+      b <+ "<option value=\"\{value}\""
+      if value == merge_method {
+        b <+ " selected"
+      }
+      b <+ ">\{label}</option>"
+    }
+    b <+ "</select></label>"
+    for
+      (name, label, saved, maximum) in [
+        (
+          "queue_build_concurrency",
+          "Concurrent builds",
+          queue.build_concurrency,
+          100,
+        ),
+        (
+          "queue_timeout_minutes",
+          "Check timeout in minutes",
+          queue.timeout_minutes,
+          1440,
+        ),
+        (
+          "queue_minimum_batch",
+          "Minimum pull requests per merge",
+          queue.minimum_batch,
+          100,
+        ),
+        (
+          "queue_maximum_batch",
+          "Maximum pull requests per merge",
+          queue.maximum_batch,
+          100,
+        ),
+        (
+          "queue_batch_wait_minutes",
+          "Wait for minimum batch in minutes",
+          queue.batch_wait_minutes,
+          1440,
+        ),
+      ] {
+      let value = submitted.get(name).unwrap_or(saved.to_string())
+      b <+
+        "<label class=\"field\"><span>\{label}</span><input type=\"number\" name=\"\{name}\" min=\"1\" max=\"\{maximum.to_string()}\" value=\"\{value}\"></label>"
+    }
+    b <+
+      "<label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"queue_only_passing\""
+    if only_passing {
+      b <+ " checked"
+    }
+    b <+
+      "><span>Only merge non-failing pull requests</span></label></fieldset><button type=\"submit\">\{if rule is Some(_) { "Save rule" } else { "Protect branch" }}</button></form>"
   })
+}
+
+///|
+fn render_merge_queue(
+  assets : Map[String, String],
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+  branch : String,
+  items : Array[@collaboration.MergeQueueItem],
+) -> @moonback.Html {
+  let base = @web_ui.repo_link(repo)
+  @web_ui.layout(
+    "Merge queue",
+    assets,
+    Html(b => {
+      b <+ "<h1>Merge queue</h1><p class=\"path\">\{branch}</p>"
+      if items.is_empty() {
+        b <+ "<p class=\"muted\">No pull requests are queued.</p>"
+      }
+      b <+ "<ol class=\"mr-list\">"
+      for item in items {
+        let state = match item.state {
+          "queued" => "Waiting in queue"
+          "pending" => "Preparing checks"
+          _ => "Checking candidate"
+        }
+        b <+
+          "<li class=\"mr-rule\"><a href=\"\{base}/merge-requests/\{item.number.to_string()}\">\{item.title} !\{item.number.to_string()}</a><p>\{state}</p>"
+        if !item.candidate_sha.is_empty() {
+          b <+
+            "<p><a class=\"path\" href=\"\{base}/commit/\{item.candidate_sha}\">\{item.candidate_sha}</a></p>"
+        }
+        for number in item.run_numbers {
+          b <+
+            "<p><a href=\"\{base}/pipelines/\{number.to_string()}\">Workflow run #\{number.to_string()}</a></p>"
+        }
+        b <+ "</li>"
+      }
+      b <+ "</ol>"
+    }),
+    current_user=Some(actor),
+    navigation=@web_ui.RepositoryNavigation(repo, "pull-detail", false),
+  )
 }

@@ -44,8 +44,26 @@ pub fn public_merge_job_error(error : String) -> String {
     | "merge permission was revoked"
     | "the merging user is no longer active"
     | "source commits are already included in the target branch"
-    | "branches have conflicts; resolve them locally and push the source branch" =>
-      error
+    | "branches have conflicts; resolve them locally and push the source branch"
+    | "Removed from the merge queue."
+    | "The merge queue was disabled for this branch."
+    | "The queue target branch is missing."
+    | "The queued source branch changed. Review it and enqueue it again."
+    | "The queued pull request changed. Review it and enqueue it again."
+    | "The queued pull request no longer meets the review requirements."
+    | "Approval to run workflows for the queued source is no longer valid."
+    | "Merge group required checks timed out."
+    | "Merge queue rebase requires 1 to 100 commits."
+    | "Could not replay a commit without conflicts."
+    | "Rebase would produce a different tree from the merge." => error
+    _ if error.has_prefix("Required merge_group workflow did not run: ") =>
+      "A required workflow did not run for the merge group."
+    _ if error.has_prefix("Required merge group check did not pass: ") ||
+      error.has_prefix("Required result has not passed: ") =>
+      "A required check failed on the merge group."
+    _ if error.has_prefix("Required result is missing: ") ||
+      error.has_prefix("Required result is ambiguous: ") =>
+      "The merge group did not produce a unique required result."
     _ => merge_error_message
   }
 }

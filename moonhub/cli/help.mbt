@@ -61,6 +61,7 @@ fn option_description(name : String, group~ : String = "") -> String {
     "source" => "Source branch. Defaults to the current Git branch."
     "target" =>
       "Target branch. For mr create, defaults to the repository's default branch."
+    "queue-entry" => "Active entry ID from mr queue."
     "edit-version" =>
       "Observed edit_version from mr/issue view --json; protects against stale edits."
     "decision" =>
@@ -205,6 +206,12 @@ fn command_description(group : String, action : String) -> String {
       "Request review from an account ID on the required --version."
     ("mr", "merge") =>
       "Queue merge at --version; confirm Closes issue closures with --edit-version; merge token required."
+    ("mr", "queue") =>
+      "List entries and candidate workflow runs for a protected branch."
+    ("mr", "jump-queue") =>
+      "Add an eligible merge request to the front of its merge queue."
+    ("mr", "dequeue") =>
+      "Remove a merge request from the queue using its observed entry ID."
     ("mr", "approve-checks") =>
       "Authorize checks for --version; execute token and manager access required."
     ("mr", "close" | "reopen" | "draft" | "ready") =>
@@ -329,6 +336,10 @@ fn command_examples(group : String, action : String) -> String {
       "moonhub mr view 12 --json\nmoonhub mr request-review 12 --version 3 --reviewer 7\nUse an eligible_reviewers account ID, not a username."
     ("mr", "merge") =>
       "moonhub mr view 12 --json\nmoonhub mr checks 12 --json\nmoonhub mr merge 12 --version 3 --edit-version 2\nInspect closing_issue_numbers first. Merge is queued; inspect view/checks for completion."
+    ("mr", "queue") => "moonhub mr queue --branch main --json"
+    ("mr", "jump-queue") =>
+      "moonhub mr jump-queue 12 --version 3 --edit-version 2"
+    ("mr", "dequeue") => "moonhub mr dequeue 12 --queue-entry 42"
     ("mr", "approve-checks") =>
       "moonhub mr view 12 --json\nmoonhub mr approve-checks 12 --version 3"
     ("mr", "close" | "reopen" | "draft" | "ready") =>

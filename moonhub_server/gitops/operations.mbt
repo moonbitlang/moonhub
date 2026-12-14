@@ -29,6 +29,7 @@ pub async fn merge_git_command(
   input~ : String = "",
   limit~ : Int32 = 2097152,
   identity~ : String = "Moonhub",
+  author? : (String, String, String),
   strict_utf8~ : Bool = false,
 ) -> (Int32, String) {
   @async.with_timeout(
@@ -39,6 +40,23 @@ pub async fn merge_git_command(
         defer reader.close()
         let (stdin, writer) = @process.write_to_process()
         defer writer.close()
+        let environment = {
+          "PATH": "/usr/bin:/bin",
+          "LANG": "C.UTF-8",
+          "HOME": "/nonexistent",
+          "GIT_CONFIG_NOSYSTEM": "1",
+          "GIT_CONFIG_GLOBAL": "/dev/null",
+          "GIT_TERMINAL_PROMPT": "0",
+          "GIT_AUTHOR_NAME": identity,
+          "GIT_AUTHOR_EMAIL": "merge@moonhub.invalid",
+          "GIT_COMMITTER_NAME": identity,
+          "GIT_COMMITTER_EMAIL": "merge@moonhub.invalid",
+        }
+        if author is Some((name, email, date)) {
+          environment["GIT_AUTHOR_NAME"] = name
+          environment["GIT_AUTHOR_EMAIL"] = email
+          environment["GIT_AUTHOR_DATE"] = date
+        }
         let process = @process.spawn(
           group,
           "git",
@@ -49,18 +67,7 @@ pub async fn merge_git_command(
             ],
           ),
           inherit_env=false,
-          extra_env={
-            "PATH": "/usr/bin:/bin",
-            "LANG": "C.UTF-8",
-            "HOME": "/nonexistent",
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": "/dev/null",
-            "GIT_TERMINAL_PROMPT": "0",
-            "GIT_AUTHOR_NAME": identity,
-            "GIT_AUTHOR_EMAIL": "merge@moonhub.invalid",
-            "GIT_COMMITTER_NAME": identity,
-            "GIT_COMMITTER_EMAIL": "merge@moonhub.invalid",
-          },
+          extra_env=environment,
           stdin~,
           stdout=output,
           stderr=output,
@@ -644,4 +651,9 @@ fn decode_git_preview(bytes : Bytes, truncated : Bool) -> String {
     }
   }
   @utf8.decode_lossy(bytes)
+}
+
+///|
+pub fn is_merge_queue_branch(branch : String) -> Bool {
+  branch == "gh-readonly-queue" || branch.has_prefix("gh-readonly-queue/")
 }

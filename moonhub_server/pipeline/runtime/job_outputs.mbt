@@ -8,6 +8,9 @@ pub fn run_event_ref(
     event.get("ref") is Some(String(value)) {
     return value
   }
+  if context is Some({ event_name: "merge_group", .. }) {
+    return "refs/heads/gh-readonly-queue/" + branch
+  }
   match (mr_number, context) {
     (Some(number), _) => "refs/pull/" + number.to_string() + "/merge"
     (_, Some({ release_tag: Some(tag), .. })) => "refs/tags/" + tag

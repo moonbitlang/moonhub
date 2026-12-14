@@ -21,9 +21,9 @@ fn command_groups() -> Array[(String, Array[String])] {
       "mr",
       [
         "list", "create", "view", "diff", "checks", "comment", "review", "request-review",
-        "merge", "approve-checks", "close", "reopen", "draft", "ready", "edit", "checkout",
-        "delete-comment", "restore-comment", "discussions", "inline-comment", "reply",
-        "resolve-discussion", "reopen-discussion",
+        "merge", "queue", "jump-queue", "dequeue", "approve-checks", "close", "reopen",
+        "draft", "ready", "edit", "checkout", "delete-comment", "restore-comment",
+        "discussions", "inline-comment", "reply", "resolve-discussion", "reopen-discussion",
       ],
     ),
     ("issue", ["list", "create", "view", "comment", "close", "reopen", "edit"]),
@@ -51,7 +51,7 @@ fn command_option_names() -> Array[String] {
     "context-lines", "document-id", "hunk-id", "diff-page", "commit", "path", "side",
     "start-line", "end-line", "discussion", "state-version", "assignee", "workflow",
     "inputs-file", "jobs", "runner-group", "branch", "attempt", "after", "visibility",
-    "key-file",
+    "key-file", "queue-entry",
   ]
 }
 
@@ -80,7 +80,11 @@ fn client_option(
   let default_values = defaults.map(values => values[:])
   @argparse.OptionArg(
     name,
-    about=option_description(name, group~),
+    about=if group == "mr" && action == "queue" && name == "branch" {
+      "Exact target branch whose merge queue to list."
+    } else {
+      option_description(name, group~)
+    },
     env?,
     default_values?,
     global=!(name
@@ -128,7 +132,9 @@ fn action_options(group : String, action : String) -> Array[String] {
     ("mr", "comment") => ["version", "body-file"]
     ("mr", "review") => ["version", "decision", "body-file"]
     ("mr", "request-review") => ["version", "reviewer"]
-    ("mr", "merge") => ["version", "edit-version"]
+    ("mr", "merge" | "jump-queue") => ["version", "edit-version"]
+    ("mr", "queue") => ["branch"]
+    ("mr", "dequeue") => ["queue-entry"]
     ("mr", "approve-checks") => ["version"]
     ("mr" | "issue", "close" | "reopen") | ("mr", "draft" | "ready") =>
       ["edit-version"]
@@ -172,7 +178,9 @@ fn required_action_options(group : String, action : String) -> Array[String] {
     ("mirror", "verify-host") => ["fingerprint"]
     ("mr", "create") => ["title"]
     ("release", "upload") => ["file"]
-    ("mr", "diff" | "merge" | "approve-checks") => ["version"]
+    ("mr", "diff" | "merge" | "jump-queue" | "approve-checks") => ["version"]
+    ("mr", "queue") => ["branch"]
+    ("mr", "dequeue") => ["queue-entry"]
     ("mr", "comment") => ["version", "body-file"]
     ("mr", "review") => ["version", "decision"]
     ("mr", "request-review") => ["version", "reviewer"]
@@ -333,7 +341,8 @@ fn client_commands() -> Array[@argparse.Command] {
             Some(
               ("name", "Repository secret/variable name, for example REGION."),
             )
-          ("mr" | "issue" | "ci", "list" | "create" | "run") => None
+          ("mr" | "issue" | "ci", "list" | "create" | "run")
+          | ("mr", "queue") => None
           ("mr" | "issue" | "ci", _) =>
             Some(
               (

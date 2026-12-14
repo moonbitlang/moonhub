@@ -226,6 +226,12 @@ async fn initialize_postgres(pool : Database) -> Unit {
   let access_token_permission_sets = @fs.read_file(
     database_asset_path("db/postgres/075_access_token_permission_sets.sql"),
   ).text()
+  let merge_queue = @fs.read_file(
+    database_asset_path("db/postgres/076_merge_queue.sql"),
+  ).text()
+  let merge_queue_constraints = @fs.read_file(
+    database_asset_path("db/postgres/076_merge_queue_constraints.sql"),
+  ).text()
   pool.with_client(client => {
     client.with_transaction(tx => {
       tx.batch_execute(
@@ -237,13 +243,17 @@ async fn initialize_postgres(pool : Database) -> Unit {
         tx.batch_execute(tables)
         tx.batch_execute(constraints)
         tx.batch_execute(triggers)
+        tx.batch_execute(merge_queue)
+        tx.batch_execute(merge_queue_constraints)
         ignore(
           tx.execute("INSERT INTO moonhub_schema (version) VALUES ($1)", params=[
             database_schema_version,
           ]),
         )
       } else if current is Some(row) &&
-        [68L, 69L, 70L, 71L, 72L, 73L, 74L].contains(row.get_name("version")) {
+        [68L, 69L, 70L, 71L, 72L, 73L, 74L, 75L].contains(
+          row.get_name("version"),
+        ) {
         if (row.get_name("version") : Int64) == 68L {
           tx.batch_execute(delegated_tokens)
         }
@@ -264,6 +274,10 @@ async fn initialize_postgres(pool : Database) -> Unit {
         }
         if (row.get_name("version") : Int64) < 75L {
           tx.batch_execute(access_token_permission_sets)
+        }
+        if (row.get_name("version") : Int64) < 76L {
+          tx.batch_execute(merge_queue)
+          tx.batch_execute(merge_queue_constraints)
         }
         ignore(
           tx.execute("UPDATE moonhub_schema SET version = ?", params=[

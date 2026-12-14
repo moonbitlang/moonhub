@@ -28,15 +28,20 @@ add `-f deploy/compose.postgres.yaml` to the project's Compose files.
 Ship the new release on the existing backend first, then perform the data
 cutover manually. Starting the Web process on an empty PostgreSQL database
 sets up the current schema and its triggers. Existing databases on schemas 68
-through 74 upgrade to schema 75 on startup. Access-token permission sets are
+through 75 upgrade to schema 76 on startup. Access-token permission sets are
 stored alongside their original permission values so existing credentials
-retain their behavior. Schema 74 adds indexes for commit lookups on merge
-requests, revisions and workflow runs.
+retain their behavior. Mirrors keep their previous full scope until a branch is
+selected. Schema 74 adds indexes for commit lookups on merge requests,
+revisions and workflow runs.
 
 Building the schema 74 indexes during startup scans these tables and can block
 writes. Before rollout, measure build time, lock waits and disk growth on a
 production-sized copy. Allow for this time during deployment and keep a
 pre-upgrade backup for recovery.
+
+Schema 76 adds branch merge-queue settings, durable queue entries and candidate
+groups. Existing rules start with the queue disabled. Existing workflow runs
+retain an empty merge-group association.
 
 The initial PostgreSQL backend preserves existing read-modify-write ordering
 with a transaction-scoped advisory lock shared by MoonHub and the deployment
@@ -58,11 +63,11 @@ Run the PostgreSQL integration checks with `bash scripts/postgres-backend-test.s
 1. For the cutover, pause Runner intake and drain active work. Stop all
    SQLite writers, including Web, SSH and Git hooks. Keep a full backup of the
    deployment and its Git and file stores. Create a consistent SQLite snapshot
-   using SQLite's backup command. The importer accepts schemas 72 through 74
-   and creates schema 75. Versions 73 and 74 only added indexes, and 75 adds
-   token permission sets. If the deployed SQLite schema is earlier than 72,
-   upgrade a separate copy with the matching MoonHub initializer before
-   importing it.
+   using SQLite's backup command. The importer accepts schemas 72 through 76
+   and creates schema 76. Versions 73 and 74 add indexes, schema 75 adds token
+   permission sets, and schema 76 adds the merge queue. If the deployed SQLite
+   schema is earlier than 72, upgrade a separate copy with the matching MoonHub
+   initializer before importing it.
 2. Create an empty PostgreSQL database owned by the MoonHub database role.
    Leave Web and SSH stopped until the migration commits. From the checkout,
    with Node.js 24 and the destination configuration above, run:

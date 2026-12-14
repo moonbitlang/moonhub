@@ -18,6 +18,8 @@ pub struct Triggers {
   call_outputs : Map[String, String]
   push : Bool
   pull_request : Bool
+  merge_group : Bool
+  merge_group_filters : EventFilters
   release : Bool
   release_types : Array[String]
   repository_dispatch : Bool
@@ -99,10 +101,7 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
       fields
     }
     Some(Map(fields)) => fields
-    _ =>
-      raise InvalidWorkflow(
-        "on requires push, pull_request, workflow_dispatch, schedule or release",
-      )
+    _ => raise InvalidWorkflow("on requires a supported workflow event")
   }
   guard !fields.is_empty() else {
     raise InvalidWorkflow("on requires a trigger")
@@ -115,11 +114,23 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     ],
     "on",
   )
-  guard !fields.contains("merge_group") || fields.length() > 1 else {
-    raise InvalidWorkflow(
-      "on.merge_group requires another trigger supported by MoonHub",
-    )
+  let merge_group_options = match fields.get("merge_group") {
+    None | Some(Null) => Map([])
+    Some(value) => yaml_as_obj(value, "on.merge_group")
   }
+  check_fields(
+    merge_group_options,
+    ["types", "branches", "branches-ignore"],
+    "on.merge_group",
+  )
+  ignore(
+    activity_types(
+      merge_group_options,
+      "on.merge_group",
+      ["checks_requested"],
+      ["checks_requested"],
+    ),
+  )
   let call_options = match fields.get("workflow_call") {
     None | Some(Null) => Map([])
     Some(value) => yaml_as_obj(value, "on.workflow_call")
@@ -226,6 +237,8 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     call_outputs,
     push: fields.contains("push"),
     pull_request: fields.contains("pull_request"),
+    merge_group: fields.contains("merge_group"),
+    merge_group_filters: event_filters(merge_group_options, "on.merge_group"),
     release: fields.contains("release"),
     release_types,
     repository_dispatch: fields.contains("repository_dispatch"),
@@ -381,4 +394,9 @@ pub fn Triggers::matches_workflow_run(
   self.workflow_run &&
   self.workflow_names.contains(name) &&
   self.workflow_run_filters.matches(branch, None)
+}
+
+///|
+pub fn Triggers::matches_merge_group(self : Triggers, branch : String) -> Bool {
+  self.merge_group && self.merge_group_filters.matches(branch, None)
 }

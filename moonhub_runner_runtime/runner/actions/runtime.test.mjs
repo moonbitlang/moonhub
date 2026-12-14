@@ -817,6 +817,30 @@ test('dispatch runtime defaults new contexts and rejects malformed or oversized 
   for (const event of [[], 'bad', { large: '密'.repeat(66000) }]) assert.throws(() => new ActionRuntime({ ...config, event }));
 });
 
+test('merge group dispatch exposes its captured event file to steps', async t => {
+  const { config } = await fixture(t);
+  config.dispatch_context = true;
+  config.context = { event_name: 'merge_group', ref: 'refs/heads/gh-readonly-queue/master/pr-1-abc' };
+  config.event = {
+    action: 'checks_requested',
+    ref: config.context.ref,
+    merge_group: {
+      base_sha: 'base-sha',
+      base_ref: 'refs/heads/master',
+      head_sha: 'candidate-sha',
+      head_ref: config.context.ref,
+    },
+  };
+  const runtime = new ActionRuntime(config);
+  const uses = await action(config, 'merge-group-event', 'runs: {using: node24, main: main.cjs}', {
+    'main.cjs': `const fs=require('fs'), assert=require('assert/strict'); const filename=process.env.GITHUB_EVENT_PATH; assert.ok(filename); assert.equal(process.env.GITHUB_EVENT_NAME,'merge_group'); assert.equal(process.env.GITHUB_REF,${JSON.stringify(config.context.ref)}); assert.deepEqual(JSON.parse(fs.readFileSync(filename,'utf8')),${JSON.stringify(config.event)}); fs.appendFileSync(process.env.GITHUB_OUTPUT,'event_path='+filename+'\\n');`,
+  });
+  const result = await runtime.action(uses);
+  assert.equal(result.code, 0);
+  assert.ok(result.outputs.event_path.startsWith(config.temp));
+  await assert.rejects(fs.stat(result.outputs.event_path), { code: 'ENOENT' });
+});
+
 test('repository variables snapshot preserves strings, missing values and nonrecursive delivery', async t => {
   const { config } = await fixture(t);
   config.variables_context = true;

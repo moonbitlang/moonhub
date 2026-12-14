@@ -677,7 +677,7 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/mrs/:number/:action",
     api_handler(req => {
       let action = @web_context.required_param(req, "action", "action")
-      let permission = if action == "merge" {
+      let permission = if action == "merge" || action == "jump-queue" {
         "merge"
       } else if action == "approve-checks" {
         "execute"
@@ -703,6 +703,7 @@ let routes_module : @moonback.Module = Module(ctx => {
           "resolve-discussion" | "reopen-discussion" =>
             ["discussion", "state_version"]
           "edit" => ["edit_version", "title", "description", "target"]
+          "dequeue" => ["queue_entry"]
           "delete-comment" | "restore-comment" => ["version", "comment"]
           _ => ["version", "decision", "body", "reviewer", "edit_version"]
         },
@@ -760,6 +761,7 @@ let routes_module : @moonback.Module = Module(ctx => {
         let actor = api_actor(pool, req, permission)
         let current = @collaboration.require_merge_request(pool, scope, id)
         if action == "merge" ||
+          action == "jump-queue" ||
           action == "approve-checks" ||
           (action == "review" && @common.field(body, "decision") != "comment") {
           @collaboration.require_current_merge_comparison(
@@ -856,13 +858,23 @@ let routes_module : @moonback.Module = Module(ctx => {
               @common.number(@common.field(body, "reviewer")),
               @common.number(@common.field(body, "version")),
             )
-          "merge" =>
+          "dequeue" =>
+            @collaboration.dequeue_merge(
+              pool,
+              scope,
+              git_dir,
+              actor,
+              id,
+              @common.number(@common.field(body, "queue_entry")),
+            )
+          "merge" | "jump-queue" =>
             @collaboration.enqueue_merge(
               pool,
               scope,
               actor,
               current,
               @common.number(@common.field(body, "version")),
+              jump_queue=action == "jump-queue",
               edit_version=body
                 .get("edit_version")
                 .map(value => {

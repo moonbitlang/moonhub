@@ -237,9 +237,7 @@ async test "PostgreSQL and SQLite upgrade schema 72 with pipeline queue indexes"
   @test_support.with_ssh_test_db(db => {
     let postgres = @test_support.postgres_test_configured()
     db.with_client(client => {
-      client.batch_execute(
-        "ALTER TABLE access_token DROP COLUMN permission_set",
-      )
+      @test_support.revert_mirror_branch_schema(client)
       client.batch_execute(
         "DROP INDEX pipeline_run_active; DROP INDEX pipeline_concurrency_unadmitted_run;",
       )
@@ -284,6 +282,7 @@ async test "PostgreSQL and SQLite install commit indexes atomically from schema 
       "merge_request_merged_sha", "merge_revision_source_sha", "pipeline_run_commit_workflow",
     ]
     db.with_client(client => {
+      @test_support.revert_merge_queue_schema(client)
       client.batch_execute(
         "ALTER TABLE access_token DROP COLUMN permission_set",
       )

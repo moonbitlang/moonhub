@@ -81,22 +81,35 @@ test "pull request types default correctly and unsupported filters fail closed" 
 }
 
 ///|
-test "merge group can accompany supported triggers but cannot run on its own" {
-  let trigger = triggers(
-    basic_workflow.replace_all(
+test "merge group accepts standalone triggers and filters the target branch" {
+  for event in ["merge_group", "[push, pull_request, merge_group]"] {
+    let source = basic_workflow.replace_all(
       old="on: workflow_dispatch",
-      new="on: [push, pull_request, merge_group]",
-    ),
+      new="on: " + event,
+    )
+    ignore(parse(source))
+    assert_true(triggers(source).matches_merge_group("master"))
+  }
+  let configured = basic_workflow.replace_all(
+    old="on: workflow_dispatch",
+    new="on: {merge_group: {types: [checks_requested], branches: [release/**, '!release/private']}}",
   )
-  assert_true(trigger.push)
-  assert_true(trigger.matches_pull_request("opened"))
-  expect_invalid(
-    basic_workflow.replace_all(
-      old="on: workflow_dispatch",
-      new="on: merge_group",
-    ),
-    "on.merge_group",
-  )
+  let trigger = triggers(configured)
+  assert_true(trigger.matches_merge_group("release/stable"))
+  assert_false(trigger.matches_merge_group("master"))
+  assert_false(trigger.matches_merge_group("release/private"))
+  for
+    options in [
+      "{types: [destroyed]}", "{paths: ['**']}", "{branches: [master], branches-ignore: [topic]}",
+    ] {
+    expect_invalid(
+      basic_workflow.replace_all(
+        old="on: workflow_dispatch",
+        new="on: {merge_group: " + options + "}",
+      ),
+      "on.merge_group",
+    )
+  }
 }
 
 ///|

@@ -18,6 +18,7 @@ fn merge_event_label(kind : String) -> String {
     "merged" => "Merged the pull request"
     "merge_queued" => "Queued the merge"
     "merge_failed" => "Merge failed"
+    "merge_dequeued" => "Removed from the merge queue"
     "checks_approved" => "Approved checks"
     _ => kind.replace_all(old="_", new=" ")
   }
@@ -117,7 +118,10 @@ fn render_merge_timeline(
         }
         b <+ "</div>"
         if item.kind == "merge_failed" {
-          b <+ "<p class=\"muted\">\{@domain.merge_error_message}</p>"
+          b <+
+            "<p class=\"muted\">\{@domain.public_merge_job_error(item.body)}</p>"
+        } else if item.kind == "merge_dequeued" {
+          ()
         } else if item.kind == "merged" && !item.body.is_empty() {
           b <+
             "<a class=\"path\" href=\"\{@web_ui.repo_link(repo)}/commit/\{item.body}\">\{item.body}</a>"

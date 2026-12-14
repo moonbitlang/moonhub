@@ -145,18 +145,13 @@ async fn transfer_mirror(
     recover_ref_events_locked(pool, job.scope, dir)
     let refs = match job.branch {
       Some(branch) => {
-        let reference = mirror_branch_ref(
-          dir,
-          branch,
-          job.force_push,
-          job.prune,
-        )
+        let refs = mirror_refspecs(dir, Some(branch))
         guard @gitops.branch_shas(dir, [branch]).contains(branch) else {
           raise MissingMirrorBranch
         }
-        [reference + ":" + reference]
+        refs
       }
-      None => ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]
+      None => mirror_refspecs(dir, None)
     }
     // Copy objects rather than sharing them: source GC cannot invalidate an in-flight snapshot.
     run_repository_command(
@@ -231,7 +226,7 @@ async fn transfer_mirror(
   args.push(target.url)
   for spec in refspecs {
     args.push(
-      if job.branch is None && job.force_push {
+      if job.branch is None && job.force_push && !spec.has_prefix("^") {
         "+" + spec
       } else {
         spec

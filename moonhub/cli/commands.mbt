@@ -634,14 +634,24 @@ async fn run_client(
           "reviewer": decimal(required(matches, "reviewer")),
         }),
       )
-    ("mr", "merge") => {
+    ("mr", "queue") =>
+      (
+        base + "/merge-queue?branch=" + escape(required(matches, "branch")),
+        None,
+      )
+    ("mr", "dequeue") =>
+      (
+        "\{base}/mrs/\{id}/dequeue",
+        Some({ "queue_entry": decimal(required(matches, "queue-entry")) }),
+      )
+    ("mr", "merge" | "jump-queue") => {
       let fields : Map[String, Json] = {
         "version": Json(decimal(required(matches, "version"))),
       }
       if option(matches, "edit-version") is Some(expected) {
         fields["edit_version"] = Json(decimal(expected))
       }
-      ("\{base}/mrs/\{id}/merge", Some(Json(fields)))
+      ("\{base}/mrs/\{id}/\{action}", Some(Json(fields)))
     }
     ("mr", "approve-checks") =>
       (
@@ -773,6 +783,14 @@ fn render(json : Json) -> Unit {
       "status": String(status),
       ..
     } => println("\{number}\t\{status}\t\{terminal_text(name)}")
+    {
+      "id": String(id),
+      "number": String(number),
+      "title": String(title),
+      "state": String(state),
+      "candidate_sha": String(sha),
+      ..
+    } => println("\{id}\t!\{number}\t\{state}\t\{terminal_text(title)}\t\{sha}")
     { "title": String(title), "kind": String(kind), .. } =>
       println("\{kind}\t\{terminal_text(title)}")
     _ => println(json.stringify())

@@ -9,15 +9,32 @@ pub async fn save_branch_rule(
   approvals : Int64,
   checks~ : Array[String] = [],
   allow_self_approval~ : Bool = false,
+  merge_queue~ : MergeQueuePolicy? = None,
+  preserve_merge_queue~ : Bool = false,
   write_token? : String,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   require_branch_rule_manager(pool, actor, scope)
-  guard !branch.is_empty() &&
+  guard !@gitops.is_merge_queue_branch(branch) &&
+    !branch.is_empty() &&
     branch.length() <= 200 &&
     !branch.contains_char('\u{0}') &&
     (approvals == 0L || approvals == 1L) else {
     raise @domain.BadRequest(message="invalid branch protection rule")
+  }
+  let queue = merge_queue.unwrap_or(default_merge_queue_policy())
+  guard (merge_queue is None || protect) &&
+    queue.build_concurrency >= 1L &&
+    queue.build_concurrency <= 100L &&
+    queue.timeout_minutes >= 1L &&
+    queue.timeout_minutes <= 1440L &&
+    queue.minimum_batch >= 1L &&
+    queue.minimum_batch <= queue.maximum_batch &&
+    queue.maximum_batch <= 100L &&
+    queue.batch_wait_minutes >= 1L &&
+    queue.batch_wait_minutes <= 1440L &&
+    ["merge", "squash", "rebase"].contains(queue.merge_method) else {
+    raise @domain.BadRequest(message="invalid merge queue settings")
   }
   let (code, _) = @gitops.merge_git_command(git_dir, [
     "check-ref-format",
@@ -69,14 +86,45 @@ pub async fn save_branch_rule(
           raise @domain.Forbidden(message="team owner or admin required")
         }
       }
+      let previous_queue = tx
+        .query_opt(
+          "SELECT * FROM branch_rule WHERE repository_id = ? AND branch = ?",
+          params=[scope.id, branch],
+        )
+        .bind(row => {
+          if (row.get_name("merge_queue") : Bool) {
+            Some(MergeQueuePolicy::from_row(row))
+          } else {
+            None
+          }
+        })
+      let merge_queue = if protect && preserve_merge_queue {
+        previous_queue
+      } else {
+        merge_queue
+      }
+      let queue = merge_queue.unwrap_or(default_merge_queue_policy())
       let previous = required_result_strings(tx.reader(), scope.id, branch)
       let required = if protect { checks } else { [] }
       let changed = previous.length() != required.length() ||
         previous.iter().any(path => !required.contains(path))
       if protect {
         let _ = tx.execute(
-          "INSERT INTO branch_rule (repository_id, branch, required_approvals, allow_self_approval) VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, branch) DO UPDATE SET required_approvals = excluded.required_approvals, allow_self_approval = excluded.allow_self_approval",
-          params=[scope.id, branch, approvals, allow_self_approval],
+          "INSERT INTO branch_rule (repository_id, branch, required_approvals, allow_self_approval, merge_queue, queue_build_concurrency, queue_timeout_minutes, queue_merge_method, queue_minimum_batch, queue_maximum_batch, queue_batch_wait_minutes, queue_only_passing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repository_id, branch) DO UPDATE SET required_approvals = excluded.required_approvals, allow_self_approval = excluded.allow_self_approval, merge_queue = excluded.merge_queue, queue_build_concurrency = excluded.queue_build_concurrency, queue_timeout_minutes = excluded.queue_timeout_minutes, queue_merge_method = excluded.queue_merge_method, queue_minimum_batch = excluded.queue_minimum_batch, queue_maximum_batch = excluded.queue_maximum_batch, queue_batch_wait_minutes = excluded.queue_batch_wait_minutes, queue_only_passing = excluded.queue_only_passing",
+          params=[
+            scope.id,
+            branch,
+            approvals,
+            allow_self_approval,
+            merge_queue is Some(_),
+            queue.build_concurrency,
+            queue.timeout_minutes,
+            queue.merge_method,
+            queue.minimum_batch,
+            queue.maximum_batch,
+            queue.batch_wait_minutes,
+            queue.only_passing,
+          ],
         )
       } else {
         let _ = tx.execute(
@@ -111,9 +159,21 @@ pub async fn save_branch_rule(
       ignore(
         tx.execute(
           "UPDATE merge_request SET checks_poll_after = 0, check_generation = check_generation + ? WHERE repository_id = ? AND target_branch = ? AND status = 'open'",
-          params=[if changed { 1L } else { 0L }, scope.id, branch],
+          params=[
+            if changed ||
+              (previous_queue is Some(_)) != (merge_queue is Some(_)) {
+              1L
+            } else {
+              0L
+            },
+            scope.id,
+            branch,
+          ],
         ),
       )
+      if previous_queue != merge_queue || (previous_queue is Some(_) && changed) {
+        invalidate_queue_groups(tx, scope.id, branch)
+      }
       let _ = tx.execute(
         "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, ?, ?)",
         params=[
@@ -124,7 +184,7 @@ pub async fn save_branch_rule(
           } else {
             "branch_unprotected"
           },
-          "\{branch}; required approvals: \{approvals}; allow self approval: \{allow_self_approval}; checks: " +
+          "\{branch}; required approvals: \{approvals}; allow self approval: \{allow_self_approval}; merge queue: \{merge_queue is Some(_)}; checks: " +
           checks.join(", "),
         ],
       )
@@ -167,6 +227,8 @@ pub async fn change_branch_rule(
   approvals : Int64,
   checks~ : Array[String] = [],
   allow_self_approval~ : Bool = false,
+  merge_queue~ : MergeQueuePolicy? = None,
+  preserve_merge_queue~ : Bool = false,
   write_token? : String,
 ) -> Unit {
   require_branch_rule_manager(pool, actor, scope)
@@ -181,6 +243,8 @@ pub async fn change_branch_rule(
       approvals,
       checks~,
       allow_self_approval~,
+      merge_queue~,
+      preserve_merge_queue~,
       write_token?,
     )
   })
@@ -219,6 +283,9 @@ pub async fn check_received_ref_rules(
       raise @domain.Forbidden(message="only branch and tag updates are allowed")
     }
     if reference.strip_prefix("refs/heads/") is Some(branch) {
+      guard !@gitops.is_merge_queue_branch(branch.to_owned()) else {
+        raise @domain.Forbidden(message="merge queue branches are read-only")
+      }
       let is_protected = pool.with_client(client => {
         client.query_opt(
           "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ?",
@@ -241,6 +308,7 @@ pub struct BranchRule {
   required_approvals : Int64
   allow_self_approval : Bool
   checks : Array[String]
+  merge_queue : MergeQueuePolicy?
 }
 
 ///|
@@ -251,7 +319,7 @@ pub async fn branch_rules(
   pool.with_client(client => {
     client.with_read_snapshot(tx => {
       let rows = tx.query_all(
-        "SELECT branch, required_approvals, allow_self_approval FROM branch_rule WHERE repository_id = ? ORDER BY branch",
+        "SELECT * FROM branch_rule WHERE repository_id = ? ORDER BY branch",
         params=[scope.id],
       )
       [
@@ -262,6 +330,11 @@ pub async fn branch_rules(
             required_approvals: row.get_name("required_approvals"),
             allow_self_approval: row.get_name("allow_self_approval"),
             checks: required_result_strings(tx, scope.id, branch),
+            merge_queue: if (row.get_name("merge_queue") : Bool) {
+              Some(MergeQueuePolicy::from_row(row))
+            } else {
+              None
+            },
           }
         }
       ]

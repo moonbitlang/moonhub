@@ -12,6 +12,7 @@ fn check_state_label(state : String) -> String {
     "timed_out" => "Timed out"
     "lost" => "Runner lost"
     "skipped" => "Skipped"
+    "deferred" => "Runs in merge queue"
     "neutral" => "Neutral"
     "action_required" => "Action required"
     "missing" => "Missing"
@@ -38,7 +39,7 @@ fn checks_rollup(
     state in [
       "failure", "error", "timed_out", "lost", "missing", "ambiguous", "action_required",
       "running", "queued", "pending", "waiting", "awaiting_approval", "skipped",
-      "cancelled", "neutral", "success",
+      "cancelled", "neutral", "deferred", "success",
     ] {
     if counts.get(state) is Some(count) {
       if optional_failures && state == "failure" {
@@ -294,7 +295,14 @@ fn render_merge_box(
   can_merge : Bool,
   editable : Bool,
   can_run_checks : Bool,
+  queue_enabled : Bool,
+  queue_items : Array[@collaboration.MergeQueueItem],
+  can_dequeue : Bool,
 ) -> @moonback.Html {
+  let queue_url = @web_ui.repo_link(repo) +
+    "/merge-queue?branch=" +
+    @web_context.url_escape_path(mr.target)
+  let entry = queue_items.iter().find_first(item => item.number == mr.number)
   let version = revision.map(value => value.version).unwrap_or(0L)
   let historical = version != mr.version
   let checks_query = if version > 0L {
@@ -310,7 +318,9 @@ fn render_merge_box(
     ("Pull request merged", "merged", "git-pull-request")
   } else if busy {
     (
-      if mr.job_status == "pending" {
+      if entry is Some(_) {
+        "In merge queue"
+      } else if mr.job_status == "pending" {
         "Merge queued"
       } else {
         "Merge running"
@@ -358,7 +368,9 @@ fn render_merge_box(
       }
     }
   }
-  let blockers = required_states.filter(state => state != "success")
+  let blockers = required_states.filter(state => {
+    state != "success" && !(queue_enabled && state == "deferred")
+  })
   let (checks_title, checks_tone, checks_icon) = if blockers
     .iter()
     .any(state => {
@@ -369,6 +381,8 @@ fn render_merge_box(
     ("Required checks need attention", "blocked", "triangle-alert")
   } else if !blockers.is_empty() {
     ("Waiting for required checks", "attention", "history")
+  } else if queue_enabled && required_states.contains("deferred") {
+    ("Required checks run in the merge queue", "neutral", "history")
   } else if !required_states.is_empty() {
     ("Required checks passed", "success", "circle-check")
   } else {
@@ -408,6 +422,12 @@ fn render_merge_box(
     } else if mr.status == "merged" {
       b <+
         "<p>Merged as <a class=\"path\" href=\"\{@web_ui.repo_link(repo)}/commit/\{mr.merged_sha}\">\{mr.merged_sha}</a></p>"
+    } else if entry is Some(item) {
+      b <+ "<p><a href=\"\{queue_url}\">View merge queue</a></p>"
+      for number in item.run_numbers {
+        b <+
+          "<p><a href=\"\{@web_ui.repo_link(repo)}/pipelines/\{number.to_string()}\">Merge group run #\{number.to_string()}</a></p>"
+      }
     } else if mr.status == "open" && !busy && !mr.draft {
       if !blocker.is_empty() {
         b <+ "<p id=\"mr-merge-blocker\" role=\"status\">\{blocker}</p>"
@@ -421,18 +441,31 @@ fn render_merge_box(
       }
     }
     b <+ "</div>"
+    if !historical && can_dequeue && entry is Some(item) {
+      b <+
+        "<form class=\"mr-merge-action\" method=\"post\" action=\"\{base}/dequeue\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"queue_entry\" value=\"\{item.id.to_string()}\"><button type=\"submit\">Remove from queue</button></form>"
+    }
     if !historical && mr.status == "open" && !busy {
       if mr.draft && editable {
         b <+
           "<div class=\"mr-merge-action\">\{merge_action(base, csrf, "ready", "Ready for review", version, edit_version=mr.edit_version)}</div>"
       } else if !mr.draft && can_merge {
         b <+ "<div class=\"mr-merge-action\">"
+        let label = if queue_enabled {
+          "Add to merge queue"
+        } else {
+          "Merge pull request"
+        }
         if blocker.is_empty() {
           b <+
-            "\{merge_action(base, csrf, "merge", "Merge pull request", version, edit_version=mr.edit_version)}"
+            "\{merge_action(base, csrf, "merge", label, version, edit_version=mr.edit_version)}"
+          if queue_enabled && !queue_items.is_empty() {
+            b <+
+              "\{merge_action(base, csrf, "jump-queue", "Add to front of queue", version, edit_version=mr.edit_version)}"
+          }
         } else {
           b <+
-            "<button type=\"button\" disabled aria-describedby=\"mr-merge-blocker\">Merge pull request</button>"
+            "<button type=\"button\" disabled aria-describedby=\"mr-merge-blocker\">\{label}</button>"
         }
         b <+ "</div>"
       }

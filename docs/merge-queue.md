@@ -1,0 +1,46 @@
+# Merge queue
+
+A merge queue protects an exact target branch. To enable one, open the repository's **Branch protection** page, select **Require merge queue**, and save its required reviews and workflow results. Existing branch rules start with the queue disabled.
+
+A manager uses **Add to merge queue** after the pull request meets the branch's admission rules. The author or a manager can remove an entry, and a manager can add an eligible pull request to the front. The branch's **Merge queue** page shows the order, temporary candidate commits and workflow runs. The native API and CLI use the same branch and pull-request rules.
+
+## Workflows
+
+Add `merge_group` to each required workflow that also runs on pull requests:
+
+```yaml
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
+```
+
+A workflow can also use `on: merge_group` on its own. Required workflows with a `merge_group` trigger and no `pull_request` trigger are deferred until entry into the queue. Other required PR checks and all required reviews still apply at admission. API clients using a merge token must have execution approved for the source SHA through the existing check-approval process.
+
+Each queue candidate includes the current target branch and the changes from all earlier entries. The worker reads workflow definitions from that candidate and sets `github.event_name` to `merge_group`. `github.sha` identifies the candidate, and `github.ref` identifies its temporary read-only branch under `refs/heads/gh-readonly-queue/`. The event payload includes `action: checks_requested` and `merge_group.base_sha`, `base_ref`, `head_sha` and `head_ref`. For example, `github.event.merge_group.base_sha` and `github.sha` give a changed-files workflow the exact pair to compare. Delivery of `merge_group` can also be enabled in repository webhooks.
+
+The queue evaluates required workflow paths and `::job::` or `::check::` selectors against the exact candidate. Workflows with GitHub-style branch filters match the target branch name. When a required workflow has no matching trigger or valid run, the queued check fails. Merge-group runs use the existing untrusted-check policy for secrets and repository writes. Their cache writes are scoped to the temporary ref.
+
+## Queue behavior
+
+- **Concurrent builds** limits the speculative candidates waiting for required checks. **Check timeout** limits how long each candidate can wait for those results.
+- **Merge method** supports merge commits, squash and rebase. The rebase worker replays up to 100 non-merge commits and verifies the resulting tree before accepting the candidate.
+- **Only merge non-failing pull requests** requires every candidate to pass by default. When disabled, a passing combined candidate can carry a preceding failed candidate in the same batch. The last candidate in each batch always passes its required checks.
+- **Minimum and maximum pull requests per merge** control how many entries can be published in one target-branch update. The queue can publish a smaller passing prefix after the configured wait for the minimum.
+
+A source update removes its obsolete entry. Closing a pull request or converting it to draft also removes it from the queue. A conflict, failed requirement, timeout or removal invalidates dependent candidates, and their active workflow runs are cancelled. A target advance rebuilds candidates whose parent is no longer correct. When the target advances to an already-tested queue commit, the next candidate can retain its results. Temporary branches disappear after their groups leave the queue, while retained pipeline runs keep their immutable checkout snapshots.
+
+Each merge batch atomically verifies source refs and moves the target to the tested tip. Git receipts allow the worker to finish recording merges after an interruption. A batch updates the target once and emits one push event.
+
+## CLI
+
+```sh
+moonhub mr queue --branch main --json
+moonhub mr merge 12 --version 3 --edit-version 2
+moonhub mr jump-queue 12 --version 3 --edit-version 2
+moonhub mr dequeue 12 --queue-entry 42
+```
+
+`mr queue` returns the active entry IDs for `dequeue`. The `merge_queue` field in a `branch-protection set --rules-file` payload accepts `true`, `false`, or an object containing `merge_method`, `build_concurrency`, `timeout_minutes`, `minimum_batch`, `maximum_batch`, `batch_wait_minutes` and `only_passing`.

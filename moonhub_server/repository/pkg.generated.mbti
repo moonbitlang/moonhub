@@ -50,6 +50,8 @@ pub async fn mirror_history(@database.Database, @domain.CurrentUser, @domain.Rep
 
 pub fn mirror_host_fingerprints(String) -> Array[String] raise
 
+pub async fn mirror_refspecs(String, String?) -> Array[String]
+
 pub async fn namespace_repositories(@database.Database, @domain.CurrentUser?, @identity.TeamSummary, Bool) -> Array[TeamRepository]
 
 pub let no_ssh_address_config : SshAddressConfig
@@ -72,7 +74,7 @@ pub async fn readable_repository_scope(@database.Database, @domain.CurrentUser?,
 
 pub async fn record_deploy_key_webhook_transaction(@database.Database, RepositoryScope, Int64, String, String, String) -> Unit
 
-pub async fn record_merged_ref(@database.DbTransaction, Int64, Int64, Int64, String, String) -> Unit
+pub async fn record_merged_ref(@database.DbTransaction, Int64, Int64, Int64, String, String, previous? : String) -> Unit
 
 pub async fn record_received_transaction(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String, workflow_events? : Bool) -> Unit
 

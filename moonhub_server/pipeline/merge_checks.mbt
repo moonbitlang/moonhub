@@ -153,6 +153,32 @@ async fn try_create_merge_check_run(
   ignore(@runtime.require_run_author(pool, actor, scope.repo))
   @runtime.validate_workflow_path(workflow_path)
   let source = read_workflow_source(git_dir, sha, workflow_path)
+  let trigger = @workflow.triggers(source)
+  if trigger.merge_group &&
+    !trigger.pull_request &&
+    @collaboration.merge_queue_policy(pool, scope.id, mr.target) is Some(_) {
+    guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+      return false
+    }
+    defer lock.close()
+    @repository.require_current_scope(pool, scope)
+    guard merge_check_input_current(pool, scope, mr) else { return true }
+    @collaboration.require_current_merge_comparison(
+      pool,
+      git_dir,
+      mr,
+      mr.version,
+    )
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE merge_check SET state = 'completed', conclusion = 'skipped', last_error = '' WHERE id = ? AND state = 'pending' AND run_number IS NULL AND EXISTS (SELECT 1 FROM branch_rule WHERE repository_id = ? AND branch = ? AND merge_queue = 1)",
+          params=[check_id, scope.id, mr.target],
+        ),
+      )
+    })
+    return true
+  }
   let definition = read_workflow_definition(git_dir, sha, source)
   let context : @workflow.RunContext = {
     repository: scope.repo.owner + "/" + scope.repo.name,

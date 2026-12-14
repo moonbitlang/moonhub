@@ -121,14 +121,17 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
           @web_context.repo_param(req),
         )
         let branch = branch_protection_target(req.search)
-        let (approvals, self_approval, checks) = if protect {
-          @dto.branch_rule_requirements(
-            api_body(req, [
-              "required_approvals", "allow_self_approval", "required_checks",
-            ]),
-          )
+        let fields = if protect {
+          api_body(req, [
+            "required_approvals", "allow_self_approval", "required_checks", "merge_queue",
+          ])
         } else {
-          (0L, false, [])
+          Map([])
+        }
+        let (approvals, self_approval, checks, merge_queue) = if protect {
+          @dto.branch_rule_requirements(fields)
+        } else {
+          (0L, false, [], None)
         }
         @collaboration.change_branch_rule(
           pool,
@@ -140,12 +143,25 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
           approvals,
           allow_self_approval=self_approval,
           checks~,
+          merge_queue~,
+          preserve_merge_queue=!fields.contains("merge_queue"),
           write_token~,
         )
         { "branch": branch, "protected": protect }
       }),
     )
   }
+  ctx.get(
+    "/repos/:owner/:repo/merge-queue",
+    api_handler(req => {
+      let (actor, scope, _) = repository_api_actor(pool, req, "read")
+      let branch = branch_protection_target(req.search)
+      @dto.merge_queue_json(
+        branch,
+        @collaboration.merge_queue_items(pool, scope, Some(actor), branch),
+      )
+    }),
+  )
   for kind in ["branches", "tree", "file", "commits"] {
     ctx.get(
       "/repos/:owner/:repo/" + kind,
@@ -177,7 +193,11 @@ fn branch_protection_target(search : StringView?) -> String raise {
   }
   // General query parsing can replace invalid UTF-8 with a valid ref character.
   let encoded = encoded.to_owned().replace_all(old="+", new=" ")
-  @utf8.decode(@percent.decode_to_bytes(encoded)) catch {
+  let branch = @utf8.decode(@percent.decode_to_bytes(encoded)) catch {
     _ => raise @domain.BadRequest(message="invalid branch query encoding")
   }
+  guard !branch.contains_char('\u{0}') else {
+    raise @domain.BadRequest(message="invalid branch query encoding")
+  }
+  branch
 }

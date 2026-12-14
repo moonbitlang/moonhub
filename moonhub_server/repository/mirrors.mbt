@@ -157,7 +157,8 @@ async fn mirror_branch_ref(
       message="Disable force updates and remote deletion for single-branch mirrors",
     )
   }
-  guard !branch.is_empty() &&
+  guard !@gitops.is_merge_queue_branch(branch) &&
+    !branch.is_empty() &&
     branch.length() <= 200 &&
     !branch.contains_char('\u{0}') &&
     !branch.has_prefix("-") &&
@@ -177,6 +178,24 @@ async fn mirror_branch_ref(
     )
   }
   reference
+}
+
+///|
+pub async fn mirror_refspecs(
+  git_dir : String,
+  branch : String?,
+) -> Array[String] {
+  match branch {
+    Some(branch) => {
+      let reference = mirror_branch_ref(git_dir, branch, false, false)
+      [reference + ":" + reference]
+    }
+    None =>
+      [
+        "refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*", "^refs/heads/gh-readonly-queue",
+        "^refs/heads/gh-readonly-queue/*",
+      ]
+  }
 }
 
 ///|

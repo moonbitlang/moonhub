@@ -7,48 +7,81 @@ async fn finish_merge(
 ) -> Unit {
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let changed = tx.execute(
-        "UPDATE merge_request SET status = 'merged', merged_sha = ?, updated_at = datetime('now') WHERE id = ? AND status <> 'merged'",
-        params=[sha, mr.id],
-      )
-      let _ = tx.execute(
-        "UPDATE merge_job SET status = 'succeeded', last_error = NULL, updated_at = datetime('now') WHERE merge_request_id = ?",
-        params=[mr.id],
-      )
-      if changed == 1 {
-        @repository.record_merged_ref(
-          tx,
-          mr.repository_id,
-          actor_id,
-          mr.id,
-          mr.target,
-          sha,
-        )
-        merge_activity(tx, mr, actor_id, "merged", body=sha)
-        for number in closing_issue_numbers(mr.description) {
-          let issue = tx.query_opt(
-            "SELECT id FROM issue WHERE repository_id = ? AND number = ? AND status = 'open'",
-            params=[mr.repository_id, number],
-          )
-          if issue is Some(issue) {
-            let id : Int64 = issue.get_name("id")
-            ignore(
-              tx.execute(
-                "UPDATE issue SET status = 'closed', closed_at = datetime('now'), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND status = 'open'",
-                params=[id],
-              ),
-            )
-            ignore(
-              tx.execute(
-                "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, 'close', ?)",
-                params=[id, actor_id, "Closed by merge request !\{mr.number}."],
-              ),
-            )
-          }
-        }
-      }
+      finish_merge_in_transaction(tx, mr, actor_id, sha)
     })
   })
+}
+
+///|
+async fn finish_merge_in_transaction(
+  tx : @database.DbTransaction,
+  mr : MergeRequest,
+  actor_id : Int64,
+  sha : String,
+  batch_base~ : String? = None,
+  from_queue~ : Bool = false,
+) -> Unit {
+  let changed = tx.execute(
+    "UPDATE merge_request SET status = 'merged', merged_sha = ?, updated_at = datetime('now') WHERE id = ? AND status <> 'merged'",
+    params=[sha, mr.id],
+  )
+  let _ = tx.execute(
+    "UPDATE merge_job SET status = 'succeeded', last_error = NULL, updated_at = datetime('now') WHERE merge_request_id = ?",
+    params=[mr.id],
+  )
+  ignore(
+    tx.execute(
+      "UPDATE merge_queue_group SET state = 'merged' WHERE head_sha = ? AND state IN ('pending', 'checking', 'obsolete') AND id IN (SELECT batch_group_id FROM merge_queue_entry WHERE merge_request_id = ? AND active = 1)",
+      params=[sha, mr.id],
+    ),
+  )
+  ignore(
+    tx.execute(
+      "UPDATE merge_queue_entry SET active = 0 WHERE merge_request_id = ? AND active = 1",
+      params=[mr.id],
+    ),
+  )
+  if changed == 1 {
+    ignore(
+      tx.execute(
+        "UPDATE merge_queue_entry SET poll_after = 0 WHERE id IN (SELECT q.id \{active_queue_entries})",
+        params=[mr.repository_id, mr.target],
+      ),
+    )
+    if !from_queue || batch_base is Some(_) {
+      @repository.record_merged_ref(
+        tx,
+        mr.repository_id,
+        actor_id,
+        mr.id,
+        mr.target,
+        sha,
+        previous=batch_base.unwrap_or(""),
+      )
+    }
+    merge_activity(tx, mr, actor_id, "merged", body=sha)
+    for number in closing_issue_numbers(mr.description) {
+      let issue = tx.query_opt(
+        "SELECT id FROM issue WHERE repository_id = ? AND number = ? AND status = 'open'",
+        params=[mr.repository_id, number],
+      )
+      if issue is Some(issue) {
+        let id : Int64 = issue.get_name("id")
+        ignore(
+          tx.execute(
+            "UPDATE issue SET status = 'closed', closed_at = datetime('now'), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND status = 'open'",
+            params=[id],
+          ),
+        )
+        ignore(
+          tx.execute(
+            "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, 'close', ?)",
+            params=[id, actor_id, "Closed by merge request !\{mr.number}."],
+          ),
+        )
+      }
+    }
+  }
 }
 
 ///|
@@ -82,14 +115,11 @@ async fn recover_merge(
 }
 
 ///|
-async fn validate_merge_job(
+async fn validate_merging_actor(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
-  git_dir : String,
-  mr : MergeRequest,
   actor_id : Int64,
-  version : Int64,
-) -> (@domain.CurrentUser, MergeRevision) {
+) -> @domain.CurrentUser {
   let actor_name : String = pool.with_client(client => {
     let row = client.query_opt(
       "SELECT name_key FROM \"user\" WHERE id = ? AND status = 'active'",
@@ -104,6 +134,24 @@ async fn validate_merge_job(
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="merge permission was revoked")
+  }
+  actor
+}
+
+///|
+async fn validate_merge_job(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  git_dir : String,
+  mr : MergeRequest,
+  actor_id : Int64,
+  version : Int64,
+) -> (@domain.CurrentUser, MergeRevision) {
+  let actor = validate_merging_actor(pool, scope, actor_id)
+  guard merge_queue_policy(pool, scope.id, mr.target) is None else {
+    raise @domain.BadRequest(
+      message="the target now requires the merge queue; add this request to the queue",
+    )
   }
   require_current_merge_comparison(pool, git_dir, mr, version)
   let revision = merge_revision(pool, mr)
@@ -168,7 +216,7 @@ pub async fn run_next_merge_job(
 ) -> Bool {
   let row = pool.with_client(client => {
     client.query_opt(
-      "SELECT j.merge_request_id, j.actor_id, j.version, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.number FROM merge_job AS j JOIN merge_request AS m ON m.id = j.merge_request_id JOIN repository AS r ON r.id = m.repository_id JOIN team AS t ON t.id = r.team_id WHERE j.status IN ('pending', 'running') ORDER BY j.updated_at, j.merge_request_id LIMIT 1",
+      "SELECT j.merge_request_id, j.actor_id, j.version, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.number FROM merge_job AS j JOIN merge_request AS m ON m.id = j.merge_request_id JOIN repository AS r ON r.id = m.repository_id JOIN team AS t ON t.id = r.team_id WHERE j.status IN ('pending', 'running') AND NOT EXISTS (SELECT 1 FROM merge_queue_entry q WHERE q.merge_request_id = j.merge_request_id AND q.active = 1) ORDER BY j.updated_at, j.merge_request_id LIMIT 1",
     )
   })
   guard row is Some(row) else { return false }
@@ -314,13 +362,19 @@ pub fn start_merge_worker(
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {
+      let queue_processed = run_next_merge_queue(pool, root) catch {
+        err => {
+          println("merge queue worker error: \{err}")
+          false
+        }
+      }
       let processed = run_next_merge_job(pool, root) catch {
         err => {
           println("merge worker error: \{err}")
           false
         }
       }
-      if !processed {
+      if !processed && !queue_processed {
         @async.sleep(1000)
       }
     }

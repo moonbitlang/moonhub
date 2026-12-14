@@ -45,7 +45,7 @@ fn runtime_template(value : String) -> Bool {
   value.contains("${{") &&
   (try {
     ignore(env_segments(value, "template"))
-    false
+    value.contains("github.event_path")
   } catch {
     _ => true
   })

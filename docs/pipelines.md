@@ -33,8 +33,9 @@ instead use the published tag's pinned commit.
 
 Supported configuration:
 
-- `name`; `on` accepts `workflow_dispatch`, `push`, `pull_request`, `schedule`
-  `release`, `workflow_run` and `repository_dispatch` with their supported options. Pull request triggers default to
+- `name` sets the workflow display name. `on` accepts `workflow_dispatch`, `push`,
+  `pull_request`, `schedule`, `release`, `workflow_run`, `repository_dispatch` and
+  `merge_group`. Pull request triggers default to
   `opened`, `reopened` and `synchronize`; a nonempty `types` list can select a
   subset or explicitly add `ready_for_review`, `edited`, and `closed`. Push and PR triggers support bounded branch/path pattern filters,
   ordered exclusions and ignore lists. PR branch filters match the target branch.
@@ -89,15 +90,17 @@ action/script steps accept step-level `if` and `continue-on-error`; see
 
 ### Run Context and Environment References
 
-Workflow, job and step `env` values can read five server-resolved captured fields:
+Workflow, job and step `env` values can read captured fields resolved by the server.
 
 | Reference | Value |
 | --- | --- |
 | `github.repository` | Repository `owner/name` when the run was created |
 | `github.sha` | Exact pinned commit tested by this run; MR runs use the two-parent merged candidate, not the source head or final merge commit |
-| `github.event_name` | `workflow_dispatch`, `push`, `pull_request`, `schedule` or `release`; required MR checks always use `pull_request` |
+| `github.event_name` | `workflow_dispatch`, `push`, `pull_request`, `schedule` or `release`, or `merge_group` for a [merge queue](merge-queue.md) candidate |
 | `github.head_ref` | MR source branch; empty outside MR runs |
-| `github.base_ref` | MR target branch; empty outside MR runs |
+| `github.base_ref` | Target branch name for an MR run. Empty for other events. |
+| `github.event.merge_group.base_sha` and `base_ref` | The target branch snapshot SHA and full ref for a merge group |
+| `github.event.merge_group.head_sha` and `head_ref` | The checked candidate SHA and full temporary ref |
 
 Simple field references such as `${{ github.sha }}` are resolved on the server. Whitespace
 around the field is optional; literal prefixes/suffixes and multiple references

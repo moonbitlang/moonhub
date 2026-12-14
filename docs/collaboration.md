@@ -100,8 +100,8 @@ tree and verifies the live branch tips and merge gate before publishing it. Reso
 uses two-parent merge commits and retains source branches. Required Pipeline
 checks are available through opt-in branch protection, with optional automatic
 `pull_request` workflows discovered from the pinned candidate merged commit; see
-[MR checks](merge-checks.md). Forks, squash/rebase and auto-merge are outside this
-release.
+[MR checks](merge-checks.md). Repository managers can enable a [merge queue](merge-queue.md)
+for a protected branch and choose merge commits, squash or rebase.
 
 Each comment starts a discussion; review decisions with a nonempty body also
 start one, without changing review semantics. Contributors can reply to current

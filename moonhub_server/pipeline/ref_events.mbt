@@ -364,7 +364,13 @@ pub fn start_ref_event_worker(
           false
         }
       }
-      if !processed && !workflow_processed {
+      let group_processed = run_next_merge_group_workflow(pool, root) catch {
+        err => {
+          println("merge group workflow failed; will retry: \{err}")
+          false
+        }
+      }
+      if !processed && !workflow_processed && !group_processed {
         @async.sleep(1000)
       }
     }

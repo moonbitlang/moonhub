@@ -321,3 +321,155 @@ async test "branch protection checks token revocation at the policy write" {
     assert_true(rules is { "items": [], .. })
   })
 }
+
+///|
+async test "merge queue API preserves rules across older clients and binds removal to the entry" {
+  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let write = @identity.create_access_token(
+      pool, alice, "queue settings", "write", 1,
+    )
+    let read = @identity.create_access_token(
+      pool, alice, "queue view", "read", 1,
+    )
+    let merge = @identity.create_access_token(
+      pool, alice, "queue merge", "merge", 1,
+    )
+    let execute = @identity.create_access_token(
+      pool, alice, "queue checks", "execute", 1,
+    )
+    let prefix = "/-/api/v1"
+    let endpoint = "/repos/alice/demo/branch-protection?branch=master"
+    let fields : Map[String, Json] = {
+      "required_approvals": "0",
+      "allow_self_approval": false,
+      "required_checks": [],
+    }
+    let rule = fields.copy()
+    rule["merge_queue"] = {
+      "merge_method": "squash",
+      "build_concurrency": 1,
+      "maximum_batch": 2,
+    }
+    assert_eq(
+      @web_testkit.api_request(port, endpoint, write, Some(Json(rule)), prefix~).0,
+      200,
+    )
+    assert_eq(
+      @web_testkit.api_request(
+        port,
+        endpoint,
+        write,
+        Some(Json(fields)),
+        prefix~,
+      ).0,
+      200,
+    )
+    let (_, configuration) = @web_testkit.api_request(
+      port,
+      "/repos/alice/demo/branch-protection",
+      read,
+      None,
+      prefix~,
+    )
+    assert_true(
+      configuration
+      is {
+        "items": [
+          {
+            "merge_queue": {
+              "merge_method": String("squash"),
+              "maximum_batch": String("2"),
+              ..
+            },
+            ..
+          },
+        ],
+        ..
+      },
+    )
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let dir = repo.git_dir(root)
+    ignore(
+      @test_support.merge_test_commit(
+        dir,
+        "queue-api",
+        @gitops.branch_sha(dir, "master"),
+        "queue api\n",
+      ),
+    )
+    let mr = @collaboration.create_merge_request(
+      pool,
+      scope,
+      dir,
+      alice,
+      "API queue",
+      "",
+      "queue-api",
+      "master",
+      false,
+      authorize_checks=false,
+    )
+    let mr_path = "/repos/alice/demo/mrs/\{mr.number}"
+    let body : Json? = Some({ "version": mr.version.to_string() })
+    assert_eq(
+      @web_testkit.api_request(port, mr_path + "/merge", merge, body, prefix~).0,
+      403,
+    )
+    assert_eq(
+      @web_testkit.api_request(
+        port,
+        mr_path + "/approve-checks",
+        execute,
+        body,
+        prefix~,
+      ).0,
+      200,
+    )
+    assert_eq(
+      @web_testkit.api_request(port, mr_path + "/merge", merge, body, prefix~).0,
+      200,
+    )
+    let queue = "/repos/alice/demo/merge-queue?branch=master"
+    let (status, payload) = @web_testkit.api_request(
+      port,
+      queue,
+      read,
+      None,
+      prefix~,
+    )
+    assert_eq(status, 200)
+    guard payload
+      is {
+        "items": [{ "id": String(entry), "state": String("queued"), .. }],
+        ..
+      } else {
+      fail("queue API did not return the active entry")
+    }
+    let body : Json? = Some({ "queue_entry": entry })
+    assert_eq(
+      @web_testkit.api_request(port, mr_path + "/dequeue", read, body, prefix~).0,
+      403,
+    )
+    assert_eq(
+      @web_testkit.api_request(port, mr_path + "/dequeue", write, body, prefix~).0,
+      200,
+    )
+    let (stale, error) = @web_testkit.api_request(
+      port,
+      mr_path + "/dequeue",
+      write,
+      body,
+      prefix~,
+    )
+    assert_eq(stale, 400)
+    assert_true(
+      error is { "error": { "code": String("stale_version"), .. }, .. },
+    )
+    assert_true(
+      @web_testkit.api_request(port, queue, read, None, prefix~).1
+      is { "items": [], .. },
+    )
+  })
+}

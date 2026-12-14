@@ -633,22 +633,28 @@ fn render_pipeline_detail(
           b <+ " hidden"
         }
         b <+
-          $|><input type="hidden" name="csrf_token" value="\{csrf}"><button class="secondary-button" type="submit">Cancel workflow</button></form><form data-run-rerun method="post" action="\{base}/rerun"
-        if !(run.state is @runtime.Completed) {
-          b <+ " hidden"
-        }
-        b <+
-          $|><input type="hidden" name="csrf_token" value="\{csrf}"><button class="secondary-button" type="submit">Re-run all jobs</button>
-        if merge is None ||
-          !attempts.any(attempt => attempt.run_attempt > run.run_attempt) {
+          $|><input type="hidden" name="csrf_token" value="\{csrf}"><button class="secondary-button" type="submit">Cancel workflow</button></form>
+        if !run.context
+          .map(context => context.event_name == "merge_group")
+          .unwrap_or(false) {
           b <+
-            $|<button class="secondary-button" type="submit" name="failed_only" value="true">Re-run failed jobs</button>
-        }
-        if rerun_change is Some(@runtime.Changed | @runtime.MayChange) {
+            $|<form data-run-rerun method="post" action="\{base}/rerun"
+          if !(run.state is @runtime.Completed) {
+            b <+ " hidden"
+          }
           b <+
-            $|<details class="run-menu"><summary aria-label="Re-run options">⋯</summary><div class="run-menu-panel"><button class="secondary-button" type="submit" name="use_saved_runner" value="true">Re-run with saved runner images</button></div></details>
+            $|><input type="hidden" name="csrf_token" value="\{csrf}"><button class="secondary-button" type="submit">Re-run all jobs</button>
+          if merge is None ||
+            !attempts.any(attempt => attempt.run_attempt > run.run_attempt) {
+            b <+
+              $|<button class="secondary-button" type="submit" name="failed_only" value="true">Re-run failed jobs</button>
+          }
+          if rerun_change is Some(@runtime.Changed | @runtime.MayChange) {
+            b <+
+              $|<details class="run-menu"><summary aria-label="Re-run options">⋯</summary><div class="run-menu-panel"><button class="secondary-button" type="submit" name="use_saved_runner" value="true">Re-run with saved runner images</button></div></details>
+          }
+          b <+ "</form>"
         }
-        b <+ "</form>"
       }
       b <+
         $|</div></header><p class="settings-notice" data-update-error role="status" hidden></p>

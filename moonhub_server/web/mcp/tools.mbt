@@ -16,6 +16,10 @@ fn Tool::definition(self : Tool) -> Json {
   if self.name == "moonhub_set_branch_protection" {
     properties["required_approvals"] = { "type": "string", "enum": ["0", "1"] }
     properties["allow_self_approval"] = { "type": "boolean" }
+    properties["merge_queue"] = {
+      "type": ["boolean", "object"],
+      "description": "Enable or disable the merge queue, or specify its build, merge and batch settings.",
+    }
     properties["required_checks"] = {
       "type": "array",
       "maxItems": 16,
@@ -61,7 +65,7 @@ fn Tool::definition(self : Tool) -> Json {
   for
     key in [
       "number", "version", "edit_version", "discussion", "state_version", "attempt",
-      "page", "assignee", "after", "issue", "reviewer", "timeout", "key_id",
+      "page", "assignee", "after", "issue", "reviewer", "timeout", "key_id", "queue_entry",
     ] {
     if properties.contains(key) {
       properties[key] = {
@@ -76,7 +80,9 @@ fn Tool::definition(self : Tool) -> Json {
       "description": "Optional related issue number as a canonical decimal string. This only links the issue; use Closes #123 in description to close it on merge.",
     }
   }
-  if self.name == "moonhub_merge_merge_request" {
+  if ["moonhub_merge_merge_request", "moonhub_jump_merge_queue"].contains(
+      self.name,
+    ) {
     properties["edit_version"] = {
       "type": "string",
       "description": "Observed MR metadata version as a canonical decimal string. Required when closing_issue_numbers is nonempty, to confirm the issue closures inspected with moonhub_get_merge_request. Stale metadata is rejected.",
@@ -127,7 +133,7 @@ fn Tool::validate(self : Tool, args : Map[String, Json]) -> Unit raise {
       raise ProtocolError(400, -32602, "Unsupported argument: " + key, None)
     }
     if self.name == "moonhub_set_branch_protection" &&
-      ["allow_self_approval", "required_checks"].contains(key) {
+      ["allow_self_approval", "required_checks", "merge_queue"].contains(key) {
       // The shared REST/MCP policy parser validates these JSON values.
       continue
     }
@@ -264,7 +270,7 @@ fn tool_catalog() -> Array[Tool] {
       required: [
         "repository", "branch", "required_approvals", "allow_self_approval", "required_checks",
       ],
-      optional: [],
+      optional: ["merge_queue"],
     },
     {
       name: "moonhub_remove_branch_protection",
@@ -279,6 +285,27 @@ fn tool_catalog() -> Array[Tool] {
       permission: "write",
       required: ["repository"],
       optional: ["visibility"],
+    },
+    {
+      name: "moonhub_list_merge_queue",
+      description: "List a protected branch's active merge queue and candidate workflow runs.",
+      permission: "read",
+      required: ["repository", "branch"],
+      optional: [],
+    },
+    {
+      name: "moonhub_jump_merge_queue",
+      description: "Add an eligible merge request to the front of the queue. Requires explicit user intent to merge.",
+      permission: "merge",
+      required: ["repository", "number", "version"],
+      optional: ["edit_version"],
+    },
+    {
+      name: "moonhub_remove_merge_queue_entry",
+      description: "Remove a merge request from the queue using its observed entry ID.",
+      permission: "write",
+      required: ["repository", "number", "queue_entry"],
+      optional: [],
     },
     {
       name: "moonhub_list_merge_requests",
@@ -686,10 +713,10 @@ async fn invoke_tool(
       let scope = @repository.repository_scope(pool, actor, tool_repo(args))
       let branch = string_arg(args, "branch")
       let protect = name == "moonhub_set_branch_protection"
-      let (approvals, self_approval, checks) = if protect {
+      let (approvals, self_approval, checks, merge_queue) = if protect {
         @dto.branch_rule_requirements(args)
       } else {
-        (0L, false, [])
+        (0L, false, [], None)
       }
       @collaboration.change_branch_rule(
         pool,
@@ -701,6 +728,8 @@ async fn invoke_tool(
         approvals,
         allow_self_approval=self_approval,
         checks~,
+        merge_queue~,
+        preserve_merge_queue=!args.contains("merge_queue"),
         write_token=token,
       )
       return { "branch": branch, "protected": protect }
@@ -763,6 +792,13 @@ async fn invoke_tool(
     0L
   }
   match name {
+    "moonhub_list_merge_queue" => {
+      let branch = string_arg(args, "branch")
+      @dto.merge_queue_json(
+        branch,
+        @collaboration.merge_queue_items(pool, scope, Some(actor), branch),
+      )
+    }
     "moonhub_list_merge_requests" => {
       let status = string_arg(args, "status", fallback="open")
       guard ["open", "closed", "merged"].contains(status) else {
@@ -1048,7 +1084,9 @@ async fn invoke_tool(
     | "moonhub_resolve_merge_discussion"
     | "moonhub_reopen_merge_discussion"
     | "moonhub_approve_merge_checks"
-    | "moonhub_merge_merge_request" => {
+    | "moonhub_merge_merge_request"
+    | "moonhub_jump_merge_queue"
+    | "moonhub_remove_merge_queue_entry" => {
       let prepared = if name == "moonhub_comment_merge_request" &&
         args.contains("path") {
         let mr = @collaboration.require_merge_request(pool, scope, id)
@@ -1102,9 +1140,9 @@ async fn invoke_tool(
       }
       @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
         let mr = @collaboration.require_merge_request(pool, scope, id)
-        if ["moonhub_approve_merge_checks", "moonhub_merge_merge_request"].contains(
-            name,
-          ) {
+        if [
+            "moonhub_approve_merge_checks", "moonhub_merge_merge_request", "moonhub_jump_merge_queue",
+          ].contains(name) {
           @collaboration.require_current_merge_comparison(
             pool,
             dir,
@@ -1199,6 +1237,17 @@ async fn invoke_tool(
               mr,
               decimal(string_arg(args, "version")),
             )
+          "moonhub_remove_merge_queue_entry" => {
+            ignore(@identity.authenticate_access_token(pool, token, "write"))
+            @collaboration.dequeue_merge(
+              pool,
+              scope,
+              dir,
+              actor,
+              id,
+              decimal(string_arg(args, "queue_entry")),
+            )
+          }
           _ =>
             @collaboration.enqueue_merge(
               pool,
@@ -1206,6 +1255,7 @@ async fn invoke_tool(
               actor,
               mr,
               decimal(string_arg(args, "version")),
+              jump_queue=name == "moonhub_jump_merge_queue",
               edit_version=if args.contains("edit_version") {
                 Some(decimal(string_arg(args, "edit_version")))
               } else {

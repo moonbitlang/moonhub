@@ -109,11 +109,10 @@ fn env_segments(
     let field = field.trim().to_owned()
     guard [
       "github.repository", "github.sha", "github.event_name", "github.head_ref",
-      "github.base_ref",
+      "github.base_ref", "github.event.merge_group.base_sha", "github.event.merge_group.base_ref",
+      "github.event.merge_group.head_sha", "github.event.merge_group.head_ref", "github.event_path",
     ].contains(field) else {
-      raise InvalidWorkflow(
-        "\{ctx}: unsupported env expressions; only github.repository, github.sha, github.event_name, github.head_ref and github.base_ref are supported",
-      )
+      raise InvalidWorkflow("\{ctx}: unsupported env expression \{field}")
     }
     result.push(Field(field))
     rest = after.to_owned()
@@ -150,7 +149,21 @@ pub fn resolve_context(
               Field("github.event_name") => context.event_name
               Field("github.head_ref") => context.head_ref
               Field("github.base_ref") => context.base_ref
-              Field(_) => raise InvalidWorkflow("unsupported env context field")
+              Field("github.event_path") => "${{ github.event_path }}"
+              Field(field) => {
+                let key = field
+                  .strip_prefix("github.event.merge_group.")
+                  .unwrap()
+                  .to_owned()
+                match context.event.bind(event => event.get("merge_group")) {
+                  Some(Object(group)) =>
+                    match group.get(key) {
+                      Some(String(value)) => value
+                      _ => ""
+                    }
+                  _ => ""
+                }
+              }
             },
           )
         }
