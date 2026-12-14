@@ -141,7 +141,25 @@ has its own version and registry validation. See the
      --env production < /private/path/mooncakes-credentials.json
    ```
 
-5. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
+5. Install a dedicated GitHub App on this repository with repository
+   **Contents: Read and write** and **Workflows: Read and write** permissions.
+   GitHub can require the second permission to tag a historical commit after
+   workflow files change on `development`. Store the App client ID and private
+   key in `production`. The approved job verifies these credentials before
+   publishing to ECR and requests a fresh repository-scoped installation token
+   at the end for the tag and Release.
+
+   ```sh
+   gh variable set RELEASE_APP_CLIENT_ID --repo "$repo" --env production --body "$release_app_client_id"
+   gh secret set RELEASE_APP_PRIVATE_KEY --repo "$repo" --env production < "$release_app_key_file"
+   ```
+
+   Create a tag ruleset covering `refs/tags/moonhub-release-*` that restricts
+   updates and deletions, with no bypass actors. Tag creation remains permitted
+   for the publishing App. Published releases also use GitHub's immutable
+   Release setting from step 1.
+
+6. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
    `/usr/local/sbin/moonhub-github-deploy` with mode `0755`, using an existing
    authorized SSM session or Run Command. Compare its checksum with the reviewed
    file. Publish [the tracked SSM document](github-deploy-document.json) as
@@ -159,7 +177,7 @@ has its own version and registry validation. See the
    pinned by `scripts/github-deploy.cjs`. Keep versions 1 and 2 available during
    the transition. The updated wrapper handles their original arguments.
 
-6. After the release workflow reaches `development` and the first approved run
+7. After the release workflow reaches `development` and the first approved run
    completes and passes validation, retire the old release branch/PR path,
    the `RELEASE_IMAGE_PUBLISH` variable and the former `release-images` branch
    access. The new workflow and host need no `production` branch. Treat the old

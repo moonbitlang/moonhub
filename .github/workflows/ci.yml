@@ -177,6 +177,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-vm-runner-${{ github.sha }}
+          overwrite: true
           path: windows-vm-runner.zip
           if-no-files-found: error
           compression-level: 0
@@ -251,6 +252,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos-vm-runner-${{ github.sha }}
+          overwrite: true
           path: macos-vm-runner.tar.gz
           if-no-files-found: error
           compression-level: 0

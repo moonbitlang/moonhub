@@ -374,10 +374,15 @@ test('one approved job publishes tested images, verifies deployment and publishe
   assert.match(releaseWorkflow, /needs: candidate\n    uses: \.\/\.github\/workflows\/ci.yml/);
   assert.match(releaseWorkflow, /needs: \[candidate, checks\][\s\S]*environment: production[\s\S]*contents: write[\s\S]*id-token: write/);
   assert.match(releaseWorkflow, /github-release\.cjs begin[\s\S]*needs\.checks\.outputs\.image-artifact[\s\S]*sha256sum --check --strict[\s\S]*docker load[\s\S]*publish-release-images\.sh[\s\S]*github-deploy\.cjs[\s\S]*test "\$DEPLOYED" = true[\s\S]*mooncakes-release\.sh publish[\s\S]*github-release\.cjs finish/);
+  assert.match(releaseWorkflow, /name: Verify release App credentials[\s\S]*permission-contents: write\n\s+permission-workflows: write[\s\S]*publish-release-images\.sh/);
+  assert.match(releaseWorkflow, /mooncakes-release\.sh publish[\s\S]*id: release-token[\s\S]*permission-contents: write\n\s+permission-workflows: write[\s\S]*GH_TOKEN: \$\{\{ steps\.release-token\.outputs\.token \}\}\n\s+run: node scripts\/github-release\.cjs finish/);
   assert.doesNotMatch(releaseWorkflow + ci, /compare\/|branches\/development|continue-on-error/);
-  assert.doesNotMatch(ci + development, /secrets\.MOONCAKES_CREDENTIALS|id-token: write/);
+  assert.doesNotMatch(ci + development, /secrets\.(MOONCAKES_CREDENTIALS|RELEASE_APP_PRIVATE_KEY)|id-token: write/);
   assert.match(ci, /workflow_call:[\s\S]*jobs\.docker-ssh\.outputs\.image-artifact/);
   assert.match(ci, /Verify Ubuntu and Debian runner tools[\s\S]*docker save[\s\S]*actions\/upload-artifact@/);
+  for (const platform of ['windows', 'macos']) {
+    assert.ok(ci.includes(`name: ${platform}-vm-runner-\${{ github.sha }}\n          overwrite: true`));
+  }
 });
 
 test('release drafts prevent competing publication and retries preserve exact release identity', () => {
