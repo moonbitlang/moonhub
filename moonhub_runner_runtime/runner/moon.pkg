@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/buffer",
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_runner_runtime/runner/platform",
   "hackwaly/moonhub_runner_protocol/pipeline/actions",

@@ -220,6 +220,24 @@ async fn source_bundle_command(
 }
 
 ///|
+async fn run_source_bundle_git(
+  operation : String,
+  args : Array[String],
+  env : Map[String, String],
+) -> Unit {
+  let (code, diagnostic) = source_bundle_command(
+    "git",
+    ["-c", "core.hooksPath=/dev/null", ..args],
+    env,
+  )
+  guard code == 0 else {
+    raise @domain.BadRequest(
+      message=source_git_error(operation, code, diagnostic),
+    )
+  }
+}
+
+///|
 async fn source_bundle(
   root : String,
   repo : @domain.RepoId,
@@ -227,7 +245,10 @@ async fn source_bundle(
   full_history~ : Bool = false,
   expanded_history_limit~ : Int64 = 268435456L,
 ) -> Bytes {
-  let bytes = @async.with_timeout(30000, () => {
+  guard @gitops.valid_commit_sha(sha) else {
+    raise @domain.BadRequest(message="invalid source commit")
+  }
+  let generate : async () -> Bytes = () => {
     let git_dir = @repository.resolve_repository_dir(root, repo)
     let (code, tree) = @gitops.merge_git_command(
       git_dir,
@@ -315,55 +336,31 @@ async fn source_bundle(
         }
       }
     }
-    let stage_names = [
-      "initialize temporary repository", "fetch pinned source", "set source ref",
-    ]
-    let mut stage = 0
-    for
-      args in [
-        ["init", "--bare", "--quiet", repository],
+    run_source_bundle_git(
+      "initialize the temporary bundle repository",
+      ["init", "--bare", "--quiet", "--template=", repository],
+      env,
+    )
+    if full_history {
+      run_source_bundle_git(
+        "fetch pinned source and tags",
         [
-          "--git-dir",
-          repository,
-          "fetch",
-          "--quiet",
-          "--no-tags",
-          ..if full_history {
-            []
-          } else {
-            ["--depth=1"]
-          },
-          "--",
-          git_dir,
-          sha,
-          ..tags,
+          "--git-dir", repository, "fetch", "--quiet", "--no-tags", "--", git_dir,
+          sha, ..tags,
         ],
-        [
-          "--git-dir", repository, "update-ref", "refs/heads/moonhub-source", sha,
-        ],
-      ] {
-      let (code, diagnostic) = source_bundle_command(
-        "git",
-        ["-c", "core.hooksPath=/dev/null", ..args],
         env,
       )
-      guard code == 0 else {
-        let detail = if diagnostic.trim().is_empty() {
-          "no Git diagnostic was produced"
-        } else {
-          diagnostic.trim().to_owned()
-        }
-        raise @domain.BadRequest(
-          message="source bundle preparation failed while attempting to " +
-            stage_names[stage] +
-            " (exit code " +
-            code.to_string() +
-            "): " +
-            detail,
-        )
-      }
-      stage += 1
+    } else {
+      // The temporary repository provides the only ref and treats the pinned
+      // commit as a root. Git can pack its objects directly in a single pass.
+      @fs.write_file(repository + "/shallow", sha + "\n", permission=0o600)
+      env["GIT_OBJECT_DIRECTORY"] = git_dir + "/objects"
     }
+    run_source_bundle_git(
+      "set the pinned source ref",
+      ["--git-dir", repository, "update-ref", "refs/heads/moonhub-source", sha],
+      env,
+    )
     @async.with_task_group(group => {
       let (reader, output) = @process.read_from_process()
       defer reader.close()
@@ -392,33 +389,34 @@ async fn source_bundle(
         stdin=@process.redirect_from_file("/dev/null"),
         stdout=output,
         stderr=error_output,
+        cancel_handler=@process.hard_cancel(),
       )
       let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
-      let data : Array[Byte] = []
-      while reader.read_some(max_len=8192) is Some(chunk) {
+      let data = @buffer.Buffer()
+      while reader.read_some(max_len=65536) is Some(chunk) {
         guard data.length().to_int64() + chunk.length().to_int64() <=
           @protocol.max_source_bytes else {
           raise @domain.BadRequest(message="source bundle exceeds 64 MiB")
         }
-        data.push_iter(chunk.iter())
+        data.write_bytesview(chunk[:])
       }
       let code = process.wait()
-      let diagnostic = diagnostic.wait().trim()
-      let detail = if diagnostic.is_empty() {
-        "no Git diagnostic was produced"
-      } else {
-        diagnostic.to_owned()
-      }
+      let diagnostic = diagnostic.wait()
       guard code == 0 else {
         raise @domain.BadRequest(
-          message="source bundle creation failed (exit code " +
-            code.to_string() +
-            "): " +
-            detail,
+          message=source_git_error("create the source bundle", code, diagnostic),
         )
       }
-      Bytes::from_array(data)
+      data.to_bytes()
     })
-  })
-  bytes
+  }
+  // Leave time for the runner to receive the bundle, or the timeout response.
+  let timeout_seconds = if full_history { 30 } else { 45 }
+  @async.with_timeout(
+    timeout_seconds * 1000,
+    generate,
+    error=@domain.BadRequest(
+      message="source bundle generation timed out after \{timeout_seconds} seconds",
+    ),
+  )
 }

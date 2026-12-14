@@ -159,17 +159,15 @@ async fn fetch_source(
       .replace_all(old="\n", new=" ")
     raise ServiceFailure(response.code, detail)
   }
-  let bytes : Array[Byte] = []
-  while client.read_some(max_len=8192) is Some(chunk) {
+  let bytes = @buffer.Buffer()
+  while client.read_some(max_len=65536) is Some(chunk) {
     guard bytes.length().to_int64() + chunk.length().to_int64() <=
       @protocol.max_source_bytes else {
       raise InvalidResponse
     }
-    for byte in chunk {
-      bytes.push(byte)
-    }
+    bytes.write_bytesview(chunk[:])
   }
-  Bytes::from_array(bytes)
+  bytes.to_bytes()
 }
 
 ///|

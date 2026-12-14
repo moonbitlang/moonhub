@@ -727,3 +727,36 @@ async test "source bundle rejection reports a failed job before executing steps"
     )
   })
 }
+
+///|
+async test "source bundle download timeout is recorded before any workflow step runs" {
+  @test_support.with_runner_workspace((_, launcher, workspace) => {
+    let assignment = {
+      ..test_assignment([test_step("never", "touch executed")]),
+      version: @protocol.remote_assignment_version,
+    }
+    let server = fake_server()
+    let report = execute_assignment(
+      assignment,
+      test_options(launcher, workspace),
+      (operation, body, until) => server.post(operation, body, until),
+      bundle=() => {
+        @async.with_timeout(0, () => {
+          @async.sleep(60000)
+          b""
+        })
+      },
+    )
+    assert_eq(report.conclusion, "failure")
+    assert_true(report.reported)
+    assert_true(report.steps.all(step => step.state == "skipped"))
+    assert_false(@fs.exists(workspace + "/repository/executed"))
+    assert_true(
+      server.logs.any(log => {
+        log.step_id.is_empty() &&
+        log.stream == "stderr" &&
+        log.text.contains("source bundle download timed out")
+      }),
+    )
+  })
+}

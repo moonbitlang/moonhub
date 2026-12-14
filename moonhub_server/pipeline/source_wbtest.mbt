@@ -328,6 +328,16 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     ])
     assert_eq(code, 0)
     assert_eq(parents.text().trim(), run.commit_sha)
+    for commit in [original.commit_sha, unrelated] {
+      let (code, _) = @process.collect_output_merged("git", [
+        "--git-dir",
+        scratch + "/restored.git",
+        "cat-file",
+        "-e",
+        commit,
+      ])
+      assert_true(code != 0)
+    }
     let (code, restored_modules) = @process.collect_output_merged("git", [
       "--git-dir",
       scratch + "/restored.git",

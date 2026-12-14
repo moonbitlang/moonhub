@@ -1070,7 +1070,8 @@ async fn execute_assignment(
             assignment.job.contents_read &&
             bundle is Some(fetch) {
             try {
-              let bytes = @async.with_timeout(30000, fetch)
+              // Include server-side generation and the HTTP body transfer.
+              let bytes = @async.with_timeout(60000, fetch)
               @fs.write_file(
                 scratch + "/source.bundle",
                 bytes,
@@ -1080,6 +1081,12 @@ async fn execute_assignment(
               runtime.prepare_source_git(scratch)
             } catch {
               Stopped(reason) => raise Stopped(reason)
+              @async.TimeoutError => {
+                runtime.upload(
+                  "", "stderr", "runner: source bundle download timed out after 60 seconds\n",
+                )
+                raise Stopped("failure")
+              }
               Rejected(code) if [400, 403, 404, 413, 422].contains(code) => {
                 runtime.upload(
                   "",
