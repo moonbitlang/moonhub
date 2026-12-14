@@ -7,9 +7,10 @@ const releasePattern = /^moonhub-release-([0-9a-f]{40})$/;
 
 function releaseEnvironment(repo, api) {
   const production = api(`${repo}/environments/production`);
-  assert.ok(production.can_admins_bypass === false && production.protection_rules.some(rule =>
-    rule.type === 'required_reviewers' && rule.prevent_self_review === true && rule.reviewers.length > 0),
-  'Configure required production reviewers, prevent self-review, and disable administrator bypass');
+  const reviewers = production.protection_rules.filter(rule => rule.type === 'required_reviewers');
+  assert.ok(production.can_admins_bypass === false && reviewers.length === 1 &&
+    reviewers[0].prevent_self_review === false && reviewers[0].reviewers.length > 0,
+  'Configure required production reviewers, disable prevent-self-review, and disable administrator bypass');
   assert.deepEqual(production.deployment_branch_policy,
     { protected_branches: false, custom_branch_policies: true },
     'Configure an explicit production deployment branch policy');

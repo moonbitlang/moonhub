@@ -372,10 +372,10 @@ test('one approved job publishes tested images, verifies deployment and publishe
   assert.match(releaseWorkflow, /on:\n  workflow_dispatch:\n/);
   assert.match(releaseWorkflow, /GITHUB_REPOSITORY.*moonbitlang\/moonhub.*GITHUB_REF.*refs\/heads\/development/);
   assert.match(releaseWorkflow, /needs: candidate\n    uses: \.\/\.github\/workflows\/ci.yml/);
-  assert.match(releaseWorkflow, /needs: \[candidate, checks\][\s\S]*environment: production[\s\S]*contents: write[\s\S]*id-token: write/);
+  assert.match(releaseWorkflow, /needs: \[candidate, checks\][\s\S]*environment: production\n    permissions:\n      actions: read\n      contents: write\n      id-token: write/);
   assert.match(releaseWorkflow, /github-release\.cjs begin[\s\S]*needs\.checks\.outputs\.image-artifact[\s\S]*sha256sum --check --strict[\s\S]*docker load[\s\S]*publish-release-images\.sh[\s\S]*github-deploy\.cjs[\s\S]*test "\$DEPLOYED" = true[\s\S]*mooncakes-release\.sh publish[\s\S]*github-release\.cjs finish/);
-  assert.match(releaseWorkflow, /name: Verify release App credentials[\s\S]*permission-contents: write\n\s+permission-workflows: write[\s\S]*publish-release-images\.sh/);
-  assert.match(releaseWorkflow, /mooncakes-release\.sh publish[\s\S]*id: release-token[\s\S]*permission-contents: write\n\s+permission-workflows: write[\s\S]*GH_TOKEN: \$\{\{ steps\.release-token\.outputs\.token \}\}\n\s+run: node scripts\/github-release\.cjs finish/);
+  assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}\n\s+run: node scripts\/github-release\.cjs begin/);
+  assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*run: node scripts\/github-release\.cjs finish/);
   assert.doesNotMatch(releaseWorkflow + ci, /compare\/|branches\/development|continue-on-error/);
   assert.doesNotMatch(ci + development, /secrets\.(MOONCAKES_CREDENTIALS|RELEASE_APP_PRIVATE_KEY)|id-token: write/);
   assert.match(ci, /workflow_call:[\s\S]*jobs\.docker-ssh\.outputs\.image-artifact/);
@@ -414,7 +414,7 @@ test('release drafts prevent competing publication and retries preserve exact re
           id: 7,
           can_admins_bypass: false,
           deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
-          protection_rules: review ? [{ type: 'required_reviewers', prevent_self_review: true, reviewers: [{}] }] : [],
+          protection_rules: review ? [{ type: 'required_reviewers', prevent_self_review: false, reviewers: [{}] }] : [],
         };
         if (endpoint.endsWith('/deployment-branch-policies')) return [{ branch_policies: policies }];
         if (endpoint.endsWith('/actions/workflows')) return [{ workflows: [
@@ -450,19 +450,21 @@ test('release drafts prevent competing publication and retries preserve exact re
     });
     run('baseline');
     assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\n`);
-    assert.throws(() => run('begin', { GITHUB_REF: 'refs/heads/topic' }));
-    assert.throws(() => run('begin'), /recorded approval/);
-    approved = true;
-    assert.throws(() => run('begin', { EXPECTED_BASELINE: 'd'.repeat(40) }), /baseline changed/);
     review = false;
-    assert.throws(() => run('baseline'), /required production reviewers/);
+    assert.throws(() => run('baseline'), /disable prevent-self-review/);
     review = true;
+    approved = true;
+    assert.throws(() => run('begin', { GITHUB_REF: 'refs/heads/topic' }));
+    assert.throws(() => run('begin', { EXPECTED_BASELINE: 'd'.repeat(40) }), /baseline changed/);
     policies.push({ name: 'production', type: 'branch' });
     assert.throws(() => run('baseline'), /allow only the development branch/);
     policies.pop();
     oldWorkflow = 'active';
     assert.throws(() => run('baseline'), /Disable the former Production deployment workflow/);
     oldWorkflow = 'disabled_manually';
+    approved = false;
+    assert.throws(() => run('begin'), /recorded approval/);
+    approved = true;
     for (const status of ['queued', 'in_progress', 'waiting']) {
       oldRunStatus = status;
       assert.throws(() => run('baseline'), /Wait for the former Production deployment run 456/);

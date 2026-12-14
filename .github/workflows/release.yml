@@ -74,14 +74,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/github-release.cjs begin
-      - name: Verify release App credentials
-        if: steps.release.outputs.completed != 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
       - name: Require the tested image archive
         if: steps.release.outputs.completed != 'true'
         env:
@@ -141,18 +133,8 @@ jobs:
         env:
           MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
         run: bash deploy/mooncakes-release.sh publish "$EXPECTED_BASELINE"
-      # Deployment can outlast an installation token. Mint a fresh one for tagging.
-      - name: Mint GitHub Release token
-        id: release-token
-        if: steps.release.outputs.completed != 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
       - name: Publish GitHub Release
         if: steps.release.outputs.completed != 'true'
         env:
-          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/github-release.cjs finish

@@ -29,8 +29,8 @@ gh run view "$run_id" --repo "$repo" --json headSha,headBranch,event,jobs,url \
   --jq '{headSha,headBranch,event,url,jobs:[.jobs[]|{name,status,conclusion}]}'
 ```
 
-When `Publish to production` is waiting, a designated reviewer other than the
-triggering user approves using their own `gh` authentication. The review API
+When `Publish to production` is waiting, any user in the configured reviewer
+list, including the workflow trigger user, approves using their own `gh` authentication. The review API
 accepts an OAuth/classic token with the `repo` scope or a fine-grained token with
 Actions read and Deployments write permissions. The query below returns an ID only if this account
 can approve the waiting `production` job. Use the SHA reviewed above in the comment.
@@ -102,15 +102,14 @@ has its own version and registry validation. See the
 
 3. Configure the `production` environment to accept exactly the `development`
    branch, require the release reviewers designated by the repository owner,
-   prevent self-review, and disable administrator bypass. Use a separate identity
-   for dispatch and review. The environment PUT replaces the reviewer settings,
+   allow reviewer self-approval and disable administrator bypass. The environment PUT replaces the reviewer settings,
    so inspect the existing rules and include the full approved reviewer list.
    For example, with a designated GitHub team ID:
 
    ```sh
    gh api "repos/$repo/environments/production"
    jq -n --argjson id "$reviewer_team_id" '{can_admins_bypass:false,
-     prevent_self_review:true, reviewers:[{type:"Team",id:$id}],
+     prevent_self_review:false, reviewers:[{type:"Team",id:$id}],
      deployment_branch_policy:{protected_branches:false,custom_branch_policies:true}}' |
      gh api --method PUT "repos/$repo/environments/production" --input -
    gh api --method POST "repos/$repo/environments/production/deployment-branch-policies" \
@@ -141,23 +140,10 @@ has its own version and registry validation. See the
      --env production < /private/path/mooncakes-credentials.json
    ```
 
-5. Install a dedicated GitHub App on this repository with repository
-   **Contents: Read and write** and **Workflows: Read and write** permissions.
-   GitHub can require the second permission to tag a historical commit after
-   workflow files change on `development`. Store the App client ID and private
-   key in `production`. The approved job verifies these credentials before
-   publishing to ECR and requests a fresh repository-scoped installation token
-   at the end for the tag and Release.
-
-   ```sh
-   gh variable set RELEASE_APP_CLIENT_ID --repo "$repo" --env production --body "$release_app_client_id"
-   gh secret set RELEASE_APP_PRIVATE_KEY --repo "$repo" --env production < "$release_app_key_file"
-   ```
-
-   Create a tag ruleset covering `refs/tags/moonhub-release-*` that restricts
-   updates and deletions, with no bypass actors. Tag creation remains permitted
-   for the publishing App. Published releases also use GitHub's immutable
-   Release setting from step 1.
+5. The release workflow uses the built-in `GITHUB_TOKEN` with Actions read and
+   Contents write permissions. No additional GitHub App credentials are
+   required. Keep GitHub's immutable Release setting enabled as configured in
+   step 1.
 
 6. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
    `/usr/local/sbin/moonhub-github-deploy` with mode `0755`, using an existing
