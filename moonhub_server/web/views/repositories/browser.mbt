@@ -380,9 +380,11 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       (None, None)
     }
     let page = render_commit(
+      access~,
+      pool~,
+      scope~,
       git_dir~,
       asset_path_map~,
-      repo~,
       commit~,
       diff_view~,
       diff_toolbar~,

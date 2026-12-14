@@ -312,3 +312,30 @@ pub fn markdown(
   }
   @moonback.Html::raw(html)
 }
+
+///|
+/// Link local references without interpreting commit messages as Markdown.
+pub fn commit_message(
+  repo : @domain.RepoId,
+  message : String,
+) -> @moonback.Html {
+  Html(b => {
+    for pos = 0, start = 0; pos < message.length(); {
+      if message[pos] is ('#' | '!') &&
+        (
+          pos == 0 ||
+          message[pos - 1] is (' ' | '\n' | '\t' | '(' | '[' | ',' | ':')
+        ) &&
+        markdown_reference_length(message[pos:]) is Some(length) {
+        let kind = if message[pos] == '#' { "issues" } else { "merge-requests" }
+        let number = message[pos + 1:pos + length].to_owned()
+        b <+
+          "\{message[start:pos].to_owned()}<a href=\"\{repo_link(repo)}/\{kind}/\{number}\">\{message[pos:pos + length].to_owned()}</a>"
+        continue pos + length, pos + length
+      }
+      continue pos + 1, start
+    } nobreak {
+      b <+ "\{message[start:].to_owned()}"
+    }
+  })
+}

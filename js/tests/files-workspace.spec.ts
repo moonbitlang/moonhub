@@ -587,3 +587,52 @@ test('inline cards align with each source side and retain editor, menu and nativ
   }
   await page.unrouteAll({ behavior: 'wait' });
 });
+
+test('commit card preserves messages, links and local context on desktop and mobile', async ({ page, context }) => {
+  test.setTimeout(60000);
+  await login(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  for (const [branch, subject, parents] of [
+    ['base', 'Initialize settings', 0], ['merge', 'Merge settings updates', 2], ['update', 'Enable settings for !1', 1],
+  ] as const) {
+    await commit(page, 'settings-' + branch, subject);
+    const sha = new URL(page.url()).pathname.split('/').pop()!;
+    const card = page.locator('.commit-detail');
+    await expect(card.locator('h1')).toHaveText('Commit ' + sha.slice(0, 7));
+    await expect(card.locator('a[href*="/commit/"]')).toHaveCount(parents);
+    await expect(card.getByText('Browse files')).toHaveAttribute('href', '/alice/demo/tree/' + sha);
+    await card.getByRole('button', { name: 'Copy full SHA' }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(sha);
+    await expect(card.locator('.commit-stats')).toContainText('2 files changed');
+    if (branch === 'update') {
+      await expect(card.locator('.commit-text a')).toHaveText(['!1', '#2']);
+      expect(await card.locator('.commit-text').textContent()).toContain('\n\n  Keep defaults');
+      await page.reload();
+      await expect(card.locator('.commit-text')).toContainText(subject);
+    }
+    await expect(page.locator('.filtered-file')).toHaveCount(1);
+    await expect(file(page, 'api_test.mbt').locator('.context-gap')).toHaveCount(0);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.getByRole('button', { name: width === 390 ? 'Unified' : 'Split', exact: true }).click();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await capture(page, branch + '-' + width + '.png');
+    }
+  }
+  const source = file(page, 'settings.txt');
+  const line = (n: number) => source.getByRole('button', { name: 'new line ' + n, exact: true });
+  await source.getByRole('button', { name: 'Expand file down from line 16' }).press('Enter');
+  await expect(line(36)).toBeVisible();
+  await expect(line(37)).toHaveCount(0);
+  await expect(line(9)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await source.getByRole('button', { name: 'Expand file up from line 86' }).click();
+  await expect(line(66)).toBeVisible();
+  await expect(line(36)).toBeVisible();
+  await expect(line(65)).toHaveCount(0);
+  await expect(line(93)).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await source.locator('.context-gap').nth(1).evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await capture(page, 'gap-expanded.png');
+});

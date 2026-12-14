@@ -239,6 +239,6 @@ async test "commit page includes rich diff custom element" {
     assert_true(html.contains("/assets/custom-elements-"))
     assert_true(html.contains("<moonhub-commit-diff>"))
     assert_true(html.contains("<pre data-patch=\"\">diff --git "))
-    assert_true(!html.contains("files changed"))
+    assert_true(html.contains("files changed"))
   })
 }

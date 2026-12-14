@@ -239,7 +239,7 @@ pub async fn commit_workflow_runs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  branch~ : String,
+  branch~ : String = "",
   sha~ : String,
 ) -> Array[CommitWorkflowRun] {
   let scope = @repository.repository_scope(pool, actor, repo)
@@ -251,11 +251,11 @@ pub async fn commit_workflow_runs(
         #|  SELECT number, workflow_name, status, conclusion,
         #|         ROW_NUMBER() OVER (PARTITION BY workflow_path ORDER BY number DESC) AS position
         #|  FROM pipeline_run
-        #|  WHERE repository_id = ? AND source_branch = ? AND commit_sha = ? AND merge_check_id IS NULL
+        #|  WHERE repository_id = ? AND (? = '' OR source_branch = ?) AND commit_sha = ? AND merge_check_id IS NULL
         #|)
         #|SELECT number, workflow_name, status, conclusion FROM runs WHERE position = 1 ORDER BY number DESC
       ),
-      params=[scope.id, branch, sha],
+      params=[scope.id, branch, branch, sha],
     )
     .map(row => {
       number: row.get_name("number"),

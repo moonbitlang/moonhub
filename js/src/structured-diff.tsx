@@ -1000,6 +1000,10 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     setNavigationBusy(true);
     try {
       let index = changeTarget.current ? ordered.findIndex(item => item.file.id === changeTarget.current!.file) : ordered.findIndex(item => item.file.id === active);
+      // A tall commit header can leave the entire file list below the
+      // intersection observer's active band after scrolling back to the top.
+      if (!changeTarget.current && direction > 0 && ordered.length &&
+          (nodes.current.get(ordered[0].file.id)?.getBoundingClientRect().top ?? -1) >= 0) index = 0;
       if (index < 0) index = direction > 0 ? 0 : ordered.length - 1;
       let position = changeTarget.current?.position ?? (direction > 0 ? -1 : Number.MAX_SAFE_INTEGER);
       while (index >= 0 && index < ordered.length) {

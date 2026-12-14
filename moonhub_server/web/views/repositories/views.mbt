@@ -60,29 +60,13 @@ async fn stream_commit_detail(
   b : @moonback.HtmlBuilder,
   git_dir : String,
   commit : String,
-  structured_view~ : @moonback.Html? = None,
 ) -> Unit {
   let args = @gitops.git_args(
     git_dir,
     [
-      "show",
-      "--no-color",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--format=medium",
-      "--diff-algorithm=histogram",
-      "--diff-merges=first-parent",
-      if structured_view is Some(_) {
-        "--no-patch"
-      } else {
-        "--patch"
-      },
-      "--find-renames",
-      "--src-prefix=a/",
-      "--dst-prefix=b/",
-      "--date=iso-strict",
-      commit,
-      "--",
+      "show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", "--diff-algorithm=histogram",
+      "--diff-merges=first-parent", "--patch", "--find-renames", "--src-prefix=a/",
+      "--dst-prefix=b/", "--date=iso-strict", commit, "--",
     ],
     object_mode=RawObjects,
   )
@@ -96,32 +80,11 @@ async fn stream_commit_detail(
       stdout=writer,
       stderr=writer,
     )
-    let summary_text = reader
-      .read_until("\ndiff --git ")
-      .map_or("", summary => summary.trim().to_owned())
-    b <+ "<pre>"
-    let mut header = true
-    for i, line in summary_text.split("\n").collect() {
-      if i > 0 {
-        b <+ "\n"
-      }
-      if line.is_empty() {
-        header = false
-      }
-      if header && line.has_prefix("Date:") {
-        b <+ "Date:   \{@web_ui.timestamp(line[5:].trim().to_owned())}"
-      } else {
-        b <+ "\{line.to_owned()}"
-      }
-    }
-    b <+ "</pre><h2>Changes</h2>"
-    if structured_view is Some(view) {
-      b <+ "\{view}"
-    } else if reader.read_some(max_len=8192) is Some(first_chunk) {
+    if reader.read_some(max_len=8192) is Some(first_chunk) {
       let first_chunk = @moonback.Html::raw_utf8_chunk(
         escape_html_text_chunk(first_chunk),
       )
-      b <+ "<moonhub-commit-diff><pre data-patch>diff --git \{first_chunk}"
+      b <+ "<moonhub-commit-diff><pre data-patch>\{first_chunk}"
       while reader.read_some(max_len=8192) is Some(chunk) {
         let chunk = @moonback.Html::raw_utf8_chunk(
           escape_html_text_chunk(chunk),
@@ -583,32 +546,123 @@ async fn render_commits(
 
 ///|
 async fn render_commit(
+  access~ : @web_context.BrowserAccess,
   diff_view~ : @moonback.Html? = None,
   diff_toolbar~ : @moonback.Html? = None,
   git_dir~ : String,
   asset_path_map~ : Map[String, String],
-  repo~ : @domain.RepoId,
+  pool~ : @database.Database,
+  scope~ : @repository.RepositoryScope,
   commit~ : String,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
-  let _ = @gitops.run_git(
+  let repo = scope.repo
+  let base = @web_ui.repo_link(repo)
+  guard @gitops.commit_at_ref(git_dir, commit, object_mode=RawObjects)
+    is Some(resolved) else {
+    raise @domain.NotFound(message="commit not found")
+  }
+  let output = @gitops.run_git(
     git_dir,
-    ["cat-file", "-e", "\{commit}^{commit}"],
+    [
+      "show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%H%x00%P%x00%an%x00%aI%x00%B%x00",
+      "--numstat", "--find-renames", "--diff-merges=first-parent", resolved, "--",
+    ],
     object_mode=RawObjects,
   ) catch {
     @gitops.GitCommandFailed(_) =>
       raise @domain.NotFound(message="commit not found")
     err => raise err
   }
+  guard output.split("\u0000").collect()
+    is [hash, parents, name, date, message, stats] else {
+    raise @domain.NotFound(message="commit not found")
+  }
+  let sha = hash.to_owned()
+  let short = hash[:7].to_owned()
+  let initial = name
+    .iter()
+    .next()
+    .map(ch => ch.to_string().to_upper())
+    .unwrap_or("?")
+  let mut count = 0
+  let mut additions = 0
+  let mut deletions = 0
+  for line in stats.split("\n") {
+    if line.split("\t").collect() is [added, deleted, ..] {
+      count += 1
+      if added != "-" {
+        additions += @string.parse_int(added)
+        deletions += @string.parse_int(deleted)
+      }
+    }
+  }
+  let branches = @gitops.run_git(
+      git_dir,
+      [
+        "for-each-ref",
+        "--points-at=" + sha,
+        "--format=%(refname:strip=2)",
+        "refs/heads/",
+      ],
+      object_mode=RawObjects,
+    )
+    .split("\n")
+    .filter_map(line => {
+      if line.is_empty() {
+        None
+      } else {
+        Some(line.to_owned())
+      }
+    })
+    .collect()
+  let prs = (access.commit_pull_requests)(scope, sha)
+  let actions = if current_user is Some(actor) {
+    @runtime.commit_workflow_runs(pool, actor, repo, sha~)
+  } else {
+    []
+  }
   @web_ui.layout(
     "\{repo.path()} \{commit}",
     asset_path_map,
     Html(b => {
+      b <+
+        "<section class=\"commit-detail\"><div class=\"commit-title\"><h1>Commit <code>\{short}</code></h1><a class=\"secondary-button\" href=\"\{base}/tree/\{sha}\">Browse files</a></div>"
+      b <+
+        "<div class=\"pr-commit-meta\"><span class=\"pr-commit-avatar\" aria-hidden=\"true\">\{initial}</span><strong>\{name.to_owned()}</strong><span class=\"muted\">authored \{@web_ui.timestamp(date.to_owned(), relative=true)}</span>\{render_commit_actions(repo, actions)}</div>"
+      b <+
+        "<div class=\"commit-card\"><div class=\"commit-text\">\{@web_ui.commit_message(repo, message.to_owned())}</div><div class=\"commit-revisions\"><div>"
+      for branch in branches {
+        b <+
+          "<a href=\"\{base}/tree/\{@web_context.url_escape_path(branch)}\">\{branch}</a>"
+      }
+      for number in prs {
+        b <+
+          "<a href=\"\{base}/merge-requests/\{number.to_string()}\">!\{number.to_string()}</a>"
+      }
+      b <+ "</div><div class=\"pr-commit-actions\">"
+      if parents.is_empty() {
+        b <+ "Root commit"
+      } else {
+        b <+ "\{if parents.contains(" ") { "Parents" } else { "Parent" }}"
+        for parent in parents.split(" ") {
+          b <+
+            "<a class=\"path\" href=\"\{base}/commit/\{parent.to_owned()}\">\{parent[:7].to_owned()}</a>"
+        }
+      }
+      b <+
+        "<span>commit <code title=\"\{sha}\">\{short}</code></span><button type=\"button\" class=\"icon-button\" data-copy-sha=\"\{sha}\" aria-label=\"Copy full SHA\" title=\"Copy full SHA\"><span class=\"ui-icon\" data-icon=\"copy\" aria-hidden=\"true\"></span></button><span class=\"pr-copy-feedback\" role=\"status\"></span></div></div>"
+      b <+
+        "<div class=\"commit-stats\"><strong>\{count.to_string()} \{if count == 1 { "file" } else { "files" }} changed</strong><span class=\"workspace-stats\"><span class=\"additions\">+\{additions.to_string()}</span> <span class=\"deletions\">−\{deletions.to_string()}</span></span></div></div></section>"
       if diff_toolbar is Some(toolbar) {
         b <+ "\{toolbar}"
       }
-      stream_commit_detail(b, git_dir, commit, structured_view=diff_view)
+      if diff_view is Some(view) {
+        b <+ "\{view}"
+      } else {
+        stream_commit_detail(b, git_dir, sha)
+      }
     }),
     head_end=@web_assets.repository_assets_head(asset_path_map, code_view=true),
     header_content=None,

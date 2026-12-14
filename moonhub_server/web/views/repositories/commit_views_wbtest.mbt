@@ -240,7 +240,13 @@ async test "commit changes escape patch content and normalize merge patches" {
           "/alice/demo/commit/\{commit}",
         )
         assert_eq(response.code, 200)
-        assert_true(html.contains("<h2>Changes</h2>"))
+        assert_false(html.contains("<h2>Changes</h2>"))
+        assert_true(html.contains("data-copy-sha=\"\{commit}\""))
+        assert_true(html.contains("/tree/\{commit}"))
+        assert_true(html.contains("/commit/\{original}"))
+        if commit == merged {
+          assert_true(html.contains("/commit/\{source}"))
+        }
         assert_true(
           html.contains(
             "<pre data-patch=\"\">diff --git a/README.md b/README.md",

@@ -23,6 +23,8 @@ pub async fn check_received_ref_rules(@database.Database, @repository.Repository
 
 pub fn closing_issue_numbers(String) -> Array[Int64]
 
+pub async fn commit_pull_requests(@database.Database, @repository.RepositoryScope, String) -> Array[Int64]
+
 pub async fn create_issue(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, String, String, Int64, delegated_token? : String) -> Int64
 
 pub async fn create_merge_request(@database.Database, @repository.RepositoryScope, String, @domain.CurrentUser, String, String, String, String, Bool, issue? : Int64, authorize_checks? : Bool) -> MergeRequest

@@ -92,6 +92,14 @@ try {
   ].join('\n') + '\n';
   const lineLinksCommit = git(['commit-tree', singleTree({ 'line-links.md': lineLinks }), '-p', 'master', '-m', 'Preview source line links']);
   git(['update-ref', 'refs/heads/preview-line-links', lineLinksCommit]);
+  const contextTree = changed => singleTree({
+    'api_test.mbt': 'test "enabled" { assert_true(true) }\n' + (changed ? 'test "disabled" { assert_false(false) }\n' : ''),
+    'settings.txt': Array.from({ length: 120 }, (_, i) => 'setting_' + (i + 1) + ' = ' + (changed && [12, 88].includes(i) ? 'on' : 'off')).join('\n') + '\n',
+  });
+  const first = git(['commit-tree', contextTree(false), '-m', 'Initialize settings']);
+  const update = git(['commit-tree', contextTree(true), '-p', first, '-m', 'Enable settings for !1\n\n  Keep defaults for the remaining settings.\n  See #2 for details.\n\n' + 'This paragraph should wrap naturally on smaller screens while preserving the indentation and blank lines above.']);
+  const merge = git(['commit-tree', contextTree(true), '-p', first, '-p', update, '-m', 'Merge settings updates']);
+  for (const [name, sha] of [['settings-base', first], ['settings-update', update], ['settings-merge', merge]]) git(['update-ref', 'refs/heads/' + name, sha]);
   const stable = 'fn stable() -> Int { 1 }\n';
   const singleBase = git(['commit-tree', singleTree({
     'deleted.mbt': 'fn removed_file() -> Int { 42 }\n',

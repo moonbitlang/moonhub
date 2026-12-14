@@ -92,6 +92,9 @@ let services_module : @moonback.Module = Module(ctx => {
       @identity.get_team_by_name_key(pool, repo.owner) is Some(team) &&
       @identity.can_manage_team(pool, actor, team.id)
     },
+    commit_pull_requests: (scope, sha) => {
+      @collaboration.commit_pull_requests(pool, scope, sha)
+    },
     repository_open_counts: (req, repo) => {
       let scope = @repository.readable_repository_scope(
         pool,

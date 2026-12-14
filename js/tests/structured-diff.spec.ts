@@ -921,6 +921,8 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
   await expect(filtered.locator('table')).toHaveCount(0);
   await page.getByLabel('Ignore tests', { exact: true }).uncheck();
   await expect(filtered.locator('table.single-side.new')).toContainText('assert_true');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.locator('.structured-file').first()).toBeInViewport();
   await page.getByRole('button', { name: 'Next change', exact: true }).click();
   await expect(page.locator('[data-change]:focus')).toHaveCount(1);
   await page.getByRole('button', { name: 'Previous change', exact: true }).click();

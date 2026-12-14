@@ -18,7 +18,7 @@ pub async fn cancel_run_in_transaction(@database.DbTransaction, Int64, now? : In
 
 pub async fn check_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64) -> CheckRunPage
 
-pub async fn commit_workflow_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, branch~ : String, sha~ : String) -> Array[CommitWorkflowRun]
+pub async fn commit_workflow_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, branch? : String, sha~ : String) -> Array[CommitWorkflowRun]
 
 pub async fn delete_secret(@database.Database, @domain.CurrentUser, @domain.RepoId, String, Int64) -> Unit
 
