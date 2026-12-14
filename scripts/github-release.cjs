@@ -5,6 +5,25 @@ const { appendFileSync } = require('node:fs');
 const commitPattern = /^[0-9a-f]{40}$/;
 const releasePattern = /^moonhub-release-([0-9a-f]{40})$/;
 
+function releaseEnvironment(repo, api) {
+  const production = api(`${repo}/environments/production`);
+  assert.ok(production.can_admins_bypass === false && production.protection_rules.some(rule =>
+    rule.type === 'required_reviewers' && rule.prevent_self_review === true && rule.reviewers.length > 0),
+  'Configure required production reviewers, prevent self-review, and disable administrator bypass');
+  assert.deepEqual(production.deployment_branch_policy,
+    { protected_branches: false, custom_branch_policies: true },
+    'Configure an explicit production deployment branch policy');
+  const policies = api(`${repo}/environments/production/deployment-branch-policies`, { paginate: true });
+  assert.deepEqual(policies.flatMap(page => page.branch_policies.map(({ name, type }) => ({ name, type }))),
+    [{ name: 'development', type: 'branch' }], 'The production environment must allow only the development branch');
+  const workflows = api(`${repo}/actions/workflows`, { paginate: true });
+  assert.ok(!workflows.some(page => page.workflows.some(workflow =>
+    workflow.path === '.github/workflows/production-deploy.yml' &&
+    !['disabled_manually', 'deleted'].includes(workflow.state))),
+  'Disable the former Production deployment workflow before releasing');
+  return production.id;
+}
+
 function githubApi(endpoint, { method = 'GET', body, paginate = false } = {}) {
   const args = ['api', '--method', method, endpoint];
   if (body) args.push('--input', '-');
@@ -26,26 +45,38 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   const releases = api(`${repo}/releases`, { paginate: true }).flat()
     .filter(entry => releasePattern.test(entry.tag_name));
   const published = releases.filter(entry => !entry.draft && !entry.prerelease)
-    .sort((a, b) => b.published_at.localeCompare(a.published_at));
+    .sort((a, b) => b.published_at.localeCompare(a.published_at) || b.id - a.id);
+  const requireImmutable = entry => assert.equal(entry.immutable, true,
+    `Release ${entry.tag_name} is mutable. Enable immutable Releases and repair the release record.`);
   const checkTag = expected => {
-    const target = api(`${repo}/commits/moonhub-release-${expected}`).sha;
-    assert.equal(target, expected, 'The published release tag points to a different commit');
-    return target;
+    const target = api(`${repo}/git/ref/tags/moonhub-release-${expected}`).object;
+    assert.equal(target.type, 'commit', 'Expected a lightweight release tag');
+    assert.equal(target.sha, expected, 'The release tag points to a different commit');
+    return target.sha;
   };
   const output = (key, value) => appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
 
-  if (mode === 'begin') {
-    const production = api(`${repo}/environments/production`);
-    assert.ok(production.can_admins_bypass === false && production.protection_rules.some(rule =>
-      rule.type === 'required_reviewers' && rule.prevent_self_review === true && rule.reviewers.length > 0),
-    'Configure required production reviewers, prevent self-review, and disable administrator bypass');
-    if (published.some(entry => entry.tag_name === tag)) {
+  if (mode !== 'finish') {
+    const environmentId = releaseEnvironment(repo, api);
+    if (mode === 'begin') {
+      assert.match(env.GITHUB_RUN_ID || '', /^[1-9][0-9]*$/, 'Expected a GitHub Actions run ID');
+      const reviews = api(`${repo}/actions/runs/${env.GITHUB_RUN_ID}/approvals`);
+      assert.ok(reviews.some(review => review.state === 'approved' &&
+        review.environments.some(environment => environment.id === environmentId)),
+      'This run needs a recorded approval for the production environment');
+    }
+  }
+  const completed = published.find(entry => entry.tag_name === tag);
+  if (completed) {
+    requireImmutable(completed);
+    if (mode === 'begin') {
       checkTag(sha);
       output('completed', true);
       log(`Release ${tag} is already published`);
       return;
     }
   }
+  if (published.length) requireImmutable(published[0]);
   const baseline = published.length ? checkTag(releasePattern.exec(published[0].tag_name)[1]) : env.RELEASE_BASELINE_SHA;
   assert.match(baseline || '', commitPattern, 'Set RELEASE_BASELINE_SHA to the last verified production deployment');
   if (mode === 'baseline') {
@@ -84,6 +115,7 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
     body: { draft: false, make_latest: 'true', body: `Production deployment verified for ${sha}.\n\nRelease workflow: ${run}` },
   });
   assert.equal(publishedRelease.draft, false);
+  requireImmutable(publishedRelease);
   log(publishedRelease.html_url);
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `[Published ${tag}](${publishedRelease.html_url})\n`);
 }

@@ -15,6 +15,9 @@ jobs:
     name: Select release baseline
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       baseline: ${{ steps.baseline.outputs.sha }}
     steps:

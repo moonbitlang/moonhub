@@ -24,7 +24,7 @@ release.yml --branch development --event workflow_dispatch` to find your run.
 Inspect the candidate SHA and CI results before approving:
 
 ```sh
-run_id=<run-id>
+run_id='REPLACE_WITH_RUN_ID'
 gh run view "$run_id" --repo "$repo" --json headSha,headBranch,event,jobs,url \
   --jq '{headSha,headBranch,event,url,jobs:[.jobs[]|{name,status,conclusion}]}'
 ```
@@ -36,7 +36,7 @@ Actions read and Deployments write permissions. The query below returns an ID on
 can approve the waiting `production` job. Use the SHA reviewed above in the comment.
 
 ```sh
-candidate=<reviewed-full-sha>
+candidate='REPLACE_WITH_REVIEWED_FULL_SHA'
 pending="repos/$repo/actions/runs/$run_id/pending_deployments"
 environment_id=$(gh api "$pending" --jq \
   '.[] | select(.environment.name == "production" and .current_user_can_approve) | .environment.id')
@@ -53,7 +53,7 @@ Monitor the approved run and verify the deployment and Release:
 ```sh
 gh run watch "$run_id" --repo "$repo" --exit-status
 gh run view "$run_id" --repo "$repo" --log | grep -F "MOONHUB_DEPLOY_OK:$candidate"
-gh api "repos/$repo/commits/moonhub-release-$candidate" --jq '.sha'
+gh api "repos/$repo/git/ref/tags/moonhub-release-$candidate" --jq '.object.sha'
 gh release view "moonhub-release-$candidate" --repo "$repo" \
   --json isDraft,isImmutable,tagName,url
 ```
@@ -82,7 +82,19 @@ has its own version and registry validation. See the
    gh api "repos/$repo/immutable-releases" --jq '.enabled'
    ```
 
-2. Configure the `production` environment to accept exactly the `development`
+2. Disable the former production push workflow and wait for any existing
+   deployments to reach a terminal state, including their SSM commands. The
+   workflow file still exists on the old branch even after the migration PR is
+   merged. Disable it by ID before or during the cutover:
+
+   ```sh
+   gh workflow disable 432450532 --repo "$repo"
+   gh api "repos/$repo/actions/workflows/432450532" --jq '.state'
+   gh run list --repo "$repo" --workflow 432450532 --limit 20 \
+     --json status,databaseId,url --jq '.[] | select(.status != "completed")'
+   ```
+
+3. Configure the `production` environment to accept exactly the `development`
    branch, require the release reviewers designated by the repository owner,
    prevent self-review, and disable administrator bypass. Use a separate identity
    for dispatch and review. The environment PUT replaces the reviewer settings,
@@ -104,15 +116,15 @@ has its own version and registry validation. See the
    --method DELETE "repos/$repo/environments/production/deployment-branch-policies/$policy_id"`.
    Check the final branch policy and reviewer settings with the GET endpoints.
 
-3. Copy `AWS_RELEASE_IMAGE_ROLE_ARN` and `RELEASE_ECR_PREFIX` from `release-images`
+4. Copy `AWS_RELEASE_IMAGE_ROLE_ARN` and `RELEASE_ECR_PREFIX` from `release-images`
    into the `production` environment using `gh variable set --env production`.
    Keep the ECR publishing and deployment IAM roles separate. The ECR role's
    OIDC trust must include `repo:moonbitlang/moonhub:environment:production` with
    audience `sts.amazonaws.com`, while its permissions remain scoped to the ECR
-   release repositories. Inspect and update the trust with `aws iam get-role`
-   and `aws iam update-assume-role-policy --policy-document file://...`. Remove
-   the old `release-images` subject when retiring the old path. The existing
-   deployment role already uses the `production` subject.
+   release repositories. Inspect the trust with `aws iam get-role` and replace
+   the old `release-images` subject with the `production` subject using
+   `aws iam update-assume-role-policy --policy-document file://...` before the
+   first release. The deployment role already uses the `production` subject.
 
    The `production` environment also holds `MOONCAKES_CREDENTIALS`. Use the
    complete credentials file for an account authorized to publish all five
@@ -123,7 +135,7 @@ has its own version and registry validation. See the
      --env production < /private/path/mooncakes-credentials.json
    ```
 
-4. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
+5. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
    `/usr/local/sbin/moonhub-github-deploy` with mode `0755`, using an existing
    authorized SSM session or Run Command. Compare its checksum with the reviewed
    file. Publish [the tracked SSM document](github-deploy-document.json) as
@@ -141,8 +153,8 @@ has its own version and registry validation. See the
    pinned by `scripts/github-deploy.cjs`. Keep versions 1 and 2 available during
    the transition. The updated wrapper handles their original arguments.
 
-5. After the release workflow reaches `development` and the first approved run
-   completes and passes validation, retire the old release branch/PR workflows,
+6. After the release workflow reaches `development` and the first approved run
+   completes and passes validation, retire the old release branch/PR path,
    the `RELEASE_IMAGE_PUBLISH` variable and the former `release-images` branch
    access. The new workflow and host need no `production` branch. Treat the old
    ref as recovery information until the first release and its retry path have
@@ -265,6 +277,11 @@ To stop future deployments, run `gh workflow disable release.yml --repo "$repo"`
 For rollback, use the matching Web/controller backups described in
 [production.md](production.md). Resolve any pending draft and partial registry
 publication before starting a different release.
+
+If the final step reports a mutable Release, enable immutable releases and
+remove only the failed, mutable release record while retaining its exact tag.
+Then rerun the original workflow to recheck deployment and republish the record.
+The previous successful Release remains the version baseline.
 
 Local clones use GitHub as their development remote. The production checkout
 fetches GitHub with its host-only read key. Retiring the outbound mirror must

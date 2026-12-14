@@ -391,29 +391,44 @@ test('release drafts prevent competing publication and retries preserve exact re
     const tags = new Map();
     const writes = [];
     let review = true;
+    let approved = false;
+    let immutable = true;
+    let oldWorkflow = 'disabled_manually';
+    const policies = [{ name: 'development', type: 'branch' }];
     const run = (mode, overrides = {}) => release(mode, {
       env: { GITHUB_REPOSITORY: 'moonbitlang/moonhub', GITHUB_REF: 'refs/heads/development',
-        GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: sha, GITHUB_OUTPUT: output,
+        GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: sha, GITHUB_OUTPUT: output, GITHUB_RUN_ID: '123',
         RELEASE_BASELINE_SHA: baseline, EXPECTED_BASELINE: baseline, ...overrides },
       git: (command, args) => assert.deepEqual([command, ...args], ['git', 'merge-base', '--is-ancestor', baseline, overrides.GITHUB_SHA || sha]),
       log: () => {},
       api: (endpoint, { method = 'GET', body } = {}) => {
         if (method !== 'GET') writes.push(method);
         if (endpoint.endsWith('/environments/production')) return {
+          id: 7,
           can_admins_bypass: false,
+          deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
           protection_rules: review ? [{ type: 'required_reviewers', prevent_self_review: true, reviewers: [{}] }] : [],
         };
+        if (endpoint.endsWith('/deployment-branch-policies')) return [{ branch_policies: policies }];
+        if (endpoint.endsWith('/actions/workflows')) return [{ workflows: [
+          { path: '.github/workflows/production-deploy.yml', state: oldWorkflow },
+        ] }];
+        if (endpoint.endsWith('/actions/runs/123/approvals')) return [
+          { state: 'approved', environments: [{ id: approved ? 7 : 8 }] },
+        ];
         if (endpoint.endsWith('/releases') && method === 'GET') return [releases];
         if (endpoint.endsWith('/releases') && method === 'POST') {
           releases.push({ ...body, id: 1 });
           return releases[0];
         }
         if (endpoint.endsWith('/releases/1') && method === 'PATCH') {
-          Object.assign(releases[0], body, { published_at: '2026-12-13T00:00:00Z' });
+          Object.assign(releases[0], body, { immutable, published_at: '2026-12-13T00:00:00Z' });
           return releases[0];
         }
         if (endpoint.includes('/git/matching-refs/tags/')) return Array.from(tags.keys(), name => ({ ref: `refs/tags/${name}` }));
-        if (endpoint.includes('/commits/')) return { sha: tags.get(endpoint.split('/').at(-1)) };
+        if (endpoint.includes('/git/ref/tags/')) {
+          return { object: { type: 'commit', sha: tags.get(endpoint.split('/').at(-1)) } };
+        }
         if (endpoint.endsWith('/git/refs') && method === 'POST') {
           tags.set(body.ref.split('/').at(-1), body.sha);
           return body;
@@ -424,11 +439,19 @@ test('release drafts prevent competing publication and retries preserve exact re
     run('baseline');
     assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\n`);
     assert.throws(() => run('begin', { GITHUB_REF: 'refs/heads/topic' }));
+    assert.throws(() => run('begin'), /recorded approval/);
+    approved = true;
     assert.throws(() => run('begin', { EXPECTED_BASELINE: 'd'.repeat(40) }), /baseline changed/);
     review = false;
-    assert.throws(() => run('begin'), /required production reviewers/);
-    assert.deepEqual(writes, []);
+    assert.throws(() => run('baseline'), /required production reviewers/);
     review = true;
+    policies.push({ name: 'production', type: 'branch' });
+    assert.throws(() => run('baseline'), /allow only the development branch/);
+    policies.pop();
+    oldWorkflow = 'active';
+    assert.throws(() => run('baseline'), /Disable the former Production deployment workflow/);
+    oldWorkflow = 'disabled_manually';
+    assert.deepEqual(writes, []);
     run('begin');
     run('begin');
     assert.deepEqual(writes, ['POST']);
@@ -439,11 +462,17 @@ test('release drafts prevent competing publication and retries preserve exact re
     assert.throws(() => run('finish'), /different commit/);
     assert.ok(releases[0].draft);
     tags.delete(tag);
+    immutable = false;
+    assert.throws(() => run('finish'), /is mutable/);
+    assert.throws(() => run('begin'), /is mutable/);
+    assert.throws(() => run('baseline'), /is mutable/);
+    releases[0].draft = true;
+    immutable = true;
     run('finish');
     assert.equal(tags.get(tag), sha);
     assert.equal(releases[0].draft, false);
     run('begin');
-    assert.deepEqual(writes, ['POST', 'POST', 'PATCH']);
+    assert.deepEqual(writes, ['POST', 'POST', 'PATCH', 'PATCH']);
     assert.match(fs.readFileSync(output, 'utf8'), /completed=true/);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });

@@ -73,7 +73,9 @@ test('only an SSM health verification marker enables downstream publication', as
   }
 });
 
-for (const reply of [{ Status: 'Failed', ResponseCode: 9 }, { Status: 'TimedOut' }, { Status: 'Success', StandardOutputContent: 'build started' }]) {
+for (const reply of [{ Status: 'Failed', ResponseCode: 9 }, { Status: 'TimedOut' },
+  { Status: 'Success', StandardOutputContent: 'build started' },
+  { Status: 'Success', StandardOutputContent: `expected MOONHUB_DEPLOY_OK:${revision}` }]) {
   test(`SSM propagates failure or missing verification: ${JSON.stringify(reply)}`, async () => {
     await assert.rejects(deploy({ env, sleep: async () => {}, log: () => {}, aws: args =>
       args[1] === 'send-command' ? { Command: { CommandId: 'command-1' } } : reply }));
