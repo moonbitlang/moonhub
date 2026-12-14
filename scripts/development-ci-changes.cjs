@@ -35,8 +35,8 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
     'management.mbt', 'management_wbtest.mbt', 'provider_cli.mbt', 'provider_cli_wbtest.mbt',
     'ssh.mbt', 'ssh_wbtest.mbt', 'moonhub.mbt', 'moonhub_wbtest.mbt', 'moon.pkg', 'moon.pkg.json',
   ];
-  const postgresDirectories = ['database/', 'db/'];
-  const frontendDirectories = ['js/', 'web/', 'assets/'];
+  const postgresDirectories = ['moonhub_server/database/', 'database/', 'db/'];
+  const frontendDirectories = ['moonhub_server/web/', 'js/', 'web/', 'assets/'];
   const frontendWorkflow = ['.github/workflows/frontend-checks.yml'];
   const managedImageDirectories = [
     'deploy/', 'moonhub_runner/', 'moonhub_runner_runtime/', 'moonhub_runner_protocol/', 'moonhub_shared/',

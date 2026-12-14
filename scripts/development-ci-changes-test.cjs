@@ -48,6 +48,21 @@ test('source areas select only their related jobs', () => {
   });
 });
 
+test('server database changes run Linux and PostgreSQL', () => {
+  assert.deepEqual(classifyChangedFiles(['moonhub_server/database/postgres.mbt']), {
+    linux: true, postgres: true, frontend: false, managedImages: false,
+  });
+});
+
+test('server Web changes run Linux and frontend checks without matching webhooks', () => {
+  assert.deepEqual(classifyChangedFiles(['moonhub_server/web/views/repositories/browser.mbt']), {
+    linux: true, postgres: false, frontend: true, managedImages: false,
+  });
+  assert.deepEqual(classifyChangedFiles(['moonhub_server/webhooks/moon.pkg']), {
+    linux: true, postgres: false, frontend: false, managedImages: false,
+  });
+});
+
 test('dependency changes in moon.mod run all consumers', () => {
   assert.deepEqual(classifyChangedFiles(['moon.mod'], { moonModDependencyChange: true }), {
     linux: true, postgres: true, frontend: true, managedImages: true,
