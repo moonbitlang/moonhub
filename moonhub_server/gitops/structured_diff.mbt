@@ -273,14 +273,19 @@ pub async fn commit_comparison(
       parents.get(1)
     }
   }
-  let base = if parent is Some(sha) {
+  (comparison_base(commit, parent), commit)
+}
+
+///|
+// The empty tree is the hash of "tree 0\0" in the repository's object format.
+fn comparison_base(commit : String, parent : String?) -> String {
+  if parent is Some(sha) {
     sha
+  } else if commit.length() == 64 {
+    "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
   } else {
-    merge_git(git_dir, ["hash-object", "-t", "tree", "--stdin"])
-    .trim()
-    .to_owned()
+    "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
   }
-  (base, commit)
 }
 
 ///|

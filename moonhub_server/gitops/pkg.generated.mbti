@@ -126,6 +126,18 @@ pub struct BrowseRevision {
   link_rev : String
 }
 
+pub struct CommitDetail {
+  sha : String
+  base_sha : String
+  parents : Array[String]
+  author : String
+  date : String
+  message : String
+  message_truncated : Bool
+  branches : Array[String]
+  branches_truncated : Bool
+}
+
 pub struct CommitInfo {
   hash : String
   subject : String
@@ -293,6 +305,7 @@ pub struct TreeHistory {
 }
 pub fn TreeHistory::cached_count(Self, Int64, String) -> Int64?
 pub fn TreeHistory::cached_history(Self, Int64, String, String) -> PathHistory
+pub async fn TreeHistory::commit_detail(Self, String, String) -> CommitDetail
 pub async fn TreeHistory::count(Self, Int64, String, String) -> Int64
 pub async fn TreeHistory::directory(Self, Int64, String, String, String, deferred? : Bool) -> Array[TreeEntry]
 pub async fn TreeHistory::files(Self, Int64, String, String) -> (Array[String], Bool)

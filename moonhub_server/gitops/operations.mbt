@@ -332,32 +332,10 @@ async fn revision_commit_metadata(
         while reader.read_some(max_len=8192) is Some(chunk) {
           for byte in chunk {
             if byte == 0 {
-              let mut end = bytes.length()
-              // A preview may end inside a multibyte scalar; omit the incomplete
-              // trailing scalar instead of emitting a replacement character.
-              if discarded {
-                let mut leading = end - 1
-                while leading > 0 &&
-                      bytes[leading] >= 0x80 &&
-                      bytes[leading] < 0xc0 {
-                  leading -= 1
-                }
-                if leading >= 0 {
-                  let expected = if bytes[leading] >= 0xf0 {
-                    4
-                  } else if bytes[leading] >= 0xe0 {
-                    3
-                  } else if bytes[leading] >= 0xc0 {
-                    2
-                  } else {
-                    1
-                  }
-                  if end - leading < expected {
-                    end = leading
-                  }
-                }
-              }
-              let value = @utf8.decode_lossy(Bytes::from_array(bytes)[:end])
+              let value = decode_git_preview(
+                Bytes::from_array(bytes),
+                discarded,
+              )
               fields.push(if discarded { value + "…" } else { value })
               bytes.clear()
               discarded = false
@@ -641,4 +619,29 @@ pub async fn saved_merge_tree(git_dir : String, revision : Revision) -> String {
     )
   }
   tree
+}
+
+///|
+// Bounded Git previews can end in the middle of a UTF-8 scalar.
+fn decode_git_preview(bytes : Bytes, truncated : Bool) -> String {
+  let end = bytes.length()
+  if truncated && end > 0 {
+    let mut leading = end - 1
+    while leading > 0 && bytes[leading] >= 0x80 && bytes[leading] < 0xc0 {
+      leading -= 1
+    }
+    let expected = if bytes[leading] >= 0xf0 {
+      4
+    } else if bytes[leading] >= 0xe0 {
+      3
+    } else if bytes[leading] >= 0xc0 {
+      2
+    } else {
+      1
+    }
+    if end - leading < expected {
+      return @utf8.decode_lossy(bytes[:leading])
+    }
+  }
+  @utf8.decode_lossy(bytes)
 }
