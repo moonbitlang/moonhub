@@ -242,7 +242,7 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
 }
 
 ///|
-async test "checkout grant rejection fails the step and records the HTTP status" {
+async test "a source grant rejection does not fail skipped checkout or an unrelated action" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let assignment = {
       ..test_assignment([
@@ -250,7 +250,17 @@ async test "checkout grant rejection fails the step and records the HTTP status"
           ..test_step("checkout", "", shell=""),
           uses: "actions/checkout@v5",
           remote: true,
+          templates: { "if": "false" },
         },
+        test_step(
+          "prepare",
+          (
+            #|mkdir fixture
+            #|printf '%s\n' 'runs: {using: node24, main: main.cjs}' > fixture/action.yml
+            #|printf '%s\n' 'console.log("local action ran")' > fixture/main.cjs
+          ),
+        ),
+        { ..test_step("local", "", shell=""), uses: "./fixture", remote: true, },
       ]),
       version: @protocol.remote_assignment_version,
     }
@@ -271,13 +281,14 @@ async test "checkout grant rejection fails the step and records the HTTP status"
       action_node=node.text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
-    assert_eq(report.conclusion, "failure")
+    assert_eq(report.conclusion, "success")
     assert_true(report.reported)
-    assert_eq(report.steps[0].state, "failure")
+    assert_eq(report.steps.map(step => step.state), [
+      "skipped", "success", "success",
+    ])
     assert_true(
       server.logs.any(log => {
-        log.step_id == "checkout" &&
-        log.text.contains("Git source grant failed (HTTP 403)")
+        log.step_id == "local" && log.text.contains("local action ran")
       }),
     )
   })

@@ -103,6 +103,7 @@ export class ActionRuntime {
     this.dependency = process.env.MOONHUB_ACTION_DEPENDENCY_TOKEN ? new DependencyClient(config, process.env.MOONHUB_ACTION_DEPENDENCY_TOKEN, process.env.MOONHUB_ACTION_DEPENDENCY_URL, adapters.dependencyFetch) : null;
     if (this.dependency && !this.state.masks.includes(this.dependency.token)) this.state.masks.push(this.dependency.token);
     this.sourceToken = process.env.MOONHUB_ACTION_SOURCE_TOKEN;
+    this.sourceError = process.env.MOONHUB_ACTION_SOURCE_ERROR;
     if (this.sourceToken) {
       if (!/^[a-f0-9]{64}$/.test(this.sourceToken) || !/^[1-9][0-9]*$/.test(config.attempt_id)) throw new Error('Invalid Git source grant');
       const encoded = Buffer.from(`x-access-token:${this.sourceToken}`).toString('base64');
@@ -287,7 +288,6 @@ export class ActionRuntime {
     const primary = (inputs.repository || this.config.repository) === this.config.repository;
     if (checkout) {
       if (managedCheckout && this.config.contents_read === false) throw new Error('Job permissions deny contents access');
-      if (managedCheckout && !this.sourceToken && !this.dependency) throw new Error('Git checkout requires a MoonHub source grant');
       inputs = { ...inputs, 'persist-credentials': 'false', 'fetch-depth': inputs['fetch-depth']?.trim() };
       const repository = inputs.repository || this.config.repository;
       // Checkout uses the runtime origin. Keep the scoped Git authorization
@@ -337,7 +337,9 @@ export class ActionRuntime {
       sourceEnvironment(env, source, this.config);
       if (lfs) gitSetting(env, 'lfs.url', pathToFileURL(source.git).href);
     } else if (managedCheckout && primary) {
-      if (!this.sourceToken) throw new Error('Missing Git source grant');
+      if (!this.sourceToken) {
+        throw new Error(this.sourceError ? `Git source grant failed (${this.sourceError})` : 'Missing Git source grant');
+      }
       const origin = `${this.config.server}/${this.config.repository}`;
       const target = `${this.config.server}/-/ci-source/${this.config.attempt_id}/${this.config.repository}.git`;
       gitSetting(env, `url.${target}.insteadOf`, origin);

@@ -165,38 +165,44 @@ async fn Runtime::execute_action_runtime(
     step.remote &&
     self.assignment.job.contents_read &&
     self.source_runtime is Some(fetch) {
-    let grant = @async.with_timeout(Int32::min(timeout, 10000), () => {
-      fetch({ version: 1, execution_id: self.execution_id, })
-    }) catch {
+    let grant = Some(
+      @async.with_timeout(Int32::min(timeout, 10000), () => {
+        fetch({ version: 1, execution_id: self.execution_id, })
+      }),
+    ) catch {
       err if @async.is_being_cancelled() => raise err
       err => {
+        if err is Rejected(401 | 409) {
+          self.upload(
+            step.id,
+            "stderr",
+            "runner: Git source execution is no longer authorized\n",
+          )
+          raise Stopped("lost")
+        }
         let detail = match err {
           Rejected(code) => "HTTP \{code}"
           @async.TimeoutError => "request timed out"
+          InvalidResponse => "invalid response"
           _ => "request failed"
         }
-        self.upload(
-          step.id,
-          "stderr",
-          "runner: Git source grant failed (\{detail})\n",
-        )
-        if err is Rejected(401 | 409) {
-          raise Stopped("lost")
-        }
-        return 1
+        // The action runtime evaluates conditions and uses the grant only
+        // when a primary shallow checkout actually runs.
+        env["MOONHUB_ACTION_SOURCE_ERROR"] = detail
+        None
       }
     }
     self.check_live()
-    guard grant.token.length() == 64 &&
-      grant.token.iter().all(c => c.is_ascii_digit() || ('a' <= c && c <= 'f')) else {
-      self.upload(
-        step.id,
-        "stderr",
-        "runner: invalid Git source grant response\n",
-      )
-      return 1
+    if grant is Some(grant) {
+      if grant.token.length() == 64 &&
+        grant.token
+        .iter()
+        .all(c => c.is_ascii_digit() || ('a' <= c && c <= 'f')) {
+        env["MOONHUB_ACTION_SOURCE_TOKEN"] = grant.token
+      } else {
+        env["MOONHUB_ACTION_SOURCE_ERROR"] = "invalid response"
+      }
     }
-    env["MOONHUB_ACTION_SOURCE_TOKEN"] = grant.token
   }
   if self.assignment.job.api_permissions != 0 {
     guard self.api is Some(fetch) else {

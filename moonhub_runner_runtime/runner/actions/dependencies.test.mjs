@@ -172,6 +172,20 @@ test('primary checkout retains captured branches and keeps non-branch events pin
   }
 });
 
+test('shallow checkout reports the source grant error only when it needs the grant', async t => {
+  const { config } = await fixture(t);
+  const runtime = new ActionRuntime(config);
+  runtime.sourceError = 'HTTP 403';
+  const action = { repository: 'actions/checkout', directory: config.temp };
+  const metadata = { runs: { using: 'node24', main: 'checkout.cjs' } };
+  await fs.writeFile(path.join(config.temp, 'checkout.cjs'), '');
+  runtime.process = async () => 0;
+  const checkout = inputs => runtime.javascript(action, metadata, inputs, {}, runtime.context(), {}, 'main');
+  await assert.rejects(checkout({}), /Git source grant failed \(HTTP 403\)/);
+  runtime.dependency = { source: async () => ({ repository: config.repository, git: path.join(config.temp, 'source.git') }) };
+  assert.equal((await checkout({ 'fetch-depth': '0' })).code, 0);
+});
+
 test('Git push credentials are URL scoped and invocation files disappear after success and failure', async t => {
   const { config } = await fixture(t);
   const runtime = new ActionRuntime({ ...config, api_permissions: 3 });
