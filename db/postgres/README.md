@@ -59,9 +59,10 @@ Run the PostgreSQL integration checks with `bash scripts/postgres-backend-test.s
    SQLite writers, including Web, SSH and Git hooks. Keep a full backup of the
    deployment and its Git and file stores. Create a consistent SQLite snapshot
    using SQLite's backup command. The importer accepts schemas 72 through 74
-   and creates schema 74. Versions 73 and 74 only added indexes. If the deployed
-   SQLite schema is earlier than 72, upgrade a separate copy with the matching
-   MoonHub initializer before importing it.
+   and creates schema 75. Versions 73 and 74 only added indexes, and 75 adds
+   token permission sets. If the deployed SQLite schema is earlier than 72,
+   upgrade a separate copy with the matching MoonHub initializer before
+   importing it.
 2. Create an empty PostgreSQL database owned by the MoonHub database role.
    Leave Web and SSH stopped until the migration commits. From the checkout,
    with Node.js 24 and the destination configuration above, run:

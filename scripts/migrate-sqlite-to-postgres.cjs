@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openPostgres } = require('../deploy/postgres-client.cjs');
 
-const schemaVersion = 74n;
+const schemaVersion = 75n;
 const schemaDir = path.join(__dirname, '../db/postgres');
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
 
@@ -24,10 +24,14 @@ function valueForPostgres(value, type) {
   throw new Error('value does not match the target PostgreSQL type ' + type);
 }
 
-async function copyTable(sqlite, pg, name, columns) {
+async function copyTable(sqlite, pg, name, columns, sourceVersion) {
   const table = quote(name);
   const names = columns.map(column => quote(column.column_name)).join(', ');
-  const select = statement(sqlite, `SELECT ${names} FROM ${table}`);
+  const sourceColumns = columns.map(({ column_name }) =>
+    name === 'access_token' && column_name === 'permission_set' && sourceVersion < 75n
+      ? 'NULL'
+      : quote(column_name));
+  const select = statement(sqlite, `SELECT ${sourceColumns.join(', ')} FROM ${table}`);
   select.setReturnArrays(true);
   const batch = [];
   let bytes = 0;
@@ -88,9 +92,9 @@ async function migrate(snapshot, config) {
   try {
     sqlite.exec('BEGIN');
     const version = statement(sqlite, 'PRAGMA user_version').get().user_version;
-    // Versions 73 and 74 only add indexes. PostgreSQL builds them after loading.
-    if (![72n, 73n, schemaVersion].includes(version)) {
-      throw new Error(`expected SQLite schema 72–${schemaVersion}, found ${version}`);
+    // Versions 73 and 74 only add indexes. Version 75 adds token permission sets.
+    if (![72n, 73n, 74n, schemaVersion].includes(version)) {
+      throw new Error(`expected SQLite schema 72 through ${schemaVersion}, found ${version}`);
     }
     const integrity = sqlite.prepare('PRAGMA integrity_check').all();
     if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') throw new Error('SQLite integrity check failed');
@@ -133,10 +137,21 @@ async function migrate(snapshot, config) {
       const source = sqlite.prepare(`PRAGMA table_xinfo(${quote(table)})`).all();
       const destination = target.get(table);
       const sourceNames = new Set(source.map(column => column.name));
-      if (destination.length !== source.length || destination.some(column => !sourceNames.has(column.column_name))) {
+      const destinationNames = new Set(destination.map(column => column.column_name));
+      const compatibleExtraColumn = version < 75n && table === 'access_token'
+        ? 'permission_set'
+        : null;
+      const missingColumns = destination.filter(column =>
+        !sourceNames.has(column.column_name) && column.column_name !== compatibleExtraColumn
+      );
+      const unexpectedColumns = source.filter(column =>
+        !destinationNames.has(column.name)
+      );
+      if (missingColumns.length || unexpectedColumns.length ||
+          destination.length !== source.length + Number(compatibleExtraColumn !== null)) {
         throw new Error('source and target column names differ');
       }
-      rows += await copyTable(sqlite, pg, table, destination);
+      rows += await copyTable(sqlite, pg, table, destination, version);
       await resetIdentities(sqlite, pg, table, destination);
     }
     phase = 'Constraint and trigger installation';
