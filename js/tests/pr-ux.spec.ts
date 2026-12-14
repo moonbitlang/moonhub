@@ -139,9 +139,13 @@ test('Files changed uses the viewport, searchable filter menu and mobile drawer'
 
 test('Review dialog keeps body and decision across tabs, traps focus and recovers errors', async ({ page }) => {
   const url = await createPR(page, 'pr-ux-review');
-  await page.getByText('Write a comment or review', { exact: true }).click();
+  await page.getByRole('link', { name: /^Files changed/ }).click();
+  await page.locator('.workspace-toolbar').getByRole('button', { name: 'Review', exact: true }).click();
   await write(page, 'Review draft shared between Conversation and Files changed.');
   await page.locator('.mr-review-form select[name=decision]').selectOption('approved');
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: /^Conversation/ }).click();
+  await expect(page.locator('.review-composer textarea[name=body]')).toHaveValue('');
   await page.getByRole('link', { name: /^Files changed/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Review changes', exact: true });
   await expect(dialog).toBeVisible();
@@ -204,7 +208,6 @@ test('a rejected old review cannot silently move its draft to the new version', 
   await expect(dialog.getByRole('combobox', { name: 'Review', exact: true })).toHaveValue('approved');
   await expect(dialog.getByRole('button', { name: 'Submit review', exact: true })).toBeDisabled();
   await page.goto(url);
-  await page.getByText('Write a comment or review', { exact: true }).click();
   await expect(page.locator('.mr-review-form textarea[name=body]')).toHaveValue('');
   await expect(page.locator('.mr-review-form [name=version]')).toHaveValue('2');
 });
@@ -253,4 +256,64 @@ test('Conversation shows preparation errors without a run and approvals return t
   await checks.getByRole('button', { name: 'Approve and run checks', exact: true }).click();
   await expect(page).toHaveURL(url + '?tab=discussion&version=1#pr-checks');
   await expect(checks).toBeInViewport();
+});
+
+test('Conversation editor and file-level notices are visible without opening a review', async ({ page, browser }) => {
+  test.setTimeout(60000);
+  const pr = await createPR(page, 'settings-update', 'settings-base');
+  const editor = page.locator('.review-composer');
+  await expect(editor.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
+  const submit = editor.getByRole('button', { name: 'Comment', exact: true });
+  const close = editor.getByRole('button', { name: 'Close pull request' });
+  await expect(submit).toBeDisabled();
+  const icon = close.locator('[data-icon="pr-close"]');
+  await expect(icon).toBeVisible();
+  expect(await icon.evaluate(node => getComputedStyle(node, '::before').maskImage)).toContain('data:image/svg+xml');
+  await expect(icon).toHaveCSS('color', 'rgb(207, 34, 46)');
+  await expect(editor.locator('.CodeMirror-placeholder')).toHaveText('Add your comment here…');
+  await expect(editor.locator('.markdown-editor-help')).toHaveText('Paste, drop, or click to add files');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await editor.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await noOverflow(page);
+    expect((await close.boundingBox())!.y).toBe((await submit.boundingBox())!.y);
+    await capture(page, 'empty-' + width + '.png');
+  }
+  await write(page, 'The **default settings** look good. Can we document the two exceptions?');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await editor.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await noOverflow(page);
+    await expect(submit).toBeEnabled();
+    await capture(page, 'comment-' + width + '.png');
+    await editor.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(editor.locator('.markdown-editor-preview strong')).toHaveText('default settings');
+    await capture(page, 'preview-' + width + '.png');
+    await editor.getByRole('button', { name: 'Write', exact: true }).click();
+  }
+  await page.getByRole('link', { name: /^Files changed/ }).click();
+  await expect(page.locator('.filtered-file')).toHaveCount(1);
+  await expect(page.locator('.inline-discussions')).toBeEmpty();
+  await expect(page.getByText('Code discussions', { exact: true })).toHaveCount(0);
+  for (const width of [1440, 390]) for (const layout of ['Split', 'Unified']) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.getByRole('button', { name: layout, exact: true }).click();
+    const notice = page.locator('.filtered-file');
+    await notice.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    expect(await notice.evaluate(node => Math.abs(node.getBoundingClientRect().left - node.closest('article')!.getBoundingClientRect().left))).toBeLessThan(3);
+    await noOverflow(page);
+    await capture(page, 'filtered-' + layout + '-' + width + '.png');
+  }
+  await page.goto('/alice/demo/commits?rev=settings-update');
+  await page.getByRole('row').filter({ hasText: 'Enable settings for !1' }).getByRole('link').click();
+  await expect(page.locator('.commit-revisions a[href*="/merge-requests/"]')).toHaveAttribute('href', new URL(pr).pathname);
+  await expect(page.locator('.filtered-file')).toBeVisible();
+  const url = new URL(page.url());
+  url.searchParams.set('file_id', (await page.locator('.structured-file').filter({ has: page.locator('.filtered-file') }).getAttribute('data-file-id'))!);
+  const native = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const fallback = await native.newPage();
+  await fallback.goto(url.href);
+  await expect(fallback.locator('.filtered-file')).toHaveText('Test changes are hidden. Turn off “Ignore tests” to show them.');
+  await capture(fallback, 'no-script.png');
+  await native.close();
 });

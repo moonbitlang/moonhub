@@ -16,16 +16,15 @@ fn render_discussion_comment(
   manager : Bool,
   conversation : String?,
   latest : Int64,
+  author_id~ : Int64,
   presentation~ : DiscussionPresentation = Standard,
 ) -> @moonback.Html {
   let inline = presentation is Inline
   let view_query = conversation.map(query => "?\{query}").unwrap_or("")
   let permalink = conversation.map(query => query + "&").unwrap_or("")
   let actions = @moonback.Html(b => {
-    if inline {
-      b <+
-        "<a href=\"\{base}?\{permalink}discussion=\{discussion.to_string()}&amp;comment=\{item.id.to_string()}#comment-\{item.id.to_string()}\">Link to comment</a>"
-    }
+    b <+
+      "<a href=\"\{base}?\{permalink}discussion=\{discussion.to_string()}&amp;comment=\{item.id.to_string()}#comment-\{item.id.to_string()}\">Link to comment</a>"
     if contributor &&
       (manager || item.actor_id == Some(user.id)) &&
       (item.kind == "comment" || item.kind == "comment_deleted") {
@@ -41,19 +40,15 @@ fn render_discussion_comment(
   Html(b => {
     b <+
       "<div class=\"discussion-comment\{if inline { " inline-comment" } else { "" }}\" id=\"comment-\{item.id.to_string()}\"><div class=\"mr-event-heading\">"
-    if inline {
-      b <+
-        "<span class=\"avatar\" aria-hidden=\"true\">\{item.actor.iter().next().map(ch => ch.to_string().to_upper()).unwrap_or("?")}</span>"
-    }
+    b <+
+      "<span class=\"avatar\" aria-hidden=\"true\">\{item.actor.iter().next().map(ch => ch.to_string().to_upper()).unwrap_or("?")}</span>"
     b <+
       "<strong>\{item.actor}</strong>\{@web_ui.timestamp(item.created_at, relative=inline || conversation is Some(_))}"
-    if inline {
-      b <+
-        "<details class=\"row-menu inline-comment-menu\" data-dismissable><summary aria-label=\"Comment actions\" title=\"Comment actions\">⋯</summary><div class=\"row-menu-panel\">\{actions}</div></details>"
-    } else {
-      b <+
-        "<a href=\"\{base}?\{permalink}discussion=\{discussion.to_string()}&amp;comment=\{item.id.to_string()}#comment-\{item.id.to_string()}\">#\{item.id.to_string()}</a>"
+    if item.actor_id == Some(author_id) {
+      b <+ "<span class=\"discussion-badge\">Author</span>"
     }
+    b <+
+      "<details class=\"row-menu inline-comment-menu\" data-dismissable><summary aria-label=\"Comment actions\" title=\"Comment actions\">⋯</summary><div class=\"row-menu-panel\">\{actions}</div></details>"
     b <+ "</div>"
     if item.kind == "comment_deleted" {
       b <+ "<p class=\"muted\">Comment deleted.</p>"
@@ -66,9 +61,6 @@ fn render_discussion_comment(
         b <+
           "<div class=\"mr-comment markdown-body\">\{@web_ui.markdown(item.body, repo=Some(repo))}</div>"
       }
-    }
-    if !inline {
-      b <+ "\{actions}"
     }
     b <+ "</div>"
   })
@@ -85,9 +77,11 @@ fn render_merge_discussion(
   manager : Bool,
   selected : Bool,
   page : Int64,
+  lazy_loaded~ : Bool = false,
   reply_body~ : String? = None,
   conversation~ : String? = None,
   latest~ : Int64 = 0L,
+  author_id~ : Int64,
   presentation~ : DiscussionPresentation = Standard,
 ) -> @moonback.Html {
   let inline = presentation is Inline
@@ -99,22 +93,6 @@ fn render_merge_discussion(
   let permalink = conversation.map(query => query + "&").unwrap_or("")
   let card = conversation is Some(_) && discussion.anchor is None
   let id = discussion.id
-  let preview = if discussion.root.kind == "comment_deleted" {
-    "Comment deleted."
-  } else {
-    let text = StringBuilder()
-    for ch in discussion.root.body.trim().iter().take(120) {
-      text.write_char(
-        if ch == '\n' || ch == '\r' || ch == '\t' {
-          ' '
-        } else {
-          ch
-        },
-      )
-    }
-    text.to_string() +
-    (if discussion.root.body.length() > 120 { "…" } else { "" })
-  }
   Html(b => {
     if card {
       b <+
@@ -126,16 +104,38 @@ fn render_merge_discussion(
         b <+
           " data-discussion-anchor data-anchor=\"\{Json(anchor).stringify()}\""
       }
-      if !discussion.resolved || selected {
+      if !discussion.resolved || (selected && !lazy_loaded) {
         b <+ " open"
       }
-      b <+
-        "><summary><span class=\"discussion-author\">\{discussion.root.actor} · v\{discussion.version.to_string()}</span>"
-      if inline {
-        b <+ "<span class=\"inline-thread-toggle\">Hide thread</span>"
+      b <+ "><summary>"
+      if discussion.anchor is Some(anchor) {
+        let side = if anchor.side == "old" { "L" } else { "R" }
+        if !inline {
+          let path = if anchor.side == "old" {
+            anchor.old_path
+          } else {
+            anchor.new_path
+          }
+          b <+ "<strong>\{path}</strong>"
+        }
+        if anchor.start_line == anchor.end_line {
+          b <+
+            "<span>Comment on line \{side}\{anchor.start_line.to_string()}</span>"
+        } else {
+          b <+
+            "<span>Comment on lines \{side}\{anchor.start_line.to_string()}–\{side}\{anchor.end_line.to_string()}</span>"
+        }
+        if !inline && discussion.version != latest {
+          b <+ "<span class=\"discussion-badge\">Outdated</span>"
+        }
+      } else {
+        b <+ "Discussion by \{discussion.root.actor}"
       }
-      b <+
-        "<span class=\"discussion-state\" data-resolved=\"\{discussion.resolved.to_string()}\">\{if discussion.resolved { "Resolved" } else { "Unresolved" }}</span><span class=\"muted\">\{discussion.reply_count.to_string()} \{if discussion.reply_count == 1L { "reply" } else { "replies" }}</span><span class=\"discussion-preview\">#\{id.to_string()} · \{preview}</span></summary><div class=\"discussion-content\">"
+      if discussion.resolved {
+        b <+
+          "<span class=\"discussion-badge discussion-state\" data-resolved=\"true\">Resolved</span>"
+      }
+      b <+ "</summary><div class=\"discussion-content\">"
     }
     if discussion.anchor is Some(anchor) {
       let path = if anchor.side == "old" {
@@ -144,14 +144,14 @@ fn render_merge_discussion(
         anchor.new_path
       }
       b <+
-        "<p class=\"discussion-anchor\"><a href=\"\{base}?tab=changes&amp;version=\{discussion.version.to_string()}&amp;commit=\{anchor.commit_sha}&amp;discussion=\{id.to_string()}&amp;code=\{id.to_string()}&amp;mode=line&amp;ignore_comments=false&amp;ignore_tests=false#diff-code\">\{path} · \{anchor.side} L\{anchor.start_line.to_string()}–\{anchor.end_line.to_string()}</a> · \{if anchor.commit_sha.is_empty() { "All changes" } else { "Commit " + anchor.commit_sha[:12].to_owned() }}</p><pre class=\"anchor-context\">\{anchor.context}</pre>"
+        "<p class=\"discussion-anchor\"><a href=\"\{base}?tab=changes&amp;version=\{discussion.version.to_string()}&amp;commit=\{anchor.commit_sha}&amp;discussion=\{id.to_string()}&amp;code=\{id.to_string()}&amp;mode=line&amp;ignore_comments=false&amp;ignore_tests=false#diff-code\">\{if inline { path } else { "View in Files changed" }}</a> · \{if anchor.commit_sha.is_empty() { "All changes" } else { "Commit " + anchor.commit_sha[:12].to_owned() }}</p><pre class=\"anchor-context\">\{anchor.context}</pre>"
     }
     if !discussion.state_actor.is_empty() {
       b <+
-        "<p class=\"muted\">\{if discussion.resolved { "Resolved" } else { "Reopened" }} by \{discussion.state_actor} · \{@web_ui.timestamp(discussion.state_changed_at)}</p>"
+        "<p class=\"muted\">\{if discussion.resolved { "Resolved" } else { "Reopened" }} by \{discussion.state_actor} · \{@web_ui.timestamp(discussion.state_changed_at, relative=true)}</p>"
     }
     b <+
-      "\{render_discussion_comment(repo, base, csrf, user, discussion.root, id, contributor, manager, conversation, latest, presentation~)}"
+      "\{render_discussion_comment(repo, base, csrf, user, discussion.root, id, contributor, manager, conversation, latest, author_id~, presentation~)}"
     if !selected && discussion.reply_count > 3L {
       b <+
         "<a href=\"\{base}?\{permalink}discussion=\{id.to_string()}#discussion-\{id.to_string()}\">View all \{discussion.reply_count.to_string()} replies</a><p class=\"muted\">Showing the latest 3 replies.</p>"
@@ -162,25 +162,26 @@ fn render_merge_discussion(
     b <+ "<ol class=\"discussion-replies\">"
     for reply in discussion.replies {
       b <+
-        "<li>\{render_discussion_comment(repo, base, csrf, user, reply, id, contributor, manager, conversation, latest, presentation~)}</li>"
+        "<li>\{render_discussion_comment(repo, base, csrf, user, reply, id, contributor, manager, conversation, latest, author_id~, presentation~)}</li>"
     }
     b <+ "</ol>"
     if selected && discussion.reply_count > page * 50L {
       b <+
         "<button type=\"button\" class=\"secondary-button\" data-replies-more data-discussion=\"\{id.to_string()}\" data-after=\"\{discussion.replies.last().map(reply => reply.id.to_string()).unwrap_or("0")}\">Load more replies</button>"
     }
-    b <+ "<div class=\"mr-actions discussion-controls\">"
-    if discussion.can_resolve {
-      let action = if discussion.resolved {
-        "reopen-discussion"
-      } else {
-        "resolve-discussion"
+    let controls = @moonback.Html(b => {
+      if discussion.can_resolve {
+        let action = if discussion.resolved {
+          "reopen-discussion"
+        } else {
+          "resolve-discussion"
+        }
+        b <+
+          "<form method=\"post\" action=\"\{base}/\{action}\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"discussion\" value=\"\{id.to_string()}\"><input type=\"hidden\" name=\"state_version\" value=\"\{discussion.state_version.to_string()}\"><button class=\"secondary-button\" type=\"submit\">\{if discussion.resolved { "Reopen" } else { "Resolve" }} \{if inline { "comment" } else { "discussion" }}</button></form>"
       }
-      b <+
-        "<form method=\"post\" action=\"\{base}/\{action}\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"discussion\" value=\"\{id.to_string()}\"><input type=\"hidden\" name=\"state_version\" value=\"\{discussion.state_version.to_string()}\"><button class=\"secondary-button\" type=\"submit\">\{if discussion.resolved { "Reopen discussion" } else { "Resolve discussion" }}</button></form>"
-    }
-    if conversation is None || inline {
-      b <+ "</div>"
+    })
+    if !inline {
+      b <+ "<div class=\"mr-actions discussion-controls\">\{controls}"
     }
     if contributor {
       b <+ "<details class=\"discussion-reply\""
@@ -191,7 +192,7 @@ fn render_merge_discussion(
         "><summary>\{if inline { "Write a reply…" } else { "Reply" }}</summary><form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/reply\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"discussion\" value=\"\{id.to_string()}\"><input type=\"hidden\" name=\"version\" value=\"\{discussion.version.to_string()}\"><label class=\"field\"><span>Reply to discussion #\{id.to_string()}</span><textarea name=\"body\" rows=\"3\" maxlength=\"20000\" required>\{reply_body.unwrap_or("")}</textarea></label>"
       if discussion.resolved {
         b <+
-          "<p class=\"muted\">Replying keeps this discussion resolved. Use Reopen discussion to mark it unresolved.</p>"
+          "<p class=\"muted\">Replying keeps this discussion resolved. Use Reopen \{if inline { "comment" } else { "discussion" }} to mark it unresolved.</p>"
       }
       if inline {
         b <+
@@ -201,7 +202,9 @@ fn render_merge_discussion(
       }
       b <+ "</form></details>"
     }
-    if conversation is Some(_) && !inline {
+    if inline {
+      b <+ "<div class=\"mr-actions discussion-controls\">\{controls}</div>"
+    } else {
       b <+ "</div>"
     }
     if card {

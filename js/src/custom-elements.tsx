@@ -1,3 +1,4 @@
+import { InlineCommentHeader } from "./inline-comment-header";
 import "./structured-diff";
 import {
   type CodeViewDiffItem,
@@ -517,7 +518,7 @@ function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefin
               if (event.key === "Escape") { event.preventDefault(); closeComposer(); }
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); inline.form?.querySelector('form')?.requestSubmit(); }
             }}>
-              <header><strong>New discussion</strong><span>{composer.path} · {composer.side} L{composer.start}–{composer.end}</span></header>
+              <InlineCommentHeader avatar={inline.form.dataset.avatar} {...composer} />
               {draftWarning && <p className="inline-draft-warning" role="status">{draftWarning}</p>}
               <InlineNativeContent node={inline.form} focus />
             </section>}

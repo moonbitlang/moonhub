@@ -78,7 +78,11 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
       303,
     )
     let detail = "/alice/demo/merge-requests/1"
-    let (_, enabled) = @web_testkit.http_get_path_with_cookie(port, detail, bob)
+    let (_, enabled) = @web_testkit.http_get_path_with_cookie(
+      port,
+      detail + "?tab=changes",
+      bob,
+    )
     assert_true(enabled.contains("<option value=\"approved\">Approve</option>"))
     assert_false(enabled.contains("cannot approve it yourself"))
     assert_false(enabled.contains("Request changes</option>"))

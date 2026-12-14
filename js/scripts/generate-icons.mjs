@@ -2,6 +2,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import * as lucide from 'lucide';
 
 const icons = {
+  'pr-close': [
+    ['circle', { cx: '5', cy: '4.5', r: '2.3' }],
+    ['circle', { cx: '5', cy: '19.5', r: '2.3' }],
+    ['circle', { cx: '19', cy: '19.5', r: '2.3' }],
+    ['path', { d: 'M5 7v10M19 10v7M16 2l6 6m0-6-6 6', 'stroke-width': '2.25' }],
+  ],
+  italic: 'Italic', checklist: 'ListChecks', image: 'Image',
   bold: 'Bold', heading: 'Heading', quote: 'Quote', list: 'List', 'list-ordered': 'ListOrdered', link: 'Link', undo: 'Undo2', redo: 'Redo2',
   'book-open': 'BookOpen', 'chevron-down': 'ChevronDown',
   'chevron-right': 'ChevronRight', 'chevrons-up-down': 'ChevronsUpDown',
@@ -25,7 +32,7 @@ const escapeAttribute = value => String(value).replace(/[&"<>]/g, character => (
 const variables = [];
 const selectors = [];
 for (const [name, exportName] of Object.entries(icons)) {
-  const nodes = lucide[exportName];
+  const nodes = Array.isArray(exportName) ? exportName : lucide[exportName];
   if (!Array.isArray(nodes)) throw new Error(`Missing Lucide icon: ${exportName}`);
   const contents = nodes.map(([tag, attributes]) => {
     const attrs = Object.entries(attributes).map(([key, value]) => `${key}="${escapeAttribute(value)}"`).join(' ');

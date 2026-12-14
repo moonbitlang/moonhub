@@ -37,6 +37,8 @@ async test "failed review keeps its body and a missing branch leaves the pull re
       alice,
     )
     assert_eq(empty_review.code, 400)
+    assert_true(empty_page.contains(">Comment</button>"))
+    assert_false(empty_page.contains("Submit review"))
     assert_true(empty_page.contains("comment cannot be empty"))
     assert_true(empty_page.contains("maxlength=\"20000\">   </textarea>"))
     let latest = @test_support.merge_test_commit(
@@ -54,7 +56,7 @@ async test "failed review keeps its body and a missing branch leaves the pull re
     )
     assert_eq(stale_review.code, 400)
     assert_true(review_page.contains("the branches changed"))
-    assert_true(review_page.contains("id=\"mr-review-form\" open=\"\""))
+    assert_true(review_page.contains("data-review-reopen"))
     assert_true(review_page.contains("data-recovered-review-draft"))
     assert_true(review_page.contains("&lt;draft&gt;</textarea>"))
     assert_true(review_page.contains("name=\"version\" value=\"1\""))
@@ -201,10 +203,16 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     assert_true(member_page.contains("1 awaiting manager approval"))
     assert_false(member_page.contains(">Approve and run checks</button>"))
-    assert_true(
-      member_page.contains("<option value=\"approved\">Approve</option>"),
+    assert_false(member_page.contains("Submit review"))
+    let (_, review_page) = @web_testkit.http_get_path_with_cookie(
+      port,
+      detail + "?tab=changes",
+      bob,
     )
-    assert_false(member_page.contains("Request changes</option>"))
+    assert_true(
+      review_page.contains("<option value=\"approved\">Approve</option>"),
+    )
+    assert_false(review_page.contains("Request changes</option>"))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,

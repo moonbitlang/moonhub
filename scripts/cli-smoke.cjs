@@ -352,10 +352,12 @@ async function main() {
   await page.locator('#discussion-' + uiThread).getByRole('button', { name: 'Reopen discussion', exact: true }).click();
   await page.waitForURL(/#discussion-/);
   const reopenedThread = page.locator('#discussion-' + uiThread);
+  await reopenedThread.locator('.inline-comment-menu > summary').first().click();
   await reopenedThread.getByRole('button', { name: 'Delete comment', exact: true }).first().click();
   await page.waitForURL(/#comment-/);
   await reopenedThread.getByText('Comment deleted.', { exact: true }).waitFor();
   assert.equal(await reopenedThread.getByText('Draft for the second thread', { exact: true }).isVisible(), true);
+  await reopenedThread.locator('.inline-comment-menu > summary').first().click();
   await reopenedThread.getByRole('button', { name: 'Restore comment', exact: true }).click();
   await reopenedThread.getByText('Please confirm the follow-up behavior.', { exact: true }).waitFor();
   const noScript = await browser.newContext({ javaScriptEnabled: false });
@@ -521,13 +523,13 @@ async function main() {
   thread = page.locator('.inline-discussion-slot #discussion-' + createdDiscussionId);
   await thread.getByText('Reply beside the exact code.',{exact:true}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('commit'), inlineHead);
-  await thread.getByRole('button', {name:'Resolve discussion',exact:true}).click();
+  await thread.getByRole('button', {name:'Resolve comment',exact:true}).click();
   await page.waitForURL(url => url.hash === '#discussion-' + createdDiscussionId);
   thread = page.locator('.inline-discussion-slot #discussion-' + createdDiscussionId);
   await until(() => thread.locator('.discussion-state').getAttribute('data-resolved').then(value => value === 'true'), 'discussion did not resolve');
   if (!await thread.evaluate(node => node.open)) await thread.locator(':scope > summary').click();
-  await thread.getByRole('button', {name:'Reopen discussion',exact:true}).click();
-  await until(() => page.locator('.inline-discussion-slot #discussion-' + createdDiscussionId + ' .discussion-state').getAttribute('data-resolved').then(value => value === 'false'), 'discussion did not reopen');
+  await thread.getByRole('button', {name:'Reopen comment',exact:true}).click();
+  await until(() => page.locator('.inline-discussion-slot #discussion-' + createdDiscussionId).getByRole('button', {name:'Resolve comment',exact:true}).isVisible(), 'discussion did not reopen');
   await page.goto(inlineUrl + '?tab=changes&version=1&commit=' + inlineHead);
   await numbers.first().click();
   const gutter = page.locator('diffs-container .moonhub-comment-line-button');
@@ -597,7 +599,7 @@ async function main() {
   await nativeForm.locator('[name=start_line]').fill('2');
   await nativeForm.locator('[name=end_line]').fill('3');
   await nativeForm.locator('textarea').fill('A range discussion without JavaScript.');
-  await nativeForm.getByRole('button',{name:'Start discussion',exact:true}).click();
+  await nativeForm.getByRole('button',{name:'Comment',exact:true}).click();
   await nativeInlinePage.waitForURL(/tab=changes.*discussion=.*#comment-/);
   await nativeInlinePage.getByText('A range discussion without JavaScript.',{exact:true}).waitFor();
   await nativeInline.close();

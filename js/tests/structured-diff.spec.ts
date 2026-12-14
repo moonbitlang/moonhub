@@ -154,7 +154,7 @@ test('MR inline drafts keep their document and source coordinates across mode ch
   await expect(form.locator('textarea[name=body]')).toHaveValue('Keep this original location');
   await expect(form.locator('[name=document_id]')).toHaveValue(document);
   await expect(page.locator('#inline-composer')).toBeVisible();
-  await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
+  await form.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(page.locator('.mr-discussion .mr-comment').filter({ hasText: 'Keep this original location' })).toBeVisible();
 });
 
@@ -196,10 +196,22 @@ for (const width of [1440, 390]) for (const layout of ['Split', 'Unified']) test
     await expect(form.locator('.CodeMirror-focused')).toBeVisible();
     await expect(end).toBeInViewport();
     await expect(form.locator('.CodeMirror')).toBeInViewport();
-    await expect(file.locator('.structured-inline-composer')).toContainText(`${side} L95–95`);
+    await expect(file.locator('.structured-inline-composer')).toContainText(`Add a comment on line ${side === 'old' ? 'L' : 'R'}95`);
     await expect(end).toHaveAttribute('aria-pressed', 'true');
+    await expect(end).toHaveCSS('text-align', 'center');
+    await expect(end).toHaveCSS('box-shadow', 'none');
+    await expect(end.locator('..')).toHaveCSS('box-shadow', 'none');
+    const offset = await form.evaluate(node => {
+      const row = node.closest('tr')!;
+      const sources = row.previousElementSibling!.querySelectorAll('.diff-source');
+      const source = sources.length === 2 && innerWidth > 800 && node.closest('.structured-annotation.new') ? sources[1] : sources[0];
+      return node.closest('td')!.getBoundingClientRect().left - source.getBoundingClientRect().left;
+    });
+    expect(offset).toBe(0);
     // Extend upward, preserving the clicked anchor and original coordinates.
     await file.getByRole('button', { name: `${side} line 93`, exact: true }).click({ modifiers: ['Shift'] });
+    const prefix = side === 'old' ? 'L' : 'R';
+    await expect(file.locator('.structured-inline-composer header')).toContainText('Add a comment on lines ' + prefix + '93–' + prefix + '95');
     await expect(form.locator('[name=start_line]')).toHaveValue('93');
     await expect(form.locator('[name=end_line]')).toHaveValue('95');
     await expect(file.locator(`[data-source-side=${side}][aria-pressed=true]`)).toHaveText(['93', '94', '95']);
@@ -257,7 +269,7 @@ test('inline review preserves drafts through layout changes, cancel, mode change
   await expect(form.locator('[name=document_id]')).toHaveValue(document);
   await expect(form.locator('[name=mode]')).toHaveValue('lexical');
   await expect(form.locator('textarea[name=body]')).toHaveValue('Review line 95 beside its code');
-  await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
+  await form.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(page.locator('.mr-discussion').filter({ hasText: 'Review line 95 beside its code' })).toBeVisible();
 });
 
@@ -570,7 +582,7 @@ test('split client preserves scrolled selection, editor placement and draft coor
   await expect(form.locator('[name=end_line]')).toHaveValue('4');
   await expect(file.locator('.diff-source.new.is-selected')).toHaveCount(2);
   const editor = file.locator('.structured-inline-composer');
-  expect(await editor.evaluate(node => ({ span: node.closest('td')!.colSpan, transform: getComputedStyle(node).transform, overflow: node.getBoundingClientRect().right > innerWidth }))).toEqual({ span: 4, transform: 'none', overflow: false });
+  expect(await editor.evaluate(node => ({ span: node.closest('td')!.colSpan, transform: getComputedStyle(node).transform, overflow: node.getBoundingClientRect().right > innerWidth }))).toEqual({ span: 1, transform: 'none', overflow: false });
   await expect.poll(() => bar.evaluate(node => node.scrollLeft)).toBe(180);
   await form.locator('textarea').fill('Draft at a scrolled location');
   const coordinates = await form.evaluate(node => Object.fromEntries(new FormData(node as HTMLFormElement)));
@@ -600,7 +612,7 @@ test('split client preserves scrolled selection, editor placement and draft coor
   await expect(file.getByRole('button', { name: 'new line 4', exact: true })).toBeInViewport();
 });
 
-test('MR split block scroll keeps line selection, spanning editor, drafts and discussion coordinates', async ({ page }) => {
+test('MR split block scroll keeps line selection, code-column editor, drafts and discussion coordinates', async ({ page }) => {
   await blockScrollPage(page, 'MR');
   const file = diffFile(page, 'grouped.mbt');
   await file.scrollIntoViewIfNeeded();
@@ -614,7 +626,7 @@ test('MR split block scroll keeps line selection, spanning editor, drafts and di
   await expect(form.locator('[name=end_line]')).toHaveValue('4');
   await expect(file.locator('.diff-source.new.is-selected')).toHaveCount(2);
   const editor = file.locator('.structured-inline-composer');
-  expect(await editor.evaluate(node => ({ span: node.closest('td')!.colSpan, transform: getComputedStyle(node).transform, overflow: node.getBoundingClientRect().right > innerWidth }))).toEqual({ span: 4, transform: 'none', overflow: false });
+  expect(await editor.evaluate(node => ({ span: node.closest('td')!.colSpan, transform: getComputedStyle(node).transform, overflow: node.getBoundingClientRect().right > innerWidth }))).toEqual({ span: 1, transform: 'none', overflow: false });
   await expect.poll(() => bar.evaluate(node => node.scrollLeft)).toBe(180);
   await page.keyboard.insertText('Review the horizontally scrolled range');
   const documentId = await form.locator('[name=document_id]').inputValue();
@@ -622,7 +634,7 @@ test('MR split block scroll keeps line selection, spanning editor, drafts and di
   await page.getByRole('button', { name: 'Unified', exact: true }).click();
   await expect(form.locator('[name=document_id]')).toHaveValue(documentId);
   await expect(form.locator('textarea[name=body]')).toHaveValue('Review the horizontally scrolled range');
-  await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
+  await form.getByRole('button', { name: 'Comment', exact: true }).click();
   const discussion = page.locator('.mr-discussion').filter({ hasText: 'Review the horizontally scrolled range' });
   await expect(discussion).toBeVisible();
   const url = new URL(page.url());
@@ -1029,7 +1041,7 @@ test('one-sided line selection keeps original coordinates and opens saved discus
     await expect(form.locator('[name=end_line]')).toHaveValue(String(last));
     await expect(file.locator('.structured-inline-composer')).toBeVisible();
     const annotation = file.locator('.structured-inline-composer').locator('..');
-    expect(await annotation.evaluate(node => node.getBoundingClientRect().width / node.closest('table')!.getBoundingClientRect().width)).toBeCloseTo(1, 2);
+    expect(await annotation.evaluate(node => node.getBoundingClientRect().left - node.closest('table')!.querySelector('.diff-source')!.getBoundingClientRect().left)).toBe(0);
     await expect(file.locator(`.diff-source.${side}.is-selected`)).toHaveCount(last - first + 1);
     await expect(file.locator(`.diff-source.${side}.is-selected`).first()).toHaveCSS('background-color', 'rgb(255, 248, 197)');
     await expect(form.locator('[name=document_id]')).toHaveValue(/[a-f0-9]{64}/);
@@ -1038,7 +1050,7 @@ test('one-sided line selection keeps original coordinates and opens saved discus
   }
   await form.locator('.CodeMirror').click();
   await page.keyboard.insertText('Comment on an inserted declaration');
-  await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
+  await form.getByRole('button', { name: 'Comment', exact: true }).click();
   const discussion = page.locator('.mr-discussion').filter({ hasText: 'Comment on an inserted declaration' });
   await expect(discussion).toBeVisible();
   const id = await discussion.getAttribute('id');
@@ -1121,7 +1133,7 @@ test('byte-only paths stay isolated and later-page comments survive source links
   const form = page.locator('[data-inline-form]');
   await expect(form.locator('.CodeMirror-focused')).toBeVisible();
   await page.keyboard.insertText('Review on the second file page');
-  await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
+  await form.getByRole('button', { name: 'Comment', exact: true }).click();
   await expectFilePage(page, 2);
   const thread = page.locator('.mr-discussion').filter({ hasText: 'Review on the second file page' });
   await expect(thread).toBeVisible();
@@ -1319,7 +1331,7 @@ for (const kind of ['commit', 'MR'] as const) test(`${kind} pagination retains o
   if (kind === 'MR') {
     for (const [name, value] of Object.entries(draft)) await expect(form.locator(`[name=${name}]`)).toHaveValue(value);
     await expect(page.locator('#inline-composer')).toBeVisible();
-    await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
+    await form.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(page.locator('.mr-discussion').filter({ hasText: 'Keep the original paged comparison' })).toBeVisible();
   }
 });

@@ -1,5 +1,6 @@
+import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getFiletypeFromFileName, getResolvedOrResolveLanguage } from "@pierre/diffs";
 import { mountMarkdownEditors } from "./markdown-editor";
 import { mountDraftForms } from "./page-shell";
@@ -246,6 +247,29 @@ function SplitScrollBlock({ children, enabled, label, offsets }: { children: Rea
   </div>;
 }
 
+const narrowDiff = matchMedia("(max-width: 800px)");
+function subscribeToDiffWidth(update: () => void) {
+  narrowDiff.addEventListener("change", update);
+  return () => narrowDiff.removeEventListener("change", update);
+}
+
+function DiscussionRow({ side, layout, children }: {
+  side: Selection["side"]; layout: "single" | "unified" | "split"; children: ReactNode;
+}) {
+  // Narrow split views share the space after the first gutter. Keep the
+  // editor mounted when crossing the breakpoint so drafts retain focus.
+  const narrow = useSyncExternalStore(subscribeToDiffWidth, () => narrowDiff.matches);
+  const split = layout === "split";
+  return <tr className="structured-discussion-row">
+    {split && !narrow && side === "new" && <td aria-hidden="true" colSpan={2} />}
+    <td aria-hidden="true" colSpan={layout === "unified" ? 2 : 1} />
+    <td colSpan={split && narrow ? 3 : 1}>
+      <div className={`structured-annotation ${side}`}>{children}</div>
+    </td>
+    {split && !narrow && side === "old" && <td aria-hidden="true" colSpan={2} />}
+  </tr>;
+}
+
 // Keep the server form and its editor, upload and draft listeners alive while
 // placing it beside the selected code. Restore it before React removes the row.
 function InlineComposer({ node, selection, path, notice }: { node: HTMLDivElement; selection: Selection; path: string; notice: string }) {
@@ -265,8 +289,8 @@ function InlineComposer({ node, selection, path, notice }: { node: HTMLDivElemen
     if (body && body.dispatchEvent(new Event("markdown-focus", { cancelable: true }))) body.focus({ preventScroll: true });
   }, [node, selection]);
   return <section className="structured-inline-composer inline-editor inline-annotation" aria-label="New code discussion">
-    <header><strong>New discussion</strong><span>{path} · {selection.side} L{Math.min(selection.start, selection.end)}–{Math.max(selection.start, selection.end)}</span></header>
-    <p role="status">{notice}</p>
+    <InlineCommentHeader avatar={node.dataset.avatar} path={path} {...selection} />
+    {notice && !/^(old|new) lines /.test(notice) && <p role="status">{notice}</p>}
     <div ref={mount} />
   </section>;
 }
@@ -462,14 +486,15 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
                 {lineNumber("new", row.new)}{source("new", row.new)}
               </>}
             </tr>;
+            const layout = side ? "single" : unified ? "unified" : "split";
             const inline = threads.filter(t => row[t.side]?.number === t.end && displayed.findIndex(r => r[t.side]?.number === t.end) === index);
             const oldRows: ReactNode[] = [], newRows: ReactNode[] = [];
             for (const thread of inline) {
-              (thread.side === "old" ? oldRows : newRows).push(<tr key={thread.id} className="structured-discussion-row"><td colSpan={side ? 2 : unified ? 3 : 4}><div className={`structured-annotation ${thread.side}`}><ServerNode node={thread.node} /></div></td></tr>);
+              (thread.side === "old" ? oldRows : newRows).push(<DiscussionRow key={thread.id} layout={layout} side={thread.side}><ServerNode node={thread.node} /></DiscussionRow>);
             }
             let editor: ReactNode;
             if (composer && selection && selected(selection.side, row[selection.side]) && row[selection.side]!.number === Math.max(selection.start, selection.end)) {
-              editor = <tr key="composer" className="structured-discussion-row"><td colSpan={side ? 2 : unified ? 3 : 4}><div className={`structured-annotation ${selection.side}`}><InlineComposer node={composer} selection={selection} path={selection.side === "old" ? file.old_path : file.new_path} notice={notice} /></div></td></tr>;
+              editor = <DiscussionRow key="composer" layout={layout} side={selection.side}><InlineComposer node={composer} selection={selection} path={selection.side === "old" ? file.old_path : file.new_path} notice={notice} /></DiscussionRow>;
             }
             return [codeRow, editor, ...oldRows, ...newRows];
           })}</tbody></table>
@@ -687,7 +712,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const contextsRef = useRef(contexts);
   useLayoutEffect(() => { contextsRef.current = contexts; }, [contexts]);
   const contextFor = (id: string) => contextsRef.current.get(id) ?? initialOptions.context_lines ?? 3;
-  const [unified, setUnified] = useState(() => matchMedia("(max-width: 800px)").matches);
+  const [unified, setUnified] = useState(() => narrowDiff.matches);
   const [wrap, setWrap] = useState(true);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -728,6 +753,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       try {
         const anchor = JSON.parse(node.dataset.anchor!);
         if (anchor.base_sha !== manifest.base_sha || anchor.head_sha !== manifest.head_sha) continue;
+        node.setAttribute("data-mounted-thread", "");
         found.push({ id: node.id, path: anchor.side === "old" ? anchor.old_path : anchor.new_path, side: anchor.side, start: Number(anchor.start_line), end: Number(anchor.end_line), context: anchor.context, node });
       } catch { /* Saved contexts remain in their SSR entry. */ }
     }
@@ -819,6 +845,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       for (const name of ["body", "path", "start_line", "end_line", "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests", "context_lines"]) {
         const input = form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null; if (input) input.value = "";
       }
+      form.querySelector(".draft-notice")?.remove();
       (body ?? form).dispatchEvent(new Event("input", { bubbles: true })); setSelection(undefined); setNotice(""); close();
     };
     cancel?.addEventListener("click", close); discard?.addEventListener("click", clear);

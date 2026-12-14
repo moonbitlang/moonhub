@@ -2,7 +2,7 @@ import EasyMDE from 'easymde';
 import type { TextMarker } from 'codemirror';
 import 'easymde/dist/easymde.min.css';
 
-export type MarkdownCommand = 'bold' | 'heading' | 'quote' | 'code' | 'link' | 'unordered-list' | 'ordered-list' | 'undo' | 'redo';
+export type MarkdownCommand = 'italic' | 'checklist' | 'bold' | 'heading' | 'quote' | 'code' | 'link' | 'unordered-list' | 'ordered-list' | 'undo' | 'redo';
 
 export interface ImageInsertion {
   insert(text: string): boolean;
@@ -52,6 +52,7 @@ export function createMarkdownSource(textarea: HTMLTextAreaElement, onLimit: () 
     show(visible: boolean) { container.hidden = !visible; if (visible) cm.refresh(); },
     command(command: MarkdownCommand) {
       const actions = {
+        italic: EasyMDE.toggleItalic, checklist: EasyMDE.toggleCheckList,
         bold: EasyMDE.toggleBold, heading: EasyMDE.toggleHeading1,
         quote: EasyMDE.toggleBlockquote, code: EasyMDE.toggleCodeBlock,
         link: EasyMDE.drawLink, 'unordered-list': EasyMDE.toggleUnorderedList,

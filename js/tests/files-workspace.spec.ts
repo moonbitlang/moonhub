@@ -297,7 +297,7 @@ test('inline discussions render at source rows and drafts retain identity across
   await expect(main.locator('.context-gap')).toHaveCount(0);
   for (const [name, value] of Object.entries(anchor)) await expect(form.locator(`[name=${name}]`)).toHaveValue(String(value));
   await expect(form.locator('textarea[name=body]')).toHaveValue('Workspace discussion');
-  await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
+  await form.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(page.locator('.structured-discussion-row .mr-comment').filter({ hasText: 'Workspace discussion' })).toBeVisible();
   const thread = page.locator('.structured-discussion-row .mr-discussion').filter({ hasText: 'Workspace discussion' });
   await thread.locator('.discussion-reply > summary').click();
@@ -447,8 +447,12 @@ test('inline cards align with each source side and retain editor, menu and nativ
   for (const side of ['old', 'new']) {
     await main.getByRole('button', { name: `${side} line 3`, exact: true }).click();
     await expect(form.locator('.CodeMirror-focused')).toBeVisible();
+    await expect(form.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
+    await expect(form.locator('.markdown-editor-toolbar .markdown-editor-formats')).toBeVisible();
+    await expect(form.locator('.markdown-editor-help')).toHaveText('Paste, drop, or click to add files');
+    await capture(page, 'composer-' + side + '.png');
     await page.keyboard.insertText(side === 'old' ? 'Could we keep the original value here?' : 'The new value looks correct. Please document the reason.');
-    await form.getByRole('button', { name: 'Start discussion', exact: true }).click();
+    await form.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(main.locator('.inline-thread')).toHaveCount(side === 'old' ? 1 : 2);
   }
   for (const side of ['old', 'new']) {
@@ -466,14 +470,18 @@ test('inline cards align with each source side and retain editor, menu and nativ
     for (const [side, thread] of [['old', old], ['new', updated]] as const) {
       await expect(thread).toBeVisible();
       const box = await thread.evaluate(node => {
-        const annotation = node.closest('.structured-annotation')!, table = node.closest('table')!;
-        const a = annotation.getBoundingClientRect(), t = table.getBoundingClientRect();
+        const cell = node.closest('td')!.getBoundingClientRect();
         let previous = node.closest('tr')!.previousElementSibling;
         while (previous?.classList.contains('structured-discussion-row')) previous = previous.previousElementSibling;
-        return { width: a.width / t.width, left: (a.left - t.left) / t.width, previous: [...previous!.querySelectorAll('[data-source-side]')].map(n => n.getAttribute('aria-label')) };
+        const sources = previous!.querySelectorAll('.diff-source');
+        const split = sources.length === 2 && innerWidth > 800;
+        const first = sources[split && node.closest('.structured-annotation.new') ? 1 : 0];
+        const last = split ? first : sources[sources.length - 1];
+        return { left: cell.left - first.getBoundingClientRect().left, right: cell.right - last.getBoundingClientRect().right,
+          previous: [...previous!.querySelectorAll('[data-source-side]')].map(n => n.getAttribute('aria-label')) };
       });
-      expect(box.width).toBeCloseTo(width > 800 && layout === 'Split' ? .5 : 1, 2);
-      expect(box.left).toBeCloseTo(width > 800 && layout === 'Split' && side === 'new' ? .5 : 0, 2);
+      expect(box.left).toBe(0);
+      expect(box.right).toBe(0);
       expect(box.previous).toContain(`${side} line 3`);
       await expect(thread.locator('.discussion-anchor')).toBeHidden();
       await expect(thread.locator('.avatar')).toHaveText('A');
@@ -482,6 +490,7 @@ test('inline cards align with each source side and retain editor, menu and nativ
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await old.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - (innerWidth > 800 ? 360 : 480)));
     if (width === 1440 && layout === 'Split') await capture(page, 'split-inline-discussions.png');
+    if (width === 390 && layout === 'Split') await capture(page, 'mobile-split-discussion.png');
     if (width === 390 && layout === 'Unified') await capture(page, 'mobile-inline-discussion.png');
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -535,14 +544,16 @@ test('inline cards align with each source side and retain editor, menu and nativ
   await updated.locator('.discussion-replies .inline-comment-menu > summary').click();
   await updated.getByRole('button', { name: 'Restore comment', exact: true }).click();
   await expect(updated.locator('.discussion-replies')).toContainText('Documented');
-  await updated.getByRole('button', { name: 'Resolve discussion', exact: true }).click();
+  await updated.getByRole('button', { name: 'Resolve comment', exact: true }).click();
   await expect(updated.locator('.discussion-state')).toHaveText('Resolved');
+  if (await updated.evaluate(node => node.hasAttribute('open'))) await updated.locator(':scope > summary').click();
+  await expect(updated.locator(':scope > summary')).toContainText('Comment on line R3');
+  await expect(updated.locator('.discussion-content')).toBeHidden();
+  await updated.scrollIntoViewIfNeeded();
+  await capture(page, 'resolved.png');
   await updated.locator(':scope > summary').click();
-  await expect(updated.locator('.discussion-preview')).toContainText('The new value looks correct');
-  await expect(updated.locator(':scope > summary')).toContainText('1 reply');
-  await updated.locator(':scope > summary').click();
-  await updated.getByRole('button', { name: 'Reopen discussion', exact: true }).click();
-  await expect(updated.locator('.discussion-state')).toHaveText('Unresolved');
+  await updated.getByRole('button', { name: 'Reopen comment', exact: true }).click();
+  await expect(updated.getByRole('button', { name: 'Resolve comment', exact: true })).toBeVisible();
   // A rejected reply must retain the inline variant and the submitted body.
   await reply.locator('summary').click();
   await expect(reply.locator('.CodeMirror-focused')).toBeVisible();
@@ -564,12 +575,27 @@ test('inline cards align with each source side and retain editor, menu and nativ
   await context.close();
   await page.goto(base + '?tab=discussion');
   await expect(page.locator('.inline-thread, .inline-comment')).toHaveCount(0);
+  const timeline = page.locator('.pr-conversation-timeline');
+  await expect(timeline).toContainText('Comment on line R3');
+  await timeline.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 120));
+  await capture(page, 'timeline-code.png');
   await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
   await main.getByRole('button', { name: 'old line 4', exact: true }).click();
   await expect(form.locator('.CodeMirror-focused')).toBeVisible();
   await page.keyboard.insertText('Should this value change as well?');
   await page.locator('.structured-inline-composer').evaluate(node => node.scrollIntoView({ block: 'center' }));
   await capture(page, 'new-inline-comment.png');
+  await page.getByRole('button', { name: 'Unified', exact: true }).click();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.locator('.structured-inline-composer').evaluate(node => {
+      const toolbar = document.querySelector('.workspace-toolbar')!;
+      window.scrollBy(0, node.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom - 90);
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await capture(page, 'composer-unified-' + width + '.png');
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await form.getByRole('button', { name: 'Discard draft', exact: true }).click();
   // Filtered code keeps the saved path and context visible outside the table.
   await page.route('**/merge-requests/*/diff?*', async route => {

@@ -553,28 +553,23 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(page.getByRole('region', { name: 'Checks', exact: true })).toBeVisible();
   await expect(page.locator('.mr-tabs .pr-tab-count')).toHaveText(['0', '1', '1']);
   await page.getByRole('link', { name: /^Conversation/ }).click();
-  await page.getByText('Write a comment or review', { exact: true }).click();
+  await expect(page.locator('.review-composer .CodeMirror')).toBeVisible();
   await fillMarkdown(page, '.mr-review-form textarea[name=body]', 'Draft review survives tab navigation');
   await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Review changes', exact: true })).toBeVisible();
-  await expect(page.locator('.mr-review-form textarea[name=body]')).toHaveValue('Draft review survives tab navigation');
-  await expect(page.locator('.mr-main [aria-labelledby="mr-merge-heading"]')).toHaveCount(0);
+  await expect(page.locator('dialog#mr-review-form')).not.toBeVisible();
   await expect(page.locator('.structured-toolbar')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('link', { name: /^Conversation(?: \d+)?$/ }).click();
-  const composer = page.locator('.review-composer').filter({
-    has: page.getByText('Write a comment or review', { exact: true }),
-  });
-  await expect(composer).toBeVisible();
-  const submitReview = composer.getByRole('button', { name: 'Submit review', exact: true });
-  // Restoring the draft may already have opened this disclosure.
-  if (!(await submitReview.isVisible())) await composer.locator('summary').click();
-  await expect(submitReview).toBeVisible();
+  const composer = page.locator('.review-composer');
+  await expect(composer.locator('textarea[name=body]')).toHaveValue('Draft review survives tab navigation');
+  await expect(composer.locator('select')).toHaveCount(0);
+  const submitReview = composer.getByRole('button', { name: 'Comment', exact: true });
   await fillMarkdown(page, '.mr-review-form textarea[name=body]', 'A single conversation comment');
   await submitReview.click();
   await expect(page.locator('.mr-tabs .pr-tab-count')).toHaveText(['1', '1', '1']);
   await expect(page.locator('.pr-conversation-timeline .discussion-comment > .mr-comment')).toHaveText(['A single conversation comment']);
+  await page.locator('.mr-feedback-card .inline-comment-menu > summary').click();
+  if (process.env.MOONHUB_SCREENSHOT_DIR) await page.screenshot({ path: process.env.MOONHUB_SCREENSHOT_DIR + '/timeline-menu.png' });
   await page.getByRole('button', { name: 'Delete comment', exact: true }).click();
   await expect(page.locator('.mr-tabs .pr-tab-count')).toHaveText(['0', '1', '1']);
   await expect(page.locator('.pr-conversation-timeline')).toContainText('Comment deleted.');

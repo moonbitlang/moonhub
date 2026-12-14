@@ -261,7 +261,7 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
     const version = form.querySelector<HTMLInputElement>('input[name=version]')?.value ?? document.querySelector<HTMLSelectElement>('#mr-version')?.value ?? '';
     const discussion = form.querySelector<HTMLInputElement>('input[name=discussion]')?.value;
     const key = `moonhub.draft:${actor}:${form.matches('.mr-review-form, [data-inline-form]') ? new URL(form.action).origin + new URL(form.action).pathname : form.action || location.pathname}:${version}${discussion ? `:discussion:${discussion}` : ''}`;
-    const draftKey = key + (form.hasAttribute('data-inline-form') ? ':commit:' + (form.querySelector<HTMLInputElement>('input[name=commit]')?.value ?? '') : '');
+    const draftKey = key + (form.closest(".review-composer") ? ":comment" : "") + (form.hasAttribute('data-inline-form') ? ':commit:' + (form.querySelector<HTMLInputElement>('input[name=commit]')?.value ?? '') : '');
     let canStore = true, dirty = false;
     try {
       const raw = sessionStorage.getItem(draftKey);
@@ -277,7 +277,9 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
             field.value = value;
           }
           if (form.closest('dialog')) form.closest('dialog')!.setAttribute('data-draft-restored', '');
-          const composer = form.closest<HTMLDetailsElement>('details.review-composer, details.discussion-reply');
+          const comment = form.closest<HTMLElement>('.review-composer');
+          if (comment) comment.hidden = false;
+          const composer = form.closest<HTMLDetailsElement>('details.discussion-reply');
           if (composer) {
             composer.hidden = false;
             composer.open = true;

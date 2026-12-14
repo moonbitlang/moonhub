@@ -89,7 +89,7 @@ fn render_merge_timeline(
         ) {
         let expanded = selected == Some(thread.id)
         b <+
-          "\{render_merge_discussion(repo, base, csrf, user, thread, contributor, manager, expanded, reply_page, conversation=Some(query), latest=mr.version, reply_body=if expanded { reply_body } else { None })}"
+          "\{render_merge_discussion(repo, base, csrf, user, thread, contributor, manager, expanded, reply_page, author_id=mr.author_id, conversation=Some(query), latest=mr.version, reply_body=if expanded { reply_body } else { None })}"
         if expanded &&
           (reply_page > 1L || thread.reply_count > reply_page * 50L) {
           let url = "\{timeline_url}&discussion=\{(thread.id).to_string()}"

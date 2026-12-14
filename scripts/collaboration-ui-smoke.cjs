@@ -129,9 +129,11 @@ async function main() {
   await reconcileMergeVersion(env.DB_PATH, Number(mrRoute.split('/').at(-1)), 2);
   await page.reload();
   assert.equal(await page.getByLabel('Version', { exact: true }).inputValue(), '2');
-  await page.getByText('Write a comment or review', { exact: true }).click(); await fillMarkdown(page.locator('textarea[name=body]'), 'Unsent review draft');
+  await fillMarkdown(page.locator('textarea[name=body]'), 'Unsent review draft');
   await page.getByRole('link', { name: 'Files changed', exact: true }).click(); await page.locator('.structured-diff').getByRole('navigation', { name: 'Files', exact: true }).getByRole('link').first().waitFor(); assert.equal(await page.locator('.structured-diff').getByRole('navigation', { name: 'Files', exact: true }).getByRole('link').count(), 2);
-  await page.getByRole('dialog', { name: 'Review changes', exact: true }).waitFor(); assert.equal(await page.locator('.mr-review-form textarea[name=body]').inputValue(), 'Unsent review draft');
+  await page.locator('.workspace-toolbar [data-review-open]').click();
+  assert.equal(await page.locator('.mr-review-form textarea[name=body]').inputValue(), '');
+  await fillMarkdown(page.locator('.mr-review-form textarea[name=body]'), 'Separate review draft');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByLabel('Version', { exact: true }).selectOption('1'); await page.waitForURL(/tab=changes.*version=1/); await page.getByText('Viewing an older version. Reviews apply only to the latest version.').waitFor(); assert.equal(await page.getByRole('button', { name: 'Submit review', exact: true }).count(), 0);
   await page.getByLabel('Version', { exact: true }).selectOption('2'); await page.waitForURL(/tab=changes.*version=2/);
@@ -143,7 +145,7 @@ async function main() {
   await page.getByRole('combobox', { name: 'Request a reviewer' }).selectOption('2'); await page.getByRole('button', { name: 'Request review', exact: true }).click();
   cookie = undefined; await form('/-/login', { name_key: 'reviewer', password }); const reviewerCookie = cookie; const reviewerContext = await context(reviewerCookie), reviewerPage = await reviewerContext.newPage();
   const deniedSettings = await reviewerPage.goto(base + '/root/demo/pipelines?tab=settings'); assert.equal(deniedSettings.status(), 403);
-  await reviewerPage.goto(base + mrRoute); await reviewerPage.getByText('Write a comment or review', { exact: true }).click(); assert.equal(await reviewerPage.getByRole('option', { name: 'Approve', exact: true }).count(), 1);
+  await reviewerPage.goto(base + mrRoute); await reviewerPage.getByRole('link', { name: /^Files changed/ }).click(); await reviewerPage.locator('.workspace-toolbar [data-review-open]').click(); assert.equal(await reviewerPage.getByRole('option', { name: 'Approve', exact: true }).count(), 1);
   await reviewerPage.getByRole('combobox', { name: 'Review', exact: true }).selectOption('approved'); await reviewerPage.getByRole('button', { name: 'Submit review', exact: true }).click();
   cookie = rootCookie; const mrHtml = await (await fetch(base + mrRoute, { headers: { Cookie: cookie } })).text(); await form(mrRoute + '/close', { csrf_token: csrf(mrHtml), version: '2', edit_version: '1' });
   await reviewerPage.goto(base + '/-/notifications'); assert.equal(await reviewerPage.locator('.inbox-list > li').count(), 1); assert.equal(await reviewerPage.getByText('Historical updates · this merge request is closed.').isVisible(), true); await shot(reviewerPage, 'inbox-desktop'); await shot(reviewerPage, 'inbox-mobile', 390);

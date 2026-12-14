@@ -43,12 +43,17 @@ export function mountMarkdownEditors(signal: AbortSignal, root: ParentNode = doc
     const formats = document.createElement('div');
     formats.className = 'markdown-editor-formats'; formats.hidden = true;
     formats.setAttribute('role', 'group'); formats.setAttribute('aria-label', 'Markdown formatting');
+    const comment = form.matches('#pr-comment-form, [data-inline-form], .discussion-reply form');
     const commands: [MarkdownCommand, string, string][] = [
       ['bold', 'Bold', 'bold'], ['heading', 'Heading', 'heading'], ['quote', 'Quote', 'quote'],
       ['code', 'Code', 'code'], ['link', 'Insert link', 'link'],
       ['unordered-list', 'Bulleted list', 'list'], ['ordered-list', 'Numbered list', 'list-ordered'],
       ['undo', 'Undo', 'undo'], ['redo', 'Redo', 'redo'],
     ];
+    if (comment) {
+      commands.splice(2, 0, ['italic', 'Italic', 'italic']);
+      commands.splice(-2, 0, ['checklist', 'Task list', 'checklist']);
+    }
     for (const [command, label, icon] of commands) {
       const button = document.createElement('button'); button.type = 'button';
       button.title = label; button.setAttribute('aria-label', label);
@@ -70,6 +75,20 @@ export function mountMarkdownEditors(signal: AbortSignal, root: ParentNode = doc
     const picker = document.createElement('input');
     picker.type = 'file'; picker.multiple = true; picker.hidden = true;
     editor.append(toolbar, formats, textarea, preview, help, status, retry, picker);
+    if (comment) {
+      editor.classList.add('comment-editor');
+      toolbar.append(formats);
+      addImage.title = help.textContent;
+      addImage.setAttribute('aria-label', 'Attach files');
+      addImage.textContent = 'Paste, drop, or click to add files';
+      help.replaceChildren(addImage);
+      const submit = form.querySelector<HTMLButtonElement>('button[type=submit]') ?? form.closest('.review-composer')?.querySelector<HTMLButtonElement>('button[form="pr-comment-form"]');
+      if (submit instanceof HTMLButtonElement && !submit.disabled) {
+        const update = () => { submit.disabled = !textarea.value.trim(); };
+        textarea.addEventListener('input', update, { signal });
+        update();
+      }
+    }
     let pending = 0;
     let failed: File[] = [];
     let failures: string[] = [];

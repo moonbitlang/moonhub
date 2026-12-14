@@ -130,6 +130,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               manager,
               None,
               mr.version,
+              author_id=mr.author_id,
               presentation=Inline,
             ),
           )
@@ -161,6 +162,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               manager,
               true,
               1L,
+              lazy_loaded=true,
+              author_id=mr.author_id,
               presentation=Inline,
             ),
           )
@@ -1364,7 +1367,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             b <+
               "<a href=\"\{base}?tab=changes&amp;version=\{@web_context.url_escape_path(version)}&amp;commit=\{@web_context.url_escape_path(commit)}\">Back to changes</a><h1>Comment on code</h1>"
             b <+
-              "\{render_inline_composer(base, @web_context.request_form_token(req, "merge-requests"), version, commit, form, inline_error)}"
+              "\{render_inline_composer(actor, base, @web_context.request_form_token(req, "merge-requests"), version, commit, form, inline_error)}"
           }),
           current_user=Some(actor),
           navigation=@web_ui.RepositoryNavigation(
