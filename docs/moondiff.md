@@ -112,7 +112,9 @@ does not import MoonDiff's computation packages.
 | JSON request / result | 16 MiB / 2 MiB |
 | Retained stderr | 64 KiB, then continue draining |
 | Shared manifest / file LRU | Capacity budget only; no entry-count limit |
-| Git manifest output | 16 MiB |
+| Git manifest output | 16 MiB each for the raw file list and numstat |
+| Commit metadata including message | 2 MiB, 5 seconds |
+| Branches pointing at the commit | 64 KiB, 5 seconds, display up to 100 |
 | Default context / graph budget | 3 / 3,000,000 |
 
 Compose forwards all five environment settings to the Web container. For the
@@ -183,7 +185,7 @@ counted repeatedly. The estimates are:
 | --- | --- |
 | String `s`, written `S(s)` below | `32 + 2 × s.length()` (UTF-16 code units) |
 | Serialized diff document | `S(document)` |
-| Manifest | `64 + 8 × array.capacity()`, plus `192` per file and `S(s)` for every string field, including present `path_error` and `stats_status` |
+| Manifest | `192 + 8 × array.capacity()` (includes 128 bytes for the record and summary), plus `192` per file and `S(s)` for every string field, including present `path_error` and `stats_status` |
 | Cache entry | `128 + S(key) + value estimate` |
 | Nonempty hash index | `64 + 16 × reserved entry count`, allowing for unused buckets |
 | Empty cache | Zero; reset to a map reserving four entries |
@@ -261,7 +263,12 @@ file page and opaque file identity; refresh and browser history restore them.
 `GET …/diff/files?page=N` in each feature returns `manifest`, with `total_files`
 and original Git numstat counts. Statistics use a bounded, NUL-delimited read
 inside the shared manifest budget/deadline and match byte-exact rename paths.
-They describe **raw text changes**, independently of algorithm and filters.
+Every page carries the same optional `summary` for the full comparison.
+It includes `total_files`, `binary_files` and two optional decimal strings,
+`additions` and `deletions`, for 64-bit line counts. Binary files count toward
+the file total only. If any file lacks statistics, both line totals are
+unavailable. These counts describe **raw text changes** regardless of algorithm
+or filters.
 `stats_status` distinguishes `text`, `binary`, and `unavailable`; absent counts
 are never displayed as zero. The PR response also includes current-user
 `progress`, which is never stored in shared Git caches.
@@ -307,3 +314,19 @@ execution deadline), so an unavailable count can still return a navigable index.
 `retry_stats=true` on file-index or page reads evicts only a manifest with
 unavailable statistics, accounting for its retained memory before recomputing.
 Complete manifests remain cached. Both enhanced and native views offer a retry.
+A successful retry refreshes the commit header and the file counts on the
+requested page.
+
+## Commit details
+
+Commit pages compare the original Git commit with its first parent, or with
+the empty tree for a root commit. Replacement refs are ignored. The executor
+runs `git diff --numstat` once on a normal cache miss and reuses the summary
+on cache hits. With MoonDiff disabled, the same executor supplies statistics
+without launching a worker. If the manifest fails, the page still streams
+the Git patch and offers a statistics retry.
+
+Commit metadata and branch labels use the foreground repository browsing
+permits. The page marks a truncated message and ends the preview at a UTF-8
+character boundary. It indicates when more than 100 branches point to the
+commit and omits branch labels if the query fails or exceeds its byte limit.

@@ -119,6 +119,9 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
       )
       assert_eq(response.code, 200, msg=html)
       assert_true(html.contains("Paged head"))
+      assert_true(html.contains("112 files changed"))
+      assert_true(html.contains("class=\"additions\">+110</span>"))
+      assert_true(html.contains("class=\"deletions\">−107</span>"))
       assert_true(html.contains(">after<"))
       assert_false(html.contains("Replacement"))
       assert_false(html.contains("z-replacement-only.txt"))
@@ -139,6 +142,17 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
         assert_eq(manifest.base_sha, base)
         assert_eq(manifest.head_sha, head)
         assert_eq(manifest.page, page)
+        assert_true(
+          manifest.summary
+          is Some(
+            {
+              total_files: 112,
+              additions: Some(110L),
+              deletions: Some(107L),
+              binary_files: 0,
+            },
+          ),
+        )
         assert_false(
           manifest.files.iter().any(f => f.new_path == "z-replacement-only.txt"),
         )
@@ -244,6 +258,9 @@ async test "commit changes escape patch content and normalize merge patches" {
         assert_true(html.contains("data-copy-sha=\"\{commit}\""))
         assert_true(html.contains("/tree/\{commit}"))
         assert_true(html.contains("/commit/\{original}"))
+        assert_true(html.contains("2 files changed"))
+        assert_true(html.contains("class=\"additions\">+2</span>"))
+        assert_true(html.contains("class=\"deletions\">−2</span>"))
         if commit == merged {
           assert_true(html.contains("/commit/\{source}"))
         }
@@ -268,7 +285,160 @@ async test "commit changes escape patch content and normalize merge patches" {
       )
       assert_eq(response.code, 200)
       assert_true(html.contains("No file changes."))
+      assert_true(html.contains("0 files changed"))
+      assert_true(html.contains("class=\"additions\">+0</span>"))
+      assert_true(html.contains("class=\"deletions\">−0</span>"))
       assert_true(!html.contains("<moonhub-commit-diff>"))
     })
   })
+}
+
+///|
+async test "commit statistics timeout keeps the root navigable and a retry restores cached totals" {
+  if @async.platform is Windows {
+    return
+  }
+  let executor = @gitops.DiffExecutor::new()
+  @web_testkit.with_repository_test_app(
+    (port, _, root, cookie, _) => {
+      let dir = root + "/alice/demo.git"
+      let head = @gitops.branch_sha(dir, "master")
+      let url = "/alice/demo/commit/\{head}"
+      // A root comparison needs no attributes for --raw. Git reads the FIFO
+      // when computing --numstat, so only the statistics command blocks.
+      let fifo = dir + "/info/attributes"
+      let (code, _) = @process.collect_output_merged("mkfifo", [fifo])
+      assert_eq(code, 0)
+      let (response, html) = @async.with_timeout(10000, () => {
+        @web_testkit.http_get_path_with_cookie(port, url, cookie)
+      })
+      @fs.remove(fifo)
+      assert_eq(response.code, 200)
+      assert_true(html.contains("Root commit"))
+      assert_true(html.contains("2 files changed"))
+      assert_true(html.contains("Stats unavailable"))
+      assert_false(html.contains("class=\"additions\""))
+      assert_true(html.contains("Retry statistics"))
+      assert_true(html.contains("README.md"))
+      assert_eq(executor.completed, 1)
+      assert_eq(executor.cache_hits, 0)
+      let (response, body) = @web_testkit.http_get_path_with_cookie(
+        port,
+        url + "/diff/files?page=1&retry_stats=true",
+        cookie,
+      )
+      assert_eq(response.code, 200)
+      assert_true(
+        @json.parse(body)
+        is {
+          "manifest": {
+            "summary": {
+              "total_files": 2,
+              "additions": "2",
+              "deletions": "0",
+              ..
+            },
+            "files": [
+              { "stats_status": "text", .. },
+              { "stats_status": "text", .. },
+            ],
+            ..
+          },
+          ..
+        },
+      )
+      let (response, html) = @web_testkit.http_get_path_with_cookie(
+        port, url, cookie,
+      )
+      assert_eq(response.code, 200)
+      assert_true(html.contains("class=\"additions\">+2</span>"))
+      assert_true(html.contains("class=\"deletions\">−0</span>"))
+      assert_false(html.contains("Stats unavailable"))
+      assert_eq(executor.completed, 2)
+      assert_eq(executor.cache_hits, 1)
+    },
+    moondiff=true,
+    diff_executor=executor,
+  )
+}
+
+///|
+async test "patch pages survive manifest queue timeout and reuse stats without a worker" {
+  let executor = @gitops.DiffExecutor::new(worker="/missing/diff-worker")
+  @web_testkit.with_repository_test_app(
+    (port, _, root, cookie, _) => {
+      let head = @gitops.branch_sha(root + "/alice/demo.git", "master")
+      executor.slots.acquire()
+      let (response, html) = @web_testkit.http_get_path_with_cookie(
+        port, "/alice/demo/commit/master", cookie,
+      )
+      executor.slots.release()
+      assert_eq(response.code, 200)
+      assert_true(html.contains("<moonhub-commit-diff>"))
+      assert_true(html.contains("Stats unavailable"))
+      assert_false(html.contains("class=\"additions\""))
+      let retry = "/alice/demo/commit/\{head}?retry_stats=true"
+      assert_true(html.contains(retry))
+      for _ in 0..<2 {
+        let (response, html) = @web_testkit.http_get_path_with_cookie(
+          port, retry, cookie,
+        )
+        assert_eq(response.code, 200)
+        assert_true(html.contains("<moonhub-commit-diff>"))
+        assert_true(html.contains("2 files changed"))
+        assert_true(html.contains("class=\"additions\">+2</span>"))
+      }
+      assert_eq(executor.completed, 1)
+      assert_eq(executor.cache_hits, 1)
+    },
+    diff_executor=executor,
+  )
+}
+
+///|
+async test "commit page marks truncated messages and branches and preserves issue links" {
+  @web_testkit.with_repository_test_app(
+    (port, _, root, cookie, _) => {
+      let dir = root + "/alice/demo.git"
+      let tree = @gitops.run_git(dir, ["rev-parse", "master^{tree}"])
+        .trim()
+        .to_owned()
+      let head = @gitops.merge_git(
+          dir,
+          ["commit-tree", tree],
+          input="Fix #42\n\n<preview>\n" +
+            "月".repeat(700000) +
+            "end of message",
+        )
+        .trim()
+        .to_owned()
+      let refs = StringBuilder()
+      for i in 100..<201 {
+        refs.write_string("create refs/heads/topic-\{i} \{head}\n")
+      }
+      ignore(
+        @gitops.merge_git(
+          dir,
+          ["update-ref", "--stdin"],
+          input=refs.to_string(),
+        ),
+      )
+      let (response, html) = @web_testkit.http_get_path_with_cookie(
+        port,
+        "/alice/demo/commit/\{head}",
+        cookie,
+      )
+      assert_eq(response.code, 200)
+      assert_true(html.contains("href=\"/alice/demo/issues/42\""))
+      assert_true(html.contains("&lt;preview&gt;"))
+      assert_true(html.contains("Commit message truncated."))
+      assert_false(html.contains("end of message"))
+      assert_false(html.contains("�"))
+      assert_true(html.contains("/tree/topic-199"))
+      assert_false(html.contains("/tree/topic-200"))
+      assert_true(html.contains("Showing the first 100 branches."))
+      assert_true(html.contains("2 files changed"))
+    },
+    moondiff=true,
+  )
 }

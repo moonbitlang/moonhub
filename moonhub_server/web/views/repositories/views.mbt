@@ -553,70 +553,20 @@ async fn render_commit(
   asset_path_map~ : Map[String, String],
   pool~ : @database.Database,
   scope~ : @repository.RepositoryScope,
-  commit~ : String,
+  detail~ : @gitops.CommitDetail,
+  summary~ : @gitops.DiffSummary?,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
   let repo = scope.repo
   let base = @web_ui.repo_link(repo)
-  guard @gitops.commit_at_ref(git_dir, commit, object_mode=RawObjects)
-    is Some(resolved) else {
-    raise @domain.NotFound(message="commit not found")
-  }
-  let output = @gitops.run_git(
-    git_dir,
-    [
-      "show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%H%x00%P%x00%an%x00%aI%x00%B%x00",
-      "--numstat", "--find-renames", "--diff-merges=first-parent", resolved, "--",
-    ],
-    object_mode=RawObjects,
-  ) catch {
-    @gitops.GitCommandFailed(_) =>
-      raise @domain.NotFound(message="commit not found")
-    err => raise err
-  }
-  guard output.split("\u0000").collect()
-    is [hash, parents, name, date, message, stats] else {
-    raise @domain.NotFound(message="commit not found")
-  }
-  let sha = hash.to_owned()
-  let short = hash[:7].to_owned()
-  let initial = name
+  let sha = detail.sha
+  let short = sha[:7].to_owned()
+  let initial = detail.author
     .iter()
     .next()
     .map(ch => ch.to_string().to_upper())
     .unwrap_or("?")
-  let mut count = 0
-  let mut additions = 0
-  let mut deletions = 0
-  for line in stats.split("\n") {
-    if line.split("\t").collect() is [added, deleted, ..] {
-      count += 1
-      if added != "-" {
-        additions += @string.parse_int(added)
-        deletions += @string.parse_int(deleted)
-      }
-    }
-  }
-  let branches = @gitops.run_git(
-      git_dir,
-      [
-        "for-each-ref",
-        "--points-at=" + sha,
-        "--format=%(refname:strip=2)",
-        "refs/heads/",
-      ],
-      object_mode=RawObjects,
-    )
-    .split("\n")
-    .filter_map(line => {
-      if line.is_empty() {
-        None
-      } else {
-        Some(line.to_owned())
-      }
-    })
-    .collect()
   let prs = (access.commit_pull_requests)(scope, sha)
   let actions = if current_user is Some(actor) {
     @runtime.commit_workflow_runs(pool, actor, repo, sha~)
@@ -624,37 +574,61 @@ async fn render_commit(
     []
   }
   @web_ui.layout(
-    "\{repo.path()} \{commit}",
+    "\{repo.path()} \{sha}",
     asset_path_map,
     Html(b => {
       b <+
         "<section class=\"commit-detail\"><div class=\"commit-title\"><h1>Commit <code>\{short}</code></h1><a class=\"secondary-button\" href=\"\{base}/tree/\{sha}\">Browse files</a></div>"
       b <+
-        "<div class=\"pr-commit-meta\"><span class=\"pr-commit-avatar\" aria-hidden=\"true\">\{initial}</span><strong>\{name.to_owned()}</strong><span class=\"muted\">authored \{@web_ui.timestamp(date.to_owned(), relative=true)}</span>\{render_commit_actions(repo, actions)}</div>"
+        "<div class=\"pr-commit-meta\"><span class=\"pr-commit-avatar\" aria-hidden=\"true\">\{initial}</span><strong>\{detail.author}</strong><span class=\"muted\">authored \{@web_ui.timestamp(detail.date, relative=true)}</span>\{render_commit_actions(repo, actions)}</div>"
       b <+
-        "<div class=\"commit-card\"><div class=\"commit-text\">\{@web_ui.commit_message(repo, message.to_owned())}</div><div class=\"commit-revisions\"><div>"
-      for branch in branches {
+        "<div class=\"commit-card\"><div class=\"commit-text\">\{@web_ui.commit_message(repo, detail.message)}</div>"
+      if detail.message_truncated {
+        b <+ "<p class=\"muted\">Commit message truncated.</p>"
+      }
+      b <+ "<div class=\"commit-revisions\"><div>"
+      for branch in detail.branches {
         b <+
           "<a href=\"\{base}/tree/\{@web_context.url_escape_path(branch)}\">\{branch}</a>"
+      }
+      if detail.branches_truncated {
+        b <+ "<span class=\"muted\">Showing the first 100 branches.</span>"
       }
       for number in prs {
         b <+
           "<a href=\"\{base}/merge-requests/\{number.to_string()}\">!\{number.to_string()}</a>"
       }
       b <+ "</div><div class=\"pr-commit-actions\">"
-      if parents.is_empty() {
+      if detail.parents.is_empty() {
         b <+ "Root commit"
       } else {
-        b <+ "\{if parents.contains(" ") { "Parents" } else { "Parent" }}"
-        for parent in parents.split(" ") {
+        b <+ "\{if detail.parents.length() > 1 { "Parents" } else { "Parent" }}"
+        for parent in detail.parents {
           b <+
-            "<a class=\"path\" href=\"\{base}/commit/\{parent.to_owned()}\">\{parent[:7].to_owned()}</a>"
+            "<a class=\"path\" href=\"\{base}/commit/\{parent}\">\{parent[:7].to_owned()}</a>"
         }
       }
       b <+
         "<span>commit <code title=\"\{sha}\">\{short}</code></span><button type=\"button\" class=\"icon-button\" data-copy-sha=\"\{sha}\" aria-label=\"Copy full SHA\" title=\"Copy full SHA\"><span class=\"ui-icon\" data-icon=\"copy\" aria-hidden=\"true\"></span></button><span class=\"pr-copy-feedback\" role=\"status\"></span></div></div>"
-      b <+
-        "<div class=\"commit-stats\"><strong>\{count.to_string()} \{if count == 1 { "file" } else { "files" }} changed</strong><span class=\"workspace-stats\"><span class=\"additions\">+\{additions.to_string()}</span> <span class=\"deletions\">−\{deletions.to_string()}</span></span></div></div></section>"
+      b <+ "<div class=\"commit-stats\">"
+      if summary is Some(summary) {
+        let count = summary.total_files
+        b <+
+          "<strong>\{count.to_string()} \{if count == 1 { "file" } else { "files" }} changed</strong>"
+      }
+      b <+ "<span class=\"workspace-stats\" data-commit-stats=\"\{sha}\">"
+      if summary
+        is Some({ additions: Some(added), deletions: Some(removed), .. }) {
+        b <+
+          "<span class=\"additions\">+\{added.to_string()}</span> <span class=\"deletions\">−\{removed.to_string()}</span>"
+      } else {
+        b <+ "Stats unavailable"
+        if diff_view is None {
+          b <+
+            " <a href=\"\{base}/commit/\{sha}?retry_stats=true\">Retry statistics</a>"
+        }
+      }
+      b <+ "</span></div></div></section>"
       if diff_toolbar is Some(toolbar) {
         b <+ "\{toolbar}"
       }

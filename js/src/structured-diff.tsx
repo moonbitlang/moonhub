@@ -8,7 +8,8 @@ import HighlightWorker from "./diff-highlight.worker?worker";
 
 type Options = { mode: "lexical" | "ast" | "line"; ignore_comments: boolean; ignore_tests: boolean; context_lines?: number | null };
 type File = { id: string; status: string; old_path: string; new_path: string; old_mode: string; new_mode: string; path_error?: string | null; additions?: number | null; deletions?: number | null; stats_status?: string };
-type Manifest = { protocol: string; comparison_id: string; page: number; total_files: number; has_more: boolean; base_sha: string; head_sha: string; files: File[] };
+type DiffSummary = { total_files: number; binary_files: number; additions?: string | null; deletions?: string | null };
+type Manifest = { summary?: DiffSummary | null; protocol: string; comparison_id: string; page: number; total_files: number; has_more: boolean; base_sha: string; head_sha: string; files: File[] };
 type Line = { number: number; segments: { kind: string; text: string }[] };
 type Row = { kind: string; old?: Line; new?: Line };
 type Hunk = { id: string; rows: Row[] };
@@ -1072,7 +1073,21 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       const data: { manifest: Manifest } = await response.json();
       if (data.manifest.protocol !== "moonhub-diff/1" || data.manifest.comparison_id !== manifest.comparison_id || data.manifest.page !== item.page) throw new Error("Comparison changed. Refresh this page.");
       setFiles(previous => [...previous.filter(file => file.page !== item.page), ...data.manifest.files.map(file => ({ file, page: item.page }))]);
-      setNotice("Raw text change statistics refreshed.");
+      const summary = data.manifest.summary;
+      const header = document.querySelector<HTMLElement>("[data-commit-stats]");
+      if (summary && header?.dataset.commitStats === manifest.head_sha) {
+        if (summary.additions != null && summary.deletions != null) {
+          const added = document.createElement("span"), removed = document.createElement("span");
+          added.className = "additions"; added.textContent = "+" + summary.additions;
+          removed.className = "deletions"; removed.textContent = "−" + summary.deletions;
+          header.replaceChildren(added, " ", removed);
+        } else {
+          header.textContent = "Stats unavailable";
+        }
+      }
+      setNotice(data.manifest.files.some(file => file.stats_status === "unavailable")
+        ? "Some statistics are still unavailable. Retry statistics."
+        : "Raw text change statistics refreshed.");
     } catch (error) { if (!fragmentController.current?.signal.aborted) setNotice(error instanceof Error ? error.message : "Unable to load statistics. Retry statistics."); }
   };
   const lowerQuery = query.toLocaleLowerCase();

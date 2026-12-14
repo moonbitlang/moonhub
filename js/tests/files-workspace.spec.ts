@@ -416,16 +416,20 @@ test('body cache evicts documents beyond its budget and virtualized files reload
 });
 
 test('unavailable statistics retain navigation and can be retried', async ({ page }) => {
-  await login(page); await commit(page);
+  await login(page); await commit(page, 'settings-update', 'Enable settings for !1');
+  const header = page.locator('.commit-stats .workspace-stats');
+  const counts = await header.innerText();
   await page.evaluate(() => {
     const host = document.querySelector<HTMLElement>('moonhub-structured-diff')!;
     const manifest = JSON.parse(host.dataset.manifest!);
+    manifest.summary.additions = manifest.summary.deletions = null;
+    document.querySelector('.commit-stats .workspace-stats')!.textContent = 'Stats unavailable';
     for (const file of manifest.files) { file.stats_status = 'unavailable'; file.additions = null; file.deletions = null; }
     const replacement = document.createElement('moonhub-structured-diff');
     for (const attribute of host.attributes) replacement.setAttribute(attribute.name, attribute.value);
     replacement.dataset.manifest = JSON.stringify(manifest); host.replaceWith(replacement);
   });
-  const main = file(page, 'main.mbt');
+  const main = file(page, 'settings.txt');
   await expect(main.locator('.workspace-stats')).toHaveText('Stats unavailable');
   await expect(main.locator('[data-source-line]').first()).toBeVisible();
   const retry = main.getByRole('button', { name: 'Retry statistics', exact: true });
@@ -433,8 +437,13 @@ test('unavailable statistics retain navigation and can be retried', async ({ pag
   await page.route('**/diff/files?*', route => new URL(route.request().url()).searchParams.get('retry_stats') === 'true' && fail ? route.fulfill({ status: 503, body: 'temporary failure' }) : route.continue());
   await retry.click(); await expect(page.locator('.workspace-notice')).toContainText('Unable to load statistics');
   await expect(main.locator('[data-source-line]').first()).toBeVisible();
+  await expect(header).toHaveText('Stats unavailable');
   fail = false; await retry.click();
   await expect(main.locator('.workspace-stats')).toContainText('+2');
+  await expect(header).toHaveText(counts);
+  await expect(file(page, 'api_test.mbt').locator('.workspace-stats')).toContainText('+1');
+  await expect(header.locator('.additions')).toHaveText('+3');
+  await expect(header.locator('.deletions')).toHaveText('−2');
   await expect(retry).toHaveCount(0);
 });
 

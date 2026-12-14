@@ -314,30 +314,37 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     let (reader, git_dir) = open_repo(req, scope)
     defer reader.close()
     let commit = @web_context.commit_param(req)
-    let (diff_view, diff_toolbar) = if diff_enabled {
-      let (base, head) = @gitops.commit_comparison(
-        git_dir,
-        commit,
-        object_mode=RawObjects,
+    if diff_enabled && !@gitops.valid_commit_sha(commit) {
+      raise @domain.BadRequest(message="full commit SHA required")
+    }
+    let detail = tree_history.commit_detail(git_dir, commit)
+    let base = detail.base_sha
+    let head = detail.sha
+    let options = if diff_enabled {
+      Some(@web_context.structured_diff_options(req))
+    } else {
+      None
+    }
+    let page = if diff_enabled { @web_context.diff_page(req) } else { 1 }
+    if req.query().get("retry_stats") == Some("true") {
+      ignore(
+        diff_executor.retry_unavailable_statistics(
+          git_dir,
+          base,
+          head,
+          object_mode=RawObjects,
+        ),
       )
-      let options = @web_context.structured_diff_options(req)
-      if req.query().get("retry_stats") == Some("true") {
-        ignore(
-          diff_executor.retry_unavailable_statistics(
-            git_dir,
-            base,
-            head,
-            object_mode=RawObjects,
-          ),
-        )
-      }
-      let manifest = diff_executor.manifest(
-        git_dir,
-        base,
-        head,
-        page=@web_context.diff_page(req),
-        object_mode=RawObjects,
-      )
+    }
+    let manifest = Some(
+      diff_executor.manifest(git_dir, base, head, page~, object_mode=RawObjects),
+    ) catch {
+      err if diff_enabled || @async.is_being_cancelled() => raise err
+      // The streamed patch remains usable even if manifest admission or Git fails.
+      _ => None
+    }
+    let (diff_view, diff_toolbar) = if options is Some(options) &&
+      manifest is Some(manifest) {
       let selected = if req.query().get("file_id").filter(id => !id.is_empty())
         is Some(id) {
         Some(
@@ -385,7 +392,8 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       scope~,
       git_dir~,
       asset_path_map~,
-      commit~,
+      detail~,
+      summary=manifest.bind(m => m.summary),
       diff_view~,
       diff_toolbar~,
       current_user=@web_context.current_user_from_request(req),
