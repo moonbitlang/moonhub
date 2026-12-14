@@ -1,5 +1,5 @@
 ///|
-async test "diff cache environment accepts Int64 budgets and rejects invalid values before worker or database startup" {
+async test "diff environment defaults to two slots, respects overrides and validates cache budgets before startup" {
   // Restore process-wide configuration before yielding to concurrent tests.
   let cases = {
     let names = [
@@ -17,7 +17,15 @@ async test "diff cache environment accepts Int64 budgets and rejects invalid val
     for name in names {
       @env.unset_env_var(name)
     }
-    ignore(diff_executor_from_env())
+    let slots = diff_executor_from_env().slots
+    assert_true(slots.try_acquire())
+    assert_true(slots.try_acquire())
+    assert_false(slots.try_acquire())
+    @env.set_env_var("MOONHUB_DIFF_CONCURRENCY", "1")
+    let single = diff_executor_from_env().slots
+    assert_true(single.try_acquire())
+    assert_false(single.try_acquire())
+    @env.unset_env_var("MOONHUB_DIFF_CONCURRENCY")
     for
       value in ["0", "33554432", "4294967296", "9223372036854775807", " 1024 "] {
       @env.set_env_var("MOONHUB_DIFF_CACHE_BYTES", value)

@@ -23,7 +23,7 @@ fn diff_executor_from_env(
       "moonhub-diff-worker",
     ),
     concurrency=@string.parse_int(
-      @config.env_value("MOONHUB_DIFF_CONCURRENCY").unwrap_or("1"),
+      @config.env_value("MOONHUB_DIFF_CONCURRENCY").unwrap_or("2"),
     ),
     deadline_ms=@string.parse_int(
       @config.env_value("MOONHUB_DIFF_DEADLINE_MS").unwrap_or("5000"),

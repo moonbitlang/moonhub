@@ -102,7 +102,7 @@ does not import MoonDiff's computation packages.
 | Setting | Default |
 | --- | --- |
 | `MOONHUB_DIFF_WORKER` | `moonhub-diff-worker` |
-| `MOONHUB_DIFF_CONCURRENCY` | 1 (allowed 1–64) |
+| `MOONHUB_DIFF_CONCURRENCY` | 2 (allowed 1–64) |
 | `MOONHUB_DIFF_DEADLINE_MS` | 5000 (allowed 1–60000) |
 | `MOONHUB_DIFF_CACHE_BYTES` | 33554432 (32 MiB retained-memory estimate; 0 disables caching) |
 | `MOONHUB_WEB_MOONDIFF` | `true`; `false` restores Git patch pages |
