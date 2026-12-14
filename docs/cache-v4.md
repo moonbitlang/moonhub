@@ -37,8 +37,8 @@ and ACTIONS_CACHE_SERVICE_V2=true. Workflow env and file commands cannot replace
 these reserved variables. JavaScript Actions with a service grant receive the
 toolkit-supported GITHUB_SERVER_URL=http://moonhub.localhost identity, including
 tool setup Actions that embed the cache library. Expressions retain the actual
-github.server_url; API and Results URLs point to MoonHub. The local source Git
-redirect recognizes both identities, preserving immutable-source checkout.
+github.server_url. API and Results URLs point to MoonHub. The runner passes the
+actual MoonHub origin to upstream checkout.
 Artifact links are canonicalized back to the authenticated MoonHub URL.
 
 ## Authorization and branch scope

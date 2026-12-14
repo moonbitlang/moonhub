@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { gzipSync } = require('node:zlib');
 const { spawn, execFileSync } = require('node:child_process');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const docker = args => execFileSync('docker.exe', ['--host','npipe:////./pipe/docker_engine',...args], {encoding:'utf8', timeout:30000}).trim();
@@ -43,10 +44,9 @@ async function main() {
   git(['init','--quiet']); git(['add','.']);
   git(['-c','user.name=Runner smoke','-c','user.email=runner@example.invalid','commit','--quiet','-m','fixture']);
   const sha = git(['rev-parse','HEAD']);
-  git(['bundle','create',path.join(root,'source.bundle'),'HEAD']);
   git(['archive','--format=tar','--output='+path.join(root,'source.tar'),'HEAD']);
   const archive = fs.readFileSync(path.join(root,'source.tar'));
-  const bundle = fs.readFileSync(path.join(root,'source.bundle'));
+  const compressedArchive = gzipSync(archive);
   const attempts = new Map();
   let claims=0, readyAfterCleanup=0, completed=0, drained=false, drainCount=0, failure, worker, output='';
   const server = http.createServer(async(req,res)=>{
@@ -58,8 +58,8 @@ async function main() {
       const credential = req.url.endsWith('/providers/register') ? registration : providerRoute ? providerToken : attempt ? attempt.token : workerToken;
       assert.equal(req.headers.authorization, `Bearer ${credential}`);
       if (req.method === 'GET') {
-        const bytes = route === 'source-bundle' ? bundle : archive;
-        assert.ok(['source','source-bundle'].includes(route));
+        assert.equal(route, 'source');
+        const bytes = req.url.endsWith('?format=archive') ? compressedArchive : archive;
         res.writeHead(200, {'Content-Length':bytes.length,Connection:'close'}); res.end(bytes); return;
       }
       let text=''; for await (const chunk of req) {text+=chunk; assert.ok(text.length<65536);}
@@ -112,7 +112,7 @@ async function main() {
             ...(cancel ? ['Start-Sleep -Seconds 40'] : []),
           ].join('\n');
           const steps=[...(claims===1?[step('moonbit','', '',{uses:'moonhub/setup-moonbit@v1',moonbit_version:fs.readFileSync('deploy/base.Dockerfile','utf8').match(/^ARG MOONBIT_VERSION=([^\r\n]+)/m)[1]})]:[]),step('probe',probe,'',claims===2?{secret_env:{SMOKE_SECRET:'SMOKE_SECRET'}}:{}),...(cancel?[]:[step('bash','test -f source.txt; test "$RUNNER_OS" = Windows','bash')])];
-          // Attempt 2 exercises the complete v5 bundle + local JavaScript action path.
+          // Attempt 2 exercises the complete v5 archive + local JavaScript action path.
           if (claims===2) steps.push(step('action','', '',{uses:'./action',remote:true}));
           const record={token:body.attempt_token,artifactTokens:[],execution:'',sequence:0n,logs:'',conclusion:'',cancel,started:now};
           attempts.set(id,record); console.log('Claimed Windows attempt '+id);
@@ -121,6 +121,11 @@ async function main() {
       } else {
         assert.ok(attempt,'unknown attempt');
         if(route==='start') {attempt.execution=body.execution_id;console.log('Started Windows attempt '+id);}
+        if(route==='source-runtime') {
+          assert.equal(body.execution_id,attempt.execution);
+          res.writeHead(200,{'Content-Type':'application/json',Connection:'close'});
+          res.end(JSON.stringify({token:crypto.randomBytes(32).toString('hex')}));return;
+        }
         if(route==='artifact-runtime') {
           assert.equal(body.version,1); assert.equal(body.execution_id,attempt.execution);
           assert.ok(attempt.execution); assert.equal(body.origin,`http://${gateway}:${port}`);

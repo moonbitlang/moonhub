@@ -1,6 +1,5 @@
 // Opt-in controller for the native HTTP fixture in desktop_windows_wbtest.mbt.
-// The only local transport adapter supplies a pinned Git bundle. Cache, Artifact,
-// claims, leases and completion use the real coordinator and production routes.
+// Git, Cache, Artifact, claims, leases and completion use the production routes.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -18,32 +17,22 @@ const image = process.env.MOONHUB_WINDOWS_BUILD_IMAGE || 'moonhub:build-windows-
 const docker = (...args) => execFileSync('docker.exe',['--host','npipe:////./pipe/docker_engine',...args],{encoding:'utf8',timeout:120000,maxBuffer:4194304}).trim();
 const powershell = command => execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop';"+command],{encoding:'utf8',timeout:30000});
 const git = (...args) => execFileSync('git',['-c','core.hooksPath=NUL','--git-dir',config.source,...args],{maxBuffer:67108864});
-const fixture = await fs.readFile(new URL('../pipeline/workflow/fixtures/openseek-desktop-windows.yml',import.meta.url),'utf8');
+const fixture = await fs.readFile(new URL('../moonhub_server/pipeline/workflow/fixtures/openseek-desktop-windows.yml',import.meta.url),'utf8');
 assert.equal(git('show',sha+':.github/workflows/desktop-windows.yml').toString().replaceAll('\r\n','\n'),fixture.replaceAll('\r\n','\n'));
 assert.equal(git('rev-parse','refs/heads/main').toString().trim(),sha);
 assert.equal(git('rev-list','--count','refs/heads/main').toString().trim(),'1');
 assert.match(docker('image','inspect','--format','{{.Os}}/{{.Architecture}}/{{.OsVersion}}',image),/^windows\/amd64\/10\.0\.26100\./);
 const job = parse(fixture).jobs['desktop-package-windows'];
 const root = await fs.mkdtemp(path.join(os.tmpdir(),'moonhub Desktop Windows '));
-const bundleFile = path.join(root,'source.bundle');
-git('bundle','create',bundleFile,'refs/heads/main');
-const bundle = await fs.readFile(bundleFile); assert.ok(bundle.length <= 67108864);
 const gateway = JSON.parse(docker('network','inspect','nat'))[0].IPAM.Config.find(value=>value.Gateway)?.Gateway;
 assert.match(gateway,/^[\d.]+$/);
 const backend = new URL(config.server), attempts = new Map();
 const rule = 'MoonHubDesktopCI-'+randomBytes(8).toString('hex');
-let failure, requests=0, downloads=0;
+let failure, requests=0, advertisements=0;
 const server = http.createServer(async (req,res) => {
   try {
-    const source = /^\/-\/runner-api\/v1\/attempts\/(\d+)\/source-bundle$/.exec(req.url);
-    if(source) {
-      assert.equal(req.method,'GET');
-      assert.equal(req.headers.authorization,'Bearer '+attempts.get(source[1]));
-      downloads++;
-      res.writeHead(200,{'Content-Length':bundle.length,'Content-Type':'application/x-git-bundle','Cache-Control':'no-store'});
-      res.end(bundle); return;
-    }
-    assert.ok(req.url.startsWith('/-/runner-api/v1/') || req.url.startsWith('/twirp/github.actions.results.api.v1.') || req.url.startsWith('/-/artifact-blobs/'));
+    if (req.url.startsWith('/-/ci-source/') && req.method === 'GET') advertisements++;
+    assert.ok(req.url.startsWith('/-/runner-api/v1/') || req.url.startsWith('/-/ci-source/') || req.url.startsWith('/twirp/github.actions.results.api.v1.') || req.url.startsWith('/-/artifact-blobs/'));
     let body;
     if(req.url.endsWith('/logs')) {
       const chunks=[]; let size=0;
@@ -65,7 +54,7 @@ async function execute(index) {
   const response=await fetch(config.server+'/-/acceptance/next',{method:'POST',headers:{Authorization:'Bearer '+config.token}});
   assert.equal(response.status,200);
   const {assignment,token}=await response.json();
-  assert.equal(assignment.commit_sha,sha);assert.equal(assignment.version,11);
+  assert.equal(assignment.commit_sha,sha);assert.equal(assignment.version,config.assignment_version);
   attempts.set(assignment.attempt_id,token);
   if(index===0) {
     assert.equal(assignment.job.id,'desktop-package-windows');
@@ -107,7 +96,7 @@ async function execute(index) {
 try {
   powershell("New-NetFirewallRule -Name '"+rule+"' -DisplayName '"+rule+"' -Direction Inbound -Action Allow -Protocol TCP -LocalPort "+server.address().port+" | Out-Null");
   await execute(0);await execute(1);
-  assert.equal(downloads,2);assert.ok(requests>0);
+  assert.equal(advertisements,2);assert.ok(requests>0);
   console.log('OPENSEEK_DESKTOP_WINDOWS_OK:'+sha);
 } finally {
   try{powershell("Remove-NetFirewallRule -Name '"+rule+"' -ErrorAction SilentlyContinue");}

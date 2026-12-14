@@ -35,7 +35,7 @@ async fn Coordinator::source_snapshot(
 ///|
 fn validate_source_tree(
   tree : String,
-  git_bundle~ : Bool = false,
+  allow_git_entries~ : Bool = false,
 ) -> Unit raise {
   let mut count = 0
   for entry in tree.split("\u{0000}") {
@@ -46,13 +46,13 @@ fn validate_source_tree(
     guard count <= 10000 && entry.split_once("\t") is Some((meta, path)) else {
       raise @domain.BadRequest(message="source tree exceeds checkout limits")
     }
-    // The legacy archive accepts regular files only. Bundle-capable runners
-    // also support Git's symlink blobs and gitlinks in implicit archives.
+    // The legacy tar API accepts regular files only. Git transport and modern
+    // archives also support symlinks and gitlinks.
     guard (
         meta.has_prefix("100644 blob ") ||
         meta.has_prefix("100755 blob ") ||
         (
-          git_bundle &&
+          allow_git_entries &&
           (meta.has_prefix("120000 blob ") || meta.has_prefix("160000 commit "))
         )
       ) &&
@@ -168,20 +168,6 @@ pub async fn Coordinator::read_source(
 }
 
 ///|
-// Export only the pinned run commit through a disposable shallow repository.
-pub async fn Coordinator::read_source_bundle(
-  self : Coordinator,
-  root : String,
-  id : Int64,
-  token : String,
-) -> Bytes {
-  let (repo, sha, _) = self.source_snapshot(id, token)
-  let bytes = source_bundle(root, repo, sha)
-  ignore(self.source_snapshot(id, token))
-  bytes
-}
-
-///|
 async fn read_source_diagnostic(reader : @process.ReadFromProcess) -> String {
   let diagnostic : Array[Byte] = []
   while reader.read_some(max_len=8192) is Some(chunk) {
@@ -220,7 +206,7 @@ async fn source_bundle_command(
 }
 
 ///|
-async fn run_source_bundle_git(
+async fn run_source_git(
   operation : String,
   args : Array[String],
   env : Map[String, String],
@@ -261,7 +247,7 @@ async fn source_bundle(
         message=source_git_error("inspect the pinned tree", code, tree),
       )
     }
-    validate_source_tree(tree, git_bundle=true)
+    validate_source_tree(tree, allow_git_entries=true)
     let temporary = @fs.tmpdir(prefix="moonhub-source-bundle-")
     defer @fs.rmdir(temporary, recursive=true)
     let repository = temporary + "/source.git"
@@ -336,13 +322,13 @@ async fn source_bundle(
         }
       }
     }
-    run_source_bundle_git(
+    run_source_git(
       "initialize the temporary bundle repository",
       ["init", "--bare", "--quiet", "--template=", repository],
       env,
     )
     if full_history {
-      run_source_bundle_git(
+      run_source_git(
         "fetch pinned source and tags",
         [
           "--git-dir", repository, "fetch", "--quiet", "--no-tags", "--", git_dir,
@@ -356,7 +342,7 @@ async fn source_bundle(
       @fs.write_file(repository + "/shallow", sha + "\n", permission=0o600)
       env["GIT_OBJECT_DIRECTORY"] = git_dir + "/objects"
     }
-    run_source_bundle_git(
+    run_source_git(
       "set the pinned source ref",
       ["--git-dir", repository, "update-ref", "refs/heads/moonhub-source", sha],
       env,

@@ -27,7 +27,7 @@ test "tar rejects symlinks and submodules while both formats reject unsafe paths
   )
   validate_source_tree(
     "120000 blob \{hash}\tlink\u{0000}160000 commit \{hash}\tsrc/parser\u{0000}",
-    git_bundle=true,
+    allow_git_entries=true,
   )
   for
     entry in [
@@ -58,7 +58,9 @@ test "tar rejects symlinks and submodules while both formats reject unsafe paths
     }
     if entry != "120000 blob \{hash}\tlink" &&
       entry != "160000 commit \{hash}\tmodule" {
-      try validate_source_tree(entry + "\u{0000}", git_bundle=true) catch {
+      try
+        validate_source_tree(entry + "\u{0000}", allow_git_entries=true)
+      catch {
         @domain.BadRequest(_) => ()
         err => raise err
       } noraise {

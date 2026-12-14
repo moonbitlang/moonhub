@@ -168,7 +168,6 @@ pub async fn Coordinator::read_display(Self, @domain.CurrentUser, @domain.RepoId
 pub async fn Coordinator::read_log_page(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, after? : Int64) -> LogPage
 pub async fn Coordinator::read_report(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @protocol.JobReport
 pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
-pub async fn Coordinator::read_source_bundle(Self, String, Int64, String) -> Bytes
 pub async fn Coordinator::read_steps(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Array[@protocol.StepState]
 pub async fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView
@@ -184,6 +183,7 @@ pub async fn Coordinator::save_runner_group(Self, @domain.CurrentUser, String, I
 pub async fn Coordinator::set_provider_labels(Self, @domain.CurrentUser, Int64, Array[String]) -> Unit
 pub async fn Coordinator::set_provider_paused(Self, @domain.CurrentUser, Int64, Bool) -> Unit
 pub async fn Coordinator::set_provider_scope(Self, @domain.CurrentUser, Int64, ProviderScope, Array[@domain.RepoId]) -> Unit
+pub async fn Coordinator::source_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::start(Self, Int64, String, Int32, execution_id? : String) -> @protocol.LeaseState
 pub fn Coordinator::start_lease_worker(Self, @async.TaskGroup[Unit]) -> Unit
 pub async fn Coordinator::step_secrets(Self, Int64, String, @protocol.SecretRequest) -> @protocol.SecretResponse
@@ -192,6 +192,7 @@ pub async fn Coordinator::stream_source_archive(Self, String, Int64, String, asy
 pub async fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot
 pub async fn Coordinator::update_step(Self, Int64, String, @protocol.StepRequest) -> @protocol.LeaseState
+pub async fn Coordinator::with_source_git(Self, String, Int64, String, @domain.RepoId, async (String, String, Map[String, String], async () -> Unit) -> Unit) -> Unit
 pub async fn Coordinator::write_check_run(Self, String, @domain.RepoId, CheckRunWrite, id? : Int64) -> CheckRun
 pub async fn Coordinator::write_report(Self, Int64, String, @protocol.ReportRequest) -> @protocol.LeaseState
 

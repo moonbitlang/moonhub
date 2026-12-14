@@ -1,7 +1,7 @@
 # Source and dependency access
 
 New workflows with downloaded actions or `contents: write` use assignment v17.
-Old saved definitions retain their previous protocol and source semantics.
+Saved definitions retain their existing checkout semantics.
 Every dependency request checks the live worker attempt, execution identity,
 lease, cancellation, requester, provider and deployment approval. Private
 dependencies are available to trusted branch push, manual and scheduled runs.
@@ -70,7 +70,9 @@ jobs:
 
 The primary checkout stays at the captured run SHA. Full-history export includes
 its complete ancestor graph and tags whose commits are ancestors of that SHA.
-The default checkout stays shallow. Secondary checkout requires a separate
+Default checkout fetches one commit via Git Smart HTTP with an attempt-scoped
+credential. Full history, LFS and separately granted sources use the dependency
+service. Secondary checkout requires a separate
 relative path outside Git metadata with no symbolic links and an explicitly
 granted ref, then checks out its saved SHA.
 It does not receive general read access to that repository.

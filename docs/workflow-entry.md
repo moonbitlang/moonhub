@@ -169,7 +169,7 @@ docker run --rm --platform linux/amd64 \
 
 The smoke requires network access and executes third-party action/install code.
 It verifies Ubuntu/x64, checks that the upstream YAML exactly matches the parser
-fixture, serves a pinned Git bundle through a test HTTP endpoint, and starts the
+fixture, serves the pinned commit over Git Smart HTTP, and starts the
 real native runner. The job installs its own MoonBit version and runs check,
 native/wasm tests, format and package. The smoke also verifies native step states,
 log sequencing, the final report and checkout post cleanup. Its test endpoint

@@ -15,6 +15,7 @@ fn Service::command(self : Service) -> String {
 ///|
 priv suberror GitHttpError {
   BodyTooLarge
+  SourceTooLarge
   BodyTimedOut
   UnsupportedMediaType
   TransferCapacity
@@ -28,6 +29,14 @@ pub let git_http_module : @moonback.Module = Module(ctx => {
   let binary = ctx.require(@web_context.git_hook_binary_key)
   let reads = @async.Semaphore(8)
   let writes = @async.Semaphore(4)
+  let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
+  let source = "/-/ci-source/:attempt/:owner/:repo"
+  ctx.get(source + "/info/refs", (req, res) => {
+    serve_source_git(coordinator, root, reads, req, res, true)
+  })
+  ctx.post(source + "/git-upload-pack", (req, res) => {
+    serve_source_git(coordinator, root, reads, req, res, false)
+  })
   for service in [UploadPack, ReceivePack] {
     ctx.post("/:owner/:repo/git-" + service.command(), (req, res) => {
       serve(pool, root, binary, reads, writes, req, res, Some(service))
@@ -154,26 +163,32 @@ async fn serve(
       if started || @async.is_being_cancelled() {
         raise err
       }
-      let (status, message) = match err {
-        @domain.Unauthorized(_) => (401, "Git access token required")
-        @domain.Forbidden(message~) => (403, message)
-        @domain.NotFound(_) => (404, "repository not found")
-        @domain.BadRequest(message~) => (400, message)
-        BodyTooLarge => (413, "Git request exceeds limit")
-        BodyTimedOut => (408, "Git request timed out")
-        UnsupportedMediaType => (415, "unsupported Git request content")
-        TransferCapacity => (503, "Git transfer capacity reached")
-        _ => (500, "Git transport failed")
-      }
-      let headers = @moonback.MutHeaders()
-      headers.set("Cache-Control", "no-store")
-      headers.set("Connection", "close")
-      if status == 401 {
-        headers.set("WWW-Authenticate", "Basic realm=\"MoonHub Git\"")
-      }
-      res.send_text(message + "\n", status~, headers=headers.to_immut())
+      send_git_error(res, err)
     }
   }
+}
+
+///|
+async fn send_git_error(res : @moonback.Responder, err : Error) -> Unit {
+  let (status, message) = match err {
+    @domain.Unauthorized(_) => (401, "Git access token required")
+    @domain.Forbidden(message~) => (403, message)
+    @domain.NotFound(_) => (404, "repository not found")
+    @domain.BadRequest(message~) => (400, message)
+    BodyTooLarge => (413, "Git request exceeds limit")
+    SourceTooLarge => (413, "Git source exceeds the transfer limit")
+    BodyTimedOut => (408, "Git request timed out")
+    UnsupportedMediaType => (415, "unsupported Git request content")
+    TransferCapacity => (503, "Git transfer capacity reached")
+    _ => (500, "Git transport failed")
+  }
+  let headers = @moonback.MutHeaders()
+  headers.set("Cache-Control", "no-store")
+  headers.set("Connection", "close")
+  if status == 401 {
+    headers.set("WWW-Authenticate", "Basic realm=\"MoonHub Git\"")
+  }
+  res.send_text(message + "\n", status~, headers=headers.to_immut())
 }
 
 ///|

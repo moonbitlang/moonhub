@@ -60,6 +60,7 @@ priv struct Runtime {
   action_state_key : String
   action_temp : String
   job_home : String
+  source_runtime : (async (@protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime)?
   dependencies : (async (@protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime)?
   api : (async (@protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime)?
   oidc : (async (@protocol.OidcRuntimeRequest) -> @protocol.OidcRuntime)?

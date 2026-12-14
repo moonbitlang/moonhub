@@ -973,7 +973,7 @@ async fn execute_assignment(
   post : async (String, Json, Int64) -> (@protocol.LeaseState, Int64),
   source? : async () -> Bytes,
   implicit_source? : async (String) -> Unit,
-  bundle? : async () -> Bytes,
+  source_runtime? : async (@protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime,
   action_node~ : String = default_action_node(),
   action_node20~ : String = default_action_node20(),
   action_runtime~ : String = default_action_runtime(),
@@ -1024,6 +1024,7 @@ async fn execute_assignment(
     oidc,
     api,
     dependencies,
+    source_runtime,
     action_node,
     action_node20,
     action_runtime,
@@ -1066,55 +1067,6 @@ async fn execute_assignment(
             !assignment.job.steps.any(step => {
               @protocol.is_explicit_checkout(step.uses, step.remote)
             })
-          if @protocol.action_runtime_version(assignment.version) &&
-            assignment.job.contents_read &&
-            bundle is Some(fetch) {
-            try {
-              // Include server-side generation and the HTTP body transfer.
-              let bytes = @async.with_timeout(60000, fetch)
-              @fs.write_file(
-                scratch + "/source.bundle",
-                bytes,
-                create_mode=CreateNew,
-                permission=0o600,
-              )
-              runtime.prepare_source_git(scratch)
-            } catch {
-              Stopped(reason) => raise Stopped(reason)
-              @async.TimeoutError => {
-                runtime.upload(
-                  "", "stderr", "runner: source bundle download timed out after 60 seconds\n",
-                )
-                raise Stopped("failure")
-              }
-              Rejected(code) if [400, 403, 404, 413, 422].contains(code) => {
-                runtime.upload(
-                  "",
-                  "stderr",
-                  "runner: source bundle request rejected (HTTP \{code}); source could not be prepared\n",
-                )
-                raise Stopped("failure")
-              }
-              ServiceFailure(code, detail) => {
-                runtime.upload(
-                  "",
-                  "stderr",
-                  "runner: source bundle service failed (HTTP \{code}): " +
-                  detail[:Int32::min(detail.length(), 1024)].to_owned() +
-                  "\n",
-                )
-                raise Stopped("failure")
-              }
-              TransportFailure | Rejected(_) | InvalidResponse =>
-                raise Stopped("lost")
-              _ => {
-                runtime.upload(
-                  "", "stderr", "runner: source bundle preparation failed during Git setup; inspect the preceding setup log lines\n",
-                )
-                raise Stopped("failure")
-              }
-            }
-          }
           if implicit_checkout &&
             (implicit_source is Some(_) || source is Some(_)) {
             try {
@@ -1333,8 +1285,14 @@ pub async fn run(
     implicit_source=path => {
       fetch_implicit_source(options.server, attempt_id, token, path)
     },
-    bundle=() => {
-      fetch_source(options.server, attempt_id, token, suffix="source-bundle")
+    source_runtime=request => {
+      fetch_action_grant(
+        options.server,
+        attempt_id,
+        token,
+        "source-runtime",
+        ToJson::to_json(request),
+      )
     },
   )
 }

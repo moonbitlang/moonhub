@@ -169,14 +169,9 @@ Runs and reruns expose `github.event_name` as `release`, `github.ref` as
 `published` activity. The event payload
 includes `release.tag_name`, `release.target_commitish` (the pinned SHA),
 `release.draft` and `release.prerelease` and is available through `GITHUB_EVENT_PATH`.
-The runner provides a lightweight tag for this commit to checkout without
-exporting other tags or history. Upgrade Web, SSH and the runner images together
-before using publication activities; their captured payload uses schema 051.
-
-The native runner regression normally uses an offline tag fetch. Set
-`MOONHUB_TEST_RELEASE_CHECKOUT=1` when running the `release source exposes`
-test to exercise MoonBack's pinned `actions/checkout` version from GitHub.
-The test uses local fixture source and does not publish a package.
+For shallow checkout, MoonHub advertises the captured tag as a lightweight tag
+at the pinned commit. Upgrade Web, SSH and the runner images together before
+using publication activities. The captured payload uses schema 051.
 
 ## Schedules and run history
 

@@ -174,12 +174,18 @@ async fn git_exchange(
   env : Map[String, String],
   respond : async () -> &@moonback.WriteFlusher,
   hooks? : String,
+  source_limit? : Int64,
 ) -> Unit {
   let command = service.command()
   let args = @git_transport.restricted_git_args()
   if hooks is Some(hooks) {
     args.push("-c")
     args.push("core.hooksPath=" + hooks)
+  }
+  if source_limit is Some(_) {
+    args.push_iter(
+      ["-c", "pack.threads=1", "-c", "uploadpack.allowFilter=false"].iter(),
+    )
   }
   args.push(command)
   args.push(
@@ -223,8 +229,18 @@ async fn git_exchange(
       )
     }
     if first is Some(first) {
-      @async.with_timeout(30000, () => writer.write(first))
+      let mut size = first.length().to_int64()
+      @async.with_timeout(30000, () => {
+        writer.write(first)
+        if source_limit is Some(_) {
+          writer.flush()
+        }
+      })
       while reader.read_some(max_len=65536) is Some(chunk) {
+        size += chunk.length().to_int64()
+        guard !(source_limit is Some(limit) && size > limit) else {
+          raise SourceTooLarge
+        }
         @async.with_timeout(30000, () => writer.write(chunk))
       }
     }

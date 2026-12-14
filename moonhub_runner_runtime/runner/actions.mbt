@@ -1,77 +1,4 @@
 ///|
-async fn Runtime::prepare_source_git(self : Runtime, scratch : String) -> Unit {
-  let release_ref = if self.assignment.job.context.get("event_name") ==
-    Some("release") {
-    let reference = self.assignment.job.context.get("ref").unwrap_or("")
-    guard reference.has_prefix("refs/tags/") else {
-      raise InvalidConfiguration("release source requires a tag ref")
-    }
-    reference
-  } else {
-    ""
-  }
-  let script = scratch + "/prepare-source.sh"
-  @fs.write_file(
-    script,
-    if @platform.windows() {
-      (
-        #|& git -c core.hooksPath=NUL init --bare --quiet $env:MOONHUB_SOURCE_GIT
-        #|if ($LASTEXITCODE -ne 0) { Write-Error "source git init failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
-        #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT bundle unbundle $env:MOONHUB_SOURCE_BUNDLE | Out-Null
-        #|if ($LASTEXITCODE -ne 0) { Write-Error "source bundle unbundle failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
-        #|[IO.File]::WriteAllText(($env:MOONHUB_SOURCE_GIT + '/shallow'), ($env:GITHUB_SHA + "`n"), [Text.UTF8Encoding]::new($false))
-        #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT update-ref refs/heads/moonhub-source $env:GITHUB_SHA
-        #|if ($LASTEXITCODE -ne 0) { Write-Error "source ref update failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
-        #|if ($env:MOONHUB_RELEASE_REF) {
-        #|  & git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT update-ref $env:MOONHUB_RELEASE_REF $env:GITHUB_SHA
-        #|  if ($LASTEXITCODE -ne 0) { Write-Error "release ref update failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
-        #|}
-        #|& git -c core.hooksPath=NUL --git-dir $env:MOONHUB_SOURCE_GIT symbolic-ref HEAD refs/heads/moonhub-source
-        #|if ($LASTEXITCODE -ne 0) { Write-Error "source HEAD update failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
-      )
-    } else {
-      (
-        #|git -c core.hooksPath=/dev/null init --bare --quiet "$MOONHUB_SOURCE_GIT" || { code=$?; echo "source git init failed with exit code $code" >&2; exit "$code"; }
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" bundle unbundle "$MOONHUB_SOURCE_BUNDLE" > /dev/null || { code=$?; echo "source bundle unbundle failed with exit code $code" >&2; exit "$code"; }
-        #|printf '%s\n' "$GITHUB_SHA" > "$MOONHUB_SOURCE_GIT/shallow" || { code=$?; echo "source shallow file write failed with exit code $code" >&2; exit "$code"; }
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref refs/heads/moonhub-source "$GITHUB_SHA" || { code=$?; echo "source ref update failed with exit code $code" >&2; exit "$code"; }
-        #|if [ -n "$MOONHUB_RELEASE_REF" ]; then
-        #|  git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" update-ref "$MOONHUB_RELEASE_REF" "$GITHUB_SHA" || { code=$?; echo "release ref update failed with exit code $code" >&2; exit "$code"; }
-        #|fi
-        #|git -c core.hooksPath=/dev/null --git-dir "$MOONHUB_SOURCE_GIT" symbolic-ref HEAD refs/heads/moonhub-source || { code=$?; echo "source HEAD update failed with exit code $code" >&2; exit "$code"; }
-      )
-    },
-    create_mode=CreateNew,
-    permission=0o600,
-  )
-  let base = self.assignment.job.steps[0]
-  let code = self.execute_script(
-    {
-      ..base,
-      uses: "",
-      shell: if @platform.windows() {
-        "pwsh"
-      } else {
-        "bash"
-      },
-      working_directory: ".",
-      env: {
-        "MOONHUB_SOURCE_BUNDLE": scratch + "/source.bundle",
-        "MOONHUB_SOURCE_GIT": scratch + "/source.git",
-        "MOONHUB_RELEASE_REF": release_ref,
-      },
-    },
-    script,
-    30000,
-  )
-  guard code == 0 else {
-    raise InvalidConfiguration(
-      "source bundle preparation failed during Git setup, see step log for the failing operation",
-    )
-  }
-}
-
-///|
 async fn Runtime::execute_action_step(
   self : Runtime,
   step : @protocol.StepPlan,
@@ -131,13 +58,9 @@ async fn Runtime::execute_action_step(
     "event": ToJson::to_json(self.assignment.job.event),
     "sha": self.assignment.commit_sha,
     "server": self.options.server,
+    "attempt_id": self.assignment.attempt_id,
     "run_id": self.assignment.run_id,
     "job_id": self.assignment.job.id,
-    "source_git": if @fs.exists(scratch + "/source.git") {
-      scratch + "/source.git"
-    } else {
-      ""
-    },
     "failure": failed,
     "result_file": scratch + "/result-\{index}.json",
     "step": ToJson::to_json(step),
@@ -162,6 +85,7 @@ async fn Runtime::execute_action_runtime(
   filename : String,
   timeout : Int32,
   secrets : Map[String, String],
+  post~ : Bool = false,
 ) -> Int32 {
   let script = filename + ".sh"
   @fs.write_file(
@@ -236,6 +160,43 @@ async fn Runtime::execute_action_runtime(
     env["MOONHUB_ACTION_DEPENDENCY_TOKEN"] = grant.token
     env["MOONHUB_ACTION_DEPENDENCY_URL"] = self.options.server +
       "/-/runner-api/v1/dependencies"
+  }
+  if !post &&
+    step.remote &&
+    self.assignment.job.contents_read &&
+    self.source_runtime is Some(fetch) {
+    let grant = @async.with_timeout(Int32::min(timeout, 10000), () => {
+      fetch({ version: 1, execution_id: self.execution_id, })
+    }) catch {
+      err if @async.is_being_cancelled() => raise err
+      err => {
+        let detail = match err {
+          Rejected(code) => "HTTP \{code}"
+          @async.TimeoutError => "request timed out"
+          _ => "request failed"
+        }
+        self.upload(
+          step.id,
+          "stderr",
+          "runner: Git source grant failed (\{detail})\n",
+        )
+        if err is Rejected(401 | 409) {
+          raise Stopped("lost")
+        }
+        return 1
+      }
+    }
+    self.check_live()
+    guard grant.token.length() == 64 &&
+      grant.token.iter().all(c => c.is_ascii_digit() || ('a' <= c && c <= 'f')) else {
+      self.upload(
+        step.id,
+        "stderr",
+        "runner: invalid Git source grant response\n",
+      )
+      return 1
+    }
+    env["MOONHUB_ACTION_SOURCE_TOKEN"] = grant.token
   }
   if self.assignment.job.api_permissions != 0 {
     guard self.api is Some(fetch) else {
@@ -340,11 +301,7 @@ async fn Runtime::execute_action_posts(
     "event": ToJson::to_json(self.assignment.job.event),
     "sha": self.assignment.commit_sha,
     "server": self.options.server,
-    "source_git": if @fs.exists(scratch + "/source.git") {
-      scratch + "/source.git"
-    } else {
-      ""
-    },
+    "attempt_id": self.assignment.attempt_id,
   }
   let filename = scratch + "/post.json"
   @fs.write_file(
@@ -358,7 +315,13 @@ async fn Runtime::execute_action_posts(
     env: Map([]),
     remote: self.assignment.job.steps.any(step => step.remote),
   }
-  let code = self.execute_action_runtime(step, filename, timeout, Map([]))
+  let code = self.execute_action_runtime(
+    step,
+    filename,
+    timeout,
+    Map([]),
+    post=true,
+  )
   self.publish_action_report(scratch + "/job-outputs.json")
   if [
       @protocol.dataflow_assignment_version, @protocol.dispatch_assignment_version,

@@ -61,11 +61,13 @@ test('full source bundles preserve ancestors and tags with exact URL rewrites', 
   assert.equal(git(root, '--git-dir', result.git, 'rev-list', '--count', sha), '2');
   assert.match(git(root, '--git-dir', result.git, 'describe', '--tags', sha), /^v1.0.0-1-g/);
   await assert.rejects(fs.stat(path.join(result.git, 'shallow')), { code: 'ENOENT' });
-  const env = { GIT_CONFIG_COUNT: '3', GIT_CONFIG_VALUE_0: config.server + '/alice/demo', GIT_CONFIG_VALUE_2: 'http://moonhub.localhost/alice/demo' };
+  const env = {};
   sourceEnvironment(env, result, config);
   assert.match(env.GIT_CONFIG_KEY_0, /source\.git\.insteadOf$/);
   assert.equal(env.GIT_CONFIG_VALUE_0, config.server + '/alice/demo');
-  assert.equal(env.GIT_CONFIG_COUNT, '3');
+  assert.equal(env.GIT_CONFIG_KEY_1, 'protocol.file.allow');
+  assert.equal(env.GIT_CONFIG_VALUE_1, 'always');
+  assert.equal(env.GIT_CONFIG_COUNT, '2');
 });
 
 test('dependency access errors and foreign origins fail closed', async t => {
@@ -141,11 +143,12 @@ test('primary checkout retains captured branches and keeps non-branch events pin
     ['refs/heads/main', '', '', '1'],
     ['refs/heads/main', 'main', '', '0'],
     ['refs/heads/main', config.sha, config.sha, '1'],
-    ['refs/pull/42/merge', '', config.sha, '0'],
-    ['refs/tags/v1.0.0', '', config.sha, '1'],
+    ['refs/pull/42/merge', '', '', '0'],
+    ['refs/tags/v1.0.0', '', '', '1'],
     ['', '', config.sha, '1'],
   ]) {
-    const runtime = new ActionRuntime({ ...config, context: { ref: event } });
+    const runtime = new ActionRuntime({ ...config, attempt_id: '1', context: { ref: event } });
+    runtime.sourceToken = 'c'.repeat(64);
     const requests = [];
     runtime.dependency = { source: async (...args) => {
       requests.push(args.slice(0, 3));
@@ -155,6 +158,13 @@ test('primary checkout retains captured branches and keeps non-branch events pin
       assert.equal(env.INPUT_REF, expectedRef);
       assert.equal(env.GITHUB_REF, event || config.sha);
       assert.equal(env.GITHUB_SHA, config.sha);
+      assert.equal(env.INPUT_TOKEN, 'moonhub-local-source');
+      assert.equal(env['INPUT_GITHUB-SERVER-URL'], config.server);
+      assert.equal(env['INPUT_PERSIST-CREDENTIALS'], 'false');
+      if (fetchDepth === '1') {
+        assert.equal(env.GIT_CONFIG_KEY_0, `url.${config.server}/-/ci-source/1/${config.repository}.git.insteadOf`);
+        assert.equal(env.GIT_CONFIG_VALUE_0, `${config.server}/${config.repository}`);
+      }
       return 0;
     };
     assert.equal((await runtime.javascript(action, metadata, { ref: input, 'fetch-depth': fetchDepth }, {}, runtime.context(), {}, 'main')).code, 0);

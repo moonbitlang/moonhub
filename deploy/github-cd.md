@@ -241,6 +241,18 @@ command verifies its release and configuration acknowledgement, so an older
 independent executor prevents `MOONHUB_DEPLOY_OK` even when Web/SSH are healthy.
 See the local DinD upgrade and recovery procedure in [production.md](production.md).
 
+## CI checkout transport upgrade
+
+The server and runner must switch together when a release removes
+`/source-bundle`. Drain and pause affected providers during the switch. Update
+both the worker and its task image for independently managed pools, including
+`linux-vm-asg`, before resuming those pools. Roll back the server and runner
+versions together if the switch fails.
+
+Verify `/-/ci-source/` reaches Web with the Authorization header and streams
+Git responses through the reverse proxy. Rerun a previously failing MoonHub
+job on the updated pool and verify checkout fetches the run's recorded SHA.
+
 ## Repository lock protocol upgrade
 
 The control-lock and reader-lifetime protocols require a coordinated version

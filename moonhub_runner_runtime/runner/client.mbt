@@ -129,15 +129,10 @@ async fn fetch_secrets(
 }
 
 ///|
-async fn fetch_source(
-  server : String,
-  id : String,
-  token : String,
-  suffix~ : String = "source",
-) -> Bytes {
+async fn fetch_source(server : String, id : String, token : String) -> Bytes {
   let client = @http.Client(server)
   defer client.close()
-  let response = client.get("/-/runner-api/v1/attempts/\{id}/\{suffix}", extra_headers={
+  let response = client.get("/-/runner-api/v1/attempts/\{id}/source", extra_headers={
     "Authorization": "Bearer " + token,
   })
   if response.code != 200 {

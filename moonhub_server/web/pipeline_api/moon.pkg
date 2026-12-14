@@ -29,6 +29,7 @@ import {
   "hackwaly/moonhub_runner_runtime/runner",
   "hackwaly/moonhub_server/storage",
   "hackwaly/moonhub_server/test_support",
+  "hackwaly/moonhub_server/web/git_http",
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
   "hackwaly/moonhub_server/pipeline/workflow",
 } for "wbtest"

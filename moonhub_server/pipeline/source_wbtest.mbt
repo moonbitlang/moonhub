@@ -12,12 +12,6 @@ async test "checkout requires a live authorized attempt and denies stale source 
         ignore(coordinator.runtime.start(id, attempt_secret, 1))
         let archive = coordinator.runtime.read_source(root, id, attempt_secret)
         assert_true(archive.length() > 1024)
-        assert_true(
-          coordinator.runtime
-          .read_source_bundle(root, id, attempt_secret)
-          .length() >
-          100,
-        )
       }
       let admin = @identity.active_user_by_name(pool, "admin")
       match reason {
@@ -53,24 +47,6 @@ async test "checkout requires a live authorized attempt and denies stale source 
         _ => fail("stale attempt retrieved source")
       }
       try
-        ignore(coordinator.runtime.read_source_bundle(root, id, attempt_secret))
-      catch {
-        @runtime.Conflict(_) => ()
-        err => raise err
-      } noraise {
-        _ => fail("stale attempt retrieved git bundle")
-      }
-      try
-        ignore(
-          coordinator.runtime.read_source_bundle(root, id, provider_secret),
-        )
-      catch {
-        @domain.Unauthorized(_) => ()
-        err => raise err
-      } noraise {
-        _ => fail("provider retrieved git bundle")
-      }
-      try
         ignore(coordinator.runtime.read_source(root, id, provider_secret))
       catch {
         @domain.Unauthorized(_) => ()
@@ -83,7 +59,7 @@ async test "checkout requires a live authorized attempt and denies stale source 
 }
 
 ///|
-async test "source bundle preserves symlinks and gitlinks without fetching submodules or history" {
+async test "implicit source archive preserves pinned substitutions across reruns" {
   with_protocol_fixture((coordinator, pool, root, original, _, _) => {
     let dir = protocol_repo.git_dir(root)
     let github = @gitops.merge_git(dir, [
@@ -219,10 +195,7 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
     } noraise {
       _ => fail("tar source accepted symlinks")
     }
-    let bundle = coordinator.runtime.read_source_bundle(
-      root, id, attempt_secret,
-    )
-    let scratch = @fs.tmpdir(prefix="moonhub-bundle-test-")
+    let scratch = @fs.tmpdir(prefix="moonhub-archive-test-")
     defer @fs.rmdir(scratch, recursive=true)
     let archive_path = scratch + "/source.tar.gz"
     let file = @fs.open(archive_path, mode=WriteOnly, create_mode=CreateNew)
@@ -263,106 +236,6 @@ async test "source bundle preserves symlinks and gitlinks without fetching submo
       output.push_iter(bytes.iter())
     })
     assert_eq(Bytes::from_array(output), @fs.read_file(archive_path).binary())
-    @fs.write_file(scratch + "/source.bundle", bundle)
-    assert_eq(
-      @process.run("git", [
-        "init",
-        "--bare",
-        "--quiet",
-        scratch + "/restored.git",
-      ]),
-      0,
-    )
-    assert_eq(
-      @process.run(
-        "git",
-        [
-          "--git-dir",
-          scratch + "/restored.git",
-          "bundle",
-          "unbundle",
-          scratch + "/source.bundle",
-        ],
-        stdout=@process.redirect_to_file("/dev/null"),
-      ),
-      0,
-    )
-    @fs.write_file(scratch + "/restored.git/shallow", run.commit_sha + "\n")
-    let (code, content) = @process.collect_output_merged("git", [
-      "--git-dir",
-      scratch + "/restored.git",
-      "show",
-      run.commit_sha + ":.github/workflows/build.yml",
-    ])
-    assert_eq(code, 0)
-    assert_eq(content.text(), run.workflow_source)
-    for
-      (path, target) in [
-        ("README.md", ".github/workflows/build.yml"),
-        ("loop", "loop"),
-        ("dangling", "missing"),
-      ] {
-      let (code, content) = @process.collect_output_merged("git", [
-        "--git-dir",
-        scratch + "/restored.git",
-        "show",
-        run.commit_sha + ":" + path,
-      ])
-      assert_eq(code, 0)
-      assert_eq(content.text(), target)
-      let (code, mode) = @process.collect_output_merged("git", [
-        "--git-dir",
-        scratch + "/restored.git",
-        "ls-tree",
-        run.commit_sha,
-        path,
-      ])
-      assert_eq(code, 0)
-      assert_true(mode.text().has_prefix("120000 blob "))
-    }
-    let (code, parents) = @process.collect_output_merged("git", [
-      "--git-dir",
-      scratch + "/restored.git",
-      "rev-list",
-      run.commit_sha,
-    ])
-    assert_eq(code, 0)
-    assert_eq(parents.text().trim(), run.commit_sha)
-    for commit in [original.commit_sha, unrelated] {
-      let (code, _) = @process.collect_output_merged("git", [
-        "--git-dir",
-        scratch + "/restored.git",
-        "cat-file",
-        "-e",
-        commit,
-      ])
-      assert_true(code != 0)
-    }
-    let (code, restored_modules) = @process.collect_output_merged("git", [
-      "--git-dir",
-      scratch + "/restored.git",
-      "show",
-      run.commit_sha + ":.gitmodules",
-    ])
-    assert_eq(code, 0)
-    assert_eq(restored_modules.text(), modules)
-    let (code, gitlink) = @process.collect_output_merged("git", [
-      "--git-dir",
-      scratch + "/restored.git",
-      "ls-tree",
-      run.commit_sha,
-      "src/parser",
-    ])
-    assert_eq(code, 0)
-    assert_eq(gitlink.text(), "160000 commit \{submodule_sha}\tsrc/parser\n")
-    let (code, _) = @process.collect_output_merged("git", [
-      "--git-dir",
-      scratch + "/restored.git",
-      "cat-file",
-      "-e",
-      submodule_sha,
-    ])
-    assert_true(code != 0)
   })
 }
 
@@ -712,10 +585,6 @@ async test "implicit archive streams repeated files beyond the bundle download l
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
     ).unwrap()
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
-    let bundle = coordinator.runtime.read_source_bundle(
-      root, id, attempt_secret,
-    )
-    assert_true(bundle.length().to_int64() < @protocol.max_source_bytes)
     let mut size = 0L
     coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
       size += bytes.length().to_int64()
@@ -725,7 +594,7 @@ async test "implicit archive streams repeated files beyond the bundle download l
 }
 
 ///|
-async test "contents none is enforced on both source formats even with a live token" {
+async test "contents none denies both archive and Git source credentials" {
   with_protocol_fixture(
     (coordinator, _, root, _, _, _) => {
       let assignment = coordinator.runtime
@@ -733,7 +602,14 @@ async test "contents none is enforced on both source formats even with a live to
         .unwrap()
       assert_false(assignment.job.contents_read)
       let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
-      ignore(coordinator.runtime.start(id, attempt_secret, 1))
+      ignore(
+        coordinator.runtime.start(
+          id,
+          attempt_secret,
+          1,
+          execution_id="a".repeat(32),
+        ),
+      )
       try
         ignore(coordinator.runtime.read_source(root, id, attempt_secret))
       catch {
@@ -743,12 +619,17 @@ async test "contents none is enforced on both source formats even with a live to
         _ => fail("permissions-none job received archive")
       }
       try
-        ignore(coordinator.runtime.read_source_bundle(root, id, attempt_secret))
+        ignore(
+          coordinator.runtime.source_runtime(id, attempt_secret, {
+            version: 1,
+            execution_id: "a".repeat(32),
+          }),
+        )
       catch {
         @domain.Forbidden(_) => ()
         err => raise err
       } noraise {
-        _ => fail("permissions-none job received bundle")
+        _ => fail("permissions-none job received Git source credential")
       }
     },
     workflow="permissions: {}\n" + @test_support.single_job_workflow,

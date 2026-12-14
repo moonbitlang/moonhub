@@ -24,6 +24,20 @@ async test "original Desktop Windows workflow packages uploads and restores with
   @test_support.with_ssh_test_db(pool => {
     let root = @fs.tmpdir(prefix="moonhub-desktop-http-")
     defer @fs.rmdir(root, recursive=true)
+    if enabled {
+      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      @fs.mkdir(root + "/alice")
+      let (code, output) = @process.collect_output_merged("git", [
+        "clone",
+        "--quiet",
+        "--bare",
+        "--no-local",
+        "--",
+        source,
+        repo.git_dir(root),
+      ])
+      assert_eq(code, 0, msg=output.text())
+    }
     let context : @workflow.RunContext = {
       repository: "alice/demo",
       sha,
@@ -94,11 +108,14 @@ async test "original Desktop Windows workflow packages uploads and restores with
       ctx.provide(@web_context.pipeline_results_key, c.results)
       ctx.provide(@web_context.pipeline_oidc_key, c.oidc)
       ctx.provide(@web_context.config_root, root)
+      ctx.provide(@web_context.config_db_pool, pool)
+      ctx.provide(@web_context.git_hook_binary_key, "unused")
     })
     let next_token = @identity.random_hex(32)
     let app = @moonback.App(
       Module(ctx => {
         ctx.use_(dependencies)
+        ctx.use_(@git_http.git_http_module)
         ctx.post("/-/acceptance/next", async fn(req, res) {
           guard req.headers.get("authorization") == Some("Bearer " + next_token) else {
             res.send_json(({ "error": "unauthorized" } : Json), status=401)
@@ -167,6 +184,7 @@ async test "original Desktop Windows workflow packages uploads and restores with
           "server": "http://127.0.0.1:" + listener.addr.port().to_string(),
           "token": next_token,
           "source": source,
+          "assignment_version": @protocol.report_assignment_version,
         }
         let path = root + "/config.json"
         @fs.write_file(path, config.stringify(), permission=0o600)

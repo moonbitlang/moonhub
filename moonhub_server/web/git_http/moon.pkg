@@ -3,6 +3,7 @@ import {
   "hackwaly/moonhub_shared/domain",
   "hackwaly/moonhub_server/git_transport",
   "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/web/context" @web_context,
   "moonbitlang/async",
@@ -17,6 +18,9 @@ import {
 }
 
 import {
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/pipeline",
+  "moonbitlang/core/json",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_server/web/testkit" @web_testkit,

@@ -1,0 +1,160 @@
+///|
+// The Git view shares the repository's object store. Keep negotiation scoped
+// to its pinned commit, including the client's reported shallow boundaries.
+fn check_source_request(packet : Bytes, sha : String) -> Unit raise {
+  let mut offset = 0
+  while offset < packet.length() {
+    guard offset + 4 <= packet.length() else {
+      raise @domain.BadRequest(message="invalid Git source request")
+    }
+    let header = @utf8.decode_lossy(packet[offset:offset + 4])
+    guard header.iter().all(c => c.is_ascii_digit() || ('a' <= c && c <= 'f')) else {
+      raise @domain.BadRequest(message="invalid Git source request")
+    }
+    let length = @string.parse_int(header, radix=16)
+    if length == 0 {
+      offset += 4
+      continue
+    }
+    guard length > 4 && offset + length <= packet.length() else {
+      raise @domain.BadRequest(message="invalid Git source request")
+    }
+    let line = @utf8.decode_lossy(packet[offset + 4:offset + length])
+    let line = line.strip_suffix("\n").unwrap_or(line[:])
+    guard line.iter().all(c => c.to_int() >= 32 && c.to_int() < 127) else {
+      raise @domain.BadRequest(message="invalid Git source request")
+    }
+    let fields = line.split(" ").collect()
+    let valid = match fields {
+      ["want", oid, ..] => oid == sha
+      ["have" | "shallow", oid] => oid == sha
+      ["deepen", depth] => depth == "1"
+      ["done"] => true
+      _ => false
+    }
+    guard valid else {
+      raise @domain.Forbidden(
+        message="Git request is outside the authorized source snapshot",
+      )
+    }
+    offset += length
+  }
+}
+
+///|
+async fn serve_source_git(
+  coordinator : @runtime.Coordinator,
+  root : String,
+  reads : @async.Semaphore,
+  req : @moonback.Request,
+  res : @moonback.Responder,
+  advertisement : Bool,
+) -> Unit {
+  let mut started = false
+  try {
+    let attempt = req.params["attempt"]
+    let id = @web_context.positive_resource_number(attempt.to_owned())
+    let name = req.params["repo"]
+    guard name.has_suffix(".git") else {
+      raise @domain.NotFound(message="Git source not found")
+    }
+    let repo = @domain.parse_transport_repo(
+      req.params["owner"].to_owned() + "/" + name.to_owned(),
+    )
+    let suffix = if advertisement { "info/refs" } else { "git-upload-pack" }
+    guard req.path == "/-/ci-source/\{id}/\{repo.path()}.git/\{suffix}" else {
+      raise @domain.NotFound(message="Git source not found")
+    }
+    if advertisement {
+      guard req.query().get("service") == Some("git-upload-pack") else {
+        raise @domain.Forbidden(message="CI Git access is read-only")
+      }
+    } else {
+      guard req.headers.get("Content-Type") ==
+        Some("application/x-git-upload-pack-request") else {
+        raise UnsupportedMediaType
+      }
+    }
+    let token = source_git_token(req)
+    guard reads.try_acquire() else { raise TransferCapacity }
+    defer reads.release()
+    @async.with_timeout(
+      180000,
+      () => {
+        coordinator.with_source_git(root, id, token, repo, (
+          dir,
+          sha,
+          env,
+          recheck,
+        ) => {
+          let scratch = @fs.tmpdir(prefix="moonhub-ci-fetch-")
+          defer @async.protect_from_cancel(() => {
+            @fs.rmdir(scratch, recursive=true)
+          })
+          let input = if advertisement {
+            None
+          } else {
+            let input = spool_request(req, scratch, UploadPack)
+            check_source_request(@fs.read_file(input).binary(), sha)
+            Some(input)
+          }
+          recheck()
+          @async.with_task_group(group => {
+            group.spawn_bg(no_wait=true, () => {
+              for ;; {
+                @async.sleep(1000)
+                recheck()
+              }
+            })
+            git_exchange(
+              UploadPack,
+              dir,
+              0,
+              input,
+              env,
+              () => {
+                let kind = if advertisement {
+                  "advertisement"
+                } else {
+                  "result"
+                }
+                let writer = res.respond(headers={
+                  "Cache-Control": "no-store",
+                  "X-Accel-Buffering": "no",
+                  "Content-Type": "application/x-git-upload-pack-\{kind}",
+                })
+                started = true
+                writer
+              },
+              source_limit=67108864L,
+            )
+          })
+        })
+      },
+      error=BodyTimedOut,
+    )
+  } catch {
+    err => {
+      guard !started && !@async.is_being_cancelled() else { raise err }
+      send_git_error(res, err)
+    }
+  }
+}
+
+///|
+fn source_git_token(req : @moonback.Request) -> String raise {
+  let headers = req.headers.get_all("authorization")
+  guard headers.length() == 1 &&
+    headers[0].length() <= 160 &&
+    headers[0].split_once(" ") is Some((scheme, encoded)) &&
+    scheme.to_lower() == "basic" else {
+    raise @domain.Unauthorized(message="Git source credential required")
+  }
+  let decoded = @utf8.decode(@base64.decode(encoded)) catch {
+    _ => raise @domain.Unauthorized(message="invalid Git source credential")
+  }
+  guard decoded.strip_prefix("x-access-token:") is Some(token) else {
+    raise @domain.Unauthorized(message="invalid Git source credential")
+  }
+  token.to_owned()
+}

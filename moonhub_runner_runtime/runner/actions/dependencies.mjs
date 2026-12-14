@@ -155,13 +155,6 @@ export class DependencyClient {
 }
 
 export function sourceEnvironment(env, source, config) {
-  // Replace the primary rewrite when expanding its history. Other repositories
-  // get distinct URL prefixes and never inherit the primary checkout's scope.
-  if (source.repository === config.repository && env.GIT_CONFIG_COUNT === '3') {
-    env.GIT_CONFIG_KEY_0 = env.GIT_CONFIG_KEY_2 = `url.${pathToFileURL(source.git).href}.insteadOf`;
-  } else {
-    gitSetting(env, `url.${pathToFileURL(source.git).href}.insteadOf`, `${config.server}/${source.repository}`);
-    gitSetting(env, `url.${pathToFileURL(source.git).href}.insteadOf`, `http://moonhub.localhost/${source.repository}`);
-    gitSetting(env, 'protocol.file.allow', 'always');
-  }
+  gitSetting(env, `url.${pathToFileURL(source.git).href}.insteadOf`, `${config.server}/${source.repository}`);
+  gitSetting(env, 'protocol.file.allow', 'always');
 }

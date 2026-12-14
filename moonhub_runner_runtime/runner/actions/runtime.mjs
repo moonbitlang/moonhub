@@ -102,6 +102,14 @@ export class ActionRuntime {
     if (this.artifact && !this.state.masks.includes(this.artifact.token)) this.state.masks.push(this.artifact.token);
     this.dependency = process.env.MOONHUB_ACTION_DEPENDENCY_TOKEN ? new DependencyClient(config, process.env.MOONHUB_ACTION_DEPENDENCY_TOKEN, process.env.MOONHUB_ACTION_DEPENDENCY_URL, adapters.dependencyFetch) : null;
     if (this.dependency && !this.state.masks.includes(this.dependency.token)) this.state.masks.push(this.dependency.token);
+    this.sourceToken = process.env.MOONHUB_ACTION_SOURCE_TOKEN;
+    if (this.sourceToken) {
+      if (!/^[a-f0-9]{64}$/.test(this.sourceToken) || !/^[1-9][0-9]*$/.test(config.attempt_id)) throw new Error('Invalid Git source grant');
+      const encoded = Buffer.from(`x-access-token:${this.sourceToken}`).toString('base64');
+      for (const secret of [this.sourceToken, encoded]) {
+        if (!this.state.masks.includes(secret)) this.state.masks.push(secret);
+      }
+    }
     this.apiToken = process.env.MOONHUB_ACTION_API_TOKEN;
     if (this.apiToken && !this.state.masks.includes(this.apiToken)) this.state.masks.push(this.apiToken);
     this.oidc = process.env.MOONHUB_ACTION_OIDC_TOKEN ? { token: process.env.MOONHUB_ACTION_OIDC_TOKEN, url: process.env.MOONHUB_ACTION_OIDC_URL } : undefined;
@@ -268,32 +276,33 @@ export class ActionRuntime {
       env.ACTIONS_ID_TOKEN_REQUEST_TOKEN = this.oidc.token;
     }
     if (context.github.action_path) env.GITHUB_ACTION_PATH = context.github.action_path;
-    // Source transport redirects this one repository to an immutable local Git
-    // bundle. No runner, provider, application or GitHub credential is exposed.
-    if (this.config.source_git) {
-      env.GIT_CONFIG_COUNT = '3'; env.GIT_CONFIG_KEY_0 = `url.${pathToFileURL(this.config.source_git).href}.insteadOf`;
-      env.GIT_CONFIG_VALUE_0 = `${this.config.server}/${this.config.repository}`;
-      env.GIT_CONFIG_KEY_2 = env.GIT_CONFIG_KEY_0; env.GIT_CONFIG_VALUE_2 = 'http://moonhub.localhost/' + this.config.repository;
-      env.GIT_CONFIG_KEY_1 = 'protocol.file.allow'; env.GIT_CONFIG_VALUE_1 = 'always';
-    }
     return env;
   }
   async javascript(action, value, inputs, supplied, context, saved, phase) {
     let source;
     const checkout = action.repository.toLowerCase() === 'actions/checkout';
     const lfs = checkout && inputs.lfs?.trim().toUpperCase() === 'TRUE';
-    if (lfs && !this.dependency) throw new Error('Git LFS checkout requires authorized MoonHub source access');
-    const managedCheckout = checkout && this.dependency;
-    if (managedCheckout) {
-      inputs = { ...inputs, 'persist-credentials': 'false' };
+    if (lfs && phase === 'main' && !this.dependency) throw new Error('Git LFS checkout requires authorized MoonHub source access');
+    const managedCheckout = checkout && phase === 'main';
+    const primary = (inputs.repository || this.config.repository) === this.config.repository;
+    if (checkout) {
+      if (managedCheckout && this.config.contents_read === false) throw new Error('Job permissions deny contents access');
+      if (managedCheckout && !this.sourceToken && !this.dependency) throw new Error('Git checkout requires a MoonHub source grant');
+      inputs = { ...inputs, 'persist-credentials': 'false', 'fetch-depth': inputs['fetch-depth']?.trim() };
       const repository = inputs.repository || this.config.repository;
-      const primary = repository === this.config.repository;
+      // Checkout uses the runtime origin. Keep the scoped Git authorization
+      // out of user-configurable host and credential inputs.
+      inputs['github-server-url'] = this.config.server;
+      inputs.token = 'moonhub-local-source';
+      inputs['ssh-key'] = '';
+      if (managedCheckout && !primary && !this.dependency) throw new Error('Secondary checkout requires a repository grant');
       if (primary) {
         const original = this.config.context?.ref || '';
         if (inputs.ref && ![this.config.sha, original, original.replace(/^refs\/heads\//, ''), original.replace(/^refs\/tags\//, '')].includes(inputs.ref)) throw new Error('Primary checkout must retain the run commit');
         // An empty ref lets upstream checkout use both the captured branch and
         // GITHUB_SHA. A SHA-only input deliberately checks out a detached HEAD.
-        inputs.ref = original.startsWith('refs/heads/') && inputs.ref !== this.config.sha ? '' : this.config.sha;
+        const bundledTag = original.startsWith('refs/tags/') && (lfs || inputs['fetch-depth'] === '0');
+        inputs.ref = inputs.ref === this.config.sha || !original || bundledTag ? this.config.sha : '';
       } else {
         inputs.path = inputs.path?.trim();
         if (!inputs.ref || !validRelative(inputs.path)) throw new Error('Secondary checkout requires an explicit granted ref and separate path');
@@ -312,10 +321,13 @@ export class ActionRuntime {
         }
       }
       if (phase === 'main' && (lfs || !primary || inputs['fetch-depth'] === '0')) {
+        if (!this.dependency) throw new Error('This checkout requires MoonHub dependency access');
         source = await this.dependency.source(repository, primary ? this.config.sha : inputs.ref, inputs['fetch-depth'] === '0', this.baseEnv, lfs);
         if (!primary) inputs.ref = source.sha;
       }
     }
+    // The direct endpoint exposes a one-commit view, as the former default source did.
+    if (managedCheckout && primary && !source) inputs['fetch-depth'] = '1';
     const result = { outputs: {}, state: {}, failed: false };
     const inputEnv = Object.fromEntries(Object.entries(inputs).map(([name, value]) => [`INPUT_${name.toUpperCase()}`, value]));
     const stateEnv = Object.fromEntries(Object.entries(saved || {}).map(([name, value]) => [`STATE_${name}`, value]));
@@ -324,6 +336,15 @@ export class ActionRuntime {
     if (source) {
       sourceEnvironment(env, source, this.config);
       if (lfs) gitSetting(env, 'lfs.url', pathToFileURL(source.git).href);
+    } else if (managedCheckout && primary) {
+      if (!this.sourceToken) throw new Error('Missing Git source grant');
+      const origin = `${this.config.server}/${this.config.repository}`;
+      const target = `${this.config.server}/-/ci-source/${this.config.attempt_id}/${this.config.repository}.git`;
+      gitSetting(env, `url.${target}.insteadOf`, origin);
+      gitSetting(env, `http.${target}.extraheader`, '');
+      gitSetting(env, `http.${target}.extraheader`, `Authorization: Basic ${Buffer.from(`x-access-token:${this.sourceToken}`).toString('base64')}`);
+      gitSetting(env, 'http.followRedirects', 'false');
+      gitSetting(env, 'protocol.version', '0');
     }
     const artifactAction = ['actions/upload-artifact', 'actions/download-artifact'].includes(action.repository.toLowerCase());
     if (artifactAction && this.artifact && inputs['github-token'] && !this.dependency) throw new Error('Cross-run artifact downloads require assignment v17 or newer');

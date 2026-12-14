@@ -68,10 +68,9 @@ its supported localhost compatibility identity,
 `GITHUB_SERVER_URL=http://moonhub.localhost`. The original downloaded executable
 code is unchanged. `ACTIONS_RESULTS_URL` still points to the real MoonHub origin;
 `github.server_url` expressions retain that origin. Embedded cache consumers use
-the same compatibility identity, and the local source Git redirect recognizes it.
-The
-runner canonicalizes artifact download links in logs and `artifact-url` outputs
-back to MoonHub's authenticated
+the same compatibility identity. The runner passes the actual MoonHub origin
+to upstream checkout and canonicalizes artifact download links in logs and
+`artifact-url` outputs back to MoonHub's authenticated
 `/<owner>/<repo>/actions/runs/<internal-run-id>/artifacts/<artifact-id>` route.
 This link continues to work for authorized repository readers after the job ends.
 

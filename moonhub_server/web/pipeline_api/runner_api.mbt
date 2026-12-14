@@ -110,6 +110,20 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
   let oidc = ctx.require(@web_context.pipeline_oidc_key)
   let root = ctx.resolve(@web_context.config_root)
   ctx.post(
+    "/attempts/:id/source-runtime",
+    json_handler(req => {
+      let id = @web_context.positive_resource_number(
+        @web_context.required_param(req, "id", "attempt"),
+      )
+      let request : @protocol.OidcRuntimeRequest = @json.from_json(
+        request_json(req, ["version", "execution_id"]),
+      )
+      ToJson::to_json(
+        coordinator.source_runtime(id, bearer_token(req), request),
+      )
+    }),
+  )
+  ctx.post(
     "/attempts/:id/dependency-runtime",
     json_handler(req => {
       let id = @web_context.positive_resource_number(
@@ -386,38 +400,6 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       ToJson::to_json(coordinator.api_runtime(id, bearer_token(req), request))
     }),
   )
-  ctx.get("/attempts/:id/source-bundle", async fn(req, res) {
-    let archive = try {
-      guard @protocol.parse_decimal(
-          req.params.get("id").unwrap_or("").to_owned(),
-        )
-        is Some(id) &&
-        id > 0L else {
-        raise @domain.BadRequest(message="invalid attempt id")
-      }
-      let token = bearer_token(req)
-      coordinator.authenticate_attempt(id, token)
-      guard root is Some(root) else {
-        raise @domain.NotFound(message="source checkout is unavailable")
-      }
-      coordinator.read_source_bundle(root, id, token)
-    } catch {
-      err => {
-        let (status, json) = runner_error(err)
-        res.send_json(json, status~, headers={
-          "Cache-Control": "no-store",
-          "Connection": "close",
-        })
-        return
-      }
-    }
-    let writer = res.respond(status=200, headers={
-      "Cache-Control": "no-store",
-      "Content-Type": "application/x-git-bundle",
-      "Content-Length": archive.length().to_string(),
-    })
-    writer.write(archive)
-  })
   ctx.post(
     "/attempts/:id/artifact-runtime",
     json_handler(req => {

@@ -311,7 +311,7 @@ inputs. Its source workspace must be empty, so earlier steps must not leave
 files there. Jobs without an explicit checkout prepare source automatically.
 
 Newly parsed `actions/checkout@ref` uses the downloaded upstream action with a
-bounded single-commit Git bundle and creates a real checkout. Historical
+shallow Git Smart HTTP fetch of the pinned commit. Historical
 snapshots that used built-in checkout semantics retain them on rerun. See
 [source transport](github-actions.md#source-transport) for the exact limits.
 
@@ -776,7 +776,7 @@ moon -C moonhub_server test --strip --deny-warn pipeline web/views/pipelines web
 ```
 
 Built-in checkout and older runners download a tar snapshot of the pinned commit.
-The legacy tar response accepts regular files only. Bundle-capable runners
+The legacy tar response accepts regular files only. Action-capable runners
 stream a compressed archive of the pinned commit to the workspace for implicit
 checkout. When tracked attributes use `export-subst`, MoonHub evaluates the
 substitutions against the repository's public refs and saves the compressed
@@ -791,8 +791,7 @@ Other implicit archives are generated on demand.
 Both paths preserve executable files and binary data and leave runner-reserved
 paths to the runner. Implicit checkout preserves symlinks and empty submodule
 directories. Source requests require a live, running, authorized attempt and
-have a 30-second deadline and a 10,000-entry source tree limit. Bundle and
-legacy tar downloads have a 64 MiB limit.
+have a 30-second deadline and a 10,000-entry source tree limit. Archive and legacy tar downloads have a 64 MiB limit.
 The provider creates one isolated container per ready DAG Job; workspaces are
 not shared across jobs. Trusted local tests use the same source-fetch path.
 

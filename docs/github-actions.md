@@ -69,13 +69,17 @@ cover Docker actions and services on explicitly isolated Linux CI providers.
 
 ## Source transport
 
-By default, the authenticated attempt API exports a bounded Git bundle containing
-only the pinned source commit. Assignment v17 adds full-history export for an
-unchanged `actions/checkout` step with `fetch-depth: 0`. The runner restores it outside the working checkout and
-redirects Git fetches for this repository to that local source. Upstream
-`actions/checkout` itself performs checkout and cleanup; it receives no provider,
-runner or GitHub credential. The source API rechecks authorization and live lease
-before and after Git I/O and uses `Cache-Control: no-store`.
+Upstream `actions/checkout` fetches the primary repository over Git Smart HTTP.
+MoonHub advertises the pinned run commit and its event tag, if present. An
+attempt-scoped, read-only credential authorizes the fetch while the execution
+and lease are live. The runner configures Git authentication for the checkout
+process and disables credential persistence. The default source is one commit
+even when a positive `fetch-depth` greater than one is specified.
+
+Git builds the pack on the server and streams it to the runner. The transfer
+shares Git HTTP's read concurrency limit and is limited to 64 MiB. The runner
+reports Git failures in the checkout step log. Full-history, LFS and granted
+secondary checkout use the separate dependency transport.
 
 Repository symlinks are preserved as Git blobs, including dangling and cyclic
 links used by test fixtures. The server never follows them; Git creates the
@@ -100,7 +104,7 @@ jobs:
 
 Submodule URLs must be reachable from the job. Public HTTPS URLs need no
 repository credential; private or SSH submodules need separately configured
-job credentials and host verification. The local-source placeholder does not
+job credentials and host verification. The checkout credential does not
 authenticate submodule downloads. Prefer absolute HTTPS URLs; submodules in
 other private MoonHub repositories do not inherit the parent attempt's source
 authorization. Runner-reserved paths remain unsupported, and the legacy tar
@@ -117,7 +121,7 @@ separate path. The primary checkout always retains the run SHA. Authorized
 `contents: write` jobs can push through the HTTPS Git endpoint; temporary job
 credentials are removed after invocations and checkout disables persistence.
 See [source access](source-access.md) for configuration, limits and examples.
-Older saved definitions retain their original shallow source behavior.
+Historical built-in checkout still uses the archive endpoint.
 
 Use `lfs: true` with upstream `actions/checkout` to materialize Git LFS
 objects referenced by the checkout's pinned commit. The coordinator reads
@@ -125,8 +129,7 @@ them from the repository's LFS object store and streams them into the runner's
 temporary Git source. See [Git LFS checkout](source-access.md#git-lfs-checkout)
 for object provisioning and limits. Private submodule credential propagation
 and arbitrary ungranted refs are unsupported. A job with API permissions receives a live MoonHub-scoped
-`github.token`; other jobs retain the noncredential local source placeholder.
-Neither token authenticates arbitrary GitHub APIs.
+`github.token` for supported MoonHub APIs.
 
 In versions 5–9, checkout is under `/workspace/repository`; the job HOME and temporary
 state are sibling directories, so checkout cleaning cannot delete action runtime

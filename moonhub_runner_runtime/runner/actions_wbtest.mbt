@@ -161,104 +161,6 @@ async test "native runtime continues status cleanup after failure and reports sk
 }
 
 ///|
-async test "release source exposes only the pinned tag and carries release event metadata" {
-  @test_support.with_runner_workspace((root, launcher, workspace) => {
-    let source = root + "/source"
-    assert_eq(@process.run("git", ["init", "-q", source]), 0)
-    assert_eq(
-      @process.run("git", [
-        "-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
-        "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "Release",
-      ]),
-      0,
-    )
-    let (code, stdout) = @process.collect_output_merged("git", [
-      "-C", source, "rev-parse", "HEAD",
-    ])
-    assert_eq(code, 0)
-    let sha = stdout.text().trim().to_owned()
-    let bundle = root + "/source.bundle"
-    assert_eq(
-      @process.run("git", ["-C", source, "bundle", "create", bundle, "HEAD"]),
-      0,
-    )
-    let checkout = if @env.get_env_var("MOONHUB_TEST_RELEASE_CHECKOUT") ==
-      Some("1") {
-      {
-        ..test_step("checkout", "", shell=""),
-        remote: true,
-        uses: "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
-      }
-    } else {
-      test_step(
-        "checkout",
-        (
-          #|git init -q
-          #|git fetch -q "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "+$GITHUB_REF:$GITHUB_REF"
-          #|git checkout -q "$GITHUB_REF"
-        ),
-      )
-    }
-    let base = test_assignment([
-      checkout,
-      {
-        ..test_step(
-          "verify",
-          (
-            #|test "$GITHUB_REF" = refs/tags/v1.2.3
-            #|test "$GITHUB_EVENT_NAME" = release
-            #|test "$RELEASE_TAG" = v1.2.3
-            #|test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            #|test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
-            #|test "$(git tag -l)" = v1.2.3
-            #|grep -F '"action":"released"' "$GITHUB_EVENT_PATH"
-          ),
-        ),
-        templates: {
-          "if": "github.event_name == 'release'",
-          "env:RELEASE_TAG": "${{ github.event.release.tag_name }}",
-        },
-      },
-    ])
-    let assignment = {
-      ..base,
-      version: @protocol.release_assignment_version,
-      commit_sha: sha,
-      job: {
-        ..base.job,
-        api_permissions: 1,
-        context: { "event_name": "release", "ref": "refs/tags/v1.2.3" },
-        event: { "action": "released", "release": { "tag_name": "v1.2.3" } },
-      },
-    }
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
-    assert_eq(code, 0)
-    let server = fake_server(dataflow=true)
-    let report = execute_assignment(
-      assignment,
-      {
-        ..test_options(launcher, workspace),
-        server: "https://moonhub.example",
-      },
-      (operation, body, until) => server.post(operation, body, until),
-      bundle=() => @fs.read_file(bundle).binary(),
-      api=_ => { token: "f".repeat(64), },
-      action_node=node.text().trim().to_owned(),
-      action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
-    )
-    assert_eq(
-      report.conclusion,
-      "success",
-      msg=server.logs.map(log => log.text).join(""),
-    )
-    assert_true(report.reported)
-    assert_eq(report.steps.map(step => step.state), ["success", "success"])
-  })
-}
-
-///|
 async test "native cancellation stops action runtime child process groups" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let assignment = {
@@ -340,6 +242,48 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
 }
 
 ///|
+async test "checkout grant rejection fails the step and records the HTTP status" {
+  @test_support.with_runner_workspace((_, launcher, workspace) => {
+    let assignment = {
+      ..test_assignment([
+        {
+          ..test_step("checkout", "", shell=""),
+          uses: "actions/checkout@v5",
+          remote: true,
+        },
+      ]),
+      version: @protocol.remote_assignment_version,
+    }
+    let server = fake_server()
+    let (code, node) = @process.collect_output_merged("node", [
+      "-p", "process.execPath",
+    ])
+    assert_eq(code, 0)
+    let report = execute_assignment(
+      assignment,
+      test_options(launcher, workspace),
+      (operation, body, until) => server.post(operation, body, until),
+      source=() => fail("unexpected archive"),
+      source_runtime=request => {
+        assert_eq(request.execution_id, server.execution_id)
+        raise Rejected(403)
+      },
+      action_node=node.text().trim().to_owned(),
+      action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
+    )
+    assert_eq(report.conclusion, "failure")
+    assert_true(report.reported)
+    assert_eq(report.steps[0].state, "failure")
+    assert_true(
+      server.logs.any(log => {
+        log.step_id == "checkout" &&
+        log.text.contains("Git source grant failed (HTTP 403)")
+      }),
+    )
+  })
+}
+
+///|
 async test "contents none jobs do not fetch source or expose a source token" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let base = test_assignment([
@@ -371,7 +315,7 @@ async test "contents none jobs do not fetch source or expose a source token" {
       test_options(launcher, workspace),
       (operation, body, until) => server.post(operation, body, until),
       source=() => fail("unexpected source"),
-      bundle=() => fail("unexpected bundle"),
+      source_runtime=_ => fail("unexpected source credential"),
       action_node=node.text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
@@ -597,13 +541,6 @@ async test "implicit checkout uses the server archive and preserves source tags"
       "-C", source, "rev-parse", "HEAD",
     ])
     assert_eq(code, 0)
-    let bundle_file = root + "/fixture.bundle"
-    assert_eq(
-      @process.run("git", [
-        "-C", source, "bundle", "create", bundle_file, "HEAD",
-      ]),
-      0,
-    )
     assert_eq(@process.run("git", ["-C", source, "tag", "v1.2.3"]), 0)
     let archive_file = root + "/fixture.tar.gz"
     assert_eq(
@@ -650,7 +587,6 @@ async test "implicit checkout uses the server archive and preserves source tags"
       implicit_source=path => {
         @fs.write_file(path, @fs.read_file(archive_file).binary())
       },
-      bundle=() => @fs.read_file(bundle_file).binary(),
       action_node=node.text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
@@ -660,103 +596,5 @@ async test "implicit checkout uses the server archive and preserves source tags"
       msg=server.logs.map(log => log.text).join(""),
     )
     assert_true(@fs.exists(workspace + "/repository/verified"))
-  })
-}
-
-///|
-async test "source bundle rejection reports a failed job before executing steps" {
-  @test_support.with_runner_workspace((root, launcher, _) => {
-    for
-      rejection in [300, 400, 403, 404, 408, 413, 422, 425, 429, 500, 401, 409] {
-      let workspace = root + "/source-rejected-" + rejection.to_string()
-      @fs.mkdir(workspace)
-      let assignment = {
-        ..test_assignment([test_step("never", "touch executed")]),
-        version: @protocol.remote_assignment_version,
-      }
-      let server = fake_server()
-      let report = execute_assignment(
-        assignment,
-        test_options(launcher, workspace),
-        (operation, body, until) => server.post(operation, body, until),
-        bundle=() => raise Rejected(rejection),
-      )
-      let fenced = rejection < 400 ||
-        rejection >= 500 ||
-        [401, 408, 409, 425, 429].contains(rejection)
-      assert_eq(report.conclusion, if fenced { "lost" } else { "failure" })
-      assert_eq(report.reported, !fenced)
-      assert_true(report.steps.all(step => step.state == "skipped"))
-      assert_false(@fs.exists(workspace + "/repository/executed"))
-      if !fenced {
-        assert_true(
-          server.logs.any(log => {
-            log.stream == "stderr" &&
-            log.text.contains("source bundle request rejected") &&
-            log.text.contains(rejection.to_string())
-          }),
-        )
-      }
-    }
-    let workspace = root + "/source-service-failure"
-    @fs.mkdir(workspace)
-    let assignment = {
-      ..test_assignment([test_step("never", "touch executed")]),
-      version: @protocol.remote_assignment_version,
-    }
-    let server = fake_server()
-    let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
-      (operation, body, until) => server.post(operation, body, until),
-      bundle=() => {
-        raise ServiceFailure(
-          400, "source bundle preparation failed while attempting to fetch pinned source",
-        )
-      },
-    )
-    assert_eq(report.conclusion, "failure")
-    assert_true(
-      server.logs.any(log => {
-        log.stream == "stderr" &&
-        log.text.contains("source bundle service failed (HTTP 400)") &&
-        log.text.contains(
-          "source bundle preparation failed while attempting to fetch pinned source",
-        )
-      }),
-    )
-  })
-}
-
-///|
-async test "source bundle download timeout is recorded before any workflow step runs" {
-  @test_support.with_runner_workspace((_, launcher, workspace) => {
-    let assignment = {
-      ..test_assignment([test_step("never", "touch executed")]),
-      version: @protocol.remote_assignment_version,
-    }
-    let server = fake_server()
-    let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
-      (operation, body, until) => server.post(operation, body, until),
-      bundle=() => {
-        @async.with_timeout(0, () => {
-          @async.sleep(60000)
-          b""
-        })
-      },
-    )
-    assert_eq(report.conclusion, "failure")
-    assert_true(report.reported)
-    assert_true(report.steps.all(step => step.state == "skipped"))
-    assert_false(@fs.exists(workspace + "/repository/executed"))
-    assert_true(
-      server.logs.any(log => {
-        log.step_id.is_empty() &&
-        log.stream == "stderr" &&
-        log.text.contains("source bundle download timed out")
-      }),
-    )
   })
 }

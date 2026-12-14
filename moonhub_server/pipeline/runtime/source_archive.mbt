@@ -124,7 +124,7 @@ async fn validate_archive_tree(git_dir : String, sha : String) -> Unit {
       message=source_git_error("inspect the pinned tree", code, tree),
     )
   }
-  validate_source_tree(tree, git_bundle=true)
+  validate_source_tree(tree, allow_git_entries=true)
 }
 
 ///|

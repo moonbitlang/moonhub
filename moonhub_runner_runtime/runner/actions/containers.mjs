@@ -108,7 +108,7 @@ export class ContainerSession {
   async mounts() {
     const specs = [
       [this.config.workspace, false], [this.config.temp, false], [this.config.job_home, false],
-      [this.config.source_git, true], [process.execPath, true],
+      [process.execPath, true],
       ...(this.config.node20 ? [[this.config.node20, true]] : []),
     ];
     const result = [], seen = new Set();

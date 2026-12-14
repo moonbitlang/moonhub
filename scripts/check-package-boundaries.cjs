@@ -89,7 +89,7 @@ const packageRules = {
       ssh: ['domain', 'database', 'identity', 'gitops', 'git_transport', 'repository', 'collaboration'],
       webhooks: ['domain', 'database', 'identity', 'repository', 'gitops'],
       'web/views/releases': ['releases', 'domain', 'repository', 'web/context', 'web/ui'],
-      'web/git_http': ['database', 'domain', 'git_transport', 'identity', 'repository', 'web/context'],
+      'web/git_http': ['database', 'domain', 'git_transport', 'identity', 'pipeline/runtime', 'repository', 'web/context'],
       'web/api/native': [
         'web/api/common', 'releases', 'webhooks', 'domain', 'database', 'identity', 'repository', 'ssh',
         'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/context',

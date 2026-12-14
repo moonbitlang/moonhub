@@ -133,8 +133,8 @@ The source bytes are checked against the verbatim fixture. The native runner
 executes the original tui-windows job's six steps unchanged: downloaded checkout
 v5, downloaded msvc-dev-cmd v1, the repository's fixed MoonBit install script,
 version output, registry update, and native check/test of the discovered TUI
-packages. A local authenticated HTTP endpoint supplies the pinned Git bundle
-and disposable execution-bound runtime credentials. It checks log ordering,
+packages. A local Git Smart HTTP fixture serves the pinned commit with a
+disposable credential. It checks log ordering,
 credential masking, native step/final status and upstream checkout post cleanup.
 The actual job runs as ContainerUser in its own disposable volume, without host
 source mounts or production credentials. The test closes its endpoint and removes
@@ -153,9 +153,8 @@ upstream Actions.
 
 The opt-in Desktop acceptance requires building the native HTTP test host while
 the host compiler is available. The test serves the production coordinator,
-runner, Cache v2, Artifact v4 and Block Blob routes from a disposable SQLite
-database and private artifact directory. A local adapter supplies only the pinned
-Git bundle; no production service or credential is used. The original Desktop job
+runner, Git Smart HTTP, Cache v2, Artifact v4 and Block Blob routes with a
+disposable SQLite database and private artifact directory. The original Desktop job
 runs as ContainerUser in a fresh volume. A second job in another fresh volume
 must restore both caches and download the packaged artifact, including runtime
 DLLs and the hidden MoonBit seed receipt. Both task reports and checkout post
