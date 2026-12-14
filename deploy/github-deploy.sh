@@ -2,6 +2,11 @@
 # Installed root-owned on moonhub-web; invoked only by the scoped SSM document.
 set -Eeuo pipefail
 umask 077
+release=false
+if [[ ${1:-} == --release ]]; then
+  release=true
+  shift
+fi
 [[ $# -ge 1 && $# -le 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { printf 'Expected a full commit SHA.\n' >&2; exit 2; }
 revision=$1
 shift
@@ -22,29 +27,69 @@ cd /srv/moonhub/source
 [ "$(git remote get-url origin)" = git@github.com:moonbitlang/moonhub.git ] || { printf 'Unexpected production origin.\n' >&2; exit 1; }
 export GIT_TERMINAL_PROMPT=0
 export GIT_SSH_COMMAND='ssh -F /dev/null -i /etc/moonhub/github_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/moonhub/github_known_hosts'
-branch=production
-if git ls-remote --exit-code origin refs/heads/production >/dev/null; then
-  :
+if $release; then
+  git fetch --no-tags origin "$revision"
+  test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$revision"
+  git merge-base --is-ancestor HEAD "$revision" || { printf 'Refusing a non-fast-forward release update.\n' >&2; exit 1; }
+  git switch --no-overwrite-ignore --detach "$revision"
 else
-  status=$?
-  [ "$status" = 2 ] || exit "$status"
-  branch=master
+  # SSM document versions 1 and 2 retain the former production push contract.
+  branch=production
+  if git ls-remote --exit-code origin refs/heads/production >/dev/null; then
+    :
+  else
+    status=$?
+    [ "$status" = 2 ] || exit "$status"
+    branch=master
+  fi
+  git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"
+  if [ "$(git rev-parse "refs/remotes/origin/$branch")" != "$revision" ]; then
+    printf 'MOONHUB_DEPLOY_SKIPPED:%s (%s has advanced)\n' "$revision" "$branch"
+    exit 0
+  fi
+  git merge-base --is-ancestor HEAD "$revision" || { printf 'Refusing a non-fast-forward production update.\n' >&2; exit 1; }
+  if git show-ref --verify --quiet "refs/heads/$branch"; then
+    git switch "$branch"
+  else
+    git switch -c "$branch"
+  fi
+  git merge --ff-only "$revision"
 fi
-git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"
-if [ "$(git rev-parse "refs/remotes/origin/$branch")" != "$revision" ]; then
-  printf 'MOONHUB_DEPLOY_SKIPPED:%s (%s has advanced)\n' "$revision" "$branch"
-  exit 0
-fi
-git merge-base --is-ancestor HEAD "$revision" || { printf 'Refusing a non-fast-forward production update.\n' >&2; exit 1; }
-if git show-ref --verify --quiet "refs/heads/$branch"; then
-  git switch "$branch"
-else
-  git switch -c "$branch"
-fi
-git merge --ff-only "$revision"
 set -a
 . deploy/production.env
 set +a
+
+verify_deployment() {
+  local expected_image container service
+  ./deploy/production.sh status "$@" || return 1
+  if [ "$#" = 1 ]; then
+    expected_image=$(docker image inspect --format '{{.Id}}' "moonhub:${revision:0:12}-ci-$1") || return 1
+  fi
+  for service in web ssh; do
+    container=$MOONHUB_COMPOSE_PROJECT_NAME-$service-1
+    [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$revision" ] || return 1
+    if [ "$#" = 1 ]; then
+      [ "$(docker inspect --format '{{.Image}}' "$container")" = "$expected_image" ] || return 1
+    fi
+    [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] || return 1
+  done
+  [ "$(systemctl is-active moonhub-runner-controller.service)" = active ] || return 1
+  curl --fail --silent --show-error --output /dev/null "${MOONHUB_SERVER:?}/-/login"
+}
+
+# An approved rerun can finish publication without replacing healthy services.
+receipt=$(git rev-parse --git-path moonhub-verified-deployment)
+if $release && [[ -f "$receipt" ]] && read -r deployed batch < "$receipt" && [[ "$deployed" == "$revision" ]]; then
+  deployed_images=()
+  if [[ -n "$batch" ]]; then
+    [[ "$batch" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || exit 1
+    deployed_images=("$batch")
+  fi
+  if verify_deployment "${deployed_images[@]}"; then
+    printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
+    exit 0
+  fi
+fi
 # Prepare images for the checked revision, then let active tasks finish before
 # the switch. The production script still checks atomically when pausing claims.
 if [ "$#" = 1 ]; then
@@ -62,19 +107,9 @@ while :; do
   sleep 15
 done
 ./deploy/production.sh upgrade "$@"
-./deploy/production.sh status "$@"
-# Verify both application roles use images built from this exact commit.
-if [ "$#" = 1 ]; then
-  expected_image=$(docker image inspect --format '{{.Id}}' "moonhub:${revision:0:12}-ci-$1")
+verify_deployment "$@"
+if $release; then
+  printf '%s %s\n' "$revision" "${1:-}" > "$receipt.tmp"
+  mv -f -- "$receipt.tmp" "$receipt"
 fi
-for service in web ssh; do
-  container=$MOONHUB_COMPOSE_PROJECT_NAME-$service-1
-  [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$revision" ]
-  if [ "$#" = 1 ]; then
-    [ "$(docker inspect --format '{{.Image}}' "$container")" = "$expected_image" ]
-  fi
-  [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ]
-done
-[ "$(systemctl is-active moonhub-runner-controller.service)" = active ]
-curl --fail --silent --show-error --output /dev/null "${MOONHUB_SERVER:?}/-/login"
 printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"

@@ -36,6 +36,25 @@ test('SSM uses version 2 with the verified release image set', async () => {
   } });
 });
 
+test('approved releases use SSM version 3 in either image mode and reject skipped deployments', async () => {
+  for (const imageSet of ['', '123-2']) {
+    const releaseEnv = { ...env, MOONHUB_RELEASE: '1', RELEASE_IMAGE_SET: imageSet,
+      PRODUCTION_IMAGE_SOURCE: imageSet ? 'ci' : 'ec2' };
+    let reply = success;
+    const deployRelease = () => deploy({ env: releaseEnv, sleep: async () => {}, log: () => {}, aws: args => {
+      if (args[1] !== 'send-command') return reply;
+      assert.equal(args[args.indexOf('--document-version') + 1], '3');
+      assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
+        Revision: [revision], ...(imageSet && { ImageSet: [imageSet] }),
+      });
+      return { Command: { CommandId: 'command-3' } };
+    } });
+    await deployRelease();
+    reply = { Status: 'Success', StandardOutputContent: `MOONHUB_DEPLOY_SKIPPED:${revision}` };
+    await assert.rejects(deployRelease(), /without a deployment verification marker/);
+  }
+});
+
 test('only an SSM health verification marker enables downstream publication', async () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-deploy-output-'));
   const output = path.join(fixture, 'output');
@@ -112,7 +131,7 @@ esac
     fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\necho wait >> "$TEST_CALLS"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o755 });
     const calls = path.join(root, 'calls');
-    const check = (sha, extra = {}, args = []) => spawnSync('bash', [wrapper, sha, ...args], { encoding: 'utf8', env: {
+    const check = (sha, extra = {}, args = [], release = false) => spawnSync('bash', [wrapper, ...(release ? ['--release'] : []), sha, ...args], { encoding: 'utf8', env: {
       ...process.env, PATH: bin + ':' + process.env.PATH, TEST_CALLS: calls, TEST_REVISION: sha, ...extra,
     } });
     let result = check(first);
@@ -160,6 +179,30 @@ esac
     git('add', '.'); git('commit', '-qm', 'unpublished');
     result = check(next);
     assert.notEqual(result.status, 0); assert.match(result.stdout, /non-fast-forward/);
+    assert.equal(fs.readFileSync(calls, 'utf8'), '');
+
+    git('switch', '-c', 'development', next);
+    fs.writeFileSync(path.join(source, 'candidate'), 'release candidate');
+    git('add', '.'); git('commit', '-qm', 'release candidate');
+    const candidate = git('rev-parse', 'HEAD');
+    git('commit', '--allow-empty', '-qm', 'development advances');
+    git('push', remote, 'HEAD:refs/heads/development');
+    git('switch', '--detach', next);
+    run('git', ['--git-dir', remote, 'symbolic-ref', 'HEAD', 'refs/heads/development']);
+    run('git', ['--git-dir', remote, 'branch', '-D', 'production']);
+    result = check(candidate, {}, ['123-2'], true);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, new RegExp(`MOONHUB_DEPLOY_OK:${candidate}`));
+    assert.equal(git('branch', '--show-current'), '');
+    assert.equal(git('rev-parse', 'HEAD'), candidate);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'pull-release 123-2\nupgrade 123-2\nstatus 123-2\n');
+    fs.writeFileSync(calls, '');
+    result = check(candidate, {}, ['123-3'], true);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'status 123-2\n');
+    fs.writeFileSync(calls, '');
+    result = check(next, {}, [], true);
+    assert.notEqual(result.status, 0); assert.match(result.stdout, /non-fast-forward release update/);
     assert.equal(fs.readFileSync(calls, 'utf8'), '');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

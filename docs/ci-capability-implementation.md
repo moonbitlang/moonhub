@@ -144,7 +144,7 @@ and HTTP suites passed 150/150. TypeScript and browser asset builds passed;
 package boundaries passed for 56 packages. Native build and both browser checks
 passed (environment settings and Actions navigation). Required check, format
 and interface commands passed. The deployment environment declaration
-from the repository's `deploy.yml` is covered by an equivalent planning fixture.
+from the repository's release workflow is covered by an equivalent planning fixture.
 The complete GitHub script still uses intentionally reserved `MOONHUB_DEPLOY_*`
 variables; their namespace protection is retained. No cloud target was configured
 and no deployment was performed.

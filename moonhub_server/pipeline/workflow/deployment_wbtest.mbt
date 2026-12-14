@@ -54,21 +54,32 @@ test "deployment association supports the reusable deployment syntax and typed c
 
 ///|
 async test "the repository deployment environment declaration retains its protected target" {
-  let source = @fs.read_file("../.github/workflows/deploy.yml").text()
+  let source = @fs.read_file("../.github/workflows/release.yml").text()
   let fields = yaml_as_obj(read_yaml(source), "workflow")
   let jobs = yaml_as_obj(fields["jobs"], "jobs")
-  let deploy = yaml_as_obj(jobs["deploy"], "deploy")
+  let publish = yaml_as_obj(jobs["publish"], "publish")
   assert_eq(
-    parse_deployment_environment(deploy.get("environment")),
+    parse_deployment_environment(publish.get("environment")),
     ("production", ""),
   )
   // The repository's GitHub-only bootstrap variables remain reserved here.
-  try ignore(parse(source)) catch {
+  guard publish["steps"] is Array(steps) else { fail("release steps missing") }
+  let deploy_step = steps
+    .iter()
+    .find_first(step => {
+      step is Map(fields) && fields.get("id") is Some(String("deploy"))
+    })
+    .unwrap()
+  let deploy = yaml_as_obj(deploy_step, "release deploy step")
+  let env = yaml_as_obj(deploy["env"], "release deployment environment")
+  let instance = "MOONHUB_DEPLOY_INSTANCE_ID"
+  try
+    ignore(
+      yaml_to_string_map(Some(Map(Map([(instance, env[instance])]))), "env"),
+    )
+  catch {
     InvalidWorkflow(message) =>
-      assert_true(
-        message.contains("MOONHUB_DEPLOY_INSTANCE_ID") &&
-        message.contains("reserved"),
-      )
+      assert_true(message.contains(instance) && message.contains("reserved"))
   } noraise {
     _ => fail("reserved bootstrap namespace became writable")
   }

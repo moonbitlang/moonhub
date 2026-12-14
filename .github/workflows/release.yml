@@ -1,0 +1,137 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moonhub-release
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: Select release baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      baseline: ${{ steps.baseline.outputs.sha }}
+    steps:
+      - name: Require a development dispatch
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != moonbitlang/moonhub || "$GITHUB_REF" != refs/heads/development ]]; then
+            echo '::error::Dispatch this workflow on moonbitlang/moonhub development.'
+            exit 1
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Pin candidate and previous release
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BASELINE_SHA: ${{ vars.RELEASE_BASELINE_SHA }}
+        run: node scripts/github-release.cjs baseline
+
+  checks:
+    name: Full release CI
+    needs: candidate
+    uses: ./.github/workflows/ci.yml
+    with:
+      baseline: ${{ needs.candidate.outputs.baseline }}
+
+  publish:
+    name: Publish to production
+    needs: [candidate, checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: production
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    env:
+      RELEASE_BASELINE_SHA: ${{ vars.RELEASE_BASELINE_SHA }}
+      EXPECTED_BASELINE: ${{ needs.candidate.outputs.baseline }}
+      PRODUCTION_IMAGE_SOURCE: ${{ vars.PRODUCTION_IMAGE_SOURCE || 'ci' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Reserve this release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/github-release.cjs begin
+      - name: Require the tested image archive
+        if: steps.release.outputs.completed != 'true'
+        env:
+          IMAGE_ARTIFACT: ${{ needs.checks.outputs.image-artifact }}
+          IMAGE_CHECKSUM: ${{ needs.checks.outputs.image-checksum }}
+        run: |
+          [[ "$IMAGE_ARTIFACT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$IMAGE_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$PRODUCTION_IMAGE_SOURCE" = ci || "$PRODUCTION_IMAGE_SOURCE" = ec2 ]]
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: steps.release.outputs.completed != 'true'
+        with:
+          artifact-ids: ${{ needs.checks.outputs.image-artifact }}
+          path: ${{ runner.temp }}/tested-release
+      - name: Load the tested images
+        if: steps.release.outputs.completed != 'true'
+        env:
+          IMAGE_CHECKSUM: ${{ needs.checks.outputs.image-checksum }}
+        run: |
+          archive=$RUNNER_TEMP/tested-release/release-images.tar.gz
+          printf '%s  %s\n' "$IMAGE_CHECKSUM" "$archive" | sha256sum --check --strict
+          docker load --input "$archive"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.release.outputs.completed != 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_IMAGE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Publish tested images to ECR
+        if: steps.release.outputs.completed != 'true'
+        env:
+          RELEASE_ECR_PREFIX: ${{ vars.RELEASE_ECR_PREFIX }}
+        run: bash deploy/publish-release-images.sh
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.release.outputs.completed != 'true'
+        with:
+          unset-current-credentials: true
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: moonhub-release-${{ github.run_id }}
+          role-duration-seconds: 7200
+      - name: Deploy and verify the release SHA
+        if: steps.release.outputs.completed != 'true'
+        id: deploy
+        env:
+          MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
+          MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
+          MOONHUB_RELEASE: '1'
+          RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+        run: node scripts/github-deploy.cjs
+      - name: Require verified production health
+        if: steps.release.outputs.completed != 'true'
+        env:
+          DEPLOYED: ${{ steps.deploy.outputs.deployed }}
+        run: test "$DEPLOYED" = true
+      - name: Publish Mooncakes modules and skill
+        if: steps.release.outputs.completed != 'true'
+        env:
+          MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
+        run: bash deploy/mooncakes-release.sh publish "$EXPECTED_BASELINE"
+      - name: Publish GitHub Release
+        if: steps.release.outputs.completed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/github-release.cjs finish

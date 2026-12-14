@@ -105,7 +105,7 @@ test "reusable workflows reject moving refs cycles undeclared inputs and wrong t
 }
 
 ///|
-async test "CI required selects the six checks, optional publication, and pinned frontend callee" {
+async test "CI required selects the six checks, Mooncakes validation, and pinned frontend callee" {
   let caller = @fs.read_file("../.github/workflows/ci.yml").text()
   let callee = @fs.read_file("../.github/workflows/frontend-checks.yml").text()
   assert_eq(reusable_paths(caller, jobs=["required"]), [
@@ -118,11 +118,11 @@ async test "CI required selects the six checks, optional publication, and pinned
     .iter()
     .find_first(job => job.id == "required")
     .unwrap()
-  assert_eq(required.needs.length(), 9)
+  assert_eq(required.needs.length(), 8)
   for
     name in [
       "self-check", "docker-ssh", "windows-runner", "macos-runner", "frontend", "build-deploy-regressions",
-      "publish-images", "mooncakes-version",
+      "mooncakes-version",
     ] {
     assert_true(
       workflow.jobs.any(job => job.id == name || job.matrix_group == name),
@@ -135,7 +135,9 @@ async test "CI required selects the six checks, optional publication, and pinned
   assert_eq(frontend.source, callee)
   assert_eq(frontend.definition.jobs[0].id, "browser")
   assert_true(frontend.definition.jobs[0].steps.length() > 10)
-  assert_false(workflow.jobs.any(job => job.id == "deploy"))
+  assert_false(
+    workflow.jobs.any(job => ["deploy", "publish-images"].contains(job.id)),
+  )
 }
 
 ///|

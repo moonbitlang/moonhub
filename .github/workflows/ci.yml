@@ -1,8 +1,19 @@
 name: CI
 
 on:
-  push:
-    branches: ['codex/release/**']
+  workflow_call:
+    inputs:
+      baseline:
+        description: Commit of the previous successful release
+        required: true
+        type: string
+    outputs:
+      image-artifact:
+        description: Tested release image archive artifact ID
+        value: ${{ jobs.docker-ssh.outputs.image-artifact }}
+      image-checksum:
+        description: SHA-256 checksum of the tested release image archive
+        value: ${{ jobs.docker-ssh.outputs.image-checksum }}
 
 permissions:
   contents: read
@@ -82,18 +93,8 @@ jobs:
             index("ID=ubuntu") != null and index("VERSION_ID=\"22.04\"") != null)' <<< "$probe"
           bash scripts/linux-runner-tools-smoke.sh \
             moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04 "moonhub-runner:${GITHUB_SHA:0:12}"
-      - name: Check publication eligibility
-        id: publish
-        if: github.repository == 'moonbitlang/moonhub' && vars.RELEASE_IMAGE_PUBLISH == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...development" --jq .status)
-          test "$status" = ahead || test "$status" = identical
-          echo 'eligible=true' >> "$GITHUB_OUTPUT"
       - name: Package tested release images
         id: pack-images
-        if: steps.publish.outputs.eligible == 'true'
         run: |
           set -o pipefail
           release=${GITHUB_SHA:0:12}
@@ -104,52 +105,12 @@ jobs:
           echo "checksum=${checksum%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         id: upload-images
-        if: steps.publish.outputs.eligible == 'true'
         with:
           name: release-images-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-images.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-
-  publish-images:
-    name: Publish release images
-    if: github.repository == 'moonbitlang/moonhub' && vars.RELEASE_IMAGE_PUBLISH == '1'
-    needs: docker-ssh
-    environment: release-images
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - name: Require the tested artifact ID
-        env:
-          IMAGE_ARTIFACT: ${{ needs.docker-ssh.outputs.image-artifact }}
-        run: '[[ "$IMAGE_ARTIFACT" =~ ^[1-9][0-9]*$ ]]'
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          artifact-ids: ${{ needs.docker-ssh.outputs.image-artifact }}
-          path: ${{ runner.temp }}/tested-release
-      - name: Load the tested images
-        env:
-          IMAGE_CHECKSUM: ${{ needs.docker-ssh.outputs.image-checksum }}
-        run: |
-          [[ "$IMAGE_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
-          archive=$RUNNER_TEMP/tested-release/release-images.tar.gz
-          printf '%s  %s\n' "$IMAGE_CHECKSUM" "$archive" | sha256sum --check --strict
-          docker load --input "$archive"
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        with:
-          role-to-assume: ${{ vars.AWS_RELEASE_IMAGE_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-      - name: Publish release images to ECR
-        env:
-          RELEASE_ECR_PREFIX: ${{ vars.RELEASE_ECR_PREFIX }}
-        run: bash deploy/publish-release-images.sh
 
   windows-runner:
     name: Windows runner (${{ matrix.os }})
@@ -330,116 +291,25 @@ jobs:
 
   mooncakes-version:
     name: Mooncakes version
-    if: github.repository == 'moonbitlang/moonhub'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - name: Install pinned MoonBit toolchain
-        run: |
-          version=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?\+[A-Za-z0-9-]+$ ]]
-          export MOON_HOME="$RUNNER_TEMP/mooncakes-version-moon"
-          sh deploy/install-moonbit.sh "$version"
-          actual=$("$MOON_HOME/bin/moonc" -v)
-          test "${actual%% *}" = "v$version"
-          echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
-          echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
-      - name: Validate version bumps against Mooncakes history
+      - name: Check Mooncakes modules and skill
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cli_baseline="$RUNNER_TEMP/production-moonhub-cli.mod"
-          cli_error="$RUNNER_TEMP/production-moonhub-cli.error"
-          shared_baseline="$RUNNER_TEMP/production-moonhub-shared.mod"
-          shared_error="$RUNNER_TEMP/production-moonhub-shared.error"
-          skill_baseline="$RUNNER_TEMP/production-moonhub-skill.version"
-          skill_error="$RUNNER_TEMP/production-moonhub-skill.error"
-          set +e
-          gh api "repos/$GITHUB_REPOSITORY/contents/moonhub/moon.mod?ref=production" \
-            -H 'Accept: application/vnd.github.raw+json' > "$cli_baseline" 2> "$cli_error"
-          status=$?
-          set -e
-          if [ "$status" -ne 0 ]; then
-            if grep -q 'HTTP 404' "$cli_error"; then
-              gh api "repos/$GITHUB_REPOSITORY/contents/moon.mod?ref=production" \
-                -H 'Accept: application/vnd.github.raw+json' > "$cli_baseline"
-            else
-              cat "$cli_error" >&2
-              exit "$status"
-            fi
-          fi
-          MOONHUB_MODULE=cli node scripts/check-mooncakes-version.cjs --check-bump "$cli_baseline"
-          set +e
-          gh api "repos/$GITHUB_REPOSITORY/contents/moonhub_shared/moon.mod?ref=production" \
-            -H 'Accept: application/vnd.github.raw+json' > "$shared_baseline" 2> "$shared_error"
-          status=$?
-          set -e
-          if [ "$status" -ne 0 ]; then
-            if grep -q 'HTTP 404' "$shared_error"; then
-              printf 'name = "hackwaly/moonhub_shared"\nversion = "0.0.0"\n' > "$shared_baseline"
-            else
-              cat "$shared_error" >&2
-              exit "$status"
-            fi
-          fi
-          MOONHUB_MODULE=shared node scripts/check-mooncakes-version.cjs --check-bump "$shared_baseline"
-          for module in runner_protocol runner_runtime runner; do
-            case "$module" in
-              runner_protocol) directory=moonhub_runner_protocol; name=hackwaly/moonhub_runner_protocol ;;
-              runner_runtime) directory=moonhub_runner_runtime; name=hackwaly/moonhub_runner_runtime ;;
-              runner) directory=moonhub_runner; name=hackwaly/moonhub_runner ;;
-            esac
-            baseline="$RUNNER_TEMP/production-$module.mod"
-            error="$RUNNER_TEMP/production-$module.error"
-            set +e
-            gh api "repos/$GITHUB_REPOSITORY/contents/$directory/moon.mod?ref=production" \
-              -H 'Accept: application/vnd.github.raw+json' > "$baseline" 2> "$error"
-            status=$?
-            set -e
-            if [ "$status" -ne 0 ]; then
-              if grep -q 'HTTP 404' "$error"; then
-                printf 'name = "%s"\nversion = "0.0.0"\n' "$name" > "$baseline"
-              else
-                cat "$error" >&2
-                exit "$status"
-              fi
-            fi
-            MOONHUB_MODULE=$module node scripts/check-mooncakes-version.cjs --check-bump "$baseline"
-          done
-          set +e
-          gh api "repos/$GITHUB_REPOSITORY/contents/skills/moonhub.version?ref=production" \
-            -H 'Accept: application/vnd.github.raw+json' > "$skill_baseline" 2> "$skill_error"
-          status=$?
-          set -e
-          if [ "$status" -ne 0 ]; then
-            if grep -q 'HTTP 404' "$skill_error"; then
-              : > "$skill_baseline"
-            else
-              cat "$skill_error" >&2
-              exit "$status"
-            fi
-          fi
-          registry="$RUNNER_TEMP/mooncakes-skills.json"
-          moonx moonbit-community/skills list --json > "$registry"
-          GITHUB_OUTPUT=/dev/null node scripts/check-mooncakes-skill-version.cjs --detect-bump "$skill_baseline"
-          node scripts/check-mooncakes-skill-version.cjs --check-registry "$registry"
-          if grep -q '^already_published=true$' "$GITHUB_OUTPUT"; then
-            version=$(cat skills/moonhub.version)
-            moonx moonbit-community/skills download "hackwaly/moonhub@$version" \
-              --extract "$RUNNER_TEMP/published-moonhub-skill"
-            diff -ru skills/moonhub "$RUNNER_TEMP/published-moonhub-skill"
-          fi
+          RELEASE_BASELINE: ${{ inputs.baseline }}
+        run: bash deploy/mooncakes-release.sh check "$RELEASE_BASELINE"
 
   required:
     name: CI required
     if: ${{ always() }}
-    needs: [self-check, docker-ssh, windows-runner, macos-runner, frontend, build-deploy-regressions, publish-images, mooncakes-version]
+    needs: [self-check, docker-ssh, windows-runner, macos-runner, frontend, build-deploy-regressions, mooncakes-version]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -459,22 +329,7 @@ jobs:
           test "$FRONTEND_RESULT" = success
           test "$BUILD_DEPLOY_RESULT" = success
 
-      - name: Require ECR publication when enabled
-        if: github.repository == 'moonbitlang/moonhub' && vars.RELEASE_IMAGE_PUBLISH == '1'
-        env:
-          PUBLISH_RESULT: ${{ needs.publish-images.result }}
-        run: test "$PUBLISH_RESULT" = success
-
       - name: Require the Mooncakes version check
-        if: github.repository == 'moonbitlang/moonhub'
         env:
           MOONCAKES_VERSION_RESULT: ${{ needs.mooncakes-version.result }}
         run: test "$MOONCAKES_VERSION_RESULT" = success
-
-      - name: Require a commit from development
-        if: github.event.repository.default_branch != 'master'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...development" --jq .status)
-          test "$status" = ahead || test "$status" = identical

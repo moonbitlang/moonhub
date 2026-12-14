@@ -39,7 +39,8 @@ not start the full Linux job.
 
 ## Full release CI
 
-`.github/workflows/ci.yml` runs on pushes to `codex/release/**` using the candidate SHA.
+`Release` calls `.github/workflows/ci.yml` using the SHA captured by the
+manual dispatch on `development`.
 `Self-check` selects Node 24, installs the exact MoonBit pin and runs
 `node scripts/self-check.cjs`. The script runs the checks, native tests and build
 with `--strip`, followed by storage, Docker and runner lifecycle integration
@@ -51,9 +52,8 @@ also checks the Ubuntu runner environments, including job-local Docker.
 The managed-image acceptance step tests all three real distribution images and
 reuses the Debian production image. Release archives contain five images: Web,
 Controller, Debian 12 Runner and Ubuntu 22.04/24.04 Runners.
-With `RELEASE_IMAGE_PUBLISH=1`, a separate job in the protected `release-images`
-environment publishes the tested image archive to ECR. See
-[the rollout guide](../deploy/github-cd.md#opt-in-release-images-from-ci).
+The tested archive goes to the approved publishing job after `CI required`
+passes. See [CI image batches](../deploy/github-cd.md#ci-image-batches).
 
 `Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
 the Windows worker and legacy task image and verify shells, Actions, process
@@ -100,66 +100,23 @@ runners; the original Self-check still runs its existing checks in order.
 Legacy standalone browser smoke scripts and the full Docker pipeline/recovery
 end-to-end scripts remain opt-in; these jobs do not invoke them.
 
-## Promote an exact SHA
+## Release from development
 
-Both long-lived branches require an up-to-date PR, source-specific checks from
-GitHub Actions, linear history and no force pushes, deletions or administrator
-bypass. `Development required` protects `development`. `CI required` protects
-`production` and accepts only success from all six checks and a SHA reachable
-from `development`. It also requires the Mooncakes version check and ECR
-publication when enabled.
+`Development required` protects changes to `development`. For production releases,
+`CI required` aggregates all six release checks and the Mooncakes module and
+skill checks before the `production` environment requests approval. The same
+workflow then publishes the tested images, deploys and verifies the SHA,
+publishes to Mooncakes, and publishes a GitHub Release for that commit. See the
+[CLI release, approval and retry commands](../deploy/github-cd.md#publish-from-the-cli).
 
-The `Mooncakes version` job compares all publishable CLI, shared and runner
-modules with their production versions and Mooncakes histories. The root
-`moon.mod` remains a migration baseline for the first CLI release after the
-initial module split. Runner protocol, runtime and provider modules use a
-`0.0.0` baseline when absent from production. A changed module version must increase
-[SemVer precedence](https://semver.org/spec/v2.0.0.html) over production and
-every published version, including yanked releases. Publication follows the
-dependency order `moonhub_runner_protocol`, `moonhub_shared`,
-`moonhub_runner_runtime`, `moonhub_runner`, then `moonhub`.
-Bump the relevant module manifest when its package contents need a new release.
-
-1. Pin the current `development` commit on a new release branch. Replace the
-   example name with a unique release name.
-
-   ```sh
-   git fetch origin development production
-   release=codex/release/example
-   candidate=$(git rev-parse origin/development)
-   git merge-base --is-ancestor origin/production "$candidate"
-   git push origin "$candidate:refs/heads/$release"
-   ```
-
-2. Open a PR from that branch to `production`. Wait for the release branch's full
-   CI run for the pinned SHA. If development moves forward while the run is active,
-   keep the candidate pinned.
-3. Confirm the PR is open, its head is the tested SHA, and the current production
-   tip is an ancestor. Push the tested SHA through the PR as a normal fast-forward.
-
-   ```sh
-   git fetch origin production
-   git merge-base --is-ancestor origin/production "$candidate"
-   git push origin "$candidate:refs/heads/production"
-   ```
-
-4. Verify GitHub marked the PR as merged with that SHA. The `Production deployment`
-   workflow finds successful release CI for that exact SHA and invokes SSM.
-   Confirm `MOONHUB_DEPLOY_OK:SHA` and matching Web/SSH health and revision labels.
-   When a publishable module version changed, also confirm `Publish to Mooncakes` succeeded.
-   See [deployment operations](../deploy/github-cd.md).
-
-If a deployment succeeded but skill publication was skipped because its version
-was already present on `production`, rerun only the publication after verifying
-the registry state:
-
-```sh
-gh workflow run production-deploy.yml --ref production -f publish_skill_only=true
-```
-
-This mode requires a successful production deployment for the same commit and
-does not redeploy it. The workflow checks the Mooncakes registry first and
-verifies an existing release instead of publishing it twice.
+The `Mooncakes version` job compares the five publishable module manifests and
+`skills/moonhub.version` with the last successful release, or the verified
+production baseline on initial cutover. The root `moon.mod` is the fallback
+when the baseline predates the CLI module split. Changed module versions must
+increase SemVer precedence over the baseline and registry history, including
+yanked versions. An existing version from a partial attempt is accepted after
+verifying its packaged contents. Skill publication also verifies the existing
+registry contents on retry. Modules publish in dependency order before the skill.
 
 ## Runtime cutover checklist
 
@@ -203,9 +160,8 @@ repository's per-module `moon check --deny-warn`, `moon fmt`, and per-module
 selector described in the root README. `--strip` remains an optional local
 speed setting with the pinned compiler.
 `node --test scripts/github-ci-test.cjs` executes the aggregate shell gate for
-all 4,096 combinations of success/failure/cancelled/skipped results, checks deployment
-conditions across events, refs and repositories, checks exact-SHA release
-verification, version verification and concurrency configuration. The existing self-check and deploy
+all 4,096 combinations of success/failure/cancelled/skipped results, checks the release workflow and approval boundary, exact-SHA publication and
+retry, version verification and concurrency configuration. The existing self-check and deploy
 regressions remain applicable. These local checks do not replace real GitHub
 Actions, branch-protection or production acceptance evidence.
 

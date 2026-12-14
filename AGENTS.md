@@ -165,22 +165,24 @@ Verify the created PR and report its URL. Attach the PR to the chat when a
 pull-request artifact tool is available.
 
 GitHub `development` is the default branch and requires an up-to-date PR and
-`Development required` from GitHub Actions. GitHub `production` requires an
-up-to-date release PR and `CI required` from GitHub Actions. Both branches
-enforce linear history and forbid force pushes, deletion and administrator
-bypass. See `docs/github-ci.md` for the release commands and CI coverage.
+`Development required` from GitHub Actions. It enforces linear history and
+forbids force pushes, deletion and administrator bypass. See `docs/github-ci.md`
+for CI coverage.
 
 ## Continuous Deployment
 
-Full CI runs for commits pushed to `codex/release/**` and verifies that the exact
-candidate came from `development`. Fast-forward the protected `production`
-branch through its release PR after all six checks pass. The production push
-verifies that the same SHA passed release CI before it calls the deployment
-workflow. Manual deployment retries use the same verification. PRs never deploy.
+Use `gh workflow run release.yml --ref development` after the release cutover.
+The workflow pins the dispatch SHA, runs full release CI and waits for a
+human reviewer in the `production` environment. After approval it publishes
+the tested images, deploys and verifies the same SHA, publishes the Mooncakes
+modules and skill, then publishes a GitHub Release. See `deploy/github-cd.md`
+for CLI approval, initial setup, validation and retry commands.
 
-Production images continue to build and publish on EC2. Keep the existing
-OIDC/SSM path, environment restrictions, deployment locks, task draining, backups
-and health verification. See `deploy/github-cd.md` for operation and recovery.
+When changing release orchestration, inventory the existing gates, artifacts,
+side effects, verification and recovery. Preserve full release CI, ECR image
+publication, OIDC/SSM deployment, locks, task draining, backups, revision and
+health checks, and both Mooncakes module and skill publication. Exercise retry
+behavior after a partial deployment or publication.
 The old repository's outbound write mirror and automatic push CI must be disabled
 as recorded in the cutover checklist; keep other repositories' CI and the
 production read-only deploy key intact.

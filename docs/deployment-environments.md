@@ -89,7 +89,7 @@ append-only review records. No assignment protocol change is needed: execution
 uses the existing variable and scoped-secret channels. Older workflow snapshots
 without a deployment target keep their prior behavior.
 
-Tests read the environment declaration from this repository's `deploy.yml`,
+Tests read the environment declaration from this repository's `release.yml`,
 plan an equivalent job, exercise protection and
 credential boundaries, and verify the native API and the browser forms. The complete GitHub deployment workflow still uses
 `MOONHUB_DEPLOY_*` application variables that MoonHub intentionally reserves;

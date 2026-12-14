@@ -4,14 +4,15 @@
   "parameters": {
     "Revision": {
       "type": "String",
-      "description": "Full commit SHA on the GitHub production branch",
+      "description": "Full commit SHA pinned by the approved GitHub release run",
       "allowedPattern": "^[0-9a-f]{40}$",
       "interpolationType": "ENV_VAR"
     },
     "ImageSet": {
       "type": "String",
-      "description": "GitHub release CI run ID and Docker job attempt",
-      "allowedPattern": "^[1-9][0-9]*-[1-9][0-9]*$",
+      "description": "GitHub release run ID and publication attempt, empty for an EC2 build",
+      "default": "",
+      "allowedPattern": "^([1-9][0-9]*-[1-9][0-9]*)?$",
       "interpolationType": "ENV_VAR"
     }
   },
@@ -23,7 +24,8 @@
         "timeoutSeconds": "3600",
         "runCommand": [
           "set -eu",
-          "/usr/local/sbin/moonhub-github-deploy \"$SSM_Revision\" \"$SSM_ImageSet\""
+          "if [ -n \"${SSM_ImageSet:-}\" ]; then set -- \"$SSM_ImageSet\"; else set --; fi",
+          "/usr/local/sbin/moonhub-github-deploy --release \"$SSM_Revision\" \"$@\""
         ]
       }
     }

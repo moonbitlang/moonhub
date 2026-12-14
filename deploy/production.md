@@ -12,10 +12,10 @@ or Run Command with the existing instance role.
 
 Source stays in `/srv/moonhub/source`, with `origin` pointing to
 `git@github.com:moonbitlang/moonhub.git`. GitHub owns this repository's code,
-PRs, merge gate and CI. After a fully checked SHA advances `production`, GitHub Actions invokes
-the restricted SSM deployment document using OIDC. Production images still build
-on the Web EC2 host and publish to ECR through the existing upgrade path. A host-only read-only deploy
-key fetches the source; see [GitHub continuous deployment](github-cd.md).
+PRs, merge gate and CI. The approved GitHub Release workflow invokes the
+restricted SSM deployment document using OIDC. The Web host normally pulls
+images tested by release CI. A host-only read-only deploy key fetches the pinned
+source commit. See [GitHub continuous deployment](github-cd.md).
 The local MoonHub bare repository is retained as the `moonhub` remote.
 ECR distributes the built
 Runner image to EC2 workers; it does not transport the source checkout.
@@ -41,11 +41,14 @@ The dedicated provider uses the Linux CI profile and all-repository scope. Set
 `MOONHUB_ASG_RUNNER_IMAGE` to the exact CI image preloaded on its AMI. Use a new
 provider name and private state directory when migrating from a reusable ASG.
 
-From an SSM session (or the same commands in `AWS-RunShellScript`):
+For an operator-managed EC2 build, set `release_sha` to the verified release SHA
+and run these commands in an authorized SSM session:
 
 ```sh
 cd /srv/moonhub/source
-./deploy/production.sh checkout production
+git fetch --no-tags origin "$release_sha"
+git merge-base --is-ancestor HEAD "$release_sha"
+git switch --detach "$release_sha"
 ./deploy/production.sh build
 ./deploy/production.sh publish
 ```
@@ -168,7 +171,7 @@ the ownership policy's variants from the selected CI batch, plus Debian for
 controller provenance, and uses the same acceptance and recovery flow below.
 Before pausing services it also compares the staged Controller binary with the
 Debian manifest checksum. The independent daemon reuses temporary ECR credentials
-only when a digest needs pulling. See [CI image batches](github-cd.md#opt-in-release-images-from-ci).
+only when a digest needs pulling. See [CI image batches](github-cd.md#ci-image-batches).
 It verifies all image contents and runs `scripts/managed-image-acceptance.py` for
 each variant. Acceptance uses an isolated non-root PID 1 runner, temporary
 workspace, one-use credential and an in-container loopback service with networking
