@@ -71,3 +71,44 @@ async test "API token scope expiry revocation disabled accounts and secret stora
     }
   })
 }
+
+///|
+async test "access token permission sets retain independent and implied capabilities" {
+  @test_support.with_ssh_test_db(pool => {
+    let alice = active_user_by_name(pool, "alice")
+    let token = create_access_token(
+      pool, alice, "Combined", "read,execute,ssh,git:write", 30,
+    )
+    assert_eq(authenticate_access_token(pool, token, "read").id, alice.id)
+    assert_eq(authenticate_access_token(pool, token, "write").id, alice.id)
+    assert_eq(authenticate_access_token(pool, token, "execute").id, alice.id)
+    assert_eq(authenticate_access_token(pool, token, "ssh").id, alice.id)
+    assert_eq(
+      authenticate_git_token(pool, hash_token(token), write=true, touch=false).id,
+      alice.id,
+    )
+    try create_access_token(pool, alice, "Unsorted", "ssh,read", 30) catch {
+      @domain.BadRequest(_) => ()
+      error => raise error
+    } noraise {
+      _ => fail("accepted noncanonical permissions")
+    }
+    try authenticate_access_token(pool, token, "merge") catch {
+      @domain.Forbidden(_) => ()
+      error => raise error
+    } noraise {
+      _ => fail("combined token gained unselected merge permission")
+    }
+    pool.with_client(client => {
+      let stored = client.query_one(
+        "SELECT permission, permission_set FROM access_token WHERE token_hash = ?",
+        params=[hash_token(token)],
+      )
+      assert_eq((stored.get_name("permission") : String), "read")
+      assert_eq(
+        (stored.get_name("permission_set") : String),
+        "read,execute,ssh,git:write",
+      )
+    })
+  })
+}

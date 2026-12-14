@@ -79,6 +79,54 @@ async test "users add and revoke their own SSH keys through the web UI" {
 }
 
 ///|
+async test "access token settings render grouped permissions and create combinations" {
+  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
+    let (page, body) = @web_testkit.http_get_path_with_cookie(
+      port, "/-/settings/tokens", alice,
+    )
+    assert_eq(page.code, 200)
+    assert_true(body.contains("<h3>Repository</h3>"))
+    assert_true(body.contains("<h3>Account</h3>"))
+    assert_true(body.contains("<h3>Git over HTTPS</h3>"))
+    assert_true(!body.contains("permission_group_view"))
+    assert_true(body.contains("name=\"permission_git_write\""))
+    assert_true(body.contains("name=\"permission_read\" value=\"on\" checked"))
+    assert_true(!body.contains("<select aria-label=\"Permission\""))
+
+    let csrf = @web_testkit.extract_attr(
+      body, "name=\"csrf_token\"", "value=\"",
+    )
+    let (empty_permissions, empty_body) = @web_testkit.http_post_path_with_cookie(
+      port,
+      "/-/settings/tokens",
+      "csrf_token=\{csrf}&name=NoPermissions&days=30",
+      alice,
+    )
+    assert_eq(empty_permissions.code, 400)
+    assert_true(empty_body.contains("select at least one token permission"))
+
+    let (created, created_body) = @web_testkit.http_post_path_with_cookie(
+      port,
+      "/-/settings/tokens",
+      "csrf_token=\{csrf}&name=Combined&permission_read=on&permission_execute=on&permission_ssh=on&permission_git_write=on&days=30",
+      alice,
+    )
+    assert_eq(created.code, 200)
+    assert_true(
+      created_body.contains(
+        "Repository read access, CI execution, SSH keys, Git HTTPS push",
+      ),
+    )
+    let tokens = @identity.access_tokens(
+      pool,
+      @identity.active_user_by_name(pool, "alice"),
+    )
+    assert_eq(tokens.length(), 1)
+    assert_eq(tokens[0].permission, "read,execute,ssh,git:write")
+  })
+}
+
+///|
 async test "neither another user nor a site administrator can manage someone else's keys" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, bob, admin) => {
     let key = @ssh.parse_ssh_public_key(@test_support.test_ssh_public_key)

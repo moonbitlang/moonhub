@@ -23,6 +23,16 @@ fn valid_token_name(name : String) -> Bool {
 }
 
 ///|
+fn valid_access_permission(permission : String) -> Bool {
+  let selected = permission.split(",").map(value => value.to_owned()).collect()
+  let available = ["read", "write", "execute", "merge", "ssh", "git:write"]
+  let normalized = available.filter(value => selected.contains(value))
+  selected.length() > 0 &&
+  normalized.length() == selected.length() &&
+  normalized.join(",") == permission
+}
+
+///|
 async fn require_token_capacity(
   tx : @database.DbTransaction,
   user_id : Int64,
@@ -55,14 +65,16 @@ pub async fn create_access_token(
   permission : String,
   days : Int32,
 ) -> String {
-  guard valid_token_name(name) &&
-    ["read", "write", "execute", "merge", "ssh", "git:write"].contains(
-      permission,
-    ) &&
-    days >= 1 &&
-    days <= 365 else {
+  guard valid_token_name(name) && days >= 1 && days <= 365 else {
     raise @domain.BadRequest(message="invalid token name, permission or expiry")
   }
+  guard !permission.is_empty() else {
+    raise @domain.BadRequest(message="select at least one token permission")
+  }
+  guard valid_access_permission(permission) else {
+    raise @domain.BadRequest(message="invalid token permission")
+  }
+  let primary_permission = permission.split(",").next().unwrap().to_owned()
   let token = "mh_" + random_hex(32)
   pool.with_client(client => {
     client.with_transaction(tx => {
@@ -76,11 +88,12 @@ pub async fn create_access_token(
       require_token_capacity(tx, actor.id)
       ignore(
         tx.execute(
-          "INSERT INTO access_token(user_id, name, token_hash, permission, expires_at) VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' days'))",
+          "INSERT INTO access_token(user_id, name, token_hash, permission, permission_set, expires_at) VALUES (?, ?, ?, ?, ?, datetime('now', '+' || ? || ' days'))",
           params=[
             actor.id,
             name.trim().to_owned(),
             hash_token(token),
+            primary_permission,
             permission,
             days.to_int64(),
           ],
@@ -99,7 +112,7 @@ pub async fn access_tokens(
   pool.with_client(client => {
     client
     .query_all(
-      "SELECT id, name, permission, expires_at, revoked_at, last_used_at FROM access_token WHERE user_id = ? ORDER BY (revoked_at IS NULL AND expires_at > datetime('now')) DESC, id DESC LIMIT 100",
+      "SELECT id, name, COALESCE(permission_set, permission) AS permission, expires_at, revoked_at, last_used_at FROM access_token WHERE user_id = ? ORDER BY (revoked_at IS NULL AND expires_at > datetime('now')) DESC, id DESC LIMIT 100",
       params=[actor.id],
     )
     .map(row => {
@@ -206,7 +219,7 @@ pub async fn authenticate_git_token(
     client.with_transaction(tx => {
       let access = load_access_token(tx, token_hash)
       require_unscoped_token(access)
-      guard !write || access.permission == "git:write" else {
+      guard !write || access.permission.split(",").contains("git:write") else {
         raise @domain.Forbidden(
           message="access token lacks git:write permission",
         )
@@ -237,7 +250,8 @@ async fn load_access_token(
   guard tx.query_opt(
       (
         #|SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id,
-        #|  a.permission, a.expires_at, d.token_id AS delegation, d.repository_id
+        #|  COALESCE(a.permission_set, a.permission) AS permission,
+        #|  a.expires_at, d.token_id AS delegation, d.repository_id
         #|FROM access_token a
         #|JOIN "user" u ON u.id = a.user_id
         #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
@@ -292,13 +306,21 @@ fn allows_access_permission(
   access : AuthenticatedToken,
   required : String,
 ) -> Bool {
-  let permission = access.permission
-  permission != "git:write" &&
-  (
-    required == "read" ||
-    permission == required ||
-    (required == "write" && ["execute", "merge"].contains(permission))
-  )
+  let permissions = access.permission
+    .split(",")
+    .map(value => value.to_owned())
+    .collect()
+  if required == "read" {
+    return permissions.any(permission => {
+      ["read", "write", "execute", "merge", "ssh"].contains(permission)
+    })
+  }
+  if required == "write" {
+    return permissions.any(permission => {
+      ["write", "execute", "merge"].contains(permission)
+    })
+  }
+  permissions.contains(required)
 }
 
 ///|

@@ -24,7 +24,7 @@ fn token_page(
       b <+ "<ul class=\"mr-list\">"
       for token in tokens {
         b <+
-          "<li><strong>\{token.name}</strong><p class=\"muted\">\{token.permission} · expires \{@web_ui.timestamp(token.expires_at)} · \{if token.revoked_at is Some(_) { "Revoked" } else { "Not revoked" }}</p>"
+          "<li><strong>\{token.name}</strong><p class=\"muted\">\{token_permission_summary(token.permission)} · expires \{@web_ui.timestamp(token.expires_at)} · \{if token.revoked_at is Some(_) { "Revoked" } else { "Not revoked" }}</p>"
         if token.revoked_at is None {
           b <+
             "<form method=\"post\" action=\"/-/settings/tokens/\{token.id.to_string()}/revoke\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button class=\"danger-button secondary-button\" type=\"submit\">Revoke \{token.name}</button></form>"
@@ -35,28 +35,84 @@ fn token_page(
         b <+ "<li class=\"muted\">No access tokens.</li>"
       }
       b <+
-        "</ul><form class=\"form-stack mr-form\" method=\"post\" action=\"/-/settings/tokens\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Name</span><input name=\"name\" value=\"\{submitted.get("name").unwrap_or("")}\" required maxlength=\"100\"></label><label class=\"field\"><span>Permission</span><select aria-label=\"Permission\" name=\"permission\">"
-      for
-        (value, label) in [
-          ("read", "Read only"),
-          ("write", "Read and collaboration writes"),
-          ("execute", "Collaboration writes and CI execution"),
-          ("merge", "Collaboration writes and merge submission"),
-          ("ssh", "Repository read and account SSH key management"),
-          ("git:write", "Git over HTTPS read and push"),
-        ] {
-        b <+ "<option value=\"\{value}\""
-        if submitted.get("permission").unwrap_or("read") == value {
-          b <+ " selected"
-        }
-        b <+ ">\{label}</option>"
-      }
+        "</ul><form class=\"form-stack mr-form token-create-form\" method=\"post\" action=\"/-/settings/tokens\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Name</span><input name=\"name\" value=\"\{submitted.get("name").unwrap_or("")}\" required maxlength=\"100\"></label><fieldset class=\"token-permissions\"><legend>Permissions</legend><p class=\"muted\">Choose the access this token needs. Repository access follows your account’s existing permissions.</p><div class=\"token-permission-groups\">"
+      render_token_permission_group(
+        b,
+        "Repository",
+        [
+          (
+            "read", "Read access", "Browse repositories, discussions and CI runs.",
+          ),
+          (
+            "write", "Collaboration writes", "Create and update issues, pull requests and discussions.",
+          ),
+          (
+            "execute", "Run CI", "Start, rerun and cancel CI runs. Includes read and collaboration access.",
+          ),
+          (
+            "merge", "Merge pull requests", "Merge pull requests. Includes read and collaboration access.",
+          ),
+        ],
+        submitted,
+      )
+      render_token_permission_group(
+        b,
+        "Account",
+        [("ssh", "SSH keys", "Read account data and manage SSH keys.")],
+        submitted,
+      )
+      render_token_permission_group(
+        b,
+        "Git over HTTPS",
+        [("git:write", "Push over HTTPS", "Read and push repository contents.")],
+        submitted,
+      )
       b <+
-        "</select></label><label class=\"field\"><span>Expires in days</span><input type=\"number\" name=\"days\" min=\"1\" max=\"365\" value=\"\{submitted.get("days").unwrap_or("30")}\" required></label><div><button type=\"submit\">Create token</button></div></form>"
+        "</div></fieldset><label class=\"field\"><span>Expires in days</span><input type=\"number\" name=\"days\" min=\"1\" max=\"365\" value=\"\{submitted.get("days").unwrap_or("30")}\" required></label><div><button type=\"submit\">Create token</button></div></form>"
     }),
     current_user=Some(actor),
     navigation=@web_ui.AccountNavigation("tokens"),
   )
+}
+
+///|
+async fn render_token_permission_group(
+  b : @moonback.HtmlBuilder,
+  title : String,
+  permissions : Array[(String, String, String)],
+  submitted : Map[String, String],
+) -> Unit {
+  b <+ "<section class=\"token-permission-group\"><h3>\{title}</h3>"
+  for (permission, label, detail) in permissions {
+    let field = "permission_" + permission.replace_all(old=":", new="_")
+    b <+
+      "<label class=\"token-permission-option\"><input type=\"checkbox\" name=\"\{field}\" value=\"on\""
+    if (submitted.is_empty() && permission == "read") ||
+      submitted.get(field) is Some("on") {
+      b <+ " checked"
+    }
+    b <+
+      "><span><strong>\{label}</strong><small>\{detail}</small></span></label>"
+  }
+  b <+ "</section>"
+}
+
+///|
+fn token_permission_summary(permission : String) -> String {
+  permission
+  .split(",")
+  .map(value => {
+    match value {
+      "read" => "Repository read access"
+      "write" => "Collaboration writes"
+      "execute" => "CI execution"
+      "merge" => "Merge pull requests"
+      "ssh" => "SSH keys"
+      "git:write" => "Git HTTPS push"
+      _ => value.to_owned()
+    }
+  })
+  .join(", ")
 }
 
 ///|
@@ -80,11 +136,17 @@ pub let tokens_module : @moonback.Module = Module(ctx => {
   ctx.post("/-/settings/tokens", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let form = @web_context.protected_form(req, "access-tokens")
+    let permissions = ["read", "write", "execute", "merge", "ssh", "git:write"]
+      .filter(permission => {
+        let field = "permission_" + permission.replace_all(old=":", new="_")
+        form.get(field) is Some("on")
+      })
+      .join(",")
     let result = @identity.create_access_token(
       pool,
       actor,
       form.get("name").unwrap_or(""),
-      form.get("permission").unwrap_or("read"),
+      permissions,
       @string.parse_int(form.get("days").unwrap_or("")) catch {
         _ => raise @domain.BadRequest(message="invalid expiry")
       },

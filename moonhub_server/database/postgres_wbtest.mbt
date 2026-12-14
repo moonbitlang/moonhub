@@ -238,6 +238,9 @@ async test "PostgreSQL and SQLite upgrade schema 72 with pipeline queue indexes"
     let postgres = @test_support.postgres_test_configured()
     db.with_client(client => {
       client.batch_execute(
+        "ALTER TABLE access_token DROP COLUMN permission_set",
+      )
+      client.batch_execute(
         "DROP INDEX pipeline_run_active; DROP INDEX pipeline_concurrency_unadmitted_run;",
       )
       client.batch_execute(
@@ -281,6 +284,9 @@ async test "PostgreSQL and SQLite install commit indexes atomically from schema 
       "merge_request_merged_sha", "merge_revision_source_sha", "pipeline_run_commit_workflow",
     ]
     db.with_client(client => {
+      client.batch_execute(
+        "ALTER TABLE access_token DROP COLUMN permission_set",
+      )
       assert_eq(
         client.query_all(sql).map(row => (row.get_name("name") : String)),
         expected,

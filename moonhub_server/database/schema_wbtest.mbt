@@ -84,6 +84,40 @@ async test "SSH token migration preserves legacy tokens and their ID sequence" {
 }
 
 ///|
+async test "permission set migration preserves existing access tokens" {
+  @async.with_task_group(group => {
+    let pool = new_db_pool({ path: ":memory:", }, group)
+    defer pool.close()
+    initialize_db(pool)
+    pool.with_client(client => {
+      client.batch_execute(
+        (
+          #|ALTER TABLE access_token DROP COLUMN permission_set;
+          #|INSERT INTO "user"(id,name_key,display_name,password_hash) VALUES (1,'alice','Alice','test');
+          #|INSERT INTO access_token(id,user_id,name,token_hash,permission,expires_at)
+          #|VALUES (12,1,'legacy','legacy-hash','execute','2030-01-01');
+          #|PRAGMA user_version=74;
+        ),
+      )
+    })
+    initialize_db(pool)
+    pool.with_client(client => {
+      let token = client.query_one(
+        "SELECT permission, permission_set FROM access_token WHERE id=12",
+      )
+      assert_eq((token.get_name("permission") : String), "execute")
+      assert_eq((token.get_name("permission_set") : String?), None)
+      assert_eq(
+        (
+          client.query_one("PRAGMA user_version").get_name("user_version") :
+          Int64),
+        database_schema_version,
+      )
+    })
+  })
+}
+
+///|
 async test "schema 38 upgrades atomically and preserves existing data" {
   let baseline = @fs.read_file(database_asset_path("db/base.sql")).text()
   let migration = @fs.read_file(

@@ -39,7 +39,13 @@ pub async fn issue_repository_token(
       tx => {
         let parent = load_access_token(tx, hash_token(parent_token))
         require_unscoped_token(parent)
-        guard parent.permission is ("read" | "write" | "execute" | "merge") else {
+        guard parent.permission
+          .split(",")
+          .any(permission => {
+            ["read", "write", "execute", "merge"].contains(
+              permission.to_owned(),
+            )
+          }) else {
           raise @domain.Forbidden(
             message="access token cannot delegate repository permissions",
           )

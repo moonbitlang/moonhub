@@ -24,12 +24,16 @@ pub async fn assert_foreign_keys_valid(pool : @database.Database) -> Unit {
 }
 
 ///|
-// Migration fixtures start on the current schema. Remove version 72 before
-// setting their older version, including SQLite triggers that use the column.
+// Migration fixtures start on the current schema. Remove the newer columns,
+// indexes and version 72 triggers before setting their older schema version.
 pub async fn revert_mirror_branch_schema(
   client : @database.DbClient,
   postgres~ : Bool = postgres_test_configured(),
 ) -> Unit {
+  client.batch_execute("ALTER TABLE access_token DROP COLUMN permission_set")
+  client.batch_execute(
+    "DROP INDEX IF EXISTS merge_request_merged_sha; DROP INDEX IF EXISTS merge_revision_source_sha; DROP INDEX IF EXISTS pipeline_run_commit_workflow",
+  )
   if !postgres {
     client.batch_execute(
       "DROP TRIGGER mirror_ref_ready; DROP TRIGGER mirror_merge_push;",

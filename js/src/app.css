@@ -266,6 +266,22 @@ input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; ac
 textarea { resize: vertical; }
 .field { display: grid; min-width: 0; gap: 7px; font-size: 13px; font-weight: 500; }
 .field > span { color: #434d5a; }
+.token-create-form { max-width: 760px; }
+.token-permissions { min-width: 0; margin: 0; border: 1px solid var(--color-border); border-radius: 6px; }
+.token-permissions { display: grid; gap: 12px; padding: 16px; }
+.token-permissions > legend { padding: 0 6px; font-size: 14px; font-weight: 600; }
+.token-permissions > p { margin: -5px 0 2px; color: var(--color-muted); font-size: 12px; }
+.token-permission-groups { display: grid; gap: 12px; }
+.token-permission-group { display: grid; min-width: 0; gap: 0; padding-top: 8px; border-top: 1px solid var(--color-border); }
+.token-permission-group > h3 { margin: 0 0 3px; font-size: 14px; }
+.token-permission-option { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; border-top: 1px solid var(--color-border-muted); cursor: pointer; }
+.token-permission-option:last-child { border-bottom: 1px solid var(--color-border-muted); }
+.token-permission-option:hover { background: var(--color-surface-subtle); }
+.token-permission-option:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.token-permission-option input[type="checkbox"] { flex: 0 0 16px; margin-top: 2px; }
+.token-permission-option > span { display: grid; gap: 3px; }
+.token-permission-option strong { font-size: 13px; font-weight: 600; }
+.token-permission-option small { color: var(--color-muted); font-size: 12px; font-weight: 400; line-height: 1.45; }
 .form-stack { display: grid; gap: 20px; margin-top: 24px; }
 .form-stack > button { justify-self: start; }
 .form-actions, .repository-actions, .ssh-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 0; }
@@ -307,6 +323,7 @@ textarea { resize: vertical; }
   .registration-code-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .token-permissions { padding: 12px; }
   .registration-code-filters { grid-template-columns: minmax(0, 1fr); }
   .registration-code-filters input, .registration-code-filters select, .registration-code-editor input { min-block-size: 44px; font-size: 16px; }
   .registration-code-row { padding: 14px; gap: 12px; }

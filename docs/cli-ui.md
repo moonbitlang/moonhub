@@ -19,20 +19,22 @@ whose label includes the token name. Revoked rows omit the action. “Not revoke
 does not assert that the token is unexpired. The empty list says No access
 tokens. Do not add invented token metadata, activity or counts.
 
-The creation form has a required Name (maximum 100 characters), a native
-Permission select, a required Expires in days number field (1–365), and a blue
-Create token button. Initial values are Read only and 30 days. Preserve the
-implemented permission choices and their labels:
+The creation form has a required Name (maximum 100 characters), grouped native
+permission checkboxes, a required Expires in days number field (1–365), and a
+blue Create token button. Read access is selected initially and the expiry is
+30 days. The groups are Repository, Account and Git over HTTPS:
 
 | Value | Label |
 | --- | --- |
-| `read` | Read only |
-| `write` | Read and collaboration writes |
-| `execute` | Collaboration writes and CI execution |
-| `merge` | Collaboration writes and merge submission |
+| `read` | Read access |
+| `write` | Collaboration writes |
+| `execute` | Run CI |
+| `merge` | Merge pull requests |
+| `ssh` | SSH keys |
+| `git:write` | Push over HTTPS |
 
 Server validation errors appear above the list using `role="alert"`; the
-creation form retains the submitted name, selected permission and expiry so
+creation form retains the submitted name, selected permissions and expiry so
 the user can correct the request. Creation and revocation use protected native
 POST forms.
 

@@ -28,11 +28,12 @@ add `-f deploy/compose.postgres.yaml` to the project's Compose files.
 Ship the new release on the existing backend first, then perform the data
 cutover manually. Starting the Web process on an empty PostgreSQL database
 sets up the current schema and its triggers. Existing databases on schemas 68
-through 73 upgrade to schema 74 on startup. Mirrors keep their previous full
-scope until a branch is selected.
+through 74 upgrade to schema 75 on startup. Access-token permission sets are
+stored alongside their original permission values so existing credentials
+retain their behavior. Schema 74 adds indexes for commit lookups on merge
+requests, revisions and workflow runs.
 
-Schema 74 adds indexes for commit lookups on merge requests, revisions and
-workflow runs. Building them during startup scans these tables and can block
+Building the schema 74 indexes during startup scans these tables and can block
 writes. Before rollout, measure build time, lock waits and disk growth on a
 production-sized copy. Allow for this time during deployment and keep a
 pre-upgrade backup for recovery.

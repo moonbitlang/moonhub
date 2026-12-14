@@ -1320,6 +1320,7 @@ CREATE TABLE "access_token" (
   name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
   token_hash TEXT NOT NULL UNIQUE,
   permission TEXT NOT NULL CHECK (permission IN ('read', 'write', 'execute', 'merge', 'ssh', 'git:write')),
+  permission_set TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   expires_at TEXT NOT NULL,
   revoked_at TEXT,

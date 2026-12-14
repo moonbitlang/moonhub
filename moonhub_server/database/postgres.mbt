@@ -223,6 +223,9 @@ async fn initialize_postgres(pool : Database) -> Unit {
   let commit_lookup_indexes = @fs.read_file(
     database_asset_path("db/migrations/074_commit_lookup_indexes.sql"),
   ).text()
+  let access_token_permission_sets = @fs.read_file(
+    database_asset_path("db/postgres/075_access_token_permission_sets.sql"),
+  ).text()
   pool.with_client(client => {
     client.with_transaction(tx => {
       tx.batch_execute(
@@ -240,7 +243,7 @@ async fn initialize_postgres(pool : Database) -> Unit {
           ]),
         )
       } else if current is Some(row) &&
-        [68L, 69L, 70L, 71L, 72L, 73L].contains(row.get_name("version")) {
+        [68L, 69L, 70L, 71L, 72L, 73L, 74L].contains(row.get_name("version")) {
         if (row.get_name("version") : Int64) == 68L {
           tx.batch_execute(delegated_tokens)
         }
@@ -256,7 +259,12 @@ async fn initialize_postgres(pool : Database) -> Unit {
         if (row.get_name("version") : Int64) < 73L {
           tx.batch_execute(pipeline_queue_indexes)
         }
-        tx.batch_execute(commit_lookup_indexes)
+        if (row.get_name("version") : Int64) < 74L {
+          tx.batch_execute(commit_lookup_indexes)
+        }
+        if (row.get_name("version") : Int64) < 75L {
+          tx.batch_execute(access_token_permission_sets)
+        }
         ignore(
           tx.execute("UPDATE moonhub_schema SET version = ?", params=[
             database_schema_version,
