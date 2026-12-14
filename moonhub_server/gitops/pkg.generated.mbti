@@ -201,6 +201,7 @@ pub struct DiffManifest {
   page : Int32
   has_more : Bool
   total_files : Int32?
+  summary : DiffSummary?
   files : Array[DiffFile]
 }
 pub fn DiffManifest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -213,6 +214,16 @@ pub(all) struct DiffSelection {
   page : Int32
   options : @protocol.Options
 }
+
+#derive(Eq, @json.FromJson, @json.ToJson)
+pub struct DiffSummary {
+  total_files : Int32
+  additions : Int64?
+  deletions : Int64?
+  binary_files : Int32
+}
+pub fn DiffSummary::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn DiffSummary::to_json(Self) -> @json.Json
 
 #derive(@json.FromJson)
 pub struct FileDiff {

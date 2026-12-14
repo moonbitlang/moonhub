@@ -65,10 +65,16 @@ async fn sort_diff_files(files : Array[DiffFile]) -> Array[DiffFile] {
 }
 
 ///|
+priv struct FullManifest {
+  files : Array[DiffFile]
+  summary : DiffSummary
+}
+
+///|
 async fn parse_diff_files(
   raw : Bytes,
   stats~ : Map[String, (Int32?, Int32?, String)] = Map([]),
-) -> Array[DiffFile] {
+) -> FullManifest {
   let fields : Array[BytesView] = []
   let mut start = 0
   for i in 0..<raw.length() {
@@ -84,6 +90,10 @@ async fn parse_diff_files(
     raise DiffFailure("invalid Git file manifest")
   }
   let files : Array[DiffFile] = []
+  let mut additions = 0L
+  let mut deletions = 0L
+  let mut binary_files = 0
+  let mut complete = true
   let mut i = 0
   while i < fields.length() {
     if files.length() % 256 == 0 {
@@ -110,6 +120,14 @@ async fn parse_diff_files(
       ":" +
       @crypto.bytes_to_hex_string(new_bytes.to_owned())
     let stat = stats.get(stat_key).unwrap_or((None, None, "unavailable"))
+    match stat {
+      (Some(added), Some(removed), "text") => {
+        additions += added.to_int64()
+        deletions += removed.to_int64()
+      }
+      (_, _, "binary") => binary_files += 1
+      _ => complete = false
+    }
     let old_bytes = if status == "A" { b""[:] } else { old_bytes }
     let new_bytes = if status == "D" { b""[:] } else { new_bytes }
     let (old_path, old_error) = display_git_path(old_bytes)
@@ -154,7 +172,23 @@ async fn parse_diff_files(
       stats_status: Some(stat.2),
     })
   }
-  sort_diff_files(files)
+  {
+    files: sort_diff_files(files),
+    summary: {
+      total_files: files.length(),
+      additions: if complete {
+        Some(additions)
+      } else {
+        None
+      },
+      deletions: if complete {
+        Some(deletions)
+      } else {
+        None
+      },
+      binary_files,
+    },
+  }
 }
 
 ///|
@@ -171,13 +205,13 @@ fn diff_comparison_id(
 }
 
 ///|
-async fn DiffExecutor::manifest_files(
+async fn DiffExecutor::full_manifest(
   self : DiffExecutor,
   git_dir : String,
   base_sha : String,
   head_sha : String,
   object_mode : GitObjectMode,
-) -> Array[DiffFile] {
+) -> FullManifest {
   guard valid_commit_sha(base_sha) && valid_commit_sha(head_sha) else {
     raise @domain.BadRequest(message="fixed comparison SHAs are required")
   }
@@ -232,13 +266,12 @@ async fn DiffExecutor::manifest_files(
         err => raise err
       }
     }
-    let files = parse_diff_files(raw, stats~)
-    Manifest(files)
+    Manifest(parse_diff_files(raw, stats~))
   })
-  guard value is Manifest(files) else {
+  guard value is Manifest(full) else {
     raise DiffFailure("invalid diff cache entry")
   }
-  files
+  full
 }
 
 ///|
@@ -248,7 +281,7 @@ pub async fn DiffExecutor::changed_file_count(
   base_sha : String,
   head_sha : String,
 ) -> Int32 {
-  self.manifest_files(git_dir, base_sha, head_sha, RespectReplacements).length()
+  self.full_manifest(git_dir, base_sha, head_sha, RespectReplacements).summary.total_files
 }
 
 ///|
@@ -256,10 +289,11 @@ fn manifest_page(
   git_dir : String,
   base_sha : String,
   head_sha : String,
-  files : Array[DiffFile],
+  full : FullManifest,
   page : Int32,
   object_mode : GitObjectMode,
 ) -> DiffManifest {
+  let files = full.files
   let start = (page - 1) * 100
   {
     protocol: @diff_protocol.protocol_version,
@@ -269,7 +303,8 @@ fn manifest_page(
     head_sha,
     page,
     has_more: files.length() > start + 100,
-    total_files: Some(files.length()),
+    total_files: Some(full.summary.total_files),
+    summary: Some(full.summary),
     files: if start >= files.length() {
       []
     } else {
@@ -295,8 +330,8 @@ pub async fn DiffExecutor::manifest(
   guard page > 0 && page <= 100000 else {
     raise @domain.BadRequest(message="a positive diff page is required")
   }
-  let files = self.manifest_files(git_dir, base_sha, head_sha, object_mode)
-  manifest_page(git_dir, base_sha, head_sha, files, page, object_mode)
+  let full = self.full_manifest(git_dir, base_sha, head_sha, object_mode)
+  manifest_page(git_dir, base_sha, head_sha, full, page, object_mode)
 }
 
 ///|
@@ -315,13 +350,13 @@ pub async fn DiffExecutor::locate_anchor(
   guard !path.is_empty() && (anchor.side == "old" || anchor.side == "new") else {
     return None
   }
-  let files = self.manifest_files(
+  let full = self.full_manifest(
     git_dir,
     anchor.base_sha,
     anchor.head_sha,
     RespectReplacements,
   )
-  for i, file in files {
+  for i, file in full.files {
     if i % 256 == 0 {
       @async.sleep(0)
     }
@@ -334,7 +369,7 @@ pub async fn DiffExecutor::locate_anchor(
             git_dir,
             anchor.base_sha,
             anchor.head_sha,
-            files,
+            full,
             i / 100 + 1,
             RespectReplacements,
           ),
@@ -444,8 +479,8 @@ pub fn DiffExecutor::retry_unavailable_statistics(
   object_mode~ : GitObjectMode = RespectReplacements,
 ) -> Bool {
   let key = manifest_cache_key(git_dir, base_sha, head_sha, object_mode)
-  guard self.cache.get(key) is Some((Manifest(files), size)) &&
-    files.any(file => file.stats_status == Some("unavailable")) else {
+  guard self.cache.get(key) is Some((Manifest(full), size)) &&
+    full.summary.additions is None else {
     return false
   }
   self.cache.remove(key)

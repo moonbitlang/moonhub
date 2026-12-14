@@ -1,6 +1,6 @@
 ///|
 priv enum DiffCacheValue {
-  Manifest(Array[DiffFile])
+  Manifest(FullManifest)
   Document(String)
 }
 
@@ -17,9 +17,10 @@ fn diff_string_bytes(value : String) -> Int64 {
 async fn DiffCacheValue::retained_bytes(self : DiffCacheValue) -> Int64 {
   match self {
     Document(serialized) => diff_string_bytes(serialized)
-    Manifest(files) => {
+    Manifest({ files, .. }) => {
       // Array/header: 64 bytes plus 8 bytes per allocated reference slot.
-      let mut size = 64L + 8L * files.capacity().to_int64()
+      // Allow another 128 bytes for the record, summary and boxed counts.
+      let mut size = 64L + 128L + 8L * files.capacity().to_int64()
       for i, file in files {
         if i % 256 == 0 {
           @async.sleep(0)

@@ -22,6 +22,22 @@ pub extend DiffFile with ToJson::{to_json}
 pub extend DiffFile with @json.FromJson::{from_json}
 
 ///|
+/// Raw Git counts for the entire comparison, independent of pagination.
+#derive(ToJson, FromJson, Eq)
+pub struct DiffSummary {
+  total_files : Int32
+  additions : Int64?
+  deletions : Int64?
+  binary_files : Int32
+}
+
+///|
+pub extend DiffSummary with ToJson::{to_json}
+
+///|
+pub extend DiffSummary with @json.FromJson::{from_json}
+
+///|
 #derive(ToJson, FromJson)
 pub struct DiffManifest {
   protocol : String
@@ -32,6 +48,7 @@ pub struct DiffManifest {
   page : Int32
   has_more : Bool
   total_files : Int32?
+  summary : DiffSummary?
   files : Array[DiffFile]
 }
 

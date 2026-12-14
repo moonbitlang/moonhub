@@ -264,10 +264,10 @@ async test "NUL raw records preserve unusual paths renames modes and generated i
   let a = "a".repeat(40)
   let b = "b".repeat(40)
   let files = parse_diff_files(
-    @utf8.encode(
-      ":100644 100755 \{a} \{b} M\u{0000}z\t\n.mbt\u{0000}:100644 100644 \{a} \{a} R100\u{0000}old name.mbt\u{0000}:new\nname.mbt\u{0000}:000000 100644 \{"0".repeat(40)} \{b} A\u{0000}pkg.generated.mbti\u{0000}",
-    ),
-  )
+      @utf8.encode(
+        ":100644 100755 \{a} \{b} M\u{0000}z\t\n.mbt\u{0000}:100644 100644 \{a} \{a} R100\u{0000}old name.mbt\u{0000}:new\nname.mbt\u{0000}:000000 100644 \{"0".repeat(40)} \{b} A\u{0000}pkg.generated.mbti\u{0000}",
+      ),
+    ).files
   assert_eq(files.length(), 3)
   assert_eq(files[0].new_path, "pkg.generated.mbti")
   let rename = files.iter().find_first(f => f.status == "R100").unwrap()
@@ -323,6 +323,18 @@ async test "root comparison file failures are isolated and manifest pagination i
     assert_eq(first.files.length(), 100)
     assert_true(first.has_more)
     assert_eq(second.files.length(), 3)
+    assert_true(first.summary == second.summary)
+    assert_true(
+      first.summary
+      is Some(
+        {
+          total_files: 103,
+          additions: Some(102L),
+          deletions: Some(0L),
+          binary_files: 1,
+        },
+      ),
+    )
     assert_true(!second.has_more)
     assert_eq(first.comparison_id, second.comparison_id)
     let binary = first.files

@@ -78,8 +78,11 @@ async test "manifest work is coalesced across pagination and cached for files an
       assert_eq(executor.waiting, 2)
       assert_eq(executor.inflight.length(), 1)
       executor.slots.release()
-      assert_eq(first.wait().files.length(), 100)
-      assert_true(second.wait().files.length() > 0)
+      let first = first.wait()
+      let second = second.wait()
+      assert_eq(first.files.length(), 100)
+      assert_true(second.files.length() > 0)
+      assert_true(first.summary is Some(_) && first.summary == second.summary)
     })
     assert_eq(executor.completed, 1)
     assert_eq(executor.coalesced_requests, 1L)
@@ -185,14 +188,14 @@ async test "manifest parsing and sorting remain cancellable within the execution
   assert_true(executor.slots.try_acquire())
   executor.slots.release()
   assert_eq(executor.cache.length(), 0)
-  let files = parse_diff_files(
+  let full = parse_diff_files(
     @utf8.encode(":100644 100644 \{a} \{a} M\u{0000}x.mbt\u{0000}"),
   )
-  let unsorted = Array::make(20000, files[0])
+  let unsorted = Array::make(20000, full.files[0])
   try
     ignore(
       executor.compute_cached("sort", "manifest", () => {
-        Manifest(sort_diff_files(unsorted))
+        Manifest({ ..full, files: sort_diff_files(unsorted), })
       }),
     )
   catch {
@@ -214,13 +217,13 @@ async test "valid path identities retain the existing algorithm and either inval
   bytes.append(b"old-\xff\x00valid-new\x00".to_array())
   bytes.append(meta.to_array())
   bytes.append(b"valid-old\x00new-\xfe\x00".to_array())
-  let files = parse_diff_files(Bytes::from_array(bytes))
+  let files = parse_diff_files(Bytes::from_array(bytes)).files
   assert_eq(files.length(), 2)
   assert_true(files.iter().all(f => f.path_error is Some(_)))
   assert_true(files[0].id != files[1].id)
   let normal = parse_diff_files(
       @utf8.encode(":100644 100644 \{sha} \{sha} M\u{0000}normal.mbt\u{0000}"),
-    )[0]
+    ).files[0]
   assert_eq(
     normal.id,
     diff_identity(["normal.mbt", "normal.mbt", "100644", "100644", sha, sha]),
@@ -239,7 +242,7 @@ async test "chunked manifest merge preserves interface priority and lexical pagi
   raw.write_string(
     ":100644 100644 \{sha} \{sha} M\u{0000}pkg.generated.mbti\u{0000}",
   )
-  let files = parse_diff_files(@utf8.encode(raw.to_string()))
+  let files = parse_diff_files(@utf8.encode(raw.to_string())).files
   assert_eq(files.length(), 1026)
   assert_eq(files[0].new_path, "pkg.generated.mbti")
   for i in 0..<1025 {

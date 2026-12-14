@@ -56,17 +56,27 @@ async test "exact budget includes key value entry and minimum index overhead" {
 
 ///|
 async test "hits refresh LRU and manifests and documents share one byte budget" {
-  // Empty manifest costs 64, one-character document 34. Entry/key costs 162.
-  let executor = DiffExecutor::new(cache_limit_bytes=550L)
-  ignore(executor.compute_cached("m", "manifest", () => Manifest([])))
+  // Empty manifest costs 192, one-character document 34. Entry/key costs 162.
+  let executor = DiffExecutor::new(cache_limit_bytes=678L)
+  ignore(
+    executor.compute_cached("m", "manifest", () => {
+      Manifest(parse_diff_files(b""))
+    }),
+  )
   ignore(executor.compute_cached("a", "file", () => Document("x")))
-  assert_eq(executor.cache_bytes, 550L)
-  assert_true(executor.cached("m", "manifest") is Some(Manifest([])))
+  assert_eq(executor.cache_bytes, 678L)
+  assert_true(
+    executor.cached("m", "manifest") is Some(Manifest({ files: [], .. })),
+  )
   ignore(executor.compute_cached("b", "file", () => Document("x")))
   assert_eq(executor.cache.keys().collect(), ["m", "b"])
   assert_eq(executor.cache_evictions, 1L)
   assert_diff_cache_budget(executor)
-  ignore(executor.compute_cached("n", "manifest", () => Manifest([])))
+  ignore(
+    executor.compute_cached("n", "manifest", () => {
+      Manifest(parse_diff_files(b""))
+    }),
+  )
   assert_eq(executor.cache.keys().collect(), ["b", "n"])
   assert_eq(executor.cache_evictions, 2L)
   assert_diff_cache_budget(executor)
@@ -110,8 +120,10 @@ async test "zero budget returns successful results on every request without cach
       executor.compute_cached("a", "file", () => Document("x")) is Document("x"),
     )
     assert_true(
-      executor.compute_cached("m", "manifest", () => Manifest([]))
-      is Manifest([]),
+      executor.compute_cached("m", "manifest", () => {
+        Manifest(parse_diff_files(b""))
+      })
+      is Manifest({ files: [], .. }),
     )
     assert_diff_cache_budget(executor)
   }
@@ -153,15 +165,23 @@ async test "UTF16 strings and manifest allocated capacity are counted without JS
   }
   let files : Array[DiffFile] = Array(capacity=32)
   files.push(file)
+  let empty = parse_diff_files(b"")
   // Eight strings: 256 + 2 * 98. Optional error: 32 + 2 * 4.
-  assert_eq(Manifest(files).retained_bytes(), 64L + 256L + 192L + 452L + 40L)
+  assert_eq(
+    Manifest({ ..empty, files, }).retained_bytes(),
+    192L + 256L + 192L + 452L + 40L,
+  )
   let compact = [file]
   assert_eq(
-    Manifest(files).retained_bytes() - Manifest(compact).retained_bytes(),
+    Manifest({ ..empty, files, }).retained_bytes() -
+    Manifest({ ..empty, files: compact, }).retained_bytes(),
     8L * (files.capacity() - compact.capacity()).to_int64(),
   )
   files[0] = { ..file, path_error: None, }
-  assert_eq(Manifest(files).retained_bytes(), 64L + 256L + 192L + 452L)
+  assert_eq(
+    Manifest({ ..empty, files, }).retained_bytes(),
+    192L + 256L + 192L + 452L,
+  )
 }
 
 ///|
@@ -238,10 +258,15 @@ async test "manifest memory accounting yields and remains inside the execution d
     stats_status: None,
     path_error: None,
   }
+  let empty = parse_diff_files(b"")
   let files = Array::make(100000, file)
   let executor = DiffExecutor::new(deadline_ms=1)
   try
-    ignore(executor.compute_cached("m", "manifest", () => Manifest(files)))
+    ignore(
+      executor.compute_cached("m", "manifest", () => {
+        Manifest({ ..empty, files, })
+      }),
+    )
   catch {
     DiffFailure(reason) => assert_true(reason.contains("manifest timed out"))
     err => raise err

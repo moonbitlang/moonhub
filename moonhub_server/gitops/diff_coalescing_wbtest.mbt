@@ -462,8 +462,10 @@ async test "shared execution timeout and failure propagate once and allow retry"
     assert_eq(executor.cache.length(), 0)
     assert_diff_executor_idle(executor)
     assert_true(
-      executor.compute_cached("a", "manifest", () => Manifest([]))
-      is Manifest([]),
+      executor.compute_cached("a", "manifest", () => {
+        Manifest(parse_diff_files(b""))
+      })
+      is Manifest({ files: [], .. }),
     )
     assert_eq(executor.completed, 1)
   }
@@ -643,7 +645,10 @@ async test "queued shared callers receive the original admission timeout and can
   assert_eq(executor.cache.length(), 0)
   assert_diff_executor_idle(executor)
   assert_true(
-    executor.compute_cached("a", "manifest", () => Manifest([])) is Manifest([]),
+    executor.compute_cached("a", "manifest", () => {
+      Manifest(parse_diff_files(b""))
+    })
+    is Manifest({ files: [], .. }),
   )
   assert_eq(executor.completed, 1)
 }

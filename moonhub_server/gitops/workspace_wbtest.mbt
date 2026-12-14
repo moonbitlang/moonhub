@@ -25,6 +25,21 @@ async test "workspace manifest index counts the complete comparison and raw chan
     assert_eq(first.files.length(), 100)
     assert_true(first.total_files.unwrap() > 100)
     assert_eq(first.total_files, second.total_files)
+    assert_true(first.summary == second.summary)
+    // 105 edits, two renames (one edited), four adds and one delete.
+    assert_true(
+      first.summary
+      is Some(
+        {
+          total_files: 112,
+          additions: Some(110L),
+          deletions: Some(107L),
+          binary_files: 0,
+        },
+      ),
+    )
+    assert_eq(executor.completed, 1)
+    assert_eq(executor.cache_hits, 1)
     assert_eq(
       first.total_files,
       Some(first.files.length() + second.files.length()),
@@ -60,7 +75,15 @@ async test "unavailable statistics can be retried without evicting complete mani
       additions: None,
       deletions: None,
     })
-    let value = Manifest(files)
+    let value = Manifest({
+      files,
+      summary: {
+        total_files: files.length(),
+        additions: None,
+        deletions: None,
+        binary_files: 0,
+      },
+    })
     let key = manifest_cache_key(dir, base, head, RespectReplacements)
     executor.cache_result(key, value, value.retained_bytes())
     assert_false(
@@ -79,4 +102,61 @@ async test "unavailable statistics can be retried without evicting complete mani
     assert_eq(retried.files[0].stats_status, Some("text"))
     assert_diff_cache_budget(executor)
   })
+}
+
+///|
+async test "summary widens raw counts and never reports partial totals" {
+  let sha = "a".repeat(40)
+  let meta = ":100644 100644 \{sha} \{sha} M\u{0}"
+  let raw = @utf8.encode(
+    "\{meta}name\twith\nbreak\u{0}\{meta}binary\u{0}\{meta}extra\u{0}",
+  )
+  let stats = "2147483647\t1\tname\twith\nbreak\u{0}-\t-\tbinary\u{0}"
+  let partial = parse_diff_files(
+    raw,
+    stats=parse_diff_numstat(@utf8.encode(stats)),
+  )
+  assert_true(
+    partial.summary
+    is { total_files: 3, additions: None, deletions: None, binary_files: 1, },
+  )
+  let complete = parse_diff_files(
+    raw,
+    stats=parse_diff_numstat(@utf8.encode(stats + "1\t2147483647\textra\u{0}")),
+  )
+  assert_true(
+    complete.summary
+    is {
+      total_files: 3,
+      additions: Some(2147483648L),
+      deletions: Some(2147483648L),
+      binary_files: 1,
+    },
+  )
+  let empty = parse_diff_files(b"")
+  assert_true(
+    empty.summary
+    is {
+      total_files: 0,
+      additions: Some(0L),
+      deletions: Some(0L),
+      binary_files: 0,
+    },
+  )
+}
+
+///|
+test "older manifests can omit the summary" {
+  let old : DiffManifest = @json.from_json({
+    "protocol": "moonhub-diff/1",
+    "engine": "old",
+    "comparison_id": "id",
+    "base_sha": "base",
+    "head_sha": "head",
+    "page": 1,
+    "has_more": false,
+    "total_files": 0,
+    "files": [],
+  })
+  assert_true(old.summary is None)
 }
