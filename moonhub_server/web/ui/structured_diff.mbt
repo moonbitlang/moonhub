@@ -30,8 +30,9 @@ pub fn render_diff_document(result : @gitops.FileDiff) -> @moonback.Html {
       b <+ "<p role=\"alert\">\{error}</p>"
     }
     if result.document is Some(document) {
-      if file_side is None {
-        b <+ "<p>\{document.status} · \{document.options.mode}</p>"
+      if document.ignore_reason is Some(reason) {
+        b <+
+          "<p class=\"filtered-file\">\{if reason == "TestFile" { "Test changes are hidden. Turn off “Ignore tests” to show them." } else { "Filters hide these changes. Select Line to see the original comparison." }}</p>"
       }
       if file_side is None &&
         (
@@ -40,10 +41,6 @@ pub fn render_diff_document(result : @gitops.FileDiff) -> @moonback.Html {
         ) {
         b <+
           "<p>Line endings: \{document.old_eol} → \{document.new_eol}. Final newline: \{(document.old_final_newline.unwrap_or(false)).to_string()} → \{(document.new_final_newline.unwrap_or(false)).to_string()}.</p>"
-      }
-      if document.ignore_reason is Some(reason) {
-        b <+
-          "<p>Filtered: \{reason}. Disable filters to see the original content.</p>"
       }
       if file_side is None && document.reordered {
         b <+

@@ -149,11 +149,13 @@ try {
   const longLineBase = git(['commit-tree', singleTree({
     'long-lines.mbt': longLineSource('before'),
     'ignored.mbt': '///|\n// before comment\nfn value() -> Int { 1 }\n',
+    'settings.txt': 'server\nport = 8080\nhost = localhost\nlogging\nlevel = debug\nformat = text\ntrace = true\nend\n',
     'shifted.txt': 'shared header\nremove me\nshared middle\nshared tail\n',
   }), '-p', 'master', '-m', 'Long lines base']);
   const longLineHead = git(['commit-tree', singleTree({
     'long-lines.mbt': longLineSource('after'),
     'ignored.mbt': '///|\n// after comment\nfn value() -> Int { 2 }\n',
+    'settings.txt': 'server\nport = 443\nhost = example.org\ntls = true\nlogging\nlevel = info\nformat = json\nend\n',
     'shifted.txt': 'shared header\ninsert one\ninsert two\nshared middle\nshared tail\n',
   }), '-p', longLineBase, '-m', 'MoonDiff two-sided long lines']);
   git(['update-ref', 'refs/heads/moondiff-long-lines', longLineHead]);

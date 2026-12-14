@@ -41,17 +41,17 @@ test('commit workspace preserves defaults, metadata, modes and independent Split
   await expect(file(page, 'main.mbt').getByText(/Declaration order changed/)).toBeVisible();
   await expect(file(page, 'main.mbt').locator('.workspace-stats')).toContainText('+');
   await toolbar.getByRole('button', { name: 'AST', exact: true }).click();
-  await expect(file(page, 'main.mbt').locator('.structured-metadata')).toContainText('ast');
+  await expect(file(page, 'main.mbt').locator('.structured-file-body')).toHaveAttribute('data-mode', 'ast');
   await capture(page, 'ast-declarations.png');
   await toolbar.getByRole('button', { name: 'Line', exact: true }).click();
-  await expect(file(page, 'main.mbt').locator('.structured-metadata')).toContainText('line');
+  await expect(file(page, 'main.mbt').locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
   await expect(toolbar.getByLabel('Ignore comments', { exact: true })).toBeDisabled();
   await capture(page, 'commit-workspace.png');
 });
 
-for (const expansion of ['20 more', 'full'] as const) test(`${expansion} context survives remounts and drives file and change navigation`, async ({ page }) => {
+for (const expansion of ['Split', 'Unified'] as const) test(`${expansion} context survives remounts and drives file and change navigation`, async ({ page }) => {
   await login(page); await commit(page, 'moondiff-scroll', 'MoonDiff block scrolling');
-  const configured = expansion === 'full' ? 7 : 3;
+  const configured = expansion === 'Unified' ? 7 : 3;
   const url = new URL(page.url()); url.searchParams.set('mode', 'line'); url.searchParams.set('context_lines', String(configured));
   await page.goto(url.href);
   await page.getByLabel('Wrap lines', { exact: true }).uncheck();
@@ -64,9 +64,11 @@ for (const expansion of ['20 more', 'full'] as const) test(`${expansion} context
   });
   await expect(source.getByRole('button', { name: 'new line 3', exact: true })).toBeVisible();
   await expect(source.getByRole('button', { name: 'new line 15', exact: true })).toHaveCount(0);
-  const context = expansion === 'full' ? 20000 : configured + 20;
-  await source.getByRole('button', { name: expansion === 'full' ? 'Show full context' : 'Show 20 more context lines', exact: true }).click();
+  const context = configured + 20;
+  await page.getByRole('button', { name: expansion, exact: true }).click();
+  await source.locator('.context-gap button').first().click();
   await expect(source.getByRole('button', { name: 'new line 15', exact: true })).toHaveCount(1);
+  await expect(source.getByRole('button', { name: 'new line 44', exact: true })).toHaveCount(0);
   const documentId = await source.locator('.structured-file-body').getAttribute('data-document-id');
   const before = requests.length;
   await source.getByRole('button', { name: 'Collapse grouped.mbt', exact: true }).click();
@@ -90,19 +92,19 @@ for (const expansion of ['20 more', 'full'] as const) test(`${expansion} context
     const button = page.getByRole('button', { name: `${direction} change`, exact: true });
     await button.click();
     await expect(button).toBeEnabled({ timeout: 2000 });
-    await expect(source.locator('[data-change]:focus [data-source-side=new]')).toHaveAttribute('data-source-line', line);
+    await expect(source.locator('[data-change]:focus [data-source-line]').first()).toHaveAttribute('data-source-line', line);
     await expect(source.locator('[data-change]:focus')).toBeInViewport();
   }
   expect(requests.length).toBe(before); // Collapse, virtualization and jumps reuse success.
   expect(requests).toContain(`line:${context}`);
   await expect(page.locator('.workspace-notice')).not.toContainText(/Unable|Retry/);
   await page.getByRole('button', { name: 'AST', exact: true }).click();
-  await expect(source.locator('.structured-metadata')).toContainText('ast');
-  expect(requests.at(-1)).toBe(`ast:${context}`);
+  await expect(source.locator('.structured-file-body')).toHaveAttribute('data-mode', 'ast');
+  expect(requests.at(-1)).toBe(`ast:${configured}`);
   await page.getByRole('button', { name: 'Line', exact: true }).click();
-  await expect(source.locator('.structured-metadata')).toContainText('line');
-  expect(requests.at(-1)).toBe(`line:${context}`);
-  await expect(source.locator('.structured-file-body')).toHaveAttribute('data-document-id', documentId!);
+  await expect(source.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
+  expect(requests.at(-1)).toBe(`line:${configured}`);
+  await expect(source.getByRole('button', { name: 'new line 15', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(source.getByRole('button', { name: 'new line 3', exact: true })).toBeVisible();
   await expect(source.getByRole('button', { name: 'new line 15', exact: true })).toHaveCount(0);
@@ -114,7 +116,7 @@ for (const action of ['retry', 'supersede'] as const) test(`failed context expan
   await page.getByRole('button', { name: 'Line', exact: true }).click();
   await page.getByLabel('Wrap lines', { exact: true }).uncheck();
   const source = file(page, 'grouped.mbt');
-  await expect(source.locator('.structured-metadata')).toContainText('line');
+  await expect(source.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
   const original = await source.locator('.structured-file-body').getAttribute('data-document-id');
   let fail = true, requests = 0;
   let release!: () => void;
@@ -129,7 +131,7 @@ for (const action of ['retry', 'supersede'] as const) test(`failed context expan
     await route.fulfill({ response, json: result });
   });
   try {
-    await source.getByRole('button', { name: 'Show 20 more context lines', exact: true }).click();
+    await source.locator('.context-gap button').first().click();
     await expect(source.getByRole('alert')).toContainText('Context computation failed.');
     await expect(source.locator('.structured-file-body')).toHaveAttribute('data-document-id', original!);
     await expect(source.getByRole('button', { name: 'new line 3', exact: true })).toBeVisible();
@@ -144,7 +146,7 @@ for (const action of ['retry', 'supersede'] as const) test(`failed context expan
     await next.click();
     await expect(next).toBeDisabled();
     await expect.poll(() => requests).toBe(2);
-    if (action === 'supersede') await source.getByRole('button', { name: 'Show full context', exact: true }).click();
+    if (action === 'supersede') await source.locator('.context-gap button').first().click();
     else release();
     // A newer context must finish navigation without waiting for the held fetch.
     await expect(next).toBeEnabled({ timeout: 2000 });
@@ -163,13 +165,13 @@ for (const action of ['complete', 'expand while rendering', 'change mode'] as co
   await page.getByRole('button', { name: 'Line', exact: true }).click();
   await page.getByLabel('Wrap lines', { exact: true }).uncheck();
   const source = file(page, 'grouped.mbt');
-  await expect(source.locator('.structured-metadata')).toContainText('line');
+  await expect(source.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let requests = 0;
   await page.route('**/commit/*/diff?*', async route => {
     const url = new URL(route.request().url());
-    if (url.searchParams.get('context_lines') !== '20000' || url.searchParams.get('mode') !== 'line') return route.continue();
+    if (url.searchParams.get('context_lines') !== '23' || url.searchParams.get('mode') !== 'line') return route.continue();
     requests++;
     const response = await route.fetch();
     await held;
@@ -183,12 +185,12 @@ for (const action of ['complete', 'expand while rendering', 'change mode'] as co
       await source.locator('.structured-file-body').evaluate(node => node.removeAttribute('data-document-id'));
       await next.click();
       await expect(next).toBeDisabled();
-      await source.getByRole('button', { name: 'Show full context', exact: true }).click();
+      await source.locator('.context-gap button').first().click();
     } else {
       // Expand before navigation's cached-request await resumes.
       await source.evaluate(node => {
         [...document.querySelectorAll<HTMLButtonElement>('.structured-change-navigation button')].find(button => button.textContent === 'Next change')!.click();
-        [...node.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Show full context')!.click();
+        node.querySelector<HTMLButtonElement>('.context-gap button')!.click();
       });
     }
     await expect.poll(() => requests).toBe(1);
@@ -204,9 +206,9 @@ for (const action of ['complete', 'expand while rendering', 'change mode'] as co
     }
     await page.getByRole('button', { name: 'AST', exact: true }).click();
     await expect(next).toBeEnabled({ timeout: 2000 });
-    await expect(source.locator('.structured-metadata')).toContainText('ast');
+    await expect(source.locator('.structured-file-body')).toHaveAttribute('data-mode', 'ast');
     const current = await source.locator('.structured-file-body').getAttribute('data-document-id');
-    await expect(source.getByRole('button', { name: 'Show full context', exact: true })).toHaveCount(0);
+    await expect(source.locator('.structured-context-controls')).toHaveCount(0);
     release();
     await page.unrouteAll({ behavior: 'wait' });
     await expect(source.locator('.structured-file-body')).toHaveAttribute('data-document-id', current!);
@@ -291,10 +293,8 @@ test('inline discussions render at source rows and drafts retain identity across
   const anchor = await form.evaluate(node => Object.fromEntries([...new FormData(node as HTMLFormElement)].filter(([key]) =>
     ['document_id', 'file_id', 'hunk_id', 'mode', 'context_lines', 'side', 'start_line', 'end_line'].includes(key))));
   await page.getByRole('button', { name: 'Line', exact: true }).click();
-  await expect(main.locator('.structured-metadata')).toContainText('line');
-  const beforeContext = await main.locator('.structured-file-body').getAttribute('data-document-id');
-  await main.getByRole('button', { name: 'Show 20 more context lines', exact: true }).click();
-  await expect(main.locator('.structured-file-body')).not.toHaveAttribute('data-document-id', beforeContext!);
+  await expect(main.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
+  await expect(main.locator('.context-gap')).toHaveCount(0);
   for (const [name, value] of Object.entries(anchor)) await expect(form.locator(`[name=${name}]`)).toHaveValue(String(value));
   await expect(form.locator('textarea[name=body]')).toHaveValue('Workspace discussion');
   await form.getByRole('button', { name: 'Start discussion', exact: true }).click();

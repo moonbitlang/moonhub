@@ -192,7 +192,17 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
   let mut reordered = false
   let kind = match document {
     Whole(fragment) => {
-      sections.push(section("0", "whole", None, None, None, None, fragment))
+      sections.push(
+        section(
+          "0",
+          "whole",
+          Some({ start: 0, len: lines(old).length(), }),
+          Some({ start: 0, len: lines(new).length(), }),
+          None,
+          None,
+          fragment,
+        ),
+      )
       "whole"
     }
     TopLevel(top) => {

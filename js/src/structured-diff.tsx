@@ -1,5 +1,5 @@
 import { createRoot, type Root } from "react-dom/client";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getFiletypeFromFileName, getResolvedOrResolveLanguage } from "@pierre/diffs";
 import { mountMarkdownEditors } from "./markdown-editor";
 import { mountDraftForms } from "./page-shell";
@@ -11,9 +11,37 @@ type Manifest = { protocol: string; comparison_id: string; page: number; total_f
 type Line = { number: number; segments: { kind: string; text: string }[] };
 type Row = { kind: string; old?: Line; new?: Line };
 type Hunk = { id: string; rows: Row[] };
-type Section = { id: string; kind: string; old_context?: string; new_context?: string; hunks: Hunk[]; fallbacks: string[] };
+type LineRange = { start: number; length: number };
+type Section = { old?: LineRange; new?: LineRange; id: string; kind: string; old_context?: string; new_context?: string; hunks: Hunk[]; fallbacks: string[] };
 type FileResult = { document_id: string; file: File; options: Options; error?: string | null; document?: { status: string; ignore_reason?: string; reordered: boolean; old_order: number[]; new_order: number[]; old_eol: string; new_eol: string; old_final_newline?: boolean; new_final_newline?: boolean; kind: string; sections: Section[] } | null };
 type Token = { content: string; color?: string };
+
+// Split pairs old and new lines for alignment. Unified emits each contiguous
+// block in two passes while keeping the original lines for selections and links.
+function unifiedRows(rows: Row[]): Row[] {
+  const result: Row[] = [];
+  const shared = (row: Row) => row.kind === "context" ||
+    (row.kind === "ignored" && row.old && row.new &&
+      row.old.segments.map(s => s.text).join("") === row.new.segments.map(s => s.text).join(""));
+  for (let start = 0; start < rows.length;) {
+    const row = rows[start];
+    if (shared(row)) {
+      result.push(row);
+      start++;
+      continue;
+    }
+    let end = start + 1;
+    while (end < rows.length && rows[end].kind === row.kind && !shared(rows[end])) end++;
+    for (let i = start; i < end; i++) {
+      if (rows[i].old) result.push({ kind: row.kind, old: rows[i].old });
+    }
+    for (let i = start; i < end; i++) {
+      if (rows[i].new) result.push({ kind: row.kind, new: rows[i].new });
+    }
+    start = end;
+  }
+  return result;
+}
 
 function optionsURL(base: string, options: Options) {
   const url = new URL(base, location.href);
@@ -40,6 +68,8 @@ class Loader {
     this.cache.clear(); this.bytes = 0;
     this.worker.terminate(); this.pending.forEach(resolve => resolve([])); this.pending.clear();
   }
+  expandedDocuments = new Set<string>();
+  hiddenLines = new Map<string, Set<number>>();
   scrollOffsets = new Map<string, [number, number]>();
   cache = new Map<string, { value: FileResult; bytes: number }>();
   bytes = 0;
@@ -241,6 +271,51 @@ function InlineComposer({ node, selection, path, notice }: { node: HTMLDivElemen
   </section>;
 }
 
+// Track gaps in new-file coordinates. A deletion-only hunk has no new
+// line, so advance both cursors by the omitted context before consuming it.
+function contextGaps(section: Section) {
+  const gaps = new Map<number, { start: number; end: number }>();
+  if (!section.new || !section.old || !section.hunks.length) return gaps;
+  let old = section.old.start, next = section.new.start;
+  for (const [index, hunk] of section.hunks.entries()) {
+    const first = hunk.rows[0];
+    if (!first) continue;
+    const skip = first.new ? first.new.number - next : first.old!.number - old;
+    if (skip > 0) gaps.set(index, { start: next, end: next + skip - 1 });
+    next += skip;
+    old += skip;
+    for (const row of hunk.rows) {
+      if (row.old) old = row.old.number + 1;
+      if (row.new) next = row.new.number + 1;
+    }
+  }
+  const end = section.new.start + section.new.length - 1;
+  if (next <= end) gaps.set(section.hunks.length, { start: next, end });
+  return gaps;
+}
+
+// The server returns a larger context for every change. Split merged hunks
+// at unrequested gaps, retaining server IDs for inline comment validation.
+function visibleSections(sections: Section[], hidden?: Set<number>) {
+  if (!hidden?.size) return sections;
+  return sections.map(section => ({ ...section, hunks: section.hunks.flatMap(hunk => {
+    const pieces: Hunk[] = [];
+    let piece: Hunk | undefined;
+    for (const row of hunk.rows) {
+      if (row.kind === "context" && row.new && hidden.has(row.new.number)) {
+        piece = undefined;
+        continue;
+      }
+      if (!piece) {
+        piece = { id: hunk.id, rows: [] };
+        pieces.push(piece);
+      }
+      piece.rows.push(row);
+    }
+    return pieces;
+  }) }));
+}
+
 function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onReady }: { page: number; context: number; setContext: (context: number) => void; onReady: () => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
   const [result, setResult] = useState<FileResult | undefined>(initial);
   const [error, setError] = useState("");
@@ -306,43 +381,88 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
     };
   }, [result, threads, file, loader]);
   useLayoutEffect(() => { if (result) onReady(); }, [result]);
-  const doc = result?.document;
+  const anchor = useRef<{ line: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!anchor.current || !details.current || loading) return;
+    const { line, top } = anchor.current;
+    anchor.current = null;
+    const target = details.current.querySelector<HTMLButtonElement>(`[data-source-side=new][data-source-line="${line}"]`);
+    if (target && (document.activeElement === document.body || document.activeElement?.closest(".context-gap"))) {
+      target.focus({ preventScroll: true });
+      window.scrollBy(0, target.getBoundingClientRect().top - top);
+    }
+  }, [result, loading]);
+  const hidden = loader.hiddenLines.get(file.id);
+  const doc = useMemo(() => result?.document && {
+    ...result.document, sections: visibleSections(result.document.sections, hidden),
+  }, [result, hidden]);
   const fileSide = file.status === "A" ? "new" : file.status === "D" ? "old" : undefined;
   const retry = () => { if (!result?.document) setResult(undefined); setError(""); setAttempt(a => a + 1); };
-  return <details ref={details} open={open} onToggle={event => setOpen(event.currentTarget.open)} className="structured-file-body" data-document-id={result?.document_id}>
+  return <details ref={details} open={open} onToggle={event => setOpen(event.currentTarget.open)} className="structured-file-body" data-mode={result?.options.mode} data-document-id={result?.document_id}>
     <summary className="sr-only">{fileSide ? file.new_path || file.old_path : <>{file.status} · {file.old_path !== file.new_path ? `${file.old_path || "∅"} → ${file.new_path || "∅"}` : file.new_path}{file.old_mode !== file.new_mode && <small> · Mode: {file.old_mode || "∅"} → {file.new_mode || "∅"}</small>}</>}</summary>
     {!file.path_error && !result && !error && <p role="status">{visible && open ? "Loading changes…" : "Expand to load changes"}</p>}
+    {doc?.ignore_reason && <p className="filtered-file" data-change tabIndex={-1}>{doc.ignore_reason === "TestFile" ? "Test changes are hidden. Turn off “Ignore tests” to show them." : "Filters hide these changes. Select Line to see the original comparison."}</p>}
     {file.old_mode !== file.new_mode && !fileSide && <p className="structured-metadata" data-change tabIndex={-1}>Mode: {file.old_mode} → {file.new_mode}</p>}
     {(file.path_error || error || result?.error) && <p role="alert">{file.path_error || error || result?.error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
     {loading && result && <p role="status">Updating this file…</p>}
     {doc && threads.filter(t => !doc.sections.some(s => s.hunks.some(h => h.rows.some(r => r[t.side]?.number === t.end)))).map(thread => <div key={thread.id} className="structured-detached-thread"><p>Location hidden in this view. Saved context:</p><ServerNode node={thread.node} /></div>)}
-    {doc && <>
-      {!fileSide && <p className="structured-metadata" data-change={doc.reordered || file.old_mode === file.new_mode && !file.status.startsWith("R") && !doc.sections.some(s => s.hunks.some(h => h.rows.some(r => r.kind === "change"))) ? "" : undefined} tabIndex={-1}>{doc.status} · {result.options.mode}</p>}
-      {doc.ignore_reason && <p>Filtered: {doc.ignore_reason}. Disable filters to see original content.</p>}
+    {doc && result && <>
       {!fileSide && doc.old_eol !== doc.new_eol && <p>Line endings: {doc.old_eol} → {doc.new_eol}.</p>}
       {!fileSide && doc.old_final_newline !== doc.new_final_newline && <p>Final newline: {String(doc.old_final_newline ?? "absent")} → {String(doc.new_final_newline ?? "absent")}.</p>}
-      {!fileSide && doc.reordered && <p>Declaration order changed: {doc.old_order.join(" → ")} to {doc.new_order.join(" → ")}</p>}
+      {!fileSide && doc.reordered && <p data-change tabIndex={-1}>Declaration order changed: {doc.old_order.join(" → ")} to {doc.new_order.join(" → ")}</p>}
       {doc.sections.filter(section => section.hunks.length > 0 || section.fallbacks.length > 0).map(section => {
         const side = fileSide ?? (section.kind === "inserted" ? "new" : section.kind === "deleted" ? "old" : undefined);
-        const renderHunk = (hunk: Hunk) => <div key={hunk.id} className="structured-hunk" data-hunk={hunk.id} tabIndex={-1}>
-          <table className={side ? `single-side ${side}` : unified ? "unified" : "split"}><tbody>{hunk.rows.flatMap((row, index) => {
-            const selected = (side: "old" | "new", line?: Line) => !!line && selection?.document === result.document_id && selection.file === file.id && selection.hunk === hunk.id && selection.side === side && line.number >= Math.min(selection.start, selection.end) && line.number <= Math.max(selection.start, selection.end);
+        const gaps = contextGaps(section);
+        const gapRow = (index: number) => {
+          const gap = gaps.get(index);
+          if (!gap || side || doc.ignore_reason) return null;
+          const { start, end } = gap;
+          const count = end - start + 1;
+          const control = (direction: "up" | "down" | "all") => {
+            const up = direction === "up";
+            const label = direction === "all" ? `Expand file from line ${start} to line ${end}`
+              : `Expand file ${direction} from line ${up ? end + 1 : start - 1}`;
+            return <button type="button" aria-label={label} title={label} disabled={loading} onClick={event => {
+              const hidden = new Set(loader.hiddenLines.get(file.id));
+              if (!loader.hiddenLines.has(file.id)) {
+                for (const section of doc.sections) for (const range of contextGaps(section).values())
+                  for (let i = range.start; i <= range.end; i++) hidden.add(i);
+              }
+              const from = up ? Math.max(start, end - 19) : start;
+              const to = direction === "down" ? Math.min(end, start + 19) : end;
+              for (let i = from; i <= to; i++) hidden.delete(i);
+              loader.expandedDocuments.add(result.document_id);
+              loader.hiddenLines.set(file.id, hidden);
+              anchor.current = { line: up ? to : from, top: event.currentTarget.getBoundingClientRect().top };
+              if (context === 20000) setAttempt(a => a + 1);
+              else setContext(Math.min(20000, context + 20));
+            }}>{up ? "↑" : direction === "down" ? "↓" : "↕"}</button>;
+          };
+          return <div className="context-gap">
+            {index > 0 && index < section.hunks.length && count <= 20 ? control("all")
+              : <>{index > 0 && control("down")}{index < section.hunks.length && control("up")}</>}
+            <span>{count} unchanged {count === 1 ? "line" : "lines"}</span>
+          </div>;
+        };
+        const renderHunk = (hunk: Hunk, position: number) => <div key={position}>
+          {gapRow(position)}
+          <div className="structured-hunk" data-hunk={hunk.id} tabIndex={-1}>
+          <table className={side ? `single-side ${side}` : unified ? "unified" : "split"}><tbody>{(unified && !side ? unifiedRows(hunk.rows) : hunk.rows).flatMap((row, index, displayed) => {
+            const selected = (side: "old" | "new", line?: Line) => !!line && selection?.file === file.id && (selection.document === result.document_id || loader.expandedDocuments.has(selection.document)) && selection.side === side && line.number >= Math.min(selection.start, selection.end) && line.number <= Math.max(selection.start, selection.end);
             const lineNumber = (side: "old" | "new", line?: Line) => <td className={`line-number${selected(side, line) ? " is-selected" : ""}`}>{line && <button data-source-side={side} data-source-line={line.number} aria-pressed={selected(side, line)} aria-label={`${side} line ${line.number}`} onClick={event => select(result, hunk, side, line.number, event.shiftKey)}>{line.number}</button>}</td>;
             const source = (side: "old" | "new", line?: Line, shared = false) => <td className={`diff-source ${row.kind} ${side}${selected(side, line) || shared && selected("old", row.old) ? " is-selected" : ""}`}><div>{line && <LineContent line={line} tokens={colors.get(line.segments.map(s => s.text).join(""))} />}</div></td>;
-            const rows = (() => {
-              if (side) return row[side] ? [<tr key={index} data-change={row.kind === "change" && (index === 0 || hunk.rows[index - 1].kind !== "change") ? "" : undefined} tabIndex={-1}>{lineNumber(side, row[side])}{source(side, row[side])}</tr>] : [];
-              if (unified) {
-                // Ignoring comments also marks identical separators as ignored.
-                const unchanged = row.kind === "context" || row.kind === "ignored" && row.old?.segments.map(s => s.text).join("") === row.new?.segments.map(s => s.text).join("");
-                if (unchanged && row.old && row.new) return [<tr key={index}>{lineNumber("old", row.old)}{lineNumber("new", row.new)}{source("new", row.new, true)}</tr>];
-                return (["old", "new"] as const).flatMap(side => row[side] ? [<tr key={`${index}-${side}`} data-change={row.kind === "change" && (index === 0 || hunk.rows[index - 1].kind !== "change") && side === (row.old ? "old" : "new") ? "" : undefined} tabIndex={-1}>{lineNumber("old", side === "old" ? row.old : undefined)}{lineNumber("new", side === "new" ? row.new : undefined)}{source(side, row[side])}</tr>] : []);
-              }
-              return [<tr key={index} data-change={row.kind === "change" && (index === 0 || hunk.rows[index - 1].kind !== "change") ? "" : undefined} tabIndex={-1}>{lineNumber("old", row.old)}{source("old", row.old)}{lineNumber("new", row.new)}{source("new", row.new)}</tr>];
-            })();
-            // Keep the spanning table row stationary while its inner container
-            // aligns with the selected side. Unified annotations follow the
-            // matching old/new source row, including multiple threads per line.
-            const inline = threads.filter(t => row[t.side]?.number === t.end && hunk.rows.findIndex(r => r[t.side]?.number === t.end) === index);
+            if (side && !row[side]) return [];
+            const change = row.kind === "change" && displayed[index - 1]?.kind !== "change";
+            const codeRow = <tr key={index} data-change={change ? "" : undefined} tabIndex={-1}>
+              {side ? <>{lineNumber(side, row[side])}{source(side, row[side])}</> : unified ? <>
+                {lineNumber("old", row.old)}{lineNumber("new", row.new)}
+                {row.new ? source("new", row.new, !!row.old) : source("old", row.old)}
+              </> : <>
+                {lineNumber("old", row.old)}{source("old", row.old)}
+                {lineNumber("new", row.new)}{source("new", row.new)}
+              </>}
+            </tr>;
+            const inline = threads.filter(t => row[t.side]?.number === t.end && displayed.findIndex(r => r[t.side]?.number === t.end) === index);
             const oldRows: ReactNode[] = [], newRows: ReactNode[] = [];
             for (const thread of inline) {
               (thread.side === "old" ? oldRows : newRows).push(<tr key={thread.id} className="structured-discussion-row"><td colSpan={side ? 2 : unified ? 3 : 4}><div className={`structured-annotation ${thread.side}`}><ServerNode node={thread.node} /></div></td></tr>);
@@ -351,15 +471,16 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
             if (composer && selection && selected(selection.side, row[selection.side]) && row[selection.side]!.number === Math.max(selection.start, selection.end)) {
               editor = <tr key="composer" className="structured-discussion-row"><td colSpan={side ? 2 : unified ? 3 : 4}><div className={`structured-annotation ${selection.side}`}><InlineComposer node={composer} selection={selection} path={selection.side === "old" ? file.old_path : file.new_path} notice={notice} /></div></td></tr>;
             }
-            if (unified && !side && rows.length === 2) return [rows[0], selection?.side === "old" && editor, ...oldRows, rows[1], selection?.side === "new" && editor, ...newRows];
-            return [...rows, editor, ...oldRows, ...newRows];
+            return [codeRow, editor, ...oldRows, ...newRows];
           })}</tbody></table>
+          </div>
+          {position === section.hunks.length - 1 && gapRow(position + 1)}
         </div>;
         const label = `${file.new_path || file.old_path} · ${section.new_context || section.old_context || "Changes"}`;
         const content = <>
           {!side && section.fallbacks.map(reason => <p key={reason}>Fallback: {reason}</p>)}
           {side || unified ? section.hunks.map(renderHunk)
-            : section.kind === "whole" ? section.hunks.map((hunk, index) => <SplitScrollBlock key={hunk.id} offsets={loader.scrollOffsets} enabled={!wrap} label={`${label} · Hunk ${index + 1}`}>{renderHunk(hunk)}</SplitScrollBlock>)
+            : section.kind === "whole" ? section.hunks.map((hunk, index) => <SplitScrollBlock key={index} offsets={loader.scrollOffsets} enabled={!wrap} label={`${label} · Hunk ${index + 1}`}>{renderHunk(hunk, index)}</SplitScrollBlock>)
             : <SplitScrollBlock offsets={loader.scrollOffsets} enabled={!wrap} label={label}>{section.hunks.map(renderHunk)}</SplitScrollBlock>}
         </>;
         return side ? <div key={section.id}>{content}</div> : <details open key={section.id} className="structured-declaration">
@@ -369,10 +490,6 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
           {content}
         </details>;
       })}
-      {context < 20000 && (result.options.mode === "line" || doc.kind === "whole" || result.options.mode === "ast") && <div className="structured-context-controls">
-        <button type="button" disabled={loading || context >= 20000} onClick={() => setContext(Math.min(20000, context + 20))}>Show 20 more context lines</button>
-        <button type="button" disabled={loading || context >= 20000} onClick={() => setContext(20000)}>Show full context</button>
-      </div>}
     </>}
   </details>;
 }
@@ -809,7 +926,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     for (const [key, value] of pinned.searchParams) if (!url.searchParams.has(key)) url.searchParams.set(key, value);
     if (!url.searchParams.has("page")) url.searchParams.set("page", String(manifest.page));
     if (host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: url.href } }))) {
-      setOptions(next); setNotice(next.mode === "line" ? "Showing Line comparison; comments and tests are included." : `Showing ${next.mode === "lexical" ? "Token" : next.mode.toUpperCase()} comparison. Filters: comments ${next.ignore_comments ? "ignored" : "included"}, tests ${next.ignore_tests ? "ignored" : "included"}.`);
+      setContexts(new Map()); setOptions(next); setNotice(next.mode === "line" ? "Showing Line comparison; comments and tests are included." : `Showing ${next.mode === "lexical" ? "Token" : next.mode.toUpperCase()} comparison. Filters: comments ${next.ignore_comments ? "ignored" : "included"}, tests ${next.ignore_tests ? "ignored" : "included"}.`);
     }
   };
   const jumpFile = async (item: IndexedFile, updateURL = true) => {
@@ -863,7 +980,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     if (body?.value.trim() || body?.dataset.imageUploadPending === "true") {
       // A click inside the existing range reopens a cancelled draft without
       // shortening its anchor. Other locations must not retarget unsent text.
-      const sameRange = previous?.document === result.document_id && previous.file === result.file.id && previous.hunk === hunk.id && previous.side === side && number >= Math.min(previous.start, previous.end) && number <= Math.max(previous.start, previous.end);
+      const sameRange = previous?.file === result.file.id && (previous.document === result.document_id && previous.hunk === hunk.id || loader?.expandedDocuments.has(previous.document)) && previous.side === side && number >= Math.min(previous.start, previous.end) && number <= Math.max(previous.start, previous.end);
       if (sameRange && !extend) {
         setSelection({ ...previous }); setComposerOpen(true);
         setNotice(`${side} lines ${Math.min(previous.start, previous.end)}–${Math.max(previous.start, previous.end)}.`);

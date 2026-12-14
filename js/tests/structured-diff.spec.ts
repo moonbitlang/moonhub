@@ -50,7 +50,7 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   await expect(source.getByText(/Declaration order changed:/)).toBeVisible();
   await page.getByRole('button', { name: 'Line', exact: true }).click();
   await expect(page.getByLabel('Ignore comments', { exact: true })).toBeDisabled();
-  await expect(source.getByText('changed · line', { exact: true })).toBeVisible();
+  await expect(source.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
   await page.getByRole('button', { name: 'Unified', exact: true }).click();
   await expect(source.locator('table').first()).toHaveClass('unified');
   await expect(layout.locator('[aria-pressed=true]')).toHaveCount(1);
@@ -107,7 +107,7 @@ test('obsolete file loads are cancelled on mode change and cannot overwrite curr
   });
   await commitPage(page);
   await page.getByRole('button', { name: 'Line', exact: true }).click();
-  await expect(page.locator('.structured-file').first().getByText('changed · line', { exact: true })).toBeVisible();
+  await expect(page.locator('.structured-file').first().locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
   await page.waitForTimeout(300);
   await expect(page.getByRole('button', { name: 'Line', exact: true })).toHaveAttribute('aria-pressed', 'true');
   // New generations cancel old requests; each generation admits at most two.
@@ -670,6 +670,33 @@ for (const width of [1440, 390]) for (const mode of ['line', 'lexical', 'ast']) 
   await expect(table.locator('code')).toHaveText(['///|', 'fn greeting(name : String) -> String {', before, after, '  message + name', '}']);
 });
 
+test('unified replacements group deletions before additions within each block', async ({ page }) => {
+  await login(page);
+  await page.goto('/alice/demo/commits?rev=moondiff-long-lines');
+  const href = await page.getByRole('row').filter({ hasText: 'MoonDiff two-sided long lines' }).getByRole('link').getAttribute('href');
+  await page.goto(href + '?mode=line');
+  const file = diffFile(page, 'settings.txt');
+  const table = file.locator('table.unified');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.getByRole('button', { name: 'Unified', exact: true }).click();
+    await file.scrollIntoViewIfNeeded();
+    await expect(table.locator('code')).toHaveText([
+      'server', 'port = 8080', 'host = localhost', 'port = 443', 'host = example.org', 'tls = true',
+      'logging', 'level = debug', 'format = text', 'trace = true', 'level = info', 'format = json', 'end',
+    ]);
+    await expect(table.locator('tr[data-change] code')).toHaveText(['port = 8080', 'level = debug']);
+    await expect(table.locator('.change.old').locator('..').locator('[data-source-side=old]')).toHaveText(['2', '3', '5', '6', '7']);
+    await expect(table.locator('.change.new').locator('..').locator('[data-source-side=new]')).toHaveText(['2', '3', '4', '6', '7']);
+    if (process.env.MOONHUB_SCREENSHOT_DIR) {
+      await table.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: process.env.MOONHUB_SCREENSHOT_DIR + '/unified-blocks-' + width + '.png' });
+    }
+    await page.getByRole('button', { name: 'Split', exact: true }).click();
+    await expect(file.locator('table.split tr').filter({ hasText: 'port = 8080' })).toContainText('port = 443');
+  }
+});
+
 test('unified context retains shifted old and new line numbers after insertions', async ({ page }) => {
   await login(page);
   await page.goto('/alice/demo/commits?rev=moondiff-long-lines');
@@ -890,7 +917,7 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
   }
   const filtered = diffFile(page, 'added_test.mbt');
   await filtered.scrollIntoViewIfNeeded();
-  await expect(filtered).toContainText('Filtered:');
+  await expect(filtered).toContainText('Test changes are hidden. Turn off “Ignore tests” to show them.');
   await expect(filtered.locator('table')).toHaveCount(0);
   await page.getByLabel('Ignore tests', { exact: true }).uncheck();
   await expect(filtered.locator('table.single-side.new')).toContainText('assert_true');
@@ -952,7 +979,7 @@ test('one-sided files and declarations remain clean without JavaScript', async (
       if (path === 'declarations.mbt') {
         await expect(selected.locator('table.single-side.old')).toContainText('struct Removed');
         await expect(selected.locator('table.single-side.new')).toContainText('enum Added');
-      } else if (path === 'added_test.mbt') await expect(selected).toContainText('Filtered:');
+      } else if (path === 'added_test.mbt') await expect(selected).toContainText('Test changes are hidden. Turn off “Ignore tests” to show them.');
       else if (path.startsWith('empty-')) await expect(selected.locator('table')).toHaveCount(0);
       else await expect(selected.locator('table.single-side').first()).toBeVisible();
     }
