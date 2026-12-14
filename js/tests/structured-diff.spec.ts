@@ -1084,6 +1084,7 @@ test('narrow commit view keeps change controls visible and restores account navi
   await expect(page.locator('.workspace-toolbar')).toBeInViewport();
   await page.locator('.workspace-toolbar').getByRole('button', { name: 'AST', exact: true }).click();
   await expect(page.locator('.workspace-toolbar').getByRole('button', { name: 'AST', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.structured-file-body').first()).toHaveAttribute('data-mode', 'ast');
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(header.getByLabel('Account menu', { exact: true })).toBeInViewport();
   await header.getByLabel('Account menu', { exact: true }).click();
