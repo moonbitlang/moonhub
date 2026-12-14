@@ -38,13 +38,19 @@ can approve the waiting `production` job. Use the SHA reviewed above in the comm
 ```sh
 candidate='REPLACE_WITH_REVIEWED_FULL_SHA'
 pending="repos/$repo/actions/runs/$run_id/pending_deployments"
-environment_id=$(gh api "$pending" --jq \
-  '.[] | select(.environment.name == "production" and .current_user_can_approve) | .environment.id')
-if [ -n "$environment_id" ]; then
-  gh api --method POST "$pending" -F "environment_ids[]=$environment_id" \
-    -f state=approved -f "comment=Reviewed full release CI for $candidate"
+run_sha=$(gh run view "$run_id" --repo "$repo" --json headSha,headBranch,event,workflowName \
+  --jq 'select(.headBranch == "development" and .event == "workflow_dispatch" and .workflowName == "Release") | .headSha')
+if [ -n "$run_sha" ] && [ "$run_sha" = "$candidate" ]; then
+  environment_id=$(gh api "$pending" --jq \
+    '.[] | select(.environment.name == "production" and .current_user_can_approve) | .environment.id')
+  if [ -n "$environment_id" ]; then
+    gh api --method POST "$pending" -F "environment_ids[]=$environment_id" \
+      -f state=approved -f "comment=Reviewed full release CI for $candidate"
+  else
+    echo 'No pending production approval available to this reviewer.' >&2
+  fi
 else
-  echo 'No pending production approval available to this reviewer.' >&2
+  echo 'The run does not match the reviewed development release SHA.' >&2
 fi
 ```
 
@@ -90,8 +96,8 @@ has its own version and registry validation. See the
    ```sh
    gh workflow disable 432450532 --repo "$repo"
    gh api "repos/$repo/actions/workflows/432450532" --jq '.state'
-   gh run list --repo "$repo" --workflow 432450532 --limit 20 \
-     --json status,databaseId,url --jq '.[] | select(.status != "completed")'
+   gh api --paginate "repos/$repo/actions/workflows/432450532/runs" \
+     --jq '.workflow_runs[] | select(.status != "completed") | {id,status,html_url}'
    ```
 
 3. Configure the `production` environment to accept exactly the `development`

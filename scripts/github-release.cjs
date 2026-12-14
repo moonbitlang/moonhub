@@ -17,10 +17,15 @@ function releaseEnvironment(repo, api) {
   assert.deepEqual(policies.flatMap(page => page.branch_policies.map(({ name, type }) => ({ name, type }))),
     [{ name: 'development', type: 'branch' }], 'The production environment must allow only the development branch');
   const workflows = api(`${repo}/actions/workflows`, { paginate: true });
-  assert.ok(!workflows.some(page => page.workflows.some(workflow =>
-    workflow.path === '.github/workflows/production-deploy.yml' &&
-    !['disabled_manually', 'deleted'].includes(workflow.state))),
-  'Disable the former Production deployment workflow before releasing');
+  const legacy = workflows.flatMap(page => page.workflows)
+    .find(workflow => workflow.path === '.github/workflows/production-deploy.yml');
+  if (legacy) {
+    assert.ok(['disabled_manually', 'deleted'].includes(legacy.state),
+      'Disable the former Production deployment workflow before releasing');
+    const runs = api(`${repo}/actions/workflows/${legacy.id}/runs`, { paginate: true });
+    const active = runs.flatMap(page => page.workflow_runs).find(run => run.status !== 'completed');
+    assert.ok(!active, `Wait for the former Production deployment run ${active?.id} (${active?.status}) before releasing`);
+  }
   return production.id;
 }
 
@@ -115,7 +120,9 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
     body: { draft: false, make_latest: 'true', body: `Production deployment verified for ${sha}.\n\nRelease workflow: ${run}` },
   });
   assert.equal(publishedRelease.draft, false);
+  assert.equal(publishedRelease.tag_name, tag, 'GitHub published an unexpected release tag');
   requireImmutable(publishedRelease);
+  checkTag(sha);
   log(publishedRelease.html_url);
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `[Published ${tag}](${publishedRelease.html_url})\n`);
 }

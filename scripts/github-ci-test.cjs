@@ -394,6 +394,8 @@ test('release drafts prevent competing publication and retries preserve exact re
     let approved = false;
     let immutable = true;
     let oldWorkflow = 'disabled_manually';
+    let oldRunStatus = 'completed';
+    let movedTag;
     const policies = [{ name: 'development', type: 'branch' }];
     const run = (mode, overrides = {}) => release(mode, {
       env: { GITHUB_REPOSITORY: 'moonbitlang/moonhub', GITHUB_REF: 'refs/heads/development',
@@ -411,8 +413,12 @@ test('release drafts prevent competing publication and retries preserve exact re
         };
         if (endpoint.endsWith('/deployment-branch-policies')) return [{ branch_policies: policies }];
         if (endpoint.endsWith('/actions/workflows')) return [{ workflows: [
-          { path: '.github/workflows/production-deploy.yml', state: oldWorkflow },
+          { id: 9, path: '.github/workflows/production-deploy.yml', state: oldWorkflow },
         ] }];
+        if (endpoint.endsWith('/actions/workflows/9/runs')) return [
+          { workflow_runs: [{ id: 789, status: 'completed' }] },
+          { workflow_runs: [{ id: 456, status: oldRunStatus }] },
+        ];
         if (endpoint.endsWith('/actions/runs/123/approvals')) return [
           { state: 'approved', environments: [{ id: approved ? 7 : 8 }] },
         ];
@@ -423,6 +429,7 @@ test('release drafts prevent competing publication and retries preserve exact re
         }
         if (endpoint.endsWith('/releases/1') && method === 'PATCH') {
           Object.assign(releases[0], body, { immutable, published_at: '2026-12-13T00:00:00Z' });
+          if (movedTag) tags.set(tag, movedTag);
           return releases[0];
         }
         if (endpoint.includes('/git/matching-refs/tags/')) return Array.from(tags.keys(), name => ({ ref: `refs/tags/${name}` }));
@@ -451,6 +458,12 @@ test('release drafts prevent competing publication and retries preserve exact re
     oldWorkflow = 'active';
     assert.throws(() => run('baseline'), /Disable the former Production deployment workflow/);
     oldWorkflow = 'disabled_manually';
+    for (const status of ['queued', 'in_progress', 'waiting']) {
+      oldRunStatus = status;
+      assert.throws(() => run('baseline'), /Wait for the former Production deployment run 456/);
+      assert.throws(() => run('begin'), /Wait for the former Production deployment run 456/);
+    }
+    oldRunStatus = 'completed';
     assert.deepEqual(writes, []);
     run('begin');
     run('begin');
@@ -468,11 +481,17 @@ test('release drafts prevent competing publication and retries preserve exact re
     assert.throws(() => run('baseline'), /is mutable/);
     releases[0].draft = true;
     immutable = true;
+    movedTag = baseline;
+    assert.throws(() => run('finish'), /release tag points to a different commit/);
+    assert.throws(() => run('baseline'), /release tag points to a different commit/);
+    releases[0].draft = true;
+    tags.set(tag, sha);
+    movedTag = undefined;
     run('finish');
     assert.equal(tags.get(tag), sha);
     assert.equal(releases[0].draft, false);
     run('begin');
-    assert.deepEqual(writes, ['POST', 'POST', 'PATCH', 'PATCH']);
+    assert.deepEqual(writes, ['POST', 'POST', 'PATCH', 'PATCH', 'PATCH']);
     assert.match(fs.readFileSync(output, 'utf8'), /completed=true/);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
