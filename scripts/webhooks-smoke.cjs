@@ -65,7 +65,7 @@ async function main() {
   execFileSync(binary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
   const page = await (await fetch(base + '/-/settings/tokens', { headers: { Cookie: cookie } })).text();
   const csrf = page.match(/name="csrf_token" value="([^"]+)"/)[1];
-  const created = await form('/-/settings/tokens', { csrf_token: csrf, name: 'Webhook smoke', permission: 'write', days: '1' }, 200);
+  const created = await form('/-/settings/tokens', { csrf_token: csrf, name: 'Webhook smoke', permission_write: 'on', days: '1' }, 200);
   const token = created.match(/value="(mh_[a-f0-9]{64})"/)[1];
   const tokenFile = path.join(temp, 'webhook.token'); fs.writeFileSync(tokenFile, token, { mode: 0o600 });
   function cli(args, expected = 0) {

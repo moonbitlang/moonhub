@@ -128,7 +128,7 @@ async function main(source, image) {
     const csrf = form.match(/name="csrf_token" value="([^"]+)"/)?.[1];
     assert.ok(csrf, 'missing access-token form');
     const created = await (await request(settings, { body: new URLSearchParams({
-      csrf_token: csrf, name: 'CLI release smoke', permission: 'execute', days: '1',
+      csrf_token: csrf, name: 'CLI release smoke', permission_execute: 'on', days: '1',
     }) })).text();
     const execute = created.match(/value="(mh_[a-f0-9]{64})"/)?.[1];
     assert.ok(execute, 'missing disposable execute token');

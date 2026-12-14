@@ -78,7 +78,7 @@ async function main() {
   git(['update-ref', 'refs/heads/master', commit]);
   const tokenPage = await (await fetch(base + '/-/settings/tokens', { headers: { Cookie: cookie } })).text();
   const csrf = tokenPage.match(/name="csrf_token" value="([^"]+)"/)[1];
-  const created = await post('/-/settings/tokens', { csrf_token: csrf, name: 'secret-acceptance', permission: 'write', days: '1' }, 200);
+  const created = await post('/-/settings/tokens', { csrf_token: csrf, name: 'secret-acceptance', permission_write: 'on', days: '1' }, 200);
   const token = created.match(/value="(mh_[a-f0-9]{64})"/)[1];
   const tokenFile = path.join(temp, 'access.token');
   const valueFile = path.join(temp, 'secret.txt');
@@ -86,7 +86,7 @@ async function main() {
   fs.writeFileSync(valueFile, value, { mode: 0o600 });
   const cli = (args, expected = 0) => {
     const result = spawnSync(binary, [...args, '--server', base, '--allow-http', '--repo', 'root/demo', '--token-file', tokenFile, '--json'], { cwd: temp, env, encoding: 'utf8', timeout: 30000 });
-    assert.equal(result.status, expected, `CLI ${args[0]} ${args[1]} failed`);
+    assert.equal(result.status, expected, `CLI ${args[0]} ${args[1]} failed\n${result.stdout}${result.stderr}`);
     assert.ok(!result.stdout.includes(token) && !result.stdout.includes(value), 'CLI exposed credentials');
     return expected === 0 ? JSON.parse(result.stdout.trim()) : null;
   };

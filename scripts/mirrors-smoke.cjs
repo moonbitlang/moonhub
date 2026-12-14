@@ -185,7 +185,7 @@ async function until(check, message) {
   // Use the real Native CLI and HTTP API. Only GitHub and the SSH commands are simulated.
   await form(edit + '/delete', { csrf_token: csrf(await html(edit)), version: String(mirror().version) });
   const tokenPage = '/-/settings/tokens';
-  const tokenForm = await form(tokenPage, { csrf_token: csrf(await html(tokenPage)), name: 'mirror', permission: 'write', days: '1' }, 200);
+  const tokenForm = await form(tokenPage, { csrf_token: csrf(await html(tokenPage)), name: 'mirror', permission_write: 'on', days: '1' }, 200);
   const tokenFile = path.join(temp, 'mirror.token');
   fs.writeFileSync(tokenFile, tokenForm.match(/value="(mh_[a-f0-9]{64})"/)[1], { mode: 0o600 });
   const cli = path.join(root, '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe');

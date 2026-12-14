@@ -70,7 +70,8 @@ async function main() {
   async function tokenFile(permission, name) {
     const page = await (await fetch(base + '/-/settings/tokens', { headers: { Cookie: cookie } })).text();
     const csrf = page.match(/name="csrf_token" value="([^"]+)"/)[1];
-    const created = await form('/-/settings/tokens', { csrf_token: csrf, name, permission, days: '1' }, 200);
+    const permissionField = 'permission_' + permission.replace(':', '_');
+    const created = await form('/-/settings/tokens', { csrf_token: csrf, name, [permissionField]: 'on', days: '1' }, 200);
     const token = created.match(/value="(mh_[a-f0-9]{64})"/)[1];
     const file = path.join(temp, name + '.token');
     fs.writeFileSync(file, token, { mode: 0o600 });
@@ -679,13 +680,13 @@ async function main() {
   await page.screenshot({ path: path.join(output, 'tokens-mobile.png'), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByLabel('Name', { exact: true }).fill('Retain this token request');
-  await page.getByLabel('Permission', { exact: true }).selectOption('execute');
+  await page.getByLabel('Run CI').check();
   await page.getByLabel('Expires in days', { exact: true }).evaluate(el => el.removeAttribute('max'));
   await page.getByLabel('Expires in days', { exact: true }).fill('366');
   await Promise.all([page.waitForNavigation(), page.getByRole('button', { name: 'Create token', exact: true }).click()]);
   await page.getByRole('alert').waitFor();
   assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), 'Retain this token request');
-  assert.equal(await page.getByLabel('Permission', { exact: true }).inputValue(), 'execute');
+  assert.equal(await page.getByLabel('Run CI').isChecked(), true);
   assert.equal(await page.getByLabel('Expires in days', { exact: true }).inputValue(), '366');
   await page.screenshot({ path: path.join(output, 'tokens-error-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
