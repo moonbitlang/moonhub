@@ -1065,7 +1065,7 @@ test('one-sided line selection keeps original coordinates and opens saved discus
 });
 
 
-test('commit header stays usable on narrow screens and retains the account menu', async ({ page }) => {
+test('narrow commit view keeps change controls visible and restores account navigation at the top', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await login(page);
   await commitPage(page);
@@ -1080,9 +1080,12 @@ test('commit header stays usable on narrow screens and retains the account menu'
   expect(await page.locator('.workspace-toolbar').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await page.locator('.workspace-toolbar').getByRole('button', { name: 'Next change', exact: true }).click();
   await expect(page.locator('[data-change]:focus')).toHaveCount(1);
-  await expect(header.getByLabel('Account menu', { exact: true })).toBeInViewport();
+  await expect(header.getByLabel('Account menu', { exact: true })).not.toBeInViewport();
+  await expect(page.locator('.workspace-toolbar')).toBeInViewport();
   await page.locator('.workspace-toolbar').getByRole('button', { name: 'AST', exact: true }).click();
   await expect(page.locator('.workspace-toolbar').getByRole('button', { name: 'AST', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(header.getByLabel('Account menu', { exact: true })).toBeInViewport();
   await header.getByLabel('Account menu', { exact: true }).click();
   await expect(header.getByRole('link', { name: 'Profile', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
