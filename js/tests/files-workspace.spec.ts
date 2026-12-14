@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { join } from 'node:path';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -29,6 +29,57 @@ function file(page: Page, path: string) { return page.locator('.structured-file'
 async function capture(page: Page, name: string) {
   if (process.env.MOONHUB_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.MOONHUB_SCREENSHOT_DIR, name), fullPage: false });
 }
+
+async function expectBelowHeader(target: Locator) {
+  await expect.poll(() => target.evaluate(node => {
+    const header = node.closest('.structured-file')!.querySelector('.workspace-file-header')!;
+    const top = node.getBoundingClientRect().top;
+    return top >= header.getBoundingClientRect().bottom && top < innerHeight;
+  })).toBe(true);
+}
+
+for (const view of ['Commit', 'Files changed']) test(`${view} keeps only review controls pinned while scrolling and resizing`, async ({ page }) => {
+  await login(page);
+  if (view === 'Commit') await commit(page, 'moondiff-review', 'Inline review long file');
+  else await createPR(page, 'moondiff-review', 'workspace-review-base');
+  const main = file(page, 'main.mbt');
+  const line = main.getByRole('button', { name: 'new line 40', exact: true });
+  await expect(line).toBeVisible();
+  const toolbar = page.locator('.workspace-toolbar');
+  for (const [width, height] of [[1440, 900], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    if (width === 1440) await page.evaluate(() => window.scrollTo(0, 730));
+    await expect(page.locator('.site-header')).not.toBeInViewport();
+    await expect(page.locator('.repository-tabs')).not.toBeInViewport();
+    await expect(page.locator('.workspace-files')).toBeInViewport();
+    await expect.poll(() => toolbar.evaluate(node => node.getBoundingClientRect().top)).toBe(0);
+    const header = (await main.locator('.workspace-file-header').boundingBox())!;
+    expect(header.y).toBe((await toolbar.boundingBox())!.height);
+    expect(header.y + header.height).toBeLessThanOrEqual(112);
+    if (view === 'Files changed') {
+      await expect(toolbar.getByRole('button', { name: 'Review', exact: true })).toBeInViewport();
+      await expect(toolbar.locator('.workspace-progress')).toBeInViewport();
+    }
+    await capture(page, `${view}-scrolled-${width}.png`);
+  }
+  await page.getByRole('navigation', { name: 'Changed files' }).getByRole('link', { name: /main\.mbt$/ }).click();
+  await expect(main.locator('.workspace-file-path')).toBeInViewport();
+  await expect.poll(() => main.evaluate(node => {
+    const gap = node.getBoundingClientRect().top - document.querySelector('.workspace-toolbar')!.getBoundingClientRect().bottom;
+    return gap >= 0 && gap <= 10;
+  })).toBe(true);
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await line.evaluate(node => node.scrollIntoView({ block: 'start' }));
+  await expectBelowHeader(line);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.locator('.site-header')).toBeInViewport();
+  await expect(page.locator('.repository-tabs')).toBeInViewport();
+  if (view === 'Files changed') {
+    await page.getByRole('link', { name: /^Conversation/ }).click();
+    await expect(page.locator('.site-header')).toHaveCSS('position', 'sticky');
+    await expect(page.locator('.repository-tabs')).toHaveCSS('position', 'sticky');
+  }
+});
 
 test('commit workspace preserves defaults, metadata, modes and independent Split scrolling', async ({ page }) => {
   await login(page); await commit(page);
@@ -93,7 +144,7 @@ for (const expansion of ['Split', 'Unified'] as const) test(`${expansion} contex
     await button.click();
     await expect(button).toBeEnabled({ timeout: 2000 });
     await expect(source.locator('[data-change]:focus [data-source-line]').first()).toHaveAttribute('data-source-line', line);
-    await expect(source.locator('[data-change]:focus')).toBeInViewport();
+    await expectBelowHeader(source.locator('[data-change]:focus'));
   }
   expect(requests.length).toBe(before); // Collapse, virtualization and jumps reuse success.
   expect(requests).toContain(`line:${context}`);
@@ -286,7 +337,8 @@ test('inline discussions render at source rows and drafts retain identity across
   await login(page); await createPR(page, 'workspace-review', 'workspace-review-base');
   await page.getByRole('button', { name: 'Unified', exact: true }).click();
   const main = file(page, 'main.mbt');
-  await main.getByRole('button', { name: 'new line 3', exact: true }).click();
+  const source = main.getByRole('button', { name: 'new line 95', exact: true });
+  await source.click();
   const form = page.locator('[data-inline-form]');
   await expect(form.locator('.CodeMirror')).toBeVisible();
   await form.locator('.CodeMirror').click(); await page.keyboard.insertText('Workspace discussion');
@@ -300,6 +352,14 @@ test('inline discussions render at source rows and drafts retain identity across
   await form.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(page.locator('.structured-discussion-row .mr-comment').filter({ hasText: 'Workspace discussion' })).toBeVisible();
   const thread = page.locator('.structured-discussion-row .mr-discussion').filter({ hasText: 'Workspace discussion' });
+  const permalink = await thread.locator('.inline-comment-menu a').first().getAttribute('href');
+  const sourceLink = await thread.locator('.discussion-anchor a').getAttribute('href');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(permalink!);
+  await expectBelowHeader(thread.locator('.discussion-comment'));
+  await page.goto(sourceLink!);
+  await expect(source).toBeFocused();
+  await expectBelowHeader(source);
   await thread.locator('.discussion-reply > summary').click();
   await expect(thread.locator('.CodeMirror')).toBeVisible();
   await thread.locator('.CodeMirror').click(); await page.keyboard.insertText('Reply from the diff');
@@ -307,12 +367,8 @@ test('inline discussions render at source rows and drafts retain identity across
   await expect(page.locator('.structured-discussion-row .mr-comment').filter({ hasText: 'Reply from the diff' })).toBeVisible();
   await page.getByRole('button', { name: 'Unified', exact: true }).click();
   await expect(page.locator('.structured-discussion-row .mr-comment').filter({ hasText: 'Reply from the diff' })).toBeVisible();
-  await page.locator('.structured-discussion-row .mr-discussion').filter({ hasText: 'Workspace discussion' }).evaluate(node => node.scrollIntoView({ block: 'center' }));
-  const toolbar = (await page.locator('.workspace-toolbar').boundingBox())!;
-  const tabs = (await page.locator('.repository-tabs').boundingBox())!;
-  const header = (await main.locator('.workspace-file-header').boundingBox())!;
-  expect(toolbar.y).toBeGreaterThanOrEqual(tabs.y + tabs.height - 1);
-  expect(header.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1);
+  await thread.evaluate(node => node.scrollIntoView({ block: 'start' }));
+  await expectBelowHeader(thread);
   await capture(page, 'unified-inline-discussion.png');
   // Cross the independent reply cursor while the SSR preview still contains
   // the newest replies. Loading the missing middle must preserve ID order.

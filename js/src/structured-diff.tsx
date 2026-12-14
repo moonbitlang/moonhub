@@ -548,6 +548,19 @@ function scrollTarget(node: HTMLElement) {
   for (let parent = node.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
   node.scrollIntoView({ block: "start" });
 }
+function scrollFileLink(file: HTMLElement) {
+  const { hash, searchParams } = new URL(location.href);
+  // File links can retain the discussion query from the previous view.
+  if (hash !== `#${file.id}` && searchParams.has("discussion")) {
+    const thread = document.getElementById(`discussion-${searchParams.get("discussion")}`);
+    if (thread && file.contains(thread)) {
+      const comment = document.getElementById(`comment-${searchParams.get("comment")}`);
+      scrollTarget(comment && thread.contains(comment) ? comment : thread);
+      return;
+    }
+  }
+  scrollTarget(file);
+}
 // Navigation waits for the requested document's committed DOM, including files
 // remounted from cache. A frame delay alone can skip virtualized destinations.
 function waitForFile(host: HTMLElement, id: string, request: Promise<FileResult | undefined>, signal: AbortSignal, isCurrent: () => boolean): Promise<boolean> {
@@ -790,17 +803,12 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     return () => next.dispose();
   }, [host, manifest, options]);
   useLayoutEffect(() => {
-    const measure = () => {
-      const sticky = [...document.querySelectorAll<HTMLElement>(".site-header, .repository-tabs")];
-      const top = Math.max(0, ...sticky.filter(node => ["sticky", "fixed"].includes(getComputedStyle(node).position)).map(node => node.getBoundingClientRect().bottom));
-      host.style.setProperty("--workspace-top", `${top}px`);
-      host.style.setProperty("--workspace-toolbar-height", `${toolbarRef.current?.offsetHeight ?? 90}px`);
-    };
+    const toolbar = toolbarRef.current!;
+    const measure = () => host.style.setProperty("--workspace-toolbar-height", `${toolbar.offsetHeight}px`);
+    measure();
     const observer = new ResizeObserver(measure);
-    if (toolbarRef.current) observer.observe(toolbarRef.current);
-    document.querySelectorAll(".site-header, .repository-tabs").forEach(node => observer.observe(node));
-    window.addEventListener("resize", measure); measure();
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+    observer.observe(toolbar, { box: "border-box" });
+    return () => observer.disconnect();
   }, [host]);
   useEffect(() => {
     if (!drawer) return;
@@ -935,19 +943,16 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     if (target === id && !changeTarget.current && !ready.current.has(`scrolled:${id}`)) {
       ready.current.add(`scrolled:${id}`);
       const current = nodes.current.get(id);
-      const discussion = new URL(location.href).searchParams.get("discussion");
-      const thread = discussion ? document.getElementById(`discussion-${discussion}`) : null;
-      if (thread && current?.contains(thread)) scrollTarget(thread);
-      else if (current) scrollTarget(current);
+      if (current) scrollFileLink(current);
     }
   };
   useLayoutEffect(() => {
-    // Earlier index pages can arrive after a later-page deep link mounts. Keep
-    // that destination stable while metadata inserts placeholders above it.
+    // A preloaded file can report ready before its parent registers the node.
+    // Restore the same anchor when earlier index pages insert placeholders.
     if (!target || !ready.current.has(target) || changeTarget.current) return;
     const node = nodes.current.get(target);
-    if (node) scrollTarget(node);
-  }, [files, target, complete]);
+    if (node) scrollFileLink(node);
+  }, [loader, files, target, complete]);
   const changeOptions = (next: Options) => {
     const url = optionsURL(location.href, next); url.hash = location.hash;
     const pinned = new URL(host.dataset.pageUrl!, location.href);
@@ -1106,7 +1111,14 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         <label><input type="checkbox" checked={options.ignore_tests} disabled={options.mode === "line"} onChange={event => changeOptions({ ...options, ignore_tests: event.target.checked })} />Ignore tests</label>
         <label><input type="checkbox" checked={wrap} onChange={event => { setWrap(event.target.checked); setNotice(event.target.checked ? "Lines wrap to fit the view." : "Lines scroll horizontally; Split sides scroll independently."); }} />Wrap lines</label>
       </div>
-      <div className="structured-toolbar-group structured-change-navigation" role="group" aria-label="Change navigation"><button type="button" className="secondary-button" disabled={navigationBusy || !complete} onClick={() => { void jumpChange(-1); }}>Previous change</button><button type="button" className="secondary-button" disabled={navigationBusy || !complete} onClick={() => { void jumpChange(1); }}>Next change</button></div>
+      <div className="structured-toolbar-group structured-change-navigation" role="group" aria-label="Change navigation">
+        {([[-1, "Previous change", "chevron-up"], [1, "Next change", "chevron-down"]] as const).map(([direction, label, icon]) =>
+          <button key={direction} type="button" className="secondary-button" aria-label={label} title={label} disabled={navigationBusy || !complete} onClick={() => { void jumpChange(direction); }}>
+            <span className="ui-icon" data-icon={icon} aria-hidden="true" />
+            <span className="change-label">{label}</span>
+          </button>
+        )}
+      </div>
       <div className="workspace-toolbar-primary">
         <button type="button" ref={drawerButton} className="workspace-drawer-button secondary-button" aria-expanded={drawer} aria-controls="workspace-files" onClick={() => setDrawer(true)}>Files</button>
         {!!host.dataset.viewedUrl && <span className="workspace-progress">{Object.values(progress).filter(value => value.viewed).length} / {manifest.total_files ?? ordered.length} viewed</span>}

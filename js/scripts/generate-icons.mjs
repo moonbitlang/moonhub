@@ -10,7 +10,7 @@ const icons = {
   ],
   italic: 'Italic', checklist: 'ListChecks', image: 'Image',
   bold: 'Bold', heading: 'Heading', quote: 'Quote', list: 'List', 'list-ordered': 'ListOrdered', link: 'Link', undo: 'Undo2', redo: 'Redo2',
-  'book-open': 'BookOpen', 'chevron-down': 'ChevronDown',
+  'book-open': 'BookOpen', 'chevron-down': 'ChevronDown', 'chevron-up': 'ChevronUp',
   'chevron-right': 'ChevronRight', 'chevrons-up-down': 'ChevronsUpDown',
   check: 'Check', 'circle-check': 'CircleCheck', 'circle-dot': 'CircleDot',
   code: 'Code', contact: 'Contact', copy: 'Copy', download: 'Download',
