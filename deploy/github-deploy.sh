@@ -143,7 +143,14 @@ while :; do
   sleep 15
 done
 ./deploy/production.sh upgrade "$@"
-verify_deployment "$@"
+if ! verify_deployment "$@"; then
+  printf 'Production health check failed after the upgrade.\n' >&2
+  if [ -n "$runner_manifest" ]; then
+    python3 deploy/production_runner_release.py recover "$revision" "$runner_manifest" || \
+      printf 'Runner recovery requires attention: %s\n' "$pending" >&2
+  fi
+  exit 1
+fi
 if $release; then
   printf '%s %s\n' "$revision" "${1:-}" > "$receipt.tmp"
   mv -f -- "$receipt.tmp" "$receipt"

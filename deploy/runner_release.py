@@ -225,7 +225,9 @@ def main():
                 put_object(bucket, bundle_key, bundle, sha)
                 bundles[selector] = (f's3://{bucket}/{bundle_key}', sha)
             attempt = f'{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
-            with ThreadPoolExecutor(max_workers=4) as executor:
+            # Every pool gets the same 90-minute build window within the
+            # two-hour OIDC session, including when all 12 pools need new AMIs.
+            with ThreadPoolExecutor(max_workers=len(pools)) as executor:
                 pending = {name: executor.submit(prepare_image, name, pool, revision, account, region,
                                                   *bundles[pool.get('selector', 'windows')], attempt)
                            for name, pool in pools.items()}

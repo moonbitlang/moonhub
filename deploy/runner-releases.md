@@ -26,7 +26,8 @@ Mooncakes modules, the skill and the GitHub Release.
    local DinD environments. Include the DinD default in
    `MOONHUB_DIND_ENVIRONMENTS_FILE`. Include any other release-managed named
    environment in both this policy and the canary settings below. Standalone
-   providers and macOS use their existing lifecycle.
+   providers and macOS use their existing lifecycle. Preflight rejects enabled
+   Linux and Windows ASG providers missing from the release policy.
 2. Set up a private S3 bucket in the AWS release region with public access
    blocked. Use the `moonhub-runner-releases/` prefix. The release builder
    uploads by SHA and checksum using conditional writes. Keep the current and
@@ -37,6 +38,8 @@ Mooncakes modules, the skill and the GitHub Release.
    plus read access to the runner bundle prefix. Build/test instances should
    have no production host, provider, or registry-write credentials. Allow
    outbound S3, SSM and the installer dependencies required by the base AMIs.
+   Check the regional Image Builder and EC2 quotas for one concurrent build
+   per configured pool.
 3. Prepare trusted, never-enrolled base AMIs. A Linux base needs AMD64 Ubuntu,
    Docker, AWS CLI, SSM and the pool's exact preloaded `linux-ci-v1` task image.
    Use `docker image inspect --format '{{.Id}}' IMAGE` on that base to capture its
@@ -108,9 +111,13 @@ Mooncakes modules, the skill and the GitHub Release.
    tokens. Keep it in an owner-private file on the Web host and rotate it before
    expiry. Set up one [runner group](../docs/cli.md#repository-and-output)
    per provider and grant it to the canary repository. Each group must contain
-   exactly one provider. A DinD group can serve several canaries; each job
-   selects its own environment using the workflow's `runs-on` labels. Store
-   the approved canary SHA in the host policy. For example:
+   exactly its intended provider. Preflight checks the group membership and
+   both the group and provider's repository access. DinD must be unpaused.
+   A DinD group can serve several canaries, and each job
+   selects its own environment using the workflow's `runs-on` labels. Keep
+   the `checkout` and `verify-head` step IDs. The deploy requires both steps
+   to succeed on the verified attempt. Store the approved canary SHA in the
+   host policy. For example:
 
    ```yaml
    name: Runner release checkout
@@ -122,24 +129,30 @@ Mooncakes modules, the skill and the GitHub Release.
        runs-on: ubuntu-24.04
        timeout-minutes: 3
        steps:
-         - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+         - id: checkout
+           uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
            with: {persist-credentials: false}
-         - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+         - id: verify-head
+           run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
      windows:
        runs-on: [self-hosted, windows, windows-vm]
        timeout-minutes: 3
        steps:
-         - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+         - id: checkout
+           uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
            with: {persist-credentials: false}
-         - shell: bash
+         - id: verify-head
+           shell: bash
            run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
      debian12:
        runs-on: [self-hosted, linux, debian-12]
        timeout-minutes: 3
        steps:
-         - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+         - id: checkout
+           uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
            with: {persist-credentials: false}
-         - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+         - id: verify-head
+           run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
    ```
 
    Confirm each job routes to its intended production provider before enabling
@@ -195,7 +208,8 @@ revision is reused while a failed runner rollout retries. The root-private
 receipts. The journal records the old and new configuration revisions, template
 versions, AMIs and canary runs. A failed checkout rollout cancels its outstanding
 canaries, pauses the affected ASGs, drains attempts and reapplies their previous
-bindings. DinD retains its independently verified deployment. A recovery conflict
+bindings. A failed Web health check after handoff also restores the ASG bindings
+and claim state. DinD retains its independently verified deployment. A recovery conflict
 leaves the journal for inspection and blocks the next production checkout.
 If Web has already changed across an incompatible protocol boundary, restore the
 matching Web/controller deployment from the production backup before resuming

@@ -100,7 +100,7 @@ def verify_ami(pool, image, revision):
             tags.get('MoonHubRuntimeSHA256') != match(DIGEST, image['bundle_sha256'], 'runner bundle checksum') or
             root.get('Encrypted') is not True):
         raise RuntimeError(f'Release AMI {ami_id} has invalid provenance, platform or storage')
-    return ami_id, actual['RootDeviceName'], root['VolumeSize']
+    return actual['RootDeviceName'], root['VolumeSize']
 
 
 def group_ready(pool, version, empty=False):
@@ -115,7 +115,7 @@ def group_ready(pool, version, empty=False):
             raise RuntimeError(f'Unexpected launch template on {group["AutoScalingGroupName"]}')
         if any('LaunchTemplateSpecification' in override for override in mixed.get('Overrides', [])):
             raise RuntimeError(f'Unexpected instance-specific template on {group["AutoScalingGroupName"]}')
-        if launch.get('Version') != version or (empty and (group['DesiredCapacity'] or group['Instances'])):
+        if (version is not None and launch.get('Version') != version) or (empty and (group['DesiredCapacity'] or group['Instances'])):
             return False
     return True
 
@@ -214,9 +214,11 @@ class Canary:
         if run['conclusion'] != 'success' or run['commit_sha'] != self.commit:
             raise RuntimeError(f'{target["name"]} checkout {self.repository} #{number} concluded {run["conclusion"]} at {run["commit_sha"]}')
         owner, repo = self.repository.split('/')
-        actual = state('attempt', owner=owner, repo=repo, number=number, job=target['job'])
+        actual = state('attempt', owner=owner, repo=repo, number=number, job=target['job'], commit=self.commit)
         if actual['provider'] != target['id'] or actual['actual'] != 'success':
             raise RuntimeError(f'Checkout canary #{number} did not succeed on {target["name"]}')
+        if not actual['checked_out']:
+            raise RuntimeError(f'Canary #{number} did not complete checkout and HEAD verification on {target["name"]}')
         if 'ami' in target:
             instance = match(r'i-[0-9a-f]{17}', actual['worker'], 'canary EC2 instance')
             records = aws('ec2', 'describe-instances', '--instance-ids', instance)['Reservations']
@@ -225,6 +227,11 @@ class Canary:
         elif (actual['environment'] or {}).get('image') != target['image']:
             raise RuntimeError(f'Checkout canary #{number} used the wrong DinD digest')
         return dict(name=target['name'], provider=actual['provider'], worker=actual['worker'], run=number)
+
+
+def check_targets(settings, pools, dind):
+    owner, repo = match(NAME + '/' + NAME, settings['canary']['repository'], 'canary repository').split('/')
+    state('release-targets', owner=owner, repo=repo, providers=list(pools.values()), targets=[*pools.values(), *dind])
 
 
 def configure_targets(settings, manifest):
@@ -242,11 +249,8 @@ def configure_targets(settings, manifest):
             raise ValueError('Each release pool needs its own provider and ASGs')
         ids.add(pool['id'])
         groups.update(match(NAME, group, 'ASG name') for group in pool['groups'])
-    targets = {}
-    for key, pool in pools.items():
-        ami, root_device, size = verify_ami(key, manifest['pools'][key], manifest['revision'])
-        targets[key] = dict(pool, ami=ami, root=(root_device, size))
-    return targets
+    return {key: dict(pool, ami=match(IMAGE, manifest['pools'][key]['ami'], 'release AMI'))
+            for key, pool in pools.items()}
 
 
 def dind_targets(settings, revision):
@@ -265,8 +269,13 @@ def dind_targets(settings, revision):
 def drain(pools, current):
     def empty():
         rows = state('state', providers=current)
-        return all(not row['active'] for row in rows) and all(group_ready(pool, version, empty=True)
-            for pool, version in pools)
+        for row, expected in zip(rows, current):
+            if not same(row, expected) or row['paused'] != 1:
+                raise RuntimeError(f'Unexpected configuration while draining {row["name"]}')
+        # An unacknowledged controller may already have switched one of its
+        # ASGs. Drain every group regardless of its current template version.
+        return all(not row['active'] for row in rows) and all(
+            group_ready(pools[row['name']], None, empty=True) for row in rows)
     poll('paused runner jobs and instances to drain', 10 * 60, empty)
 
 
@@ -288,9 +297,15 @@ def restore(saved, pools, journal):
         reverted = dict(original, revision=str(int(target['revision']) + 1))
         if not any(same(row, item) for item in (original, target, reverted)):
             raise RuntimeError(f'Rollback conflict on {row["name"]}; inspect {journal}')
+    if all(same(row, original) and not row['paused'] for row, original in zip(rows, before)):
+        # Preflight can fail before the rollover owns any pause or binding.
+        # Leave live capacity and running jobs alone in that case.
+        journal.unlink()
+        sync_dir(journal.parent)
+        return
     state('pause', providers=rows)
     rows = state('state', providers=before)
-    drain([(pools[row['name']], row['config']['template_version']) for row in rows if row['applied']], rows)
+    drain(pools, rows)
     changes = [dict(row, changes=original['config']) for row, original, target in zip(rows, before, after)
                if same(row, target) and not same(row, original)]
     state('change', providers=changes)
@@ -305,9 +320,26 @@ def restore(saved, pools, journal):
     sync_dir(journal.parent)
 
 
+def recover(settings, manifest, manifest_sha, directory):
+    journal = directory / 'pending.json'
+    if not journal.exists():
+        return
+    saved = json.loads(private_file(journal).read_bytes())
+    if saved['manifest'] != manifest_sha or saved['deployment_policy'] != digest(canonical(settings)):
+        raise RuntimeError(f'Runner release policy or manifest conflicts with {journal}')
+    pools = configure_targets(settings, manifest)
+    saved['rollback'] = True
+    save(journal, saved)
+    if saved['runs']:
+        try:
+            Canary(settings['canary']).cancel_many(saved['runs'])
+        except (OSError, ValueError) as error:
+            print(f'Could not initialize canary cancellation: {error}', file=sys.stderr, flush=True)
+    restore(saved, {pool['name']: pool for pool in pools.values()}, journal)
+
+
 def prepare(settings, manifest, manifest_sha, directory):
     pools = configure_targets(settings, manifest)
-    canary = Canary(settings['canary'])
     for path in (directory / (manifest['revision'] + '.json'), directory / 'pending.json'):
         if path.exists():
             saved = json.loads(private_file(path).read_bytes())
@@ -315,15 +347,18 @@ def prepare(settings, manifest, manifest_sha, directory):
                 raise RuntimeError(f'Runner release policy or manifest conflicts with {path}')
             if path.name != 'pending.json' or not saved.get('rollback'):
                 return
-            canary.cancel_many(saved['runs'])
-            restore(saved, {pool['name']: pool for pool in pools.values()}, path)
+            recover(settings, manifest, manifest_sha, directory)
+    canary = Canary(settings['canary'])
     canary.check_branch()
+    canary.request('/runs')
     policy = json.loads(private_file(os.environ['MOONHUB_DIND_ENVIRONMENTS_FILE']).read_bytes())
     if not policy['environments'] or {item['name'] for item in policy['environments']} != set(settings['dind']):
         raise RuntimeError('Configure a canary for every release-managed DinD environment')
+    dind_id = match(ID, policy['provider']['id'], 'DinD provider ID')
     for target in [*pools.values(), *settings['dind'].values()]:
         match(NAME, target['job'], 'canary job')
-        match(NAME, target['group'], 'canary runner group')
+        match(r'[a-zA-Z0-9._-]{1,64}', target['group'], 'canary runner group')
+    check_targets(settings, pools, [dict(target, id=dind_id) for target in settings['dind'].values()])
     before = state('state', providers=list(pools.values()))
     after = []
     for row, (key, pool) in zip(before, pools.items()):
@@ -334,7 +369,8 @@ def prepare(settings, manifest, manifest_sha, directory):
         version = match(ID, row['config']['template_version'], 'applied template version')
         if not group_ready(pool, version):
             raise RuntimeError(f'Current ASG binding differs from MoonHub for {row["name"]}')
-        config = dict(row['config'], template_version=stage_template(pool, version, pool['ami'], manifest['revision']))
+        root = verify_ami(key, manifest['pools'][key], manifest['revision'])
+        config = dict(row['config'], template_version=stage_template(dict(pool, root=root), version, pool['ami'], manifest['revision']))
         if platform == 'Linux':
             config['runner_image'] = 'moonhub-linux-ci:release-' + manifest['revision']
         after.append(dict(row, config=config, revision=str(int(row['revision']) + int(config != row['config']))))
@@ -345,7 +381,6 @@ def prepare(settings, manifest, manifest_sha, directory):
 def rollout(settings, manifest, manifest_sha, directory):
     pools = configure_targets(settings, manifest)
     by_name = {pool['name']: pool for pool in pools.values()}
-    canary = Canary(settings['canary'])
     journal = directory / 'pending.json'
     receipt = directory / (manifest['revision'] + '.json')
     path = receipt if receipt.exists() else journal
@@ -354,18 +389,18 @@ def rollout(settings, manifest, manifest_sha, directory):
         raise RuntimeError(f'Runner release policy or manifest conflicts with {path}')
     before, after = saved['before'], saved['after']
     if path == receipt:
+        for key, image in manifest['pools'].items():
+            verify_ami(key, image, manifest['revision'])
         await_applied(after, by_name, paused=0)
-        dind = {target['name']: target['image'] for target in dind_targets(settings, manifest['revision'])}
-        if dind != saved['dind_images']:
+        dind = dind_targets(settings, manifest['revision'])
+        check_targets(settings, pools, dind)
+        if {target['name']: target['image'] for target in dind} != saved['dind_images']:
             raise RuntimeError('DinD images changed after the checkout canaries')
         print(f'Runner release already verified: {receipt}', flush=True)
         return
 
     # A prior invocation may have stopped after switching the DB or dispatching
     # canaries. Only resume known states and cancel stale canaries before retrying.
-    canary.cancel_many(saved['runs'])
-    saved['runs'] = []
-    save(journal, saved)
     rows = state('state', providers=before)
     changes = []
     for row, original, target in zip(rows, before, after):
@@ -375,10 +410,17 @@ def rollout(settings, manifest, manifest_sha, directory):
             raise RuntimeError(f'Runner configuration drifted since release preparation: {row["name"]}')
         changes.append(dict(row, paused=1, changes=target['config']))
     try:
+        canary = Canary(settings['canary'])
+        canary.cancel_many(saved['runs'])
+        saved['runs'] = []
+        save(journal, saved)
+        for key, image in manifest['pools'].items():
+            verify_ami(key, image, manifest['revision'])
         dind = dind_targets(settings, manifest['revision'])
         canary.check_branch()
+        check_targets(settings, pools, dind)
         state('pause', providers=rows)
-        drain([(by_name[row['name']], row['config']['template_version']) for row in rows if row['applied']], rows)
+        drain(by_name, rows)
         state('change', providers=changes)
         await_applied(after, by_name, paused=1)
         state('resume', providers=[dict(row, paused=1) for row in after])
@@ -403,13 +445,11 @@ def rollout(settings, manifest, manifest_sha, directory):
         saved['verified'] = verified
         saved['dind_images'] = {target['name']: target['image'] for target in dind}
         await_applied(after, by_name, paused=0)
+        check_targets(settings, pools, dind)
     except Exception as error:
         print(f'Runner checkout rollout failed: {error}', file=sys.stderr, flush=True)
-        saved['rollback'] = True
-        save(journal, saved)
-        canary.cancel_many(saved['runs'])
         try:
-            restore(saved, by_name, journal)
+            recover(settings, manifest, manifest_sha, directory)
         except Exception as recovery_error:
             raise RuntimeError(f'{error}; runner recovery requires attention: {recovery_error}; journal: {journal}') from error
         raise
@@ -421,7 +461,7 @@ def rollout(settings, manifest, manifest_sha, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['prepare', 'apply'])
+    parser.add_argument('operation', choices=['prepare', 'apply', 'recover'])
     parser.add_argument('revision')
     parser.add_argument('manifest_sha')
     args = parser.parse_args()
@@ -444,7 +484,7 @@ def main():
             manifest = json.loads(path.read_bytes())
             if manifest['format'] != 1 or manifest['revision'] != revision:
                 raise ValueError('Runner release manifest does not belong to this deployment')
-            operation = prepare if args.operation == 'prepare' else rollout
+            operation = {'prepare': prepare, 'apply': rollout, 'recover': recover}[args.operation]
             operation(settings, manifest, manifest_sha, directory)
 
 

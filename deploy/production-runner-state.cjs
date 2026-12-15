@@ -26,17 +26,54 @@ async function runnerState(db, request) {
     }
     return snapshots;
   }
+  if (request.operation === 'release-targets') {
+    const query = db.prepare("SELECT id,name,config_json FROM pipeline_provider WHERE revoked=0 AND paused=0 AND mode='asg'");
+    query.setReadBigInts(true);
+    const ids = new Set(request.providers.map(entry => entry.id));
+    for (const row of await query.all()) {
+      const mode = JSON.parse(row.config_json).execution_mode;
+      if (['linux-ci', 'windows-vm'].includes(mode) && !ids.has(String(row.id))) {
+        throw new Error(`Enabled ASG provider is missing from the release policy: ${row.name}`);
+      }
+    }
+    const findGroup = db.prepare(`SELECT member.provider_id, p.mode, p.paused, p.revoked,
+      CASE WHEN p.repository_scope='all' OR binding.repository_id IS NOT NULL THEN 1 ELSE 0 END AS authorized
+      FROM pipeline_runner_group g
+      JOIN pipeline_runner_group_repository grant_repo ON grant_repo.group_id=g.id
+      JOIN repository repo ON repo.id=grant_repo.repository_id
+      JOIN team t ON t.id=repo.team_id
+      LEFT JOIN pipeline_runner_group_provider member ON member.group_id=g.id
+      LEFT JOIN pipeline_provider p ON p.id=member.provider_id
+      LEFT JOIN pipeline_provider_repository binding ON binding.provider_id=p.id AND binding.repository_id=repo.id
+      WHERE g.name=? AND t.name_key=? AND repo.name=? AND repo.ready=1`);
+    findGroup.setReadBigInts(true);
+    for (const target of request.targets) {
+      const members = await findGroup.all(target.group, request.owner, request.repo);
+      const member = members[0];
+      if (members.length !== 1 || String(member.provider_id) !== target.id) {
+        throw new Error(`Canary group ${target.group} must grant the canary repository access to exactly provider ${target.id}`);
+      }
+      if (Number(member.revoked) || !Number(member.authorized) ||
+          (!ids.has(target.id) && (member.mode !== 'docker' || Number(member.paused)))) {
+        throw new Error(`Provider ${target.id} cannot accept the canary repository through ${target.group}`);
+      }
+    }
+    return true;
+  }
   if (request.operation === 'attempt') {
-    const matches = await db.prepare(`SELECT a.provider_id,a.conclusion,w.worker_key,e.environment_json
+    const matches = await db.prepare(`SELECT a.provider_id,a.conclusion,w.worker_key,e.environment_json,
+      CASE WHEN EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='checkout' AND s.state='success')
+            AND EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='verify-head' AND s.state='success')
+           THEN 1 ELSE 0 END AS checked_out
       FROM pipeline_run r JOIN pipeline_job j ON j.run_id=r.id
       JOIN pipeline_job_attempt a ON a.job_id=j.id LEFT JOIN pipeline_worker w ON w.id=a.worker_id
       LEFT JOIN pipeline_job_environment e ON e.job_id=j.id
       JOIN repository repo ON repo.id=r.repository_id JOIN team t ON t.id=repo.team_id
-      WHERE t.name_key=? AND repo.name=? AND r.number=? AND j.job_key=?`).all(
-      request.owner, request.repo, BigInt(request.number), request.job);
+      WHERE t.name_key=? AND repo.name=? AND r.number=? AND j.job_key=? AND r.commit_sha=?`).all(
+      request.owner, request.repo, BigInt(request.number), request.job, request.commit);
     if (matches.length !== 1) throw new Error('Expected exactly one canary attempt and runner binding');
     const row = matches[0];
-    return { provider: String(row.provider_id), worker: row.worker_key, actual: row.conclusion,
+    return { provider: String(row.provider_id), worker: row.worker_key, actual: row.conclusion, checked_out: Number(row.checked_out) === 1,
       environment: row.environment_json ? JSON.parse(row.environment_json) : null };
   }
   if (!['pause', 'change', 'resume'].includes(request.operation)) throw new Error('Invalid runner deployment operation');
@@ -62,7 +99,7 @@ async function runnerState(db, request) {
 
 async function main() {
   const request = JSON.parse(process.argv[2]);
-  const readOnly = ['state', 'attempt'].includes(request.operation);
+  const readOnly = ['state', 'attempt', 'release-targets'].includes(request.operation);
   const config = process.env.MOONHUB_POSTGRES_CONFIG;
   const db = config ? await require('/app/deploy/postgres-client.cjs').openDeploymentPostgres(config, readOnly)
     : new DatabaseSync(process.env.DB_PATH || '/data/moonhub.db', { readOnly, timeout: 5000 });

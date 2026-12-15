@@ -98,8 +98,8 @@ class RolloutTest(unittest.TestCase):
         providers = {pool['id']: dict(id=pool['id'], name=name, mode='asg', config=configs[pool['id']],
                                      paused=0, revision='21', applied=True) for name, pool in pools.items()}
         policy = path / 'policy.json'
-        production.save(policy, {'environments': [{'name': 'debian'}]})
-        settings = dict(canary={}, dind={'debian': dind}, pools=pools)
+        production.save(policy, {'provider': {'id': '3'}, 'environments': [{'name': 'debian'}]})
+        settings = dict(canary={'repository': 'operations/checkout'}, dind={'debian': dind}, pools=pools)
         manifest = dict(revision=REVISION, pools={'linux': {'platform': 'Linux'}, 'windows': {'platform': 'Windows'}})
         operations, attempted = [], []
         failure = outcome in ('failure', 'rollback interrupted')
@@ -111,6 +111,10 @@ class RolloutTest(unittest.TestCase):
             operations.append(operation)
             if operation == 'state':
                 return [dict(providers[entry['id']]) for entry in request['providers']]
+            if operation == 'release-targets':
+                self.assertEqual({target['id'] for target in request['providers']}, {'1', '2'})
+                self.assertEqual({target['id'] for target in request['targets']}, {'1', '2', '3'})
+                return True
             for snapshot in request['providers']:
                 provider = providers[snapshot['id']]
                 self.assertEqual(snapshot['revision'], provider['revision'])
@@ -128,6 +132,10 @@ class RolloutTest(unittest.TestCase):
 
             def check_branch(self):
                 pass
+
+            def request(self, suffix):
+                self_check.assertEqual(suffix, '/runs')
+                return {'items': []}
 
             def dispatch(self, target):
                 for provider in providers.values():
@@ -147,6 +155,7 @@ class RolloutTest(unittest.TestCase):
         with patch.object(production, 'configure_targets', return_value=pools), \
              patch.object(production, 'Canary', Canary), patch.object(production, 'state', state), \
              patch.object(production, 'dind_targets', return_value=[dind]), \
+             patch.object(production, 'verify_ami', return_value=('/dev/sda1', 40)), \
              patch.object(production, 'stage_template', return_value='7'), \
              patch.object(production, 'group_ready', return_value=True), \
              patch.object(production, 'drain'), patch.dict(production.os.environ, MOONHUB_DIND_ENVIRONMENTS_FILE=str(policy)):
@@ -191,8 +200,31 @@ class RolloutTest(unittest.TestCase):
                 operations.clear()
                 production.prepare(settings, manifest, MANIFEST, path)
                 production.rollout(settings, manifest, MANIFEST, path)
-                self.assertEqual(set(operations), {'state'})
+                self.assertEqual(set(operations), {'state', 'release-targets'})
             self.assertEqual(attempted, ['linux', 'windows', 'debian'])
+
+    def test_unacknowledged_asg_still_has_to_drain(self):
+        row = dict(id='1', mode='asg', name='linux', config={'template_version': '7'}, revision='22', paused=1,
+                   applied=False, active=0)
+        pool = dict(name='linux')
+        with patch.object(production, 'state', return_value=[row]), \
+             patch.object(production, 'group_ready', side_effect=[False, True]) as group_ready, \
+             patch.object(production.time, 'sleep'):
+            production.drain({'linux': pool}, [row])
+        self.assertEqual(group_ready.call_count, 2)
+        group_ready.assert_called_with(pool, None, empty=True)
+
+    def test_recovery_leaves_an_untouched_asg_running(self):
+        row = dict(id='1', mode='asg', name='linux', config={'template_version': '6'}, revision='21', paused=0,
+                   applied=True, active=1)
+        candidate = dict(row, config={'template_version': '7'}, revision='22')
+        with tempfile.TemporaryDirectory() as directory, patch.object(production, 'state', return_value=[row]) as state:
+            journal = Path(directory) / 'pending.json'
+            saved = dict(before=[row], after=[candidate])
+            production.save(journal, saved)
+            production.restore(saved, {}, journal)
+            state.assert_called_once_with('state', providers=[row])
+            self.assertFalse(journal.exists())
 
     def test_canary_rejects_wrong_worker_image_or_provider(self):
         canary = object.__new__(production.Canary)
@@ -201,10 +233,14 @@ class RolloutTest(unittest.TestCase):
         canary.request = lambda _: {'run': {'status': 'completed', 'conclusion': 'success', 'commit_sha': REVISION}}
         ami = 'ami-' + '1' * 17
         target = dict(name='linux', id='1', job='checkout', ami=ami)
-        attempt = dict(provider='1', worker='i-' + '1' * 17, actual='success', environment=None)
+        attempt = dict(provider='1', worker='i-' + '1' * 17, actual='success', checked_out=True, environment=None)
         describe = {'Reservations': [{'Instances': [{'ImageId': ami}]}]}
         with patch.object(production, 'state', return_value=attempt), patch.object(production, 'aws', return_value=describe):
             self.assertEqual(canary.verify(target, '1')['worker'], attempt['worker'])
+            attempt['checked_out'] = False
+            with self.assertRaisesRegex(RuntimeError, 'did not complete checkout and HEAD verification'):
+                canary.verify(target, '1')
+            attempt['checked_out'] = True
             attempt['provider'] = '9'
             with self.assertRaisesRegex(RuntimeError, 'did not succeed on linux'):
                 canary.verify(target, '1')
@@ -243,8 +279,32 @@ class RolloutTest(unittest.TestCase):
           const { runnerState } = require('./deploy/production-runner-state.cjs');
           db.exec(`CREATE TABLE pipeline_provider(id INTEGER PRIMARY KEY, name TEXT, mode TEXT, paused INTEGER,
             config_json TEXT, config_revision INTEGER, observed_revision INTEGER, applied_revision INTEGER,
-            control_status TEXT, controller_until_ms INTEGER, revoked INTEGER);
-            INSERT INTO pipeline_provider VALUES (1,'linux','asg',1,'{}',6,6,5,'pending',${Date.now() + 60000},0);`);
+            control_status TEXT, controller_until_ms INTEGER, revoked INTEGER, repository_scope TEXT);
+            INSERT INTO pipeline_provider VALUES (1,'linux','asg',1,'{}',6,6,5,'pending',${Date.now() + 60000},0,'all');
+            INSERT INTO pipeline_provider VALUES (2,'windows','asg',0,'{"execution_mode":"windows-vm"}',1,1,1,'applied',0,0,'all');
+            INSERT INTO pipeline_provider VALUES (3,'macos','asg',0,'{"execution_mode":"macos-vm"}',1,1,1,'applied',0,0,'all');
+            CREATE TABLE pipeline_provider_repository(provider_id INTEGER, repository_id INTEGER);
+            CREATE TABLE team(id INTEGER, name_key TEXT);
+            INSERT INTO team VALUES (1,'ops');
+            CREATE TABLE repository(id INTEGER, team_id INTEGER, name TEXT, ready INTEGER);
+            INSERT INTO repository VALUES (1,1,'checkout',1);
+            CREATE TABLE pipeline_runner_group(id INTEGER, name TEXT);
+            INSERT INTO pipeline_runner_group VALUES (1,'linux');
+            CREATE TABLE pipeline_runner_group_repository(group_id INTEGER, repository_id INTEGER);
+            INSERT INTO pipeline_runner_group_repository VALUES (1,1);
+            CREATE TABLE pipeline_runner_group_provider(group_id INTEGER, provider_id INTEGER);
+            INSERT INTO pipeline_runner_group_provider VALUES (1,1);
+            CREATE TABLE pipeline_run(id INTEGER, repository_id INTEGER, number INTEGER, commit_sha TEXT);
+            INSERT INTO pipeline_run VALUES (1,1,10,'${'a'.repeat(40)}');
+            CREATE TABLE pipeline_job(id INTEGER, run_id INTEGER, job_key TEXT);
+            INSERT INTO pipeline_job VALUES (1,1,'linux');
+            CREATE TABLE pipeline_job_attempt(id INTEGER, job_id INTEGER, provider_id INTEGER, conclusion TEXT, worker_id INTEGER);
+            INSERT INTO pipeline_job_attempt VALUES (1,1,1,'success',1);
+            CREATE TABLE pipeline_worker(id INTEGER, worker_key TEXT);
+            INSERT INTO pipeline_worker VALUES (1,'i-aaaaaaaaaaaaaaaaa');
+            CREATE TABLE pipeline_job_environment(job_id INTEGER, environment_json TEXT);
+            CREATE TABLE pipeline_step(attempt_id INTEGER, step_id TEXT, state TEXT);
+            INSERT INTO pipeline_step VALUES (1,'checkout','success'),(1,'verify-head','skipped');`);
           (async () => {
             const providers = [{id:'1',name:'linux',revision:'6',paused:1,config:{}}];
             const resume = {operation:'resume',providers};
@@ -253,6 +313,23 @@ class RolloutTest(unittest.TestCase):
             db.exec("UPDATE pipeline_provider SET applied_revision=6,control_status='applied'");
             await runnerState(db, resume);
             assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused, 0);
+            const targets = {operation:'release-targets', owner:'ops', repo:'checkout', providers, targets:[{id:'1',group:'linux'}]};
+            await assert.rejects(runnerState(db, targets), /missing from the release policy: windows/);
+            targets.providers.push({id:'2'});
+            await runnerState(db, targets);
+            db.exec("UPDATE pipeline_provider SET repository_scope='selected' WHERE id=1");
+            await assert.rejects(runnerState(db, targets), /cannot accept the canary repository/);
+            db.exec('INSERT INTO pipeline_provider_repository VALUES (1,1)');
+            await runnerState(db, targets);
+            db.exec('INSERT INTO pipeline_runner_group_provider VALUES (1,2)');
+            await assert.rejects(runnerState(db, targets), /exactly provider 1/);
+            db.exec('DELETE FROM pipeline_runner_group_provider WHERE provider_id=2; DELETE FROM pipeline_runner_group_repository');
+            await assert.rejects(runnerState(db, targets), /canary repository access/);
+            const attempt = {operation:'attempt', owner:'ops', repo:'checkout', number:'10', job:'linux', commit:'a'.repeat(40)};
+            assert.equal((await runnerState(db, attempt)).checked_out, false);
+            db.exec("UPDATE pipeline_step SET state='success' WHERE step_id='verify-head'");
+            assert.equal((await runnerState(db, attempt)).checked_out, true);
+            await assert.rejects(runnerState(db, {...attempt, commit:'b'.repeat(40)}), /exactly one canary attempt/);
           })().catch(error => { console.error(error); process.exitCode = 1; });
         """
         result = subprocess.run(['node', '--no-warnings', '-e', script], cwd=production.ROOT.parent,

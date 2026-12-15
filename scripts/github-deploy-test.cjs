@@ -256,5 +256,12 @@ esac
     assert.match(result.stdout, new RegExp(`MOONHUB_RUNNERS_OK:${candidate}:${digest}`));
     assert.match(result.stdout, new RegExp(`MOONHUB_DEPLOY_OK:${candidate}`));
     assert.equal(fs.readFileSync(calls, 'utf8'), 'prepare\nstatus 123-2\napply\nstatus 123-2\n');
+    fs.unlinkSync(path.join(source, '.git', 'moonhub-verified-deployment'));
+    fs.writeFileSync(calls, '');
+    result = check(candidate, { ...runnerEnv, TEST_HEALTH: 'unhealthy' }, ['123-2'], true, digest);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /Production health check failed/);
+    assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'prepare\npull-release 123-2\nupgrade 123-2\nstatus 123-2\nrecover\n');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
