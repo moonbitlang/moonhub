@@ -29,6 +29,11 @@ gh run view "$run_id" --repo "$repo" --json headSha,headBranch,event,jobs,url \
   --jq '{headSha,headBranch,event,url,jobs:[.jobs[]|{name,status,conclusion}]}'
 ```
 
+Before approving a database upgrade, confirm the host has
+`MOONHUB_POSTGRES_CONFIG_DIR` configured and verify independent PostgreSQL
+recovery coverage for the deployment window. See [production backup and
+rollback](production.md#rollback).
+
 When `Publish to production` is waiting, any user in the configured reviewer
 list, including the workflow trigger user, approves using their own `gh` authentication. The review API
 accepts an OAuth/classic token with the `repo` scope or a fine-grained token with
@@ -296,7 +301,7 @@ rerun "$run_id" --repo "$repo"`. This rebuilds and retests the same candidate.
 A reviewer may need to approve the retry through the same CLI steps.
 
 To stop future deployments, run `gh workflow disable release.yml --repo "$repo"`.
-For rollback, use the matching Web/controller backups described in
+For rollback, use the matching PostgreSQL, Web and controller backups described in
 [production.md](production.md). Resolve any pending draft and partial registry
 publication before starting a different release.
 

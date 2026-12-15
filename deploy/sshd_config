@@ -10,7 +10,7 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 UsePAM no
 AuthorizedKeysFile none
-AuthorizedKeysCommand /usr/bin/env DB_PATH=/data/moonhub.db /usr/local/bin/moonhub ssh-authorized-key %u %t %k
+AuthorizedKeysCommand /usr/bin/env MOONHUB_POSTGRES_CONFIG=/run/moonhub/postgres.json /usr/local/bin/moonhub ssh-authorized-key %u %t %k
 AuthorizedKeysCommandUser git
 PermitUserEnvironment no
 PermitUserRC no
@@ -24,5 +24,5 @@ MaxStartups 10:30:60
 LoginGraceTime 30
 AcceptEnv GIT_PROTOCOL
 # The entrypoint appends trusted SSH read limits to this same SetEnv directive.
-SetEnv DB_PATH=/data/moonhub.db MOONHUB_REPO_ROOT=/data/repos MOONHUB_GIT=/usr/bin/git
+SetEnv MOONHUB_POSTGRES_CONFIG=/run/moonhub/postgres.json MOONHUB_REPO_ROOT=/data/repos MOONHUB_GIT=/usr/bin/git
 LogLevel VERBOSE

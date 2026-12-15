@@ -3,23 +3,26 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
-const {DatabaseSync} = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const postgresFixture = JSON.stringify(require.resolve('./fixtures/postgres.cjs'));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-production-test-'));
 try {
-  const file = path.join(root, 'test.db');
-  const db = new DatabaseSync(file);
+  const config = createTestDatabase();
+  const db = new PostgresFixture(config);
   db.exec(`CREATE TABLE pipeline_job_attempt(status TEXT);
-    CREATE TABLE pipeline_worker(state TEXT, provider_id INTEGER);
-    CREATE TABLE pipeline_provider(id INTEGER PRIMARY KEY, name TEXT, repository_scope TEXT, revoked INTEGER, paused INTEGER, mode TEXT, config_revision INTEGER, applied_revision INTEGER);`);
-  const check = (provider, idle = false) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-readiness.cjs', ...(provider ? [provider] : []), ...(idle ? ['--allow-idle-workers'] : [])], {env:{...process.env,DB_PATH:file},encoding:'utf8'});
-  const providerState = (operation, argument) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-provider-state.cjs', operation, argument], {env:{...process.env,DB_PATH:file},encoding:'utf8'});
-  assert.equal(check().status,0);
+    CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);
+    CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, repository_scope TEXT, revoked BIGINT, paused BIGINT, mode TEXT, config_revision BIGINT, applied_revision BIGINT);`);
+  const check = (provider, idle = false) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-readiness.cjs', ...(provider ? [provider] : []), ...(idle ? ['--allow-idle-workers'] : [])], {env:{...process.env,MOONHUB_POSTGRES_CONFIG:config},encoding:'utf8'});
+  const providerState = (operation, argument) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-provider-state.cjs', operation, argument], {env:{...process.env,MOONHUB_POSTGRES_CONFIG:config},encoding:'utf8'});
+  const initial = check();
+  assert.equal(initial.status,0,initial.stderr);
   db.exec("INSERT INTO pipeline_job_attempt VALUES('running')");
   assert.notEqual(check().status,0,'upgrade allowed an active task');
   db.exec("UPDATE pipeline_job_attempt SET status='completed'; INSERT INTO pipeline_worker VALUES('ready',1)");
   assert.notEqual(check().status,0,'upgrade allowed a worker to claim during backup');
   db.exec("UPDATE pipeline_worker SET state='drained'");
-  assert.equal(check().status,0);
+  const drained = check();
+  assert.equal(drained.status,0,drained.stderr);
   db.exec("INSERT INTO pipeline_provider VALUES(1,'asg','selected',0,0,'asg',1,1)");
   assert.notEqual(check('asg').status,0,'upgrade allowed restricted production scope');
   assert.notEqual(providerState('pause','asg').status,0);
@@ -110,7 +113,7 @@ e['MOONHUB_SPOT_ASG']='spot'; assert '--spot-asg' in m.render(e)
   fs.writeFileSync(path.join(fixture,'deploy/production.sh'), fs.readFileSync('deploy/production.sh','utf8')
     .replaceAll('/etc/systemd/system/',installed+'/')
     .replaceAll('/usr/local/bin/moonhub-runner',installedBinary));
-  for (const name of ['build-production-images.sh','production-provider-state.cjs','production-readiness.cjs','controller-unit.py','production-dind-state.cjs','production-dind.sh','production-dind-release.py']) {
+  for (const name of ['build-production-images.sh','postgres-client.cjs','production-provider-state.cjs','production-readiness.cjs','controller-unit.py','production-dind-state.cjs','production-dind.sh','production-dind-release.py']) {
     fs.writeFileSync(path.join(fixture,'deploy',name),fs.readFileSync('deploy/'+name,'utf8').replaceAll('/etc/systemd/system/',installed+'/'));
   }
   fs.mkdirSync(path.join(fixture,'scripts'),{recursive:true});
@@ -130,14 +133,14 @@ if sys.argv[1] == 'prune':
     assert sys.argv[sys.argv.index('--startup')+1] == json.loads((state / 'current-release.json').read_text())['after']['config']['runner_image']
 `);
   fs.writeFileSync(path.join(fixture,'deploy/deploy.sh'),`#!${process.execPath}
-const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite');
+const fs=require('node:fs'),{PostgresFixture}=require(${postgresFixture});
 if(process.argv[2]==='status')process.exit(0);
 if(process.argv[2]==='check-oidc'){
  fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['oidc-preflight'])+String.fromCharCode(10));
  process.exit(process.env.TEST_OIDC_FAIL==='1'?9:0);
 }
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['web-upgrade'])+String.fromCharCode(10));
-const db=new DatabaseSync(process.env.TEST_DB);
+const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);
 require('node:assert/strict').equal(db.prepare('SELECT COUNT(*) AS count FROM pipeline_provider WHERE paused=0').get().count,0);
 db.close();
 if(process.env.TEST_WEB_FAIL==='1')process.exit(9);
@@ -208,7 +211,7 @@ else if(a[0]==='push') {
 else if(a[0]==='exec' && a.includes('node')){
  const at=a.indexOf('node');
  if(a.includes('restore') && process.env.TEST_RESTORE_FAIL==='1')process.exit(8);
- const r=spawnSync(process.execPath,a.slice(at+1),{input:fs.readFileSync(0),env:{...process.env,DB_PATH:process.env.TEST_DB}});
+ const r=spawnSync(process.execPath,a.slice(at+1),{input:fs.readFileSync(0)});
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exit(r.status ?? 1);
 }
 else if(a[0]==='buildx' && a[1]==='bake'){
@@ -241,11 +244,11 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 90000000
   assert.ok(!calls.some(a=>a[0]==='compose'),'build touched application services');
   const create=calls.find(a=>a[0]==='run');assert.ok(create.includes('--cpus') && create.includes('4g') && create.includes('512'));
   built=runBuild(false);assert.equal(built.status,0,built.stderr);
-  const upgradeFile=path.join(root,'upgrade.db');
-  const upgradeDb=new DatabaseSync(upgradeFile);
+  const upgradeConfig=createTestDatabase();
+  const upgradeDb=new PostgresFixture(upgradeConfig);
   upgradeDb.exec(`CREATE TABLE pipeline_job_attempt(status TEXT);
-    CREATE TABLE pipeline_worker(state TEXT,provider_id INTEGER);
-    CREATE TABLE pipeline_provider(id INTEGER PRIMARY KEY,name TEXT,repository_scope TEXT,revoked INTEGER,paused INTEGER,mode TEXT,config_revision INTEGER,applied_revision INTEGER);
+    CREATE TABLE pipeline_worker(state TEXT,provider_id BIGINT);
+    CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,repository_scope TEXT,revoked BIGINT,paused BIGINT,mode TEXT,config_revision BIGINT,applied_revision BIGINT);
     INSERT INTO pipeline_provider VALUES(1,'asg','all',0,0,'asg',1,1),(2,'dind','all',0,0,'docker',1,1);
     INSERT INTO pipeline_worker VALUES('ready',1),('ready',2);`);
   const serviceState=path.join(root,'service-active');
@@ -254,7 +257,8 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 90000000
   fs.writeFileSync(path.join(controllerState,'registered.json'),'{}');
   fs.writeFileSync(installedBinary,'controller');
   const upgradeEnv={...process.env,PATH:path.join(root,'bin')+':'+process.env.PATH,
-    TEST_DB:upgradeFile,TEST_LOG:log,TEST_BUILT:marker,TEST_REVISION:revision,TEST_SERVICE_STATE:serviceState,
+    NODE_PATH:path.resolve(__dirname,'../deploy/node_modules'),
+    MOONHUB_POSTGRES_CONFIG:upgradeConfig,TEST_LOG:log,TEST_BUILT:marker,TEST_REVISION:revision,TEST_SERVICE_STATE:serviceState,
     MOONHUB_PRODUCTION_LOCK_DIR:path.join(root,'lock'),MOONHUB_BACKUP_DIR:path.join(root,'backups'),
     MOONHUB_AWS_CLI:path.join(root,'bin/aws'),MOONHUB_CONTROLLER_STATE_DIR:controllerState,
     MOONHUB_REGISTRATION_TOKEN_FILE:path.join(root,'registration'),MOONHUB_SERVER:'https://example.invalid',
@@ -264,14 +268,14 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 90000000
   const rendered=spawnSync('python3',['deploy/controller-unit.py'],{env:upgradeEnv,encoding:'utf8'});
   assert.equal(rendered.status,0,rendered.stderr);fs.writeFileSync(installedUnit,rendered.stdout);
   fs.writeFileSync(path.join(root,'bin/systemctl'),`#!${process.execPath}
-const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite'),a=process.argv.slice(2);
+const fs=require('node:fs'),{PostgresFixture}=require(${postgresFixture}),a=process.argv.slice(2);
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['systemctl',...a])+String.fromCharCode(10));
 if(a[0]==='cat' && a[1]==='moonhub-dind-controller.service')process.exit(fs.existsSync(process.env.TEST_DIND_UNIT||'/absent-unit')?0:1);
 if(a.includes('DropInPaths'))process.exit(0);
 if(a.includes('moonhub-dind-controller.service')){
  if(a[0]==='start'){
   if(process.env.TEST_DIND_INTERRUPT==='1'){process.kill(process.ppid,'SIGKILL');process.exit(0);}
-  const db=new DatabaseSync(process.env.TEST_DB);
+  const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);
   if(process.env.TEST_DIND_NOT_READY!=='1'){
    const p=db.prepare("SELECT * FROM pipeline_provider WHERE name='dind'").get();
    const owner='controller-'+process.pid;
@@ -289,7 +293,7 @@ if(a[0]==='stop')fs.rmSync(process.env.TEST_SERVICE_STATE,{force:true});
 if(a[0]==='start'||a[0]==='restart')fs.writeFileSync(process.env.TEST_SERVICE_STATE,'active');
 `,{mode:0o755});
   fs.writeFileSync(path.join(root,'bin/aws'),`#!${process.execPath}
-const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite'),a=process.argv.slice(2);
+const fs=require('node:fs'),a=process.argv.slice(2);
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['aws',...a])+String.fromCharCode(10));
 if(a[0]==='ecr' && a[1]==='describe-images'){
  const role=a[a.indexOf('--repository-name')+1].split('/')[1];
@@ -392,9 +396,9 @@ else if(a[0]==='autoscaling'){
   upgraded=runUpgrade();assert.notEqual(upgraded.status,0);assert.equal(paused(),0);
   assert.ok(!upgraded.calls.some(a=>a[0]==='web-upgrade'),'switched while Docker cleanup was busy');
   fs.writeFileSync(path.join(root,'bin/sleep'),`#!${process.execPath}
-const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite');
+const fs=require('node:fs'),{PostgresFixture}=require(${postgresFixture});
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['wait-cleanup'])+String.fromCharCode(10));
-const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker SET state='ready'");db.close();
+const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDATE pipeline_worker SET state='ready'");db.close();
 `,{mode:0o755});
   upgraded=runUpgrade({MOONHUB_PRODUCTION_DRAIN_TIMEOUT:'5'});
   assert.equal(upgraded.status,0,upgraded.stderr);
@@ -418,20 +422,20 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   assert.ok(journals.some(n=>fs.existsSync(path.join(upgradeEnv.MOONHUB_BACKUP_DIR,n,'provider-state.json'))));
   // Reproduce the production layout: an independently installed Docker controller
   // and an enrolled provider whose saved image overrides startup defaults.
-  upgradeDb.exec(`ALTER TABLE pipeline_job_attempt ADD COLUMN provider_id INTEGER;
+  upgradeDb.exec(`ALTER TABLE pipeline_job_attempt ADD COLUMN provider_id BIGINT;
     ALTER TABLE pipeline_provider ADD COLUMN config_json TEXT;
-    ALTER TABLE pipeline_provider ADD COLUMN observed_revision INTEGER DEFAULT 1;
+    ALTER TABLE pipeline_provider ADD COLUMN observed_revision BIGINT DEFAULT 1;
     ALTER TABLE pipeline_provider ADD COLUMN controller_id TEXT DEFAULT 'previous-controller';
-    ALTER TABLE pipeline_provider ADD COLUMN controller_until_ms INTEGER DEFAULT 0;
+    ALTER TABLE pipeline_provider ADD COLUMN controller_until_ms BIGINT DEFAULT 0;
     ALTER TABLE pipeline_provider ADD COLUMN control_status TEXT DEFAULT 'applied';
     ALTER TABLE pipeline_worker ADD COLUMN worker_key TEXT;
-    ALTER TABLE pipeline_worker ADD COLUMN applied_revision INTEGER DEFAULT 1;
-    ALTER TABLE pipeline_worker ADD COLUMN draining INTEGER DEFAULT 0;
-    ALTER TABLE pipeline_worker ADD COLUMN last_seen_ms INTEGER DEFAULT 0;
-    ALTER TABLE pipeline_worker ADD COLUMN environment_protocol INTEGER DEFAULT 2;
+    ALTER TABLE pipeline_worker ADD COLUMN applied_revision BIGINT DEFAULT 1;
+    ALTER TABLE pipeline_worker ADD COLUMN draining BIGINT DEFAULT 0;
+    ALTER TABLE pipeline_worker ADD COLUMN last_seen_ms BIGINT DEFAULT 0;
+    ALTER TABLE pipeline_worker ADD COLUMN environment_protocol BIGINT DEFAULT 2;
     ALTER TABLE pipeline_worker ADD COLUMN prepared_environments_json TEXT DEFAULT '[]';
-    ALTER TABLE pipeline_provider ADD COLUMN environment_protocol INTEGER DEFAULT 2;
-    CREATE TABLE pipeline_provider_environment(id INTEGER PRIMARY KEY,provider_id INTEGER,name TEXT,environment_json TEXT,labels_json TEXT,is_default INTEGER,ordinal INTEGER,current_environment_id INTEGER,release_json TEXT);
+    ALTER TABLE pipeline_provider ADD COLUMN environment_protocol BIGINT DEFAULT 2;
+    CREATE TABLE pipeline_provider_environment(id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,provider_id BIGINT,name TEXT,environment_json TEXT,labels_json TEXT,is_default BIGINT,ordinal BIGINT,current_environment_id BIGINT,release_json TEXT);
     UPDATE pipeline_provider SET config_json='{"runner_image":"moonhub-runner:old","cpus":"2","memory_mib":"3584"}',paused=0;
     UPDATE pipeline_worker SET state='ready' WHERE provider_id=2;`);
   const dindDirectory=path.join(root,'dind');fs.mkdirSync(dindDirectory);
@@ -530,12 +534,12 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   fs.writeFileSync(dindBinary,'stale-controller');
   assert.notEqual(status().status,0,'status missed an independent controller left on the old release');
   fs.writeFileSync(dindBinary,'changed');
-  upgradeDb.prepare("UPDATE pipeline_provider SET config_json=json_set(config_json,'$.runner_image','runner:obsolete') WHERE id=2").run();
+  upgradeDb.prepare("UPDATE pipeline_provider SET config_json=jsonb_set(config_json::jsonb,'{runner_image}',to_jsonb('runner:obsolete'::text))::text WHERE id=2").run();
   assert.notEqual(status().status,0,'status missed an obsolete saved provider image');
   // CI batches must run the same independent-DinD switch, including named
   // variants, fixed bindings, recovery, and acknowledgements from the new worker.
   upgradeDb.prepare('UPDATE pipeline_provider SET config_json=?,paused=0 WHERE id=2').run(JSON.stringify(dindConfig));
-  upgradeDb.exec("CREATE TABLE pipeline_provider_label(provider_id INTEGER,label TEXT); INSERT INTO pipeline_provider_label VALUES(2,'linux')");
+  upgradeDb.exec("CREATE TABLE pipeline_provider_label(provider_id BIGINT,label TEXT); INSERT INTO pipeline_provider_label VALUES(2,'linux')");
   const named=['debian-12','ubuntu-22.04','ubuntu-24.04','ubuntu-24.04'].map((selector,index)=>({
     id:String(101+index),name:index===3?'fixed':selector,selector,architecture:'x64',labels:[],image:'registry.example/runner@sha256:'+String(index+5).repeat(64),
   }));

@@ -4,17 +4,23 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {spawnSync}=require('node:child_process');
-const {DatabaseSync}=require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+
+function initializeSchema(db) {
+  for (const file of ['functions.sql', 'tables.sql', 'constraints.sql', 'triggers.sql',
+    '076_merge_queue.sql', '076_merge_queue_constraints.sql']) {
+    db.exec(fs.readFileSync(path.resolve(__dirname, '../db/postgres', file), 'utf8'));
+  }
+}
 
 function fixture(run) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'moonhub-managed-dind-'));
-  const file=path.join(root,'db');const db=new DatabaseSync(file);
+  const config=createTestDatabase();const db=new PostgresFixture(config);
   const definition=(name,selector,digest='a')=>({name,selector,architecture:'x64',image:'registry.example/runner@sha256:'+digest.repeat(64),labels:[]});
-  const execute=(...args)=>spawnSync(process.execPath,['--no-warnings','deploy/production-dind-state.cjs',...args],{env:{...process.env,DB_PATH:file},encoding:'utf8'});
+  const execute=(...args)=>spawnSync(process.execPath,['--no-warnings','deploy/production-dind-state.cjs',...args],{env:{...process.env,MOONHUB_POSTGRES_CONFIG:config},encoding:'utf8'});
   const command=(...args)=>{const result=execute(...args);assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
   try {
-    db.exec('PRAGMA foreign_keys=ON');db.exec(fs.readFileSync('db/base.sql','utf8'));
-    for(const name of fs.readdirSync('db/migrations').filter(name=>name.endsWith('.sql')).sort())db.exec(fs.readFileSync('db/migrations/'+name,'utf8'));
+    initializeSchema(db);
     db.exec(`INSERT INTO pipeline_provider(id,name,token_hash,mode,config_json,config_revision,environment_protocol,repository_scope) VALUES(1,'dind','private','docker','{"runner_image":"runner:old","memory_mib":"3584"}',2,2,'all'),(2,'unrelated','private2','docker','{}',1,1,'all');
       INSERT INTO pipeline_provider_label VALUES(1,'linux');`);
     const values=[definition('debian','debian-12'),definition('ubuntu22','ubuntu-22.04'),definition('ubuntu24','ubuntu-24.04'),definition('fixed','ubuntu-24.04','f')];
@@ -34,13 +40,13 @@ function fixture(run) {
 }
 
 test('managed preflight requires explicit provider identity and matching x64 declarations',()=>fixture(({db,command,execute,policy})=>{
-  const before=db.prepare('SELECT * FROM pipeline_provider').all();
+  const before=db.prepare('SELECT * FROM pipeline_provider ORDER BY id').all();
   assert.notEqual(execute('preflight','dind','null').status,0);
   assert.equal(JSON.parse(command('preflight','dind',JSON.stringify({...policy,environments:[]}))).managed.length,0);
   for(const invalid of [{...policy,provider:{id:'2',name:'dind'}},{...policy,provider:{id:'1',name:'other'}},{...policy,environments:[{name:'debian',selector:'ubuntu-24.04',architecture:'x64'}]},{...policy,environments:[policy.environments[0],policy.environments[0]]}])assert.notEqual(execute('preflight','dind',JSON.stringify(invalid)).status,0);
-  db.exec(`UPDATE pipeline_provider_environment SET environment_json=json_set(environment_json,'$.architecture','arm64') WHERE name='debian'`);
+  db.exec(`UPDATE pipeline_provider_environment SET environment_json=jsonb_set(environment_json::jsonb,'{architecture}',to_jsonb('arm64'::text))::text WHERE name='debian'`);
   assert.notEqual(execute('preflight','dind',JSON.stringify({...policy,environments:[{name:'debian',selector:'debian-12',architecture:'arm64'}]})).status,0);
-  assert.deepEqual(db.prepare('SELECT * FROM pipeline_provider').all(),before,'read-only policy inspection mutated provider state');
+  assert.deepEqual(db.prepare('SELECT * FROM pipeline_provider ORDER BY id').all(),before,'read-only policy inspection mutated provider state');
 }));
 
 test('one transaction updates all managed variants and preserves fixed environments, IDs and authorization',()=>fixture(({db,command,journal,provider})=>{
@@ -65,10 +71,13 @@ test('one transaction updates all managed variants and preserves fixed environme
 
 test('failed update rolls back every binding and history insert',()=>fixture(({db,execute,journal,provider})=>{
   const saved=journal();db.exec(`UPDATE pipeline_provider SET paused=1 WHERE id=1;
-    CREATE TRIGGER fail_second_variant BEFORE UPDATE ON pipeline_provider_environment WHEN OLD.name='ubuntu22' BEGIN SELECT RAISE(ABORT,'injected transaction failure'); END;`);
-  const before=db.prepare('SELECT * FROM pipeline_provider_environment').all();
-  assert.notEqual(execute('switch-release','dind',JSON.stringify(saved)).status,0);
-  assert.deepEqual(db.prepare('SELECT * FROM pipeline_provider_environment').all(),before);assert.equal(provider().config_revision,2);
+    ALTER TABLE pipeline_provider_environment ADD CONSTRAINT fail_second_variant
+      CHECK (name <> 'ubuntu22' OR current_environment_id IS NOT NULL) NOT VALID;`);
+  const before=db.prepare('SELECT * FROM pipeline_provider_environment ORDER BY id').all();
+  const result=execute('switch-release','dind',JSON.stringify(saved));
+  assert.notEqual(result.status,0);
+  assert.match(result.stderr,/fail_second_variant/);
+  assert.deepEqual(db.prepare('SELECT * FROM pipeline_provider_environment ORDER BY id').all(),before);assert.equal(provider().config_revision,2);
 }));
 
 test('concurrent configuration, identity or authorization edits prevent switch and automatic recovery',()=>fixture(({db,execute,journal})=>{
@@ -85,21 +94,19 @@ test('release verification requires every named binding and acknowledged readine
   db.prepare("UPDATE pipeline_provider SET observed_revision=3,applied_revision=3,control_status='applied',controller_id='new',controller_until_ms=? WHERE id=1").run(Date.now()+60000);
   db.prepare("INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,applied_revision,last_seen_ms,idle_since_ms,environment_protocol,prepared_environments_json) VALUES(1,'docker-new','worker-private','ready',3,?,0,2,?)").run(Date.now(),JSON.stringify(saved.after.environments.map(e=>e.id)));
   command('verify-release','dind',JSON.stringify(saved),'old');
-  db.exec(`UPDATE pipeline_provider_environment SET environment_json=json_set(environment_json,'$.image','stale:named') WHERE name='ubuntu22' AND current_environment_id IS NULL`);
+  db.exec(`UPDATE pipeline_provider_environment SET environment_json=jsonb_set(environment_json::jsonb,'{image}',to_jsonb('stale:named'::text))::text WHERE name='ubuntu22' AND current_environment_id IS NULL`);
   assert.notEqual(execute('verify-release','dind',JSON.stringify(saved),'old').status,0,'correct default hid stale named environment');
 }));
 
-test('schema 65 migration preserves IDs and order, caps current profiles and keeps immutable history outside the cap',()=>{
-  const db=new DatabaseSync(':memory:');
+test('current profiles retain IDs and order while immutable history stays outside the cap',()=>{
+  const db=new PostgresFixture(createTestDatabase());
   try {
-    db.exec('PRAGMA foreign_keys=ON');db.exec(fs.readFileSync('db/base.sql','utf8'));
-    const migrations=fs.readdirSync('db/migrations').filter(name=>name.endsWith('.sql')).sort();
-    for(const name of migrations.filter(name=>Number(name.slice(0,3))<=65))db.exec(fs.readFileSync('db/migrations/'+name,'utf8'));
+    initializeSchema(db);
     db.exec(`INSERT INTO pipeline_provider(id,name,token_hash) VALUES(1,'retained','private');
-      INSERT INTO pipeline_provider_environment(id,provider_id,name,environment_json,labels_json,is_default) VALUES(21,1,'first','{"name":"first","image":"old"}','[]',1),(33,1,'second','{"name":"second","image":"fixed"}','[]',0);
-      PRAGMA user_version=65; BEGIN IMMEDIATE;`);
-    for(const name of migrations.filter(name=>Number(name.slice(0,3))>65))db.exec(fs.readFileSync('db/migrations/'+name,'utf8'));
-    db.exec('PRAGMA user_version=68;COMMIT;');
+      INSERT INTO pipeline_provider_environment(id,provider_id,name,environment_json,labels_json,is_default,ordinal)
+        VALUES (21,1,'first','{"name":"first","image":"old"}','[]',1,0),
+               (33,1,'second','{"name":"second","image":"fixed"}','[]',0,1);
+      SELECT setval(pg_get_serial_sequence('pipeline_provider_environment','id'),33);`);
     assert.deepEqual(db.prepare('SELECT id,ordinal FROM pipeline_provider_environment ORDER BY ordinal').all().map(row=>({...row})),[{id:21,ordinal:0},{id:33,ordinal:1}]);
     const history=db.prepare("INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,current_environment_id) VALUES(1,'first','{}','[]',0,21)");
     for(let index=0;index<20;index++)history.run();
@@ -108,7 +115,8 @@ test('schema 65 migration preserves IDs and order, caps current profiles and kee
     assert.throws(()=>db.exec("UPDATE pipeline_provider_environment SET environment_json='{}' WHERE current_environment_id=21"),/immutable/);
     db.exec('DELETE FROM pipeline_provider_environment WHERE id=21');
     assert.equal(db.prepare('SELECT count(*) AS n FROM pipeline_provider_environment WHERE current_environment_id=21').get().n,0,'deleted identity retained history execution');
-    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM pipeline_provider_environment').get().n,7,
+      'deleting a profile removed other current profiles');
   }finally{db.close();}
 });
 

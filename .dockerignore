@@ -11,6 +11,8 @@ js/src/icons.generated.css
 **/*.tsbuildinfo
 .env
 .env.*
+**/postgres.json
+**/test-postgres.json
 **/*.db
 **/*.db-*
 deploy/secrets

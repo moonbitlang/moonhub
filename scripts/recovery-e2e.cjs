@@ -18,7 +18,9 @@ const sourceSsh = process.env.MOONHUB_RECOVERY_SOURCE_SSH || '12226';
 const targetPort = process.env.MOONHUB_RECOVERY_TARGET_PORT || '18085';
 const targetSsh = process.env.MOONHUB_RECOVERY_TARGET_SSH || '12227';
 const targetProject = project + '-restored';
+const { startPostgres, dumpPostgres } = require('./fixtures/docker-postgres.cjs');
 const settings = {
+  MOONHUB_POSTGRES_CONFIG_DIR: startPostgres(output, project),
   MOONHUB_COMPOSE_PROJECT_NAME: project, MOONHUB_ENABLE_PIPELINES: '1', MOONHUB_BUILD_IMAGES: '0',
   MOONHUB_IMAGE: process.env.MOONHUB_IMAGE || 'moonhub:acceptance',
   MOONHUB_PROVIDER_IMAGE: process.env.MOONHUB_PROVIDER_IMAGE || 'moonhub-provider:acceptance',
@@ -33,7 +35,7 @@ const settings = {
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const settingsFile = path.join(output, 'deploy.env');
 fs.writeFileSync(settingsFile, Object.entries(settings).map(([k, v]) => `${k}=${quote(v)}`).join('\n') + '\n', { mode: 0o600 });
-const env = { ...process.env, ...settings, MOONHUB_DEPLOY_ENV_FILE: settingsFile };
+const env = { ...process.env, ...settings, MOONHUB_DATA_VOLUME: '', MOONHUB_SSH_KEYS_VOLUME: '', MOONHUB_DEPLOY_ENV_FILE: settingsFile };
 const run = (cmd, args, options = {}) => execFileSync(cmd, args, { cwd: root, env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 180000, ...options }).trim();
 const long = (cmd, args, options = {}) => new Promise((resolve, reject) => {
   const child = spawn(cmd, args, { cwd: root, env, stdio: 'inherit', ...options });
@@ -112,11 +114,14 @@ async function main() {
   const pipelineRoute = await pipeline();
   await delay(1500);
   compose(['stop', 'pipeline-provider', 'web', 'ssh']);
+  const dump = path.join(output, 'moonhub.dump');
+  dumpPostgres(settings.MOONHUB_POSTGRES_CONFIG_DIR, dump);
   await long('bash', ['deploy/deploy.sh', 'backup']);
   const bundle = path.join(settings.MOONHUB_BACKUP_DIR, fs.readdirSync(settings.MOONHUB_BACKUP_DIR).find(name => !name.startsWith('.')));
   compose(['stop', 'pipeline-docker']);
+  const recoveredPg = startPostgres(output, targetProject, { dump });
   // No checkout, Git, source service or registry is used by this entry point.
-  await long('bash', [path.join(bundle, 'recovery.sh'), 'restore', bundle, '--project', targetProject,
+  await long('bash', [path.join(bundle, 'recovery.sh'), 'restore', bundle, '--postgres-config-dir', recoveredPg, '--project', targetProject,
     '--http-port', targetPort, '--ssh-port', targetSsh, '--pipeline-prefix', process.env.MOONHUB_RECOVERY_TARGET_PREFIX || '172.30.95'], { cwd: output });
   const state = path.join(settings.MOONHUB_RECOVERY_STATE_DIR, fs.readdirSync(settings.MOONHUB_RECOVERY_STATE_DIR)[0]);
   const recoveredArgs = ['compose', '--env-file', '/dev/null', '-p', targetProject, '-f', path.join(state, 'compose.json')];
@@ -142,11 +147,12 @@ async function main() {
   }
   fs.unlinkSync(path.join(corrupt, 'data.tar')); fs.writeFileSync(path.join(corrupt, 'data.tar'), 'corrupt');
   const before = recovered(['ps', '-q', 'web']);
-  await assert.rejects(long('bash', [path.join(bundle, 'recovery.sh'), 'restore', corrupt, '--replace', '--project', targetProject,
+  await assert.rejects(long('bash', [path.join(bundle, 'recovery.sh'), 'restore', corrupt, '--postgres-config-dir', recoveredPg, '--replace', '--project', targetProject,
     '--http-port', targetPort, '--ssh-port', targetSsh, '--pipeline-prefix', process.env.MOONHUB_RECOVERY_TARGET_PREFIX || '172.30.95'], { cwd: output }));
   assert.equal(recovered(['ps', '-q', 'web']), before);
   await delay(1500);
-  await long('bash', [path.join(bundle, 'recovery.sh'), 'restore', bundle, '--replace', '--project', targetProject,
+  const rollbackPg = startPostgres(output, targetProject, { dump, createNetwork: false });
+  await long('bash', [path.join(bundle, 'recovery.sh'), 'restore', bundle, '--postgres-config-dir', rollbackPg, '--replace', '--project', targetProject,
     '--http-port', targetPort, '--ssh-port', targetSsh, '--pipeline-prefix', process.env.MOONHUB_RECOVERY_TARGET_PREFIX || '172.30.95'], { cwd: output });
   await login();
   assert.equal((await http(newRun)).status, 404, 'rollback retained data newer than the snapshot');

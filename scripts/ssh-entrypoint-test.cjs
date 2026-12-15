@@ -12,6 +12,8 @@ test('SSH entrypoint validates deployment limits before writing its private runt
     // Redirect container-only paths into this fixture. Execute the actual shell
     // validation and config generation; only the final sshd invocation is a stub.
     const paths = new Map([
+      ['/run/moonhub/', path.join(temp, 'postgres') + '/'],
+      ['/run/secrets/moonhub-postgres', path.join(temp, 'secret')],
       ['/run/sshd', path.join(temp, 'run/sshd')],
       ['/run/moonhub-sshd', path.join(temp, 'runtime')],
       ['/var/lib/moonhub/ssh', path.join(temp, 'keys')],
@@ -20,6 +22,9 @@ test('SSH entrypoint validates deployment limits before writing its private runt
     ]);
     let source = fs.readFileSync(path.join(root, 'deploy/entrypoint.sh'), 'utf8');
     for (const [original, replacement] of paths) source = source.replaceAll(original, replacement);
+    source = source.replaceAll('-o git -g git ', '').replaceAll(' /run/moonhub\n', ' ' + path.join(temp, 'postgres') + '\n');
+    fs.mkdirSync(path.join(temp, 'secret'));
+    fs.writeFileSync(path.join(temp, 'secret/postgres.json'), '{}');
     const script = path.join(temp, 'entrypoint');
     fs.writeFileSync(script, source);
     fs.mkdirSync(path.join(temp, 'keys'));
@@ -27,7 +32,7 @@ test('SSH entrypoint validates deployment limits before writing its private runt
     const staticConfig = fs.readFileSync(path.join(root, 'deploy/sshd_config'), 'utf8');
     fs.writeFileSync(path.join(temp, 'static-config'), staticConfig);
     const config = path.join(temp, 'runtime/sshd_config');
-    const env = { ...process.env };
+    const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: path.join(temp, 'postgres/postgres.json') };
     const idle = 'MOONHUB_SSH_READ_IDLE_TIMEOUT_SECONDS', maximum = 'MOONHUB_SSH_READ_MAX_SECONDS';
     delete env[idle]; delete env[maximum];
     // The stub accepts both `-t -f path` and `-D -e -f path` invocations.
@@ -45,7 +50,7 @@ test('SSH entrypoint validates deployment limits before writing its private runt
       // settings and the two runtime limits together on the first and only one.
       const directives = text.split('\n').filter(line => line.startsWith('SetEnv '));
       assert.deepEqual(directives, [
-        `SetEnv DB_PATH=/data/moonhub.db MOONHUB_REPO_ROOT=/data/repos MOONHUB_GIT=/usr/bin/git ${idle}=${expectedIdle} ${maximum}=${expectedMax}`,
+        `SetEnv MOONHUB_POSTGRES_CONFIG=/run/moonhub/postgres.json MOONHUB_REPO_ROOT=/data/repos MOONHUB_GIT=/usr/bin/git ${idle}=${expectedIdle} ${maximum}=${expectedMax}`,
       ]);
       assert.equal(text.replace(directives[0], staticConfig.split('\n').find(line => line.startsWith('SetEnv '))), staticConfig);
       assert.deepEqual(text.split('\n').filter(line => line.startsWith('AcceptEnv ')), ['AcceptEnv GIT_PROTOCOL']);

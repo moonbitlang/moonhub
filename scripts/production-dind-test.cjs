@@ -1,10 +1,7 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const {spawnSync} = require('node:child_process');
-const {DatabaseSync} = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 
 test('DinD image retention survives repeated releases, retries and bounded storage', () => {
   const result=spawnSync('python3',['scripts/production-dind-images-test.py'],{encoding:'utf8'});
@@ -12,19 +9,18 @@ test('DinD image retention survives repeated releases, retries and bounded stora
 });
 
 function fixture(run) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(),'moonhub-dind-state-'));
-  const file = path.join(root,'test.db');
-  const db = new DatabaseSync(file);
+  const config = createTestDatabase();
+  const db = new PostgresFixture(config);
   try {
-    db.exec(`CREATE TABLE pipeline_provider(id INTEGER PRIMARY KEY,name TEXT,mode TEXT,revoked INTEGER,paused INTEGER,config_json TEXT,config_revision INTEGER,observed_revision INTEGER,applied_revision INTEGER,control_status TEXT,controller_id TEXT,controller_until_ms INTEGER);
-      CREATE TABLE pipeline_worker(provider_id INTEGER,state TEXT,draining INTEGER,worker_key TEXT,applied_revision INTEGER,last_seen_ms INTEGER);
-      CREATE TABLE pipeline_job_attempt(provider_id INTEGER,status TEXT);
+    db.exec(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,mode TEXT,revoked BIGINT,paused BIGINT,config_json TEXT,config_revision BIGINT,observed_revision BIGINT,applied_revision BIGINT,control_status TEXT,controller_id TEXT,controller_until_ms BIGINT);
+      CREATE TABLE pipeline_worker(provider_id BIGINT,state TEXT,draining BIGINT,worker_key TEXT,applied_revision BIGINT,last_seen_ms BIGINT);
+      CREATE TABLE pipeline_job_attempt(provider_id BIGINT,status TEXT);
       INSERT INTO pipeline_provider VALUES(1,'dind','docker',0,1,'{"runner_image":"runner:old","cpus":"2","memory_mib":"3584"}',2,2,2,'applied','old',0);
       INSERT INTO pipeline_worker VALUES(1,'ready',0,'docker-old',2,0);`);
-    const command = (...args) => spawnSync(process.execPath,['--no-warnings','deploy/production-dind-state.cjs',...args],{encoding:'utf8',env:{...process.env,DB_PATH:file}});
+    const command = (...args) => spawnSync(process.execPath,['--no-warnings','deploy/production-dind-state.cjs',...args],{encoding:'utf8',env:{...process.env,MOONHUB_POSTGRES_CONFIG:config}});
     const provider = () => db.prepare('SELECT * FROM pipeline_provider').get();
     run({db,command,provider});
-  } finally {db.close();fs.rmSync(root,{recursive:true,force:true});}
+  } finally {db.close();}
 }
 
 test('stopped worker retirement requires paused claims and no active attempt', () => fixture(({db,command}) => {
@@ -55,12 +51,12 @@ test('image upgrade and recovery preserve settings and monotonically advance rev
   assert.deepEqual(JSON.parse(provider().config_json),{runner_image:'runner:new',cpus:'2',memory_mib:'3584'});
   assert.equal(provider().config_revision,3);assert.equal(provider().control_status,'pending');
   assert.equal(command('image','dind','runner:new').status,0);assert.equal(provider().config_revision,3);
-  db.exec(`UPDATE pipeline_provider SET config_json=json_set(config_json,'$.memory_mib','4096')`);
+  db.exec(`UPDATE pipeline_provider SET config_json=jsonb_set(config_json::jsonb,'{memory_mib}',to_jsonb('4096'::text))::text`);
   assert.equal(command('restore-image','dind',journal).status,0);
   assert.deepEqual(JSON.parse(provider().config_json),{runner_image:'runner:old',cpus:'2',memory_mib:'4096'});
   assert.equal(provider().config_revision,4);
   assert.equal(command('restore-image','dind',journal).status,0);assert.equal(provider().config_revision,4);
-  db.exec(`UPDATE pipeline_provider SET config_json=json_set(config_json,'$.runner_image','operator:changed')`);
+  db.exec(`UPDATE pipeline_provider SET config_json=jsonb_set(config_json::jsonb,'{runner_image}',to_jsonb('operator:changed'::text))::text`);
   assert.notEqual(command('restore-image','dind',journal).status,0,'overwrote an operator image edit');
 }));
 

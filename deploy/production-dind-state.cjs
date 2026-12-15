@@ -1,8 +1,7 @@
 // Host deployment owns the stopped local controller; never read its credentials.
 const fs = require('node:fs');
-const { DatabaseSync } = require('node:sqlite');
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
-const postgres = config && require(require('node:path').resolve(__dirname,
+const { openDeploymentPostgres } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
 async function main() {
   let db;
@@ -10,9 +9,8 @@ async function main() {
     const [operation, name, argument, previousController] = process.argv.slice(2);
     const managedRead = ['inventory','preflight','verify-release','verify-recovery','recovery-check'].includes(operation);
     const readOnly = managedRead || operation === 'verify' || operation === 'current-image';
-    db = postgres ? await postgres.openDeploymentPostgres(config, readOnly)
-      : new DatabaseSync(process.env.DB_PATH || '/data/moonhub.db', {readOnly, timeout:5000});
-    await db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+    db = await openDeploymentPostgres(config, readOnly);
+    await db.exec(readOnly ? 'BEGIN' : 'BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
     if (operation === 'pause-recovery') {
       const saved = JSON.parse(argument);
       if (saved?.format !== 2 || !/^[1-9][0-9]*$/.test(saved.before?.id || '')) throw new Error('Invalid recovery provider identity');
@@ -28,7 +26,7 @@ async function main() {
       const active = (await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE provider_id=? AND status<>'completed'").get(provider.id)).count;
       if (active) throw new Error('Active Docker attempts prevent controller replacement');
     };
-    const columns = (await db.prepare(postgres ? "SELECT column_name AS name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='pipeline_provider_environment'" : 'PRAGMA table_info(pipeline_provider_environment)').all()).map(row => row.name);
+    const columns = (await db.prepare("SELECT column_name AS name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='pipeline_provider_environment'").all()).map(row => row.name);
     const hasHistory = columns.includes('current_environment_id');
     const environments = async () => columns.length ? (await db.prepare('SELECT * FROM pipeline_provider_environment WHERE provider_id=?' + (hasHistory ? ' AND current_environment_id IS NULL ORDER BY ordinal,id' : ' ORDER BY id')).all(provider.id)).map((row,index) => ({
       id:String(row.id), name:row.name, environment:JSON.parse(row.environment_json), labels_json:row.labels_json,
@@ -38,9 +36,7 @@ async function main() {
       const tables = ['pipeline_provider_label','pipeline_provider_repository','pipeline_runner_group_provider'];
       const entries = [];
       for (const table of tables) {
-        const exists = await db.prepare(postgres
-          ? 'SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=?'
-          : "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table);
+        const exists = await db.prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=?').get(table);
         const order = table === 'pipeline_provider_label' ? 'label' : table === 'pipeline_provider_repository' ? 'repository_id' : 'group_id';
         const rows = exists ? await db.prepare('SELECT * FROM ' + table + ' WHERE provider_id=? ORDER BY ' + order).all(provider.id) : [];
         entries.push([table, rows]);

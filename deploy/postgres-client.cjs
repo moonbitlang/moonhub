@@ -2,8 +2,13 @@ const { readFileSync } = require('node:fs');
 const { Client } = require('pg');
 
 async function openPostgres(configPath, { statementTimeout = 15000 } = {}) {
+  if (!configPath) throw new Error('MOONHUB_POSTGRES_CONFIG is required');
   const config = JSON.parse(readFileSync(configPath, 'utf8'));
+  if (config.schema != null && (typeof config.schema !== 'string' || !/^[a-z_][a-z0-9_]{0,62}$/.test(config.schema))) {
+    throw new Error('Invalid PostgreSQL schema name');
+  }
   const client = new Client({
+    options: config.schema ? '-c search_path=' + config.schema : undefined,
     host: config.host,
     port: config.port ?? 5432,
     user: config.user,
@@ -30,11 +35,7 @@ async function openDeploymentPostgres(configPath, readOnly) {
   const client = await openPostgres(configPath);
   return {
     async exec(sql) {
-      if (sql === 'BEGIN IMMEDIATE') {
-        if (readOnly) throw new Error('Cannot open a write transaction on a read-only connection');
-        await client.query('BEGIN');
-        await client.query('SELECT pg_advisory_xact_lock(6430126808)');
-      } else if (sql === 'BEGIN' && readOnly) {
+      if (sql === 'BEGIN' && readOnly) {
         await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       } else {
         await client.query(sql);

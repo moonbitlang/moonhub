@@ -1,16 +1,14 @@
 // Deployment owns the Web host, so no administrator token is needed here.
 const fs = require('node:fs');
-const { DatabaseSync } = require('node:sqlite');
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
-const postgres = config && require(require('node:path').resolve(__dirname,
+const { openDeploymentPostgres } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
 async function main() {
   let db;
   try {
     const [operation, argument] = process.argv.slice(2);
-    db = postgres ? await postgres.openDeploymentPostgres(config, false)
-      : new DatabaseSync(process.env.DB_PATH || '/data/moonhub.db', {timeout:5000});
-    await db.exec('BEGIN IMMEDIATE');
+    db = await openDeploymentPostgres(config, false);
+    await db.exec('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
     if (operation === 'pause' || operation === 'pause-all') {
       const query = db.prepare('SELECT id, name, paused, revoked, repository_scope FROM pipeline_provider WHERE name=?');
       query.setReadBigInts(true);

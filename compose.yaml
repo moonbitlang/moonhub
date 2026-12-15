@@ -9,6 +9,7 @@ services:
     ports:
       - "${MOONHUB_HTTP_BIND:-127.0.0.1}:${MOONHUB_HTTP_PORT:-8080}:8080"
     environment:
+      MOONHUB_POSTGRES_CONFIG: /run/moonhub/postgres.json
       MOONHUB_ROOT_USER: ${MOONHUB_ROOT_USER:-root}
       MOONHUB_ROOT_PASSWORD_FILE: /run/secrets/root_password
       MAIL_OUTBOX_DIR: /data/mail_outbox
@@ -25,6 +26,12 @@ services:
       MOONHUB_SSH_INTERNAL_URL: ${MOONHUB_SSH_INTERNAL_URL:-ssh://git@ssh:2222}
     volumes:
       - data:/data
+      - type: bind
+        source: ${MOONHUB_POSTGRES_CONFIG_DIR:?Set MOONHUB_POSTGRES_CONFIG_DIR}
+        target: /run/secrets/moonhub-postgres
+        read_only: true
+        bind:
+          create_host_path: false
       - ${MOONHUB_SSH_IMPORT_DIR:-./deploy/ssh-import}:/run/secrets/ssh-import:ro
     secrets:
       - root_password
@@ -41,6 +48,7 @@ services:
     command: ["ssh"]
     restart: unless-stopped
     environment:
+      MOONHUB_POSTGRES_CONFIG: /run/moonhub/postgres.json
       MOONHUB_SSH_READ_IDLE_TIMEOUT_SECONDS: ${MOONHUB_SSH_READ_IDLE_TIMEOUT_SECONDS-120}
       MOONHUB_SSH_READ_MAX_SECONDS: ${MOONHUB_SSH_READ_MAX_SECONDS-3600}
     depends_on:
@@ -50,6 +58,12 @@ services:
       - "${MOONHUB_SSH_BIND:-0.0.0.0}:${MOONHUB_SSH_PORT:-2222}:2222"
     volumes:
       - data:/data
+      - type: bind
+        source: ${MOONHUB_POSTGRES_CONFIG_DIR:?Set MOONHUB_POSTGRES_CONFIG_DIR}
+        target: /run/secrets/moonhub-postgres
+        read_only: true
+        bind:
+          create_host_path: false
       - ssh-host-keys:/var/lib/moonhub/ssh
     healthcheck:
       test: ["CMD-SHELL", "ssh-keyscan -t ed25519 -T 3 -p 2222 127.0.0.1 2>/dev/null | grep -q ssh-ed25519"]

@@ -22,6 +22,11 @@ Runner image to EC2 workers; it does not transport the source checkout.
 
 ## Existing-host setup
 
+Web and SSH require PostgreSQL 16 or later. Set `MOONHUB_POSTGRES_CONFIG_DIR`
+in `production.env` to the absolute directory containing the protected
+`postgres.json` and optional `root.crt` for the deployment. See
+[PostgreSQL setup and recovery](../db/postgres/README.md).
+
 Requirements on the Web host: Docker Engine with Buildx/Compose, Bash, Git, jq,
 Python 3, curl, OpenSSL, AWS CLI v2 and SSM Agent. Use the EC2 instance role, not
 copied personal AWS credentials. Provision dedicated ASGs, worker instance profile
@@ -267,8 +272,10 @@ docker exec -i --user git PROJECT-web-1 node --no-warnings - restore \
   < deploy/production-provider-state.cjs
 ```
 
-The existing `deploy.sh` creates a complete Web/SSH data and image backup before
-the switch. The production wrapper additionally saves the old controller unit,
+Before switching, verify that PostgreSQL has an independent recovery point
+consistent with the stopped writers. `deploy.sh` archives the Web/SSH volumes
+and images before startup. The PostgreSQL backup is managed separately.
+The production wrapper additionally saves the old controller unit,
 binary, private state directory and operator settings under a separate
 `controller-TIMESTAMP-COMMIT` backup. It preserves controller enrollment state and
 installs a systemd unit with a 65-second restart delay for the 60-second server lease.
@@ -286,10 +293,13 @@ CI workflow. Record the result with the GitHub deployment run or change PR.
 ## Rollback
 
 Pause the provider and wait for active work and both ASGs to drain to zero. Stop
-`moonhub-runner-controller.service`. Restore the matching Web/SSH bundle using
-`deploy/deploy.sh restore BACKUP --replace`. Restore the controller unit, binary,
-private state and settings from the corresponding controller backup; the Web
-database and controller token state must match. Run `systemctl daemon-reload`
+`moonhub-runner-controller.service`. Restore PostgreSQL separately into a
+dedicated database matching the Web/SSH volume backup, then run
+`deploy/deploy.sh restore BACKUP --postgres-config-dir /private/recovered/postgres --replace`.
+Update `production.env` to point future upgrades at the recovered database.
+Restore the controller unit, binary, private state and settings from the
+corresponding controller backup. The Web database and controller token state
+must match. Run `systemctl daemon-reload`
 and start the controller. Keep old ECR images and launch-template versions until
 rollback is no longer needed. Controller backups contain credentials: keep 0700
 directories and 0600 files. Web backup retention does not delete controller backups;

@@ -9,8 +9,7 @@ services:
       MOONHUB_SSH_PUBLIC_URL: ""
       MOONHUB_SSH_INTERNAL_URL: ssh://git@ssh:2222
       MOONHUB_IMPORT_TIMEOUT_SECONDS: "300"
-    volumes: !override
-      - data:/data
+    volumes:
       - ./deploy/secrets/preview-import:/run/secrets/ssh-import:ro
     healthcheck:
       interval: 2s

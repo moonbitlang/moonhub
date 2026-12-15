@@ -1,5 +1,20 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: moonhub
+      POSTGRES_PASSWORD_FILE: /run/secrets/password
+    volumes:
+      - "${MOONHUB_POSTGRES_CONFIG_DIR}/password:/run/secrets/password:ro"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "moonhub"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
   web:
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       interval: 1s
     ports: !override

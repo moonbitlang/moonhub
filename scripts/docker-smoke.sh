@@ -5,6 +5,9 @@ cd "$(dirname "$0")/.."
 repo=$PWD
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/moonhub-smoke.XXXXXXXX")
 project="moonhub-smoke-$(date +%s)-$$"
+export MOONHUB_POSTGRES_CONFIG_DIR
+MOONHUB_POSTGRES_CONFIG_DIR=$(node scripts/fixtures/docker-postgres.cjs "$tmp")
+unset MOONHUB_DATA_VOLUME MOONHUB_SSH_KEYS_VOLUME
 export MOONHUB_SMOKE_SECRET="$tmp/root_password"
 export MOONHUB_SSH_IMPORT_DIR="$tmp/ssh-import"
 export MOONHUB_OIDC_CONFIG_FILE="$tmp/workflow-oidc.json"
@@ -255,13 +258,16 @@ if grep -Eq 'Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED
 fi
 # Verify the private failure reason through the trusted container, not the UI.
 "${compose[@]}" exec -T --user git web node --no-warnings -e '
-const { DatabaseSync } = require("node:sqlite");
-const db = new DatabaseSync(process.env.DB_PATH, { readOnly: true });
-const job = db.prepare("SELECT j.last_error FROM repository_job j JOIN repository r ON r.id = j.repository_id WHERE r.name = ?").get("imported");
-if (!/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(job?.last_error || "")) {
-  throw new Error("The rejected import did not record a host-verification failure");
-}
-db.close();
+const { openDeploymentPostgres } = require("/app/deploy/postgres-client.cjs");
+(async () => {
+  const db = await openDeploymentPostgres(process.env.MOONHUB_POSTGRES_CONFIG, true);
+  try {
+    const job = await db.prepare("SELECT j.last_error FROM repository_job j JOIN repository r ON r.id = j.repository_id WHERE r.name = ?").get("imported");
+    if (!/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(job?.last_error || "")) {
+      throw new Error("The rejected import did not record a host-verification failure");
+    }
+  } finally { await db.close(); }
+})();
 '
 if git ls-remote "ssh://git@127.0.0.1:$ssh_port/smoke-team/imported.git" > "$tmp/denied" 2>&1; then
   printf '%s\n' 'An incomplete import was exposed over SSH' >&2

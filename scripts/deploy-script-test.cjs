@@ -30,6 +30,9 @@ try {
   git(['add', '.']);
   git(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'fixture']);
   fs.writeFileSync(path.join(root, 'secret'), 'a'.repeat(64), { mode: 0o600 });
+  const pgDir = path.join(root, 'bin/postgres');
+  fs.mkdirSync(pgDir);
+  fs.writeFileSync(path.join(pgDir, 'postgres.json'), JSON.stringify({host:'fixture', user:'moonhub', database:'moonhub'}));
   const log = path.join(root, 'commands.log');
   fs.copyFileSync(path.join(__dirname, 'fixtures/deploy-docker.cjs'), path.join(root, 'bin/docker'));
   fs.chmodSync(path.join(root, 'bin/docker'), 0o755);
@@ -38,6 +41,7 @@ try {
   const env = {
     ...process.env, PATH: path.join(root, 'bin') + ':' + process.env.PATH,
     TEST_LOG: log, MOONHUB_ROOT_PASSWORD_FILE: path.join(root, 'secret'),
+    MOONHUB_POSTGRES_CONFIG_DIR: pgDir,
     MOONHUB_PROVIDER_TOKEN_FILE: path.join(root, 'secret'),
     MOONHUB_DEPLOY_LOCK_DIR: path.join(root, 'lock'),
     MOONHUB_ENABLE_PIPELINES: '1', MOONHUB_PULL: '0', MOONHUB_USE_CN_MIRRORS: '',
@@ -63,7 +67,15 @@ try {
     assert.ok(line, 'provider ensure was not invoked');
     return JSON.parse(line.slice('provider-ensure-argv '.length));
   }
-  let result = run({ TEST_FAIL: 'build' });
+  let result = run({ MOONHUB_POSTGRES_CONFIG_DIR: '' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /MOONHUB_POSTGRES_CONFIG_DIR/);
+  assert.ok(!result.commands.some(line => / stop$/.test(line)));
+  result = run({ TEST_MISSING_POSTGRES: '1' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /both use PostgreSQL/);
+  assert.ok(!result.commands.some(line => / stop$/.test(line)));
+  result = run({ TEST_FAIL: 'build' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'build failure stopped services');
   result = run({ MOONHUB_SHARED_HOST: '1' });
@@ -121,7 +133,7 @@ try {
   const oidcBundle = path.join(oidcRoot, fs.readdirSync(oidcRoot).find(name => !name.startsWith('.')));
   const oidcSaved = JSON.parse(fs.readFileSync(path.join(oidcBundle, 'compose.json')));
   assert.ok(oidcSaved.services.web.volumes.some(v => v.target === '/run/secrets/workflow_oidc' && v.read_only));
-  result = run({ TEST_FRESH: '1' }, ['restore', oidcBundle, '--project', 'oidc-restored', '--http-port', '19015', '--ssh-port', '19016', '--pipeline-prefix', '172.30.96']);
+  result = run({ TEST_FRESH: '1' }, ['restore', oidcBundle, '--postgres-config-dir', pgDir, '--project', 'oidc-restored', '--http-port', '19015', '--ssh-port', '19016', '--pipeline-prefix', '172.30.96']);
   assert.equal(result.status, 0, result.stderr);
   const oidcStateRoot = path.join(oidcRoot, 'recovered');
   const oidcState = path.join(oidcStateRoot, fs.readdirSync(oidcStateRoot).find(name => fs.existsSync(path.join(oidcStateRoot, name, 'upgrade.env'))));
@@ -140,7 +152,7 @@ try {
   const storageSaved = JSON.parse(fs.readFileSync(path.join(storageBundle, 'compose.json')));
   assert.ok(storageSaved.services.web.volumes.some(v => v.target === '/run/secrets/blob_storage' && v.read_only));
   assert.ok(storageSaved.services.web.volumes.some(v => v.target === '/run/secrets/storage_aws' && v.read_only));
-  result = run({ TEST_FRESH: '1' }, ['restore', storageBundle, '--project', 'storage-restored', '--http-port', '19017', '--ssh-port', '19018', '--pipeline-prefix', '172.30.97']);
+  result = run({ TEST_FRESH: '1' }, ['restore', storageBundle, '--postgres-config-dir', pgDir, '--project', 'storage-restored', '--http-port', '19017', '--ssh-port', '19018', '--pipeline-prefix', '172.30.97']);
   assert.equal(result.status, 0, result.stderr);
   const storageStateRoot = path.join(storageRoot, 'recovered');
   const storageState = path.join(storageStateRoot, fs.readdirSync(storageStateRoot).find(name => fs.existsSync(path.join(storageStateRoot, name, 'upgrade.env'))));
@@ -194,7 +206,7 @@ try {
   assert.equal(sharedArgs[sharedArgs.indexOf('--repositories') + 1], '');
   const sharedBundle = path.join(sharedRoot, fs.readdirSync(sharedRoot).find(name => !name.startsWith('.')));
   assert.equal(JSON.parse(fs.readFileSync(path.join(sharedBundle, 'manifest.json'))).provider_scope, 'all');
-  result = run({ TEST_FRESH: '1' }, ['restore', sharedBundle, '--project', 'shared', '--http-port', '19005', '--ssh-port', '19006', '--pipeline-prefix', '172.30.97']);
+  result = run({ TEST_FRESH: '1' }, ['restore', sharedBundle, '--postgres-config-dir', pgDir, '--project', 'shared', '--http-port', '19005', '--ssh-port', '19006', '--pipeline-prefix', '172.30.97']);
   assert.equal(result.status, 0, result.stderr);
   const sharedStates = path.join(sharedRoot, 'recovered');
   const sharedState = fs.readdirSync(sharedStates).find(entry => fs.existsSync(path.join(sharedStates, entry, 'upgrade.env')));
@@ -282,10 +294,10 @@ try {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.commands.filter(line => line.includes('base.Dockerfile')).length, 1);
   assert.ok(result.commands.find(line => line.includes('base.Dockerfile')).includes('--no-cache'));
-  result = run({}, ['restore', bundle]);
+  result = run({}, ['restore', bundle, '--postgres-config-dir', pgDir]);
   assert.notEqual(result.status, 0, 'restore replaced an existing deployment without confirmation');
   assert.ok(!result.commands.some(line => line.startsWith('stop ') || line.includes(' up ')));
-  result = run({ TEST_FRESH: '1', TEST_STORAGE_CHANGE: '1' }, ['restore', bundle, '--project', 'recovered', '--http-port', '19001', '--ssh-port', '19002', '--pipeline-prefix', '172.30.98']);
+  result = run({ TEST_FRESH: '1', TEST_STORAGE_CHANGE: '1' }, ['restore', bundle, '--postgres-config-dir', pgDir, '--project', 'recovered', '--http-port', '19001', '--ssh-port', '19002', '--pipeline-prefix', '172.30.98']);
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!result.commands.some(line => line.includes(' build ') || line.includes(' pull ') || line.includes('pipeline-provider-ensure')));
   const freshUp = result.commands.findIndex(line => line.includes(' up '));
@@ -301,17 +313,17 @@ try {
   assert.ok(restored.volumes.data.name.startsWith('recovered-'));
   assert.ok(fs.readFileSync(path.join(state, 'upgrade.env'), 'utf8').includes('MOONHUB_DATA_VOLUME='));
   assert.ok(!fs.readFileSync(path.join(state, 'upgrade.env'), 'utf8').includes('MOONHUB_PROVIDER_SCOPE='), 'recovery introduced an explicit scope');
-  result = run({ TEST_FAIL: 'extract' }, ['restore', bundle, '--replace']);
+  result = run({ TEST_FAIL: 'extract' }, ['restore', bundle, '--postgres-config-dir', pgDir, '--replace']);
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => line.startsWith('stop ') || line.includes(' up ')), 'failed extraction touched current services');
-  result = run({}, ['restore', bundle, '--replace']);
+  result = run({}, ['restore', bundle, '--postgres-config-dir', pgDir, '--replace']);
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.commands.findIndex(line => line.startsWith('cp web-id:/data')) < result.commands.findIndex(line => line.includes(' up ')));
   assert.ok(!result.commands.some(line => line.startsWith('volume rm')), 'restore deleted original volumes');
-  result = run({ TEST_FAIL: 'backup' }, ['restore', bundle, '--replace']);
+  result = run({ TEST_FAIL: 'backup' }, ['restore', bundle, '--postgres-config-dir', pgDir, '--replace']);
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => line.includes(' up ')), 'failed protection backup started replacement');
-  result = run({ TEST_FAIL: 'start' }, ['restore', bundle, '--replace']);
+  result = run({ TEST_FAIL: 'start' }, ['restore', bundle, '--postgres-config-dir', pgDir, '--replace']);
   assert.notEqual(result.status, 0);
   assert.ok(result.commands.findIndex(line => line.startsWith('cp web-id:/data')) < result.commands.findIndex(line => line.includes(' up ')));
   assert.ok(!result.commands.some(line => line.startsWith('volume rm')), 'startup failure deleted original volumes');
@@ -319,12 +331,12 @@ try {
   result = run({ TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0', MOONHUB_BACKUP_DIR: basicRoot });
   assert.equal(result.status, 0, result.stderr);
   const basic = path.join(basicRoot, fs.readdirSync(basicRoot).find(name => !name.startsWith('.')));
-  result = run({ TEST_FRESH: '1' }, ['restore', basic, '--project', 'basic', '--http-port', '19003', '--ssh-port', '19004']);
+  result = run({ TEST_FRESH: '1' }, ['restore', basic, '--postgres-config-dir', pgDir, '--project', 'basic', '--http-port', '19003', '--ssh-port', '19004']);
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!result.commands.join('\n').includes('pipeline-docker'), 'basic restore started DinD');
   const postgresBackupRoot = path.join(root, 'backups/postgres');
   result = run({
-    TEST_BASIC: '1', TEST_POSTGRES: '1', MOONHUB_ENABLE_PIPELINES: '0',
+    TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0',
     MOONHUB_BACKUP_DIR: postgresBackupRoot,
   });
   assert.equal(result.status, 0, result.stderr);
@@ -361,7 +373,7 @@ try {
   assert.equal(limited.services.web.cpus, 0.5);
   assert.equal(limited.services.web.mem_limit, 536870912);
   assert.equal(limited.services.web.logging.options['max-size'], '10m');
-  result = run({ TEST_FRESH: '1' }, ['restore', limitedBundle]);
+  result = run({ TEST_FRESH: '1' }, ['restore', limitedBundle, '--postgres-config-dir', pgDir]);
   assert.notEqual(result.status, 0, 'generic restore silently discarded bounded storage');
   assert.equal(result.commands.length, 1, 'limited restore reached Docker without a provisioned resource profile');
   // Real gzip/tar/checksum/hard-link operations, with only Docker responses mocked.
@@ -384,7 +396,7 @@ try {
   // A copied bundle is sufficient; the source cache and source bundle are optional.
   const standalone = path.join(root, 'backups/standalone');
   fs.cpSync(secondEfficient, standalone, { recursive: true });
-  result = run({ TEST_FRESH: '1' }, ['restore', standalone, '--project', 'standalone', '--http-port', '19007', '--ssh-port', '19008', '--pipeline-prefix', '172.30.96']);
+  result = run({ TEST_FRESH: '1' }, ['restore', standalone, '--postgres-config-dir', pgDir, '--project', 'standalone', '--http-port', '19007', '--ssh-port', '19008', '--pipeline-prefix', '172.30.96']);
   assert.equal(result.status, 0, result.stderr);
   // Existing uncompressed bundles remain valid with the updated recovery tool.
   for (const file of ['images.tar', 'runner.tar']) {
@@ -394,7 +406,7 @@ try {
     const sums = path.join(standalone, 'SHA256SUMS');
     fs.writeFileSync(sums, fs.readFileSync(sums, 'utf8').split('\n').map(line => line.endsWith(`  ./${file}`) ? `${hash}  ./${file}` : line).join('\n'));
   }
-  result = run({ TEST_FRESH: '1' }, ['restore', standalone, '--project', 'legacy', '--http-port', '19007', '--ssh-port', '19008', '--pipeline-prefix', '172.30.96']);
+  result = run({ TEST_FRESH: '1' }, ['restore', standalone, '--postgres-config-dir', pgDir, '--project', 'legacy', '--http-port', '19007', '--ssh-port', '19008', '--pipeline-prefix', '172.30.96']);
   assert.equal(result.status, 0, result.stderr);
   const orphanArchive = path.join(efficientRoot, '.image-cache/unreferenced.tar.gz');
   fs.writeFileSync(orphanArchive, require('node:zlib').gzipSync('unused'));
@@ -469,12 +481,12 @@ try {
   }
   const checksums = fs.readFileSync(path.join(bundle, 'SHA256SUMS'), 'utf8');
   fs.writeFileSync(path.join(bundle, 'SHA256SUMS'), checksums.split('\n').filter(line => !line.endsWith('./data.tar')).join('\n'));
-  result = run({ TEST_FRESH: '1' }, ['restore', bundle]);
+  result = run({ TEST_FRESH: '1' }, ['restore', bundle, '--postgres-config-dir', pgDir]);
   assert.notEqual(result.status, 0);
   assert.equal(result.commands.length, 1, 'incomplete checksum inventory reached Docker');
   fs.writeFileSync(path.join(bundle, 'SHA256SUMS'), checksums);
   fs.appendFileSync(path.join(bundle, 'data.tar'), 'corrupt');
-  result = run({ TEST_FRESH: '1' }, ['restore', bundle]);
+  result = run({ TEST_FRESH: '1' }, ['restore', bundle, '--postgres-config-dir', pgDir]);
   assert.notEqual(result.status, 0);
   assert.equal(result.commands.length, 1, 'corrupt backup reached Docker');
   console.log('Deployment script tests passed: compressed/legacy standalone restore, checksum-verified image reuse and hard links, safe retention/cache GC, failed export cleanup, provider scopes, build-before-stop, corruption rejection and protected replacement.');

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const config = JSON.parse(execFileSync('docker', ['compose', '--env-file', '/dev/null', '-p', 'moonhub-shared-test',
   '-f', 'compose.yaml', '-f', 'deploy/compose.pipeline.yaml', '-f', 'deploy/compose.shared-host.yaml', 'config', '--format', 'json'], {
-  cwd: path.resolve(__dirname, '..'), encoding: 'utf8', env: { ...process.env,
+  cwd: path.resolve(__dirname, '..'), encoding: 'utf8', env: { ...process.env, MOONHUB_POSTGRES_CONFIG_DIR: '/private/operator/postgres',
     MOONHUB_ROOT_PASSWORD_FILE: '/dev/null', MOONHUB_PROVIDER_TOKEN_FILE: '/dev/null', MOONHUB_RUNNER_IMAGE: 'moonhub-runner:test',
     MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: '/srv/moonhub/dind/docker' },
 }));

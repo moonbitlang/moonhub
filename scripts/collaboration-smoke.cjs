@@ -20,6 +20,9 @@ const composeArgs = ['compose', '--env-file', '/dev/null', '-p', project,
   '-f', path.join(root, 'compose.yaml'), '-f', path.join(root, 'deploy/compose.smoke.yaml'),
   '-f', path.join(root, 'deploy/compose.collaboration-smoke.yaml')];
 const env = { ...process.env, MOONHUB_SMOKE_SECRET: secret, MOONHUB_SSH_IMPORT_DIR: path.join(temporary, 'imports') };
+env.MOONHUB_POSTGRES_CONFIG_DIR = require('./fixtures/docker-postgres.cjs').postgresDirectory(temporary);
+delete env.MOONHUB_DATA_VOLUME;
+delete env.MOONHUB_SSH_KEYS_VOLUME;
 let browser;
 
 function compose(args, options = {}) {

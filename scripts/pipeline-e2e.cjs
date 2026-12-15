@@ -15,7 +15,9 @@ const password = crypto.randomBytes(24).toString('hex');
 const token = crypto.randomBytes(32).toString('hex');
 fs.writeFileSync(path.join(output, 'root-password'), password, { mode: 0o600 });
 fs.writeFileSync(path.join(output, 'provider-token'), token, { mode: 0o600 });
+const { startPostgres } = require('./fixtures/docker-postgres.cjs');
 const settings = {
+  MOONHUB_POSTGRES_CONFIG_DIR: startPostgres(output, project),
   MOONHUB_COMPOSE_PROJECT_NAME: project, MOONHUB_ENABLE_PIPELINES: '1', MOONHUB_BUILD_IMAGES: '0',
   MOONHUB_IMAGE: process.env.MOONHUB_IMAGE || 'moonhub:acceptance',
   MOONHUB_PROVIDER_IMAGE: process.env.MOONHUB_PROVIDER_IMAGE || 'moonhub-provider:acceptance',
@@ -34,7 +36,7 @@ const settings = {
 const envFile = path.join(output, 'deploy.env');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 fs.writeFileSync(envFile, Object.entries(settings).map(([key, value]) => `${key}=${quote(value)}`).join('\n') + '\n', { mode: 0o600 });
-const env = { ...process.env, ...settings, MOONHUB_DEPLOY_ENV_FILE: envFile };
+const env = { ...process.env, ...settings, MOONHUB_DATA_VOLUME: '', MOONHUB_SSH_KEYS_VOLUME: '', MOONHUB_DEPLOY_ENV_FILE: envFile };
 const composeArgs = ['compose', '--env-file', '/dev/null', '-p', project, '-f', 'compose.yaml', '-f', 'deploy/compose.pipeline.yaml'];
 const run = (cmd, args, options = {}) => execFileSync(cmd, args, { cwd: root, env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 180000, ...options });
 const compose = args => run('docker', [...composeArgs, ...args]).trim();
@@ -70,7 +72,8 @@ function git(args, input) {
 function seed(cancel = false, fail = false) {
   const script = [
     'test "$(id -u)" = 10001', 'test "$PPID" = 1', 'test ! -d .git',
-    'test ! -e /var/run/docker.sock', 'test ! -e /run/moonhub-docker/docker.sock', 'test ! -e /data/moonhub.db',
+    'test ! -e /var/run/docker.sock', 'test ! -e /run/moonhub-docker/docker.sock', 'test ! -e /run/moonhub/postgres.json',
+    'test ! -e /run/secrets/moonhub-postgres', 'test -z "${MOONHUB_POSTGRES_CONFIG:-}"',
     'test ! -e /run/secrets/provider_token', 'test -z "${DOCKER_HOST:-}"',
     'test ! -e cross-job-sentinel', 'touch cross-job-sentinel',
     'if cat /proc/1/environ >/dev/null 2>&1; then exit 90; fi',

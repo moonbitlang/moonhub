@@ -11,7 +11,7 @@ const project = 'moonhub-dind-' + crypto.randomBytes(6).toString('hex');
 const image = 'docker:27.5.1-dind';
 const socket = 'unix:///run/moonhub-docker/docker.sock';
 const env = {
-  ...process.env,
+  ...process.env, MOONHUB_POSTGRES_CONFIG_DIR: '/private/operator/postgres',
   MOONHUB_RUNNER_IMAGE: image,
   MOONHUB_PROVIDER_TOKEN_FILE: '/dev/null',
   MOONHUB_ROOT_PASSWORD_FILE: '/dev/null',

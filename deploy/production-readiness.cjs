@@ -1,15 +1,13 @@
 // Read only: the controller must be stopped before the final readiness check.
-const { DatabaseSync } = require('node:sqlite');
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
-const postgres = config && require(require('node:path').resolve(__dirname,
+const { openDeploymentPostgres } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
 async function main() {
   let db;
   try {
     const providerName = process.argv[2];
     const allowIdle = process.argv[3] === '--allow-idle-workers';
-    db = postgres ? await postgres.openDeploymentPostgres(config, true)
-      : new DatabaseSync(process.env.DB_PATH || '/data/moonhub.db', {readOnly:true, timeout:5000});
+    db = await openDeploymentPostgres(config, true);
     await db.exec('BEGIN');
     const active = (await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE status <> 'completed'").get()).count;
     if (active) throw new Error(`${active} active attempts prevent production switch`);

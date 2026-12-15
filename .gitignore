@@ -1,7 +1,8 @@
 .DS_Store
 .tmp/
 _build/
-moonhub.db*
+postgres.json
+test-postgres.json
 target/
 target
 .mooncakes/

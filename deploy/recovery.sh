@@ -92,6 +92,15 @@ verify_backup_bundle() {
   fi
 }
 
+require_postgres_bundle() {
+  jq -e 'all((.services.web, .services.ssh);
+    any(.environment[]?; . == "MOONHUB_POSTGRES_CONFIG=/run/moonhub/postgres.json")
+    and any(.volumes[]?; .target == "/run/secrets/moonhub-postgres" and .type == "bind" and .read_only))' "$1/compose.json" >/dev/null || {
+    printf 'Web and SSH must both use PostgreSQL. Recover older deployments with their matching release.\n' >&2
+    return 1
+  }
+}
+
 prepare_backup() {
   recovery_requirements
   local ids id service destination index image dind runner='' network
@@ -128,9 +137,8 @@ prepare_backup() {
   fi
   jq --arg runner "$runner" --slurpfile networks "$BACKUP_DIR/networks.json" \
     -f "$RECOVERY_TOOLS/recovery.jq" "$BACKUP_DIR/containers.json" > "$BACKUP_DIR/compose.json"
-  if jq -e 'any(.services.web.environment[]?; startswith("MOONHUB_POSTGRES_CONFIG="))' "$BACKUP_DIR/compose.json" >/dev/null; then
-    printf 'Back up PostgreSQL data separately from the Web and SSH volumes.\n'
-  fi
+  require_postgres_bundle "$BACKUP_DIR"
+  printf 'Back up PostgreSQL separately at the same recovery point as the Web and SSH volumes.\n'
   while IFS=$'\t' read -r id service index destination; do
     docker cp "$id:$destination" "$BACKUP_DIR/bindings/$service-$index"
   done < <(jq -r '.[] | .Id as $id | .Config.Labels["com.docker.compose.service"] as $service |
@@ -208,7 +216,7 @@ quiesce_provider() {
 
 restore_backup() {
   recovery_requirements
-  local source=${1:?Usage: recovery.sh restore BACKUP [--replace] [--project NAME --http-port PORT --ssh-port PORT --pipeline-prefix A.B.C] [--postgres-config-dir DIR]}
+  local source=${1:?Usage: recovery.sh restore BACKUP [--replace] [--project NAME --http-port PORT --ssh-port PORT --pipeline-prefix A.B.C] --postgres-config-dir DIR}
   shift
   source=$(CDPATH='' cd -- "$source" && pwd)
   local replace=0 project='' http='' ssh='' prefix='' postgres='' option
@@ -233,16 +241,12 @@ restore_backup() {
   # No checksum paths may escape the bundle. Backups are trusted operator input,
   # but corrupt or partially copied files must fail before touching services.
   verify_backup_bundle "$source"
-  if jq -e 'any(.services.web.environment[]?; startswith("MOONHUB_POSTGRES_CONFIG="))' "$source/compose.json" >/dev/null; then
-    [ -n "$postgres" ] && [ -f "$postgres/postgres.json" ] || {
-      printf 'Restore PostgreSQL separately, then pass --postgres-config-dir for the recovered database.\n' >&2
-      return 1
-    }
-    postgres=$(CDPATH='' cd -- "$postgres" && pwd)
-  elif [ -n "$postgres" ]; then
-    printf '--postgres-config-dir requires a PostgreSQL recovery bundle.\n' >&2
+  require_postgres_bundle "$source"
+  [ -n "$postgres" ] && [ -f "$postgres/postgres.json" ] || {
+    printf 'Restore PostgreSQL separately, then pass --postgres-config-dir for the recovered database.\n' >&2
     return 1
-  fi
+  }
+  postgres=$(CDPATH='' cd -- "$postgres" && pwd)
   if jq -e '[.services[].cgroup_parent // ""] | any(. != "")' "$source/compose.json" >/dev/null; then
     printf 'This shared-host backup needs a provisioned resource slice and fresh bounded DinD storage; automatic generic restore is refused.\n' >&2
     return 1
@@ -309,18 +313,14 @@ restore_backup() {
   printf 'Preparing restored volumes; failure artifacts remain at %s\n' "$state"
   cp -R "$source/bindings" "$state/bindings"
   cp "$source/manifest.json" "$state/manifest.json"
-  if [ -n "$postgres" ]; then
-    mkdir "$state/postgres"
-    cp "$postgres/postgres.json" "$state/postgres/postgres.json"
-    if [ -f "$postgres/root.crt" ]; then cp "$postgres/root.crt" "$state/postgres/root.crt"; fi
-  fi
+  mkdir "$state/postgres"
+  cp "$postgres/postgres.json" "$state/postgres/postgres.json"
+  if [ -f "$postgres/root.crt" ]; then cp "$postgres/root.crt" "$state/postgres/root.crt"; fi
   jq --arg project "$project" --arg original "$original" --arg http "$http" --arg ssh "$ssh" \
-    --arg prefix "$prefix" --arg suffix "$suffix" --arg postgres "$postgres" --argjson images "$resolved_images" '
+    --arg prefix "$prefix" --arg suffix "$suffix" --argjson images "$resolved_images" '
     .services |= with_entries(.value.image = $images[.value.image]) |
-    if $postgres != "" then
-      (.services.web.volumes[], .services.ssh.volumes[] |
-        select(.target == "/run/secrets/moonhub-postgres") | .source) = "./postgres"
-    else . end |
+    (.services.web.volumes[], .services.ssh.volumes[] |
+      select(.target == "/run/secrets/moonhub-postgres") | .source) = "./postgres" |
     .volumes |= with_entries(.value = {name: ($suffix + "_" + .key)}) |
     if $http != "" then .services.web.ports = [{target: 8080, published: $http, host_ip: "127.0.0.1", protocol: "tcp"}] else . end |
     if $ssh != "" then .services.ssh.ports = [{target: 2222, published: $ssh, host_ip: "127.0.0.1", protocol: "tcp"}] else . end |
@@ -373,6 +373,7 @@ restore_backup() {
      MOONHUB_IMPORT_TIMEOUT_SECONDS: env("web"; "MOONHUB_IMPORT_TIMEOUT_SECONDS"),
      MOONHUB_RELEASE_ORIGIN: env("web"; "MOONHUB_RELEASE_ORIGIN"),
      MOONHUB_WEBHOOK_ALLOWED_ORIGINS: env("web"; "MOONHUB_WEBHOOK_ALLOWED_ORIGINS"),
+     MOONHUB_POSTGRES_CONFIG_DIR: binding("web"; "/run/secrets/moonhub-postgres"),
      MOONHUB_BACKUP_DIR: ($state + "/backups")}
     + (if any(.services.web.volumes[]; .target == "/run/secrets/workflow_oidc") then {
        MOONHUB_OIDC_CONFIG_FILE: binding("web"; "/run/secrets/workflow_oidc")}
@@ -382,9 +383,6 @@ restore_backup() {
       else {} end)
     + (if any(.services.web.volumes[]; .target == "/run/secrets/storage_aws") then {
        MOONHUB_STORAGE_AWS_DIR: binding("web"; "/run/secrets/storage_aws")}
-      else {} end)
-    + (if any(.services.web.volumes[]; .target == "/run/secrets/moonhub-postgres") then {
-       MOONHUB_POSTGRES_CONFIG_DIR: binding("web"; "/run/secrets/moonhub-postgres")}
       else {} end)
     + (if .services["pipeline-provider"] then {
        MOONHUB_PROVIDER_TOKEN_FILE: binding("pipeline-provider"; "/run/secrets/provider_token"),
@@ -431,7 +429,7 @@ restore_backup() {
     dind=$("${restore_compose[@]}" ps -q pipeline-docker)
     docker exec -i "$dind" docker -H unix:///run/moonhub-docker/docker.sock load < "$source/runner.tar"
     docker exec "$dind" docker -H unix:///run/moonhub-docker/docker.sock image inspect "$runner" >/dev/null
-    # Provider identities/grants are restored from SQLite, never re-registered.
+    # Provider identities/grants are restored from PostgreSQL, never re-registered.
     "${restore_compose[@]}" up -d --no-deps --no-build --pull never --force-recreate pipeline-provider
     local provider
     provider=$("${restore_compose[@]}" ps -q pipeline-provider)

@@ -5,7 +5,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const image = process.env.MOONHUB_RUNNER_IMAGE || 'registry.example/moonhub-runner@sha256:' + '0'.repeat(64);
 const env = {
-  ...process.env,
+  ...process.env, MOONHUB_POSTGRES_CONFIG_DIR: '/private/operator/postgres',
   MOONHUB_RUNNER_IMAGE: image,
   MOONHUB_PROVIDER_TOKEN_FILE: process.env.MOONHUB_PROVIDER_TOKEN_FILE || '/dev/null',
 };
@@ -21,6 +21,17 @@ assert.ok(services['pipeline-docker']);
 const provider = services['pipeline-provider'];
 const dind = services['pipeline-docker'];
 const web = services.web;
+for (const service of [web, services.ssh]) {
+  assert.equal(service.environment.MOONHUB_POSTGRES_CONFIG, '/run/moonhub/postgres.json');
+  const mount = service.volumes.find(v => v.target === '/run/secrets/moonhub-postgres');
+  assert.equal(mount.source, '/private/operator/postgres');
+  assert.equal(mount.read_only, true);
+  assert.notEqual(mount.bind?.create_host_path, true);
+}
+for (const service of [provider, dind]) {
+  assert.ok(!service.volumes.some(v => v.target === '/run/secrets/moonhub-postgres'));
+  assert.ok(!service.environment?.MOONHUB_POSTGRES_CONFIG);
+}
 assert.equal(dind.privileged, true, 'only the DinD service may be privileged');
 assert.notEqual(provider.privileged, true, 'provider must not be privileged');
 assert.ok(provider.build && provider.build.target === 'provider');

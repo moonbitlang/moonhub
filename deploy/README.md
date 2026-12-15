@@ -9,8 +9,14 @@ The Compose deployment runs the same image in two services:
 - `web`: MoonBit HTTP server, running as the unprivileged `git` user.
 - `ssh`: OpenSSH, with a privileged listener and unprivileged Git sessions.
 
-The `data` volume contains repositories, SQLite (including its WAL files), and
-file-transport invitation emails. The separate `ssh-host-keys` volume contains
+Both services require the same dedicated PostgreSQL 16+ database. Follow the
+[database setup](../db/postgres/README.md) and set `MOONHUB_POSTGRES_CONFIG_DIR`
+to the absolute path of a private directory containing `postgres.json` and an
+optional `root.crt`. Compose mounts this directory read-only into Web and SSH.
+The provider and job containers have no access to it.
+
+The `data` volume contains repositories, attachment files and file-transport
+invitation emails. The separate `ssh-host-keys` volume contains
 the SSH server identity. Neither volume is replaced by an image rebuild.
 
 ## Prepared Local Preview
@@ -23,6 +29,7 @@ Git-ignored `deploy/secrets/preview_password` file.
 Start or resume the prepared environment with:
 
 ```sh
+export MOONHUB_POSTGRES_CONFIG_DIR=/private/preview/postgres
 docker compose --env-file /dev/null -f compose.yaml -f deploy/compose.preview.yaml up -d --wait
 ```
 
@@ -47,6 +54,7 @@ Python 3, curl, Git, and OpenSSH client tools on the host.
 From the repository root, create a bootstrap secret **once**:
 
 ```sh
+export MOONHUB_POSTGRES_CONFIG_DIR=/private/moonhub/postgres
 mkdir -p deploy/secrets
 (umask 077; openssl rand -base64 32 > deploy/secrets/root_password)
 ./deploy/deploy.sh build-base
@@ -296,10 +304,8 @@ server configuration, not ordinary Git objects.
 **Upgrade note:** disk directories alone no longer grant access. Existing
 repositories must be explicitly registered and associated with a team before
 they are available through either the web UI or SSH. Database initialization
-runs in `web` before the server becomes healthy. An empty database uses the
-schema 38 baseline and subsequent incremental migrations to reach schema 40.
-Existing databases at schema 38 upgrade automatically; older databases need
-to be upgraded with a historical release first; see
+runs in `web` before the server becomes healthy. Web creates PostgreSQL schema
+77 on an empty database and upgrades schemas 68 through 76. See
 [database initialization and upgrades](../db/README.md). SSH waits for Web
 initialization and never changes the schema from an authentication request.
 
@@ -483,11 +489,15 @@ messages under `/data/mail_outbox`. See [email delivery](../README.md#email-deli
 
 For manual Compose builds, refresh/check the dependency base with
 `./deploy/deploy.sh build-base` before `docker compose up -d --build --wait`.
-Prefer the deployment wrapper below for production. Take a backup before
-upgrading: stop both services and back up both named volumes, including all SQLite
-files. Preserve the SSH host-key volume on restore to avoid changing the server
-identity. `docker compose down` retains the volumes; **`docker compose down -v`
-deletes the repositories, database, and SSH host keys**.
+Before upgrading, drain work, stop writers and take a complete backup of
+PostgreSQL and both named volumes at the same recovery point. The wrapper
+archives volumes and images. Arrange PostgreSQL backup independently, or use
+tested point-in-time recovery covering the interval with writers stopped.
+Schema 77 removes the access-token usage timestamp. Historical values survive
+only in the pre-upgrade database backup. Start the new Web service first to
+apply the migration and keep older processes stopped. Preserve the SSH host-key
+volume on restore to keep the server identity. **`docker compose down -v`
+deletes the repositories, local files and SSH host keys**.
 
 For production, use the tracked deployment wrapper after pulling a clean Git
 revision. It builds all images while services remain up, then stops the target
@@ -572,16 +582,18 @@ The deployment wrapper additionally requires `jq` and `sha256sum` (or `shasum`).
 The `backup` command requires Web/SSH/provider to be stopped, but DinD must remain
 running so its deployed Runner image can be exported. Drain pipeline jobs first.
 Upgrades export existing images and configuration before stopping services; only
-the consistent data copy takes place during downtime. Backups include SQLite/WAL,
-repositories and SSH host keys in ownership-preserving tar streams, actual image
-IDs and image archives, container configuration, bootstrap/provider secrets and
-SSH import credentials. `manifest.json` distinguishes the recovery-tool revision
+the consistent volume copy takes place during downtime. The PostgreSQL database
+and its connection credentials are excluded from the archives. The archives
+include repositories and SSH host keys in ownership-preserving tar streams,
+actual image IDs and image archives, container configuration, bootstrap/provider
+secrets and SSH import credentials.
+`manifest.json` distinguishes the recovery-tool revision
 from the deployed image identities in `images.json`; it never presents the new
 checkout as the old application version. `SHA256SUMS` covers bundle files.
 Image archives are streamed through fast gzip compression. Their existing
 `images.tar` and `runner.tar` names are retained; Docker load and Runner archive
-validation accept compressed and older uncompressed files. Each bundle remains
-self-contained, with checksums covering its exact stored bytes.
+validation accept compressed and older uncompressed files.
+Checksums cover the exact stored bytes of each bundle.
 
 The private `.image-cache` under the backup root stores one compressed archive
 per immutable image set/Runner ID. Repeated backups verify the cached checksum and
@@ -695,15 +707,15 @@ recovery script that silently discards limits.
 
 Use complete deployment backups to preserve identities together with repository,
 collaboration and Pipeline data. Legacy identity-only transfer tools have been
-removed. When restoring a backup older than schema 38, restore its matching
-images first, upgrade it to schema 38 using a historical release, then switch to
-the current release. See [database upgrade guidance](../db/README.md).
+removed. Restore older unsupported deployments using their matching release and
+backup tools. See [database upgrade guidance](../db/README.md).
 
 ### Standard Restores
 
-Backups made by the recovery-enabled wrapper are self-contained: no source
-checkout, MoonBit, Node, registry or live MoonHub is needed to restore. If the
-deployment used PostgreSQL, restore its separate database backup first and pass
+Restore PostgreSQL into a separate database at the recovery point matching the
+volume backup. Keep the previous database intact for rollback. The bundled
+recovery tool can then restore volumes and images without a source checkout,
+MoonBit, Node, registry or live MoonHub. Pass
 `--postgres-config-dir` with the recovered database's configuration directory.
 See [PostgreSQL recovery](../db/postgres/README.md). The host
 needs Bash, Docker/Compose, `jq` and `sha256sum`/`shasum`, on the same CPU
@@ -716,13 +728,15 @@ copy completed bundles off-host. A backup on the failed disk is not recovery.
 From a checkout, restore with:
 
 ```sh
-./deploy/deploy.sh restore /srv/backups/20260921-010000.ABCDEF
+./deploy/deploy.sh restore /srv/backups/20260921-010000.ABCDEF \
+  --postgres-config-dir /private/recovered/postgres
 ```
 
 Or, when MoonHub and the checkout are unavailable, use the bundled entry point:
 
 ```sh
-bash /srv/backups/20260921-010000.ABCDEF/recovery.sh restore /srv/backups/20260921-010000.ABCDEF
+bash /srv/backups/20260921-010000.ABCDEF/recovery.sh restore /srv/backups/20260921-010000.ABCDEF \
+  --postgres-config-dir /private/recovered/postgres
 ```
 
 The original Compose project and ports are used by default. If it already has
@@ -741,13 +755,14 @@ For an isolated rehearsal, specify another project and unused ports/subnet:
 
 ```sh
 ./deploy/deploy.sh restore /srv/backups/20260921-010000.ABCDEF \
+  --postgres-config-dir /private/rehearsal/postgres \
   --project moonhub-rehearsal --http-port 18085 --ssh-port 12227 \
   --pipeline-prefix 172.30.95
 ```
 
 Explicit port overrides bind to loopback. `--pipeline-prefix` is required for a
 different project only when the backup includes pipelines. Choose a subnet that
-does not overlap another Docker network. Restored settings in SQLite, including
+does not overlap another Docker network. Restored settings in PostgreSQL, including
 public URLs, email delivery and SSH display addresses, are preserved: isolate
 egress during a rehearsal and adjust those settings before treating the copy as
 a different public instance. Never expose two writable copies as the same site.
@@ -764,8 +779,8 @@ upgrading. Do not reuse an old settings file pointing at the pre-restore volumes
 
 Recovery does not restore in-flight job containers, workspace volumes, Docker
 build caches or DinD storage. Drain jobs first; their durable records/logs remain
-in SQLite and runner images are reloaded into a new DinD volume. Provider tokens,
-IDs, grants and paused state are restored without provider re-registration.
+in PostgreSQL and runner images are reloaded into a new DinD volume. Provider
+tokens, IDs, grants and paused state are restored without provider re-registration.
 The wrapper supports the tracked Web/SSH and optional provider/DinD topology;
 unknown services or mounts are rejected instead of silently omitted. Old
 directory-only backups lack images/configuration and require manual recovery.
@@ -811,7 +826,8 @@ Production image builds retain module-scoped `moon -C moonhub_server build --tar
 and the C launcher's compiler warnings as errors.
 
 The smoke test builds the image and uses a uniquely named Compose project,
-temporary bootstrap secret, dynamic loopback ports, and disposable volumes. It
+a private PostgreSQL 16 container, temporary bootstrap secret, dynamic
+loopback ports and disposable volumes. It
 checks activation, self-service web key binding, team repository creation,
 SSH import with a rejected host key followed by a successful retry, branch/tag
 preservation, push/clone/fetch with binary data, forbidden commands and forwarding,
@@ -831,6 +847,12 @@ The recovery drill uses existing `moonhub:acceptance`,
 `MOONHUB_RECOVERY_TARGET_PREFIX` override them. It validates login, repository
 files/commits, MR and pipeline records, a strict-host-key SSH clone, a new DinD
 job, corruption rejection, replacement rollback and subsequent upgrade volume
-names. It retains the restored project and private receipt/credentials under
-`backups/moonhub-recovery-*` for inspection; source containers remain stopped.
+names. The fixture runs PostgreSQL 16 on each project's private default
+network. It uses `pg_dump` with writers stopped and `pg_restore` into a fresh
+database for each restore. It retains the restored project and private
+receipt and credentials under
+`backups/moonhub-recovery-*` for inspection. The source application stays stopped.
+The independent database containers remain available for inspection under
+the project name followed by `-postgres-` and a random suffix. Stop and remove
+them with their disposable volumes when retiring the test projects.
 No existing preview is modified.
