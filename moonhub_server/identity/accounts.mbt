@@ -713,7 +713,7 @@ pub async fn invite_team_member(
           #|  ?,
           #|  'Existing account',
           #|  'account-invitation',
-          #|  false,
+          #|  0,
           #|  ?,
           #|  ?,
           #|  ?,

@@ -14,3 +14,13 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- Schedule garbage collection ten minutes after asset deletion.
+CREATE OR REPLACE FUNCTION mh_release_asset_delete() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO release_blob_garbage(location,storage_key,due_ms)
+  VALUES(old.location,old.storage_key,floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint + 600000) ON CONFLICT DO NOTHING;
+  RETURN OLD;
+END;
+$$;

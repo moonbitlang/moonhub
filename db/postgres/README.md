@@ -1,7 +1,7 @@
 # PostgreSQL backend
 
-MoonHub selects PostgreSQL when `MOONHUB_POSTGRES_CONFIG` points to this JSON
-configuration. The Web process, SSH authentication, Git hooks, and operator
+Set `MOONHUB_POSTGRES_CONFIG` to the absolute path of a PostgreSQL JSON
+configuration file. The Web process, SSH authentication, Git hooks, and operator
 commands use the same configuration.
 
 ```json

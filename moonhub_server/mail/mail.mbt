@@ -348,7 +348,7 @@ pub async fn claim_next_email(
           (
             #|UPDATE email_outbox
             #|SET locked_at = datetime('now'),
-            #|    locked_by = ? || ':' || lower(hex(randomblob(16))),
+            #|    locked_by = ? || ':' || gen_random_uuid()::text,
             #|    attempt_count = attempt_count + 1
             #|WHERE id = ? AND status = 'pending'
             #|  AND (locked_at IS NULL OR locked_at <= datetime('now', '-5 minutes'))

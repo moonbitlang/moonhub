@@ -602,6 +602,21 @@ async test "artifact upload exceeds the old byte and block limits while cache li
 async test "artifact storage enforces limits and reaps expired and cascade-orphaned data" {
   with_protocol_fixture((c, pool, root, _, _, clock) => {
     let (a, grant) = artifact_test_start(c)
+    for expiry in ["invalid", "2026-02-29", "Infinity"] {
+      let request = artifact_test_request(a, {
+        "name": "limits",
+        "version": 4,
+        "expires_at": Json::string(expiry),
+      })
+      try
+        ignore(c.results.artifact_rpc(grant.token, "CreateArtifact", request))
+      catch {
+        @domain.BadRequest(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("invalid artifact expiry accepted")
+      }
+    }
     let (id, sig) = artifact_test_url(
       c.results.artifact_rpc(
         grant.token,

@@ -28,7 +28,8 @@ Authentication reads use repeatable-read snapshots. Mutations recheck the
 credential inside their write transaction.
 
 The upgrade also fixes the comparison of saved runner identities with the JSON
-returned by PostgreSQL for expanded jobs.
+returned by PostgreSQL for expanded jobs. The release asset trigger now uses
+the PostgreSQL clock to schedule garbage collection ten minutes after deletion.
 
 ## Earlier supported upgrades
 

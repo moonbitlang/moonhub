@@ -93,7 +93,11 @@ pub async fn Service::artifact_rpc(
               }
               let value : Int64? = tx
                 .query_one(
-                  "SELECT CAST(strftime('%s',?) AS BIGINT)*1000 AS expiry",
+                  (
+                    #|SELECT CASE WHEN value ~ '^[0-9]{4}-' AND pg_input_is_valid(value, 'timestamptz')
+                    #|  THEN floor(extract(epoch FROM value::timestamptz))::bigint*1000
+                    #|END AS expiry FROM (VALUES (?::text)) AS input(value)
+                  ),
                   params=[text],
                 )
                 .get_name("expiry")
