@@ -258,8 +258,7 @@ pub async fn list_merge_activity(
 }
 
 ///|
-// Sort only the matching numbers. ORDER BY directly on the UNION can
-// make SQLite scan both arms in repository/number order to avoid sorting.
+// Sort only the matching numbers after combining both sets of candidates.
 let commit_pull_requests_sql =
   #|SELECT number FROM (
   #|  SELECT m.number FROM merge_request m

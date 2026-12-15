@@ -206,14 +206,7 @@ async test "notification transaction rollback pagination and read watermark" {
     )
     mark_all_notifications_read(pool, admin, watermark)
     assert_eq(unread_notification_count(pool, admin), 1L)
-    let reject = if @test_support.postgres_test_configured() {
-      "ALTER TABLE collaboration_notification ADD CONSTRAINT reject_notifications CHECK (false) NOT VALID"
-    } else {
-      (
-        #|CREATE TEMP TRIGGER reject_notifications BEFORE INSERT ON collaboration_notification BEGIN
-        #|SELECT RAISE(ABORT, 'test rollback'); END;
-      )
-    }
+    let reject = "ALTER TABLE collaboration_notification ADD CONSTRAINT reject_notifications CHECK (false) NOT VALID"
     pool.with_client(client => client.batch_execute(reject))
     let before = list_issue_activity(pool, issue, 1L).length()
     try

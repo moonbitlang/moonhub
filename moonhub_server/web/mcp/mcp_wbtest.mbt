@@ -1460,7 +1460,7 @@ async test "MCP propagates redacted internal errors instead of business-error re
     pool.with_client(client => {
       ignore(
         client.execute(
-          "CREATE TEMP TRIGGER mcp_test_failure BEFORE INSERT ON issue BEGIN SELECT RAISE(ABORT, 'private-secret-database-path'); END",
+          "ALTER TABLE issue ADD CONSTRAINT \"private-secret-database-path\" CHECK (false) NOT VALID",
         ),
       )
     })

@@ -1,7 +1,10 @@
 ///|
 async test "baseline defaults mail settings and preserves SSH settings" {
   @async.with_task_group(group => {
-    let pool = new_db_pool({ path: ":memory:", }, group)
+    let pool = open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    )
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
@@ -26,8 +29,9 @@ async test "baseline defaults mail settings and preserves SSH settings" {
     pool.with_client(client => {
       assert_eq(
         (
-          client.query_one("PRAGMA user_version").get_name("user_version") :
-          Int64),
+          client
+          .query_one("SELECT version FROM moonhub_schema")
+          .get_name("version") : Int64),
         database_schema_version,
       )
     })

@@ -66,25 +66,22 @@ pub async fn change_repository_visibility(
   let lock = repository_write_lock(root, repo)
   defer lock.close()
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let current = repository_settings(pool, actor, repo)
-        require_current_scope(pool, expected)
-        check_settings_identity(current, id)
-        guard current.visibility == previous else {
-          raise @domain.BadRequest(
-            message="visibility has changed; review a new confirmation",
-          )
-        }
-        ignore(
-          tx.execute(
-            "UPDATE repository SET visibility=?, updated_at=datetime('now') WHERE id=?",
-            params=[target, id],
-          ),
+    client.with_transaction(tx => {
+      let current = repository_settings(pool, actor, repo)
+      require_current_scope(pool, expected)
+      check_settings_identity(current, id)
+      guard current.visibility == previous else {
+        raise @domain.BadRequest(
+          message="visibility has changed; review a new confirmation",
         )
-      },
-      immediate=true,
-    )
+      }
+      ignore(
+        tx.execute(
+          "UPDATE repository SET visibility=?, updated_at=datetime('now') WHERE id=?",
+          params=[target, id],
+        ),
+      )
+    })
   })
 }
 
@@ -152,29 +149,26 @@ pub async fn delete_repository(
   let lock = repository_write_lock(root, repo)
   defer lock.close()
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        check_settings_identity(repository_settings(pool, actor, repo), id)
-        require_current_scope(pool, expected)
-        // The write reservation also serializes worker claims with this check.
-        require_repository_idle(client, id)
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) VALUES(?,?,?,'git',?,?)",
-            params=[id, repo.owner, repo.name, id, "\{repo.path()}.git"],
-          ),
-        )
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) SELECT repository_id,?,?,'mirror',id,'.mirrors/' || id FROM repository_mirror WHERE repository_id=?",
-            params=[repo.owner, repo.name, id],
-          ),
-        )
-        // Cascades journal Actions/Cache/Release bytes; the deploy-key trigger revokes keys.
-        ignore(tx.execute("DELETE FROM repository WHERE id=?", params=[id]))
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      check_settings_identity(repository_settings(pool, actor, repo), id)
+      require_current_scope(pool, expected)
+      // The write reservation also serializes worker claims with this check.
+      require_repository_idle(client, id)
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) VALUES(?,?,?,'git',?,?)",
+          params=[id, repo.owner, repo.name, id, "\{repo.path()}.git"],
+        ),
+      )
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) SELECT repository_id,?,?,'mirror',id,'.mirrors/' || id FROM repository_mirror WHERE repository_id=?",
+          params=[repo.owner, repo.name, id],
+        ),
+      )
+      // Cascades journal Actions/Cache/Release bytes; the deploy-key trigger revokes keys.
+      ignore(tx.execute("DELETE FROM repository WHERE id=?", params=[id]))
+    })
   })
 }
 

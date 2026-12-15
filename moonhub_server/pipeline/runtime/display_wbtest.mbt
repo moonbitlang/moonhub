@@ -182,11 +182,7 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
       client.batch_execute(
         "ALTER TABLE pipeline_run DROP COLUMN finished_at_ms",
       )
-      if @test_support.postgres_test_configured() {
-        ignore(client.execute("UPDATE moonhub_schema SET version=70"))
-      } else {
-        ignore(client.execute("PRAGMA user_version=70"))
-      }
+      ignore(client.execute("UPDATE moonhub_schema SET version=70"))
     })
     @database.initialize_db(pool)
     @database.initialize_db(pool)
@@ -252,15 +248,6 @@ async test "commit workflows select the newest branch runs and exclude merge che
           $|(2,6,1,'lint','Lint','main','\{sha}','r6',3,'src','{}',NULL);
         ),
       )
-      if !@test_support.postgres_test_configured() {
-        let plan = client
-          .query_all("EXPLAIN QUERY PLAN " + commit_workflow_runs_sql, params=[
-            1L, "", "", sha,
-          ])
-          .map(row => (row.get_name("detail") : String))
-          .join("\n")
-        assert_true(plan.contains("pipeline_run_commit_workflow"), msg=plan)
-      }
     })
     assert_eq(
       commit_workflow_runs(pool, actor, repo, sha~).map(run => run.number),

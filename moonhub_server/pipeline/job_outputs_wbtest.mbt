@@ -139,7 +139,9 @@ async test "job outputs publish atomically filter delivered secrets and bind ide
             .get_name("count") : Int64),
           1L,
         )
-        assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+        assert_true(
+          client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+        )
       })
     },
     workflow=output_workflow,

@@ -1005,7 +1005,7 @@ BEGIN
   FROM pipeline_job j
   JOIN pipeline_run_saved_environment saved ON saved.run_id=j.run_id AND saved.job_key=j.job_key
   JOIN pipeline_expanded_job_runner_identity expanded ON expanded.job_id=j.id
-    AND expanded.identity_json=saved.expanded_identity_json
+    AND expanded.identity_json::jsonb=saved.expanded_identity_json::jsonb
   WHERE j.id=NEW.job_id;
   RETURN NEW;
 END;

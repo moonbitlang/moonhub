@@ -88,25 +88,22 @@ pub async fn add_ssh_key(
   }
   let key = parse_ssh_public_key(key.public_key)
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        require_unused_public_key(tx, key)
-        let row = tx.query_opt(
-          (
-            #|INSERT INTO ssh_key (user_id, title, public_key, fingerprint)
-            #|VALUES (?, ?, ?, ?) ON CONFLICT (fingerprint) DO NOTHING RETURNING id
-          ),
-          params=[user.id, title, key.public_key, key.fingerprint],
+    client.with_transaction(tx => {
+      require_unused_public_key(tx, key)
+      let row = tx.query_opt(
+        (
+          #|INSERT INTO ssh_key (user_id, title, public_key, fingerprint)
+          #|VALUES (?, ?, ?, ?) ON CONFLICT (fingerprint) DO NOTHING RETURNING id
+        ),
+        params=[user.id, title, key.public_key, key.fingerprint],
+      )
+      guard row is Some(row) else {
+        raise @domain.BadRequest(
+          message="this public key is already registered (possibly revoked)",
         )
-        guard row is Some(row) else {
-          raise @domain.BadRequest(
-            message="this public key is already registered (possibly revoked)",
-          )
-        }
-        row.get_name("id")
-      },
-      immediate=true,
-    )
+      }
+      row.get_name("id")
+    })
   })
 }
 

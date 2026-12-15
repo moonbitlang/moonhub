@@ -8,44 +8,41 @@ pub async fn Coordinator::api_runtime(
   check_version(request.version)
   self.authenticate_attempt(id, token)
   self.pool.with_client(c => {
-    c.with_transaction(
-      tx => {
-        let now = (self.clock)()
-        let row = live_attempt(tx.reader(), id, request.execution_id, now)
-        guard row.definition_version >= 8 && row.job().api_permissions != 0 else {
-          raise @domain.Forbidden(message="job API permissions required")
-        }
-        let count : Int64 = tx
-          .query_one(
-            "SELECT count(*) n FROM pipeline_api_runtime WHERE attempt_id=?",
-            params=[id],
-          )
-          .get_name("n")
-        guard count < 128L else {
-          raise @domain.BadRequest(message="too many job API grants")
-        }
-        let credential = @identity.random_hex(32)
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_api_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES(?,?,?,?)",
-            params=[
-              @identity.hash_token(credential),
-              id,
-              request.execution_id,
-              row.deadline_ms,
-            ],
-          ),
+    c.with_transaction(tx => {
+      let now = (self.clock)()
+      let row = live_attempt(tx.reader(), id, request.execution_id, now)
+      guard row.definition_version >= 8 && row.job().api_permissions != 0 else {
+        raise @domain.Forbidden(message="job API permissions required")
+      }
+      let count : Int64 = tx
+        .query_one(
+          "SELECT count(*) n FROM pipeline_api_runtime WHERE attempt_id=?",
+          params=[id],
         )
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-            params=[id, "@api", @identity.hash_token(credential), credential],
-          ),
-        )
-        { token: credential, }
-      },
-      immediate=true,
-    )
+        .get_name("n")
+      guard count < 128L else {
+        raise @domain.BadRequest(message="too many job API grants")
+      }
+      let credential = @identity.random_hex(32)
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_api_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES(?,?,?,?)",
+          params=[
+            @identity.hash_token(credential),
+            id,
+            request.execution_id,
+            row.deadline_ms,
+          ],
+        ),
+      )
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
+          params=[id, "@api", @identity.hash_token(credential), credential],
+        ),
+      )
+      { token: credential, }
+    })
   })
 }
 

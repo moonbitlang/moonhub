@@ -104,90 +104,87 @@ pub async fn Coordinator::save_deployment_environment(
     )
   }
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        for reviewer in reviewers {
-          guard tx.query_opt(
-              "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
-              params=[scope.id, reviewer],
-            )
-            is Some(_) else {
-            raise @domain.BadRequest(
-              message="Reviewers must be active repository members.",
-            )
-          }
+    client.with_transaction(tx => {
+      for reviewer in reviewers {
+        guard tx.query_opt(
+            "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
+            params=[scope.id, reviewer],
+          )
+          is Some(_) else {
+          raise @domain.BadRequest(
+            message="Reviewers must be active repository members.",
+          )
         }
-        let previous = tx.query_opt(
-          "SELECT id,version FROM repository_deployment_environment WHERE repository_id=? AND name=?",
-          params=[scope.id, name],
+      }
+      let previous = tx.query_opt(
+        "SELECT id,version FROM repository_deployment_environment WHERE repository_id=? AND name=?",
+        params=[scope.id, name],
+      )
+      if previous is Some(row) {
+        let id : Int64 = row.get_name("id")
+        guard (row.get_name("version") : Int64) == version &&
+          expected_environment_id.unwrap_or(id) == id else {
+          raise Conflict("Environment changed; reload before saving.")
+        }
+        ignore(
+          tx.execute(
+            "UPDATE repository_deployment_environment SET reviewers_json=?,version=version+1 WHERE id=?",
+            params=[ToJson::to_json(reviewers).stringify(), id],
+          ),
         )
-        if previous is Some(row) {
-          let id : Int64 = row.get_name("id")
-          guard (row.get_name("version") : Int64) == version &&
-            expected_environment_id.unwrap_or(id) == id else {
-            raise Conflict("Environment changed; reload before saving.")
-          }
-          ignore(
-            tx.execute(
-              "UPDATE repository_deployment_environment SET reviewers_json=?,version=version+1 WHERE id=?",
-              params=[ToJson::to_json(reviewers).stringify(), id],
-            ),
-          )
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
-              params=[(self.clock)(), id],
-            ),
-          )
-          ignore(
-            tx.execute(
-              "DELETE FROM pipeline_concurrency_slot WHERE job_id IN (SELECT j.id FROM pipeline_job j JOIN pipeline_job_deployment d ON d.job_id=j.id WHERE d.environment_id=? AND j.status='queued')",
-              params=[id],
-            ),
-          )
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_job SET status='waiting' WHERE status='queued' AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
-              params=[id],
-            ),
-          )
-        } else {
-          guard version == 0L && expected_environment_id is None else {
-            raise Conflict("Environment was deleted; reload before saving.")
-          }
-          guard (
-              tx
-              .query_one(
-                "SELECT count(*) AS n FROM repository_deployment_environment WHERE repository_id=?",
-                params=[scope.id],
-              )
-              .get_name("n") : Int64) <
-            64L else {
-            raise @domain.BadRequest(
-              message="A repository supports at most 64 deployment environments.",
+        ignore(
+          tx.execute(
+            "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
+            params=[(self.clock)(), id],
+          ),
+        )
+        ignore(
+          tx.execute(
+            "DELETE FROM pipeline_concurrency_slot WHERE job_id IN (SELECT j.id FROM pipeline_job j JOIN pipeline_job_deployment d ON d.job_id=j.id WHERE d.environment_id=? AND j.status='queued')",
+            params=[id],
+          ),
+        )
+        ignore(
+          tx.execute(
+            "UPDATE pipeline_job SET status='waiting' WHERE status='queued' AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
+            params=[id],
+          ),
+        )
+      } else {
+        guard version == 0L && expected_environment_id is None else {
+          raise Conflict("Environment was deleted; reload before saving.")
+        }
+        guard (
+            tx
+            .query_one(
+              "SELECT count(*) AS n FROM repository_deployment_environment WHERE repository_id=?",
+              params=[scope.id],
             )
-          }
-          ignore(
-            tx.execute(
-              "INSERT INTO repository_deployment_environment(repository_id,name,reviewers_json) VALUES(?,?,?)",
-              params=[
-                scope.id,
-                name.to_lower(),
-                ToJson::to_json(reviewers).stringify(),
-              ],
-            ),
+            .get_name("n") : Int64) <
+          64L else {
+          raise @domain.BadRequest(
+            message="A repository supports at most 64 deployment environments.",
           )
         }
         ignore(
           tx.execute(
-            "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'deployment_environment_saved',?)",
-            params=[scope.id, actor.id, name],
+            "INSERT INTO repository_deployment_environment(repository_id,name,reviewers_json) VALUES(?,?,?)",
+            params=[
+              scope.id,
+              name.to_lower(),
+              ToJson::to_json(reviewers).stringify(),
+            ],
           ),
         )
-        advance_all_runs(tx, (self.clock)())
-      },
-      immediate=true,
-    )
+      }
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'deployment_environment_saved',?)",
+          params=[scope.id, actor.id, name],
+        ),
+      )
+      advance_all_runs(tx, (self.clock)())
+    })
   })
 }
 
@@ -202,47 +199,43 @@ pub async fn Coordinator::delete_deployment_environment(
 ) -> Unit {
   let scope = require_run_author(self.pool, actor, repo)
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = tx.query_opt(
-          "SELECT id FROM repository_deployment_environment WHERE repository_id=? AND name=? AND version=?",
-          params=[scope.id, name, version],
-        )
-        guard row is Some(row) else {
-          raise Conflict("Environment changed; reload before deleting.")
-        }
-        let id : Int64 = row.get_name("id")
-        guard expected_environment_id.unwrap_or(id) == id else {
-          raise Conflict("Environment changed; reload before deleting.")
-        }
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
-            params=[(self.clock)(), id],
-          ),
-        )
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_job SET status='completed',conclusion='cancelled',scheduling_error='Deployment environment was deleted' WHERE status IN ('waiting','queued') AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
-            params=[id],
-          ),
-        )
-        ignore(
-          tx.execute(
-            "DELETE FROM repository_deployment_environment WHERE id=?",
-            params=[id],
-          ),
-        )
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'deployment_environment_deleted',?)",
-            params=[scope.id, actor.id, name],
-          ),
-        )
-        advance_all_runs(tx, (self.clock)())
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      let row = tx.query_opt(
+        "SELECT id FROM repository_deployment_environment WHERE repository_id=? AND name=? AND version=?",
+        params=[scope.id, name, version],
+      )
+      guard row is Some(row) else {
+        raise Conflict("Environment changed; reload before deleting.")
+      }
+      let id : Int64 = row.get_name("id")
+      guard expected_environment_id.unwrap_or(id) == id else {
+        raise Conflict("Environment changed; reload before deleting.")
+      }
+      ignore(
+        tx.execute(
+          "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
+          params=[(self.clock)(), id],
+        ),
+      )
+      ignore(
+        tx.execute(
+          "UPDATE pipeline_job SET status='completed',conclusion='cancelled',scheduling_error='Deployment environment was deleted' WHERE status IN ('waiting','queued') AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
+          params=[id],
+        ),
+      )
+      ignore(
+        tx.execute("DELETE FROM repository_deployment_environment WHERE id=?", params=[
+          id,
+        ]),
+      )
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'deployment_environment_deleted',?)",
+          params=[scope.id, actor.id, name],
+        ),
+      )
+      advance_all_runs(tx, (self.clock)())
+    })
   })
 }
 
@@ -281,86 +274,80 @@ pub async fn save_deployment_value(
     "deployment_environment_variable"
   }
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = tx.query_opt(
-          "SELECT id FROM repository_deployment_environment WHERE repository_id=? AND name=?",
-          params=[scope.id, environment],
-        )
-        guard row is Some(row) else {
-          if expected_environment_id is Some(_) {
-            raise Conflict(
-              "Environment was deleted; review the current settings.",
-            )
-          }
-          raise @domain.NotFound(message="Deployment environment not found.")
-        }
-        let id : Int64 = row.get_name("id")
-        guard expected_environment_id.unwrap_or(id) == id else {
-          raise Conflict("Environment changed; review the current settings.")
-        }
-        let previous = tx.query_opt(
-          "SELECT version FROM \{table} WHERE environment_id=? AND name=?",
-          params=[id, name],
-        )
-        guard previous
-          .map(row => (row.get_name("version") : Int64))
-          .unwrap_or(0L) ==
-          version else {
-          raise Conflict("Configuration changed; reload before saving.")
-        }
-        if value is Some(value) {
-          guard (
-              tx
-              .query_one(
-                "SELECT count(*) AS n FROM \{table} WHERE environment_id=? AND name<>?",
-                params=[id, name],
-              )
-              .get_name("n") : Int64) <
-            (if secret { 64L } else { 500L }) else {
-            raise @domain.BadRequest(
-              message="Too many environment configuration values.",
-            )
-          }
-          if !secret {
-            let values : Map[String, String] = Map([])
-            for
-              row in tx.query_all(
-                "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
-                params=[id],
-              ) {
-              values[row.get_name("name")] = row.get_name("value")
-            }
-            values[name.to_upper()] = value
-            guard @utf8.encode(ToJson::to_json(values).stringify()).length() <=
-              262144 else {
-              raise @domain.BadRequest(
-                message="Environment variables exceed 256 KiB.",
-              )
-            }
-          }
-          ignore(
-            tx.execute(
-              "INSERT INTO \{table}(environment_id,name,value) VALUES(?,?,?) ON CONFLICT(environment_id,name) DO UPDATE SET value=excluded.value,version=excluded.version",
-              params=[id, name.to_upper(), value],
-            ),
+    client.with_transaction(tx => {
+      let row = tx.query_opt(
+        "SELECT id FROM repository_deployment_environment WHERE repository_id=? AND name=?",
+        params=[scope.id, environment],
+      )
+      guard row is Some(row) else {
+        if expected_environment_id is Some(_) {
+          raise Conflict(
+            "Environment was deleted; review the current settings.",
           )
-        } else {
-          ignore(
-            tx.execute(
-              "DELETE FROM \{table} WHERE environment_id=? AND name=?",
+        }
+        raise @domain.NotFound(message="Deployment environment not found.")
+      }
+      let id : Int64 = row.get_name("id")
+      guard expected_environment_id.unwrap_or(id) == id else {
+        raise Conflict("Environment changed; review the current settings.")
+      }
+      let previous = tx.query_opt(
+        "SELECT version FROM \{table} WHERE environment_id=? AND name=?",
+        params=[id, name],
+      )
+      guard previous.map(row => (row.get_name("version") : Int64)).unwrap_or(0L) ==
+        version else {
+        raise Conflict("Configuration changed; reload before saving.")
+      }
+      if value is Some(value) {
+        guard (
+            tx
+            .query_one(
+              "SELECT count(*) AS n FROM \{table} WHERE environment_id=? AND name<>?",
               params=[id, name],
-            ),
+            )
+            .get_name("n") : Int64) <
+          (if secret { 64L } else { 500L }) else {
+          raise @domain.BadRequest(
+            message="Too many environment configuration values.",
           )
+        }
+        if !secret {
+          let values : Map[String, String] = Map([])
+          for
+            row in tx.query_all(
+              "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
+              params=[id],
+            ) {
+            values[row.get_name("name")] = row.get_name("value")
+          }
+          values[name.to_upper()] = value
+          guard @utf8.encode(ToJson::to_json(values).stringify()).length() <=
+            262144 else {
+            raise @domain.BadRequest(
+              message="Environment variables exceed 256 KiB.",
+            )
+          }
         }
         ignore(
           tx.execute(
-            "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'deployment_value_changed',?)",
-            params=[scope.id, actor.id, environment + "/" + name],
+            "INSERT INTO \{table}(environment_id,name,value) VALUES(?,?,?) ON CONFLICT(environment_id,name) DO UPDATE SET value=excluded.value,version=excluded.version",
+            params=[id, name.to_upper(), value],
           ),
         )
-      },
-      immediate=true,
-    )
+      } else {
+        ignore(
+          tx.execute("DELETE FROM \{table} WHERE environment_id=? AND name=?", params=[
+            id, name,
+          ]),
+        )
+      }
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'deployment_value_changed',?)",
+          params=[scope.id, actor.id, environment + "/" + name],
+        ),
+      )
+    })
   })
 }

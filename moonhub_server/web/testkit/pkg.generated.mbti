@@ -5,6 +5,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/repository",
+  "moonbitlang/async",
   "moonbitlang/async/http",
   "moonbitlang/async/semaphore",
   "moonbitlang/core/json",
@@ -46,7 +47,7 @@ pub async fn runner_post_json(Int32, String, String, token? : String, cookie? : 
 
 pub async fn settings_form_token(Int32, @http.Cookie) -> String
 
-pub fn test_app_config(repo_root? : String, assets_root? : String) -> @moonback.Config
+pub async fn[G] test_app_config(@async.TaskGroup[G], repo_root? : String, assets_root? : String) -> @moonback.Config
 
 pub let test_assets_root : String
 
@@ -60,7 +61,7 @@ pub let test_ssh_addresses : @repository.SshAddressConfig
 
 pub async fn with_production_test_app(async (@moonback.App, Int32, @database.Database) -> Unit) -> Unit
 
-pub async fn with_repository_test_app(async (Int32, @database.Database, String, @http.Cookie, @http.Cookie) -> Unit, moondiff? : Bool, persistent_db? : Bool, job_git_binary? : String, diff_executor? : @gitops.DiffExecutor, release_origin? : String, git_https_origin? : String?, body_read_started? : @semaphore.Semaphore) -> Unit
+pub async fn with_repository_test_app(async (Int32, @database.Database, String, @http.Cookie, @http.Cookie) -> Unit, moondiff? : Bool, job_git_binary? : String, diff_executor? : @gitops.DiffExecutor, release_origin? : String, git_https_origin? : String?, body_read_started? : @semaphore.Semaphore) -> Unit
 
 pub async fn with_ssh_settings_app(async (Int32, @database.Database, @http.Cookie, @http.Cookie, @http.Cookie) -> Unit, addresses? : @repository.SshAddressConfig, repo_root? : String, import_config? : @repository.RepoImportConfig?, mirror_config? : @repository.MirrorConfig) -> Unit
 

@@ -111,14 +111,11 @@ async fn cancel_obsolete_merge_groups(pool : @database.Database) -> Bool {
     if rows.is_empty() {
       return false
     }
-    client.with_transaction(
-      tx => {
-        for row in rows {
-          @runtime.cancel_run_in_transaction(tx, row.get_name("id"))
-        }
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      for row in rows {
+        @runtime.cancel_run_in_transaction(tx, row.get_name("id"))
+      }
+    })
     true
   })
 }

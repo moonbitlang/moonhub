@@ -41,32 +41,29 @@ pub async fn Coordinator::set_provider_scope(
     }
   ]
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        guard tx.execute(
-            "UPDATE pipeline_provider SET repository_scope = ? WHERE id = ? AND revoked = 0",
-            params=[scope.value(), id],
-          ) ==
-          1 else {
-          raise @domain.NotFound(message="provider not found")
-        }
+    client.with_transaction(tx => {
+      guard tx.execute(
+          "UPDATE pipeline_provider SET repository_scope = ? WHERE id = ? AND revoked = 0",
+          params=[scope.value(), id],
+        ) ==
+        1 else {
+        raise @domain.NotFound(message="provider not found")
+      }
+      ignore(
+        tx.execute(
+          "DELETE FROM pipeline_provider_repository WHERE provider_id = ?",
+          params=[id],
+        ),
+      )
+      for repo_id in ids {
         ignore(
           tx.execute(
-            "DELETE FROM pipeline_provider_repository WHERE provider_id = ?",
-            params=[id],
+            "INSERT INTO pipeline_provider_repository (provider_id, repository_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+            params=[id, repo_id],
           ),
         )
-        for repo_id in ids {
-          ignore(
-            tx.execute(
-              "INSERT INTO pipeline_provider_repository (provider_id, repository_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-              params=[id, repo_id],
-            ),
-          )
-        }
-        cancel_unscoped_attempts(tx, id, (self.clock)())
-      },
-      immediate=true,
-    )
+      }
+      cancel_unscoped_attempts(tx, id, (self.clock)())
+    })
   })
 }

@@ -368,41 +368,38 @@ pub async fn create_team(
     raise @domain.BadRequest(message="invalid or reserved namespace name")
   }
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let reserved = tx.query_opt(
-          (
-            #|SELECT 1 FROM "user" WHERE name_key = ?
-            #|UNION ALL
-            #|SELECT 1 FROM invitation
-            #|WHERE name_key = ? AND invited_user_id IS NULL
-            #|  AND status = 'sent' AND expires_at > datetime('now')
-            #|LIMIT 1
-          ),
-          params=[name_key, name_key],
+    client.with_transaction(tx => {
+      let reserved = tx.query_opt(
+        (
+          #|SELECT 1 FROM "user" WHERE name_key = ?
+          #|UNION ALL
+          #|SELECT 1 FROM invitation
+          #|WHERE name_key = ? AND invited_user_id IS NULL
+          #|  AND status = 'sent' AND expires_at > datetime('now')
+          #|LIMIT 1
+        ),
+        params=[name_key, name_key],
+      )
+      guard reserved is None else { return false }
+      if tx.query_opt(
+          "INSERT INTO team (name_key, display_name, kind) VALUES (?, ?, 'org') ON CONFLICT (name_key) DO NOTHING RETURNING id",
+          params=[name_key, display_name],
         )
-        guard reserved is None else { return false }
-        if tx.query_opt(
-            "INSERT INTO team (name_key, display_name, kind) VALUES (?, ?, 'org') ON CONFLICT (name_key) DO NOTHING RETURNING id",
-            params=[name_key, display_name],
-          )
-          is Some(team_row) {
-          let team_id : Int64 = team_row.get_name("id")
-          let sql =
-            #|INSERT INTO team_member (team_id, user_id, role)
-            #|VALUES (?, ?, 'owner')
-          let params : Array[&@database.DbParam] = [
-            team_id as &@database.DbParam,
-            actor.id as &@database.DbParam,
-          ]
-          let _ = tx.execute(sql, params~)
-          true
-        } else {
-          false
-        }
-      },
-      immediate=true,
-    )
+        is Some(team_row) {
+        let team_id : Int64 = team_row.get_name("id")
+        let sql =
+          #|INSERT INTO team_member (team_id, user_id, role)
+          #|VALUES (?, ?, 'owner')
+        let params : Array[&@database.DbParam] = [
+          team_id as &@database.DbParam,
+          actor.id as &@database.DbParam,
+        ]
+        let _ = tx.execute(sql, params~)
+        true
+      } else {
+        false
+      }
+    })
   })
 }
 
@@ -652,126 +649,123 @@ pub async fn invite_team_member(
     raise @domain.BadRequest(message="invalid role")
   }
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let column = if by_email { "email" } else { "name_key" }
-        guard tx.query_opt(
-            (
-              $|SELECT id, name_key, email FROM "user" WHERE \{column} = ? AND status = 'active'
-            ),
-            params=[recipient],
-          )
-          is Some(user) else {
-          raise @domain.BadRequest(
-            message="No active account matches this email address or username.",
-          )
-        }
-        let user_id : Int64 = user.get_name("id")
-        let name_key : String = user.get_name("name_key")
-        guard tx.query_opt(
-            "SELECT 1 FROM team_member WHERE team_id = ? AND user_id = ?",
-            params=[team.id, user_id],
-          )
-          is None else {
-          raise @domain.BadRequest(
-            message="This user is already a member of the team.",
-          )
-        }
-        ignore(
-          tx.execute(
-            (
-              #|UPDATE invitation SET status = 'expired'
-              #|WHERE status = 'sent' AND expires_at <= datetime('now')
-              #|  AND team_id = ? AND invited_user_id = ?
-            ),
-            params=[team.id, user_id],
-          ),
-        )
-        // Username invitations leave the account's email out of the team history.
-        let submitted_email = if by_email { recipient } else { "-" }
-        let params : Array[&@database.DbParam] = [
-          submitted_email as &@database.DbParam,
-          name_key as &@database.DbParam,
-          team.id as &@database.DbParam,
-          role as &@database.DbParam,
-          actor.id as &@database.DbParam,
-          user_id as &@database.DbParam,
-        ]
-        let invitation_row = tx.query_opt(
+    client.with_transaction(tx => {
+      let column = if by_email { "email" } else { "name_key" }
+      guard tx.query_opt(
           (
-            #|INSERT INTO invitation (
-            #|  kind,
-            #|  email,
-            #|  name_key,
-            #|  display_name,
-            #|  password_hash,
-            #|  is_site_admin,
-            #|  team_id,
-            #|  team_role,
-            #|  invited_by_user_id,
-            #|  invited_user_id
-            #|)
-            #|VALUES (
-            #|  'team_member',
-            #|  ?,
-            #|  ?,
-            #|  'Existing account',
-            #|  'account-invitation',
-            #|  false,
-            #|  ?,
-            #|  ?,
-            #|  ?,
-            #|  ?
-            #|)
-            #|ON CONFLICT DO NOTHING
-            #|RETURNING id
+            $|SELECT id, name_key, email FROM "user" WHERE \{column} = ? AND status = 'active'
           ),
-          params~,
+          params=[recipient],
         )
-        guard invitation_row is Some(invitation_row) else {
-          raise @domain.BadRequest(
-            message="This user already has a pending invitation to the team.",
-          )
-        }
-        let invitation_id : Int64 = invitation_row.get_name("id")
-        guard (user.get_name("email") : String?) is Some(email) &&
-          @domain.valid_email(email) else {
-          return invitation_id
-        }
-        let body =
-          $|You have been invited to join \{team.display_name} (\{team.name_key}) on MoonHub as \{role}.
-          $|
-          $|Sign in with your existing account and open Teams to accept the invitation.
-        let subject = "You have been invited to \{team.display_name} on moonhub"
-        let email_params : Array[&@database.DbParam] = [
-          invitation_id as &@database.DbParam,
-          email as &@database.DbParam,
-          subject as &@database.DbParam,
-          body as &@database.DbParam,
-        ]
-        let _ = tx.execute(
+        is Some(user) else {
+        raise @domain.BadRequest(
+          message="No active account matches this email address or username.",
+        )
+      }
+      let user_id : Int64 = user.get_name("id")
+      let name_key : String = user.get_name("name_key")
+      guard tx.query_opt(
+          "SELECT 1 FROM team_member WHERE team_id = ? AND user_id = ?",
+          params=[team.id, user_id],
+        )
+        is None else {
+        raise @domain.BadRequest(
+          message="This user is already a member of the team.",
+        )
+      }
+      ignore(
+        tx.execute(
           (
-            #|INSERT INTO email_outbox (
-            #|  invitation_id,
-            #|  to_email,
-            #|  subject,
-            #|  body,
-            #|  template
-            #|)
-            #|VALUES (
-            #|  ?,
-            #|  ?,
-            #|  ?,
-            #|  ?,
-            #|  'team_invitation'
-            #|)
+            #|UPDATE invitation SET status = 'expired'
+            #|WHERE status = 'sent' AND expires_at <= datetime('now')
+            #|  AND team_id = ? AND invited_user_id = ?
           ),
-          params=email_params,
+          params=[team.id, user_id],
+        ),
+      )
+      // Username invitations leave the account's email out of the team history.
+      let submitted_email = if by_email { recipient } else { "-" }
+      let params : Array[&@database.DbParam] = [
+        submitted_email as &@database.DbParam,
+        name_key as &@database.DbParam,
+        team.id as &@database.DbParam,
+        role as &@database.DbParam,
+        actor.id as &@database.DbParam,
+        user_id as &@database.DbParam,
+      ]
+      let invitation_row = tx.query_opt(
+        (
+          #|INSERT INTO invitation (
+          #|  kind,
+          #|  email,
+          #|  name_key,
+          #|  display_name,
+          #|  password_hash,
+          #|  is_site_admin,
+          #|  team_id,
+          #|  team_role,
+          #|  invited_by_user_id,
+          #|  invited_user_id
+          #|)
+          #|VALUES (
+          #|  'team_member',
+          #|  ?,
+          #|  ?,
+          #|  'Existing account',
+          #|  'account-invitation',
+          #|  false,
+          #|  ?,
+          #|  ?,
+          #|  ?,
+          #|  ?
+          #|)
+          #|ON CONFLICT DO NOTHING
+          #|RETURNING id
+        ),
+        params~,
+      )
+      guard invitation_row is Some(invitation_row) else {
+        raise @domain.BadRequest(
+          message="This user already has a pending invitation to the team.",
         )
-        invitation_id
-      },
-      immediate=true,
-    )
+      }
+      let invitation_id : Int64 = invitation_row.get_name("id")
+      guard (user.get_name("email") : String?) is Some(email) &&
+        @domain.valid_email(email) else {
+        return invitation_id
+      }
+      let body =
+        $|You have been invited to join \{team.display_name} (\{team.name_key}) on MoonHub as \{role}.
+        $|
+        $|Sign in with your existing account and open Teams to accept the invitation.
+      let subject = "You have been invited to \{team.display_name} on moonhub"
+      let email_params : Array[&@database.DbParam] = [
+        invitation_id as &@database.DbParam,
+        email as &@database.DbParam,
+        subject as &@database.DbParam,
+        body as &@database.DbParam,
+      ]
+      let _ = tx.execute(
+        (
+          #|INSERT INTO email_outbox (
+          #|  invitation_id,
+          #|  to_email,
+          #|  subject,
+          #|  body,
+          #|  template
+          #|)
+          #|VALUES (
+          #|  ?,
+          #|  ?,
+          #|  ?,
+          #|  ?,
+          #|  'team_invitation'
+          #|)
+        ),
+        params=email_params,
+      )
+      invitation_id
+    })
   })
 }
 

@@ -26,29 +26,25 @@ pub let browser_app_module : @moonback.Module = Module(ctx => {
         ctx.provide(@web_context.tree_history_key, @gitops.TreeHistory::new())
         // The read-only browser fixture supplies the same app-scoped release
         // dependency as production, with a disposable public repository catalog.
-        @async.with_task_group(group => {
-          let pool = @database.new_db_pool({ path: ":memory:", }, group)
-          ctx.on_close(() => pool.close())
-          @database.initialize_db(pool)
-          let repositories = @gitops.list_repositories(root)
-          pool.with_client(client => {
-            for repo in repositories {
-              let _ = client.execute(
-                "INSERT OR IGNORE INTO team (name_key, display_name, kind) VALUES (?, ?, 'org')",
-                params=[repo.owner, repo.owner],
-              )
-              let _ = client.execute(
-                "INSERT INTO repository (team_id, name, visibility) SELECT id, ?, 'public' FROM team WHERE name_key=?",
-                params=[repo.name, repo.owner],
-              )
-            }
-          })
-          ctx.provide(
-            @web_context.release_service_key,
-            @releases.Service::new(pool, root),
-          )
-          ctx.provide(@web_context.config_db_pool, pool)
+        let pool = ctx.config().get_custom(@web_context.config_db_pool).unwrap()
+        let repositories = @gitops.list_repositories(root)
+        pool.with_client(client => {
+          for repo in repositories {
+            let _ = client.execute(
+              "INSERT INTO team (name_key, display_name, kind) VALUES (?, ?, 'org') ON CONFLICT DO NOTHING",
+              params=[repo.owner, repo.owner],
+            )
+            let _ = client.execute(
+              "INSERT INTO repository (team_id, name, visibility) SELECT id, ?, 'public' FROM team WHERE name_key=?",
+              params=[repo.name, repo.owner],
+            )
+          }
         })
+        ctx.provide(
+          @web_context.release_service_key,
+          @releases.Service::new(pool, root),
+        )
+        ctx.provide(@web_context.config_db_pool, pool)
         ctx.provide(@web_context.browser_access_key, {
           repositories: _ => @gitops.list_repositories(root),
           personal_owner: _ => None,
@@ -68,11 +64,19 @@ pub let browser_app_module : @moonback.Module = Module(ctx => {
 })
 
 ///|
-pub fn test_app_config(
+pub async fn[G] test_app_config(
+  group : @async.TaskGroup[G],
   repo_root~ : String = test_repo_root,
   assets_root~ : String = test_assets_root,
 ) -> @moonback.Config {
+  let pool = @database.open_configured_database(
+    group,
+    postgres_config=@test_support.test_database_config(group),
+  )
+  group.add_defer(() => pool.close())
+  @database.initialize_db(pool)
   @moonback.Config(custom=[
+    @moonback.Config::custom(@web_context.config_db_pool, pool),
     @moonback.Config::custom(@web_context.config_root, repo_root),
     @moonback.Config::custom(@web_context.config_assets_root, assets_root),
   ])
@@ -218,7 +222,10 @@ pub async fn with_production_test_app(
   @test_support.database_test_slot.acquire()
   defer @test_support.database_test_slot.release()
   @async.with_task_group(group => {
-    let pool = @database.new_db_pool({ path: ":memory:", }, group) catch {
+    let pool = @database.open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    ) catch {
       err => abort("database open failed: \{(err : Error)}")
     }
     defer pool.close()

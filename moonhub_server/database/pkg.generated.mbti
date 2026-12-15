@@ -9,17 +9,9 @@ import {
 // Values
 pub let database_schema_version : Int64
 
-pub fn db_config_from_env() -> DbConfig
-
 pub async fn initialize_db(Database) -> Unit
 
-pub fn[T] new_db_pool(DbConfig, @async.TaskGroup[T]) -> Database raise @moondb.DbError
-
-pub async fn[G] open_configured_database(@async.TaskGroup[G], DbConfig, connections? : Int32, schema? : String, postgres_config? : String) -> Database
-
-pub async fn[G] open_postgres(@async.TaskGroup[G], host~ : String, port~ : Int32, user~ : String, database~ : String, password? : String, root_certificate? : String, use_tls? : Bool, connections? : Int32, schema? : String) -> Database
-
-pub fn postgres_configured() -> Bool
+pub async fn[G] open_configured_database(@async.TaskGroup[G], connections? : Int32, postgres_config? : String) -> Database
 
 pub async fn require_current_schema(Database) -> Unit
 
@@ -38,11 +30,7 @@ pub async fn DbClient::query_all(Self, String, params? : Array[&DbParam]) -> Arr
 pub async fn DbClient::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
 pub async fn DbClient::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
 pub async fn[A] DbClient::with_read_snapshot(Self, async (DbReadSnapshot) -> A) -> A
-pub async fn[A] DbClient::with_transaction(Self, async (DbTransaction) -> A, immediate? : Bool) -> A
-
-pub(all) struct DbConfig {
-  path : String
-}
+pub async fn[A] DbClient::with_transaction(Self, async (DbTransaction) -> A) -> A
 
 type DbReadSnapshot
 pub async fn DbReadSnapshot::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError

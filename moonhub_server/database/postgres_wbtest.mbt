@@ -1,14 +1,10 @@
 ///|
 async test "PostgreSQL bound parameters, row types and transaction rollback" {
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(config) else {
-    return
+    fail("MOONHUB_TEST_POSTGRES_CONFIG is required")
   }
   @async.with_task_group(group => {
-    let db = open_configured_database(
-      group,
-      { path: ":memory:", },
-      postgres_config=config,
-    )
+    let db = open_configured_database(group, postgres_config=config)
     defer db.close()
     db.with_client(client => {
       let hello = client.query_one(
@@ -54,7 +50,6 @@ async test "PostgreSQL bound parameters, row types and transaction rollback" {
 
 ///|
 async test "PostgreSQL read snapshots bypass write coordination and retain one view" {
-  guard @test_support.postgres_test_configured() else { return }
   @test_support.with_ssh_test_db(db => {
     @async.with_timeout(5000, () => {
       @async.with_task_group(group => {
@@ -124,13 +119,12 @@ async test "PostgreSQL read snapshots bypass write coordination and retain one v
 ///|
 async test "PostgreSQL read snapshot errors and cancellation return the only connection" {
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(config) else {
-    return
+    fail("MOONHUB_TEST_POSTGRES_CONFIG is required")
   }
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {
       let db = open_configured_database(
         group,
-        { path: ":memory:", },
         postgres_config=config,
         connections=1,
       )
@@ -185,7 +179,6 @@ async test "PostgreSQL read snapshot errors and cancellation return the only con
 
 ///|
 async test "PostgreSQL schema 68 through 70 upgrades run timing and initializes repeatedly" {
-  guard @test_support.postgres_test_configured() else { return }
   for version in [68L, 69L, 70L] {
     @test_support.with_ssh_test_db(db => {
       db.with_client(client => {
@@ -233,31 +226,20 @@ async test "PostgreSQL schema 68 through 70 upgrades run timing and initializes 
 }
 
 ///|
-async test "PostgreSQL and SQLite upgrade schema 72 with pipeline queue indexes" {
+async test "PostgreSQL upgrade schema 72 with pipeline queue indexes" {
   @test_support.with_ssh_test_db(db => {
-    let postgres = @test_support.postgres_test_configured()
     db.with_client(client => {
       @test_support.revert_mirror_branch_schema(client)
       client.batch_execute(
         "DROP INDEX pipeline_run_active; DROP INDEX pipeline_concurrency_unadmitted_run;",
       )
-      client.batch_execute(
-        if postgres {
-          "UPDATE moonhub_schema SET version=72"
-        } else {
-          "PRAGMA user_version=72"
-        },
-      )
+      client.batch_execute("UPDATE moonhub_schema SET version=72")
     })
     initialize_db(db)
     initialize_db(db)
     require_current_schema(db)
     db.with_client(client => {
-      let source = if postgres {
-        "SELECT indexname::text AS name FROM pg_indexes WHERE schemaname=current_schema()"
-      } else {
-        "SELECT name FROM sqlite_schema WHERE type='index'"
-      }
+      let source = "SELECT indexname::text AS name FROM pg_indexes WHERE schemaname=current_schema()"
       let indexes = client.query_all(
         "SELECT name FROM (\{source}) AS index_catalog WHERE name IN ('pipeline_concurrency_unadmitted_run','pipeline_run_active') ORDER BY name",
       )
@@ -269,14 +251,9 @@ async test "PostgreSQL and SQLite upgrade schema 72 with pipeline queue indexes"
 }
 
 ///|
-async test "PostgreSQL and SQLite install commit indexes atomically from schema 73" {
+async test "PostgreSQL install commit indexes atomically from schema 73" {
   @test_support.with_ssh_test_db(db => {
-    let postgres = @test_support.postgres_test_configured()
-    let catalog = if postgres {
-      "SELECT indexname::text AS name FROM pg_indexes WHERE schemaname=current_schema()"
-    } else {
-      "SELECT name FROM sqlite_schema WHERE type='index'"
-    }
+    let catalog = "SELECT indexname::text AS name FROM pg_indexes WHERE schemaname=current_schema()"
     let sql = "SELECT name FROM (\{catalog}) AS indexes WHERE name IN ('merge_request_merged_sha','merge_revision_source_sha','pipeline_run_commit_workflow') ORDER BY name"
     let expected = [
       "merge_request_merged_sha", "merge_revision_source_sha", "pipeline_run_commit_workflow",
@@ -293,13 +270,7 @@ async test "PostgreSQL and SQLite install commit indexes atomically from schema 
       for name in expected {
         client.batch_execute("DROP INDEX \{name}")
       }
-      client.batch_execute(
-        if postgres {
-          "UPDATE moonhub_schema SET version=73"
-        } else {
-          "PRAGMA user_version=73"
-        },
-      )
+      client.batch_execute("UPDATE moonhub_schema SET version=73")
       // Make the third index fail after both PR indexes have been created.
       client.batch_execute(
         "ALTER TABLE pipeline_run RENAME COLUMN commit_sha TO hidden_sha",
@@ -312,15 +283,8 @@ async test "PostgreSQL and SQLite install commit indexes atomically from schema 
     }
     db.with_client(client => {
       assert_true(client.query_all(sql).is_empty())
-      let version = if postgres {
-        "SELECT version AS user_version FROM moonhub_schema"
-      } else {
-        "PRAGMA user_version"
-      }
-      assert_eq(
-        (client.query_one(version).get_name("user_version") : Int64),
-        73L,
-      )
+      let version = "SELECT version FROM moonhub_schema"
+      assert_eq((client.query_one(version).get_name("version") : Int64), 73L)
       client.batch_execute(
         "ALTER TABLE pipeline_run RENAME COLUMN hidden_sha TO commit_sha",
       )

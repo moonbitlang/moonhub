@@ -346,7 +346,9 @@ async fn upstream_service_smoke(enabled : String, script_name : String) -> Unit 
         "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE state='ready'",
       )
       assert_eq((row.get_name("count") : Int64), 2L)
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }

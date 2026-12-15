@@ -105,7 +105,6 @@ async test "native Git clones and pushes over TLS with repository authorization 
         Some("Basic realm=\"MoonHub Git\""),
       )
     },
-    persistent_db=true,
     job_git_binary=binary,
     git_https_origin=Some("https://git.example.test:8443"),
   )

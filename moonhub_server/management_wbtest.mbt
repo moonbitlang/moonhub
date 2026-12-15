@@ -27,11 +27,11 @@ test "provider CLI scope defaults are conservative and ensure can preserve scope
 ///|
 async test "provider management CLI forwards explicit scope and preserves omitted scope" {
   @test_support.with_git_test_repo((root, _) => {
-    let db = root + "/provider-cli.db"
     let token = root + "/token"
     @fs.write_file(token, "a".repeat(64), permission=0o600)
     @async.with_task_group(group => {
-      let pool = @database.new_db_pool({ path: db, }, group)
+      let db = @test_support.test_database_config(group)
+      let pool = @database.open_configured_database(group, postgres_config=db)
       defer pool.close()
       @database.initialize_db(pool)
       pool.with_client(client => {

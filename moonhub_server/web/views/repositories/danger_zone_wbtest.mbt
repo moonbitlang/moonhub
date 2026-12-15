@@ -218,7 +218,9 @@ async test "repository deletion validates names cascades data and rejects forms 
         client.query_all("SELECT * FROM attachment_file_garbage").length(),
         1,
       )
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
     @repository.cleanup_deleted_repositories(pool, root)
     @repository.create_managed_repository(pool, root, repo, "private", false)

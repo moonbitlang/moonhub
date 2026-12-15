@@ -57,76 +57,73 @@ pub async fn Coordinator::append_log(
   ignore(self.expire_attempts())
   let hash = @identity.hash_token(ToJson::to_json(request).stringify())
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = load_live_attempt(tx, id, token, (self.clock)())
-        guard (row.get_name("status") : String) == "running" else {
-          raise Conflict("attempt has not started")
-        }
-        if tx.query_opt(
-            "SELECT payload_hash FROM pipeline_log_chunk WHERE attempt_id = ? AND sequence = ?",
-            params=[id, wire_sequence],
-          )
-          is Some(existing) {
-          guard (existing.get_name("payload_hash") : String) == hash else {
-            raise Conflict("log sequence was reused with different content")
-          }
-          return lease_state(row, (self.clock)())
-        }
-        let current_sequence : Int64 = row.get_name("log_sequence")
-        let bytes : Int64 = row.get_name("log_bytes")
-        guard wire_sequence == current_sequence + 1L else {
-          raise Conflict("log chunks must be uploaded in sequence")
-        }
-        guard bytes + size.to_int64() <= @protocol.max_log_bytes else {
-          raise LogLimit
-        }
-        let job = attempt_job(row)
-        guard request.step_id.is_empty() ||
-          job.steps.any(step => step.id == request.step_id) else {
-          raise @domain.BadRequest(message="unknown log step")
-        }
-        let previous : String = if tx.query_opt(
-            "SELECT content FROM pipeline_log_tail WHERE attempt_id = ? AND step_id = ? AND stream = ?",
-            params=[id, request.step_id, request.stream],
-          )
-          is Some(row) {
-          row.get_name("content")
-        } else {
-          ""
-        }
-        let masks = [token]
-        for
-          delivery in tx.query_all(
-            "SELECT DISTINCT value FROM pipeline_secret_delivery WHERE attempt_id = ?",
-            params=[id],
-          ) {
-          masks.push_iter(secret_masks(delivery.get_name("value")).iter())
-        }
-        let (content, tail) = mask_log(previous + request.text, masks)
-        let _ = tx.execute(
-          "INSERT INTO pipeline_log_chunk (attempt_id, sequence, step_id, stream, content, payload_hash) VALUES (?, ?, ?, ?, ?, ?)",
-          params=[
-            id,
-            wire_sequence,
-            request.step_id,
-            request.stream,
-            content,
-            hash,
-          ],
+    client.with_transaction(tx => {
+      let row = load_live_attempt(tx, id, token, (self.clock)())
+      guard (row.get_name("status") : String) == "running" else {
+        raise Conflict("attempt has not started")
+      }
+      if tx.query_opt(
+          "SELECT payload_hash FROM pipeline_log_chunk WHERE attempt_id = ? AND sequence = ?",
+          params=[id, wire_sequence],
         )
-        let _ = tx.execute(
-          "INSERT INTO pipeline_log_tail (attempt_id, step_id, stream, content) VALUES (?, ?, ?, ?) ON CONFLICT (attempt_id, step_id, stream) DO UPDATE SET content = excluded.content",
-          params=[id, request.step_id, request.stream, tail],
+        is Some(existing) {
+        guard (existing.get_name("payload_hash") : String) == hash else {
+          raise Conflict("log sequence was reused with different content")
+        }
+        return lease_state(row, (self.clock)())
+      }
+      let current_sequence : Int64 = row.get_name("log_sequence")
+      let bytes : Int64 = row.get_name("log_bytes")
+      guard wire_sequence == current_sequence + 1L else {
+        raise Conflict("log chunks must be uploaded in sequence")
+      }
+      guard bytes + size.to_int64() <= @protocol.max_log_bytes else {
+        raise LogLimit
+      }
+      let job = attempt_job(row)
+      guard request.step_id.is_empty() ||
+        job.steps.any(step => step.id == request.step_id) else {
+        raise @domain.BadRequest(message="unknown log step")
+      }
+      let previous : String = if tx.query_opt(
+          "SELECT content FROM pipeline_log_tail WHERE attempt_id = ? AND step_id = ? AND stream = ?",
+          params=[id, request.step_id, request.stream],
         )
-        let _ = tx.execute(
-          "UPDATE pipeline_job_attempt SET log_sequence = ?, log_bytes = log_bytes + ? WHERE id = ?",
-          params=[wire_sequence, size.to_int64(), id],
-        )
-        lease_state(attempt_row(tx, id, token), (self.clock)())
-      },
-      immediate=true,
-    )
+        is Some(row) {
+        row.get_name("content")
+      } else {
+        ""
+      }
+      let masks = [token]
+      for
+        delivery in tx.query_all(
+          "SELECT DISTINCT value FROM pipeline_secret_delivery WHERE attempt_id = ?",
+          params=[id],
+        ) {
+        masks.push_iter(secret_masks(delivery.get_name("value")).iter())
+      }
+      let (content, tail) = mask_log(previous + request.text, masks)
+      let _ = tx.execute(
+        "INSERT INTO pipeline_log_chunk (attempt_id, sequence, step_id, stream, content, payload_hash) VALUES (?, ?, ?, ?, ?, ?)",
+        params=[
+          id,
+          wire_sequence,
+          request.step_id,
+          request.stream,
+          content,
+          hash,
+        ],
+      )
+      let _ = tx.execute(
+        "INSERT INTO pipeline_log_tail (attempt_id, step_id, stream, content) VALUES (?, ?, ?, ?) ON CONFLICT (attempt_id, step_id, stream) DO UPDATE SET content = excluded.content",
+        params=[id, request.step_id, request.stream, tail],
+      )
+      let _ = tx.execute(
+        "UPDATE pipeline_job_attempt SET log_sequence = ?, log_bytes = log_bytes + ? WHERE id = ?",
+        params=[wire_sequence, size.to_int64(), id],
+      )
+      lease_state(attempt_row(tx, id, token), (self.clock)())
+    })
   })
 }
 

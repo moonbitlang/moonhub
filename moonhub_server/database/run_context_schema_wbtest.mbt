@@ -1,7 +1,10 @@
 ///|
 async test "baseline keeps missing run context explicit and immutable" {
   @async.with_task_group(group => {
-    let pool = new_db_pool({ path: ":memory:", }, group)
+    let pool = open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    )
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
@@ -25,7 +28,9 @@ async test "baseline keeps missing run context explicit and immutable" {
         (row.get_name("definition_json") : String),
         "{\"name\":\"Legacy\",\"jobs\":[]}",
       )
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
     let rejected = pool.with_client(client => {
       ignore(

@@ -86,26 +86,23 @@ pub async fn upload(
   @repository.authorize_repository(pool, actor, scope.repo, Write)
   // Reserve metadata first so a process crash leaves an expirable upload.
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        @repository.require_current_scope_tx(tx, scope)
-        ignore(
-          tx.execute(
-            "INSERT INTO attachment(id, repository_id, uploader_id, filename, media_type, byte_size, sha256) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            params=[
-              id,
-              scope.id,
-              actor.id,
-              filename,
-              media_type,
-              byte_size,
-              digest,
-            ],
-          ),
-        )
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      @repository.require_current_scope_tx(tx, scope)
+      ignore(
+        tx.execute(
+          "INSERT INTO attachment(id, repository_id, uploader_id, filename, media_type, byte_size, sha256) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          params=[
+            id,
+            scope.id,
+            actor.id,
+            filename,
+            media_type,
+            byte_size,
+            digest,
+          ],
+        ),
+      )
+    })
   })
   let path = storage_path(root, id)
   errdefer @async.protect_from_cancel(() => {
@@ -135,15 +132,12 @@ pub async fn upload(
   @fs.rename(path + ".tmp", path, replace=false)
   @repository.authorize_repository(pool, actor, scope.repo, Write)
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        @repository.require_current_scope_tx(tx, scope)
-        ignore(
-          tx.execute("UPDATE attachment SET ready = 1 WHERE id = ?", params=[id]),
-        )
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      @repository.require_current_scope_tx(tx, scope)
+      ignore(
+        tx.execute("UPDATE attachment SET ready = 1 WHERE id = ?", params=[id]),
+      )
+    })
   })
   { id, url: url(scope.repo, id), filename, media_type, byte_size, }
 }
@@ -196,16 +190,13 @@ pub async fn cleanup_pending(pool : @database.Database, root : String) -> Unit {
   }
   defer lock.close()
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        ignore(
-          tx.execute(
-            "DELETE FROM attachment WHERE id IN (SELECT a.id FROM attachment a WHERE a.claimed=0 AND (a.ready=2 OR a.created_at<datetime('now','-1 day')) AND NOT EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id=a.id) LIMIT 100)",
-          ),
-        )
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      ignore(
+        tx.execute(
+          "DELETE FROM attachment WHERE id IN (SELECT a.id FROM attachment a WHERE a.claimed=0 AND (a.ready=2 OR a.created_at<datetime('now','-1 day')) AND NOT EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id=a.id) LIMIT 100)",
+        ),
+      )
+    })
   })
   cleanup_attachment_garbage(pool, root)
 }

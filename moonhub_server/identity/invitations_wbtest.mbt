@@ -37,7 +37,9 @@ async test "accepting an invitation cannot mark another invitation accepted for 
       assert_eq((pending.get_name("status") : String), "sent")
       assert_true((pending.get_name("accepted_user_id") : Int64?) is None)
       assert_true((pending.get_name("accepted_at") : String?) is None)
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }
@@ -51,9 +53,7 @@ async test "failed invitation acceptance rolls back and the same invitation can 
           #|INSERT INTO invitation (id, kind, email, name_key, display_name,
           #|  password_hash, team_id, team_role, invited_by_user_id)
           #|VALUES (4, 'team_member', 'guest@example.com', 'guest', 'Guest', 'test', 1, 'member', 3);
-          #|CREATE TEMP TRIGGER reject_acceptance BEFORE UPDATE OF status ON invitation
-          #|WHEN NEW.status = 'accepted'
-          #|BEGIN SELECT RAISE(ABORT, 'forced acceptance failure'); END;
+          #|ALTER TABLE invitation ADD CONSTRAINT reject_acceptance CHECK (status <> 'accepted');
         ),
       )
     })
@@ -70,8 +70,8 @@ async test "failed invitation acceptance rolls back and the same invitation can 
         registration_code=code,
       )
     catch {
-      @moondb.QueryError(message) =>
-        assert_true(message.contains("forced acceptance failure"))
+      @moondb.Server(detail) =>
+        assert_true(detail.message.contains("reject_acceptance"))
       err => raise err
     } noraise {
       _ => fail("expected acceptance to roll back")
@@ -95,7 +95,9 @@ async test "failed invitation acceptance rolls back and the same invitation can 
       assert_eq((row.get_name("status") : String), "sent")
       assert_true((row.get_name("accepted_at") : String?) is None)
       assert_true((row.get_name("accepted_user_id") : Int64?) is None)
-      client.batch_execute("DROP TRIGGER reject_acceptance")
+      client.batch_execute(
+        "ALTER TABLE invitation DROP CONSTRAINT reject_acceptance",
+      )
     })
     let login = accept_invitation(
       pool,

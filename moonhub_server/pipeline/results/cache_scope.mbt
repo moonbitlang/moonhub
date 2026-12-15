@@ -123,74 +123,71 @@ async fn Service::make_cache_space(
   size : Int64,
 ) -> Unit {
   let evicted = self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = artifact_blob_access(
-          tx.reader(),
-          id,
-          sig,
-          "write",
-          (self.clock)(),
+    client.with_transaction(tx => {
+      let row = artifact_blob_access(
+        tx.reader(),
+        id,
+        sig,
+        "write",
+        (self.clock)(),
+      )
+      if (row.get_name("kind") : String) != "cache" {
+        return false
+      }
+      if (row.get_name("state") : String) != "pending" {
+        return false
+      }
+      let own : Int64 = tx
+        .query_one(
+          "SELECT COALESCE(SUM(size),0) AS size FROM pipeline_artifact_block WHERE artifact_id=? AND block_id <> ?",
+          params=[id, block],
         )
-        if (row.get_name("kind") : String) != "cache" {
-          return false
-        }
-        if (row.get_name("state") : String) != "pending" {
-          return false
-        }
-        let own : Int64 = tx
-          .query_one(
-            "SELECT COALESCE(SUM(size),0) AS size FROM pipeline_artifact_block WHERE artifact_id=? AND block_id <> ?",
-            params=[id, block],
-          )
-          .get_name("size")
-        guard own + size <= maximum_cache_bytes else {
-          raise @domain.BadRequest(message="cache archive byte quota exceeded")
-        }
-        let repository : Int64 = row.get_name("repository_id")
-        let used : Int64 = tx
-          .query_one(
-            "SELECT COALESCE(SUM(b.size),0) AS size FROM pipeline_artifact_block b JOIN pipeline_artifact a ON a.id=b.artifact_id WHERE a.repository_id=? AND a.kind='cache'",
-            params=[repository],
-          )
-          .get_name("size")
-        let previous : Int64 = tx
-          .query_one(
-            "SELECT COALESCE(SUM(size),0) AS size FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
-            params=[id, block],
-          )
-          .get_name("size")
-        if used + size - previous <= 10737418240L {
-          return false
-        }
-        let rows = tx.query_all(
-          "SELECT c.artifact_id,COALESCE(SUM(b.size),0) AS size FROM pipeline_cache c JOIN pipeline_artifact a ON a.id=c.artifact_id LEFT JOIN pipeline_artifact_block b ON b.artifact_id=a.id WHERE c.repository_id=? AND c.state='ready' AND c.artifact_id <> ? GROUP BY c.artifact_id ORDER BY c.last_access_ms,c.artifact_id LIMIT 100",
-          params=[repository, id],
+        .get_name("size")
+      guard own + size <= maximum_cache_bytes else {
+        raise @domain.BadRequest(message="cache archive byte quota exceeded")
+      }
+      let repository : Int64 = row.get_name("repository_id")
+      let used : Int64 = tx
+        .query_one(
+          "SELECT COALESCE(SUM(b.size),0) AS size FROM pipeline_artifact_block b JOIN pipeline_artifact a ON a.id=b.artifact_id WHERE a.repository_id=? AND a.kind='cache'",
+          params=[repository],
         )
-        let mut freed = 0L
-        for victim in rows {
-          let cache_id : Int64 = victim.get_name("artifact_id")
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_cache SET state='deleted' WHERE artifact_id=?",
-              params=[cache_id],
-            ),
-          )
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_artifact SET state='deleted' WHERE id=?",
-              params=[cache_id],
-            ),
-          )
-          freed += (victim.get_name("size") : Int64)
-          if used + size - previous - freed <= 10737418240L {
-            break
-          }
+        .get_name("size")
+      let previous : Int64 = tx
+        .query_one(
+          "SELECT COALESCE(SUM(size),0) AS size FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
+          params=[id, block],
+        )
+        .get_name("size")
+      if used + size - previous <= 10737418240L {
+        return false
+      }
+      let rows = tx.query_all(
+        "SELECT c.artifact_id,COALESCE(SUM(b.size),0) AS size FROM pipeline_cache c JOIN pipeline_artifact a ON a.id=c.artifact_id LEFT JOIN pipeline_artifact_block b ON b.artifact_id=a.id WHERE c.repository_id=? AND c.state='ready' AND c.artifact_id <> ? GROUP BY c.artifact_id ORDER BY c.last_access_ms,c.artifact_id LIMIT 100",
+        params=[repository, id],
+      )
+      let mut freed = 0L
+      for victim in rows {
+        let cache_id : Int64 = victim.get_name("artifact_id")
+        ignore(
+          tx.execute(
+            "UPDATE pipeline_cache SET state='deleted' WHERE artifact_id=?",
+            params=[cache_id],
+          ),
+        )
+        ignore(
+          tx.execute(
+            "UPDATE pipeline_artifact SET state='deleted' WHERE id=?",
+            params=[cache_id],
+          ),
+        )
+        freed += (victim.get_name("size") : Int64)
+        if used + size - previous - freed <= 10737418240L {
+          break
         }
-        true
-      },
-      immediate=true,
-    )
+      }
+      true
+    })
   })
   // Commit tombstones before reclaiming files; never roll eviction back merely
   // because capacity remains exhausted by concurrent uploads.

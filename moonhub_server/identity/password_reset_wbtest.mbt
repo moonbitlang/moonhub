@@ -109,7 +109,9 @@ async test "password reset consumes all codes sessions and tokens but preserves 
         (notification.get_name("to_email") : String),
         "alice@example.com",
       )
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }
@@ -224,20 +226,21 @@ async test "password reset and outbox insertion failures roll back atomically" {
       client.batch_execute(
         (
           #|UPDATE "user" SET email = 'alice@example.com' WHERE id = 1;
-          #|CREATE TEMP TRIGGER reject_reset_mail BEFORE INSERT ON email_outbox
-          #|BEGIN SELECT RAISE(ABORT, 'forced mail failure'); END;
+          #|ALTER TABLE email_outbox ADD CONSTRAINT reject_reset_mail CHECK (false) NOT VALID;
         ),
       )
     })
     try request_password_reset(pool, "alice@example.com") catch {
-      @moondb.QueryError(_) => ()
+      @moondb.Server(detail) => assert_eq(detail.sqlstate, Some("23514"))
       err => raise err
     } noraise {
       _ => fail("expected mail failure")
     }
     let session = pool.with_client(client => {
       assert_true(client.query_all("SELECT id FROM password_reset").is_empty())
-      client.batch_execute("DROP TRIGGER reject_reset_mail")
+      client.batch_execute(
+        "ALTER TABLE email_outbox DROP CONSTRAINT reject_reset_mail",
+      )
       client.with_transaction(tx => create_session_token(tx, 1L))
     })
     let access_token = create_access_token(
@@ -251,13 +254,13 @@ async test "password reset and outbox insertion failures roll back atomically" {
     let code = latest_reset_code(pool)
     pool.with_client(client => {
       client.batch_execute(
-        "CREATE TEMP TRIGGER reject_reset BEFORE UPDATE ON access_token BEGIN SELECT RAISE(ABORT, 'forced token failure'); END;",
+        "ALTER TABLE access_token ADD CONSTRAINT reject_reset CHECK (revoked_at IS NULL)",
       )
     })
     try
       reset_password(pool, "alice@example.com", code, "NewPassword123")
     catch {
-      @moondb.QueryError(_) => ()
+      @moondb.Server(detail) => assert_eq(detail.sqlstate, Some("23514"))
       err => raise err
     } noraise {
       _ => fail("expected reset failure")
@@ -277,7 +280,9 @@ async test "password reset and outbox insertion failures roll back atomically" {
           .get_name("used_at") : String?)
         is None,
       )
-      client.batch_execute("DROP TRIGGER reject_reset")
+      client.batch_execute(
+        "ALTER TABLE access_token DROP CONSTRAINT reject_reset",
+      )
     })
     assert_true(lookup_session_user(pool, session) is Some(_))
     assert_eq(authenticate_access_token(pool, access_token, "read").id, 1L)

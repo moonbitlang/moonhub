@@ -70,37 +70,34 @@ pub async fn add_repository_deploy_key(
   }
   let key = parse_ssh_public_key(key.public_key)
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let scope = require_deploy_key_manager(pool, actor, repo)
-        require_unused_public_key(tx, key)
-        let id : Int64 = tx
-          .query_one(
-            "INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, write_access, creator_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-            params=[
-              scope.id,
-              title,
-              key.public_key,
-              key.fingerprint,
-              write_access,
-              actor.id,
-            ],
-          )
-          .get_name("id")
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_added', ?)",
-            params=[
-              scope.id,
-              actor.id,
-              "key=\{id}; fingerprint=\{key.fingerprint}; write_access=\{write_access}",
-            ],
-          ),
+    client.with_transaction(tx => {
+      let scope = require_deploy_key_manager(pool, actor, repo)
+      require_unused_public_key(tx, key)
+      let id : Int64 = tx
+        .query_one(
+          "INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, write_access, creator_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+          params=[
+            scope.id,
+            title,
+            key.public_key,
+            key.fingerprint,
+            write_access,
+            actor.id,
+          ],
         )
-        id
-      },
-      immediate=true,
-    )
+        .get_name("id")
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_added', ?)",
+          params=[
+            scope.id,
+            actor.id,
+            "key=\{id}; fingerprint=\{key.fingerprint}; write_access=\{write_access}",
+          ],
+        ),
+      )
+      id
+    })
   })
 }
 
@@ -113,39 +110,36 @@ pub async fn set_repository_deploy_key_access(
   write_access : Bool,
 ) -> Unit {
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let scope = require_deploy_key_manager(pool, actor, repo)
-        let row = tx.query_opt(
-          "SELECT write_access FROM repository_deploy_key WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
-          params=[key_id, scope.id],
-        )
-        guard row is Some(row) else {
-          raise @domain.NotFound(message="active deploy key not found")
-        }
-        let previous : Bool = row.get_name("write_access")
-        if previous == write_access {
-          return
-        }
-        ignore(
-          tx.execute(
-            "UPDATE repository_deploy_key SET write_access = ? WHERE id = ?",
-            params=[write_access, key_id],
-          ),
-        )
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_access_changed', ?)",
-            params=[
-              scope.id,
-              actor.id,
-              "key=\{key_id}; write_access=\{previous}->\{write_access}",
-            ],
-          ),
-        )
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      let scope = require_deploy_key_manager(pool, actor, repo)
+      let row = tx.query_opt(
+        "SELECT write_access FROM repository_deploy_key WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
+        params=[key_id, scope.id],
+      )
+      guard row is Some(row) else {
+        raise @domain.NotFound(message="active deploy key not found")
+      }
+      let previous : Bool = row.get_name("write_access")
+      if previous == write_access {
+        return
+      }
+      ignore(
+        tx.execute(
+          "UPDATE repository_deploy_key SET write_access = ? WHERE id = ?",
+          params=[write_access, key_id],
+        ),
+      )
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_access_changed', ?)",
+          params=[
+            scope.id,
+            actor.id,
+            "key=\{key_id}; write_access=\{previous}->\{write_access}",
+          ],
+        ),
+      )
+    })
   })
 }
 
@@ -157,25 +151,22 @@ pub async fn revoke_repository_deploy_key(
   key_id : Int64,
 ) -> Unit {
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let scope = require_deploy_key_manager(pool, actor, repo)
-        let changed = tx.execute(
-          "UPDATE repository_deploy_key SET revoked_at = datetime('now') WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
-          params=[key_id, scope.id],
-        )
-        guard changed == 1 else {
-          raise @domain.NotFound(message="active deploy key not found")
-        }
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_revoked', ?)",
-            params=[scope.id, actor.id, "key=\{key_id}"],
-          ),
-        )
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      let scope = require_deploy_key_manager(pool, actor, repo)
+      let changed = tx.execute(
+        "UPDATE repository_deploy_key SET revoked_at = datetime('now') WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
+        params=[key_id, scope.id],
+      )
+      guard changed == 1 else {
+        raise @domain.NotFound(message="active deploy key not found")
+      }
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_revoked', ?)",
+          params=[scope.id, actor.id, "key=\{key_id}"],
+        ),
+      )
+    })
   })
 }
 

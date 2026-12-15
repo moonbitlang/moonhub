@@ -4,9 +4,9 @@ fn management_storage_options() -> Array[@argparse.OptionArg] {
     @argparse.OptionArg(
       "db",
       long="db",
-      env="DB_PATH",
-      default_values=["moonhub.db"],
-      about="Service database file.",
+      env="MOONHUB_POSTGRES_CONFIG",
+      default_values=[""],
+      about="PostgreSQL configuration JSON file.",
     ),
     @argparse.OptionArg(
       "root",
@@ -248,15 +248,10 @@ fn ssh_read_seconds(matches : @argparse.Matches, name : String) -> Int32 raise {
 ///|
 async fn run_management(command : String, options : @argparse.Matches) -> Int32 {
   let db_path = cli_value(options, "db")
-  guard @database.postgres_configured() || @fs.exists(db_path) else {
-    raise @domain.NotFound(
-      message="database not found; start the web service first",
-    )
-  }
   @async.with_task_group(group => {
     let pool = @database.open_configured_database(
       group,
-      { path: db_path, },
+      postgres_config=db_path,
       connections=1,
     )
     defer pool.close()

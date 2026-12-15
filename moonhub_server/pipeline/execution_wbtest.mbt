@@ -1040,7 +1040,7 @@ async test "log quotas and request versions reject updates without mutating stat
 
 ///|
 async test "claim logs and cancellation survive closing and reopening the durable database" {
-  with_protocol_fixture((coordinator, pool, root, run, _, clock) => {
+  with_protocol_fixture((coordinator, pool, _, run, _, clock) => {
     let assignment = coordinator.runtime
       .claim(provider_secret, claim_request())
       .unwrap()
@@ -1058,12 +1058,9 @@ async test "claim logs and cancellation survive closing and reopening the durabl
         log_request(1L, "one\n"),
       ),
     )
-    let path = "\{root}/protocol.db"
-    pool.with_client(client => {
-      ignore(client.execute("VACUUM INTO ?", params=[path]))
-    })
+    let path = pool.git_hook_environment()["MOONHUB_POSTGRES_CONFIG"]
     @async.with_task_group(group => {
-      let disk = @database.new_db_pool({ path, }, group)
+      let disk = @database.open_configured_database(group, postgres_config=path)
       let mut open = true
       defer (if open { disk.close() })
       let first = test_services(disk, clock=() => clock.val)
@@ -1076,7 +1073,10 @@ async test "claim logs and cancellation survive closing and reopening the durabl
       )
       disk.close()
       open = false
-      let reopened = @database.new_db_pool({ path, }, group)
+      let reopened = @database.open_configured_database(
+        group,
+        postgres_config=path,
+      )
       defer reopened.close()
       @database.initialize_db(reopened)
       let restored = test_services(reopened, clock=() => clock.val)
@@ -1129,8 +1129,8 @@ async test "claim logs and cancellation survive closing and reopening the durabl
 }
 
 ///|
-async test "two consumers on separate SQLite connections cannot allocate the same job" {
-  with_protocol_fixture((coordinator, pool, root, _, _, clock) => {
+async test "two consumers on separate PostgreSQL connections cannot allocate the same job" {
+  with_protocol_fixture((coordinator, pool, _, _, _, clock) => {
     let other_token = "c".repeat(64)
     ignore(
       coordinator.runtime.create_provider(
@@ -1141,14 +1141,11 @@ async test "two consumers on separate SQLite connections cannot allocate the sam
         [protocol_repo],
       ),
     )
-    let path = "\{root}/claims.db"
-    pool.with_client(client => {
-      ignore(client.execute("VACUUM INTO ?", params=[path]))
-    })
+    let path = pool.git_hook_environment()["MOONHUB_POSTGRES_CONFIG"]
     @async.with_task_group(group => {
-      let one = @database.new_db_pool({ path, }, group)
+      let one = @database.open_configured_database(group, postgres_config=path)
       defer one.close()
-      let two = @database.new_db_pool({ path, }, group)
+      let two = @database.open_configured_database(group, postgres_config=path)
       defer two.close()
       let one_db = one
       let one = test_services(one, clock=() => clock.val)
@@ -1696,7 +1693,6 @@ async test "PostgreSQL serializes competing pipeline claims" {
 
 ///|
 async test "PostgreSQL runner demand and idle lease checks bypass the write lock" {
-  guard @test_support.postgres_test_configured() else { return }
   with_protocol_fixture((fixture, pool, _, _, provider, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
     @async.with_timeout(4000, () => {

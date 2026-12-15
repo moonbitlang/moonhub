@@ -8,37 +8,32 @@ pub async fn Coordinator::source_runtime(
   check_version(request.version)
   self.authenticate_attempt(id, token)
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let attempt = live_attempt(
-          tx.reader(),
-          id,
-          request.execution_id,
-          (self.clock)(),
+    client.with_transaction(tx => {
+      let attempt = live_attempt(
+        tx.reader(),
+        id,
+        request.execution_id,
+        (self.clock)(),
+      )
+      guard attempt.job().contents_read else {
+        raise @domain.Forbidden(message="job permissions deny contents access")
+      }
+      if tx.query_opt(
+          "SELECT value FROM pipeline_secret_delivery WHERE attempt_id=? AND step_id='@source-git' AND env_name='token'",
+          params=[id],
         )
-        guard attempt.job().contents_read else {
-          raise @domain.Forbidden(
-            message="job permissions deny contents access",
-          )
-        }
-        if tx.query_opt(
-            "SELECT value FROM pipeline_secret_delivery WHERE attempt_id=? AND step_id='@source-git' AND env_name='token'",
-            params=[id],
-          )
-          is Some(old) {
-          return { token: old.get_name("value"), }
-        }
-        let token = @identity.random_hex(32)
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,'@source-git','token',?)",
-            params=[id, token],
-          ),
-        )
-        { token, }
-      },
-      immediate=true,
-    )
+        is Some(old) {
+        return { token: old.get_name("value"), }
+      }
+      let token = @identity.random_hex(32)
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,'@source-git','token',?)",
+          params=[id, token],
+        ),
+      )
+      { token, }
+    })
   })
 }
 

@@ -73,54 +73,48 @@ pub async fn save_variable(
   }
   let name = name.to_upper()
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let existing = tx.query_opt(
-          "SELECT version FROM repository_variable WHERE repository_id = ? AND name = ?",
-          params=[scope.id, name],
-        )
-        if existing is Some(existing) {
-          guard (existing.get_name("version") : Int64) == version else {
-            raise Conflict(
-              "Variable changed. Reload its settings before saving.",
-            )
-          }
-        } else {
-          guard version == 0L else {
-            raise Conflict(
-              "Variable was deleted. Reload its settings before saving.",
-            )
-          }
+    client.with_transaction(tx => {
+      let existing = tx.query_opt(
+        "SELECT version FROM repository_variable WHERE repository_id = ? AND name = ?",
+        params=[scope.id, name],
+      )
+      if existing is Some(existing) {
+        guard (existing.get_name("version") : Int64) == version else {
+          raise Conflict("Variable changed. Reload its settings before saving.")
         }
-        let values = snapshot_variables(tx, scope.id)
-        values[name] = value
-        guard values.length() <= 500 else {
-          raise @domain.BadRequest(
-            message="Each repository supports at most 500 variables.",
+      } else {
+        guard version == 0L else {
+          raise Conflict(
+            "Variable was deleted. Reload its settings before saving.",
           )
         }
-        guard @utf8.encode(ToJson::to_json(values).stringify()).length() <=
-          262144 else {
-          raise @domain.BadRequest(
-            message="Repository variable values exceed the 256 KiB JSON snapshot limit.",
-          )
-        }
-        // AUTOINCREMENT revisions remain unique after deleting/recreating a name.
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_variable (repository_id, name, value) VALUES (?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = datetime('now')",
-            params=[scope.id, name, value],
-          ),
+      }
+      let values = snapshot_variables(tx, scope.id)
+      values[name] = value
+      guard values.length() <= 500 else {
+        raise @domain.BadRequest(
+          message="Each repository supports at most 500 variables.",
         )
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'variable_saved', ?)",
-            params=[scope.id, actor.id, name],
-          ),
+      }
+      guard @utf8.encode(ToJson::to_json(values).stringify()).length() <= 262144 else {
+        raise @domain.BadRequest(
+          message="Repository variable values exceed the 256 KiB JSON snapshot limit.",
         )
-      },
-      immediate=true,
-    )
+      }
+      // AUTOINCREMENT revisions remain unique after deleting/recreating a name.
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_variable (repository_id, name, value) VALUES (?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = datetime('now')",
+          params=[scope.id, name, value],
+        ),
+      )
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'variable_saved', ?)",
+          params=[scope.id, actor.id, name],
+        ),
+      )
+    })
   })
 }
 
@@ -134,26 +128,23 @@ pub async fn delete_variable(
 ) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        guard tx.execute(
-            "DELETE FROM repository_variable WHERE repository_id = ? AND name = ? AND version = ?",
-            params=[scope.id, name.to_upper(), version],
-          ) ==
-          1 else {
-          raise Conflict(
-            "Variable changed or was deleted. Reload its settings before deleting.",
-          )
-        }
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'variable_deleted', ?)",
-            params=[scope.id, actor.id, name.to_upper()],
-          ),
+    client.with_transaction(tx => {
+      guard tx.execute(
+          "DELETE FROM repository_variable WHERE repository_id = ? AND name = ? AND version = ?",
+          params=[scope.id, name.to_upper(), version],
+        ) ==
+        1 else {
+        raise Conflict(
+          "Variable changed or was deleted. Reload its settings before deleting.",
         )
-      },
-      immediate=true,
-    )
+      }
+      ignore(
+        tx.execute(
+          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'variable_deleted', ?)",
+          params=[scope.id, actor.id, name.to_upper()],
+        ),
+      )
+    })
   })
 }
 

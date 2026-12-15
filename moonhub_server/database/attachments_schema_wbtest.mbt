@@ -1,7 +1,10 @@
 ///|
 async test "baseline stores image and file attachments and cascades references" {
   @async.with_task_group(group => {
-    let pool = new_db_pool({ path: ":memory:", }, group)
+    let pool = open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    )
     defer pool.close()
     initialize_db(pool)
     let linked = "".pad_start(64, 'a')
@@ -65,7 +68,9 @@ async test "baseline stores image and file attachments and cascades references" 
           params=["".pad_start(64, 'c')],
         ),
       )
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
       ignore(client.execute("DELETE FROM issue WHERE id=1"))
       assert_true(
         client.query_all("SELECT * FROM attachment_reference").is_empty(),

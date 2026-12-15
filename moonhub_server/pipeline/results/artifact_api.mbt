@@ -87,62 +87,59 @@ pub async fn Service::artifact_api_download(
   let (actor, attempt) = coordinator.job_api_access(token, repo, "actions:read")
   @repository.authorize_repository(self.pool, actor, repo, Read)
   self.pool.with_client(c => {
-    c.with_transaction(
-      tx => {
-        let now = (self.clock)()
-        guard tx.query_opt(
-            "SELECT id FROM pipeline_artifact WHERE id=? AND repository_id=? AND kind='artifact' AND state='ready' AND expires_ms>?",
-            params=[id, attempt.repository_id, now],
-          )
-          is Some(_) else {
-          raise @domain.NotFound(message="artifact not found")
-        }
-        ignore(
-          tx.execute(
-            "DELETE FROM pipeline_artifact_api_capability WHERE expires_ms<=?",
-            params=[now],
-          ),
+    c.with_transaction(tx => {
+      let now = (self.clock)()
+      guard tx.query_opt(
+          "SELECT id FROM pipeline_artifact WHERE id=? AND repository_id=? AND kind='artifact' AND state='ready' AND expires_ms>?",
+          params=[id, attempt.repository_id, now],
         )
-        let digest = @identity.hash_token(token)
-        let count : Int64 = tx
-          .query_one(
-            "SELECT count(*) n FROM pipeline_artifact_api_capability c JOIN pipeline_api_runtime g ON g.token_hash=c.api_hash WHERE g.attempt_id=?",
-            params=[attempt.id],
-          )
-          .get_name("n")
-        guard count < 4096L else {
-          raise @domain.BadRequest(
-            message="artifact download grant limit exceeded",
-          )
-        }
-        let capability = @identity.random_hex(32)
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_artifact_api_capability(token_hash,api_hash,artifact_id,expires_ms) VALUES(?,?,?,?)",
-            params=[
-              @identity.hash_token(capability),
-              digest,
-              id,
-              Int64::min(now + 600000L, attempt.deadline_ms),
-            ],
-          ),
+        is Some(_) else {
+        raise @domain.NotFound(message="artifact not found")
+      }
+      ignore(
+        tx.execute(
+          "DELETE FROM pipeline_artifact_api_capability WHERE expires_ms<=?",
+          params=[now],
+        ),
+      )
+      let digest = @identity.hash_token(token)
+      let count : Int64 = tx
+        .query_one(
+          "SELECT count(*) n FROM pipeline_artifact_api_capability c JOIN pipeline_api_runtime g ON g.token_hash=c.api_hash WHERE g.attempt_id=?",
+          params=[attempt.id],
         )
-        // Mask download URLs if an upstream action logs one.
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
-            params=[
-              attempt.id,
-              "@artifact-api",
-              @identity.hash_token(capability),
-              capability,
-            ],
-          ),
+        .get_name("n")
+      guard count < 4096L else {
+        raise @domain.BadRequest(
+          message="artifact download grant limit exceeded",
         )
-        capability
-      },
-      immediate=true,
-    )
+      }
+      let capability = @identity.random_hex(32)
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_artifact_api_capability(token_hash,api_hash,artifact_id,expires_ms) VALUES(?,?,?,?)",
+          params=[
+            @identity.hash_token(capability),
+            digest,
+            id,
+            Int64::min(now + 600000L, attempt.deadline_ms),
+          ],
+        ),
+      )
+      // Mask download URLs if an upstream action logs one.
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+          params=[
+            attempt.id,
+            "@artifact-api",
+            @identity.hash_token(capability),
+            capability,
+          ],
+        ),
+      )
+      capability
+    })
   })
 }
 

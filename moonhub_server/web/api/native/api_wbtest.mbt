@@ -209,13 +209,20 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     )
     let checks_path = "/repos/alice/demo/mrs/1/checks"
     let read = @identity.create_access_token(pool, alice, "reader", "read", 1)
-    let (status, checks) = @web_testkit.api_request(
-      port,
-      checks_path,
-      read,
-      None,
-      prefix="/-/api/v1",
-    )
+    // The writer holds the global advisory lock until the GET completes.
+    let (status, checks) = pool.with_client(client => {
+      client.with_transaction(_ => {
+        @async.with_timeout(5000, () => {
+          @web_testkit.api_request(
+            port,
+            checks_path,
+            read,
+            None,
+            prefix="/-/api/v1",
+          )
+        })
+      })
+    })
     assert_eq(status, 200)
     assert_true(
       checks

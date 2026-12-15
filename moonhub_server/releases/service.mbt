@@ -354,34 +354,31 @@ pub async fn Service::create(
       })
       ignore(self.authorize(access, true))
       let id = self.pool.with_client(c => {
-        c.with_transaction(
-          tx => {
-            guard tx.query_opt(
-                "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND deleted=0",
-                params=[scope.id, tag],
-              )
-              is None else {
-              raise Conflict("release tag already exists")
-            }
-            (
-              tx
-              .query_one(
-                "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,body,prerelease,author_id) VALUES(?,?,?,?,?,?,?,?) RETURNING id",
-                params=[
-                  scope.id,
-                  tag,
-                  sha,
-                  pin,
-                  title,
-                  body,
-                  prerelease,
-                  actor.id,
-                ],
-              )
-              .get_name("id") : Int64)
-          },
-          immediate=true,
-        )
+        c.with_transaction(tx => {
+          guard tx.query_opt(
+              "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND deleted=0",
+              params=[scope.id, tag],
+            )
+            is None else {
+            raise Conflict("release tag already exists")
+          }
+          (
+            tx
+            .query_one(
+              "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,body,prerelease,author_id) VALUES(?,?,?,?,?,?,?,?) RETURNING id",
+              params=[
+                scope.id,
+                tag,
+                sha,
+                pin,
+                title,
+                body,
+                prerelease,
+                actor.id,
+              ],
+            )
+            .get_name("id") : Int64)
+        })
       })
       committed.val = true
       id
@@ -460,26 +457,23 @@ pub async fn Service::edit(
       } else {
         ignore(self.authorize(access, true))
         self.pool.with_client(c => {
-          c.with_transaction(
-            tx => {
-              guard tx.execute(
-                  "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
-                  params=[
-                    next.title,
-                    next.body,
-                    next.commit_sha,
-                    pin.unwrap_or(""),
-                    next.prerelease,
-                    id,
-                    before.revision,
-                  ],
-                ) ==
-                1 else {
-                raise Conflict("release changed; reload and retry")
-              }
-            },
-            immediate=true,
-          )
+          c.with_transaction(tx => {
+            guard tx.execute(
+                "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
+                params=[
+                  next.title,
+                  next.body,
+                  next.commit_sha,
+                  pin.unwrap_or(""),
+                  next.prerelease,
+                  id,
+                  before.revision,
+                ],
+              ) ==
+              1 else {
+              raise Conflict("release changed; reload and retry")
+            }
+          })
         })
       }
       committed = true
@@ -627,75 +621,72 @@ async fn Service::publish_locked(
     None
   }
   self.pool.with_client(c => {
-    c.with_transaction(
-      tx => {
-        guard (
-            tx
-            .query_one(
-              "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
-              params=[id, release.commit_sha],
-            )
-            .get_name("n") : Int64) ==
-          0L else {
-          raise Conflict("release assets changed during publication")
-        }
-        guard tx.execute(
-            "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,draft=0,published_at=COALESCE(published_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')),revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
+    c.with_transaction(tx => {
+      guard (
+          tx
+          .query_one(
+            "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
+            params=[id, release.commit_sha],
+          )
+          .get_name("n") : Int64) ==
+        0L else {
+        raise Conflict("release assets changed during publication")
+      }
+      guard tx.execute(
+          "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,draft=0,published_at=COALESCE(published_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')),revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
+          params=[
+            release.title,
+            release.body,
+            release.commit_sha,
+            pin.unwrap_or(""),
+            release.prerelease,
+            id,
+            release.revision,
+          ],
+        ) ==
+        1 else {
+        raise Conflict("release changed before publication")
+      }
+      if latest && !release.prerelease {
+        ignore(
+          tx.execute(
+            "INSERT INTO repository_release_latest(repository_id,release_id) SELECT repository_id,id FROM repository_release WHERE id=? ON CONFLICT(repository_id) DO UPDATE SET release_id=excluded.release_id",
+            params=[id],
+          ),
+        )
+      }
+      if trigger is Some((branch, diagnostic)) {
+        ignore(
+          tx.execute(
+            "INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error,release_branch,release_payload) VALUES(?,?,?,?,'',?,?,?,?,?)",
             params=[
-              release.title,
-              release.body,
+              scope.id,
+              actor.id,
+              "release:" + id.to_string(),
+              reference,
               release.commit_sha,
-              pin.unwrap_or(""),
-              release.prerelease,
-              id,
-              release.revision,
+              if diagnostic.is_empty() {
+                "ready"
+              } else {
+                "processed"
+              },
+              diagnostic,
+              branch,
+              (
+                {
+                  "action": "published",
+                  "release": {
+                    "tag_name": release.tag,
+                    "target_commitish": release.commit_sha,
+                    "draft": false,
+                    "prerelease": release.prerelease,
+                  },
+                } : Json).stringify(),
             ],
-          ) ==
-          1 else {
-          raise Conflict("release changed before publication")
-        }
-        if latest && !release.prerelease {
-          ignore(
-            tx.execute(
-              "INSERT INTO repository_release_latest(repository_id,release_id) SELECT repository_id,id FROM repository_release WHERE id=? ON CONFLICT(repository_id) DO UPDATE SET release_id=excluded.release_id",
-              params=[id],
-            ),
-          )
-        }
-        if trigger is Some((branch, diagnostic)) {
-          ignore(
-            tx.execute(
-              "INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error,release_branch,release_payload) VALUES(?,?,?,?,'',?,?,?,?,?)",
-              params=[
-                scope.id,
-                actor.id,
-                "release:" + id.to_string(),
-                reference,
-                release.commit_sha,
-                if diagnostic.is_empty() {
-                  "ready"
-                } else {
-                  "processed"
-                },
-                diagnostic,
-                branch,
-                (
-                  {
-                    "action": "published",
-                    "release": {
-                      "tag_name": release.tag,
-                      "target_commitish": release.commit_sha,
-                      "draft": false,
-                      "prerelease": release.prerelease,
-                    },
-                  } : Json).stringify(),
-              ],
-            ),
-          )
-        }
-      },
-      immediate=true,
-    )
+          ),
+        )
+      }
+    })
   })
   committed = true
   if created_tag is Some((source, updates)) {
@@ -759,23 +750,20 @@ pub async fn Service::delete(
   let r = self.get(access, id)
   guard r.draft else { raise Conflict("published releases are immutable") }
   self.pool.with_client(c => {
-    c.with_transaction(
-      tx => {
-        guard tx.execute(
-            "UPDATE repository_release SET deleted=1,revision=revision+1 WHERE id=? AND draft=1 AND revision=?",
-            params=[id, r.revision],
-          ) ==
-          1 else {
-          raise Conflict("release changed")
-        }
-        ignore(
-          tx.execute(
-            "UPDATE release_asset SET state='deleted',expires_ms=? WHERE release_id=?",
-            params=[(self.clock)() + 600000L, id],
-          ),
-        )
-      },
-      immediate=true,
-    )
+    c.with_transaction(tx => {
+      guard tx.execute(
+          "UPDATE repository_release SET deleted=1,revision=revision+1 WHERE id=? AND draft=1 AND revision=?",
+          params=[id, r.revision],
+        ) ==
+        1 else {
+        raise Conflict("release changed")
+      }
+      ignore(
+        tx.execute(
+          "UPDATE release_asset SET state='deleted',expires_ms=? WHERE release_id=?",
+          params=[(self.clock)() + 600000L, id],
+        ),
+      )
+    })
   })
 }

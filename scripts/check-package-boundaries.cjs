@@ -200,7 +200,7 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     if (moduleKey === 'server' && from === 'web/dto' && (
       target.module === 'moonbitlang/moonback' ||
       (target.module === 'moonbitlang/async' && /^http(?:\/|$)/.test(target.rel)) ||
-      ['moonbitstack/moondb', 'moonbitstack/moonsqlite', 'moonbit-community/postgres'].includes(target.module) ||
+      ['moonbitstack/moondb', 'moonbit-community/postgres'].includes(target.module) ||
       (local.has(edge.to) && target.rel === 'database')
     )) {
       failures.push('web/dto must not directly depend on Moonback, HTTP or database packages');

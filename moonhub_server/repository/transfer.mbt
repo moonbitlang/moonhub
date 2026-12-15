@@ -93,7 +93,7 @@ async fn move_repository_directory(
     @fs.realpath(parent) == parent else {
     raise @domain.BadRequest(message="invalid repository owner directory")
   }
-  // Do not commit SQLite ownership until the rename is durable on disk.
+  // Do not commit repository ownership until the rename is durable on disk.
   @fs.rename(path, to.git_dir(root), replace=false)
   sync_transfer_directory(parent)
   sync_transfer_directory("\{root}/\{from.owner}")
@@ -157,39 +157,34 @@ pub async fn transfer_repository(
   sync_transfer_directory(root)
   @async.protect_from_cancel(() => {
     pool.with_client(client => {
-      client.with_transaction(
-        tx => {
-          require_current_scope(pool, scope)
-          ignore(repository_settings(pool, actor, repo))
-          guard require_transfer_namespace(client, actor.id, target_team_id) ==
-            target.owner else {
-            raise @domain.BadRequest(
-              message="Destination namespace has changed",
-            )
-          }
-          require_repository_name_available(client, target)
-          guard tx.query_opt(
-              "SELECT id FROM repository WHERE team_id=? AND name=?",
-              params=[target_team_id, target.name],
-            )
-            is None else {
-            raise @domain.BadRequest(
-              message="Destination repository name is already taken",
-            )
-          }
-          require_transfer_idle(client, id)
-          ignore(
-            tx.execute(
-              "INSERT INTO repository_transfer(repository_id,target_team_id,name) VALUES(?,?,?)",
-              params=[id, target_team_id, repo.name],
-            ),
+      client.with_transaction(tx => {
+        require_current_scope(pool, scope)
+        ignore(repository_settings(pool, actor, repo))
+        guard require_transfer_namespace(client, actor.id, target_team_id) ==
+          target.owner else {
+          raise @domain.BadRequest(message="Destination namespace has changed")
+        }
+        require_repository_name_available(client, target)
+        guard tx.query_opt(
+            "SELECT id FROM repository WHERE team_id=? AND name=?",
+            params=[target_team_id, target.name],
           )
-          ignore(
-            tx.execute("UPDATE repository SET ready=0 WHERE id=?", params=[id]),
+          is None else {
+          raise @domain.BadRequest(
+            message="Destination repository name is already taken",
           )
-        },
-        immediate=true,
-      )
+        }
+        require_transfer_idle(client, id)
+        ignore(
+          tx.execute(
+            "INSERT INTO repository_transfer(repository_id,target_team_id,name) VALUES(?,?,?)",
+            params=[id, target_team_id, repo.name],
+          ),
+        )
+        ignore(
+          tx.execute("UPDATE repository SET ready=0 WHERE id=?", params=[id]),
+        )
+      })
     })
     errdefer (@async.protect_from_cancel(() => {
       rollback_repository_transfer(pool, root, scope, target, target_team_id)
@@ -198,54 +193,44 @@ pub async fn transfer_repository(
     })
     move_repository_directory(root, repo, target)
     pool.with_client(client => {
-      client.with_transaction(
-        tx => {
-          guard require_transfer_namespace(client, actor.id, scope.team_id) ==
-            repo.owner &&
-            require_transfer_namespace(client, actor.id, target_team_id) ==
-            target.owner else {
-            raise @domain.BadRequest(
-              message="A namespace has changed during transfer",
-            )
-          }
-          require_transfer_idle(client, id)
-          let changed = tx.execute(
-            "UPDATE repository SET team_id=?,ready=1,updated_at=datetime('now') WHERE id=? AND team_id=? AND name=? AND ready=0",
-            params=[target_team_id, id, scope.team_id, repo.name],
+      client.with_transaction(tx => {
+        guard require_transfer_namespace(client, actor.id, scope.team_id) ==
+          repo.owner &&
+          require_transfer_namespace(client, actor.id, target_team_id) ==
+          target.owner else {
+          raise @domain.BadRequest(
+            message="A namespace has changed during transfer",
           )
-          guard changed == 1 else {
-            raise @domain.BadRequest(
-              message="Repository has changed during transfer",
-            )
-          }
-          retarget_attachment_links(tx, id, repo, target)
-          ignore(
-            tx.execute(
-              "UPDATE email_outbox SET body=replace(replace(body,'/'||?||'/issues/','/'||?||'/issues/'),'/'||?||'/merge-requests/','/'||?||'/merge-requests/') WHERE template='collaboration_notification' AND status='pending' AND notification_id IN (SELECT n.id FROM collaboration_notification n JOIN collaboration_event e ON e.id=n.event_id JOIN collaboration_thread t ON t.id=e.thread_id WHERE t.repository_id=?)",
-              params=[
-                repo.path(),
-                target.path(),
-                repo.path(),
-                target.path(),
-                id,
-              ],
-            ),
+        }
+        require_transfer_idle(client, id)
+        let changed = tx.execute(
+          "UPDATE repository SET team_id=?,ready=1,updated_at=datetime('now') WHERE id=? AND team_id=? AND name=? AND ready=0",
+          params=[target_team_id, id, scope.team_id, repo.name],
+        )
+        guard changed == 1 else {
+          raise @domain.BadRequest(
+            message="Repository has changed during transfer",
           )
-          ignore(
-            tx.execute(
-              "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'repository_transferred',?)",
-              params=[id, actor.id, "\{repo.path()} -> \{target.path()}"],
-            ),
-          )
-          ignore(
-            tx.execute(
-              "DELETE FROM repository_transfer WHERE repository_id=?",
-              params=[id],
-            ),
-          )
-        },
-        immediate=true,
-      )
+        }
+        retarget_attachment_links(tx, id, repo, target)
+        ignore(
+          tx.execute(
+            "UPDATE email_outbox SET body=replace(replace(body,'/'||?||'/issues/','/'||?||'/issues/'),'/'||?||'/merge-requests/','/'||?||'/merge-requests/') WHERE template='collaboration_notification' AND status='pending' AND notification_id IN (SELECT n.id FROM collaboration_notification n JOIN collaboration_event e ON e.id=n.event_id JOIN collaboration_thread t ON t.id=e.thread_id WHERE t.repository_id=?)",
+            params=[repo.path(), target.path(), repo.path(), target.path(), id],
+          ),
+        )
+        ignore(
+          tx.execute(
+            "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'repository_transferred',?)",
+            params=[id, actor.id, "\{repo.path()} -> \{target.path()}"],
+          ),
+        )
+        ignore(
+          tx.execute("DELETE FROM repository_transfer WHERE repository_id=?", params=[
+            id,
+          ]),
+        )
+      })
     })
     target
   })
@@ -293,21 +278,16 @@ async fn rollback_repository_transfer(
     sync_transfer_directory("\{root}/\{target.owner}")
   }
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        ignore(
-          tx.execute("UPDATE repository SET ready=1 WHERE id=?", params=[
-            scope.id,
-          ]),
-        )
-        ignore(
-          tx.execute("DELETE FROM repository_transfer WHERE repository_id=?", params=[
-            scope.id,
-          ]),
-        )
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      ignore(
+        tx.execute("UPDATE repository SET ready=1 WHERE id=?", params=[scope.id]),
+      )
+      ignore(
+        tx.execute("DELETE FROM repository_transfer WHERE repository_id=?", params=[
+          scope.id,
+        ]),
+      )
+    })
   })
 }
 

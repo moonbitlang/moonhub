@@ -320,62 +320,57 @@ pub async fn Coordinator::review_deployment(
     raise @domain.BadRequest(message="Choose approved or rejected.")
   }
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = tx.query_opt(
-          "SELECT d.*,e.reviewers_json,e.version AS current_version,j.status FROM pipeline_job_deployment d JOIN pipeline_job j ON j.id=d.job_id JOIN repository_deployment_environment e ON e.id=d.environment_id WHERE d.job_id=? AND j.run_id=? AND e.repository_id=?",
-          params=[job_id, run.id, run.repository_id],
+    client.with_transaction(tx => {
+      let row = tx.query_opt(
+        "SELECT d.*,e.reviewers_json,e.version AS current_version,j.status FROM pipeline_job_deployment d JOIN pipeline_job j ON j.id=d.job_id JOIN repository_deployment_environment e ON e.id=d.environment_id WHERE d.job_id=? AND j.run_id=? AND e.repository_id=?",
+        params=[job_id, run.id, run.repository_id],
+      )
+      guard row is Some(row) &&
+        (row.get_name("environment_id") : Int64) == environment_id &&
+        (row.get_name("policy_version") : Int64) == policy_version &&
+        (row.get_name("current_version") : Int64) == policy_version else {
+        raise Conflict("Deployment or policy changed; reload before reviewing.")
+      }
+      let reviewers : Array[Int64] = @json.from_json(
+        @json.parse((row.get_name("reviewers_json") : String)),
+      )
+      guard reviewers.contains(actor.id) &&
+        tx.query_opt(
+          "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
+          params=[run.repository_id, actor.id],
         )
-        guard row is Some(row) &&
-          (row.get_name("environment_id") : Int64) == environment_id &&
-          (row.get_name("policy_version") : Int64) == policy_version &&
-          (row.get_name("current_version") : Int64) == policy_version else {
-          raise Conflict(
-            "Deployment or policy changed; reload before reviewing.",
-          )
-        }
-        let reviewers : Array[Int64] = @json.from_json(
-          @json.parse((row.get_name("reviewers_json") : String)),
+        is Some(_) else {
+        raise @domain.Forbidden(
+          message="An authorized environment reviewer is required.",
         )
-        guard reviewers.contains(actor.id) &&
-          tx.query_opt(
-            "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
-            params=[run.repository_id, actor.id],
-          )
-          is Some(_) else {
-          raise @domain.Forbidden(
-            message="An authorized environment reviewer is required.",
-          )
-        }
-        if (row.get_name("state") : String) == decision &&
-          tx.query_opt(
-            "SELECT id FROM pipeline_deployment_review WHERE job_id=? AND policy_version=? AND actor_id=? AND decision=? LIMIT 1",
-            params=[job_id, policy_version, actor.id, decision],
-          )
-          is Some(_) {
-          return
-        }
-        guard (row.get_name("state") : String) == "pending" &&
-          (row.get_name("status") : String) == "waiting" else {
-          raise Conflict("This deployment is no longer pending review.")
-        }
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_deployment_review(job_id,environment_id,policy_version,actor_id,decision) VALUES(?,?,?,?,?)",
-            params=[job_id, environment_id, policy_version, actor.id, decision],
-          ),
+      }
+      if (row.get_name("state") : String) == decision &&
+        tx.query_opt(
+          "SELECT id FROM pipeline_deployment_review WHERE job_id=? AND policy_version=? AND actor_id=? AND decision=? LIMIT 1",
+          params=[job_id, policy_version, actor.id, decision],
         )
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_job_deployment SET state=? WHERE job_id=?",
-            params=[decision, job_id],
-          ),
-        )
-        let now = (self.clock)()
-        advance_run_jobs(tx, run.id, now)
-        finalize_run(tx, run.id, now)
-      },
-      immediate=true,
-    )
+        is Some(_) {
+        return
+      }
+      guard (row.get_name("state") : String) == "pending" &&
+        (row.get_name("status") : String) == "waiting" else {
+        raise Conflict("This deployment is no longer pending review.")
+      }
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_deployment_review(job_id,environment_id,policy_version,actor_id,decision) VALUES(?,?,?,?,?)",
+          params=[job_id, environment_id, policy_version, actor.id, decision],
+        ),
+      )
+      ignore(
+        tx.execute(
+          "UPDATE pipeline_job_deployment SET state=? WHERE job_id=?",
+          params=[decision, job_id],
+        ),
+      )
+      let now = (self.clock)()
+      advance_run_jobs(tx, run.id, now)
+      finalize_run(tx, run.id, now)
+    })
   })
 }

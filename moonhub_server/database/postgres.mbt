@@ -91,7 +91,7 @@ fn database_operation_error(error : Error, sql : String) -> @moondb.DbError {
 }
 
 ///|
-pub async fn[G] open_postgres(
+async fn[G] open_postgres(
   group : @async.TaskGroup[G],
   host~ : String,
   port~ : Int32,
@@ -102,7 +102,7 @@ pub async fn[G] open_postgres(
   use_tls~ : Bool = true,
   connections~ : Int32 = 8,
   schema? : String,
-) -> Database {
+) -> @pgpool.Pool {
   let config = @pgpool.Config(
     [@pgpool.ConnectionTarget(host~, port~)],
     user~,
@@ -121,73 +121,81 @@ pub async fn[G] open_postgres(
   group.spawn_bg(() => executor.run(), no_wait=true)
   errdefer pool.close()
   pool.check_connection()
-  Postgres(pool)
-}
-
-///|
-pub fn postgres_configured() -> Bool {
-  @env.get_env_var("MOONHUB_POSTGRES_CONFIG") is Some(path) && !path.is_empty()
+  pool
 }
 
 ///|
 pub async fn[G] open_configured_database(
   group : @async.TaskGroup[G],
-  sqlite : DbConfig,
   connections~ : Int32 = 8,
-  schema? : String,
   postgres_config~ : String = @env.get_env_var("MOONHUB_POSTGRES_CONFIG").unwrap_or(
     "",
   ),
 ) -> Database {
-  match Some(postgres_config) {
-    Some(path) if !path.is_empty() => {
-      guard @json.parse(@fs.read_file(path).text()) is Object(config) else {
-        raise @domain.BadRequest(
-          message="expected a PostgreSQL configuration object",
-        )
-      }
-      let host : String = @json.from_json(
-        config.get("host").unwrap_or(Json::null()),
-      )
-      let user : String = @json.from_json(
-        config.get("user").unwrap_or(Json::null()),
-      )
-      let database : String = @json.from_json(
-        config.get("database").unwrap_or(Json::null()),
-      )
-      let port : Int32 = @json.from_json(
-        config.get("port").unwrap_or(Json::number(5432)),
-      )
-      let password : String? = match config.get("password") {
-        None | Some(Null) => None
-        Some(value) => Some(@json.from_json(value))
-      }
-      let root_certificate : String? = match config.get("root_certificate") {
-        None | Some(Null) => None
-        Some(value) => Some(@json.from_json(value))
-      }
-      let use_tls : Bool = @json.from_json(
-        config.get("tls").unwrap_or(Json::boolean(true)),
-      )
-      open_postgres(
-        group,
-        host~,
-        port~,
-        user~,
-        database~,
-        password?,
-        root_certificate?,
-        use_tls~,
-        connections~,
-        schema?,
-      )
-    }
-    _ => new_db_pool(sqlite, group)
+  guard !postgres_config.is_empty() else {
+    raise @domain.BadRequest(message="MOONHUB_POSTGRES_CONFIG is required")
   }
+  let path = @fs.realpath(postgres_config)
+  guard @json.parse(@fs.read_file(path).text()) is Object(config) else {
+    raise @domain.BadRequest(
+      message="expected a PostgreSQL configuration object",
+    )
+  }
+  let host : String = @json.from_json(
+    config.get("host").unwrap_or(Json::null()),
+  )
+  let user : String = @json.from_json(
+    config.get("user").unwrap_or(Json::null()),
+  )
+  let database : String = @json.from_json(
+    config.get("database").unwrap_or(Json::null()),
+  )
+  let port : Int32 = @json.from_json(
+    config.get("port").unwrap_or(Json::number(5432)),
+  )
+  let password : String? = match config.get("password") {
+    None | Some(Null) => None
+    Some(value) => Some(@json.from_json(value))
+  }
+  let root_certificate : String? = match config.get("root_certificate") {
+    None | Some(Null) => None
+    Some(value) => Some(@json.from_json(value))
+  }
+  let use_tls : Bool = @json.from_json(
+    config.get("tls").unwrap_or(Json::boolean(true)),
+  )
+  let schema : String? = match config.get("schema") {
+    Some(value) => {
+      let name : String = @json.from_json(value)
+      guard name.length() > 0 &&
+        !name.iter().next().unwrap().is_ascii_digit() &&
+        name.length() <= 63 &&
+        name
+        .iter()
+        .all(c => c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') else {
+        raise @domain.BadRequest(message="invalid PostgreSQL schema name")
+      }
+      Some(name)
+    }
+    None => None
+  }
+  let pool = open_postgres(
+    group,
+    host~,
+    port~,
+    user~,
+    database~,
+    password?,
+    root_certificate?,
+    use_tls~,
+    connections~,
+    schema?,
+  )
+  { pool, config_path: path, }
 }
 
 ///|
-async fn initialize_postgres(pool : Database) -> Unit {
+pub async fn initialize_db(pool : Database) -> Unit {
   let has_team : Bool = pool.with_client(client => {
     client
     .query_one("SELECT to_regclass('team') IS NOT NULL AS has_team")
@@ -204,7 +212,6 @@ async fn initialize_postgres(pool : Database) -> Unit {
     database_asset_path("db/postgres/constraints.sql"),
   ).text()
   let triggers = @fs.read_file(database_asset_path("db/postgres/triggers.sql")).text()
-  // The delegated token table uses SQL shared by both database backends.
   let delegated_tokens = @fs.read_file(
     database_asset_path("db/migrations/069_delegated_access_tokens.sql"),
   ).text()
@@ -232,6 +239,11 @@ async fn initialize_postgres(pool : Database) -> Unit {
   let merge_queue_constraints = @fs.read_file(
     database_asset_path("db/postgres/076_merge_queue_constraints.sql"),
   ).text()
+  let remove_token_usage = @fs.read_file(
+    database_asset_path(
+      "db/migrations/077_remove_access_token_last_used_at.sql",
+    ),
+  ).text()
   pool.with_client(client => {
     client.with_transaction(tx => {
       tx.batch_execute(
@@ -251,7 +263,7 @@ async fn initialize_postgres(pool : Database) -> Unit {
           ]),
         )
       } else if current is Some(row) &&
-        [68L, 69L, 70L, 71L, 72L, 73L, 74L, 75L].contains(
+        [68L, 69L, 70L, 71L, 72L, 73L, 74L, 75L, 76L].contains(
           row.get_name("version"),
         ) {
         if (row.get_name("version") : Int64) == 68L {
@@ -279,6 +291,7 @@ async fn initialize_postgres(pool : Database) -> Unit {
           tx.batch_execute(merge_queue)
           tx.batch_execute(merge_queue_constraints)
         }
+        tx.batch_execute(remove_token_usage)
         ignore(
           tx.execute("UPDATE moonhub_schema SET version = ?", params=[
             database_schema_version,
@@ -291,7 +304,7 @@ async fn initialize_postgres(pool : Database) -> Unit {
 }
 
 ///|
-// SQLite positional placeholders remain in shared queries. Rewrite only tokens
+// Convert positional parameters to PostgreSQL syntax. Rewrite only tokens
 // outside SQL string literals and quoted identifiers, including numbered ?N.
 fn postgres_sql(sql : String) -> String {
   let output = StringBuilder()

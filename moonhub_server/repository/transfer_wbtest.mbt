@@ -98,7 +98,9 @@ async test "repository transfer preserves the Git history ID and data and switch
       assert_true(
         client.query_all("SELECT * FROM repository_transfer").is_empty(),
       )
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
     create_managed_repository(pool, root, source, "private", false)
     assert_true(repository_scope(pool, alice, source).id != scope.id)
@@ -226,7 +228,7 @@ async test "repository transfer rolls back a Git move when the final database up
     let sha = @gitops.branch_sha(source.git_dir(root), "master")
     pool.with_client(client => {
       client.batch_execute(
-        "CREATE TRIGGER reject_transfer BEFORE UPDATE OF team_id ON repository BEGIN SELECT RAISE(ABORT,'injected transfer failure'); END;",
+        "ALTER TABLE repository ADD CONSTRAINT \"injected transfer failure\" CHECK (false) NOT VALID",
       )
     })
     try

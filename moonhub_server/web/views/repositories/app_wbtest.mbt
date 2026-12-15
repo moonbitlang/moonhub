@@ -1,20 +1,22 @@
 ///|
 async test "initializes app module" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
+  @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
+  })
 }
 
 ///|
 async test "serves repository paths from route params" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
@@ -43,12 +45,12 @@ async test "serves slash branches and tags in repository URLs" {
     let commit = @gitops.run_git(git_dir, ["rev-parse", "master"])
       .trim()
       .to_owned()
-    let app = @moonback.App(
-      @web_testkit.browser_app_module,
-      config=@web_testkit.test_app_config(repo_root=root),
-    )
-    defer app.close()
     @async.with_task_group(group => {
+      let app = @moonback.App(
+        @web_testkit.browser_app_module,
+        config=@web_testkit.test_app_config(group, repo_root=root),
+      )
+      defer app.close()
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
@@ -129,12 +131,12 @@ async test "serves slash branches and tags in repository URLs" {
 
 ///|
 async test "invalid route params return bad request" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
@@ -149,12 +151,12 @@ async test "invalid route params return bad request" {
 
 ///|
 async test "missing repositories return not found" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
@@ -167,12 +169,12 @@ async test "missing repositories return not found" {
 
 ///|
 async test "missing git resources return not found" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
@@ -197,12 +199,12 @@ async test "missing git resources return not found" {
 
 ///|
 async test "blob page includes rich file custom element" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
@@ -222,12 +224,12 @@ async test "blob page includes rich file custom element" {
 
 ///|
 async test "commit page includes rich diff custom element" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()

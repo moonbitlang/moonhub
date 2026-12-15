@@ -153,98 +153,95 @@ pub async fn Service::stage_artifact_block(
   store.put(filename, bytes)
   let digest = @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
   let old_file : String? = self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = artifact_blob_access(
-          tx.reader(),
-          id,
-          sig,
-          "write",
-          (self.clock)(),
+    client.with_transaction(tx => {
+      let row = artifact_blob_access(
+        tx.reader(),
+        id,
+        sig,
+        "write",
+        (self.clock)(),
+      )
+      guard (row.get_name("state") : String) == "pending" else {
+        raise @runtime.Conflict("artifact already committed")
+      }
+      let run : Int64 = row.get_name("run_id")
+      let total : Int64 = tx
+        .query_one(
+          "SELECT COALESCE(SUM(b.size),0) AS size FROM pipeline_artifact_block b JOIN pipeline_artifact a ON a.id=b.artifact_id WHERE a.run_id=? AND a.kind='artifact'",
+          params=[run],
         )
-        guard (row.get_name("state") : String) == "pending" else {
-          raise @runtime.Conflict("artifact already committed")
-        }
-        let run : Int64 = row.get_name("run_id")
-        let total : Int64 = tx
-          .query_one(
-            "SELECT COALESCE(SUM(b.size),0) AS size FROM pipeline_artifact_block b JOIN pipeline_artifact a ON a.id=b.artifact_id WHERE a.run_id=? AND a.kind='artifact'",
-            params=[run],
-          )
-          .get_name("size")
-        let own : Int64 = tx
-          .query_one(
-            "SELECT COALESCE(SUM(size),0) AS size FROM pipeline_artifact_block WHERE artifact_id=? AND block_id <> ?",
-            params=[id, block],
-          )
-          .get_name("size")
-        let previous = tx.query_opt(
-          "SELECT file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
+        .get_name("size")
+      let own : Int64 = tx
+        .query_one(
+          "SELECT COALESCE(SUM(size),0) AS size FROM pipeline_artifact_block WHERE artifact_id=? AND block_id <> ?",
           params=[id, block],
         )
-        let old_size : Int64 = if previous is Some(entry) {
-          entry.get_name("size")
-        } else {
-          0L
-        }
-        if (row.get_name("kind") : String) == "cache" {
-          check_cache_bytes(
-            tx,
-            row.get_name("repository_id"),
-            bytes.length().to_int64() - old_size,
-          )
-        }
-        let is_cache = (row.get_name("kind") : String) == "cache"
-        let byte_limit = if is_cache {
-          maximum_cache_bytes
-        } else {
-          maximum_artifact_bytes
-        }
-        guard own + bytes.length().to_int64() <= byte_limit &&
-          (
-            (row.get_name("kind") : String) == "cache" ||
-            total - old_size + bytes.length().to_int64() <= 4294967296L
-          ) else {
-          raise @domain.BadRequest(message="artifact byte quota exceeded")
-        }
-        let count : Int64 = tx
-          .query_one(
-            "SELECT COUNT(*) AS count FROM pipeline_artifact_block WHERE artifact_id=?",
-            params=[id],
-          )
-          .get_name("count")
-        let block_limit = if is_cache {
-          64L
-        } else {
-          maximum_artifact_blocks.to_int64()
-        }
-        guard count < block_limit ||
-          tx.query_opt(
-            "SELECT block_id FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
-            params=[id, block],
-          )
-          is Some(_) else {
-          raise @domain.BadRequest(message="artifact block count exceeded")
-        }
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_artifact_block(artifact_id,block_id,file_key,size,digest) VALUES(?,?,?,?,?) ON CONFLICT(artifact_id,block_id) DO UPDATE SET file_key=excluded.file_key,size=excluded.size,digest=excluded.digest",
-            params=[id, block, file, bytes.length().to_int64(), digest],
-          ),
+        .get_name("size")
+      let previous = tx.query_opt(
+        "SELECT file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
+        params=[id, block],
+      )
+      let old_size : Int64 = if previous is Some(entry) {
+        entry.get_name("size")
+      } else {
+        0L
+      }
+      if (row.get_name("kind") : String) == "cache" {
+        check_cache_bytes(
+          tx,
+          row.get_name("repository_id"),
+          bytes.length().to_int64() - old_size,
         )
-        release_blob(tx, location, filename)
-        if previous is Some(entry) {
-          reserve_blob(
-            tx,
-            location,
-            key + "/" + (entry.get_name("file_key") : String),
-            (self.clock)(),
-          )
-        }
-        previous.map(entry => (entry.get_name("file_key") : String))
-      },
-      immediate=true,
-    )
+      }
+      let is_cache = (row.get_name("kind") : String) == "cache"
+      let byte_limit = if is_cache {
+        maximum_cache_bytes
+      } else {
+        maximum_artifact_bytes
+      }
+      guard own + bytes.length().to_int64() <= byte_limit &&
+        (
+          (row.get_name("kind") : String) == "cache" ||
+          total - old_size + bytes.length().to_int64() <= 4294967296L
+        ) else {
+        raise @domain.BadRequest(message="artifact byte quota exceeded")
+      }
+      let count : Int64 = tx
+        .query_one(
+          "SELECT COUNT(*) AS count FROM pipeline_artifact_block WHERE artifact_id=?",
+          params=[id],
+        )
+        .get_name("count")
+      let block_limit = if is_cache {
+        64L
+      } else {
+        maximum_artifact_blocks.to_int64()
+      }
+      guard count < block_limit ||
+        tx.query_opt(
+          "SELECT block_id FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
+          params=[id, block],
+        )
+        is Some(_) else {
+        raise @domain.BadRequest(message="artifact block count exceeded")
+      }
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_artifact_block(artifact_id,block_id,file_key,size,digest) VALUES(?,?,?,?,?) ON CONFLICT(artifact_id,block_id) DO UPDATE SET file_key=excluded.file_key,size=excluded.size,digest=excluded.digest",
+          params=[id, block, file, bytes.length().to_int64(), digest],
+        ),
+      )
+      release_blob(tx, location, filename)
+      if previous is Some(entry) {
+        reserve_blob(
+          tx,
+          location,
+          key + "/" + (entry.get_name("file_key") : String),
+          (self.clock)(),
+        )
+      }
+      previous.map(entry => (entry.get_name("file_key") : String))
+    })
   })
   committed = true
   // Replacing a staged block must not leak files or charge the old bytes twice.
@@ -276,69 +273,66 @@ pub async fn Service::commit_artifact_blocks(
   let order = ToJson::to_json(blocks).stringify()
   let generation = @identity.random_hex(32)
   let pending : (String, String, Array[@storage.Part], Int64)? = self.pool.with_client(client => {
-      client.with_transaction(
-        tx => {
-          let row = artifact_blob_access(
-            tx.reader(),
-            id,
-            sig,
-            "write",
-            (self.clock)(),
-          )
-          let is_cache = (row.get_name("kind") : String) == "cache"
-          guard !is_cache || blocks.length() <= 64 else {
-            raise @domain.BadRequest(message="cache block count exceeded")
-          }
-          let byte_limit = if is_cache {
-            maximum_cache_bytes
-          } else {
-            maximum_artifact_bytes
-          }
-          let state : String = row.get_name("state")
-          if ["uploaded", "ready"].contains(state) &&
-            (row.get_name("block_order") : String) == order {
-            return None
-          }
-          guard state == "pending" else {
-            raise @runtime.Conflict("artifact commit already started")
-          }
-          let files = [
-            for block in blocks => {
-              let entry = tx.query_opt(
-                "SELECT file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
-                params=[id, block],
-              )
-              guard entry is Some(entry) else {
-                raise @domain.BadRequest(message="artifact block missing")
-              }
-              (
-                {
-                  key: (row.get_name("storage_key") : String) +
-                  "/" +
-                  (entry.get_name("file_key") : String),
-                  size: entry.get_name("size"),
-                  digest: entry.get_name("digest"),
-                } : @storage.Part)
+      client.with_transaction(tx => {
+        let row = artifact_blob_access(
+          tx.reader(),
+          id,
+          sig,
+          "write",
+          (self.clock)(),
+        )
+        let is_cache = (row.get_name("kind") : String) == "cache"
+        guard !is_cache || blocks.length() <= 64 else {
+          raise @domain.BadRequest(message="cache block count exceeded")
+        }
+        let byte_limit = if is_cache {
+          maximum_cache_bytes
+        } else {
+          maximum_artifact_bytes
+        }
+        let state : String = row.get_name("state")
+        if ["uploaded", "ready"].contains(state) &&
+          (row.get_name("block_order") : String) == order {
+          return None
+        }
+        guard state == "pending" else {
+          raise @runtime.Conflict("artifact commit already started")
+        }
+        let files = [
+          for block in blocks => {
+            let entry = tx.query_opt(
+              "SELECT file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
+              params=[id, block],
+            )
+            guard entry is Some(entry) else {
+              raise @domain.BadRequest(message="artifact block missing")
             }
-          ]
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_artifact SET state='assembling',generation=?,block_order=? WHERE id=? AND state='pending'",
-              params=[generation, order, id],
-            ),
-          )
-          let key : String = row.get_name("storage_key")
-          let location = blob_location(tx.reader(), id)
-          reserve_blob(
-            tx,
-            location,
-            key + "/archive-" + generation,
-            (self.clock)(),
-          )
-          Some((key, location, files, byte_limit))
-        },
-        immediate=true,
-      )
+            (
+              {
+                key: (row.get_name("storage_key") : String) +
+                "/" +
+                (entry.get_name("file_key") : String),
+                size: entry.get_name("size"),
+                digest: entry.get_name("digest"),
+              } : @storage.Part)
+          }
+        ]
+        ignore(
+          tx.execute(
+            "UPDATE pipeline_artifact SET state='assembling',generation=?,block_order=? WHERE id=? AND state='pending'",
+            params=[generation, order, id],
+          ),
+        )
+        let key : String = row.get_name("storage_key")
+        let location = blob_location(tx.reader(), id)
+        reserve_blob(
+          tx,
+          location,
+          key + "/archive-" + generation,
+          (self.clock)(),
+        )
+        Some((key, location, files, byte_limit))
+      })
     },
   )
   guard pending is Some((key, location, files, byte_limit)) else { return }
@@ -375,22 +369,19 @@ pub async fn Service::commit_artifact_blocks(
   }
   let digest = info.digest
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        ignore(
-          artifact_blob_access(tx.reader(), id, sig, "write", (self.clock)()),
-        )
-        guard tx.execute(
-            "UPDATE pipeline_artifact SET state='uploaded',size=?,digest=? WHERE id=? AND generation=? AND state='assembling'",
-            params=[total, digest, id, generation],
-          ) ==
-          1 else {
-          raise @runtime.Conflict("artifact commit superseded")
-        }
-        release_blob(tx, location, output_path)
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      ignore(
+        artifact_blob_access(tx.reader(), id, sig, "write", (self.clock)()),
+      )
+      guard tx.execute(
+          "UPDATE pipeline_artifact SET state='uploaded',size=?,digest=? WHERE id=? AND generation=? AND state='assembling'",
+          params=[total, digest, id, generation],
+        ) ==
+        1 else {
+        raise @runtime.Conflict("artifact commit superseded")
+      }
+      release_blob(tx, location, output_path)
+    })
   })
   success = true
 }

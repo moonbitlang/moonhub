@@ -268,7 +268,7 @@ async test "managed images enforce repository access and transactional claims" {
     )
     assert_true(
       pool.with_client(client => {
-        client.query_all("PRAGMA foreign_key_check").is_empty()
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty()
       }),
     )
   })

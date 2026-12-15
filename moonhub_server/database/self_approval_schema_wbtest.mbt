@@ -23,14 +23,15 @@ async test "baseline disables self approval and validates policy updates" {
       )
       assert_eq(
         (
-          client.query_one("PRAGMA user_version").get_name("user_version") :
-          Int64),
+          client
+          .query_one("SELECT version FROM moonhub_schema")
+          .get_name("version") : Int64),
         database_schema_version,
       )
       try
         client.execute("UPDATE branch_rule SET allow_self_approval = 2")
       catch {
-        @moondb.QueryError(_) => ()
+        @moondb.Server(_) => ()
         err => raise err
       } noraise {
         _ => fail("invalid self approval policy accepted")
@@ -45,7 +46,9 @@ async test "baseline disables self approval and validates policy updates" {
           .query_one("SELECT allow_self_approval FROM branch_rule")
           .get_name("allow_self_approval") : Bool),
       )
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }

@@ -17,31 +17,28 @@ async fn cancel_obsolete_merge_checks(
   mr : @collaboration.MergeRequest,
 ) -> Unit {
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let obsolete = tx.query_all(
-          "SELECT c.id FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE m.id = ? AND (m.status <> 'open' OR m.draft = 1 OR c.version <> m.current_version OR c.generation <> m.check_generation OR (c.automatic = 0 AND NOT EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path))) AND c.state IN ('pending', 'awaiting_approval', 'queued', 'running', 'error')",
-          params=[mr.id],
-        )
-        for row in obsolete {
-          let id : Int64 = row.get_name("id")
-          for
-            run in tx.query_all(
-              "SELECT id FROM pipeline_run WHERE merge_check_id = ? AND status <> 'completed'",
-              params=[id],
-            ) {
-            @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
-          }
-          ignore(
-            tx.execute(
-              "UPDATE merge_check SET state = 'completed', conclusion = 'cancelled' WHERE id = ? AND state IN ('pending', 'awaiting_approval', 'error')",
-              params=[id],
-            ),
-          )
+    client.with_transaction(tx => {
+      let obsolete = tx.query_all(
+        "SELECT c.id FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE m.id = ? AND (m.status <> 'open' OR m.draft = 1 OR c.version <> m.current_version OR c.generation <> m.check_generation OR (c.automatic = 0 AND NOT EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path))) AND c.state IN ('pending', 'awaiting_approval', 'queued', 'running', 'error')",
+        params=[mr.id],
+      )
+      for row in obsolete {
+        let id : Int64 = row.get_name("id")
+        for
+          run in tx.query_all(
+            "SELECT id FROM pipeline_run WHERE merge_check_id = ? AND status <> 'completed'",
+            params=[id],
+          ) {
+          @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
         }
-      },
-      immediate=true,
-    )
+        ignore(
+          tx.execute(
+            "UPDATE merge_check SET state = 'completed', conclusion = 'cancelled' WHERE id = ? AND state IN ('pending', 'awaiting_approval', 'error')",
+            params=[id],
+          ),
+        )
+      }
+    })
   })
 }
 
@@ -325,14 +322,11 @@ pub async fn run_next_merge_check(
     let pending_cancellations = "SELECT p.id FROM merge_check c JOIN pipeline_run p ON p.merge_check_id = c.id WHERE c.merge_request_id = ? AND p.status <> 'completed' AND p.cancel_requested = 1"
     if client.query_opt(pending_cancellations + " LIMIT 1", params=[id])
       is Some(_) {
-      client.with_transaction(
-        tx => {
-          for run in tx.query_all(pending_cancellations, params=[id]) {
-            @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
-          }
-        },
-        immediate=true,
-      )
+      client.with_transaction(tx => {
+        for run in tx.query_all(pending_cancellations, params=[id]) {
+          @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
+        }
+      })
     }
     Some(attempt)
   })

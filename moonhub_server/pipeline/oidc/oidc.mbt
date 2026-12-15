@@ -33,49 +33,46 @@ pub async fn Service::oidc_runtime(
   let issuer = self.oidc_issuer()
   @runtime.Coordinator::new(self.pool).authenticate_attempt(id, token)
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let now = (self.clock)()
-        let row = oidc_live(tx, id, request.execution_id, now)
-        // Retain expired grants until completion so issuance budgets cannot
-        // reset during a long-running attempt.
-        let count : Int64 = tx
-          .query_one(
-            "SELECT COUNT(*) AS count FROM pipeline_oidc_runtime WHERE attempt_id=?",
-            params=[id],
-          )
-          .get_name("count")
-        guard count < 128L else {
-          raise @domain.BadRequest(message="too many OIDC runtime grants")
-        }
-        let credential = @identity.random_hex(32)
-        let expires = Int64::min(now + 3600000L, row.deadline_ms)
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_oidc_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES(?,?,?,?)",
-            params=[
-              @identity.hash_token(credential),
-              id,
-              request.execution_id,
-              expires,
-            ],
-          ),
+    client.with_transaction(tx => {
+      let now = (self.clock)()
+      let row = oidc_live(tx, id, request.execution_id, now)
+      // Retain expired grants until completion so issuance budgets cannot
+      // reset during a long-running attempt.
+      let count : Int64 = tx
+        .query_one(
+          "SELECT COUNT(*) AS count FROM pipeline_oidc_runtime WHERE attempt_id=?",
+          params=[id],
         )
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-            params=[id, "@oidc", @identity.hash_token(credential), credential],
-          ),
-        )
-        {
-          token: credential,
-          request_url: issuer.issuer +
-          "/-/oidc/token?attempt_id=" +
-          id.to_string(),
-        }
-      },
-      immediate=true,
-    )
+        .get_name("count")
+      guard count < 128L else {
+        raise @domain.BadRequest(message="too many OIDC runtime grants")
+      }
+      let credential = @identity.random_hex(32)
+      let expires = Int64::min(now + 3600000L, row.deadline_ms)
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_oidc_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES(?,?,?,?)",
+          params=[
+            @identity.hash_token(credential),
+            id,
+            request.execution_id,
+            expires,
+          ],
+        ),
+      )
+      ignore(
+        tx.execute(
+          "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
+          params=[id, "@oidc", @identity.hash_token(credential), credential],
+        ),
+      )
+      {
+        token: credential,
+        request_url: issuer.issuer +
+        "/-/oidc/token?attempt_id=" +
+        id.to_string(),
+      }
+    })
   })
 }
 
@@ -101,91 +98,88 @@ async fn Service::oidc_claims(
     raise @domain.BadRequest(message="OIDC audience is not allowed")
   }
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let now = (self.clock)()
-        let hash = @identity.hash_token(token)
-        let grant = tx.query_opt(
-          "SELECT * FROM pipeline_oidc_runtime WHERE token_hash=? AND attempt_id=? AND expires_ms>?",
-          params=[hash, id, now],
+    client.with_transaction(tx => {
+      let now = (self.clock)()
+      let hash = @identity.hash_token(token)
+      let grant = tx.query_opt(
+        "SELECT * FROM pipeline_oidc_runtime WHERE token_hash=? AND attempt_id=? AND expires_ms>?",
+        params=[hash, id, now],
+      )
+      guard grant is Some(grant) else {
+        raise @domain.Unauthorized(message="invalid OIDC request credential")
+      }
+      let row = oidc_live(tx, id, grant.get_name("execution_id"), now)
+      let count : Int64 = tx
+        .query_one(
+          "SELECT COALESCE(SUM(requests),0) AS count FROM pipeline_oidc_runtime WHERE attempt_id=?",
+          params=[id],
         )
-        guard grant is Some(grant) else {
-          raise @domain.Unauthorized(message="invalid OIDC request credential")
-        }
-        let row = oidc_live(tx, id, grant.get_name("execution_id"), now)
-        let count : Int64 = tx
-          .query_one(
-            "SELECT COALESCE(SUM(requests),0) AS count FROM pipeline_oidc_runtime WHERE attempt_id=?",
-            params=[id],
-          )
-          .get_name("count")
-        guard !consume || count < 256L else {
-          raise @domain.BadRequest(message="OIDC request limit exceeded")
-        }
-        if consume {
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_oidc_runtime SET requests=requests+1 WHERE token_hash=?",
-              params=[hash],
-            ),
-          )
-        }
-        let run = tx.query_one(
-          "SELECT r.*, m.number AS mr_number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
-          params=[row.run_id],
+        .get_name("count")
+      guard !consume || count < 256L else {
+        raise @domain.BadRequest(message="OIDC request limit exceeded")
+      }
+      if consume {
+        ignore(
+          tx.execute(
+            "UPDATE pipeline_oidc_runtime SET requests=requests+1 WHERE token_hash=?",
+            params=[hash],
+          ),
         )
-        let context : @workflow.RunContext = @json.from_json(
-          @json.parse((run.get_name("context_json") : String?).unwrap_or("{}")),
-        )
-        let repository_id : Int64 = row.repository_id
-        let repo = context.repository
-        let mr_number : Int64? = run.get_name("mr_number")
-        let event_ref = @runtime.run_event_ref(
-          Some(context),
-          run.get_name("source_branch"),
-          mr_number~,
-        )
-        let subject = "repo_id:" +
-          repository_id.to_string() +
-          (if context.event_name == "pull_request" {
-            ":pull_request"
-          } else {
-            ":ref:" +
-            event_ref
-            .replace_all(old="%", new="%25")
-            .replace_all(old=":", new="%3A")
-          })
-        let expires = Int64::min(now + 300000L, row.deadline_ms) / 1000L
-        guard expires > now / 1000L else {
-          raise @domain.Unauthorized(message="job is expiring")
-        }
-        {
-          "iss": issuer.issuer,
-          "sub": subject,
-          "aud": audience,
-          "iat": (now / 1000L).to_double(),
-          "nbf": (now / 1000L).to_double(),
-          "exp": expires.to_double(),
-          "jti": @identity.random_hex(16),
-          "repository": repo,
-          "repository_id": repository_id.to_string(),
-          "ref": event_ref,
-          "sha": row.commit_sha,
-          "run_id": (run.get_name("public_run_id") : Int64?)
-          .unwrap_or(row.run_id)
-          .to_string(),
-          "run_attempt": (run.get_name("run_attempt") : Int64).to_string(),
-          "job_id": row.job_key,
-          "event_name": context.event_name,
-          "workflow_ref": repo +
-          "/" +
-          (run.get_name("workflow_path") : String) +
-          "@" +
-          row.commit_sha,
-        }
-      },
-      immediate=true,
-    )
+      }
+      let run = tx.query_one(
+        "SELECT r.*, m.number AS mr_number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
+        params=[row.run_id],
+      )
+      let context : @workflow.RunContext = @json.from_json(
+        @json.parse((run.get_name("context_json") : String?).unwrap_or("{}")),
+      )
+      let repository_id : Int64 = row.repository_id
+      let repo = context.repository
+      let mr_number : Int64? = run.get_name("mr_number")
+      let event_ref = @runtime.run_event_ref(
+        Some(context),
+        run.get_name("source_branch"),
+        mr_number~,
+      )
+      let subject = "repo_id:" +
+        repository_id.to_string() +
+        (if context.event_name == "pull_request" {
+          ":pull_request"
+        } else {
+          ":ref:" +
+          event_ref
+          .replace_all(old="%", new="%25")
+          .replace_all(old=":", new="%3A")
+        })
+      let expires = Int64::min(now + 300000L, row.deadline_ms) / 1000L
+      guard expires > now / 1000L else {
+        raise @domain.Unauthorized(message="job is expiring")
+      }
+      {
+        "iss": issuer.issuer,
+        "sub": subject,
+        "aud": audience,
+        "iat": (now / 1000L).to_double(),
+        "nbf": (now / 1000L).to_double(),
+        "exp": expires.to_double(),
+        "jti": @identity.random_hex(16),
+        "repository": repo,
+        "repository_id": repository_id.to_string(),
+        "ref": event_ref,
+        "sha": row.commit_sha,
+        "run_id": (run.get_name("public_run_id") : Int64?)
+        .unwrap_or(row.run_id)
+        .to_string(),
+        "run_attempt": (run.get_name("run_attempt") : Int64).to_string(),
+        "job_id": row.job_key,
+        "event_name": context.event_name,
+        "workflow_ref": repo +
+        "/" +
+        (run.get_name("workflow_path") : String) +
+        "@" +
+        row.commit_sha,
+      }
+    })
   })
 }
 

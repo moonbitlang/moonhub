@@ -59,8 +59,11 @@ async test "repository deletion journals attachments and retries partial cleanup
 async test "attachment cleanup survives restart and refuses traversal and storage symlinks" {
   @test_support.with_git_test_repo((root, _) => {
     @async.with_task_group(group => {
-      let path = "\{root}/attachments.db"
-      let pool = @database.new_db_pool({ path, }, group)
+      let config = @test_support.test_database_config(group)
+      let pool = @database.open_configured_database(
+        group,
+        postgres_config=config,
+      )
       @database.initialize_db(pool)
       let id = "a".repeat(64)
       let lock = open_attachment_storage_lock(root)
@@ -75,7 +78,10 @@ async test "attachment cleanup survives restart and refuses traversal and storag
         )
       })
       pool.close()
-      let reopened = @database.new_db_pool({ path, }, group)
+      let reopened = @database.open_configured_database(
+        group,
+        postgres_config=config,
+      )
       defer reopened.close()
       @database.initialize_db(reopened)
       cleanup_pending(reopened, root)

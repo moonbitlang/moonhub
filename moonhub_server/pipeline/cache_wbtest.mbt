@@ -107,7 +107,9 @@ async test "cache RPC reserves immutable keys and selects exact version and orde
       { "artifacts": [] },
     )
     pool.with_client(client => {
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
     clock.val += 600001L
     try c.results.authorize_artifact_blob(id, sig, "read") catch {
@@ -489,7 +491,9 @@ async test "cache eviction reclaims least recently used data and expiration free
     ignore(cache_test_save(c, root, grant.token, "recent", b"replacement"))
     c.results.cleanup_artifacts(root)
     pool.with_client(client => {
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }
@@ -573,7 +577,9 @@ async test "cache entry pressure evicts LRU and pending quota failure rolls evic
           .get_name("count") : Int64),
         1L,
       )
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }

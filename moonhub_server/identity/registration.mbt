@@ -234,50 +234,47 @@ pub async fn request_registration_email(
     raise @domain.BadRequest(message="Enter a valid email address.")
   }
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let code_id = available_registration_code_id(tx, code)
-        let browser_hash = hash_token(browser_secret)
-        let recent = tx.query_one(
+    client.with_transaction(tx => {
+      let code_id = available_registration_code_id(tx, code)
+      let browser_hash = hash_token(browser_secret)
+      let recent = tx.query_one(
+        (
+          #|SELECT COUNT(*) AS count,
+          #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
+          #|FROM registration_email_verification
+          #|WHERE registration_code_id = ? AND created_at > datetime('now', '-1 hour')
+        ),
+        params=[code_id],
+      )
+      guard !(recent.get_name("cooling_down") : Bool) &&
+        (recent.get_name("count") : Int64) < 5L else {
+        raise @domain.BadRequest(
+          message="Please wait before requesting another verification email.",
+        )
+      }
+      let verification_code = random_hex(16)
+      let row = tx.query_one(
+        (
+          #|INSERT INTO registration_email_verification (registration_code_id, browser_hash, email, token_hash)
+          #|VALUES (?, ?, ?, ?) RETURNING id
+        ),
+        params=[code_id, browser_hash, email, hash_token(verification_code)],
+      )
+      let id : Int64 = row.get_name("id")
+      let body =
+        $|Your MoonHub email verification code is \{verification_code}.
+        $|Enter it on the registration page within 30 minutes.
+        $|If you did not request this, you can ignore this email.
+      ignore(
+        tx.execute(
           (
-            #|SELECT COUNT(*) AS count,
-            #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
-            #|FROM registration_email_verification
-            #|WHERE registration_code_id = ? AND created_at > datetime('now', '-1 hour')
+            #|INSERT INTO email_outbox (registration_verification_id, to_email, subject, body, template)
+            #|VALUES (?, ?, 'Verify your MoonHub email address', ?, 'registration_verification')
           ),
-          params=[code_id],
-        )
-        guard !(recent.get_name("cooling_down") : Bool) &&
-          (recent.get_name("count") : Int64) < 5L else {
-          raise @domain.BadRequest(
-            message="Please wait before requesting another verification email.",
-          )
-        }
-        let verification_code = random_hex(16)
-        let row = tx.query_one(
-          (
-            #|INSERT INTO registration_email_verification (registration_code_id, browser_hash, email, token_hash)
-            #|VALUES (?, ?, ?, ?) RETURNING id
-          ),
-          params=[code_id, browser_hash, email, hash_token(verification_code)],
-        )
-        let id : Int64 = row.get_name("id")
-        let body =
-          $|Your MoonHub email verification code is \{verification_code}.
-          $|Enter it on the registration page within 30 minutes.
-          $|If you did not request this, you can ignore this email.
-        ignore(
-          tx.execute(
-            (
-              #|INSERT INTO email_outbox (registration_verification_id, to_email, subject, body, template)
-              #|VALUES (?, ?, 'Verify your MoonHub email address', ?, 'registration_verification')
-            ),
-            params=[id, email, body],
-          ),
-        )
-      },
-      immediate=true,
-    )
+          params=[id, email, body],
+        ),
+      )
+    })
   })
 }
 
@@ -329,66 +326,63 @@ pub async fn register_user(
   let verification_code = verification_code.trim().to_owned().to_lower()
   let browser_hash = hash_token(browser_secret)
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        guard verification_code.length() == 32 &&
-          tx.query_opt(
-            (
-              #|SELECT v.email, v.registration_code_id, v.token_hash
-              #|FROM registration_email_verification v
-              #|JOIN registration_code c ON c.id = v.registration_code_id
-              #|WHERE v.browser_hash = ? AND v.expires_at > datetime('now')
-              #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
-              #|ORDER BY v.id DESC LIMIT 1
-            ),
-            params=[browser_hash],
-          )
-          is Some(verification) &&
-          (verification.get_name("token_hash") : String) ==
-          hash_token(verification_code) else {
-          raise @domain.BadRequest(
-            message="The email verification code is invalid or expired.",
-          )
-        }
-        let email : String = verification.get_name("email")
-        let code_id : Int64 = verification.get_name("registration_code_id")
-        guard tx.query_opt(
-            (
-              #|SELECT 1 FROM team WHERE name_key = ?
-              #|UNION ALL
-              #|SELECT 1 FROM invitation WHERE name_key = ? AND invited_user_id IS NULL
-              #|  AND status = 'sent' AND expires_at > datetime('now')
-              #|LIMIT 1
-            ),
-            params=[name_key, name_key],
-          )
-          is None else {
-          raise @domain.BadRequest(message="This username is already in use.")
-        }
-        guard tx.query_opt(
-            (
-              #|INSERT INTO "user" (name_key, display_name, email, password_hash)
-              #|VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id
-            ),
-            params=[name_key, display_name, email, hash_password(password)],
-          )
-          is Some(row) else {
-          raise @domain.BadRequest(
-            message="This username or email is already in use.",
-          )
-        }
-        let user_id : Int64 = row.get_name("id")
-        ensure_personal_namespace(tx, {
-          id: user_id,
-          name_key,
-          display_name,
-          is_site_admin: false,
-          time_zone: None,
-        })
-        redeem_registration_code(tx, code_id, user_id)
-        create_session_token(tx, user_id)
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      guard verification_code.length() == 32 &&
+        tx.query_opt(
+          (
+            #|SELECT v.email, v.registration_code_id, v.token_hash
+            #|FROM registration_email_verification v
+            #|JOIN registration_code c ON c.id = v.registration_code_id
+            #|WHERE v.browser_hash = ? AND v.expires_at > datetime('now')
+            #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
+            #|ORDER BY v.id DESC LIMIT 1
+          ),
+          params=[browser_hash],
+        )
+        is Some(verification) &&
+        (verification.get_name("token_hash") : String) ==
+        hash_token(verification_code) else {
+        raise @domain.BadRequest(
+          message="The email verification code is invalid or expired.",
+        )
+      }
+      let email : String = verification.get_name("email")
+      let code_id : Int64 = verification.get_name("registration_code_id")
+      guard tx.query_opt(
+          (
+            #|SELECT 1 FROM team WHERE name_key = ?
+            #|UNION ALL
+            #|SELECT 1 FROM invitation WHERE name_key = ? AND invited_user_id IS NULL
+            #|  AND status = 'sent' AND expires_at > datetime('now')
+            #|LIMIT 1
+          ),
+          params=[name_key, name_key],
+        )
+        is None else {
+        raise @domain.BadRequest(message="This username is already in use.")
+      }
+      guard tx.query_opt(
+          (
+            #|INSERT INTO "user" (name_key, display_name, email, password_hash)
+            #|VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id
+          ),
+          params=[name_key, display_name, email, hash_password(password)],
+        )
+        is Some(row) else {
+        raise @domain.BadRequest(
+          message="This username or email is already in use.",
+        )
+      }
+      let user_id : Int64 = row.get_name("id")
+      ensure_personal_namespace(tx, {
+        id: user_id,
+        name_key,
+        display_name,
+        is_site_admin: false,
+        time_zone: None,
+      })
+      redeem_registration_code(tx, code_id, user_id)
+      create_session_token(tx, user_id)
+    })
   })
 }

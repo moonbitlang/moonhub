@@ -177,7 +177,7 @@ async test "deletion rejects unfinished Actions syncing mirrors and sending webh
           "Actions", "UPDATE pipeline_run SET status='completed',conclusion='cancelled'; INSERT INTO repository_mirror(repository_id,creator_id,url,active,force_push,prune,status) VALUES(1,1,'git@example.test:demo',1,0,0,'syncing');",
         ),
         (
-          "mirror", "UPDATE repository_mirror SET status='succeeded'; INSERT INTO repository_webhook(repository_id,creator_id,url,secret,events) VALUES(1,1,'https://example.test/hook','secret','[]'); INSERT INTO webhook_event(repository_id,event_key,kind,payload) VALUES(1,'test','ping','{}'); INSERT INTO webhook_delivery(webhook_id,event_id,status) VALUES(1,last_insert_rowid(),'sending');",
+          "mirror", "UPDATE repository_mirror SET status='succeeded'; INSERT INTO repository_webhook(repository_id,creator_id,url,secret,events) VALUES(1,1,'https://example.test/hook','secret','[]'); INSERT INTO webhook_event(repository_id,event_key,kind,payload) VALUES(1,'test','ping','{}'); INSERT INTO webhook_delivery(webhook_id,event_id,status) VALUES(1,(SELECT id FROM webhook_event WHERE event_key='test'),'sending');",
         ),
         ("webhook", "UPDATE webhook_delivery SET status='succeeded';"),
       ] {
@@ -237,7 +237,9 @@ async test "deletion rejects unfinished Actions syncing mirrors and sending webh
         client.query_all("SELECT * FROM release_blob_garbage").length(),
         1,
       )
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }

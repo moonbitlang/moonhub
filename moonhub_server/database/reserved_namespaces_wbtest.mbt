@@ -1,7 +1,10 @@
 ///|
 async test "existing conflicting namespaces and pending identities stop upgrades without deleting data" {
   @async.with_task_group(group => {
-    let pool = new_db_pool({ path: ":memory:", }, group)
+    let pool = open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    )
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
@@ -72,15 +75,16 @@ async test "existing conflicting namespaces and pending identities stop upgrades
 ///|
 async test "conflicts are rejected before migrating the previous release schema" {
   @async.with_task_group(group => {
-    let pool = new_db_pool({ path: ":memory:", }, group)
+    let pool = open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    )
     defer pool.close()
+    initialize_db(pool)
     pool.with_client(client => {
       client.batch_execute(
-        @fs.read_file(database_asset_path("db/base.sql")).text(),
-      )
-      client.batch_execute(
         (
-          #|PRAGMA user_version=38;
+          #|ALTER TABLE access_token ADD COLUMN last_used_at TEXT; UPDATE moonhub_schema SET version=76;
           #|INSERT INTO team (name_key, display_name, kind) VALUES ('api', 'API', 'org');
           #|INSERT INTO repository (team_id, name) SELECT id, 'v3' FROM team WHERE name_key='api';
         ),
@@ -98,9 +102,10 @@ async test "conflicts are rejected before migrating the previous release schema"
     pool.with_client(client => {
       assert_eq(
         (
-          client.query_one("PRAGMA user_version").get_name("user_version") :
-          Int64),
-        38L,
+          client
+          .query_one("SELECT version FROM moonhub_schema")
+          .get_name("version") : Int64),
+        76L,
       )
       assert_eq(
         (

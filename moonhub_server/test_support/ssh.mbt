@@ -8,40 +8,68 @@ pub let test_ssh_public_key : String = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEB
 pub let database_test_slot : @async.Semaphore = @async.Semaphore(1)
 
 ///|
-pub fn postgres_test_configured() -> Bool {
-  @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(path) &&
-  !path.is_empty()
+/// Each fixture gets a private namespace. A private config file also lets child
+/// Git hooks and reopened connections join that namespace.
+pub async fn[G] test_database_config(group : @async.TaskGroup[G]) -> String {
+  guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(path) &&
+    !path.is_empty() else {
+    fail("set MOONHUB_TEST_POSTGRES_CONFIG to a disposable PostgreSQL database")
+  }
+  guard @json.parse(@fs.read_file(path).text()) is Object(config) else {
+    fail("invalid test database configuration")
+  }
+  let admin = @database.open_configured_database(
+    group,
+    postgres_config=path,
+    connections=1,
+  )
+  defer admin.close()
+  let schema : String = admin.with_client(client => {
+    let name : String = client
+      .query_one(
+        "SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS schema",
+      )
+      .get_name("schema")
+    client.batch_execute("CREATE SCHEMA " + name)
+    name
+  })
+  group.add_defer(() => {
+    @async.protect_from_cancel(() => {
+      @async.with_task_group(cleanup => {
+        let db = @database.open_configured_database(
+          cleanup,
+          postgres_config=path,
+          connections=1,
+        )
+        defer db.close()
+        db.with_client(client => {
+          client.batch_execute("DROP SCHEMA " + schema + " CASCADE")
+        })
+      })
+    })
+  })
+  let dir = @fs.tmpdir(prefix="moonhub-db-test-")
+  group.add_defer(() => @fs.rmdir(dir, recursive=true))
+  config["schema"] = Json::string(schema)
+  let file = dir + "/postgres.json"
+  @fs.write_file(file, Json::object(config).stringify(), permission=0o600)
+  file
 }
 
 ///|
 pub async fn assert_foreign_keys_valid(pool : @database.Database) -> Unit {
-  let sql = if postgres_test_configured() {
-    "SELECT conname FROM pg_constraint WHERE contype='f' AND connamespace=current_schema()::regnamespace AND NOT convalidated"
-  } else {
-    "PRAGMA foreign_key_check"
-  }
-  pool.with_client(client => assert_true(client.query_all(sql).is_empty()))
+  pool.with_client(client => {
+    assert_true(client.query_all(unvalidated_foreign_keys).is_empty())
+  })
 }
 
 ///|
-pub async fn revert_merge_queue_schema(
-  client : @database.DbClient,
-  postgres~ : Bool = postgres_test_configured(),
-) -> Unit {
-  if !postgres {
-    let baseline = @fs.read_file("../db/base.sql").text() catch {
-      _ => @fs.read_file("db/base.sql").text()
-    }
-    let (_, trigger) = baseline
-      .split_once("CREATE TRIGGER webhook_merge_push")
-      .unwrap()
-    let (trigger, _) = trigger.split_once("\n\n").unwrap()
-    client.batch_execute(
-      "DROP TRIGGER webhook_merge_push; CREATE TRIGGER webhook_merge_push" +
-      trigger.to_owned(),
-    )
-  }
+pub let unvalidated_foreign_keys : String = "SELECT conname::text FROM pg_constraint WHERE contype='f' AND connamespace=current_schema()::regnamespace AND NOT convalidated"
+
+///|
+pub async fn revert_merge_queue_schema(client : @database.DbClient) -> Unit {
   let sql =
+    #|ALTER TABLE access_token ADD COLUMN last_used_at TEXT;
     #|DROP INDEX pipeline_run_merge_group_unique;
     #|ALTER TABLE pipeline_run DROP COLUMN merge_group_id;
     #|DROP TABLE merge_queue_group;
@@ -60,78 +88,28 @@ pub async fn revert_merge_queue_schema(
 ///|
 // Migration fixtures start on the current schema. Remove later migration data
 // before setting an older version so migrations can be replayed.
-pub async fn revert_mirror_branch_schema(
-  client : @database.DbClient,
-  postgres~ : Bool = postgres_test_configured(),
-) -> Unit {
+pub async fn revert_mirror_branch_schema(client : @database.DbClient) -> Unit {
   client.batch_execute("ALTER TABLE access_token DROP COLUMN permission_set")
   client.batch_execute(
     "DROP INDEX IF EXISTS merge_request_merged_sha; DROP INDEX IF EXISTS merge_revision_source_sha; DROP INDEX IF EXISTS pipeline_run_commit_workflow",
   )
-  revert_merge_queue_schema(client, postgres~)
-  if !postgres {
-    client.batch_execute(
-      "DROP TRIGGER mirror_ref_ready; DROP TRIGGER mirror_merge_push;",
-    )
-  }
+  revert_merge_queue_schema(client)
   client.batch_execute("ALTER TABLE repository_mirror DROP COLUMN branch")
 }
 
 ///|
 pub async fn with_ssh_test_db(
   f : async (@database.Database) -> Unit,
-  persistent~ : Bool = false,
   connections~ : Int32 = 8,
 ) -> Unit {
-  let temporary = if persistent {
-    Some(@fs.tmpdir(prefix="moonhub-db-test-"))
-  } else {
-    None
-  }
-  defer (if temporary is Some(path) { @fs.rmdir(path, recursive=true) })
   database_test_slot.acquire()
   defer database_test_slot.release()
   @async.with_task_group(group => {
-    let config : @database.DbConfig = {
-      path: temporary.map(dir => dir + "/test.db").unwrap_or(":memory:"),
-    }
-    let mut cleanup : (@database.Database, String)? = None
-    defer @async.protect_from_cancel(() => {
-      if cleanup is Some((admin, schema)) {
-        defer admin.close()
-        admin.with_client(client => {
-          client.batch_execute("DROP SCHEMA " + schema + " CASCADE")
-        })
-      }
-    })
-    let pool = match @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") {
-      Some(path) if !path.is_empty() => {
-        let admin = @database.open_configured_database(
-          group,
-          config,
-          postgres_config=path,
-        )
-        let schema : String = admin.with_client(client => {
-          client
-          .query_one(
-            "SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS schema",
-          )
-          .get_name("schema")
-        })
-        admin.with_client(client => {
-          client.batch_execute("CREATE SCHEMA " + schema)
-        })
-        cleanup = Some((admin, schema))
-        @database.open_configured_database(
-          group,
-          config,
-          schema~,
-          connections~,
-          postgres_config=path,
-        )
-      }
-      _ => @database.new_db_pool(config, group)
-    }
+    let pool = @database.open_configured_database(
+      group,
+      connections~,
+      postgres_config=test_database_config(group),
+    )
     defer pool.close()
     @database.initialize_db(pool)
     pool.with_client(client => {
@@ -150,16 +128,14 @@ pub async fn with_ssh_test_db(
         ),
       )
     })
-    if cleanup is Some(_) {
-      pool.with_client(client => {
-        client.batch_execute(
-          (
-            #|SELECT setval(pg_get_serial_sequence('"user"','id'), 3);
-            #|SELECT setval(pg_get_serial_sequence('team','id'), 4);
-          ),
-        )
-      })
-    }
+    pool.with_client(client => {
+      client.batch_execute(
+        (
+          #|SELECT setval(pg_get_serial_sequence('"user"','id'), 3);
+          #|SELECT setval(pg_get_serial_sequence('team','id'), 4);
+        ),
+      )
+    })
     f(pool)
   })
 }

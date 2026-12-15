@@ -62,10 +62,13 @@ test "SSH read timeouts default and explicit options override environment" {
 test "management commands inherit deployment settings and parse key identifiers" {
   let parsed = moonhub_command().parse(
     argv=["repo-create", "alice/demo", "--import", "--visibility", "public"],
-    env={ "DB_PATH": "/data/moonhub.db", "MOONHUB_REPO_ROOT": "/data/repos" },
+    env={
+      "MOONHUB_POSTGRES_CONFIG": "/run/moonhub/postgres.json",
+      "MOONHUB_REPO_ROOT": "/data/repos",
+    },
   )
   let (_, options) = parsed.subcommand.unwrap()
-  assert_eq(cli_value(options, "db"), "/data/moonhub.db")
+  assert_eq(cli_value(options, "db"), "/run/moonhub/postgres.json")
   assert_eq(cli_value(options, "root"), "/data/repos")
   assert_eq(cli_value(options, "repository"), "alice/demo")
   assert_true(options.flags["import"])

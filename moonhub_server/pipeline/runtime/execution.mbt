@@ -347,38 +347,35 @@ pub async fn Coordinator::expire_attempts(self : Coordinator) -> Int32 {
       is Some(_) else {
       return 0
     }
-    client.with_transaction(
-      tx => {
-        let now = (self.clock)()
-        let rows = tx.query_all(
-          "SELECT a.*, j.run_id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE \{expired_attempt_condition} ORDER BY a.lease_until_ms, a.id LIMIT 100",
-          params=[now, now, @protocol.cancel_grace_ms, now],
+    client.with_transaction(tx => {
+      let now = (self.clock)()
+      let rows = tx.query_all(
+        "SELECT a.*, j.run_id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE \{expired_attempt_condition} ORDER BY a.lease_until_ms, a.id LIMIT 100",
+        params=[now, now, @protocol.cancel_grace_ms, now],
+      )
+      for row in rows {
+        let deadline : Int64? = row.get_name("deadline_ms")
+        let cancel_at : Int64? = row.get_name("cancel_at_ms")
+        let lease : Int64 = (row.get_name("lease_until_ms") : Int64?).unwrap_or(
+          0L,
         )
-        for row in rows {
-          let deadline : Int64? = row.get_name("deadline_ms")
-          let cancel_at : Int64? = row.get_name("cancel_at_ms")
-          let lease : Int64 = (row.get_name("lease_until_ms") : Int64?).unwrap_or(
-            0L,
-          )
-          let timed_out = deadline is Some(deadline) &&
-            deadline <= now &&
-            deadline <= lease &&
-            cancel_at is None
-          finish_attempt(
-            tx,
-            row,
-            if timed_out {
-              "timed_out"
-            } else {
-              "lost"
-            },
-            now,
-          )
-        }
-        rows.length()
-      },
-      immediate=true,
-    )
+        let timed_out = deadline is Some(deadline) &&
+          deadline <= now &&
+          deadline <= lease &&
+          cancel_at is None
+        finish_attempt(
+          tx,
+          row,
+          if timed_out {
+            "timed_out"
+          } else {
+            "lost"
+          },
+          now,
+        )
+      }
+      rows.length()
+    })
   })
 }
 
@@ -406,436 +403,424 @@ pub async fn Coordinator::claim(
   check_token(token)
   ignore(self.expire_attempts())
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let now = (self.clock)()
-        let worker = tx.query_opt(
-          "SELECT id FROM pipeline_worker WHERE token_hash=?",
-          params=[@identity.hash_token(token)],
+    client.with_transaction(tx => {
+      let now = (self.clock)()
+      let worker = tx.query_opt(
+        "SELECT id FROM pipeline_worker WHERE token_hash=?",
+        params=[@identity.hash_token(token)],
+      )
+      let worker_id : Int64? = worker.map(row => row.get_name("id"))
+      let provider = if worker_id is Some(_) {
+        let w = authenticate_worker(tx, token)
+        tx.query_one("SELECT * FROM pipeline_provider WHERE id=?", params=[
+          (w.get_name("provider_id") : Int64),
+        ])
+      } else {
+        let p = authenticate_provider(tx.reader(), token)
+        guard (p.get_name("mode") : String).is_empty() else {
+          raise @domain.Forbidden(
+            message="Managed controllers cannot claim tasks.",
+          )
+        }
+        p
+      }
+      let provider_id : Int64 = provider.get_name("id")
+      let execution_os = disposable_provider_os(provider)
+      let single_use = (provider.get_name("mode") : String) == "asg" &&
+        execution_os is Some(_)
+      let runner_os = request.runner_os.unwrap_or("linux")
+      guard ["linux", "windows", "macos"].contains(runner_os) else {
+        raise @domain.BadRequest(message="Unsupported runner operating system.")
+      }
+      guard execution_os is None ||
+        (single_use && execution_os == Some(runner_os)) else {
+        raise @domain.Forbidden(
+          message="Runner operating system does not match the disposable ASG profile.",
         )
-        let worker_id : Int64? = worker.map(row => row.get_name("id"))
-        let provider = if worker_id is Some(_) {
+      }
+      guard tx.query_opt(
+          "SELECT label FROM pipeline_provider_label WHERE provider_id=? AND label=?",
+          params=[provider_id, runner_os],
+        )
+        is Some(_) else {
+        raise @domain.Forbidden(
+          message="Runner operating system does not match provider labels.",
+        )
+      }
+      ignore(
+        tx.execute(
+          "UPDATE pipeline_provider SET last_seen_ms = ? WHERE id = ?",
+          params=[now, provider_id],
+        ),
+      )
+      advance_all_runs(tx, now)
+      let hash = @identity.hash_token(request.attempt_token)
+      let previous = tx.query_opt(
+        "SELECT id, token_hash FROM pipeline_job_attempt WHERE provider_id = ? AND request_id = ? AND COALESCE(worker_id,0) = ?",
+        params=[provider_id, request.request_id, worker_id.unwrap_or(0L)],
+      )
+      let row = if previous is Some(previous) {
+        guard (previous.get_name("token_hash") : String) == hash else {
+          raise Conflict("claim request was reused with different credentials")
+        }
+        let id : Int64 = previous.get_name("id")
+        let row = load_live_attempt(tx, id, request.attempt_token, now)
+        guard (row.get_name("cancel_at_ms") : Int64?) is None else {
+          raise Conflict("claim has been cancelled")
+        }
+        row
+      } else {
+        if worker_id is Some(_) {
           let w = authenticate_worker(tx, token)
-          tx.query_one("SELECT * FROM pipeline_provider WHERE id=?", params=[
-            (w.get_name("provider_id") : Int64),
-          ])
-        } else {
-          let p = authenticate_provider(tx.reader(), token)
-          guard (p.get_name("mode") : String).is_empty() else {
-            raise @domain.Forbidden(
-              message="Managed controllers cannot claim tasks.",
+          if (w.get_name("environment_protocol") : Int64) >= 2L {
+            let acknowledged : Array[String] = @json.from_json(
+              @json.parse((w.get_name("prepared_environments_json") : String)),
             )
-          }
-          p
-        }
-        let provider_id : Int64 = provider.get_name("id")
-        let execution_os = disposable_provider_os(provider)
-        let single_use = (provider.get_name("mode") : String) == "asg" &&
-          execution_os is Some(_)
-        let runner_os = request.runner_os.unwrap_or("linux")
-        guard ["linux", "windows", "macos"].contains(runner_os) else {
-          raise @domain.BadRequest(
-            message="Unsupported runner operating system.",
-          )
-        }
-        guard execution_os is None ||
-          (single_use && execution_os == Some(runner_os)) else {
-          raise @domain.Forbidden(
-            message="Runner operating system does not match the disposable ASG profile.",
-          )
-        }
-        guard tx.query_opt(
-            "SELECT label FROM pipeline_provider_label WHERE provider_id=? AND label=?",
-            params=[provider_id, runner_os],
-          )
-          is Some(_) else {
-          raise @domain.Forbidden(
-            message="Runner operating system does not match provider labels.",
-          )
-        }
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_provider SET last_seen_ms = ? WHERE id = ?",
-            params=[now, provider_id],
-          ),
-        )
-        advance_all_runs(tx, now)
-        let hash = @identity.hash_token(request.attempt_token)
-        let previous = tx.query_opt(
-          "SELECT id, token_hash FROM pipeline_job_attempt WHERE provider_id = ? AND request_id = ? AND COALESCE(worker_id,0) = ?",
-          params=[provider_id, request.request_id, worker_id.unwrap_or(0L)],
-        )
-        let row = if previous is Some(previous) {
-          guard (previous.get_name("token_hash") : String) == hash else {
-            raise Conflict(
-              "claim request was reused with different credentials",
-            )
-          }
-          let id : Int64 = previous.get_name("id")
-          let row = load_live_attempt(tx, id, request.attempt_token, now)
-          guard (row.get_name("cancel_at_ms") : Int64?) is None else {
-            raise Conflict("claim has been cancelled")
-          }
-          row
-        } else {
-          if worker_id is Some(_) {
-            let w = authenticate_worker(tx, token)
-            if (w.get_name("environment_protocol") : Int64) >= 2L {
-              let acknowledged : Array[String] = @json.from_json(
-                @json.parse((w.get_name("prepared_environments_json") : String)),
+            guard prepared.all(id => acknowledged.contains(id)) else {
+              raise Conflict(
+                "Claim environments have not been prepared and acknowledged.",
               )
-              guard prepared.all(id => acknowledged.contains(id)) else {
-                raise Conflict(
-                  "Claim environments have not been prepared and acknowledged.",
-                )
-              }
-            } else {
-              let mut includes_history = false
-              if prepared.length() <= 8 {
-                for id in prepared {
-                  if tx.query_opt(
-                      "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND current_environment_id IS NOT NULL",
-                      params=[
-                        parse_protocol_int64(
-                          id, "Invalid environment identity.",
-                        ),
-                      ],
-                    )
-                    is Some(_) {
-                    includes_history = true
-                    break
-                  }
+            }
+          } else {
+            let mut includes_history = false
+            if prepared.length() <= 8 {
+              for id in prepared {
+                if tx.query_opt(
+                    "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND current_environment_id IS NOT NULL",
+                    params=[
+                      parse_protocol_int64(id, "Invalid environment identity."),
+                    ],
+                  )
+                  is Some(_) {
+                  includes_history = true
+                  break
                 }
               }
-              if prepared.length() > 8 || includes_history {
-                raise @domain.BadRequest(
-                  message="Version 1 supports at most eight environments.",
-                )
-              }
             }
-            guard !(w.get_name("draining") : Bool) &&
-              (
-                !single_use ||
-                (w.get_name("isolation_revision") : Int64) ==
-                (w.get_name("config_revision") : Int64)
-              ) &&
-              (w.get_name("state") : String) == "ready" &&
-              (w.get_name("applied_revision") : Int64) ==
-              (w.get_name("config_revision") : Int64) &&
-              (provider.get_name("applied_revision") : Int64) ==
-              (provider.get_name("config_revision") : Int64) else {
-              return None
+            if prepared.length() > 8 || includes_history {
+              raise @domain.BadRequest(
+                message="Version 1 supports at most eight environments.",
+              )
             }
           }
-          guard tx.query_opt(
-              "SELECT id FROM pipeline_provider WHERE token_hash = ? OR registration_hash = ?",
-              params=[hash, hash],
-            )
-            is None &&
-            tx.query_opt(
-              "SELECT id FROM pipeline_job_attempt WHERE token_hash = ?",
-              params=[hash],
-            )
-            is None &&
-            tx.query_opt("SELECT id FROM pipeline_worker WHERE token_hash=?", params=[
-              hash,
-            ])
-            is None else {
-            raise Conflict(
-              "attempt credentials must be unique and distinct from provider and worker credentials",
-            )
-          }
-          if (provider.get_name("paused") : Bool) ||
-            tx.query_opt(
-              "SELECT id FROM pipeline_job_attempt WHERE provider_id = ? AND COALESCE(worker_id,0) = ? AND status <> 'completed' LIMIT 1",
-              params=[provider_id, worker_id.unwrap_or(0L)],
-            )
-            is Some(_) {
+          guard !(w.get_name("draining") : Bool) &&
+            (
+              !single_use ||
+              (w.get_name("isolation_revision") : Int64) ==
+              (w.get_name("config_revision") : Int64)
+            ) &&
+            (w.get_name("state") : String) == "ready" &&
+            (w.get_name("applied_revision") : Int64) ==
+            (w.get_name("config_revision") : Int64) &&
+            (provider.get_name("applied_revision") : Int64) ==
+            (provider.get_name("config_revision") : Int64) else {
             return None
           }
-          // Workers prepared at the prior limit can outlive a scale-down.
-          // Check active attempts in the same transaction that leases the job.
-          if single_use &&
-            @json.parse((provider.get_name("config_json") : String))
-            is { "max_workers": String(value), .. } &&
-            @protocol.parse_decimal(value) is Some(limit) &&
-            limit > 0L {
-            let active : Int64 = tx
-              .query_one(
-                "SELECT count(*) AS active FROM pipeline_job_attempt WHERE provider_id = ? AND status <> 'completed'",
-                params=[provider_id],
-              )
-              .get_name("active")
-            guard active < limit else { return None }
-          }
-          let job = tx.query_opt(
-            (
-              $|\{provider_job_candidates}
-              $|AND EXISTS (
-              $|  \{provider_job_route_select}
-              $|  AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))
-              $|  LIMIT 1 OFFSET 0
-              $|)
-              $|ORDER BY j.id LIMIT 1
+        }
+        guard tx.query_opt(
+            "SELECT id FROM pipeline_provider WHERE token_hash = ? OR registration_hash = ?",
+            params=[hash, hash],
+          )
+          is None &&
+          tx.query_opt(
+            "SELECT id FROM pipeline_job_attempt WHERE token_hash = ?",
+            params=[hash],
+          )
+          is None &&
+          tx.query_opt("SELECT id FROM pipeline_worker WHERE token_hash=?", params=[
+            hash,
+          ])
+          is None else {
+          raise Conflict(
+            "attempt credentials must be unique and distinct from provider and worker credentials",
+          )
+        }
+        if (provider.get_name("paused") : Bool) ||
+          tx.query_opt(
+            "SELECT id FROM pipeline_job_attempt WHERE provider_id = ? AND COALESCE(worker_id,0) = ? AND status <> 'completed' LIMIT 1",
+            params=[provider_id, worker_id.unwrap_or(0L)],
+          )
+          is Some(_) {
+          return None
+        }
+        // Workers prepared at the prior limit can outlive a scale-down.
+        // Check active attempts in the same transaction that leases the job.
+        if single_use &&
+          @json.parse((provider.get_name("config_json") : String))
+          is { "max_workers": String(value), .. } &&
+          @protocol.parse_decimal(value) is Some(limit) &&
+          limit > 0L {
+          let active : Int64 = tx
+            .query_one(
+              "SELECT count(*) AS active FROM pipeline_job_attempt WHERE provider_id = ? AND status <> 'completed'",
+              params=[provider_id],
+            )
+            .get_name("active")
+          guard active < limit else { return None }
+        }
+        let job = tx.query_opt(
+          (
+            $|\{provider_job_candidates}
+            $|AND EXISTS (
+            $|  \{provider_job_route_select}
+            $|  AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))
+            $|  LIMIT 1 OFFSET 0
+            $|)
+            $|ORDER BY j.id LIMIT 1
+          ),
+          params=[
+            provider_id,
+            @workflow.format_version.to_int64(),
+            ToJson::to_json(prepared).stringify(),
+          ],
+        )
+        guard job is Some(job) else { return None }
+        let job_id : Int64 = job.get_name("id")
+        let run_id : Int64 = job.get_name("run_id")
+        let selected = tx.query_one(
+          "SELECT environment_json FROM pipeline_provider_job_routing WHERE provider_id=? AND job_id=? AND (environment_id IS NULL OR environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?))) ORDER BY is_default DESC,environment_id LIMIT 1",
+          params=[provider_id, job_id, ToJson::to_json(prepared).stringify()],
+        )
+        if (selected.get_name("environment_json") : String?)
+          is Some(environment) {
+          ignore(
+            tx.execute(
+              "INSERT INTO pipeline_job_environment(job_id,environment_json) VALUES(?,?) ON CONFLICT DO NOTHING",
+              params=[job_id, environment],
             ),
+          )
+        }
+        guard tx.execute(
+            "UPDATE pipeline_job SET status = 'leased' WHERE id = ? AND status = 'queued'",
+            params=[job_id],
+          ) ==
+          1 else {
+          raise Conflict("job was already claimed")
+        }
+        let id : Int64 = tx
+          .query_one(
+            "INSERT INTO pipeline_job_attempt (job_id, number, status, provider_id, request_id, token_hash, lease_until_ms) SELECT ?, COALESCE(MAX(number), 0) + 1, 'leased', ?, ?, ?, ? FROM pipeline_job_attempt WHERE job_id = ? RETURNING id",
             params=[
+              job_id,
               provider_id,
-              @workflow.format_version.to_int64(),
-              ToJson::to_json(prepared).stringify(),
+              request.request_id,
+              hash,
+              now + @protocol.lease_ms,
+              job_id,
             ],
           )
-          guard job is Some(job) else { return None }
-          let job_id : Int64 = job.get_name("id")
-          let run_id : Int64 = job.get_name("run_id")
-          let selected = tx.query_one(
-            "SELECT environment_json FROM pipeline_provider_job_routing WHERE provider_id=? AND job_id=? AND (environment_id IS NULL OR environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?))) ORDER BY is_default DESC,environment_id LIMIT 1",
-            params=[provider_id, job_id, ToJson::to_json(prepared).stringify()],
+          .get_name("id")
+        if worker_id is Some(worker_id) {
+          ignore(
+            tx.execute(
+              "UPDATE pipeline_job_attempt SET worker_id=? WHERE id=?",
+              params=[worker_id, id],
+            ),
           )
-          if (selected.get_name("environment_json") : String?)
-            is Some(environment) {
-            ignore(
-              tx.execute(
-                "INSERT INTO pipeline_job_environment(job_id,environment_json) VALUES(?,?) ON CONFLICT DO NOTHING",
-                params=[job_id, environment],
-              ),
-            )
-          }
-          guard tx.execute(
-              "UPDATE pipeline_job SET status = 'leased' WHERE id = ? AND status = 'queued'",
-              params=[job_id],
-            ) ==
-            1 else {
-            raise Conflict("job was already claimed")
-          }
-          let id : Int64 = tx
-            .query_one(
-              "INSERT INTO pipeline_job_attempt (job_id, number, status, provider_id, request_id, token_hash, lease_until_ms) SELECT ?, COALESCE(MAX(number), 0) + 1, 'leased', ?, ?, ?, ? FROM pipeline_job_attempt WHERE job_id = ? RETURNING id",
-              params=[
-                job_id,
-                provider_id,
-                request.request_id,
-                hash,
-                now + @protocol.lease_ms,
-                job_id,
-              ],
-            )
-            .get_name("id")
-          if worker_id is Some(worker_id) {
-            ignore(
-              tx.execute(
-                "UPDATE pipeline_job_attempt SET worker_id=? WHERE id=?",
-                params=[worker_id, id],
-              ),
-            )
-            ignore(
-              tx.execute(
-                "UPDATE pipeline_worker SET state='busy',draining=CASE WHEN ? THEN 1 ELSE draining END WHERE id=?",
-                params=[single_use, worker_id],
-              ),
-            )
-          }
-          let _ = tx.execute(
-            "UPDATE pipeline_run SET status = 'running', updated_at = datetime('now') WHERE id = ?",
-            params=[run_id],
+          ignore(
+            tx.execute(
+              "UPDATE pipeline_worker SET state='busy',draining=CASE WHEN ? THEN 1 ELSE draining END WHERE id=?",
+              params=[single_use, worker_id],
+            ),
           )
-          attempt_row(tx, id, request.attempt_token)
         }
-        let owner : String = row.get_name("owner_name")
-        let name : String = row.get_name("repo_name")
-        let job = attempt_job(row)
-        let reports = job.reports &&
-          (row.get_name("definition_version") : Int64) >= 9L
-        let captured = tx.query_one(
-          "SELECT COALESCE(r.public_run_id,r.id) AS public_id,r.run_attempt,r.workflow_run_number,r.source_branch,r.workflow_name,r.context_json,(SELECT name_key FROM \"user\" WHERE id=r.requested_by_user_id) AS actor_name,m.number AS mr_number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id = ?",
-          params=[(row.get_name("run_id") : Int64)],
+        let _ = tx.execute(
+          "UPDATE pipeline_run SET status = 'running', updated_at = datetime('now') WHERE id = ?",
+          params=[run_id],
         )
-        let saved : @workflow.RunContext? = (
-          captured.get_name("context_json") : String?).map(text => {
-          @json.from_json(@json.parse(text))
-        })
-        let context : Map[String, String] = {
-          "ref": run_event_ref(
-            saved,
-            captured.get_name("source_branch"),
-            mr_number=captured.get_name("mr_number"),
-          ),
-          "workflow": captured.get_name("workflow_name"),
-        }
-        if (captured.get_name("workflow_run_number") : Int64?) is Some(value) {
-          context["run_number"] = value.to_string()
-        }
-        if (row.get_name("definition_version") : Int64) >= 7L {
-          context["actor"] = captured.get_name("actor_name")
-        }
-        if saved is Some({ event_name: "merge_group", .. }) {
-          context["dispatch_context"] = "true"
-        }
-        let run_attempt : Int64 = captured.get_name("run_attempt")
-        if run_attempt > 1L ||
-          job.containers is Some(_) ||
-          job.source_access ||
-          reports {
-          context["run_id"] = (captured.get_name("public_id") : Int64).to_string()
-          context["run_attempt"] = run_attempt.to_string()
-          context["dispatch_context"] = if (
-              row.get_name("definition_version") : Int64) >=
-            5L {
-            "true"
-          } else {
-            "false"
-          }
-          context["variables_context"] = if (
-              row.get_name("definition_version") : Int64) >=
-            6L {
-            "true"
-          } else {
-            "false"
-          }
-        }
-        if reports {
-          context["dependency_access"] = job.source_access.to_string()
-        }
-        if job.containers is Some(plan) {
-          context["container_plan"] = ToJson::to_json(plan).stringify()
-        }
-        let mut variables : Map[String, String] = Map([])
-        let mut dispatch_inputs : Map[String, Json] = Map([])
-        let mut event : Map[String, Json] = Map([])
-        if saved is Some(saved) {
-          context["event_name"] = saved.event_name
-          context["head_ref"] = saved.head_ref
-          context["base_ref"] = saved.base_ref
-          if (row.get_name("definition_version") : Int64) >= 6L {
-            variables = deployment_variables(
-              tx,
-              row.get_name("job_id"),
-              saved.variables,
-            )
-          }
-          if saved.event_name == "merge_group" ||
-            (row.get_name("definition_version") : Int64) >= 5L {
-            dispatch_inputs = job.call_inputs.unwrap_or(saved.inputs)
-            event = run_event_context(saved, event_ref=context["ref"])
-          }
-        }
-        let api_permissions = if (row.get_name("definition_version") : Int64) >=
-          8L {
-          job.api_permissions
+        attempt_row(tx, id, request.attempt_token)
+      }
+      let owner : String = row.get_name("owner_name")
+      let name : String = row.get_name("repo_name")
+      let job = attempt_job(row)
+      let reports = job.reports &&
+        (row.get_name("definition_version") : Int64) >= 9L
+      let captured = tx.query_one(
+        "SELECT COALESCE(r.public_run_id,r.id) AS public_id,r.run_attempt,r.workflow_run_number,r.source_branch,r.workflow_name,r.context_json,(SELECT name_key FROM \"user\" WHERE id=r.requested_by_user_id) AS actor_name,m.number AS mr_number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id = ?",
+        params=[(row.get_name("run_id") : Int64)],
+      )
+      let saved : @workflow.RunContext? = (
+        captured.get_name("context_json") : String?).map(text => {
+        @json.from_json(@json.parse(text))
+      })
+      let context : Map[String, String] = {
+        "ref": run_event_ref(
+          saved,
+          captured.get_name("source_branch"),
+          mr_number=captured.get_name("mr_number"),
+        ),
+        "workflow": captured.get_name("workflow_name"),
+      }
+      if (captured.get_name("workflow_run_number") : Int64?) is Some(value) {
+        context["run_number"] = value.to_string()
+      }
+      if (row.get_name("definition_version") : Int64) >= 7L {
+        context["actor"] = captured.get_name("actor_name")
+      }
+      if saved is Some({ event_name: "merge_group", .. }) {
+        context["dispatch_context"] = "true"
+      }
+      let run_attempt : Int64 = captured.get_name("run_attempt")
+      if run_attempt > 1L ||
+        job.containers is Some(_) ||
+        job.source_access ||
+        reports {
+        context["run_id"] = (captured.get_name("public_id") : Int64).to_string()
+        context["run_attempt"] = run_attempt.to_string()
+        context["dispatch_context"] = if (
+            row.get_name("definition_version") : Int64) >=
+          5L {
+          "true"
         } else {
-          0
+          "false"
         }
-        let environment : @environment.Definition? = (
-          row.get_name("environment_json") : String?).map(text => {
-          @json.from_json(@json.parse(text))
-        })
-        Some({
-          environment,
-          version: if reports {
-            @protocol.report_assignment_version
-          } else if job.api_permissions.land(24) != 0 {
-            @protocol.job_api_assignment_version
-          } else if job.source_access {
-            @protocol.source_assignment_version
-          } else if job.containers is Some(_) {
-            @protocol.container_assignment_version
-          } else if run_attempt > 1L {
-            @protocol.run_attempt_assignment_version
-          } else if job.compatibility_runtime {
-            @protocol.compatibility_assignment_version
-          } else if environment is Some(_) {
-            @protocol.profile_assignment_version
-          } else if api_permissions != 0 {
-            @protocol.release_assignment_version
-          } else if job.runs_on.contains("windows-2025") {
-            @protocol.environment_assignment_version
-          } else if (row.get_name("definition_version") : Int64) >= 7L &&
-            job.id_token_write {
-            @protocol.oidc_assignment_version
-          } else if (row.get_name("definition_version") : Int64) >= 6L {
-            @protocol.variable_assignment_version
-          } else if (row.get_name("definition_version") : Int64) >= 5L {
-            @protocol.dispatch_assignment_version
-          } else if (row.get_name("definition_version") : Int64) >= 4L {
-            @protocol.dataflow_assignment_version
-          } else if (row.get_name("definition_version") : Int64) >= 3L {
-            @protocol.scheduling_assignment_version
-          } else if (row.get_name("definition_version") : Int64) >= 2L {
-            @protocol.remote_assignment_version
-          } else if job.steps.any(step => !step.secret_env.is_empty()) {
-            @protocol.secret_assignment_version
-          } else if job.steps.any(step => {
-              step.uses == Some("moonhub/setup-moonbit@v1")
-            }) {
-            @protocol.toolchain_assignment_version
-          } else if job.steps.any(step => step.uses is Some(_)) {
-            @protocol.action_assignment_version
+        context["variables_context"] = if (
+            row.get_name("definition_version") : Int64) >=
+          6L {
+          "true"
+        } else {
+          "false"
+        }
+      }
+      if reports {
+        context["dependency_access"] = job.source_access.to_string()
+      }
+      if job.containers is Some(plan) {
+        context["container_plan"] = ToJson::to_json(plan).stringify()
+      }
+      let mut variables : Map[String, String] = Map([])
+      let mut dispatch_inputs : Map[String, Json] = Map([])
+      let mut event : Map[String, Json] = Map([])
+      if saved is Some(saved) {
+        context["event_name"] = saved.event_name
+        context["head_ref"] = saved.head_ref
+        context["base_ref"] = saved.base_ref
+        if (row.get_name("definition_version") : Int64) >= 6L {
+          variables = deployment_variables(
+            tx,
+            row.get_name("job_id"),
+            saved.variables,
+          )
+        }
+        if saved.event_name == "merge_group" ||
+          (row.get_name("definition_version") : Int64) >= 5L {
+          dispatch_inputs = job.call_inputs.unwrap_or(saved.inputs)
+          event = run_event_context(saved, event_ref=context["ref"])
+        }
+      }
+      let api_permissions = if (row.get_name("definition_version") : Int64) >=
+        8L {
+        job.api_permissions
+      } else {
+        0
+      }
+      let environment : @environment.Definition? = (
+        row.get_name("environment_json") : String?).map(text => {
+        @json.from_json(@json.parse(text))
+      })
+      Some({
+        environment,
+        version: if reports {
+          @protocol.report_assignment_version
+        } else if job.api_permissions.land(24) != 0 {
+          @protocol.job_api_assignment_version
+        } else if job.source_access {
+          @protocol.source_assignment_version
+        } else if job.containers is Some(_) {
+          @protocol.container_assignment_version
+        } else if run_attempt > 1L {
+          @protocol.run_attempt_assignment_version
+        } else if job.compatibility_runtime {
+          @protocol.compatibility_assignment_version
+        } else if environment is Some(_) {
+          @protocol.profile_assignment_version
+        } else if api_permissions != 0 {
+          @protocol.release_assignment_version
+        } else if job.runs_on.contains("windows-2025") {
+          @protocol.environment_assignment_version
+        } else if (row.get_name("definition_version") : Int64) >= 7L &&
+          job.id_token_write {
+          @protocol.oidc_assignment_version
+        } else if (row.get_name("definition_version") : Int64) >= 6L {
+          @protocol.variable_assignment_version
+        } else if (row.get_name("definition_version") : Int64) >= 5L {
+          @protocol.dispatch_assignment_version
+        } else if (row.get_name("definition_version") : Int64) >= 4L {
+          @protocol.dataflow_assignment_version
+        } else if (row.get_name("definition_version") : Int64) >= 3L {
+          @protocol.scheduling_assignment_version
+        } else if (row.get_name("definition_version") : Int64) >= 2L {
+          @protocol.remote_assignment_version
+        } else if job.steps.any(step => !step.secret_env.is_empty()) {
+          @protocol.secret_assignment_version
+        } else if job.steps.any(step => {
+            step.uses == Some("moonhub/setup-moonbit@v1")
+          }) {
+          @protocol.toolchain_assignment_version
+        } else if job.steps.any(step => step.uses is Some(_)) {
+          @protocol.action_assignment_version
+        } else {
+          @protocol.version
+        },
+        attempt_id: (row.get_name("id") : Int64).to_string(),
+        run_id: (row.get_name("run_id") : Int64).to_string(),
+        job_id: (row.get_name("job_id") : Int64).to_string(),
+        repository: "\{owner}/\{name}",
+        commit_sha: row.get_name("commit_sha"),
+        lease_until_ms: (row.get_name("lease_until_ms") : Int64).to_string(),
+        server_time_ms: now.to_string(),
+        state: row.get_name("status"),
+        job: {
+          variables,
+          dispatch_inputs,
+          event,
+          outputs: if (row.get_name("definition_version") : Int64) >= 4L {
+            job.outputs
           } else {
-            @protocol.version
+            Map([])
           },
-          attempt_id: (row.get_name("id") : Int64).to_string(),
-          run_id: (row.get_name("run_id") : Int64).to_string(),
-          job_id: (row.get_name("job_id") : Int64).to_string(),
-          repository: "\{owner}/\{name}",
-          commit_sha: row.get_name("commit_sha"),
-          lease_until_ms: (row.get_name("lease_until_ms") : Int64).to_string(),
-          server_time_ms: now.to_string(),
-          state: row.get_name("status"),
-          job: {
-            variables,
-            dispatch_inputs,
-            event,
-            outputs: if (row.get_name("definition_version") : Int64) >= 4L {
-              job.outputs
-            } else {
-              Map([])
-            },
-            needs: if (row.get_name("definition_version") : Int64) >= 4L {
-              job_needs_context(tx, (row.get_name("run_id") : Int64), job)
-            } else {
-              Map([])
-            },
-            context,
-            contents_read: job.contents_read,
-            api_permissions,
-            id_token_write: (row.get_name("definition_version") : Int64) >= 7L &&
-            job.id_token_write,
-            matrix: job.matrix,
-            strategy: job.strategy,
-            id: if job.matrix_group.is_empty() {
-              job.id
-              .strip_prefix(job.context_prefix)
-              .unwrap_or(job.id)
-              .to_owned()
-            } else {
-              job.matrix_group
-              .strip_prefix(job.context_prefix)
-              .unwrap_or(job.matrix_group)
-              .to_owned()
-            },
-            name: job.name,
-            runs_on: runner_group_labels(tx, job, provider_id),
-            timeout_minutes: job.timeout_minutes,
-            steps: job.steps.map(step => {
-              id: step.id,
-              name: step.name,
-              run: step.run,
-              uses: step.uses.unwrap_or(""),
-              moonbit_version: step.moonbit_version.unwrap_or(""),
-              remote: step.remote,
-              inputs: step.inputs,
-              templates: step.templates,
-              shell: step.shell.unwrap_or(""),
-              working_directory: step.working_directory,
-              env: step.env,
-              env_overrides: step.env_overrides,
-              secret_env: step.secret_env,
-              timeout_minutes: step.timeout_minutes.unwrap_or(0),
-            }),
+          needs: if (row.get_name("definition_version") : Int64) >= 4L {
+            job_needs_context(tx, (row.get_name("run_id") : Int64), job)
+          } else {
+            Map([])
           },
-        })
-      },
-      immediate=true,
-    )
+          context,
+          contents_read: job.contents_read,
+          api_permissions,
+          id_token_write: (row.get_name("definition_version") : Int64) >= 7L &&
+          job.id_token_write,
+          matrix: job.matrix,
+          strategy: job.strategy,
+          id: if job.matrix_group.is_empty() {
+            job.id.strip_prefix(job.context_prefix).unwrap_or(job.id).to_owned()
+          } else {
+            job.matrix_group
+            .strip_prefix(job.context_prefix)
+            .unwrap_or(job.matrix_group)
+            .to_owned()
+          },
+          name: job.name,
+          runs_on: runner_group_labels(tx, job, provider_id),
+          timeout_minutes: job.timeout_minutes,
+          steps: job.steps.map(step => {
+            id: step.id,
+            name: step.name,
+            run: step.run,
+            uses: step.uses.unwrap_or(""),
+            moonbit_version: step.moonbit_version.unwrap_or(""),
+            remote: step.remote,
+            inputs: step.inputs,
+            templates: step.templates,
+            shell: step.shell.unwrap_or(""),
+            working_directory: step.working_directory,
+            env: step.env,
+            env_overrides: step.env_overrides,
+            secret_env: step.secret_env,
+            timeout_minutes: step.timeout_minutes.unwrap_or(0),
+          }),
+        },
+      })
+    })
   })
 }
 
@@ -860,45 +845,42 @@ pub async fn Coordinator::start(
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let now = (self.clock)()
-        let row = load_live_attempt(tx, id, token, now)
-        let bound : String? = row.get_name("execution_id")
-        if (row.get_name("status") : String) == "running" || bound is Some(_) {
-          guard bound.unwrap_or("") == execution_id else {
-            raise Conflict("attempt belongs to a different execution instance")
-          }
-        } else if !execution_id.is_empty() {
-          let _ = tx.execute(
-            "UPDATE pipeline_job_attempt SET execution_id = ? WHERE id = ?",
-            params=[execution_id, id],
-          )
-          for ordinal, step in attempt_job(row).steps {
-            let _ = tx.execute(
-              "INSERT INTO pipeline_step (attempt_id, step_id, ordinal) VALUES (?, ?, ?)",
-              params=[id, step.id, ordinal.to_int64()],
-            )
-          }
+    client.with_transaction(tx => {
+      let now = (self.clock)()
+      let row = load_live_attempt(tx, id, token, now)
+      let bound : String? = row.get_name("execution_id")
+      if (row.get_name("status") : String) == "running" || bound is Some(_) {
+        guard bound.unwrap_or("") == execution_id else {
+          raise Conflict("attempt belongs to a different execution instance")
         }
-        if (row.get_name("status") : String) == "leased" &&
-          (row.get_name("cancel_at_ms") : Int64?) is None {
-          let job = attempt_job(row)
-          let job_id : Int64 = row.get_name("job_id")
+      } else if !execution_id.is_empty() {
+        let _ = tx.execute(
+          "UPDATE pipeline_job_attempt SET execution_id = ? WHERE id = ?",
+          params=[execution_id, id],
+        )
+        for ordinal, step in attempt_job(row).steps {
           let _ = tx.execute(
-            "UPDATE pipeline_job_attempt SET status = 'running', started_at_ms = ?, deadline_ms = ? WHERE id = ?",
-            params=[now, now + job.timeout_minutes.to_int64() * 60000L, id],
-          )
-          let _ = tx.execute(
-            "UPDATE pipeline_job SET status = 'running' WHERE id = ?",
-            params=[job_id],
+            "INSERT INTO pipeline_step (attempt_id, step_id, ordinal) VALUES (?, ?, ?)",
+            params=[id, step.id, ordinal.to_int64()],
           )
         }
-        renew_lease(tx, attempt_row(tx, id, token), now)
-        lease_state(attempt_row(tx, id, token), now)
-      },
-      immediate=true,
-    )
+      }
+      if (row.get_name("status") : String) == "leased" &&
+        (row.get_name("cancel_at_ms") : Int64?) is None {
+        let job = attempt_job(row)
+        let job_id : Int64 = row.get_name("job_id")
+        let _ = tx.execute(
+          "UPDATE pipeline_job_attempt SET status = 'running', started_at_ms = ?, deadline_ms = ? WHERE id = ?",
+          params=[now, now + job.timeout_minutes.to_int64() * 60000L, id],
+        )
+        let _ = tx.execute(
+          "UPDATE pipeline_job SET status = 'running' WHERE id = ?",
+          params=[job_id],
+        )
+      }
+      renew_lease(tx, attempt_row(tx, id, token), now)
+      lease_state(attempt_row(tx, id, token), now)
+    })
   })
 }
 
@@ -913,19 +895,16 @@ pub async fn Coordinator::heartbeat(
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let now = (self.clock)()
-        let row = load_live_attempt(tx, id, token, now)
-        // A provider cannot indefinitely reserve work without starting its runner.
-        if (row.get_name("status") : String) == "running" ||
-          (row.get_name("cancel_at_ms") : Int64?) is Some(_) {
-          renew_lease(tx, row, now)
-        }
-        lease_state(attempt_row(tx, id, token), now)
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      let now = (self.clock)()
+      let row = load_live_attempt(tx, id, token, now)
+      // A provider cannot indefinitely reserve work without starting its runner.
+      if (row.get_name("status") : String) == "running" ||
+        (row.get_name("cancel_at_ms") : Int64?) is Some(_) {
+        renew_lease(tx, row, now)
+      }
+      lease_state(attempt_row(tx, id, token), now)
+    })
   })
 }
 
@@ -970,53 +949,50 @@ pub async fn Coordinator::complete(
   }
   let hash = @identity.hash_token(payload.stringify())
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = attempt_row(tx, id, token)
-        if (row.get_name("status") : String) == "completed" {
-          guard (row.get_name("result_hash") : String?) == Some(hash) else {
-            raise Conflict("attempt already completed with a different result")
-          }
-          return lease_state(row, (self.clock)())
+    client.with_transaction(tx => {
+      let row = attempt_row(tx, id, token)
+      if (row.get_name("status") : String) == "completed" {
+        guard (row.get_name("result_hash") : String?) == Some(hash) else {
+          raise Conflict("attempt already completed with a different result")
         }
-        let row = load_live_attempt(tx, id, token, (self.clock)())
-        guard (row.get_name("log_sequence") : Int64) == last_log_sequence else {
-          raise Conflict("completion does not match acknowledged log sequence")
+        return lease_state(row, (self.clock)())
+      }
+      let row = load_live_attempt(tx, id, token, (self.clock)())
+      guard (row.get_name("log_sequence") : Int64) == last_log_sequence else {
+        raise Conflict("completion does not match acknowledged log sequence")
+      }
+      guard (row.get_name("status") : String) == "running" ||
+        request.conclusion == "failure" ||
+        request.conclusion == "cancelled" else {
+        raise Conflict("attempt has not started")
+      }
+      if request.conclusion == "success" &&
+        (row.get_name("execution_id") : String?) is Some(_) {
+        guard tx.query_opt(
+            if (row.get_name("definition_version") : Int64) >= 2L {
+              "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND state NOT IN ('success', 'skipped') LIMIT 1"
+            } else {
+              "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND state <> 'success' LIMIT 1"
+            },
+            params=[id],
+          )
+          is None else {
+          raise Conflict("not all steps succeeded")
         }
-        guard (row.get_name("status") : String) == "running" ||
-          request.conclusion == "failure" ||
-          request.conclusion == "cancelled" else {
-          raise Conflict("attempt has not started")
-        }
-        if request.conclusion == "success" &&
-          (row.get_name("execution_id") : String?) is Some(_) {
-          guard tx.query_opt(
-              if (row.get_name("definition_version") : Int64) >= 2L {
-                "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND state NOT IN ('success', 'skipped') LIMIT 1"
-              } else {
-                "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND state <> 'success' LIMIT 1"
-              },
-              params=[id],
-            )
-            is None else {
-            raise Conflict("not all steps succeeded")
-          }
-        }
-        let _ = tx.execute(
-          "UPDATE pipeline_job_attempt SET result_hash = ?, reported_conclusion = ? WHERE id = ?",
-          params=[hash, request.conclusion, id],
-        )
-        let conclusion = if (row.get_name("cancel_at_ms") : Int64?) is Some(_) {
-          "cancelled"
-        } else {
-          request.conclusion
-        }
-        publish_job_outputs(tx, row, request.outputs, conclusion)
-        finish_attempt(tx, row, conclusion, (self.clock)())
-        lease_state(attempt_row(tx, id, token), (self.clock)())
-      },
-      immediate=true,
-    )
+      }
+      let _ = tx.execute(
+        "UPDATE pipeline_job_attempt SET result_hash = ?, reported_conclusion = ? WHERE id = ?",
+        params=[hash, request.conclusion, id],
+      )
+      let conclusion = if (row.get_name("cancel_at_ms") : Int64?) is Some(_) {
+        "cancelled"
+      } else {
+        request.conclusion
+      }
+      publish_job_outputs(tx, row, request.outputs, conclusion)
+      finish_attempt(tx, row, conclusion, (self.clock)())
+      lease_state(attempt_row(tx, id, token), (self.clock)())
+    })
   })
 }
 
@@ -1031,10 +1007,9 @@ pub async fn Coordinator::cancel_run(
   let run = get_run(self.pool, actor, repo, number)
   let now = (self.clock)()
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => cancel_run_in_transaction(tx, run.id, now=Some(now)),
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      cancel_run_in_transaction(tx, run.id, now=Some(now))
+    })
   })
 }
 

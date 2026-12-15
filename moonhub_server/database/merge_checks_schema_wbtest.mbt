@@ -1,7 +1,10 @@
 ///|
 async test "baseline defaults MR checks and protects immutable pipeline snapshots" {
   @async.with_task_group(group => {
-    let pool = new_db_pool({ path: ":memory:", }, group)
+    let pool = open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    )
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
@@ -79,7 +82,7 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
           "INSERT INTO merge_check (merge_request_id, version, generation, workflow_path) VALUES (1, 1, 1, '.github/workflows/build.yml')",
         ] {
         try client.execute(sql) catch {
-          @moondb.QueryError(_) => ()
+          @moondb.Server(_) => ()
           err => raise err
         } noraise {
           _ => fail("check identity constraint bypassed: " + sql)
@@ -90,11 +93,14 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
         client.query_all("SELECT * FROM branch_required_check").is_empty(),
       )
       assert_eq(client.query_all("SELECT * FROM merge_check").length(), 1)
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
       assert_eq(
         (
-          client.query_one("PRAGMA user_version").get_name("user_version") :
-          Int64),
+          client
+          .query_one("SELECT version FROM moonhub_schema")
+          .get_name("version") : Int64),
         database_schema_version,
       )
     })

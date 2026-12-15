@@ -1,7 +1,10 @@
 ///|
 async test "baseline defaults deploy keys to read only and protects credential identities" {
   @async.with_task_group(group => {
-    let pool = new_db_pool({ path: ":memory:", }, group)
+    let pool = open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    )
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
@@ -40,7 +43,7 @@ async test "baseline defaults deploy keys to read only and protects credential i
           "UPDATE repository_deploy_key SET fingerprint = 'changed'", "UPDATE repository_deploy_key SET public_key = 'changed'",
         ] {
         try client.execute(sql) catch {
-          @moondb.QueryError(_) => ()
+          @moondb.Server(_) => ()
           err => raise err
         } noraise {
           _ => fail("credential identity constraint was bypassed")
@@ -50,11 +53,14 @@ async test "baseline defaults deploy keys to read only and protects credential i
       let key = client.query_one("SELECT * FROM repository_deploy_key")
       assert_true((key.get_name("repository_id") : Int64?) is None)
       assert_true((key.get_name("revoked_at") : String?) is Some(_))
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
       assert_eq(
         (
-          client.query_one("PRAGMA user_version").get_name("user_version") :
-          Int64),
+          client
+          .query_one("SELECT version FROM moonhub_schema")
+          .get_name("version") : Int64),
         database_schema_version,
       )
     })

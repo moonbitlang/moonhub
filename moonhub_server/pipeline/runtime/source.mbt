@@ -5,30 +5,25 @@ async fn Coordinator::source_snapshot(
   token : String,
 ) -> (@domain.RepoId, String, Int64) {
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = load_live_attempt(tx, id, token, (self.clock)())
-        guard (row.get_name("status") : String) == "running" &&
-          (row.get_name("cancel_at_ms") : Int64?) is None else {
-          raise Conflict("source requires a running, authorized attempt")
-        }
-        guard attempt_job(row).contents_read else {
-          raise @domain.Forbidden(
-            message="job permissions deny contents access",
-          )
-        }
-        let repo : @domain.RepoId = {
-          owner: row.get_name("owner_name"),
-          name: row.get_name("repo_name"),
-        }
-        (
-          repo,
-          (row.get_name("commit_sha") : String),
-          (row.get_name("run_id") : Int64),
-        )
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      let row = load_live_attempt(tx, id, token, (self.clock)())
+      guard (row.get_name("status") : String) == "running" &&
+        (row.get_name("cancel_at_ms") : Int64?) is None else {
+        raise Conflict("source requires a running, authorized attempt")
+      }
+      guard attempt_job(row).contents_read else {
+        raise @domain.Forbidden(message="job permissions deny contents access")
+      }
+      let repo : @domain.RepoId = {
+        owner: row.get_name("owner_name"),
+        name: row.get_name("repo_name"),
+      }
+      (
+        repo,
+        (row.get_name("commit_sha") : String),
+        (row.get_name("run_id") : Int64),
+      )
+    })
   })
 }
 

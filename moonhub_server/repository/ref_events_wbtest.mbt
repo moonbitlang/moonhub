@@ -1,6 +1,5 @@
 ///|
 async test "PostgreSQL reference transactions preserve execution permissions with one connection" {
-  guard @test_support.postgres_test_configured() else { return }
   @test_support.with_ssh_test_db(
     pool => {
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }

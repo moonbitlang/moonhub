@@ -351,65 +351,62 @@ pub async fn rerun_run(
     })
     ignore(@runtime.require_run_author(pool, actor, repo))
     let run = pool.with_client(client => {
-      client.with_transaction(
-        tx => {
-          if merge_check_id != 0L {
-            // The pull request may have changed while the Git commands ran.
-            ignore(
-              require_rerunnable_merge_check(
-                tx.reader(),
-                scope.id,
-                merge_check_id,
-                previous.number,
-                failed_only,
-                from_merge_request=expected_mr is Some(_),
-              ),
-            )
-          }
-          if use_saved_runner {
-            match @runtime.rerun_environment_change(tx.reader(), previous.id) {
-              @runtime.Changed | @runtime.MayChange => ()
-              @runtime.SavedUnavailable =>
-                raise @domain.BadRequest(
-                  message="A saved runner image is no longer available. Rerun this check with the current runner configuration.",
-                )
-              @runtime.Unchanged =>
-                raise @domain.BadRequest(
-                  message="There is no different saved runner environment to replay. Rerun this check with the current runner configuration.",
-                )
-            }
-          }
-          let rerun = insert_run_snapshot(
-            tx,
-            scope.id,
-            actor.id,
-            previous.workflow_path,
-            previous.workflow_name,
-            previous.source_branch,
-            previous.commit_sha,
-            pin,
-            previous.workflow_source,
-            previous.definition,
-            definition_version=previous.definition_version,
-            context=previous.context,
-            merge_check_id~,
-            cache_scope_source=previous.id,
-            capture_variables=false,
-            failed_only~,
-            use_saved_runner~,
+      client.with_transaction(tx => {
+        if merge_check_id != 0L {
+          // The pull request may have changed while the Git commands ran.
+          ignore(
+            require_rerunnable_merge_check(
+              tx.reader(),
+              scope.id,
+              merge_check_id,
+              previous.number,
+              failed_only,
+              from_merge_request=expected_mr is Some(_),
+            ),
           )
-          if merge_check_id == 0L {
-            ignore(
-              tx.execute(
-                "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT current.id,pinned.environment_json FROM pipeline_job current JOIN pipeline_job old ON old.job_key=current.job_key JOIN pipeline_job_environment pinned ON pinned.job_id=old.id WHERE current.run_id=? AND old.run_id=?",
-                params=[rerun.id, previous.id],
-              ),
-            )
+        }
+        if use_saved_runner {
+          match @runtime.rerun_environment_change(tx.reader(), previous.id) {
+            @runtime.Changed | @runtime.MayChange => ()
+            @runtime.SavedUnavailable =>
+              raise @domain.BadRequest(
+                message="A saved runner image is no longer available. Rerun this check with the current runner configuration.",
+              )
+            @runtime.Unchanged =>
+              raise @domain.BadRequest(
+                message="There is no different saved runner environment to replay. Rerun this check with the current runner configuration.",
+              )
           }
-          rerun
-        },
-        immediate=true,
-      )
+        }
+        let rerun = insert_run_snapshot(
+          tx,
+          scope.id,
+          actor.id,
+          previous.workflow_path,
+          previous.workflow_name,
+          previous.source_branch,
+          previous.commit_sha,
+          pin,
+          previous.workflow_source,
+          previous.definition,
+          definition_version=previous.definition_version,
+          context=previous.context,
+          merge_check_id~,
+          cache_scope_source=previous.id,
+          capture_variables=false,
+          failed_only~,
+          use_saved_runner~,
+        )
+        if merge_check_id == 0L {
+          ignore(
+            tx.execute(
+              "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT current.id,pinned.environment_json FROM pipeline_job current JOIN pipeline_job old ON old.job_key=current.job_key JOIN pipeline_job_environment pinned ON pinned.job_id=old.id WHERE current.run_id=? AND old.run_id=?",
+              params=[rerun.id, previous.id],
+            ),
+          )
+        }
+        rerun
+      })
     })
     committed = true
     run

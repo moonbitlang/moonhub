@@ -105,7 +105,9 @@ async test "team invitations accepted out of order reference the correct users" 
         "SELECT role FROM team_member WHERE team_id = 3 AND user_id = 5",
       )
       assert_eq((membership.get_name("role") : String), "admin")
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }

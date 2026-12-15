@@ -384,9 +384,7 @@ async test "database failures roll back the entire snapshot and release its Git 
     for table in ["pipeline_job", "pipeline_cache_scope"] {
       pool.with_client(client => {
         client.batch_execute(
-          "CREATE TRIGGER reject_snapshot BEFORE INSERT ON " +
-          table +
-          " BEGIN SELECT RAISE(ABORT, 'injected failure'); END;",
+          "ALTER TABLE \{table} ADD CONSTRAINT reject_snapshot CHECK (false) NOT VALID",
         )
       })
       let failed = try {
@@ -425,7 +423,9 @@ async test "database failures roll back the entire snapshot and release its Git 
         0,
       )
       pool.with_client(client => {
-        client.batch_execute("DROP TRIGGER reject_snapshot")
+        client.batch_execute(
+          "ALTER TABLE \{table} DROP CONSTRAINT reject_snapshot",
+        )
       })
     }
     assert_eq(
@@ -474,7 +474,7 @@ async test "concurrent requests allocate distinct run numbers and immutable snap
     )
     assert_true(
       pool.with_client(client => {
-        client.query_all("PRAGMA foreign_key_check").is_empty()
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty()
       }),
     )
   })
@@ -484,8 +484,11 @@ async test "concurrent requests allocate distinct run numbers and immutable snap
 async test "pipeline snapshots survive closing and reopening the database" {
   @test_support.with_git_test_repo((root, git_dir) => {
     @async.with_task_group(group => {
-      let config : @database.DbConfig = { path: "\{root}/pipeline.db", }
-      let pool = @database.new_db_pool(config, group)
+      let config = @test_support.test_database_config(group)
+      let pool = @database.open_configured_database(
+        group,
+        postgres_config=config,
+      )
       let mut original_open = true
       defer (if original_open { pool.close() })
       @database.initialize_db(pool)
@@ -505,7 +508,10 @@ async test "pipeline snapshots survive closing and reopening the database" {
       )
       pool.close()
       original_open = false
-      let reopened = @database.new_db_pool(config, group)
+      let reopened = @database.open_configured_database(
+        group,
+        postgres_config=config,
+      )
       defer reopened.close()
       @database.initialize_db(reopened)
       let restored = @runtime.get_run(reopened, actor, repo, run.number)

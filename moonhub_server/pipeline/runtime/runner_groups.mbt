@@ -94,99 +94,94 @@ pub async fn Coordinator::save_runner_group(
     }
   ]
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let previous = tx.query_opt(
-          "SELECT id,revision FROM pipeline_runner_group WHERE name=?",
-          params=[name],
-        )
-        let id : Int64 = match previous {
-          Some(row) => {
-            guard (row.get_name("revision") : Int64) == revision else {
-              raise Conflict("Runner group changed. Reload before saving.")
-            }
-            row.get_name("id")
+    client.with_transaction(tx => {
+      let previous = tx.query_opt(
+        "SELECT id,revision FROM pipeline_runner_group WHERE name=?",
+        params=[name],
+      )
+      let id : Int64 = match previous {
+        Some(row) => {
+          guard (row.get_name("revision") : Int64) == revision else {
+            raise Conflict("Runner group changed. Reload before saving.")
           }
-          None => {
-            guard revision == 0L else {
-              raise Conflict("Runner group changed. Reload before saving.")
-            }
-            guard (
-                tx
-                .query_one(
-                  "SELECT COUNT(*) AS count FROM pipeline_runner_group",
-                )
-                .get_name("count") : Int64) <
-              100L else {
-              raise @domain.BadRequest(
-                message="At most 100 runner groups are supported.",
-              )
-            }
-            tx
-            .query_one(
-              "INSERT INTO pipeline_runner_group(name) VALUES(?) RETURNING id",
-              params=[name],
-            )
-            .get_name("id")
-          }
+          row.get_name("id")
         }
-        for provider in providers {
-          guard tx.query_opt(
-              "SELECT id FROM pipeline_provider WHERE id=? AND revoked=0",
-              params=[provider],
-            )
-            is Some(_) else {
+        None => {
+          guard revision == 0L else {
+            raise Conflict("Runner group changed. Reload before saving.")
+          }
+          guard (
+              tx
+              .query_one("SELECT COUNT(*) AS count FROM pipeline_runner_group")
+              .get_name("count") : Int64) <
+            100L else {
             raise @domain.BadRequest(
-              message="Select active registered providers.",
+              message="At most 100 runner groups are supported.",
             )
           }
+          tx
+          .query_one(
+            "INSERT INTO pipeline_runner_group(name) VALUES(?) RETURNING id",
+            params=[name],
+          )
+          .get_name("id")
         }
+      }
+      for provider in providers {
+        guard tx.query_opt(
+            "SELECT id FROM pipeline_provider WHERE id=? AND revoked=0",
+            params=[provider],
+          )
+          is Some(_) else {
+          raise @domain.BadRequest(
+            message="Select active registered providers.",
+          )
+        }
+      }
+      ignore(
+        tx.execute(
+          "DELETE FROM pipeline_runner_group_provider WHERE group_id=?",
+          params=[id],
+        ),
+      )
+      ignore(
+        tx.execute(
+          "DELETE FROM pipeline_runner_group_repository WHERE group_id=?",
+          params=[id],
+        ),
+      )
+      for provider in providers {
         ignore(
           tx.execute(
-            "DELETE FROM pipeline_runner_group_provider WHERE group_id=?",
+            "INSERT INTO pipeline_runner_group_provider(group_id,provider_id) VALUES(?,?) ON CONFLICT DO NOTHING",
+            params=[id, provider],
+          ),
+        )
+      }
+      for repo in repo_ids {
+        ignore(
+          tx.execute(
+            "INSERT INTO pipeline_runner_group_repository(group_id,repository_id) VALUES(?,?) ON CONFLICT DO NOTHING",
+            params=[id, repo],
+          ),
+        )
+      }
+      if previous is Some(_) {
+        ignore(
+          tx.execute(
+            "UPDATE pipeline_runner_group SET revision=revision+1 WHERE id=?",
             params=[id],
           ),
         )
-        ignore(
-          tx.execute(
-            "DELETE FROM pipeline_runner_group_repository WHERE group_id=?",
-            params=[id],
-          ),
-        )
-        for provider in providers {
-          ignore(
-            tx.execute(
-              "INSERT INTO pipeline_runner_group_provider(group_id,provider_id) VALUES(?,?) ON CONFLICT DO NOTHING",
-              params=[id, provider],
-            ),
-          )
-        }
-        for repo in repo_ids {
-          ignore(
-            tx.execute(
-              "INSERT INTO pipeline_runner_group_repository(group_id,repository_id) VALUES(?,?) ON CONFLICT DO NOTHING",
-              params=[id, repo],
-            ),
-          )
-        }
-        if previous is Some(_) {
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_runner_group SET revision=revision+1 WHERE id=?",
-              params=[id],
-            ),
-          )
-        }
-        // Credentials become unusable immediately. Existing execution retains its
-        // worker slot until the established cancellation/fencing path finishes.
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_runner_group WHERE group_name=?) AND NOT EXISTS (SELECT 1 FROM pipeline_provider_job_group allowed WHERE allowed.job_id=pipeline_job_attempt.job_id AND allowed.provider_id=pipeline_job_attempt.provider_id)",
-            params=[(self.clock)(), name],
-          ),
-        )
-      },
-      immediate=true,
-    )
+      }
+      // Credentials become unusable immediately. Existing execution retains its
+      // worker slot until the established cancellation/fencing path finishes.
+      ignore(
+        tx.execute(
+          "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_runner_group WHERE group_name=?) AND NOT EXISTS (SELECT 1 FROM pipeline_provider_job_group allowed WHERE allowed.job_id=pipeline_job_attempt.job_id AND allowed.provider_id=pipeline_job_attempt.provider_id)",
+          params=[(self.clock)(), name],
+        ),
+      )
+    })
   })
 }

@@ -4,7 +4,6 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/async/fs",
   "moonbitstack/moondb",
-  "moonbitstack/moonsqlite" @sqlite,
   "moonbit-community/postgres/client" @pgclient,
   "moonbit-community/postgres/pgpool",
   "moonbitlang/core/encoding/utf8",

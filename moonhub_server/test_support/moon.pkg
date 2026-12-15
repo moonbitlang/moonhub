@@ -1,6 +1,7 @@
 import {
   "moonbitlang/async",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "hackwaly/moonhub_server/database",
   "moonbitlang/async/fs",
   "hackwaly/moonhub_server/gitops",

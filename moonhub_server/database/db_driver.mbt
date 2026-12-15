@@ -1,7 +1,7 @@
 ///|
-enum Database {
-  SQLite(@sqlite.SqliteDriver)
-  Postgres(@pgpool.Pool)
+struct Database {
+  pool : @pgpool.Pool
+  config_path : String
 }
 
 ///|
@@ -10,10 +10,7 @@ struct DbClient {
 }
 
 ///|
-enum DbTransaction {
-  SQLiteTransaction(@sqlite.SqliteDriver)
-  PostgresTransaction(@pgpool.Transaction)
-}
+struct DbTransaction(@pgpool.Transaction)
 
 ///|
 // The snapshot exposes queries only; write coordination remains in with_transaction.
@@ -44,11 +41,6 @@ pub impl DbParam for Int64 with fn to_db_value(self) {
 ///|
 pub impl DbParam for Bool with fn to_db_value(self) {
   @moondb.Bool(self)
-}
-
-///|
-fn db_params(params : Array[&DbParam]) -> Array[@moondb.Value] {
-  params.map(value => value.to_db_value())
 }
 
 ///|
@@ -112,10 +104,7 @@ pub async fn[A] Database::with_client(
 
 ///|
 pub fn Database::close(self : Database) -> Unit {
-  match self {
-    SQLite(driver) => driver.close()
-    Postgres(pool) => pool.close()
-  }
+  self.pool.close()
 }
 
 ///|
@@ -124,16 +113,12 @@ pub async fn DbClient::query_all(
   sql : String,
   params~ : Array[&DbParam] = [],
 ) -> Array[DbRow] raise @moondb.DbError {
-  try {
-    match self.database {
-      SQLite(driver) =>
-        driver.query(sql, db_params(params)).map(row => { row, })
-      Postgres(pool) =>
-        decode_postgres_rows(
-          pool.query_all(postgres_sql(sql), params=postgres_params(params)),
-        )
-    }
-  } catch {
+  decode_postgres_rows(
+    self.database.pool.query_all(
+      postgres_sql(sql),
+      params=postgres_params(params),
+    ),
+  ) catch {
     err => raise database_operation_error(err, sql)
   }
 }
@@ -163,14 +148,9 @@ pub async fn DbClient::execute(
   sql : String,
   params~ : Array[&DbParam] = [],
 ) -> Int32 raise @moondb.DbError {
-  try {
-    match self.database {
-      SQLite(driver) =>
-        driver.execute(sql, db_params(params)).rows_affected.to_int()
-      Postgres(pool) =>
-        pool.execute(postgres_sql(sql), params=postgres_params(params)).to_int()
-    }
-  } catch {
+  self.database.pool
+  .execute(postgres_sql(sql), params=postgres_params(params))
+  .to_int() catch {
     err => raise database_operation_error(err, sql)
   }
 }
@@ -180,12 +160,7 @@ pub async fn DbClient::batch_execute(
   self : DbClient,
   sql : String,
 ) -> Unit raise @moondb.DbError {
-  try {
-    match self.database {
-      SQLite(driver) => driver.exec_script(sql)
-      Postgres(pool) => pool.batch_execute(sql)
-    }
-  } catch {
+  self.database.pool.batch_execute(sql) catch {
     err => raise database_operation_error(err, sql)
   }
 }
@@ -194,36 +169,21 @@ pub async fn DbClient::batch_execute(
 pub async fn[A] DbClient::with_transaction(
   self : DbClient,
   f : async (DbTransaction) -> A,
-  immediate~ : Bool = false,
 ) -> A {
-  match self.database {
-    SQLite(driver) => {
-      if immediate {
-        driver.exec_script("BEGIN IMMEDIATE")
-      } else {
-        driver.begin()
+  match
+    self.database.pool.with_transaction(transaction => {
+      try {
+        // Keep the ordering of read-modify-write transactions across processes.
+        ignore(
+          transaction.query_one("SELECT pg_advisory_xact_lock(6430126808)"),
+        )
+        Ok(f(DbTransaction(transaction)))
+      } catch {
+        err => Err(err)
       }
-      errdefer driver.rollback()
-      let result = f(SQLiteTransaction(driver))
-      driver.commit()
-      result
-    }
-    Postgres(pool) =>
-      match
-        pool.with_transaction(transaction => {
-          try {
-            // Keep the ordering of read-modify-write transactions across processes.
-            ignore(
-              transaction.query_one("SELECT pg_advisory_xact_lock(6430126808)"),
-            )
-            Ok(f(PostgresTransaction(transaction)))
-          } catch {
-            err => Err(err)
-          }
-        }) {
-        Ok(result) => result
-        Err(err) => raise err
-      }
+    }) {
+    Ok(result) => result
+    Err(err) => raise err
   }
 }
 
@@ -233,16 +193,9 @@ pub async fn DbTransaction::query_all(
   sql : String,
   params~ : Array[&DbParam] = [],
 ) -> Array[DbRow] raise @moondb.DbError {
-  try {
-    match self {
-      SQLiteTransaction(driver) =>
-        driver.query(sql, db_params(params)).map(row => { row, })
-      PostgresTransaction(tx) =>
-        decode_postgres_rows(
-          tx.query_all(postgres_sql(sql), params=postgres_params(params)),
-        )
-    }
-  } catch {
+  decode_postgres_rows(
+    self.0.query_all(postgres_sql(sql), params=postgres_params(params)),
+  ) catch {
     err => raise database_operation_error(err, sql)
   }
 }
@@ -287,14 +240,7 @@ pub async fn DbTransaction::execute(
   sql : String,
   params~ : Array[&DbParam] = [],
 ) -> Int32 raise @moondb.DbError {
-  try {
-    match self {
-      SQLiteTransaction(driver) =>
-        driver.execute(sql, db_params(params)).rows_affected.to_int()
-      PostgresTransaction(tx) =>
-        tx.execute(postgres_sql(sql), params=postgres_params(params)).to_int()
-    }
-  } catch {
+  self.0.execute(postgres_sql(sql), params=postgres_params(params)).to_int() catch {
     err => raise database_operation_error(err, sql)
   }
 }
@@ -304,10 +250,7 @@ async fn DbTransaction::batch_execute(
   self : DbTransaction,
   sql : String,
 ) -> Unit {
-  match self {
-    SQLiteTransaction(driver) => driver.exec_script(sql)
-    PostgresTransaction(tx) => tx.batch_execute(sql)
-  }
+  self.0.batch_execute(sql)
 }
 
 ///|
@@ -321,30 +264,20 @@ pub async fn[A] DbClient::with_read_snapshot(
   self : DbClient,
   f : async (DbReadSnapshot) -> A,
 ) -> A {
-  match self.database {
-    SQLite(driver) => {
-      driver.begin()
-      errdefer driver.rollback()
-      let result = f({ transaction: SQLiteTransaction(driver), })
-      driver.commit()
-      result
-    }
-    Postgres(pool) =>
-      match
-        pool.with_transaction(
-          transaction => {
-            Ok(f({ transaction: PostgresTransaction(transaction), })) catch {
-              err => Err(err)
-            }
-          },
-          options=@pgpool.TransactionOptions(
-            isolation_level=RepeatableRead,
-            read_only=true,
-          ),
-        ) {
-        Ok(result) => result
-        Err(err) => raise err
-      }
+  match
+    self.database.pool.with_transaction(
+      transaction => {
+        Ok(f({ transaction: DbTransaction(transaction), })) catch {
+          err => Err(err)
+        }
+      },
+      options=@pgpool.TransactionOptions(
+        isolation_level=RepeatableRead,
+        read_only=true,
+      ),
+    ) {
+    Ok(result) => result
+    Err(err) => raise err
   }
 }
 

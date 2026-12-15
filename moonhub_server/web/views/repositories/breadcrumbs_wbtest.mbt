@@ -36,12 +36,12 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
       ] {
       ignore(@gitops.run_git(git_dir, ["update-ref", reference, commit]))
     }
-    let app = @moonback.App(
-      @web_testkit.browser_app_module,
-      config=@web_testkit.test_app_config(repo_root=root),
-    )
-    defer app.close()
     @async.with_task_group(group => {
+      let app = @moonback.App(
+        @web_testkit.browser_app_module,
+        config=@web_testkit.test_app_config(group, repo_root=root),
+      )
+      defer app.close()
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
@@ -175,12 +175,12 @@ async test "large blob previews offer an exact download and disambiguate README 
         "update-ref", "refs/tags/master/README.md", base,
       ]),
     )
-    let app = @moonback.App(
-      @web_testkit.browser_app_module,
-      config=@web_testkit.test_app_config(repo_root=root),
-    )
-    defer app.close()
     @async.with_task_group(group => {
+      let app = @moonback.App(
+        @web_testkit.browser_app_module,
+        config=@web_testkit.test_app_config(group, repo_root=root),
+      )
+      defer app.close()
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
@@ -264,12 +264,12 @@ async test "generated code links disambiguate a ref from a directory and show gi
     ignore(
       @gitops.run_git(git_dir, ["update-ref", "refs/tags/master/src", base]),
     )
-    let app = @moonback.App(
-      @web_testkit.browser_app_module,
-      config=@web_testkit.test_app_config(repo_root=root),
-    )
-    defer app.close()
     @async.with_task_group(group => {
+      let app = @moonback.App(
+        @web_testkit.browser_app_module,
+        config=@web_testkit.test_app_config(group, repo_root=root),
+      )
+      defer app.close()
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()

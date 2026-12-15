@@ -1,7 +1,10 @@
 ///|
 async test "baseline preserves unanchored discussions and prevents moving saved anchors" {
   @async.with_task_group(group => {
-    let pool = new_db_pool({ path: ":memory:", }, group)
+    let pool = open_configured_database(
+      group,
+      postgres_config=@test_support.test_database_config(group),
+    )
     defer pool.close()
     initialize_db(pool)
 
@@ -48,13 +51,15 @@ async test "baseline preserves unanchored discussions and prevents moving saved 
           "UPDATE merge_discussion SET anchor=NULL WHERE id=10", "UPDATE merge_discussion SET anchor='{\"moved\":true}' WHERE id=10",
         ] {
         try client.execute(sql) catch {
-          @moondb.QueryError(_) => ()
+          @moondb.Server(_) => ()
           err => raise err
         } noraise {
           _ => fail("saved anchor was mutable")
         }
       }
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }

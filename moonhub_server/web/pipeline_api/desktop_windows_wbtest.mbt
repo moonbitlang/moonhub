@@ -269,7 +269,9 @@ async test "original Desktop Windows workflow packages uploads and restores with
           2L,
         )
       }
-      assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+      assert_true(
+        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+      )
     })
   })
 }

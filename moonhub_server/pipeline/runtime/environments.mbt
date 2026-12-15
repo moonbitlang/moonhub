@@ -160,167 +160,162 @@ pub async fn Coordinator::save_provider_environments(
     raise @domain.BadRequest(message~)
   }
   self.pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        let row = tx.query_opt(
-          "SELECT * FROM pipeline_provider WHERE id=? AND revoked=0",
-          params=[provider_id],
+    client.with_transaction(tx => {
+      let row = tx.query_opt(
+        "SELECT * FROM pipeline_provider WHERE id=? AND revoked=0",
+        params=[provider_id],
+      )
+      guard row is Some(row) else {
+        raise @domain.NotFound(message="Provider not found.")
+      }
+      guard (row.get_name("config_revision") : Int64) == revision else {
+        raise Conflict("Configuration changed. Reload before saving.")
+      }
+      guard configurable_environments(tx.reader(), row) else {
+        raise @domain.BadRequest(
+          message="Multiple environments require a Linux Docker provider.",
         )
-        guard row is Some(row) else {
-          raise @domain.NotFound(message="Provider not found.")
-        }
-        guard (row.get_name("config_revision") : Int64) == revision else {
-          raise Conflict("Configuration changed. Reload before saving.")
-        }
-        guard configurable_environments(tx.reader(), row) else {
+      }
+      guard values.is_empty() ||
+        (row.get_name("environment_protocol") : Int64) >= 1L else {
+        raise @domain.BadRequest(
+          message="Update and connect moonhub-runner before configuring multiple environments.",
+        )
+      }
+      for value in values {
+        if !@environment.is_environment_label(value.name) &&
+          tx.query_opt(
+            "SELECT 1 FROM pipeline_provider_label WHERE provider_id=? AND label=?",
+            params=[provider_id, value.name],
+          )
+          is Some(_) {
           raise @domain.BadRequest(
-            message="Multiple environments require a Linux Docker provider.",
+            message="An environment name cannot also be a shared provider label.",
           )
         }
-        guard values.is_empty() ||
-          (row.get_name("environment_protocol") : Int64) >= 1L else {
-          raise @domain.BadRequest(
-            message="Update and connect moonhub-runner before configuring multiple environments.",
+      }
+      let previous = provider_environments(tx.reader(), provider_id)
+      if (
+          profile_ids is None ||
+          profile_ids == Some(previous.map(profile => Some(profile.id)))
+        ) &&
+        previous.length() == values.length() &&
+        previous
+        .iter()
+        .zip(values.iter())
+        .all(pair => {
+          pair.0.environment == pair.1 &&
+          pair.0.is_default == (pair.1.name == default_name)
+        }) {
+        return
+      }
+      let ids = match profile_ids {
+        Some(ids) => {
+          guard ids.length() == values.length() else {
+            raise @domain.BadRequest(message="Invalid environment identities.")
+          }
+          ids
+        }
+        None =>
+          values.map(value => {
+            previous
+            .iter()
+            .find_first(profile => profile.environment.name == value.name)
+            .map(profile => profile.id)
+          })
+      }
+      let retained : Map[String, Bool] = Map([])
+      for id in ids {
+        if id is Some(id) {
+          guard !retained.contains(id) &&
+            previous.any(profile => profile.id == id) else {
+            raise Conflict(
+              "Environment identity changed. Reload before saving.",
+            )
+          }
+          retained[id] = true
+        }
+      }
+      for profile in previous {
+        if !retained.contains(profile.id) {
+          ignore(
+            tx.execute(
+              "DELETE FROM pipeline_provider_environment WHERE id=? AND provider_id=?",
+              params=[
+                parse_protocol_int64(
+                  profile.id,
+                  "Invalid environment identity.",
+                ),
+                provider_id,
+              ],
+            ),
           )
         }
-        for value in values {
-          if !@environment.is_environment_label(value.name) &&
-            tx.query_opt(
-              "SELECT 1 FROM pipeline_provider_label WHERE provider_id=? AND label=?",
-              params=[provider_id, value.name],
-            )
-            is Some(_) {
-            raise @domain.BadRequest(
-              message="An environment name cannot also be a shared provider label.",
-            )
-          }
-        }
-        let previous = provider_environments(tx.reader(), provider_id)
-        if (
-            profile_ids is None ||
-            profile_ids == Some(previous.map(profile => Some(profile.id)))
-          ) &&
-          previous.length() == values.length() &&
-          previous
-          .iter()
-          .zip(values.iter())
-          .all(pair => {
-            pair.0.environment == pair.1 &&
-            pair.0.is_default == (pair.1.name == default_name)
-          }) {
-          return
-        }
-        let ids = match profile_ids {
-          Some(ids) => {
-            guard ids.length() == values.length() else {
-              raise @domain.BadRequest(
-                message="Invalid environment identities.",
-              )
-            }
-            ids
-          }
-          None =>
-            values.map(value => {
-              previous
+      }
+      // Clear unique names/defaults before applying renames and reordering.
+      ignore(
+        tx.execute(
+          "UPDATE pipeline_provider_environment SET name='__editing_' || id,is_default=0 WHERE provider_id=? AND current_environment_id IS NULL",
+          params=[provider_id],
+        ),
+      )
+      for ordinal = 0; ordinal < values.length(); ordinal = ordinal + 1 {
+        let value = values[ordinal]
+        let definition = ToJson::to_json(value).stringify()
+        let labels = ToJson::to_json(value.effective_labels()).stringify()
+        match ids[ordinal] {
+          Some(id) => {
+            let id = parse_protocol_int64(id, "Invalid environment identity.")
+            let old = previous
               .iter()
-              .find_first(profile => profile.environment.name == value.name)
-              .map(profile => profile.id)
-            })
-        }
-        let retained : Map[String, Bool] = Map([])
-        for id in ids {
-          if id is Some(id) {
-            guard !retained.contains(id) &&
-              previous.any(profile => profile.id == id) else {
-              raise Conflict(
-                "Environment identity changed. Reload before saving.",
+              .find_first(profile => profile.id == id.to_string())
+              .unwrap()
+            if old.environment != value {
+              ignore(
+                tx.execute(
+                  "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal,current_environment_id,release_json) SELECT provider_id,?,environment_json,labels_json,0,ordinal,id,release_json FROM pipeline_provider_environment WHERE id=?",
+                  params=[old.environment.name, id],
+                ),
               )
             }
-            retained[id] = true
-          }
-        }
-        for profile in previous {
-          if !retained.contains(profile.id) {
             ignore(
               tx.execute(
-                "DELETE FROM pipeline_provider_environment WHERE id=? AND provider_id=?",
+                "UPDATE pipeline_provider_environment SET name=?,environment_json=?,labels_json=?,is_default=?,ordinal=?,release_json=CASE WHEN ? THEN release_json ELSE NULL END WHERE id=?",
                 params=[
-                  parse_protocol_int64(
-                    profile.id,
-                    "Invalid environment identity.",
-                  ),
-                  provider_id,
+                  value.name,
+                  definition,
+                  labels,
+                  value.name == default_name,
+                  ordinal.to_int64(),
+                  old.environment == value,
+                  id,
                 ],
               ),
             )
           }
+          None =>
+            ignore(
+              tx.execute(
+                "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal) VALUES(?,?,?,?,?,?)",
+                params=[
+                  provider_id,
+                  value.name,
+                  definition,
+                  labels,
+                  value.name == default_name,
+                  ordinal.to_int64(),
+                ],
+              ),
+            )
         }
-        // Clear unique names/defaults before applying renames and reordering.
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_provider_environment SET name='__editing_' || id,is_default=0 WHERE provider_id=? AND current_environment_id IS NULL",
-            params=[provider_id],
-          ),
-        )
-        for ordinal = 0; ordinal < values.length(); ordinal = ordinal + 1 {
-          let value = values[ordinal]
-          let definition = ToJson::to_json(value).stringify()
-          let labels = ToJson::to_json(value.effective_labels()).stringify()
-          match ids[ordinal] {
-            Some(id) => {
-              let id = parse_protocol_int64(id, "Invalid environment identity.")
-              let old = previous
-                .iter()
-                .find_first(profile => profile.id == id.to_string())
-                .unwrap()
-              if old.environment != value {
-                ignore(
-                  tx.execute(
-                    "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal,current_environment_id,release_json) SELECT provider_id,?,environment_json,labels_json,0,ordinal,id,release_json FROM pipeline_provider_environment WHERE id=?",
-                    params=[old.environment.name, id],
-                  ),
-                )
-              }
-              ignore(
-                tx.execute(
-                  "UPDATE pipeline_provider_environment SET name=?,environment_json=?,labels_json=?,is_default=?,ordinal=?,release_json=CASE WHEN ? THEN release_json ELSE NULL END WHERE id=?",
-                  params=[
-                    value.name,
-                    definition,
-                    labels,
-                    value.name == default_name,
-                    ordinal.to_int64(),
-                    old.environment == value,
-                    id,
-                  ],
-                ),
-              )
-            }
-            None =>
-              ignore(
-                tx.execute(
-                  "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal) VALUES(?,?,?,?,?,?)",
-                  params=[
-                    provider_id,
-                    value.name,
-                    definition,
-                    labels,
-                    value.name == default_name,
-                    ordinal.to_int64(),
-                  ],
-                ),
-              )
-          }
-        }
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_provider SET config_revision=config_revision+1,control_status='pending' WHERE id=?",
-            params=[provider_id],
-          ),
-        )
-      },
-      immediate=true,
-    )
+      }
+      ignore(
+        tx.execute(
+          "UPDATE pipeline_provider SET config_revision=config_revision+1,control_status='pending' WHERE id=?",
+          params=[provider_id],
+        ),
+      )
+    })
   })
 }
 

@@ -239,12 +239,12 @@ async test "commit changes escape patch content and normalize merge patches" {
     // Repository preferences must not change the parser's expected patch format.
     ignore(@gitops.run_git(git_dir, ["config", "color.ui", "always"]))
     ignore(@gitops.run_git(git_dir, ["config", "diff.noprefix", "true"]))
-    let app = @moonback.App(
-      @web_testkit.browser_app_module,
-      config=@web_testkit.test_app_config(repo_root=root),
-    )
-    defer app.close()
     @async.with_task_group(group => {
+      let app = @moonback.App(
+        @web_testkit.browser_app_module,
+        config=@web_testkit.test_app_config(group, repo_root=root),
+      )
+      defer app.close()
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()

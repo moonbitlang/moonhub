@@ -409,17 +409,10 @@ async test "issue closure rolls back with merge finalization and recovery comple
       mr.version,
       edit_version=Some(mr.edit_version),
     )
-    let (reject, remove_rejection) = if @test_support.postgres_test_configured() {
-      (
-        "ALTER TABLE issue_activity ADD CONSTRAINT reject_issue_close CHECK (kind <> 'close')",
-        "ALTER TABLE issue_activity DROP CONSTRAINT reject_issue_close",
-      )
-    } else {
-      (
-        "CREATE TRIGGER reject_issue_close BEFORE INSERT ON issue_activity WHEN NEW.kind = 'close' BEGIN SELECT RAISE(ABORT, 'test closure failure'); END",
-        "DROP TRIGGER reject_issue_close",
-      )
-    }
+    let (reject, remove_rejection) = (
+      "ALTER TABLE issue_activity ADD CONSTRAINT reject_issue_close CHECK (kind <> 'close')",
+      "ALTER TABLE issue_activity DROP CONSTRAINT reject_issue_close",
+    )
     pool.with_client(client => client.batch_execute(reject))
     try run_next_merge_job(pool, root) catch {
       _ => ()

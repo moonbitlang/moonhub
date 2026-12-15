@@ -762,20 +762,6 @@ async test "commit PRs match current revisions and merges once within the reposi
           $|(3,1,'\{sha}','t','b'), (4,1,'other','t','b'), (5,1,'\{sha}','t','b');
         ),
       )
-      if !@test_support.postgres_test_configured() {
-        let plan = client
-          .query_all("EXPLAIN QUERY PLAN " + commit_pull_requests_sql, params=[
-            scope.id,
-            sha,
-            sha,
-            scope.id,
-          ])
-          .map(row => (row.get_name("detail") : String))
-          .join("\n")
-        assert_true(plan.contains("merge_request_merged_sha"), msg=plan)
-        assert_true(plan.contains("merge_revision_source_sha"), msg=plan)
-        assert_false(plan.contains("CORRELATED"))
-      }
     })
     assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 1L])
     assert_eq(commit_pull_requests(pool, scope, "missing"), [])

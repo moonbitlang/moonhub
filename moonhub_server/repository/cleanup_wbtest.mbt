@@ -202,8 +202,11 @@ async test "cleanup retains dangling symlinks and never releases their names" {
 async test "cleanup journals survive reopening and validate paths and missing files" {
   @test_support.with_git_test_repo((root, _) => {
     @async.with_task_group(group => {
-      let path = "\{root}/cleanup.db"
-      let pool = @database.new_db_pool({ path, }, group)
+      let config = @test_support.test_database_config(group)
+      let pool = @database.open_configured_database(
+        group,
+        postgres_config=config,
+      )
       @database.initialize_db(pool)
       pool.with_client(client => {
         client.batch_execute(
@@ -219,7 +222,10 @@ async test "cleanup journals survive reopening and validate paths and missing fi
       @fs.rmdir("\{root}/alice/demo.git", recursive=true)
       control.close()
       pool.close()
-      let reopened = @database.new_db_pool({ path, }, group)
+      let reopened = @database.open_configured_database(
+        group,
+        postgres_config=config,
+      )
       defer reopened.close()
       @database.initialize_db(reopened)
       cleanup_deleted_repositories(reopened, root)

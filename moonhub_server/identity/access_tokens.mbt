@@ -131,18 +131,15 @@ pub async fn revoke_access_token(
   id : Int64,
 ) -> Unit {
   pool.with_client(client => {
-    client.with_transaction(
-      tx => {
-        guard tx.execute(
-            "UPDATE access_token SET revoked_at = COALESCE(revoked_at, datetime('now')) WHERE id = ? AND user_id = ?",
-            params=[id, actor.id],
-          ) ==
-          1 else {
-          raise @domain.NotFound(message="access token not found")
-        }
-      },
-      immediate=true,
-    )
+    client.with_transaction(tx => {
+      guard tx.execute(
+          "UPDATE access_token SET revoked_at = COALESCE(revoked_at, datetime('now')) WHERE id = ? AND user_id = ?",
+          params=[id, actor.id],
+        ) ==
+        1 else {
+        raise @domain.NotFound(message="access token not found")
+      }
+    })
   })
 }
 

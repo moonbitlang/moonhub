@@ -151,7 +151,7 @@ async test "invitation queue failures roll back creation and expose only a gener
         ),
       )
       client.batch_execute(
-        "CREATE TRIGGER reject_mail BEFORE INSERT ON email_outbox BEGIN SELECT RAISE(ABORT, 'private-diagnostic-sentinel'); END;",
+        "ALTER TABLE email_outbox ADD CONSTRAINT \"private-diagnostic-sentinel\" CHECK (false) NOT VALID",
       )
     })
     let (response, body) = @web_testkit.http_post_path_with_cookie(
@@ -164,7 +164,9 @@ async test "invitation queue failures roll back creation and expose only a gener
     pool.with_client(client => {
       assert_true(client.query_all("SELECT id FROM invitation").is_empty())
       assert_true(client.query_all("SELECT id FROM email_outbox").is_empty())
-      client.batch_execute("DROP TRIGGER reject_mail")
+      client.batch_execute(
+        "ALTER TABLE email_outbox DROP CONSTRAINT \"private-diagnostic-sentinel\"",
+      )
     })
     let (response, _) = @web_testkit.http_post_path_with_cookie(
       port, "/workshop/-/invitations", "email=bob", alice,

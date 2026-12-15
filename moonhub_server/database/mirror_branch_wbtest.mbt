@@ -1,22 +1,18 @@
 ///|
-async test "PostgreSQL and SQLite upgrades from schema 71 preserve full mirrors and schedule exact branch changes" {
+async test "PostgreSQL upgrades from schema 71 preserve full mirrors and schedule exact branch changes" {
   @test_support.with_ssh_test_db(db => {
     db.with_client(client => {
       @test_support.revert_mirror_branch_schema(client)
-      if @test_support.postgres_test_configured() {
-        // Ensure the migration replaces both functions on existing triggers.
-        client.batch_execute(
-          (
-            #|CREATE OR REPLACE FUNCTION mh_mirror_ref_ready() RETURNS trigger
-            #|LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
-            #|CREATE OR REPLACE FUNCTION mh_mirror_merge_push() RETURNS trigger
-            #|LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
-            #|UPDATE moonhub_schema SET version=71;
-          ),
-        )
-      } else {
-        client.batch_execute("PRAGMA user_version=71")
-      }
+      // Ensure the migration replaces both functions on existing triggers.
+      client.batch_execute(
+        (
+          #|CREATE OR REPLACE FUNCTION mh_mirror_ref_ready() RETURNS trigger
+          #|LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
+          #|CREATE OR REPLACE FUNCTION mh_mirror_merge_push() RETURNS trigger
+          #|LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
+          #|UPDATE moonhub_schema SET version=71;
+        ),
+      )
       client.batch_execute(
         (
           #|INSERT INTO repository_mirror(repository_id,creator_id,url,active,force_push,prune,status)

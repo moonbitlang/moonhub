@@ -185,18 +185,15 @@ async test "old comment and source links locate later file pages for add delete 
       let (id, _, _, _) = targets[0]
       let original = @collaboration.merge_discussion(pool, scope, actor, mr, id).anchor.unwrap()
       let id : Int64 = pool.with_client(client => {
-        ignore(
-          client.execute(
-            "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'comment', ?, 1)",
-            params=[mr.id, actor.id, "Saved later-page comment"],
-          ),
-        )
         let id : Int64 = client
-          .query_one("SELECT last_insert_rowid() AS id")
+          .query_one(
+            "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'comment', ?, 1) RETURNING id",
+            params=[mr.id, actor.id, "Saved later-page comment"],
+          )
           .get_name("id")
         ignore(
           client.execute(
-            "UPDATE merge_discussion SET anchor = json_set(?, '$.new_path', 'missing.txt') WHERE id = ?",
+            "UPDATE merge_discussion SET anchor = jsonb_set(?::jsonb, '{new_path}', to_jsonb('missing.txt'::text))::text WHERE id = ?",
             params=[Json(original).stringify(), id],
           ),
         )

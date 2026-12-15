@@ -84,7 +84,9 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
             .get_name("n") : Int64),
           0L,
         )
-        assert_true(client.query_all("PRAGMA foreign_key_check").is_empty())
+        assert_true(
+          client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
+        )
       })
       for state in ["running", "success"] {
         ignore(
@@ -162,7 +164,6 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
         403,
       )
     },
-    persistent_db=true,
     job_git_binary=binary,
   )
 }

@@ -52,19 +52,14 @@ async test "a waiting writer rejects a replacement identity and leaves its refs 
       // Act as deletion and publication while owning their common control lock.
       // The old request has captured its scope and is waiting for this lock.
       pool.with_client(client => {
-        client.with_transaction(
-          tx => {
-            ignore(
-              tx.execute("DELETE FROM repository WHERE id=?", params=[scope.id]),
-            )
-            ignore(
-              tx.execute(
-                "INSERT INTO repository(team_id,name) VALUES(1,'demo')",
-              ),
-            )
-          },
-          immediate=true,
-        )
+        client.with_transaction(tx => {
+          ignore(
+            tx.execute("DELETE FROM repository WHERE id=?", params=[scope.id]),
+          )
+          ignore(
+            tx.execute("INSERT INTO repository(team_id,name) VALUES(1,'demo')"),
+          )
+        })
       })
       @fs.rename(repo.git_dir(root), "\{root}/retired.git")
       let (code, output) = @process.collect_output_merged("git", [

@@ -1,5 +1,5 @@
 ///|
-/// Timestamp presentation shared by browser pages. SQLite instants are UTC;
+/// Timestamp presentation shared by browser pages. Stored instants are UTC;
 /// ISO timestamps retain their offset. Date-only metadata is a calendar date.
 pub fn timestamp(
   value : String,

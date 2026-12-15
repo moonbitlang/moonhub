@@ -25,12 +25,12 @@ test "public browser assets use immutable caching" {
 
 ///|
 async test "serves browser assets from mounted assets app" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
@@ -69,12 +69,12 @@ async test "serves browser assets from mounted assets app" {
 
 ///|
 async test "does not serve vite manifest as public asset" {
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
@@ -94,12 +94,12 @@ async test "does not serve vite manifest as public asset" {
 async test "serves browser assets from configured absolute path" {
   let repo_root = @fs.realpath(@web_testkit.test_repo_root)
   let assets_root = @fs.realpath(@web_testkit.test_assets_root)
-  let app = @moonback.App(
-    @web_testkit.browser_app_module,
-    config=@web_testkit.test_app_config(repo_root~, assets_root~),
-  )
-  defer app.close()
   @async.with_task_group(group => {
+    let app = @moonback.App(
+      @web_testkit.browser_app_module,
+      config=@web_testkit.test_app_config(group, repo_root~, assets_root~),
+    )
+    defer app.close()
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()

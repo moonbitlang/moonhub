@@ -52,51 +52,48 @@ pub async fn Service::upload(
   let location = self.destination()
   let store = self.store(location)
   let id = self.pool.with_client(c => {
-    c.with_transaction(
-      tx => {
-        guard tx.query_opt(
-            "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0 AND revision=?",
-            params=[release_id, release.revision],
-          )
-          is Some(_) else {
-          raise Conflict("release changed")
-        }
-        guard tx.query_opt(
-            "SELECT id FROM release_asset WHERE release_id=? AND name=? AND state<>'deleted'",
-            params=[release_id, name],
-          )
-          is None else {
-          raise Conflict("asset name already exists")
-        }
-        guard (
-            tx
-            .query_one(
-              "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted'",
-              params=[release_id],
-            )
-            .get_name("n") : Int64) <
-          100L else {
-          raise @domain.BadRequest(message="release asset limit exceeded")
-        }
-        (
+    c.with_transaction(tx => {
+      guard tx.query_opt(
+          "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0 AND revision=?",
+          params=[release_id, release.revision],
+        )
+        is Some(_) else {
+        raise Conflict("release changed")
+      }
+      guard tx.query_opt(
+          "SELECT id FROM release_asset WHERE release_id=? AND name=? AND state<>'deleted'",
+          params=[release_id, name],
+        )
+        is None else {
+        raise Conflict("asset name already exists")
+      }
+      guard (
           tx
           .query_one(
-            "INSERT INTO release_asset(release_id,name,label,media_type,state,commit_sha,storage_key,location,expires_ms) VALUES(?,?,?,?,'pending',?,?,?,?) RETURNING id",
-            params=[
-              release_id,
-              name,
-              label,
-              media_type,
-              release.commit_sha,
-              key,
-              location,
-              (self.clock)() + 1200000L,
-            ],
+            "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted'",
+            params=[release_id],
           )
-          .get_name("id") : Int64)
-      },
-      immediate=true,
-    )
+          .get_name("n") : Int64) <
+        100L else {
+        raise @domain.BadRequest(message="release asset limit exceeded")
+      }
+      (
+        tx
+        .query_one(
+          "INSERT INTO release_asset(release_id,name,label,media_type,state,commit_sha,storage_key,location,expires_ms) VALUES(?,?,?,?,'pending',?,?,?,?) RETURNING id",
+          params=[
+            release_id,
+            name,
+            label,
+            media_type,
+            release.commit_sha,
+            key,
+            location,
+            (self.clock)() + 1200000L,
+          ],
+        )
+        .get_name("id") : Int64)
+    })
   })
   let parts : Array[@storage.Part] = []
   let hash = @crypto.SHA256::new()
@@ -156,33 +153,30 @@ pub async fn Service::upload(
     }
     ignore(self.authorize(access, true))
     self.pool.with_client(c => {
-      c.with_transaction(
-        tx => {
-          guard tx.query_opt(
-              "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0 AND revision=?",
-              params=[release_id, release.revision],
-            )
-            is Some(_) else {
-            raise Conflict("release changed during upload")
-          }
-          guard tx.execute(
-              "UPDATE release_asset SET state='ready',size=?,digest=? WHERE id=? AND state='pending' AND expires_ms>?",
-              params=[total, digest, id, (self.clock)()],
-            ) ==
-            1 else {
-            raise Conflict("asset upload expired")
-          }
-          for part in parts {
-            ignore(
-              tx.execute(
-                "INSERT INTO release_blob_garbage(location,storage_key,kind,due_ms) VALUES(?,?,'object',?) ON CONFLICT DO NOTHING",
-                params=[location, part.key, (self.clock)()],
-              ),
-            )
-          }
-        },
-        immediate=true,
-      )
+      c.with_transaction(tx => {
+        guard tx.query_opt(
+            "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0 AND revision=?",
+            params=[release_id, release.revision],
+          )
+          is Some(_) else {
+          raise Conflict("release changed during upload")
+        }
+        guard tx.execute(
+            "UPDATE release_asset SET state='ready',size=?,digest=? WHERE id=? AND state='pending' AND expires_ms>?",
+            params=[total, digest, id, (self.clock)()],
+          ) ==
+          1 else {
+          raise Conflict("asset upload expired")
+        }
+        for part in parts {
+          ignore(
+            tx.execute(
+              "INSERT INTO release_blob_garbage(location,storage_key,kind,due_ms) VALUES(?,?,'object',?) ON CONFLICT DO NOTHING",
+              params=[location, part.key, (self.clock)()],
+            ),
+          )
+        }
+      })
     })
   })
   self.get_asset(access, id)
@@ -217,24 +211,21 @@ pub async fn Service::delete_asset(
   ignore(self.authorize(access, true))
   let a = self.get_asset(access, id)
   self.pool.with_client(c => {
-    c.with_transaction(
-      tx => {
-        guard tx.query_opt(
-            "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0",
-            params=[a.release_id],
-          )
-          is Some(_) else {
-          raise Conflict("published release assets are immutable")
-        }
-        ignore(
-          tx.execute(
-            "UPDATE release_asset SET state='deleted',expires_ms=? WHERE id=? AND state='ready'",
-            params=[(self.clock)() + 600000L, id],
-          ),
+    c.with_transaction(tx => {
+      guard tx.query_opt(
+          "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0",
+          params=[a.release_id],
         )
-      },
-      immediate=true,
-    )
+        is Some(_) else {
+        raise Conflict("published release assets are immutable")
+      }
+      ignore(
+        tx.execute(
+          "UPDATE release_asset SET state='deleted',expires_ms=? WHERE id=? AND state='ready'",
+          params=[(self.clock)() + 600000L, id],
+        ),
+      )
+    })
   })
 }
 
