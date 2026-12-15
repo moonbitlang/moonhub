@@ -160,7 +160,7 @@ async function main() {
   await run('Native server build', 'moon', ['-C', 'moonhub_server', 'build', '--target', 'native', '--strip', '--deny-warn', '.'], 600000);
   for (const module of ['moonhub_runner_protocol', 'moonhub_shared', 'moonhub_runner_runtime', 'moonhub_runner', 'moonhub', 'moonhub_server']) {
     await run(`${module} native tests`, process.execPath, ['scripts/test-module.cjs', module],
-      module === 'moonhub_server' || module === 'moonhub_runner_runtime' ? 1200000 : 600000);
+      module === 'moonhub_server' ? 2100000 : module === 'moonhub_runner_runtime' ? 1200000 : 600000);
   }
   await run('Repository CLI integration', process.execPath, ['scripts/cli-smoke.cjs', '--repository-only'], 120000);
   await run('Repository deletion concurrency', process.execPath, ['scripts/repository-deletion-smoke.cjs'], 120000);

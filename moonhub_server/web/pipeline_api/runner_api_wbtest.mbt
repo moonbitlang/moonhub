@@ -144,7 +144,9 @@ async test "production runner mount uses bearer auth never browser sessions and 
     )
     // Even unexpected database errors must stay on the JSON/redacted boundary.
     pool.with_client(client => {
-      client.batch_execute("DROP TABLE pipeline_provider_label")
+      client.batch_execute(
+        "ALTER TABLE pipeline_provider_label RENAME TO unavailable_provider_label",
+      )
     })
     let (status, result) = @web_testkit.runner_post_json(
       port,

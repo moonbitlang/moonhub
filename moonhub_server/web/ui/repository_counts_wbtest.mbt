@@ -102,13 +102,11 @@ async test "repository navigation counts all open rows independently of paginati
     pool.with_client(client => {
       client.batch_execute(
         (
-          #|WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 53)
           #|INSERT INTO issue (repository_id, number, author_id, title, status)
-          #|SELECT 1, n, 1, 'Fixture issue ' || n, CASE WHEN n = 53 THEN 'closed' ELSE 'open' END FROM numbers;
-          #|WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 55)
+          #|SELECT 1, n, 1, 'Fixture issue ' || n, CASE WHEN n = 53 THEN 'closed' ELSE 'open' END FROM generate_series(1, 53) AS n;
           #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft, status)
-          #|SELECT 1, n, 1, 'Fixture PR ' || n, 'feature-' || n, 'master', n = 53,
-          #|  CASE n WHEN 54 THEN 'closed' WHEN 55 THEN 'merged' ELSE 'open' END FROM numbers;
+          #|SELECT 1, n, 1, 'Fixture PR ' || n, 'feature-' || n, 'master', (n = 53)::integer,
+          #|  CASE n WHEN 54 THEN 'closed' WHEN 55 THEN 'merged' ELSE 'open' END FROM generate_series(1, 55) AS n;
           #|INSERT INTO issue (repository_id, number, author_id, title) VALUES (2, 1, 1, 'Other repository issue');
           #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch)
           #|VALUES (2, 1, 1, 'Other repository PR', 'feature', 'master');

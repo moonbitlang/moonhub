@@ -349,10 +349,15 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     pool.with_client(client => {
       for (name, default_image) in [("old", 0L), ("new", 1L)] {
+        let environment : Json = {
+          "image": name,
+          "selector": "ubuntu-24.04",
+          "architecture": "x64",
+        }
         ignore(
           client.execute(
-            "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default) VALUES(?,?,json_object('image',?,'selector','ubuntu-24.04','architecture','x64'),'[]',?)",
-            params=[provider.id, name, name, default_image],
+            "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default) VALUES(?,?,?,'[]',?)",
+            params=[provider.id, name, environment.stringify(), default_image],
           ),
         )
       }

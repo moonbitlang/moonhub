@@ -4,11 +4,11 @@ async test "accepting a team invitation also provisions the member's personal na
     pool.with_client(client => {
       client.batch_execute(
         (
-          #|INSERT INTO team (id, name_key, display_name, kind) VALUES (5, 'acme', 'Acme', 'org');
+          #|INSERT INTO team (name_key, display_name, kind) VALUES ('acme', 'Acme', 'org');
           #|INSERT INTO invitation (id, kind, email, name_key, display_name,
           #|  password_hash, team_id, team_role, invited_by_user_id)
           #|VALUES (9, 'team_member', 'newcomer@example.com', 'newcomer', 'Newcomer',
-          #|  'test', 5, 'member', 3);
+          #|  'test', (SELECT id FROM team WHERE name_key='acme'), 'member', 3);
         ),
       )
     })

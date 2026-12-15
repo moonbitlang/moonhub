@@ -74,6 +74,7 @@ async function main() {
   const port = await availablePort();
   const url = `http://127.0.0.1:${port}`;
   const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: createTestDatabase({ previewDir: temp }), MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
+  env.MOONHUB_DIFF_WORKER ||= path.join(repo, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe');
   delete env.MOONHUB_ROOT_PASSWORD;
   delete env.MOONHUB_ROOT_PASSWORD_FILE;
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
@@ -141,9 +142,10 @@ async function main() {
   await page.getByRole('button', { name: 'Reset password', exact: true }).click();
   await page.getByRole('heading', { name: 'Password reset', exact: true }).waitFor();
   await capture(page, 'success');
-  await oldPage.goto(url + '/');
+  // The public home page stays accessible after the session is revoked.
+  await oldPage.goto(url + '/-/settings/profile');
   await oldPage.waitForURL('**/-/login');
-  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+  await page.locator('#main-content').getByRole('link', { name: 'Sign in', exact: true }).click();
   await page.getByLabel('Username or email', { exact: true }).fill(`  ${email.toUpperCase()}  `);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
