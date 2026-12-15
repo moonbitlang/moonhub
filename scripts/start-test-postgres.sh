@@ -6,9 +6,11 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 temporary=$(mktemp -d)
 chmod 700 "$temporary"
+# Concurrent DROP SCHEMA CASCADE operations lock entire test schemas at once.
 container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
   --env POSTGRES_PASSWORD=fixture-password --env POSTGRES_DB=moonhub \
-  "postgres:${MOONHUB_TEST_POSTGRES_VERSION:-16}-alpine")
+  "postgres:${MOONHUB_TEST_POSTGRES_VERSION:-16}-alpine" \
+  -c max_locks_per_transaction=512)
 for ((attempt=1; attempt<=60; attempt++)); do
   if docker exec "$container" pg_isready -h 127.0.0.1 -d moonhub -U postgres >/dev/null; then break; fi
   if ((attempt == 60)); then echo "PostgreSQL startup timed out" >&2; exit 1; fi
