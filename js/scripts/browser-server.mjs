@@ -183,6 +183,16 @@ try {
   const scrollHead = git(['commit-tree', singleTree(scrollFiles('after')), '-p', scrollBase, '-m', 'MoonDiff block scrolling']);
   git(['update-ref', 'refs/heads/moondiff-scroll-base', scrollBase]);
   git(['update-ref', 'refs/heads/moondiff-scroll', scrollHead]);
+  const pathTree = version => singleTree({
+    'a-long-filename-that-wraps-across-several-lines-in-the-mobile-diff-workspace.txt': `one\ntwo\nthree\n${version}\nfive\nsix\nseven\n`,
+    'b.txt': `first\nsecond\nthird\n${version}\nlast\n`,
+    [`c-${version}-renaming-a-file-with-a-long-descriptive-name.txt`]: moved.replace('four', version),
+    // Keep the last navigation target clear of the bottom scroll limit.
+    'tail.txt': `${version}\n`.repeat(60),
+  });
+  const pathBase = git(['commit-tree', pathTree('before'), '-p', 'master', '-m', 'Long path base']);
+  const pathHead = git(['commit-tree', pathTree('after'), '-p', pathBase, '-m', 'Wrapped diff paths']);
+  git(['update-ref', 'refs/heads/moondiff-paths', pathHead]);
   const reviewSource = (version) => '///|\nfn review() -> Int {\n' +
     Array.from({ length: 135 }, (_, i) => `  let value${i} = ${i + version}\n`).join('') + '  value134\n}\n';
   const reviewBase = git(['commit-tree', singleTree({ 'main.mbt': reviewSource(0), 'other.txt': 'before\n' }), '-p', 'master', '-m', 'Inline review base']);

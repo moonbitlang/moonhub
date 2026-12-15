@@ -81,6 +81,52 @@ for (const view of ['Commit', 'Files changed']) test(`${view} keeps only review 
   }
 });
 
+async function expectChangePosition(target: Locator) {
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => target.evaluate(node => {
+    const above = node.matches('.workspace-file-header') ? document.querySelector('.workspace-toolbar')!
+      : node.closest('.structured-file')!.querySelector('.workspace-file-header')!;
+    const gap = node.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+    return Math.abs(gap - 8);
+  })).toBeLessThanOrEqual(1);
+}
+
+test('320px change navigation uses each file header height and adapts to a wider viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await login(page); await commit(page, 'moondiff-paths', 'Wrapped diff paths');
+  const long = file(page, 'a-long-filename');
+  const header = long.locator('.workspace-file-header');
+  const next = page.getByRole('button', { name: 'Next change', exact: true });
+  await next.click();
+  expect((await header.boundingBox())!.height).toBeGreaterThan(48);
+  await expectChangePosition(long.locator('tr[data-change]'));
+  await next.click();
+  await expectChangePosition(file(page, 'b.txt').locator('tr[data-change]'));
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect(header).toHaveCSS('height', '48px');
+  await page.getByRole('button', { name: 'Previous change', exact: true }).click();
+  await expectChangePosition(long.locator('tr[data-change]'));
+});
+
+test('390px change navigation clears both paths in a wrapped rename', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page); await commit(page, 'moondiff-paths', 'Wrapped diff paths');
+  const renamed = file(page, 'c-after-renaming');
+  const header = renamed.locator('.workspace-file-header');
+  await expect(header).toContainText(/c-before-renaming.* → c-after-renaming/);
+  expect((await header.boundingBox())!.height).toBeGreaterThan(48);
+  const next = page.getByRole('button', { name: 'Next change', exact: true });
+  for (const path of ['a-long-filename', 'b.txt']) {
+    await next.click();
+    await expect(file(page, path).locator('tr[data-change]')).toBeFocused();
+  }
+  await next.click();
+  await expectChangePosition(header);
+  await next.click();
+  await expectChangePosition(renamed.locator('tr[data-change]'));
+});
+
 test('commit workspace preserves defaults, metadata, modes and independent Split scrolling', async ({ page }) => {
   await login(page); await commit(page);
   const toolbar = page.locator('.workspace-toolbar');
@@ -332,6 +378,35 @@ test('Viewed persists per account, collapses explicitly, rolls back failures and
   await capture(page, 'token-split-workspace.png');
 });
 
+async function draftAnchor(form: Locator) {
+  return form.evaluate(node => Object.fromEntries([...new FormData(node as HTMLFormElement)].filter(([key]) =>
+    ['document_id', 'file_id', 'hunk_id', 'mode', 'context_lines', 'side', 'start_line', 'end_line'].includes(key))));
+}
+
+test('a restored inline draft keeps its source and editor in view until the user navigates', async ({ page }) => {
+  await login(page); await createPR(page, 'workspace-review', 'moondiff-review-base');
+  const main = file(page, 'main.mbt');
+  const source = main.getByRole('button', { name: 'new line 95', exact: true });
+  const form = main.locator('[data-inline-form]');
+  await source.click();
+  await expect(form.locator('.CodeMirror-focused')).toBeVisible();
+  await page.keyboard.insertText('Keep this draft on line 95');
+  const anchor = await draftAnchor(form);
+  await page.reload();
+  await expect(form.locator('textarea[name=body]')).toHaveValue('Keep this draft on line 95');
+  expect(await draftAnchor(form)).toEqual(anchor);
+  await expect(source).toHaveAttribute('aria-pressed', 'true');
+  await expect(form.locator('.CodeMirror-focused')).toBeInViewport({ ratio: 1 });
+  await expectBelowHeader(source);
+
+  const tree = page.getByRole('navigation', { name: 'Changed files', exact: true });
+  await tree.getByRole('link', { name: /other\.txt$/ }).click();
+  await expect(file(page, 'other.txt').locator('[data-source-line]').first()).toBeInViewport();
+  await tree.getByRole('link', { name: /main\.mbt$/ }).click();
+  await expect(main.locator('[data-source-line]').first()).toBeInViewport();
+  await expect(form.locator('textarea[name=body]')).toHaveValue('Keep this draft on line 95');
+});
+
 test('inline discussions render at source rows and drafts retain identity across mode and context changes', async ({ page }) => {
   test.setTimeout(90000);
   await login(page); await createPR(page, 'workspace-review', 'workspace-review-base');
@@ -342,8 +417,7 @@ test('inline discussions render at source rows and drafts retain identity across
   const form = page.locator('[data-inline-form]');
   await expect(form.locator('.CodeMirror')).toBeVisible();
   await form.locator('.CodeMirror').click(); await page.keyboard.insertText('Workspace discussion');
-  const anchor = await form.evaluate(node => Object.fromEntries([...new FormData(node as HTMLFormElement)].filter(([key]) =>
-    ['document_id', 'file_id', 'hunk_id', 'mode', 'context_lines', 'side', 'start_line', 'end_line'].includes(key))));
+  const anchor = await draftAnchor(form);
   await page.getByRole('button', { name: 'Line', exact: true }).click();
   await expect(main.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
   await expect(main.locator('.context-gap')).toHaveCount(0);

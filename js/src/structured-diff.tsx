@@ -559,7 +559,8 @@ function scrollFileLink(file: HTMLElement) {
       return;
     }
   }
-  scrollTarget(file);
+  // A restored composer has already positioned its source line.
+  if (!file.querySelector(".structured-inline-composer")) scrollTarget(file);
 }
 // Navigation waits for the requested document's committed DOM, including files
 // remounted from cache. A frame delay alone can skip virtualized destinations.
@@ -634,6 +635,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
   const [error, setError] = useState("");
   const [height, setHeight] = useState(360);
   const node = useRef<HTMLElement>(null);
+  const header = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const viewedValue = !!progress[file.id]?.viewed;
   const selected = selection?.file === file.id;
@@ -649,9 +651,19 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
   useEffect(() => { if (force) setOpen(true); }, [force]);
   useLayoutEffect(() => {
     const element = body.current;
-    if (!element || !mounted) return;
-    const observer = new ResizeObserver(() => { if (element.offsetHeight) setHeight(element.offsetHeight); });
-    observer.observe(element); return () => observer.disconnect();
+    const heading = header.current;
+    if (!mounted || !element || !heading) return;
+    const measureHeader = () => element.style.setProperty("--workspace-file-header-height", `${heading.offsetHeight}px`);
+    measureHeader();
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target === heading) measureHeader();
+        else if (element.offsetHeight) setHeight(element.offsetHeight);
+      }
+    });
+    observer.observe(heading, { box: "border-box" });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [mounted]);
   useEffect(() => {
     const current = node.current!;
@@ -671,7 +683,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     finally { setSaving(false); }
   };
   return <article className={`structured-file${viewedValue ? " is-viewed" : ""}`} id={`diff-file-${file.id}`} ref={node} data-file-id={file.id} data-context-lines={context}>
-    <header className="workspace-file-header" data-change={file.path_error || file.stats_status === "binary" || file.status.startsWith("R") || (file.status === "A" || file.status === "D") && file.additions === 0 && file.deletions === 0 ? "" : undefined} tabIndex={-1}>
+    <header ref={header} className="workspace-file-header" data-change={file.path_error || file.stats_status === "binary" || file.status.startsWith("R") || (file.status === "A" || file.status === "D") && file.additions === 0 && file.deletions === 0 ? "" : undefined} tabIndex={-1}>
       <button type="button" className="workspace-collapse" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${pathOf(file)}`} onClick={() => { if (!dirty(node.current)) setOpen(value => !value); else setError("Send or discard this draft before collapsing the file."); }}>{open ? "▾" : "▸"}</button>
       <span className={`workspace-file-status status-${file.status[0]}`} title={file.status}>{file.status[0]}</span>
       <a className="workspace-file-path" href={link} onClick={event => { if (!event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); if (host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: new URL(link, location.href).href, push: true } }))) { setOpen(true); if (node.current) scrollTarget(node.current); } } }}>{file.old_path && file.new_path && file.old_path !== file.new_path ? `${file.old_path} → ${file.new_path}` : pathOf(file)}</a>
