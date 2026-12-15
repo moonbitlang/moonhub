@@ -327,6 +327,113 @@ async function expectFilePosition(page: Page, path: string) {
   await expect(page.locator('.workspace-files [aria-current="location"] .workspace-tree-path')).toHaveText([path]);
 }
 
+async function holdFile(page: Page, target: Locator, mode: string) {
+  const id = await target.getAttribute('data-file-id');
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const matches = (url: URL) => url.pathname.endsWith('/diff') && url.searchParams.get('file_id') === id && url.searchParams.get('mode') === mode;
+  await page.route(matches, async route => { await held; await route.continue(); });
+  return { pending: page.waitForRequest(request => matches(new URL(request.url()))), release };
+}
+
+async function expectReadingPosition(page: Page, previous: string) {
+  await expect.poll(() => page.evaluate(path => {
+    const top = document.querySelector('.workspace-toolbar')!.getBoundingClientRect().bottom + 8;
+    const files = [...document.querySelectorAll('.structured-file')];
+    const current = files.find(node => node.getBoundingClientRect().bottom > top);
+    const reading = current?.querySelector('.workspace-file-path')?.textContent;
+    const active = document.querySelectorAll('.workspace-files [aria-current="location"] .workspace-tree-path');
+    return reading !== path && active.length === 1 && active[0].textContent === reading;
+  }, previous)).toBe(true);
+}
+
+for (const input of ['wheel', 'touch', 'nested list'] as const) test(`directory ${input} scrolling preserves a pending file jump`, async ({ page }) => {
+  await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
+  const path = 'a-170.txt';
+  const directory = page.locator('.workspace-files');
+  const link = directory.getByRole('link', { name: /a-170\.txt/ });
+  const { pending, release } = await holdFile(page, file(page, path), 'lexical');
+  try {
+    await link.click();
+    await pending;
+    if (input === 'nested list') {
+      await directory.getByRole('button', { name: 'File filters' }).click();
+      await expect(directory.getByRole('dialog')).toBeVisible();
+      await link.scrollIntoViewIfNeeded();
+    }
+    const scroller = input === 'nested list' ? directory.locator('nav') : directory;
+    const before = await scroller.evaluate(node => node.scrollTop);
+    const box = (await link.boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    if (input !== 'touch') {
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, -180);
+    } else {
+      const session = await page.context().newCDPSession(page);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 100 }] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeLessThan(before);
+    release();
+    await expectFilePosition(page, path);
+  } finally { release(); await page.unrouteAll({ behavior: 'wait' }); }
+});
+
+test('scrolling past the directory boundary yields to page scrolling', async ({ page }) => {
+  await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
+  const directory = page.locator('.workspace-files');
+  await directory.getByRole('link', { name: /a-170\.txt/ }).click();
+  await expectFilePosition(page, 'a-170.txt');
+  await directory.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await directory.hover();
+  await page.mouse.wheel(0, 390);
+  await expectReadingPosition(page, 'a-170.txt');
+});
+
+for (const key of ['Tab', 'Shift+Tab']) test(`${key} across files keeps focus visible after layout changes`, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 540 });
+  await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
+  const first = file(page, 'a-170.txt'), second = file(page, 'a-171.txt');
+  // Keep the adjacent file mounted but outside the viewport in either direction.
+  await first.evaluate(node => { node.style.marginBottom = '550px'; });
+  const path = key === 'Tab' ? 'a-170.txt' : 'a-171.txt';
+  await page.locator('.workspace-files a').filter({ hasText: path }).click();
+  await expectFilePosition(page, path);
+  const lastLine = first.locator('[data-source-line]').last();
+  const collapse = second.locator('.workspace-collapse');
+  await expect(lastLine).toBeVisible();
+  const [from, to] = key === 'Tab' ? [lastLine, collapse] : [collapse, lastLine];
+  await from.evaluate(node => node.focus({ preventScroll: true }));
+  await page.keyboard.press(key);
+  await expect(to).toBeFocused();
+  await expect(to).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 980, height: 500 });
+  await expectReadingPosition(page, path);
+  await expect(to).toBeFocused();
+  await expect(to).toBeInViewport({ ratio: 1 });
+});
+
+test('a file jump after switching to Line waits for the new test file', async ({ page }) => {
+  await login(page); await commit(page, 'settings-update', 'Enable settings for !1');
+  const target = file(page, 'api_test.mbt');
+  const link = page.locator('.workspace-files a').filter({ hasText: 'api_test.mbt' });
+  await expect(target.locator('.filtered-file')).toBeVisible();
+  const { pending, release } = await holdFile(page, target, 'line');
+  try {
+    await page.getByRole('button', { name: 'Line', exact: true }).click();
+    await link.click();
+    await pending;
+    await expect(target.locator('.filtered-file')).toBeVisible();
+    await expect(link).toBeFocused();
+    release();
+    await expect(target.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
+    await expect(target.locator('[data-source-line]').first()).toBeFocused();
+    await expect(target.locator('[data-source-line]').first()).toBeInViewport({ ratio: 1 });
+    await expect(link).toHaveAttribute('aria-current', 'location');
+  } finally { release(); await page.unrouteAll({ behavior: 'wait' }); }
+});
+
 test('file navigation holds its position through delayed neighbors and yields to manual scrolling', async ({ page }) => {
   await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
   // Test the workspace compensation independently of native scroll anchoring.
@@ -353,14 +460,7 @@ test('file navigation holds its position through delayed neighbors and yields to
     await expectFilePosition(page, 'a-170.txt');
     await page.mouse.move(900, 600);
     await page.mouse.wheel(0, 390);
-    await expect.poll(() => page.evaluate(() => {
-      const top = document.querySelector('.workspace-toolbar')!.getBoundingClientRect().bottom + 8;
-      const files = [...document.querySelectorAll('.structured-file')];
-      const current = files.find(node => node.getBoundingClientRect().bottom > top);
-      const path = current?.querySelector('.workspace-file-path')?.textContent;
-      const active = document.querySelectorAll('.workspace-files [aria-current="location"] .workspace-tree-path');
-      return path !== 'a-170.txt' && active.length === 1 && active[0].textContent === path;
-    })).toBe(true);
+    await expectReadingPosition(page, 'a-170.txt');
     await page.setViewportSize({ width: 960, height: 800 });
     await expect(file(page, 'a-170.txt')).not.toBeInViewport();
   } finally { release(); await page.unrouteAll({ behavior: 'wait' }); }
@@ -597,6 +697,10 @@ test('390px file drawer closes on Escape and returns focus without horizontal ov
   const trigger = page.getByRole('button', { name: 'Files', exact: true });
   await trigger.click();
   await expect(page.getByRole('dialog', { name: 'File directory', exact: true })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Filter files' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('.workspace-files a').last()).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('searchbox', { name: 'Filter files' })).toBeFocused();
   await capture(page, 'mobile-file-drawer.png');
   await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();

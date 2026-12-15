@@ -353,23 +353,36 @@ function visibleSections(sections: Section[], hidden?: Set<number>) {
 }
 
 function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onSettled }: { page: number; context: number; setContext: (context: number) => void; onSettled: (loaded: boolean) => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
-  const [result, setResult] = useState<FileResult | undefined>(initial);
-  const [error, setError] = useState("");
   const visible = true; // VirtualFile owns viewport admission and unloading.
   const [open, setOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const [loading, setLoading] = useState(false);
+  // Keep the previous document readable, but only navigate to the result of
+  // this request. A new loader can change the comparison for the same file.
+  const request = useMemo(() => ({ loader, id: file.id, page, context, attempt }), [loader, file.id, page, context, attempt]);
+  const [completed, setCompleted] = useState<{ request: typeof request; result?: FileResult; error?: string } | undefined>(() =>
+    initial && (initial.document || initial.error) && page === loader.manifest.page && initial.options.mode === loader.options.mode &&
+    initial.options.ignore_comments === loader.options.ignore_comments && initial.options.ignore_tests === loader.options.ignore_tests &&
+    (initial.options.context_lines ?? 3) === context ? { request, result: initial } : undefined);
+  const result = completed?.result;
+  const ready = !!file.path_error || completed?.request === request;
+  const error = ready ? completed?.error || result?.error : undefined;
+  const loading = open && !ready;
   const [colors, setColors] = useState<Map<string, Token[]>>(new Map());
   const details = useRef<HTMLDetailsElement>(null);
   const focusedSource = useRef<string | null>(null);
   const followingSource = useRef(false);
   useEffect(() => {
     if (file.path_error || !visible || !open) return;
-    setLoading(true);
     let current = true;
-    loader.file(file.id, page, context).then(data => { if (current) { setResult(data); setError(""); setLoading(false); } }).catch(error => { if (current && !loader.controller.signal.aborted) { setError(String(error.message)); setLoading(false); } });
+    request.loader.file(request.id, request.page, request.context).then(result => {
+      if (current) setCompleted({ request, result });
+    }).catch(error => {
+      if (current && !request.loader.controller.signal.aborted) {
+        setCompleted(previous => ({ request, result: previous?.result?.document ? previous.result : undefined, error: String(error.message) }));
+      }
+    });
     return () => { current = false; };
-  }, [visible, open, file.id, loader, attempt, page, context]);
+  }, [visible, open, file.path_error, request]);
   useEffect(() => {
     if (!result?.document) return;
     let current = true;
@@ -418,8 +431,8 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
     };
   }, [result, threads, file, loader]);
   useLayoutEffect(() => {
-    if (result || error || file.path_error) onSettled(!!result?.document);
-  }, [result, error, file.path_error]);
+    if (ready) onSettled(!!result?.document);
+  }, [ready, result, error]);
   const anchor = useRef<{ line: number; top: number } | null>(null);
   useLayoutEffect(() => {
     if (!anchor.current || !details.current || loading) return;
@@ -436,13 +449,14 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
     ...result.document, sections: visibleSections(result.document.sections, hidden),
   }, [result, hidden]);
   const fileSide = file.status === "A" ? "new" : file.status === "D" ? "old" : undefined;
-  const retry = () => { if (!result?.document) setResult(undefined); setError(""); setAttempt(a => a + 1); };
-  return <details ref={details} open={open} onToggle={event => setOpen(event.currentTarget.open)} className="structured-file-body" data-mode={result?.options.mode} data-document-id={result?.document_id}>
+  const retry = () => setAttempt(a => a + 1);
+  return <details ref={details} open={open} onToggle={event => setOpen(event.currentTarget.open)} className="structured-file-body"
+    data-ready={ready || undefined} data-mode={result?.options.mode} data-document-id={result?.document_id}>
     <summary className="sr-only">{fileSide ? file.new_path || file.old_path : <>{file.status} · {file.old_path !== file.new_path ? `${file.old_path || "∅"} → ${file.new_path || "∅"}` : file.new_path}{file.old_mode !== file.new_mode && <small> · Mode: {file.old_mode || "∅"} → {file.new_mode || "∅"}</small>}</>}</summary>
     {!file.path_error && !result && !error && <p role="status">{visible && open ? "Loading changes…" : "Expand to load changes"}</p>}
     {doc?.ignore_reason && <p className="filtered-file" data-change tabIndex={-1}>{doc.ignore_reason === "TestFile" ? "Test changes are hidden. Turn off “Ignore tests” to show them." : "Filters hide these changes. Select Line to see the original comparison."}</p>}
     {file.old_mode !== file.new_mode && !fileSide && <p className="structured-metadata" data-change tabIndex={-1}>Mode: {file.old_mode} → {file.new_mode}</p>}
-    {(file.path_error || error || result?.error) && <p role="alert" tabIndex={-1}>{file.path_error || error || result?.error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
+    {(file.path_error || error) && <p role="alert" tabIndex={-1}>{file.path_error || error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
     {loading && result && <p role="status">Updating this file…</p>}
     {doc && threads.filter(t => !doc.sections.some(s => s.hunks.some(h => h.rows.some(r => r[t.side]?.number === t.end)))).map(thread => <div key={thread.id} className="structured-detached-thread"><p>Location hidden in this view. Saved context:</p><ServerNode node={thread.node} /></div>)}
     {doc && result && <>
@@ -565,6 +579,20 @@ function scrollTarget(node: HTMLElement) {
   node.scrollIntoView({ block: "start" });
 }
 
+function directoryCanScroll(target: EventTarget | null, deltaY: number) {
+  if (!(target instanceof Element)) return false;
+  const directory = target.closest(".workspace-files");
+  if (!directory) return false;
+  // Opening the filter popup moves scrolling from the aside to its nav.
+  const list = target.closest("nav");
+  return [list, directory].some(node => {
+    if (!node || !directory.contains(node) || node.scrollHeight <= node.clientHeight) return false;
+    const overflow = getComputedStyle(node).overflowY;
+    if (overflow !== "auto" && overflow !== "scroll") return false;
+    return deltaY < 0 ? node.scrollTop > 0 : node.scrollTop + node.clientHeight < node.scrollHeight;
+  });
+}
+
 // Each navigation owns one request, even when the same file is chosen twice.
 // A file can stay mounted after the reader takes over without owning the scroll.
 class FileRequest extends AbortController {
@@ -607,9 +635,9 @@ class FileViewport {
 
   private align(request: FileRequest, toolbarHeight: number) {
     const file = this.nodes.get(request.id);
-    if (!file) return;
-    const error = file.querySelector<HTMLElement>('.structured-file-body > [role="alert"]');
-    if (!error && !file.querySelector(".structured-file-body[data-document-id]")) return;
+    const body = file?.querySelector(".structured-file-body[data-ready]");
+    if (!file || !body) return;
+    const error = body.querySelector<HTMLElement>(':scope > [role="alert"]');
     if (request.kind === "restore" && location.hash !== `#${file.id}` && !error) {
       const params = new URL(location.href).searchParams;
       if (params.has("code") || file.querySelector(".structured-inline-composer")) return;
@@ -661,14 +689,23 @@ class FileViewport {
 
   private listenForInput(request: FileRequest) {
     const options = { signal: request.signal, capture: true, passive: true };
-    window.addEventListener("wheel", event => { if (event.deltaY) this.release(); }, options);
-    window.addEventListener("touchmove", this.release, options);
+    const scroll = (target: EventTarget | null, deltaY: number) => {
+      if (deltaY && !directoryCanScroll(target, deltaY)) this.release();
+    };
+    window.addEventListener("wheel", event => scroll(event.target, event.deltaY), options);
+    let touchY: number | undefined;
+    window.addEventListener("touchstart", event => { touchY = event.touches[0]?.clientY; }, options);
+    window.addEventListener("touchmove", event => {
+      const y = event.touches[0]?.clientY;
+      if (touchY !== undefined && y !== undefined) scroll(event.target, touchY - y);
+      touchY = y;
+    }, options);
     window.addEventListener("pointerdown", event => {
       if (event.clientX >= document.documentElement.clientWidth || event.button === 1 ||
           request.kind === "restore" && location.hash !== `#diff-file-${request.id}`) this.release();
     }, options);
     window.addEventListener("keydown", event => {
-      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) this.release();
+      if (["Tab", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) this.release();
     }, options);
     window.addEventListener("popstate", this.release, options);
     window.addEventListener("pagehide", this.release, options);
@@ -678,15 +715,34 @@ class FileViewport {
 
   observe(toolbar: HTMLElement, column: HTMLElement, host: HTMLElement) {
     this.toolbar = toolbar;
+    // The browser scrolls on Tab before newly visible placeholders are
+    // replaced. Only protect that focus from layout shifts until more input.
+    const events = new AbortController();
+    const options = { signal: events.signal, passive: true, capture: true };
+    let tabbing = false;
+    let tabTarget: HTMLElement | undefined;
+    const stop = () => { tabbing = false; tabTarget = undefined; };
+    window.addEventListener("keydown", event => { stop(); tabbing = event.key === "Tab"; }, options);
+    window.addEventListener("keyup", () => { tabbing = false; }, options);
+    for (const type of ["pointerdown", "touchstart", "wheel"]) window.addEventListener(type, stop, options);
+    column.addEventListener("focusout", () => { tabTarget = undefined; }, options);
+    column.addEventListener("focusin", event => {
+      if (tabbing && event.target instanceof HTMLElement) tabTarget = event.target;
+    }, options);
     const measure = () => {
       host.style.setProperty("--workspace-toolbar-height", `${toolbar.offsetHeight}px`);
+      if (!this.request && tabTarget && tabTarget === document.activeElement) {
+        const bounds = tabTarget.getBoundingClientRect();
+        if (bounds.top < toolbar.getBoundingClientRect().bottom || bounds.bottom > innerHeight) {
+          tabTarget.scrollIntoView({ block: "center" });
+        }
+      }
       this.schedule();
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(toolbar, { box: "border-box" });
     observer.observe(column);
-    const events = new AbortController();
     if (this.request) this.listenForInput(this.request);
     window.addEventListener("scroll", () => { if (!this.request) this.schedule(); }, { signal: events.signal, passive: true });
     window.addEventListener("resize", this.schedule, { signal: events.signal });
