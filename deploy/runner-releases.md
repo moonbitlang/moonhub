@@ -53,11 +53,12 @@ Mooncakes modules, the skill and the GitHub Release.
    publishing role and a two-hour session limit. Give it `s3:GetObject`,
    `s3:PutObject` on the runner release prefix and `s3:ListBucket` with
    `s3:prefix` scoped to `moonhub-runner-releases/*/manifest.json` for manifest
-   lookup. Grant the Image Builder component, recipe and image creation and
-   tagging actions for `moonhub-*`, and `ListImageBuildVersions` and `GetImage`
-   for reuse and verification. Restrict image creation to the
-   configured infrastructure. Provision the Image Builder service-linked
-   role separately. The Web instance role needs `s3:GetObject` on release
+   lookup. Grant Image Builder `CreateComponent`, `CreateImageRecipe`,
+   `CreateImage`, `TagResource`, `GetComponent`, `GetImageRecipe`, `GetImage`
+   and `ListImageBuildVersions` on the applicable `moonhub-*` resources.
+   Grant `GetInfrastructureConfiguration` only on the infrastructure ARNs
+   in the release policy. Provision the Image Builder service-linked role
+   separately. The Web instance role needs `s3:GetObject` on release
    manifests, EC2 image, template and instance reads, ASG reads, and
    `ec2:CreateLaunchTemplateVersion` on the configured templates. The ASG
    controllers retain their existing update and launch permissions. Ensure
@@ -80,7 +81,7 @@ Mooncakes modules, the skill and the GitHub Release.
          "base_ami": "ami-00000000000000001",
          "infrastructure": "arn:aws:imagebuilder:us-west-2:123456789012:infrastructure-configuration/moonhub-linux-ami",
          "root_device": "/dev/sda1",
-         "disk_gib": 80,
+         "disk_gib": 40,
          "selector": "ubuntu-24.04",
          "base_task_image": "moonhub-linux-ci:golden-ubuntu24",
          "base_task_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
@@ -136,7 +137,8 @@ Mooncakes modules, the skill and the GitHub Release.
        runs-on: [self-hosted, linux, debian-12]
        timeout-minutes: 3
        steps:
-         - uses: moonhub/checkout@v1
+         - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+           with: {persist-credentials: false}
          - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
    ```
 
