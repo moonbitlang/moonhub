@@ -284,10 +284,11 @@ command ID and commit. The complete root-private log stays at
 `/var/log/moonhub/deploy-SHA.*`; SSM/Actions receives its last 16 KB to avoid
 SSM's output truncation hiding the final verification result.
 
-The SSM document limits execution to one hour. Actions waits up to 75 minutes
-for command completion; if Actions is interrupted, inspect the original SSM
-command before retrying. Host locking serializes deployments even if the
-workflow is canceled. GitHub workflow cancellation does not undo a deployment.
+SSM document v4 allows 90 minutes for deployment and runner checkout checks.
+Actions waits up to 105 minutes for command completion. If Actions is
+interrupted, inspect the original SSM command before retrying. Host locking
+serializes deployments even if the workflow is canceled. GitHub workflow
+cancellation does not undo a deployment.
 
 After checking the previous SSM command, use `gh run rerun "$run_id" --repo
 "$repo" --failed` to retry a failed release. The original run retains its SHA.
@@ -296,8 +297,9 @@ of the same SHA, and resumes Mooncakes publication. Existing module packages
 and skills from a previous attempt must match the packaged content before the
 workflow accepts them. A draft records in-progress publication and blocks a
 newer release from starting publication until the original run finishes. If
-the image archive expired, rerun the entire original workflow with `gh run
-rerun "$run_id" --repo "$repo"`. This rebuilds and retests the same candidate.
+the OCI image archive expired, or the Windows bundle expired before an AMI
+manifest was saved, rerun the entire original workflow with `gh run rerun
+"$run_id" --repo "$repo"`. This rebuilds and retests the same candidate.
 A reviewer may need to approve the retry through the same CLI steps.
 
 To stop future deployments, run `gh workflow disable release.yml --repo "$repo"`.
@@ -316,5 +318,5 @@ not revoke this production key. Neither SSH key is an AWS credential.
 
 Validate changes with `node --test scripts/github-deploy-test.cjs` and
 `node --test scripts/production-deploy-test.cjs scripts/production-dind-test.cjs`.
-These deployment regressions also run in release CI. A real release must produce
-`MOONHUB_DEPLOY_OK:SHA` and matching healthy production image revisions.
+These deployment regressions also run in release CI. A release must produce
+`MOONHUB_DEPLOY_OK:SHA` and `MOONHUB_RUNNERS_OK:SHA:MANIFEST`.

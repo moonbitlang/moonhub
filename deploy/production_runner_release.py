@@ -165,9 +165,8 @@ class Canary:
             raise ValueError('Canary requires a trusted HTTPS MoonHub origin')
         self.repository = match(NAME + '/' + NAME, settings['repository'], 'canary repository')
         self.url = origin.geturl().rstrip('/') + '/-/api/v1/repos/' + self.repository
-        self.token = private_file(settings['token_file']).read_text().strip()
-        if not self.token:
-            raise ValueError('Canary credentials file is empty')
+        self.token = match('mh_' + DIGEST, private_file(settings['token_file']).read_text().strip(),
+                           'MoonHub account token for canary dispatch')
         self.commit = match(SHA, settings['commit'], 'trusted canary commit')
         self.branch = match(NAME, settings['branch'], 'canary branch')
         self.workflow = match(r'\.github/workflows/[a-zA-Z0-9._-]+\.ya?ml', settings['workflow'], 'canary workflow')

@@ -68,6 +68,18 @@ class ImageBuilderTest(unittest.TestCase):
 
 
 class RolloutTest(unittest.TestCase):
+    def test_canary_requires_native_account_credential(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(production.os.environ, MOONHUB_SERVER='https://moonhub.example'):
+            token = Path(directory) / 'token'
+            settings = dict(repository='operations/checkout', branch='release', workflow='.github/workflows/checkout.yml',
+                            commit=REVISION, token_file=str(token))
+            token.write_text('repository-bound-token')
+            token.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, 'account token'):
+                production.Canary(settings)
+            token.write_text('mh_' + MANIFEST)
+            self.assertEqual(production.Canary(settings).commit, REVISION)
+
     def test_rollout_canaries_and_recovery(self):
         for outcome in ('success', 'failure', 'interrupted', 'rollback interrupted'):
             with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:

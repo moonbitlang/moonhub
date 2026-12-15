@@ -100,9 +100,12 @@ Mooncakes modules, the skill and the GitHub Release.
    gh variable set RUNNER_RELEASE_POLICY --repo moonbitlang/moonhub --env production < runner-image-policy.json
    ```
 
-6. Create a dedicated private MoonHub repository with a protected canary branch
-   and a manager's repository-scoped execute credential. Keep the token in an
-   owner-private file on the Web host. Set up one [runner group](../docs/cli.md#repository-and-output)
+6. Create a dedicated private MoonHub repository with a protected canary branch.
+   Give a dedicated automation account manager access only to the canary
+   repository's team. Create an account access token with `execute` permission
+   for it. The native dispatch and cancellation routes authenticate account
+   tokens. Keep it in an owner-private file on the Web host and rotate it before
+   expiry. Set up one [runner group](../docs/cli.md#repository-and-output)
    per provider and grant it to the canary repository. Each group must contain
    exactly one provider. A DinD group can serve several canaries; each job
    selects its own environment using the workflow's `runs-on` labels. Store

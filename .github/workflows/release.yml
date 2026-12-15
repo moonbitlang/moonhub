@@ -126,8 +126,10 @@ jobs:
           WINDOWS_ARTIFACT: ${{ needs.checks.outputs.windows-artifact }}
           WINDOWS_CHECKSUM: ${{ needs.checks.outputs.windows-checksum }}
         run: |
-          [[ "$WINDOWS_ARTIFACT" =~ ^[1-9][0-9]*$ ]]
-          [[ "$WINDOWS_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$WINDOWS_ARTIFACT" =~ ^[1-9][0-9]*$ && "$WINDOWS_CHECKSUM" =~ ^[0-9a-f]{64}$ ]] || {
+            printf 'Release CI did not provide the Windows Server 2025 artifact ID and checksum.\n' >&2
+            exit 1
+          }
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         if: steps.release.outputs.completed != 'true' && steps.saved-runners.outputs.manifest == ''
         with:
@@ -162,7 +164,10 @@ jobs:
           RUNNER_MANIFEST_SHA: ${{ steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest }}
           RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
         run: |
-          [[ "$RUNNER_MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$RUNNER_MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]] || {
+            printf 'No verified runner AMI manifest was produced.\n' >&2
+            exit 1
+          }
           node scripts/github-deploy.cjs
       - name: Require verified production health
         if: steps.release.outputs.completed != 'true'
