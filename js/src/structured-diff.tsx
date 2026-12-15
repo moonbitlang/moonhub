@@ -254,20 +254,31 @@ function subscribeToDiffWidth(update: () => void) {
   return () => narrowDiff.removeEventListener("change", update);
 }
 
-function DiscussionRow({ side, layout, children }: {
-  side: Selection["side"]; layout: "single" | "unified" | "split"; children: ReactNode;
+// Only a populated side of a changed row gets a deletion or addition tint.
+function changeSide(row: Row, side: Selection["side"]) {
+  return row.kind === "change" && row[side] ? side : undefined;
+}
+
+function DiscussionRow({ row, side, layout, children }: {
+  row: Row; side: Selection["side"]; layout: "single" | "unified" | "split"; children: ReactNode;
 }) {
   // Narrow split views share the space after the first gutter. Keep the
   // editor mounted when crossing the breakpoint so drafts retain focus.
   const narrow = useSyncExternalStore(subscribeToDiffWidth, () => narrowDiff.matches);
-  const split = layout === "split";
+  const split = layout === "split" && !narrow;
+  const tint = changeSide(row, side);
+  const opposite = changeSide(row, side === "old" ? "new" : "old");
+  const emptySide = <>
+    <td aria-hidden="true" className="discussion-gutter" data-diff-side={opposite} />
+    <td aria-hidden="true" data-diff-side={opposite} />
+  </>;
   return <tr className="structured-discussion-row">
-    {split && !narrow && side === "new" && <td aria-hidden="true" colSpan={2} />}
-    <td aria-hidden="true" colSpan={layout === "unified" ? 2 : 1} />
-    <td colSpan={split && narrow ? 3 : 1}>
+    {split && side === "new" && emptySide}
+    <td aria-hidden="true" className="discussion-gutter" data-diff-side={tint} colSpan={layout === "unified" ? 2 : 1} />
+    <td data-diff-side={tint} colSpan={layout === "split" && narrow ? 3 : 1}>
       <div className={`structured-annotation ${side}`}>{children}</div>
     </td>
-    {split && !narrow && side === "old" && <td aria-hidden="true" colSpan={2} />}
+    {split && side === "old" && emptySide}
   </tr>;
 }
 
@@ -474,8 +485,10 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
           <div className="structured-hunk" data-hunk={hunk.id} tabIndex={-1}>
           <table className={side ? `single-side ${side}` : unified ? "unified" : "split"}><tbody>{(unified && !side ? unifiedRows(hunk.rows) : hunk.rows).flatMap((row, index, displayed) => {
             const selected = (side: "old" | "new", line?: Line) => !!line && selection?.file === file.id && (selection.document === result.document_id || loader.expandedDocuments.has(selection.document)) && selection.side === side && line.number >= Math.min(selection.start, selection.end) && line.number <= Math.max(selection.start, selection.end);
-            const lineNumber = (side: "old" | "new", line?: Line) => <td className={`line-number${selected(side, line) ? " is-selected" : ""}`}>{line && <button data-source-side={side} data-source-line={line.number} aria-pressed={selected(side, line)} aria-label={`${side} line ${line.number}`} onClick={event => select(result, hunk, side, line.number, event.shiftKey)}>{line.number}</button>}</td>;
-            const source = (side: "old" | "new", line?: Line, shared = false) => <td className={`diff-source ${row.kind} ${side}${selected(side, line) || shared && selected("old", row.old) ? " is-selected" : ""}`}><div>{line && <LineContent line={line} tokens={colors.get(line.segments.map(s => s.text).join(""))} />}</div></td>;
+            // Unified has two number columns but only one visible change side.
+            const unifiedSide = unified ? (row.new ? "new" : "old") : undefined;
+            const lineNumber = (side: "old" | "new", line?: Line) => <td data-diff-side={changeSide(row, unifiedSide ?? side)} className={`line-number${selected(side, line) ? " is-selected" : ""}`}>{line && <button data-source-side={side} data-source-line={line.number} aria-pressed={selected(side, line)} aria-label={`${side} line ${line.number}`} onClick={event => select(result, hunk, side, line.number, event.shiftKey)}>{line.number}</button>}</td>;
+            const source = (side: "old" | "new", line?: Line, shared = false) => <td data-diff-side={changeSide(row, side)} className={`diff-source ${row.kind} ${side}${selected(side, line) || shared && selected("old", row.old) ? " is-selected" : ""}`}><div>{line && <LineContent line={line} tokens={colors.get(line.segments.map(s => s.text).join(""))} />}</div></td>;
             if (side && !row[side]) return [];
             const change = row.kind === "change" && displayed[index - 1]?.kind !== "change";
             const codeRow = <tr key={index} data-change={change ? "" : undefined} tabIndex={-1}>
@@ -491,11 +504,11 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
             const inline = threads.filter(t => row[t.side]?.number === t.end && displayed.findIndex(r => r[t.side]?.number === t.end) === index);
             const oldRows: ReactNode[] = [], newRows: ReactNode[] = [];
             for (const thread of inline) {
-              (thread.side === "old" ? oldRows : newRows).push(<DiscussionRow key={thread.id} layout={layout} side={thread.side}><ServerNode node={thread.node} /></DiscussionRow>);
+              (thread.side === "old" ? oldRows : newRows).push(<DiscussionRow key={thread.id} row={row} layout={layout} side={thread.side}><ServerNode node={thread.node} /></DiscussionRow>);
             }
             let editor: ReactNode;
             if (composer && selection && selected(selection.side, row[selection.side]) && row[selection.side]!.number === Math.max(selection.start, selection.end)) {
-              editor = <DiscussionRow key="composer" layout={layout} side={selection.side}><InlineComposer node={composer} selection={selection} path={selection.side === "old" ? file.old_path : file.new_path} notice={notice} /></DiscussionRow>;
+              editor = <DiscussionRow key="composer" row={row} layout={layout} side={selection.side}><InlineComposer node={composer} selection={selection} path={selection.side === "old" ? file.old_path : file.new_path} notice={notice} /></DiscussionRow>;
             }
             return [codeRow, editor, ...oldRows, ...newRows];
           })}</tbody></table>

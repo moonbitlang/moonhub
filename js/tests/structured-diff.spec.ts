@@ -1,4 +1,12 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+
+const deletion = ['rgb(255, 215, 213)', 'rgb(255, 235, 233)'];
+const addition = ['rgb(184, 243, 197)', 'rgb(218, 251, 225)'];
+const neutral = 'rgb(246, 248, 250)';
+
+async function rowColors(element: Locator) {
+  return element.evaluate(node => [...node.closest('tr')!.cells].map(cell => getComputedStyle(cell).backgroundColor));
+}
 
 async function login(page: Page) {
   await page.goto('/-/login');
@@ -193,11 +201,16 @@ for (const width of [1440, 390]) for (const layout of ['Split', 'Unified']) test
   for (const side of ['new', 'old']) {
     const end = file.getByRole('button', { name: `${side} line 95`, exact: true });
     await expect(end).toBeVisible();
+    const colors = side === 'old' ? deletion : addition;
+    expect(await rowColors(end)).toEqual(layout === 'Split' ? [...deletion, ...addition] : [colors[0], ...colors]);
     await end.click();
     await expect(form.locator('.CodeMirror-focused')).toBeVisible();
     await expect(end).toBeInViewport();
     await expect(form.locator('.CodeMirror')).toBeInViewport();
     await expect(file.locator('.structured-inline-composer')).toContainText(`Add a comment on line ${side === 'old' ? 'L' : 'R'}95`);
+    expect(await rowColors(form)).toEqual(layout === 'Split' && width > 800 ? [...deletion, ...addition] : colors);
+    await expect(file.locator('.structured-inline-composer')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(end.locator('..')).toHaveCSS('background-color', 'rgb(255, 248, 197)');
     await expect(end).toHaveAttribute('aria-pressed', 'true');
     await expect(end).toHaveCSS('text-align', 'center');
     await expect(end).toHaveCSS('box-shadow', 'none');
@@ -234,6 +247,7 @@ for (const width of [1440, 390]) for (const layout of ['Split', 'Unified']) test
   // Shared Unified context still highlights the code when its old gutter is selected.
   await file.getByRole('button', { name: 'old line 138', exact: true }).click();
   await expect(file.locator('.diff-source.is-selected')).toHaveText('  value134');
+  expect(await rowColors(form)).toEqual(Array(layout === 'Split' && width > 800 ? 4 : 2).fill(neutral));
   await expect(file.getByRole('button', { name: 'new line 138', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await form.getByRole('button', { name: 'Discard draft', exact: true }).click();
 });
@@ -896,7 +910,7 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) {
         expect(row.count).toBe(2);
-        expect(row.colors).toEqual(Array(2).fill(side === 'new' ? 'rgb(218, 251, 225)' : 'rgb(255, 235, 233)'));
+        expect(row.colors).toEqual(side === 'new' ? addition : deletion);
         expect(Math.abs(row.width - row.table)).toBeLessThan(2);
       }
       for (const color of await file.locator('.segment-changed').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor))) expect(color).toBe('rgba(0, 0, 0, 0)');
@@ -1042,6 +1056,7 @@ test('one-sided line selection keeps original coordinates and opens saved discus
     await expect(form.locator('[name=end_line]')).toHaveValue(String(last));
     await expect(file.locator('.structured-inline-composer')).toBeVisible();
     const annotation = file.locator('.structured-inline-composer').locator('..');
+    expect(await rowColors(annotation)).toEqual(side === 'new' ? addition : deletion);
     expect(await annotation.evaluate(node => node.getBoundingClientRect().left - node.closest('table')!.querySelector('.diff-source')!.getBoundingClientRect().left)).toBe(0);
     await expect(file.locator(`.diff-source.${side}.is-selected`)).toHaveCount(last - first + 1);
     await expect(file.locator(`.diff-source.${side}.is-selected`).first()).toHaveCSS('background-color', 'rgb(255, 248, 197)');

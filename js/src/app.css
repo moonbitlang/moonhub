@@ -969,20 +969,21 @@ moonhub-structured-diff { display: block; min-width: 0; }
 .structured-scrollbar.new { grid-column: 4; }
 .structured-scrollbar > div { height: 1px; }
 .structured-scrollbar:focus-visible { outline-offset: -2px; }
-.structured-hunk .line-number { width: 4rem; text-align: center; background: #f6f8fa; }
+.structured-hunk :is(.single-side.old, [data-diff-side="old"]) { --diff-bg: var(--color-danger-soft); --diff-gutter: #ffd7d5; }
+.structured-hunk :is(.single-side.new, [data-diff-side="new"]) { --diff-bg: var(--color-success-soft); --diff-gutter: #b8f3c5; }
+.structured-hunk .line-number { width: 4rem; text-align: center; }
+.structured-hunk :is(.line-number, .discussion-gutter) { background: var(--diff-gutter, var(--color-surface-subtle)); }
 .structured-hunk .line-number button { box-shadow: none; display: block; width: 100%; min-height: 0; border: 0; border-radius: 0; background: transparent; color: var(--color-muted); padding: 0; font: inherit; text-align: inherit; cursor: pointer; }
-.structured-hunk .line-number button:hover { color: var(--color-accent); background: var(--color-surface-subtle); }
+.structured-hunk .line-number:where([data-diff-side]) button { color: var(--color-text); }
+.structured-hunk .line-number button:hover { color: var(--color-accent); background: rgb(31 35 40 / 5%); }
 .structured-hunk code { display: block; min-height: 20px; font: inherit; white-space: pre; }
 .structured-diff.wrap code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.structured-hunk .change.old { background: #ffebe9; }
-.structured-hunk .change.new { background: #dafbe1; }
-.structured-hunk .ignored { background: var(--color-surface-subtle); }
+.structured-hunk .diff-source { background: var(--diff-bg, transparent); }
+.structured-hunk .ignored { background: var(--diff-bg, var(--color-surface-subtle)); }
 .structured-hunk .segment-changed { background: #ffcecb; }
 .structured-hunk .new .segment-changed { background: #aceebb; }
 .structured-hunk .segment-ignored { opacity: .65; }
 
-.structured-hunk .single-side.old td { background: #ffebe9; }
-.structured-hunk .single-side.new td { background: #dafbe1; }
 .structured-hunk .single-side .segment-changed { background: transparent; }
 
 .structured-hunk td.diff-source.is-selected, .structured-hunk td.line-number.is-selected { background: #fff8c5; }
@@ -1454,7 +1455,7 @@ body:has(.mr-workspace[data-view="changes"]) .mr-workspace { grid-template-colum
 @media (max-width: 800px) { .workspace-comparison-controls { gap: 8px; } .workspace-comparison-control .mr-version-form select { max-width: 150px; } }
 
 /* Inline review presentation. Conversation and Issue cards retain their layout. */
-.structured-hunk .structured-discussion-row > td { padding: 0; background: var(--color-surface-subtle); }
+.structured-hunk .structured-discussion-row > td:not(.discussion-gutter) { background: var(--diff-bg, var(--color-surface-subtle)); }
 .structured-annotation { min-width: 0; padding: 10px; }
 .structured-inline-thread { max-width: none; margin: 0; }
 .structured-inline-thread .inline-thread { margin: 0; }
@@ -1496,7 +1497,7 @@ body:has(.repository-shell) .inline-comment .mr-comment { margin: 0; padding: 12
 .structured-inline-composer { padding: 0; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); }
 .structured-inline-composer > header { padding: 12px 12px 0; }
 .unified .structured-annotation > * { max-width: 800px; }
-.structured-annotation:has(.structured-inline-composer) { box-shadow: inset 3px 0 var(--color-accent); background: #fff8c5; }
+.structured-annotation:has(.structured-inline-composer) { box-shadow: inset 3px 0 var(--color-accent); }
 /* Equal side tracks keep the number centered even when the add icon appears. */
 .mr-main:has([data-inline-form]) .line-number button:is(:hover, :focus-visible) { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
 .mr-main:has([data-inline-form]) .line-number button:is(:hover, :focus-visible)::before { content: "+"; min-width: 0; width: 100%; max-width: 16px; overflow: hidden; border-radius: 4px; font: 600 15px/16px var(--font-sans); background: var(--color-accent); color: white; }

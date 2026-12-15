@@ -616,12 +616,19 @@ test('inline cards align with each source side and retain editor, menu and nativ
         const split = sources.length === 2 && innerWidth > 800;
         const first = sources[split && node.closest('.structured-annotation.new') ? 1 : 0];
         const last = split ? first : sources[sources.length - 1];
+        const colors = (row: Element) => [...row.querySelectorAll(':scope > td')].map(td => getComputedStyle(td).backgroundColor);
+        const sourceColors = colors(previous!);
+        const expected = split ? sourceColors : sources.length === 2 && node.closest('.structured-annotation.old')
+          ? sourceColors.slice(0, 2) : sourceColors.slice(-2);
         return { left: cell.left - first.getBoundingClientRect().left, right: cell.right - last.getBoundingClientRect().right,
+          colors: colors(node.closest('tr')!), expected,
           previous: [...previous!.querySelectorAll('[data-source-side]')].map(n => n.getAttribute('aria-label')) };
       });
       expect(box.left).toBe(0);
       expect(box.right).toBe(0);
       expect(box.previous).toContain(`${side} line 3`);
+      expect(box.colors).toEqual(box.expected);
+      await expect(thread).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       await expect(thread.locator('.discussion-anchor')).toBeHidden();
       await expect(thread.locator('.avatar')).toHaveText('A');
       await expect(thread.locator('time')).toHaveAttribute('data-relative-time', '');
