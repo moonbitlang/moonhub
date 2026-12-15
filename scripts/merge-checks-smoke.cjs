@@ -6,7 +6,7 @@ const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(__dirname, '../js')] }));
 
@@ -14,8 +14,8 @@ const root = path.resolve(__dirname, '..');
 const output = path.join(root, '_build/merge-checks-smoke');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-merge-checks-'));
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
-const database = path.join(temp, 'moonhub.db');
-const env = { ...process.env, DB_PATH: database, MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
+const database = createTestDatabase();
+const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: database, MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
 const password = randomBytes(24).toString('hex');
 const provider = randomBytes(32).toString('hex');
 const moonbitVersion = process.env.MOONHUB_SMOKE_MOONBIT_VERSION || '';
@@ -33,7 +33,7 @@ async function until(f, message) {
 }
 
 function query(sql, ...params) {
-  const db = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
+  const db = new PostgresFixture(database);
   try { return db.prepare(sql).all(...params); } finally { db.close(); }
 }
 

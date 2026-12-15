@@ -1,3 +1,4 @@
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -13,7 +14,7 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-deploy-keys-'));
 const output = path.join(root, '_build', docker ? 'deploy-keys-docker' : 'deploy-keys-smoke');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const password = randomBytes(24).toString('hex');
-const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'),
+const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: docker ? undefined : createTestDatabase({ previewDir: temp }),
   MOONHUB_REPO_ROOT: path.join(temp, 'repos'), MOONHUB_HOOKS_PATH: path.join(temp, 'hooks'),
   MOONHUB_BIN: binary, MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
   MOONHUB_SMOKE_SECRET: path.join(temp, 'password'), MOONHUB_SSH_IMPORT_DIR: path.join(temp, 'imports') };
@@ -33,8 +34,12 @@ const cli = (args, input) => docker
   : run(binary, args, { input });
 function query(sql) {
   if (docker) return JSON.parse(dc(['exec', '-T', '--user', 'git', 'web', 'node', '--no-warnings', '-e',
-    'const db = new (require("node:sqlite").DatabaseSync)(process.env.DB_PATH); console.log(JSON.stringify(db.prepare(process.argv[1]).all())); db.close();', sql]));
-  const db = new (require('node:sqlite').DatabaseSync)(env.DB_PATH);
+    `const { openDeploymentPostgres } = require('/app/deploy/postgres-client.cjs');
+     openDeploymentPostgres(process.env.MOONHUB_POSTGRES_CONFIG, true).then(async db => {
+       try { console.log(JSON.stringify(await db.prepare(process.argv[1]).all())); }
+       finally { await db.close(); }
+     });`, sql]));
+  const db = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
   try { return db.prepare(sql).all(); } finally { db.close(); }
 }
 async function request(route, fields) {
@@ -49,6 +54,7 @@ async function start() {
   for (const dir of ['repos', 'hooks', 'imports']) fs.mkdirSync(path.join(temp, dir));
   fs.writeFileSync(env.MOONHUB_SMOKE_SECRET, password, { mode: 0o600 });
   if (docker) {
+    env.MOONHUB_POSTGRES_CONFIG_DIR = require('./fixtures/docker-postgres.cjs').postgresDirectory(temp);
     composeStarted = true;
     dc(['up', '--no-build', '-d', '--wait', '--wait-timeout', '180']);
     base = 'http://' + dc(['port', 'web', '8080']);
@@ -132,6 +138,7 @@ async function main() {
   cli(['repo-create', 'root/other', '--visibility', 'public']);
   for (const name of ['user', 'deploy', 'other']) run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path.join(temp, name)]);
   const userKey = cli(['ssh-key-add', 'root'], fs.readFileSync(path.join(temp, 'user.pub'))).split('\t')[0];
+  assert.equal(query('SELECT last_used_at FROM ssh_key')[0].last_used_at, null);
   const url = name => docker ? `ssh://git@127.0.0.1:${sshPort}/root/${name}.git` : `test-host:/root/${name}.git`;
   const source = path.join(temp, 'source');
   fs.mkdirSync(source);
@@ -152,6 +159,11 @@ async function main() {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  const lastUsed = page.locator('.ssh-key-metadata dt:text-is("Last used") + dd time');
+  const userUsed = query('SELECT last_used_at FROM ssh_key')[0].last_used_at;
+  assert.ok(userUsed);
+  await page.goto(base + '/-/settings/ssh-keys');
+  assert.equal(await lastUsed.getAttribute('datetime'), userUsed.replace(' ', 'T') + 'Z');
   const route = '/root/demo/settings/deploy-keys';
   await page.goto(base + route);
   await page.getByText('No deploy keys.', { exact: true }).waitFor();
@@ -178,10 +190,12 @@ async function main() {
   assert.deepEqual(fs.readFileSync(path.join(temp, 'clone/binary')), fs.readFileSync(path.join(source, 'binary')));
   git(['fetch', 'origin'], 'deploy', credential, path.join(temp, 'clone'));
   git(['pull', '--ff-only'], 'deploy', credential, path.join(temp, 'clone'));
-  assert.ok(query('SELECT last_used_at FROM repository_deploy_key')[0].last_used_at);
+  const deployUsed = query('SELECT last_used_at FROM repository_deploy_key')[0].last_used_at;
+  assert.ok(deployUsed);
   denied(() => git(['push', url('demo'), 'HEAD:denied'], 'deploy', credential), 'read-only push succeeded');
   denied(() => git(['ls-remote', url('other')], 'deploy', credential), 'read key escaped repository');
   await page.reload();
+  assert.equal(await lastUsed.getAttribute('datetime'), deployUsed.replace(' ', 'T') + 'Z');
   await capture(page, 'read-only');
   await page.getByRole('link', { name: /^Edit access for/ }).click();
   await page.getByLabel('Allow write access').check();

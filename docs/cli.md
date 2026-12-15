@@ -741,7 +741,7 @@ node scripts/cli-smoke.cjs
 The smoke uses a disposable local service, repository/database, private token
 files and a file mail outbox. It tests real CLI login, token revocation, MR/Issue
 mutations, review/merge permissions, CI controls and Inbox, and captures desktop
-and mobile token settings. It requires Node with `node:sqlite` and Playwright in
+and mobile token settings. It requires Node with the PostgreSQL test configuration and Playwright in
 the project’s `js` dependencies. Evidence remains under `_build/cli-smoke`; it never uses
 production accounts or runs submitted workflow scripts.
 

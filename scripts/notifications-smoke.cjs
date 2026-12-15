@@ -7,23 +7,24 @@ const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { chromium } = require('playwright');
+const { fillMarkdown } = require('./markdown-browser-helpers.cjs');
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, '_build/notifications-smoke');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-notifications-'));
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
-const database = path.join(temp, 'moonhub.db');
+const database = createTestDatabase();
 const password = randomBytes(24).toString('hex');
-const env = { ...process.env, DB_PATH: database, MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
+const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: database, MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
 let server, browser;
 async function until(f, message) {
   for (let i = 0; i < 150; i++) { const result = await f(); if (result) return result; await new Promise(r => setTimeout(r, 100)); }
   throw new Error(message);
 }
 function query(sql) {
-  const db = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
+  const db = new PostgresFixture(database);
   try { return db.prepare(sql).all(); } finally { db.close(); }
 }
 async function main() {
@@ -49,9 +50,9 @@ async function main() {
   await form('/-/login', { name_key: 'root', password });
   await form('/-/change-password', { new_password: password, confirm_password: password });
   execFileSync(binary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
-  const db = new DatabaseSync(database, { timeout: 5000 });
+  const db = new PostgresFixture(database);
   db.exec(`INSERT INTO "user"(name_key, display_name, password_hash, email) SELECT 'reviewer', 'Reviewer', password_hash, 'reviewer@example.invalid' FROM "user" WHERE name_key = 'root';
-    INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';`);
+    INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t CROSS JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';`);
   db.close();
   const git = (args, input) => execFileSync('git', ['--git-dir=' + path.join(temp, 'repos/root/demo.git'), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { input, encoding: 'utf8' }).trim();
   const blob = text => git(['hash-object', '-w', '--stdin'], text);
@@ -89,23 +90,40 @@ async function main() {
   await reviewer.getByRole('button', { name: 'Sign in', exact: true }).click();
   await reviewer.waitForURL(base + '/');
   await reviewer.goto(base + '/-/notifications');
-  await reviewer.getByRole('button', { name: 'Read and open', exact: true }).waitFor();
+  await reviewer.getByRole('button', { name: 'Mark read', exact: true }).waitFor();
   await reviewer.screenshot({ path: path.join(output, 'inbox-desktop.png'), fullPage: true });
   for (const [name, targetPage] of [['review', page], ['inbox', reviewer]]) {
     await targetPage.setViewportSize({ width: 390, height: 844 });
-    await targetPage.waitForFunction(() => document.querySelector('#app-sidebar').getBoundingClientRect().right <= 1);
+    await targetPage.waitForFunction(() => {
+      const sidebar = document.querySelector('#app-sidebar');
+      return !sidebar || getComputedStyle(sidebar).visibility === 'hidden';
+    });
     await targetPage.evaluate(() => scrollTo(0, 0));
     assert.ok(await targetPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ' overflows mobile');
     await targetPage.screenshot({ path: path.join(output, name + '-mobile.png'), fullPage: true });
   }
-  await reviewer.getByRole('button', { name: 'Read and open', exact: true }).click();
+  await reviewer.getByRole('button', { name: 'Mark read', exact: true }).click();
+  await reviewer.getByRole('heading', { name: "You're caught up" }).waitFor();
+  await reviewer.getByRole('link', { name: 'All notifications' }).click();
+  await reviewer.locator('.inbox-history summary').click();
+  await reviewer.getByRole('link', { name: 'Review requested', exact: true }).click();
   await reviewer.waitForURL(mrUrl + '?version=1');
-  await reviewer.locator('select[name=decision]').selectOption('changes_requested');
-  await reviewer.locator('textarea[name=body]').fill('Please cover the new-version notification path.');
-  await Promise.all([reviewer.waitForURL(mrUrl), reviewer.getByRole('button', { name: 'Submit review', exact: true }).click()]);
+  async function submitReview(decision, body) {
+    await reviewer.getByRole('link', { name: /^Files changed/ }).click();
+    await reviewer.locator('.workspace-toolbar [data-review-open]').click();
+    const dialog = reviewer.getByRole('dialog', { name: 'Review changes', exact: true });
+    await dialog.getByRole('combobox', { name: 'Review', exact: true }).selectOption(decision);
+    if (body) await fillMarkdown(dialog.locator('textarea[name=body]'), body);
+    await Promise.all([
+      reviewer.waitForResponse(response => response.request().method() === 'POST' && response.url().startsWith(mrUrl + '/review?')),
+      dialog.getByRole('button', { name: 'Submit review', exact: true }).click(),
+    ]);
+  }
+  await submitReview('changes_requested', 'Please cover the new-version notification path.');
   await page.goto(base + '/-/notifications');
   assert.equal(query('SELECT decision FROM merge_review')[0]?.decision, 'changes_requested');
   assert.ok(query("SELECT * FROM collaboration_notification_visible WHERE kind = 'changes_requested'").length > 0, JSON.stringify(query('SELECT * FROM collaboration_event')));
+  await page.locator('.inbox-history summary').click();
   await page.screenshot({ path: path.join(output, 'author-updates.png'), fullPage: true });
   await page.getByText('Changes requested', { exact: false }).waitFor();
   const second = git(['commit-tree', tree('second\n'), '-p', first, '-m', 'Fix review']);
@@ -113,12 +131,12 @@ async function main() {
   await reconcileMergeVersion(database, 1, 2);
   await reviewer.goto(base + '/-/notifications?filter=reviews');
   await reviewer.getByRole('link', { name: 'Make repository notifications useful for every reviewer', exact: true }).click();
-  await reviewer.locator('select[name=decision]').selectOption('approved');
-  await Promise.all([reviewer.waitForURL(mrUrl), reviewer.getByRole('button', { name: 'Submit review', exact: true }).click()]);
+  await submitReview('approved');
   await page.goto(mrUrl);
   await page.getByRole('button', { name: 'Merge pull request', exact: true }).click();
   await until(() => query('SELECT status FROM merge_request')[0].status === 'merged', 'merge did not complete');
   await reviewer.goto(base + '/-/notifications');
+  await reviewer.locator('.inbox-history summary').click();
   await reviewer.getByText('Merge request merged', { exact: false }).waitFor();
   assert.deepEqual(errors, []);
   fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify({ status: 'passed', cases: ['request review', 'read and open', 'changes requested', 'background version refresh', 'review approved', 'merge notification', 'desktop/mobile layout'], pageErrors: errors }, null, 2));

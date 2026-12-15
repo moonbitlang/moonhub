@@ -184,7 +184,7 @@ format and package succeeded, and checkout post removed its temporary extraheade
 ### OpenSeek CLI release build
 
 Build the Ubuntu 22.04 x64 runner image from the same checkout. The opt-in smoke
-uses Docker with `linux/amd64` support, Node with `node:sqlite`, Git, `tar`,
+uses Docker with `linux/amd64` support, Node with the PostgreSQL test configuration, Git, `tar`,
 `unzip`, and network access for the pinned workflow's actions and dependencies.
 
 ```sh

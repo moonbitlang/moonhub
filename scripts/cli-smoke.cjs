@@ -7,7 +7,7 @@ const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { fillMarkdown, pressMarkdown } = require('./markdown-browser-helpers.cjs');
 const root = path.resolve(__dirname, '..');
@@ -16,11 +16,11 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-cli-'));
 const serverBinary = process.env.MOONHUB_SERVER_BINARY || process.env.MOONHUB_BINARY ||
   path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const binary = path.join(root, '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe');
-const database = path.join(temp, 'moonhub.db');
+const database = createTestDatabase();
 const password = randomBytes(24).toString('hex');
 const env = {
   ...process.env,
-  DB_PATH: database,
+  MOONHUB_POSTGRES_CONFIG: database,
   MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
   MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
   MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER ||
@@ -34,7 +34,7 @@ async function until(f, message) {
   throw new Error(message);
 }
 function query(sql) {
-  const db = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
+  const db = new PostgresFixture(database);
   try { return db.prepare(sql).all(); } finally { db.close(); }
 }
 async function main() {
@@ -62,9 +62,9 @@ async function main() {
   await form('/-/login', { name_key: 'root', password });
   await form('/-/change-password', { new_password: password, confirm_password: password });
   execFileSync(serverBinary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
-  const db = new DatabaseSync(database, { timeout: 5000 });
+  const db = new PostgresFixture(database);
   db.exec(`INSERT INTO "user"(name_key, display_name, password_hash) SELECT 'reviewer', 'Reviewer', password_hash FROM "user" WHERE name_key = 'root';
-    INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';
+    INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t CROSS JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';
     UPDATE repository SET default_branch = 'main' WHERE name = 'demo' AND team_id = (SELECT id FROM team WHERE name_key = 'root');`);
   db.close();
   async function tokenFile(permission, name) {

@@ -75,7 +75,8 @@ boundary and development workflow.
 
 ## Docker and Git access
 
-Run the Web and Git-over-SSH services with Docker Compose. The Web service
+Set `MOONHUB_POSTGRES_CONFIG_DIR` to a private directory containing
+[`postgres.json`](db/postgres/README.md) for both Web and Git-over-SSH in Compose. The Web service
 also serves Git Smart HTTP behind the TLS proxy. See
 [Docker deployment](deploy/README.md) for bootstrap secrets, key registration,
 repository creation/import, persistence, and the end-to-end smoke test.
@@ -175,6 +176,10 @@ merge assertions. The reader-lock acceptance changes were validated with Git 2.4
 
 ### Native Development
 
+Server tests require a [disposable PostgreSQL database](db/postgres/README.md#tests)
+and an absolute `MOONHUB_TEST_POSTGRES_CONFIG` path. Install Node database
+dependencies with `npm ci --prefix deploy` before self-check or browser tests.
+
 The current compiler pin supports ordinary native debug builds and tests.
 MoonBit schedules test executables using the CPU capacity available to the
 process. `--strip` is optional and removes source-level debugger information
@@ -185,7 +190,7 @@ local resource/performance setting. The build outputs were placed in separate
 temporary target directories.
 
 ```sh
-moon -C moonhub_server build
+moon -C moonhub_server build . cmd/moonhub-diff-worker
 node scripts/test-module.cjs moonhub_server
 moon -C moonhub build --target wasm cmd/moonhub
 moon -C moonhub_runner build cmd/moonhub-runner
@@ -193,19 +198,16 @@ moon -C moonhub_runner build cmd/moonhub-runner
 
 ### Local Server
 
-The server uses SQLite by default. Copy the example environment file before
-starting the server:
+The server requires PostgreSQL 16 or later. Create a dedicated database and
+[configure the connection](db/postgres/README.md) before starting the server.
 
 ```sh
-cp .env.example .env
-# Edit DB_PATH in .env if you want to store the database elsewhere.
+export MOONHUB_POSTGRES_CONFIG=/absolute/path/to/postgres.json
 ```
 
-The server initializes an empty SQLite database from the schema 38 baseline on
-first start, then applies incremental migrations. Existing databases must be at
-least schema 38; older databases and backups need a historical MoonHub release
-to upgrade them first. See
-[database initialization and upgrades](db/README.md).
+Web initializes an empty database on first start and automatically upgrades
+supported versions to schema 77. Read the [backup and upgrade
+instructions](db/README.md) before starting a new release.
 
 Use the tracked test fixture under `testdata/repos`:
 
@@ -313,7 +315,7 @@ password field blank when saving changes.
 Saved settings take effect for subsequent deliveries without restarting the
 server. `MAIL_TRANSPORT` and `SMTP_*` environment variables are no longer read;
 existing deployments must enter their SMTP settings in the web UI after
-upgrading. Until then, delivery defaults to the file outbox. Protect the SQLite
+upgrading. Until then, delivery defaults to the file outbox. Protect the PostgreSQL
 database and its backups: SMTP credentials are stored as plaintext, not hashed,
 because the mail worker needs them for authentication.
 

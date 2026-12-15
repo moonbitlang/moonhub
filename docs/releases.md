@@ -51,8 +51,7 @@ It does not apply a time-based expiry to published assets.
 
 Schema 040 also stores live job API grants, immutable run display titles and
 opt-in schedule configuration. Upgrade Web, SSH, controllers and runners together.
-Database rollback requires the matching backup; do not downgrade the binary
-against schema 040. Local volume backups cover the database and default fs root;
+Rollback requires a PostgreSQL backup consistent with the default fs volume.
 S3 objects require an independent recovery policy coordinated with database
 backup retention. Existing deployment identity isolation remains unchanged.
 

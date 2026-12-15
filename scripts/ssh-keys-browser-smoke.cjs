@@ -1,3 +1,4 @@
+const { createTestDatabase } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -82,7 +83,7 @@ async function main() {
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   const port = await availablePort();
   const url = `http://127.0.0.1:${port}`;
-  const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'),
+  const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: createTestDatabase({ previewDir: temp }),
     MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
   delete env.MOONHUB_ROOT_PASSWORD;
   delete env.MOONHUB_ROOT_PASSWORD_FILE;

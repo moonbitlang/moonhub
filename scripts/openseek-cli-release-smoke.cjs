@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { pipeline } = require('node:stream/promises');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -30,8 +30,8 @@ async function main(source, image) {
   fs.accessSync(diffWorker, fs.constants.X_OK);
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-cli-release-')));
   const repos = path.join(directory, 'repos');
-  const database = path.join(directory, 'moonhub.db');
-  const env = { PATH: process.env.PATH, DB_PATH: database, MAIL_OUTBOX_DIR: path.join(directory, 'mail'),
+  const database = createTestDatabase();
+  const env = { PATH: process.env.PATH, MOONHUB_POSTGRES_CONFIG: database, MAIL_OUTBOX_DIR: path.join(directory, 'mail'),
     MOONHUB_DIFF_WORKER: diffWorker };
   const container = path.basename(directory).toLowerCase();
   const cli = args => execFileSync(binary, args, { cwd: directory, env, encoding: 'utf8', timeout: 30000 });
@@ -137,7 +137,7 @@ async function main(source, image) {
       token: execute, body: { branch: 'main', workflow, jobs: [jobKey] },
     })).json();
     assert.equal(run.commit_sha, sha);
-    const db = new DatabaseSync(database, { readOnly: true });
+    const db = new PostgresFixture(database);
     try {
       const snapshot = db.prepare('SELECT workflow_source, definition_json FROM pipeline_run').get();
       assert.equal(snapshot.workflow_source, original);

@@ -27,7 +27,7 @@ manager its authorizing owner. The worker rechecks that owner's active account
 and manager role immediately before transmission. Revoked ownership cancels queued
 deliveries. Another manager can save the hook to take ownership.
 
-The sender needs the signing secret, so it is stored in SQLite, like SMTP
+The sender needs the signing secret, so it is stored in PostgreSQL, like SMTP
 credentials. Protect the database and backups as secrets. Endpoint URLs must not
 contain credentials. Avoid query-string secrets: URLs are visible to managers.
 
@@ -49,7 +49,7 @@ Gitea/GitHub webhook compatibility.
 | workflow_run | Run creation and real state/conclusion changes, including completion; includes run number, workflow path, branch and pinned SHA. |
 | ping | Explicit test event, sent only to the selected hook. |
 
-Business events and delivery fan-out commit in the same SQLite transaction as the
+Business events and delivery fan-out commit in the same PostgreSQL transaction as the
 source activity. Payloads retain event-time data. Subscription choices apply at
 event creation. Retries can cause separate events to arrive out of commit order.
 Comment delete/restore and review-request removal are not separate events in v1.
@@ -61,7 +61,7 @@ User push senders identify type user, ID and username. Direct filesystem ref
 edits outside MoonHub are not a supported event source.
 
 Git reference-transaction hooks persist prepared intents before Git commits.
-Committed updates produce one event. After a crash between Git and SQLite,
+Committed updates produce one event. After a crash between Git and PostgreSQL,
 recovery checks the actual ref under the repository write lock before publishing.
 Ambiguous state requires operator inspection before another managed write. The
 committed phase and recovery use the same deduplication identity. Background
@@ -152,8 +152,7 @@ API prefix: /-/api/v1/repos/:owner/:repo/hooks
 
 The baseline schema includes webhook storage and event projections. Upgrade Web
 and SSH together; SSH hooks record push intents. Back up and restore matching
-SQLite and repository data before rollback. Older databases must first reach
-schema 38 using a historical release; see [database
+PostgreSQL and repository data before rollback. See [database
 compatibility](../db/README.md).
 
 ~~~sh
@@ -167,7 +166,7 @@ moon -C moonhub_server build --strip
 node scripts/webhooks-smoke.cjs
 ~~~
 
-The smoke requires Node with node:sqlite, Playwright/Chromium and Git. It creates
+The smoke requires Node with the PostgreSQL test configuration, Playwright/Chromium and Git. It creates
 an isolated database, repository, session and HTTP receiver. It verifies exact
 signature bytes, CLI/stale versions, Issue events, prepared tag recovery,
 real receive-pack branch/tag creation and deletion, retry after server restart,

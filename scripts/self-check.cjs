@@ -149,7 +149,7 @@ async function main() {
     'scripts/resolve-dependencies-test.cjs', 'scripts/github-ci-test.cjs', 'scripts/setup-github-mirror-test.cjs',
     'scripts/development-ci-changes-test.cjs', 'scripts/linux-ci-smoke-test.cjs',
     'scripts/macos-guest-test.mjs', 'scripts/ssh-entrypoint-test.cjs']);
-  await run('Production deployment regression', process.execPath, ['--test', 'scripts/production-deploy-test.cjs', 'scripts/production-dind-test.cjs', 'scripts/github-deploy-test.cjs']);
+  await run('Production deployment regression', process.execPath, ['--test', 'scripts/production-deploy-test.cjs', 'scripts/production-dind-test.cjs', 'scripts/production-managed-dind-test.cjs', 'scripts/github-deploy-test.cjs'], 600000);
   await run('Storage SDK dependencies', 'npm', ['ci', '--prefix', 'moonhub_server/storage/s3', '--ignore-scripts', '--no-audit', '--no-fund']);
   await run('Storage SDK tests', process.execPath, ['--test', 'moonhub_server/storage/s3/backend.test.mjs']);
   await run('Action runtime dependencies', 'npm', ['ci', '--prefix', 'moonhub_runner_runtime/runner/actions', '--ignore-scripts', '--no-audit', '--no-fund']);

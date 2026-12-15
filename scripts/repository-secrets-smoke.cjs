@@ -1,4 +1,5 @@
 // Disposable local acceptance for secret CLI, browser forms and responsive layout.
+const { createTestDatabase } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -20,7 +21,7 @@ const env = {
   MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
   MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER ||
     path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
-  DB_PATH: path.join(temp, 'moonhub.db'),
+  MOONHUB_POSTGRES_CONFIG: createTestDatabase(),
   MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
   XDG_CONFIG_HOME: path.join(temp, 'config'),
   MOONHUB_SERVER: '',

@@ -3,7 +3,7 @@
 Artifacts and CI caches use a common object storage boundary. Deployments can
 select filesystem (`fs`) or Amazon S3 (`s3`) independently for each kind. Without
 configuration, both retain the historical repository-root filesystem layout.
-Git repositories, SQLite, issue attachments and container images are unchanged.
+Git repositories, PostgreSQL, issue attachments and container images are unchanged.
 
 ## Responsibilities
 
@@ -19,7 +19,7 @@ returned to clients, and runners receive no S3 credentials.
 flowchart LR
   Actions[Original Artifact / Cache Actions] --> HTTP[MoonHub HTTP adapter]
   HTTP --> Pipeline[Pipeline authorization and lifecycle]
-  Pipeline --> DB[(SQLite metadata and cleanup journal)]
+  Pipeline --> DB[(PostgreSQL metadata and cleanup journal)]
   Pipeline --> Storage[Object storage interface]
   Storage --> FS[Filesystem]
   Storage --> S3[Amazon S3]
@@ -164,7 +164,7 @@ track. Cache LRU, scope and logical quotas remain in Pipeline.
 
 ## Backups and verification
 
-Data-volume backups retain SQLite and fs data under `/data`; they do not copy S3
+Back up PostgreSQL separately from the fs data under `/data`. Volume backups exclude S3
 objects or filesystem roots outside that volume. The storage configuration mount
 is backed up, but role credentials and remote object recovery need deployment
 procedures. Restoring a database backup also requires its referenced blobs to

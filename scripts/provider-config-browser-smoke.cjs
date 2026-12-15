@@ -1,3 +1,4 @@
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -13,7 +14,7 @@ const output = path.join(root, '_build', 'provider-config-browser');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-provider-config-'));
 const password = randomBytes(24).toString('hex');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
-const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'), MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
+const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: createTestDatabase({ previewDir: temp }), MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
 let server, browser, controller, keep = false;
 let controllerOutput = '';
 
@@ -209,14 +210,15 @@ if (result !== null) console.log(JSON.stringify(result));
   assert.deepEqual(expanded.maxima, { 'local-on-demand': 6, 'local-spot': 6 });
   assert.equal(expanded.requested, 6, 'standby capacity was limited by the old ASG maximum');
   // Seed only this isolated test database; production identities are untouched.
-  execFileSync('python3', ['-c', `
-import sqlite3,sys,time
-db=sqlite3.connect(sys.argv[1]);now=int(time.time()*1000)
-provider=db.execute("SELECT id FROM pipeline_provider WHERE name='dind'").fetchone()[0]
-for key,state,draining in [('current-worker','ready',0),('draining-worker','ready',1),('old-failed-worker','failed',1),('stopped-worker','drained',1)]:
- db.execute("INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,draining,applied_revision,last_seen_ms,idle_since_ms) VALUES(?,?,?,?,?,2,?,?)",(provider,key,'fixture-'+key,state,draining,now,now))
-db.commit()
-`, env.DB_PATH]);
+  const db = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
+  try {
+    const { id } = db.prepare("SELECT id FROM pipeline_provider WHERE name='dind'").get();
+    const now = Date.now();
+    const insert = db.prepare('INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,draining,applied_revision,last_seen_ms,idle_since_ms) VALUES(?,?,?,?,?,2,?,?)');
+    for (const [key, state, draining] of [['current-worker','ready',0],['draining-worker','ready',1],['old-failed-worker','failed',1],['stopped-worker','drained',1]]) {
+      insert.run(id, key, 'fixture-' + key, state, draining, now, now);
+    }
+  } finally { db.close(); }
   await page.reload();
   const currentWorkers = page.locator('[data-current-workers]');
   const workerHistory = page.locator('.provider-worker-history');

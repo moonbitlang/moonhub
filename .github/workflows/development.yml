@@ -92,6 +92,10 @@ jobs:
         run: moon -C moonhub_server build --target native --strip --deny-warn cmd/moonhub-diff-worker
       - name: Build server executable for process-backed Web tests
         run: moon -C moonhub_server build --target native --strip --deny-warn .
+      - name: Start PostgreSQL for isolated test schemas
+        run: |
+          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+          bash scripts/start-test-postgres.sh
       - name: Test core Linux packages
         run: |
           moon -C moonhub_server test --target native --strip --deny-warn \
@@ -166,6 +170,10 @@ jobs:
         run: |
           moon update
           node scripts/resolve-dependencies.cjs
+      - name: Build browser assets for PostgreSQL Web tests
+        run: |
+          npm ci --prefix js --no-audit --no-fund
+          npm run build --prefix js
       - name: Test PostgreSQL backend
         env:
           MOONHUB_TEST_POSTGRES_VERSION: '18'

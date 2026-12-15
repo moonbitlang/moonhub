@@ -1,6 +1,8 @@
 .DS_Store
 .tmp/
 _build/
+*.db
+*.db-*
 postgres.json
 test-postgres.json
 target/

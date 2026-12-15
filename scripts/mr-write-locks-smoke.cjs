@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 
 const root = path.resolve(__dirname, '..');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
@@ -121,7 +121,7 @@ async function fixture(label, executable) {
   const password = randomBytes(24).toString('hex');
   fs.writeFileSync(passwordFile, password, { mode: 0o600 });
   const env = {
-    ...process.env, DB_PATH: path.join(temporary, 'moonhub.db'), MOONHUB_BIN: executable,
+    ...process.env, MOONHUB_POSTGRES_CONFIG: createTestDatabase(), MOONHUB_BIN: executable,
     MOONHUB_REPO_ROOT: repos, MOONHUB_HOOKS_PATH: hooks, MAIL_OUTBOX_DIR: path.join(temporary, 'mail'),
     MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
     GIT_SSH_VARIANT: 'simple',
@@ -132,7 +132,7 @@ async function fixture(label, executable) {
   }).trim();
   const git = (...args) => run('git', ['-C', checkout, ...args]);
   const db = f => {
-    const connection = new DatabaseSync(env.DB_PATH, { timeout: 5000 });
+    const connection = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
     try { return f(connection); } finally { connection.close(); }
   };
   const current = () => db(c => c.prepare('SELECT m.current_version AS version, v.source_sha AS sha FROM merge_request m JOIN merge_revision v ON v.merge_request_id=m.id AND v.version=m.current_version WHERE m.number=1').get());
@@ -226,7 +226,7 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
       csrf_token: csrf, title: 'Fixture comparison', source: 'feature', target: 'master', draft: 'on',
     });
     assert.equal(created.status, 303, web.output || created.body.slice(0, 500));
-    assert.deepEqual(current(), Object.assign(Object.create(null), { version: 1, sha: initial }));
+    assert.deepEqual(current(), { version: 1, sha: initial });
 
     if (measureBrowser) {
       const { chromium } = require(require.resolve('playwright', { paths: [path.join(root, 'js')] }));

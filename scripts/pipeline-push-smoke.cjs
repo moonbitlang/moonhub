@@ -1,3 +1,4 @@
+const { createTestDatabase } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -12,7 +13,7 @@ const output = path.join(root, '_build/pipeline-push-smoke');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-push-'));
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const password = randomBytes(24).toString('hex');
-const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'), MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
+const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: createTestDatabase({ previewDir: temp }), MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
   MOONHUB_BIN: binary, MOONHUB_HOOKS_PATH: path.join(temp, 'hooks'), MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
 let base, port, server, browser, keep = false, cookie;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));

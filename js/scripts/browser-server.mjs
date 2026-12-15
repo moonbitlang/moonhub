@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { createTestDatabase, PostgresFixture } from '../../scripts/fixtures/postgres.cjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = mkdtempSync(join(tmpdir(), 'moonhub-browser-'));
 const port = process.env.MOONHUB_BROWSER_PORT ?? '18092';
 const repos = join(directory, 'repos');
-const database = join(directory, 'browser.db');
+const database = createTestDatabase();
 let server;
 function cleanup() { rmSync(directory, { recursive: true, force: true }); }
 process.on('exit', cleanup);
@@ -226,7 +226,7 @@ try {
   server = spawn(join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe'), [repos,
     '--assets', join(root, 'assets'), '--host', '127.0.0.1', '--port', port,
     '--root-user', 'browser-root', '--root-password', 'browser-test-password'], {
-    cwd: directory, env: { ...process.env, MOONHUB_DIFF_WORKER: join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'), DB_PATH: database, MAIL_OUTBOX_DIR: join(directory, 'mail'), MOONHUB_SSH_PUBLIC_URL: 'ssh://git@ssh.example.test:2222', MOONHUB_GIT_HTTPS_ORIGIN: 'https://git.example.test' },
+    cwd: directory, env: { ...process.env, MOONHUB_DIFF_WORKER: join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'), MOONHUB_POSTGRES_CONFIG: database, MAIL_OUTBOX_DIR: join(directory, 'mail'), MOONHUB_SSH_PUBLIC_URL: 'ssh://git@ssh.example.test:2222', MOONHUB_GIT_HTTPS_ORIGIN: 'https://git.example.test' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.pipe(process.stderr);
@@ -243,16 +243,15 @@ try {
     await delay(100);
   }
   if (!ready) throw new Error('Browser fixture server did not start.');
-  const db = new DatabaseSync(database);
+  const db = new PostgresFixture(database);
   try {
-    db.exec('PRAGMA foreign_keys = ON');
     // Reuse the freshly generated bootstrap hash; tests log in via the real route.
     const { password_hash } = db.prepare('SELECT password_hash FROM invitation WHERE kind = ?').get('root');
-    db.prepare('INSERT INTO user (id, name_key, display_name, password_hash, is_site_admin) VALUES (1, ?, ?, ?, 1)').run('alice', 'Alice', password_hash);
-    db.prepare('INSERT INTO user (id, name_key, display_name, password_hash) VALUES (2, ?, ?, ?)').run('outsider', 'Outside user', password_hash);
-    db.exec(`INSERT INTO team (id, name_key, display_name, kind) VALUES (1, 'alice', 'Alice', 'personal');
+    db.prepare('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES (?, ?, ?, 1)').run('alice', 'Alice', password_hash);
+    db.prepare('INSERT INTO "user" (name_key, display_name, password_hash) VALUES (?, ?, ?)').run('outsider', 'Outside user', password_hash);
+    db.exec(`INSERT INTO team (name_key, display_name, kind) VALUES ('alice', 'Alice', 'personal');
       INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner');
-      INSERT INTO repository (id, team_id, name, visibility, default_branch) VALUES (1, 1, 'demo', 'private', 'master'), (2, 1, 'public', 'public', 'master'), (3, 1, 'empty', 'private', 'master');`);
+      INSERT INTO repository (team_id, name, visibility, default_branch) VALUES (1, 'demo', 'private', 'master'), (1, 'public', 'public', 'master'), (1, 'empty', 'private', 'master');`);
     db.exec(`INSERT INTO issue (repository_id, number, author_id, title) VALUES (2, 1, 1, 'Public issue');
       INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft) VALUES
         (2, 1, 1, 'Public pull request', 'feature/breadcrumbs', 'master', 0),

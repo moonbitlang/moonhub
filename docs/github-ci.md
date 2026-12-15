@@ -29,6 +29,10 @@ The gate also requires Playwright coverage for repository navigation. Web tests
 use built browser assets, and the repository and merge request route tests use
 the native diff worker. A new run for the same PR cancels its earlier run.
 
+Linux, frontend and deployment tests use disposable PostgreSQL 16 instances.
+Each test gets a separate schema. The focused PostgreSQL job also runs the
+migration, authentication and concurrency regressions on PostgreSQL 18.
+
 Development CI starts with `Detect changed areas`. Linux, PostgreSQL, frontend and
 managed-image jobs run only when their source areas changed. A `moon.mod` version-only
 bump skips those expensive jobs while `Development required` still reports a required

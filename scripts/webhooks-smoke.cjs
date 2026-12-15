@@ -7,7 +7,7 @@ const http = require('node:http');
 const { randomBytes, createHmac } = require('node:crypto');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const root = path.resolve(__dirname, '..');
 const { chromium } = require(path.join(root, 'js/node_modules/playwright'));
 const output = path.join(root, '_build/webhooks-smoke');
@@ -15,7 +15,7 @@ const review = path.join(root, '.impeccable/review/webhooks');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-webhooks-'));
 const client = path.join(root, '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
-const database = path.join(temp, 'moonhub.db');
+const database = createTestDatabase();
 const password = randomBytes(24).toString('hex');
 const secret = randomBytes(32).toString('hex');
 let server, browser, receiver;
@@ -27,7 +27,7 @@ const env = {
   MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
   MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER ||
     path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
-  DB_PATH: database,
+  MOONHUB_POSTGRES_CONFIG: database,
   MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
 };
 async function until(f, message) {
@@ -35,7 +35,7 @@ async function until(f, message) {
   throw new Error(message);
 }
 function sql(statement, ...params) {
-  const db = new DatabaseSync(database, { timeout: 5000 });
+  const db = new PostgresFixture(database);
   try { return db.prepare(statement).all(...params); } finally { db.close(); }
 }
 async function main() {

@@ -6,7 +6,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { spawn, execFileSync } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { chromium, request } = require('playwright');
 
 const repo = path.resolve(__dirname, '..');
@@ -17,6 +17,7 @@ const keep = process.env.MOONHUB_KEEP_PREVIEW === '1';
 const reuse = process.env.MOONHUB_REUSE_PREVIEW === '1' && fs.existsSync(metadata);
 const previous = reuse ? JSON.parse(fs.readFileSync(metadata, 'utf8')) : null;
 const data = previous?.data || fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ui-'));
+const database = reuse ? path.join(data, 'postgres.json') : createTestDatabase({ previewDir: data });
 const username = 'preview';
 const password = previous?.password || randomBytes(24).toString('base64url');
 let server, browser, url;
@@ -49,7 +50,7 @@ async function start() {
   const port = await availablePort();
   url = `http://127.0.0.1:${port}`;
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
-  const env = { ...process.env, DB_PATH: path.join(data, 'moonhub.db'), MAIL_OUTBOX_DIR: path.join(data, 'mail') };
+  const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: database, MAIL_OUTBOX_DIR: path.join(data, 'mail') };
   for (const key of ['MOONHUB_ROOT_PASSWORD', 'MOONHUB_ROOT_PASSWORD_FILE', 'MOONHUB_SSH_PUBLIC_URL', 'MOONHUB_SSH_INTERNAL_URL']) delete env[key];
   server = spawn(binary, [path.join(data, 'repos'), '--assets', path.join(repo, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', username, '--root-password-file', path.join(data, 'password')], { cwd: data, env, detached: true, stdio: ['ignore', log, log] });
   fs.closeSync(log);
@@ -75,7 +76,7 @@ async function seed() {
   git(['-C', work, 'config', 'user.name', 'Preview administrator']);
   git(['-C', work, 'config', 'user.email', 'preview@moonhub.test']);
   git(['-C', work, 'branch', '-M', 'main']);
-  for (const file of ['README.md', 'moon.mod', 'web/ui/navigation.mbt', 'web/views/namespaces/teams.mbt', 'domain/errors.mbt']) fs.copyFileSync(path.join(repo, file), path.join(work, path.basename(file)));
+  for (const file of ['README.md', 'moonhub_server/moon.mod', 'moonhub_server/web/ui/navigation.mbt', 'moonhub_server/web/views/namespaces/teams.mbt', 'moonhub_shared/domain/errors.mbt']) fs.copyFileSync(path.join(repo, file), path.join(work, path.basename(file)));
   fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
   fs.copyFileSync(path.join(repo, 'DESIGN.md'), path.join(work, 'docs', 'design.md'));
   git(['-C', work, 'add', '.']);
@@ -88,15 +89,14 @@ async function seed() {
   fs.mkdirSync(path.join(data, 'repos', 'moonhub'), { recursive: true });
   for (const name of ['moonhub', 'runtime', 'documentation', 'examples']) git(['clone', '--bare', '--quiet', '--no-hardlinks', work, path.join(data, 'repos', 'moonhub', `${name}.git`)]);
 
-  const db = new DatabaseSync(path.join(data, 'moonhub.db'));
-  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-  const admin = db.prepare('SELECT id,password_hash FROM user WHERE name_key=?').get(username);
+  const db = new PostgresFixture(database);
+  const admin = db.prepare('SELECT id,password_hash FROM "user" WHERE name_key=?').get(username);
   const team = db.prepare('SELECT id FROM team WHERE name_key=?').get('moonhub');
-  db.prepare('UPDATE user SET display_name=? WHERE id=?').run('Preview administrator', admin.id);
-  db.prepare('INSERT INTO user(name_key,display_name,email,password_hash) VALUES(?,?,?,?)').run('new_member', 'New Member', 'new-member@example.test', admin.password_hash);
+  db.prepare('UPDATE "user" SET display_name=? WHERE id=?').run('Preview administrator', admin.id);
+  db.prepare('INSERT INTO "user"(name_key,display_name,email,password_hash) VALUES(?,?,?,?)').run('new_member', 'New Member', 'new-member@example.test', admin.password_hash);
   const members = [['alex', 'Alex Chen', 'admin'], ['mina', 'Mina Park', 'member'], ['sam', 'Sam Rivera', 'member']];
   for (const [name, display, role] of members) {
-    const user = db.prepare('INSERT INTO user(name_key,display_name,email,password_hash) VALUES(?,?,?,?) RETURNING id').get(name, display, `${name}@example.test`, admin.password_hash);
+    const user = db.prepare('INSERT INTO "user"(name_key,display_name,email,password_hash) VALUES(?,?,?,?) RETURNING id').get(name, display, `${name}@example.test`, admin.password_hash);
     db.prepare('INSERT INTO team_member(team_id,user_id,role) VALUES(?,?,?)').run(team.id, user.id, role);
   }
   for (const [name, visibility] of [['moonhub', 'private'], ['runtime', 'public'], ['documentation', 'public'], ['examples', 'private']]) db.prepare('INSERT INTO repository(team_id,name,visibility) VALUES(?,?,?)').run(team.id, name, visibility);

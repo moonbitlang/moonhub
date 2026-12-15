@@ -1,7 +1,7 @@
 # Repository Collaboration
 
 Moonhub supports issues and merge requests within one repository. It uses the
-existing SQLite database and bare Git repositories. The Web and SSH processes
+existing PostgreSQL database and bare Git repositories. The Web and SSH processes
 never execute submitted code; optional MR checks use the separately provisioned
 Pipeline provider and Runner. Schema migrations are applied by Web at startup.
 Upgrade both Web and SSH to the same image.
@@ -243,7 +243,7 @@ Missing or non-executable hooks fail closed. Docker installs both automatically.
 
 Before modifying Git, the job records its actor, selected version and proposed
 commit. One Git ref transaction verifies the source, compares-and-swaps the
-target and creates a receipt under `refs/moonhub/merges/`. SQLite is then marked
+target and creates a receipt under `refs/moonhub/merges/`. PostgreSQL is then marked
 merged. On restart the receipt reconciles the job even if later pushes moved the
 target. A receipt mismatch fails closed for operator inspection. Stale refs,
 conflicts, deleted branches and revoked merge/review permissions fail without

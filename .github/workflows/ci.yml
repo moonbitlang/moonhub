@@ -51,6 +51,10 @@ jobs:
           const actual = execFileSync('moonc', ['-v'], { encoding: 'utf8' }).trim();
           assert.equal(actual.split(/\s/)[0], `v${process.env.MOONBIT_VERSION}`, actual);
           NODE
+      - name: Start PostgreSQL for isolated test schemas
+        run: |
+          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+          bash scripts/start-test-postgres.sh
       - name: Build and test MoonHub
         run: node scripts/self-check.cjs
 
@@ -273,6 +277,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
+      - name: Start PostgreSQL for isolated test schemas
+        run: |
+          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+          bash scripts/start-test-postgres.sh
       - name: Test build, deployment and Compose scripts
         run: |
           node --test \

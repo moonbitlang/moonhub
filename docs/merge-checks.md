@@ -199,7 +199,7 @@ New checkout assignments require matching provider and Runner images; see
 
 The baseline schema includes MRs, reviews, branch rules, Pipeline runs, opt-in
 requirements, versioned check state, and immutable run-to-check links. The
-latest linked run updates check status transactionally in SQLite. Upgrade Web
+latest linked run updates check status transactionally in PostgreSQL. Upgrade Web
 and SSH together because trusted push hooks consult the new policy. Back up the
 database and repositories together before upgrading; an older binary cannot open
 the upgraded schema. Rollback requires the matching backup, not just an older
@@ -217,7 +217,7 @@ node scripts/merge-checks-smoke.cjs
 MOONHUB_SMOKE_MOONBIT_VERSION=nightly node scripts/merge-checks-smoke.cjs
 ```
 
-The smoke requires Node with `node:sqlite`, Playwright/Chromium, Git, and a C
+The smoke requires Node with the PostgreSQL test configuration, Playwright/Chromium, Git, and a C
 compiler. It creates an isolated local database/repository and binds only to
 loopback. A real Runner executes only the script's trusted fixture using
 `--unsafe-local`; this is not a container-isolation acceptance test and must not

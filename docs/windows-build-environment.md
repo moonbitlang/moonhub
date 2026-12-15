@@ -154,7 +154,7 @@ upstream Actions.
 The opt-in Desktop acceptance requires building the native HTTP test host while
 the host compiler is available. The test serves the production coordinator,
 runner, Git Smart HTTP, Cache v2, Artifact v4 and Block Blob routes with a
-disposable SQLite database and private artifact directory. The original Desktop job
+disposable PostgreSQL database and private artifact directory. The original Desktop job
 runs as ContainerUser in a fresh volume. A second job in another fresh volume
 must restore both caches and download the packaged artifact, including runtime
 DLLs and the hidden MoonBit seed receipt. Both task reports and checkout post

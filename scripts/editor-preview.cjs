@@ -1,4 +1,5 @@
 // Local-only demo; account, database and Git repository are disposable.
+const { createTestDatabase } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -23,7 +24,7 @@ let started;
         await new Promise(resolve => setTimeout(resolve, 100));
       }
       const log = fs.openSync(path.join(directory, 'server.log'), 'a', 0o600);
-      const server = spawn(binary, [path.join(directory, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', new URL(state.base).port, '--root-user', state.username, '--root-password-file', path.join(directory, 'password')], { cwd: directory, env: { ...process.env, DB_PATH: path.join(directory, 'moonhub.db'), MAIL_OUTBOX_DIR: path.join(directory, 'mail') }, detached: true, stdio: ['ignore', log, log] });
+      const server = spawn(binary, [path.join(directory, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', new URL(state.base).port, '--root-user', state.username, '--root-password-file', path.join(directory, 'password')], { cwd: directory, env: { ...process.env, MOONHUB_POSTGRES_CONFIG: path.join(directory, 'postgres.json'), MAIL_OUTBOX_DIR: path.join(directory, 'mail') }, detached: true, stdio: ['ignore', log, log] });
       fs.closeSync(log); server.unref(); state.pid = server.pid;
       fs.writeFileSync(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 });
       let ready = false;
@@ -41,7 +42,7 @@ let started;
   const listener = net.createServer(); await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
   const port = listener.address().port; await new Promise(resolve => listener.close(resolve));
   const base = 'http://127.0.0.1:' + port;
-  const env = { ...process.env, DB_PATH: path.join(directory, 'moonhub.db'), MAIL_OUTBOX_DIR: path.join(directory, 'mail') };
+  const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: createTestDatabase({ previewDir: directory, keep: true }), MAIL_OUTBOX_DIR: path.join(directory, 'mail') };
   const log = fs.openSync(path.join(directory, 'server.log'), 'a', 0o600);
   const server = spawn(binary, [path.join(directory, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'preview', '--root-password-file', passwordFile], { cwd: directory, env, detached: true, stdio: ['ignore', log, log] });
   started = server;

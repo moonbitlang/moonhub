@@ -48,6 +48,15 @@ test('source areas select only their related jobs', () => {
   });
 });
 
+test('PostgreSQL fixture changes exercise the jobs that use them', () => {
+  assert.deepEqual(classifyChangedFiles(['scripts/start-test-postgres.sh']), {
+    linux: true, postgres: true, frontend: true, managedImages: false,
+  });
+  assert.deepEqual(classifyChangedFiles(['scripts/fixtures/postgres.cjs']), {
+    linux: true, postgres: false, frontend: true, managedImages: false,
+  });
+});
+
 test('server database changes run Linux and PostgreSQL', () => {
   assert.deepEqual(classifyChangedFiles(['moonhub_server/database/postgres.mbt']), {
     linux: true, postgres: true, frontend: false, managedImages: false,

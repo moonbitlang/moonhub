@@ -48,7 +48,7 @@ separate reminders. Obsolete check failures do not notify. Repeated refreshes,
 recovery and unchanged check results do not duplicate the same event.
 
 Notifications, source activity and optional mail queue entries commit in one
-SQLite transaction. The migration backfills subscriptions from existing authors,
+PostgreSQL transaction. The migration backfills subscriptions from existing authors,
 assignees and activity without replaying old events.
 
 All inbox queries, unread counts, notification actions and subscription changes
@@ -93,7 +93,7 @@ moon -C moonhub_server build --strip --deny-warn
 node scripts/notifications-smoke.cjs
 ```
 
-The browser smoke requires Node with `node:sqlite` and Playwright/Chromium in
+The browser smoke requires Node with the PostgreSQL test configuration and Playwright/Chromium in
 its module search path. It uses an isolated local database, fixture Git repository
 and file mail outbox. It verifies request → changes requested → push → background
 refresh → approval → merge, and captures desktop/mobile Inbox and MR pages under

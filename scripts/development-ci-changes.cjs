@@ -37,7 +37,7 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
   ];
   const postgresDirectories = ['moonhub_server/database/', 'database/', 'db/'];
   const frontendDirectories = ['moonhub_server/web/', 'js/', 'web/', 'assets/'];
-  const frontendWorkflow = ['.github/workflows/frontend-checks.yml'];
+  const frontendWorkflow = ['.github/workflows/frontend-checks.yml', 'scripts/fixtures/postgres.cjs', 'scripts/start-test-postgres.sh'];
   const managedImageDirectories = [
     'deploy/', 'moonhub_runner/', 'moonhub_runner_runtime/', 'moonhub_runner_protocol/', 'moonhub_shared/',
   ];
@@ -57,7 +57,7 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
     linux: moonModDependencyChange || hasMoonBitSource || hasUnclassifiedFile ||
       source.some(file => matchesPath(file, linuxDirectories, linuxRootFiles)),
     postgres: moonModDependencyChange || source.some(file =>
-      matchesPath(file, postgresDirectories, ['scripts/postgres-backend-test.sh'])),
+      matchesPath(file, postgresDirectories, ['scripts/postgres-backend-test.sh', 'scripts/start-test-postgres.sh'])),
     frontend: moonModDependencyChange || source.some(file =>
       matchesPath(file, frontendDirectories, frontendWorkflow)),
     managedImages: moonModDependencyChange || source.some(file =>

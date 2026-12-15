@@ -246,7 +246,7 @@ Pending cross-chunk context is bounded by mask lengths rather than by an entire
 chain of overlaps, so repeated prefixes cannot cause quadratic rescanning.
 
 The baseline schema stores secret values and temporary delivery records in
-SQLite without application-level encryption, consistent with other recoverable
+PostgreSQL without application-level encryption, consistent with other recoverable
 integration credentials. Protect the database, WAL and backups as credentials.
 Upgrade matching server and Runner components before scheduling secret jobs;
 initialization creates no production credentials.
@@ -381,9 +381,9 @@ snapshot.
 
 The repository's existing cross-process write lock coordinates run creation.
 Source is pinned under a random `refs/moonhub/pipelines/<token>` ref **before**
-the SQLite transaction commits. The existing SSH `transfer.hideRefs` policy
+the PostgreSQL transaction commits. The existing SSH `transfer.hideRefs` policy
 already hides this namespace. Expected failures remove the pin and roll back
-all rows. A crash between Git and SQLite may leave an orphan pin; it cannot leave
+all rows. A crash between Git and PostgreSQL may leave an orphan pin; it cannot leave
 a committed run relying solely on a movable branch. Run pins have no automatic
 retention policy; do not confuse task-container/workspace cleanup with deletion
 of retained Git snapshots.
@@ -507,7 +507,7 @@ return a generic 500 response.
 
 ### State, Cancellation and Recovery
 
-Claims are serialized with SQLite `BEGIN IMMEDIATE`, recheck current actor and
+Claims take the PostgreSQL advisory lock, recheck current actor and
 repository permissions, match labels, and atomically allocate a leased attempt.
 Start is idempotent and records the fixed job deadline once. Leases last at most
 60 seconds; running heartbeats renew up to the job deadline. Leased-but-not-started
@@ -583,7 +583,7 @@ the same output area.
 Search and error-keyword navigation scroll the page to real matching output;
 the explicit Follow control keeps the end visible. Polling preserves the page's
 reading position when Follow is off. No log contents or UI state are stored in
-browser storage. Persistence uses SQLite. Retention policy and external storage
+browser storage. Persistence uses PostgreSQL. Retention policy and external storage
 are not implemented. The enhanced view
 bounds a running/search window to 5,000 lines; search covers loaded output, and Copy and
 Download include all loaded output for the selected step(s).

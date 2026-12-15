@@ -126,7 +126,7 @@ MOONHUB_SMOKE_DOCKER=1 MOONHUB_IMAGE=moonhub:local node scripts/deploy-keys-smok
 bash scripts/docker-smoke.sh
 ```
 
-The focused smoke requires Node 22.13+ (built-in SQLite), Playwright/Chromium and
+The focused smoke requires Node 24 with the PostgreSQL test configuration, Playwright/Chromium and
 Git/OpenSSH. Its default mode uses real Git upload/receive-pack and trusted hooks
 with a local SSH connection adapter. Its Docker mode requires a current image
 (build with `deploy/deploy.sh build`) and exercises real OpenSSH authentication,

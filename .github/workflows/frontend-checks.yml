@@ -62,6 +62,10 @@ jobs:
         run: npm run check --prefix js
       - name: Build browser fixture server and diff worker
         run: moon -C moonhub_server build --target native --strip --deny-warn . cmd/moonhub-diff-worker
+      - name: Start PostgreSQL for isolated test schemas
+        run: |
+          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+          bash scripts/start-test-postgres.sh
       - name: Test browser interactions
         env:
           REPOSITORY_NAVIGATION_ONLY: ${{ inputs.repository-navigation-only }}

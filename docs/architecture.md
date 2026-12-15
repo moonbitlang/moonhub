@@ -24,7 +24,7 @@ executable. The CLI does not depend on server or runner modules.
 | `config` | Environment loading and primitive configuration parsing |
 | `releases` | Repository versions, immutable published assets, fs/S3 locations and cleanup journals; no Pipeline or Web dependency |
 | `storage` | Backend-neutral object storage, filesystem and S3 adapters, bounded streams and integrity checks; no business, database or Web dependency |
-| `database` | SQLite connection/transaction adapter, schema initialization and migrations |
+| `database` | PostgreSQL connection/transaction adapter, schema initialization and migrations |
 | `filelock` | Ownership of open lock files, shared/exclusive acquisition, timeout/cancellation cleanup and explicit idempotent release; only async filesystem dependencies |
 | `gitops` | Git reads, bounded merge operations, revision parsing and safe lock paths with repository timeout policy |
 | `git_transport` | Shared Git process protections, receive hook input, and authenticated user HTTP receive hooks |
@@ -97,7 +97,7 @@ creation and editing pages live together. Repository browsing and management
 share one page package. `views` means the entire page feature, not only its HTML
 template. Business services remain outside `web/`.
 
-The schema 38 baseline and future SQL migrations live in `db/`; they are
+The PostgreSQL schema and incremental SQL migrations live in `db/`; they are
 deployment data, not a MoonBit package. Run commands from the module root so
 schema and fixture paths resolve. See [database
 initialization](../db/README.md).
@@ -166,7 +166,7 @@ check records and the merge gate; it does not import Pipeline or the workflow
 parser. Pipeline prepares workflows from saved revisions and publishes eligible
 immutable merged-tree runs under the repository write lock. The schema links
 each run to its check and propagates the latest linked run's state
-transactionally through a SQLite trigger. Web owns the check worker lifetime.
+transactionally through a PostgreSQL trigger. Web owns the check worker lifetime.
 The two feature page packages use business APIs and link to each other by URL,
 never importing one another. See [MR checks](merge-checks.md) for trust and
 lifecycle semantics.
@@ -283,7 +283,7 @@ management permissions, and uses the original ID for secret storage and audit
 records.
 Creation and import publication use the same name lock; imports transfer data
 in private staging, then verify the running job and staging token
-before publishing. Deletion reserves SQLite with `BEGIN IMMEDIATE`, rechecks
+before publishing. Deletion takes the PostgreSQL advisory lock, rechecks
 identity, access and busy resources, and atomically journals files with the
 cascading database deletion. Logical deletion does not wait for reader locks;
 its journal reserves the name until physical cleanup finishes. Git cleanup tries
@@ -338,7 +338,7 @@ Attachments, repository workers and the standalone provider use `filelock`
 directly, without adding Git or business dependencies to the provider. Early
 close followed by deferred close is supported, including SSH reader admission.
 
-A mirror worker selects an ID, locks it, claims it with `BEGIN IMMEDIATE`, and
+A mirror worker selects an ID, locks it, claims it under the advisory lock, and
 only then creates its data directory. A failed claim creates no data directory.
 Deletion holds only the repository lock and rejects a syncing mirror through
 its transactional busy check; it never waits for a mirror lock while holding
@@ -369,7 +369,7 @@ and errors, plus repeated close through aliases.
 
 The Linux self-check runs `node scripts/repository-deletion-smoke.cjs` after
 the native build. It uses separate Web and SSH processes, pipe/FD barriers and
-a disposable SQLite/Git fixture to verify parallel SSH reads, writes and secret
+a disposable PostgreSQL/Git fixture to verify parallel SSH reads, writes and secret
 saves during stalled reads, privatization, deletion cancellation, process reaping,
 idle/total timeouts, private replacement ref isolation and rejection of stale SSH
 readers and writers after a same-name rebuild. HTTP tests hold the last request body

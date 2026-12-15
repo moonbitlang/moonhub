@@ -7,7 +7,7 @@ const path = require('node:path');
 const net = require('node:net');
 const { createHash, randomBytes } = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 
 const root = path.resolve(__dirname, '..');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
@@ -16,7 +16,7 @@ const repos = path.join(temp, 'repos');
 const gitDir = path.join(repos, 'root/demo.git');
 const lockPath = path.join(repos, '.locks/repositories', createHash('sha256').update('root/demo').digest('hex') + '.lock');
 const password = randomBytes(24).toString('hex');
-const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'), MOONHUB_REPO_ROOT: repos,
+const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: createTestDatabase(), MOONHUB_REPO_ROOT: repos,
   MOONHUB_HOOKS_PATH: path.join(temp, 'hooks'), MOONHUB_BIN: binary, MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
   MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe') };
 const children = new Set();
@@ -51,7 +51,7 @@ function opened(pid, target) {
   }); } catch { return false; }
 }
 function db(f) {
-  const connection = new DatabaseSync(env.DB_PATH, { timeout: 5000 });
+  const connection = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
   try { return f(connection); } finally { connection.close(); }
 }
 async function request(route, fields) {
@@ -134,7 +134,7 @@ async function main() {
     stale.stdin.end();
     await until(() => opened(stale.pid, admission), 'old SSH request did not queue');
     db(c => {
-      c.exec('BEGIN IMMEDIATE');
+      c.exec('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
       c.prepare('DELETE FROM repository WHERE id=?').run(repoId());
       c.exec("INSERT INTO repository(team_id,name) SELECT id,'demo' FROM team WHERE name_key='root'; COMMIT");
     });

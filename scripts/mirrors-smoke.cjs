@@ -7,21 +7,21 @@ const http = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { DatabaseSync } = require('node:sqlite');
+const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const root = path.resolve(__dirname, '..');
 const { chromium } = require(path.join(root, 'js/node_modules/playwright'));
 const review = path.join(root, '_build/mirrors-smoke');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-mirrors-'));
 const binary = path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
-const database = path.join(temp, 'moonhub.db');
+const database = createTestDatabase();
 const password = randomBytes(24).toString('hex');
 let server, browser;
-const env = { ...process.env, DB_PATH: database, MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
+const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: database, MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
   MOONHUB_DIFF_WORKER: path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'), MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
   MOONHUB_MIRROR_SSH_COMMAND: path.join(temp, 'outbound-ssh'),
   MOONHUB_MIRROR_KEYSCAN: path.join(temp, 'keyscan') };
 function sql(statement, ...params) {
-  const db = new DatabaseSync(database, { timeout: 5000 });
+  const db = new PostgresFixture(database);
   try { return db.prepare(statement).all(...params); } finally { db.close(); }
 }
 async function until(check, message) {
