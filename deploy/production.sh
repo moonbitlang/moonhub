@@ -271,12 +271,6 @@ restore_provider() {
     if [ "$DIND_KEEP_PAUSED" = 1 ] && [ "$DIND_VERIFIED" = 0 ]; then
       states=$(jq --arg name "$DIND_NAME" '.providers |= map(select(.name != $name))' <<< "$states")
     fi
-    if [ "${1:-}" = handoff ] && [ "${MOONHUB_RUNNER_RELEASE_PREPARED:-}" = 1 ] && [ -f "$MOONHUB_RUNNER_RELEASE_STATE/pending.json" ]; then
-      # Leave release-managed ASGs paused across the Web cutover. The runner
-      # rollout resumes claims after the controllers apply the new versions.
-      states=$(jq --slurpfile journal "$MOONHUB_RUNNER_RELEASE_STATE/pending.json" \
-        '.providers |= map(select(.id as $id | all($journal[0].before[]; .id != $id)))' <<< "$states") || return 1
-    fi
     docker exec -i --user git "$PROJECT-web-1" node --no-warnings - restore "$states" < "$ROOT/deploy/production-provider-state.cjs" || return 1
   fi
   RESTORE_PROVIDER=0
@@ -372,20 +366,11 @@ upgrade() {
   web_deploy upgrade
   if [ "$unchanged" = 0 ]; then install_controller; fi
   install_dind
+  # Restore claims before starting an unchanged controller so its first sync
+  # does not retire the workers just because of the temporary deployment pause.
   start_dind
-  if [ "$unchanged" = 1 ]; then
-    if [ "${MOONHUB_RUNNER_RELEASE_PREPARED:-}" = 1 ]; then
-      systemctl start "$SERVICE"
-      restore_provider handoff
-    else
-      # Restore claims before starting an unchanged controller so its first
-      # sync does not retire workers because of the temporary deployment pause.
-      restore_provider
-      systemctl start "$SERVICE"
-    fi
-  else
-    restore_provider handoff
-  fi
+  restore_provider
+  if [ "$unchanged" = 1 ]; then systemctl start "$SERVICE"; fi
   RESTART_CONTROLLER=0
   if [ "$DIND_ENABLED" = 1 ]; then
     rm -f "$DIND_STATE/pending-release.json"

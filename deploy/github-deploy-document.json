@@ -14,12 +14,6 @@
       "default": "",
       "allowedPattern": "^([1-9][0-9]*-[1-9][0-9]*)?$",
       "interpolationType": "ENV_VAR"
-    },
-    "RunnerManifest": {
-      "type": "String",
-      "description": "SHA-256 of the approved per-pool AMI manifest",
-      "allowedPattern": "^[0-9a-f]{64}$",
-      "interpolationType": "ENV_VAR"
     }
   },
   "mainSteps": [
@@ -27,11 +21,11 @@
       "action": "aws:runShellScript",
       "name": "deploy",
       "inputs": {
-        "timeoutSeconds": "5400",
+        "timeoutSeconds": "3600",
         "runCommand": [
           "set -eu",
           "if [ -n \"${SSM_ImageSet:-}\" ]; then set -- \"$SSM_ImageSet\"; else set --; fi",
-          "/usr/local/sbin/moonhub-github-deploy --release --runner-manifest \"$SSM_RunnerManifest\" \"$SSM_Revision\" \"$@\""
+          "/usr/local/sbin/moonhub-github-deploy --release \"$SSM_Revision\" \"$@\""
         ]
       }
     }

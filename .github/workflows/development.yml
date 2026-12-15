@@ -102,9 +102,8 @@ jobs:
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
             scripts/development-ci-changes-test.cjs \
-            scripts/github-deploy-test.cjs scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \
+            scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
-          python3 scripts/runner-release-test.py
       - name: Test pipeline scheduling
         run: moon -C moonhub_server test --target native --strip --deny-warn pipeline pipeline/runtime
       - name: Install action runtime test dependencies

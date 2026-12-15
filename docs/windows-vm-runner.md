@@ -22,10 +22,6 @@ runner starts, remove staging and builder access material, and generalize the
 instance with EC2Launch Sysprep before creating an encrypted AMI. Never capture
 an enrolled worker or its job state.
 
-The managed production pool uses the [GitHub runner release](../deploy/runner-releases.md)
-to create AMIs and promote verified numeric template versions. Use the manual
-build instructions for a separate pool or for preparing a trusted baseline.
-
 Deploy `deploy/asg-vm-pool.yml` with the approved AMI and the required
 instance capacity. It creates a separate VPC without connections to production
 private networks, an HTTP and HTTPS egress security group with no inbound rules,

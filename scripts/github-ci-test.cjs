@@ -374,8 +374,6 @@ test('one approved job publishes tested images, verifies deployment and publishe
   assert.match(releaseWorkflow, /needs: candidate\n    uses: \.\/\.github\/workflows\/ci.yml/);
   assert.match(releaseWorkflow, /needs: \[candidate, checks\][\s\S]*environment: production\n    permissions:\n      actions: read\n      contents: write\n      id-token: write/);
   assert.match(releaseWorkflow, /github-release\.cjs begin[\s\S]*needs\.checks\.outputs\.image-artifact[\s\S]*sha256sum --check --strict[\s\S]*docker load[\s\S]*publish-release-images\.sh[\s\S]*github-deploy\.cjs[\s\S]*test "\$DEPLOYED" = true[\s\S]*mooncakes-release\.sh publish[\s\S]*github-release\.cjs finish/);
-  assert.match(releaseWorkflow, /environment: production[\s\S]*needs\.checks\.outputs\.windows-artifact[\s\S]*needs\.checks\.outputs\.windows-checksum[\s\S]*runner_release\.py build[\s\S]*RUNNER_MANIFEST_SHA:[\s\S]*github-deploy\.cjs/);
-  assert.equal((releaseWorkflow.match(/^    environment:/gm) || []).length, 1);
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}\n\s+run: node scripts\/github-release\.cjs begin/);
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*run: node scripts\/github-release\.cjs finish/);
   assert.doesNotMatch(releaseWorkflow + ci, /compare\/|branches\/development|continue-on-error/);

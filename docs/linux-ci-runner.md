@@ -48,11 +48,6 @@ encrypted root disk with DeleteOnTermination and no inbound management ports.
 Do not use the existing general worker instance profile or merely add new
 Ubuntu labels to a generic Debian image.
 
-The [GitHub runner release](../deploy/runner-releases.md) builds each managed
-pool's AMI from its clean base and installs the tested runner runtime while
-preserving the pool's toolchain image. The release changes the saved provider
-binding when the new AMI passes verification.
-
 ## Bootstrap and credentials
 
 1. The outside controller registers a new worker identity and creates a

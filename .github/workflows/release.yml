@@ -51,7 +51,7 @@ jobs:
     name: Publish to production
     needs: [candidate, checks]
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 120
     environment: production
     permissions:
       actions: read
@@ -110,46 +110,6 @@ jobs:
         if: steps.release.outputs.completed != 'true'
         with:
           unset-current-credentials: true
-          role-to-assume: ${{ vars.AWS_RUNNER_IMAGE_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-          role-session-name: moonhub-runner-images-${{ github.run_id }}
-          role-duration-seconds: 7200
-      - name: Find verified runner AMIs from a previous attempt
-        if: steps.release.outputs.completed != 'true'
-        id: saved-runners
-        env:
-          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
-        run: python3 deploy/runner_release.py find
-      - name: Require the tested Windows VM bundle
-        if: steps.release.outputs.completed != 'true' && steps.saved-runners.outputs.manifest == ''
-        env:
-          WINDOWS_ARTIFACT: ${{ needs.checks.outputs.windows-artifact }}
-          WINDOWS_CHECKSUM: ${{ needs.checks.outputs.windows-checksum }}
-        run: |
-          [[ "$WINDOWS_ARTIFACT" =~ ^[1-9][0-9]*$ && "$WINDOWS_CHECKSUM" =~ ^[0-9a-f]{64}$ ]] || {
-            printf 'Release CI did not provide the Windows Server 2025 artifact ID and checksum.\n' >&2
-            exit 1
-          }
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        if: steps.release.outputs.completed != 'true' && steps.saved-runners.outputs.manifest == ''
-        with:
-          artifact-ids: ${{ needs.checks.outputs.windows-artifact }}
-          path: ${{ runner.temp }}/tested-runners
-      - name: Build and cold-test runner AMIs
-        if: steps.release.outputs.completed != 'true' && steps.saved-runners.outputs.manifest == ''
-        id: runners
-        env:
-          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
-          WINDOWS_CHECKSUM: ${{ needs.checks.outputs.windows-checksum }}
-        run: |
-          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/tested-runners/linux"
-          python3 deploy/runner_release.py build \
-            --windows "$RUNNER_TEMP/tested-runners/windows-vm-runner.zip" \
-            --linux "$RUNNER_TEMP/tested-runners/linux" --checksum "$WINDOWS_CHECKSUM"
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: steps.release.outputs.completed != 'true'
-        with:
-          unset-current-credentials: true
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: moonhub-release-${{ github.run_id }}
@@ -161,14 +121,8 @@ jobs:
           MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
           MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
           MOONHUB_RELEASE: '1'
-          RUNNER_MANIFEST_SHA: ${{ steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest }}
           RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
-        run: |
-          [[ "$RUNNER_MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]] || {
-            printf 'No verified runner AMI manifest was produced.\n' >&2
-            exit 1
-          }
-          node scripts/github-deploy.cjs
+        run: node scripts/github-deploy.cjs
       - name: Require verified production health
         if: steps.release.outputs.completed != 'true'
         env:
