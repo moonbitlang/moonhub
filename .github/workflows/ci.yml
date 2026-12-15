@@ -14,6 +14,12 @@ on:
       image-checksum:
         description: SHA-256 checksum of the tested release image archive
         value: ${{ jobs.docker-ssh.outputs.image-checksum }}
+      windows-artifact:
+        description: Tested Windows Server 2025 VM bundle artifact ID
+        value: ${{ jobs.windows-runner.outputs.windows-artifact }}
+      windows-checksum:
+        description: SHA-256 checksum of the tested Windows VM bundle
+        value: ${{ jobs.windows-runner.outputs.windows-checksum }}
 
 permissions:
   contents: read
@@ -120,6 +126,9 @@ jobs:
         os: [windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    outputs:
+      windows-artifact: ${{ steps.upload-windows.outputs.artifact-id }}
+      windows-checksum: ${{ steps.pack-windows.outputs.checksum }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -167,12 +176,16 @@ jobs:
           node scripts/windows-provider-preflight-test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Windows 11 preflight regression failed' }
       - name: Package Windows VM runner
+        id: pack-windows
         if: matrix.os == 'windows-2025' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         shell: pwsh
         run: |
           tar.exe -a -cf windows-vm-runner.zip -C .tmp windows-runner
           if ($LASTEXITCODE -ne 0) { throw 'Windows VM bundle packaging failed' }
+          $checksum = (Get-FileHash windows-vm-runner.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "checksum=$checksum" >> $env:GITHUB_OUTPUT
       - name: Upload Windows VM runner
+        id: upload-windows
         if: matrix.os == 'windows-2025' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -288,6 +301,7 @@ jobs:
             scripts/production-managed-dind-test.cjs \
             scripts/shared-build-test.cjs \
             scripts/shared-host-test.cjs
+          python3 scripts/runner-release-test.py
       - name: Test pipeline Compose configuration
         run: node scripts/pipeline-deployment-smoke.cjs
 

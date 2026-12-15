@@ -3,9 +3,15 @@
 set -Eeuo pipefail
 umask 077
 release=false
+runner_manifest=''
 if [[ ${1:-} == --release ]]; then
   release=true
   shift
+fi
+if $release && [[ ${1:-} == --runner-manifest ]]; then
+  [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || { printf 'Invalid runner manifest checksum.\n' >&2; exit 2; }
+  runner_manifest=$2
+  shift 2
 fi
 [[ $# -ge 1 && $# -le 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { printf 'Expected a full commit SHA.\n' >&2; exit 2; }
 revision=$1
@@ -25,6 +31,15 @@ exec >"$log" 2>&1
 cd /srv/moonhub/source
 [ -z "$(git status --porcelain --untracked-files=normal)" ] || { printf 'Refusing dirty source checkout.\n' >&2; exit 1; }
 [ "$(git remote get-url origin)" = git@github.com:moonbitlang/moonhub.git ] || { printf 'Unexpected production origin.\n' >&2; exit 1; }
+set -a
+. deploy/production.env
+set +a
+export MOONHUB_RUNNER_RELEASE_STATE=${MOONHUB_RUNNER_RELEASE_STATE:-/var/lib/moonhub-runner/releases}
+pending=$MOONHUB_RUNNER_RELEASE_STATE/pending.json
+if [ -f "$pending" ] && { [ -z "$runner_manifest" ] || [ "$(jq -er .revision "$pending")" != "$revision" ]; }; then
+  printf 'Resume the pending runner release before changing the production checkout: %s\n' "$pending" >&2
+  exit 1
+fi
 export GIT_TERMINAL_PROMPT=0
 export GIT_SSH_COMMAND='ssh -F /dev/null -i /etc/moonhub/github_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/moonhub/github_known_hosts'
 if $release; then
@@ -55,9 +70,29 @@ else
   fi
   git merge --ff-only "$revision"
 fi
-set -a
-. deploy/production.env
-set +a
+
+apply_runner_release() {
+  if [ -n "$runner_manifest" ]; then
+    python3 deploy/production_runner_release.py apply "$revision" "$runner_manifest"
+    verify_deployment "$@"
+    printf 'MOONHUB_RUNNERS_OK:%s:%s\n' "$revision" "$runner_manifest"
+  fi
+}
+
+if [ -n "$runner_manifest" ]; then
+  if [ -z "${MOONHUB_AWS_REGION:-}" ]; then
+    printf 'Missing AWS region for the approved runner release.\n' >&2
+    exit 1
+  fi
+  export AWS_DEFAULT_REGION=$MOONHUB_AWS_REGION
+  : "${MOONHUB_RUNNER_RELEASE_FILE:?Set the private runner release policy before approving a release.}"
+  [ -n "${MOONHUB_DIND_ENVIRONMENTS_FILE:-}" ] && [ -f "$MOONHUB_DIND_ENVIRONMENTS_FILE" ] || {
+    printf 'Set the private DinD release image policy before approving a release.\n' >&2
+    exit 1
+  }
+  python3 deploy/production_runner_release.py prepare "$revision" "$runner_manifest"
+  export MOONHUB_RUNNER_RELEASE_PREPARED=1
+fi
 
 verify_deployment() {
   local expected_image container service
@@ -86,6 +121,7 @@ if $release && [[ -f "$receipt" ]] && read -r deployed batch < "$receipt" && [[ 
     deployed_images=("$batch")
   fi
   if verify_deployment "${deployed_images[@]}"; then
+    apply_runner_release "${deployed_images[@]}"
     printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
     exit 0
   fi
@@ -112,4 +148,5 @@ if $release; then
   printf '%s %s\n' "$revision" "${1:-}" > "$receipt.tmp"
   mv -f -- "$receipt.tmp" "$receipt"
 fi
+apply_runner_release "$@"
 printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"

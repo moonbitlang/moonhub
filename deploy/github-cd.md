@@ -8,8 +8,9 @@ merges and CI. See [CI configuration and cutover](../docs/github-ci.md).
 A manual `Release` run on `development` pins its trigger SHA. It runs the full
 release tests and prepares a verified image archive before requesting approval
 from the `production` environment. One approved job publishes those exact images
-to ECR, deploys the pinned SHA via SSM, verifies the running revision and health,
-and publishes changed Mooncakes modules and the MoonHub skill. It then publishes
+to ECR, prepares and tests the Linux and Windows runner AMIs, deploys the pinned
+SHA via SSM, and verifies Web/SSH health and runner checkout. It publishes the
+changed Mooncakes modules and the MoonHub skill, then publishes
 an immutable GitHub Release with the tag `moonhub-release-<full SHA>`.
 
 Start the run and capture its ID and URL from `gh`:
@@ -59,13 +60,16 @@ Monitor the approved run and verify the deployment and Release:
 ```sh
 gh run watch "$run_id" --repo "$repo" --exit-status
 gh run view "$run_id" --repo "$repo" --log | grep -F "MOONHUB_DEPLOY_OK:$candidate"
+gh run view "$run_id" --repo "$repo" --log | grep -F "MOONHUB_RUNNERS_OK:$candidate:"
 gh api "repos/$repo/git/ref/tags/moonhub-release-$candidate" --jq '.object.sha'
 gh release view "moonhub-release-$candidate" --repo "$repo" \
   --json isDraft,isImmutable,tagName,url
 ```
 
-The SSM marker confirms the controller, public login endpoint, and the Web and
-SSH containers' health and exact image revision. Check that `isDraft` is false
+The deployment marker confirms the controller, public login endpoint, and the
+Web and SSH containers' health and exact image revision. The runner marker also
+confirms the manifest checksum, applied ASG versions and checkout canaries on the
+intended AMIs or DinD digests. Check that `isDraft` is false
 and `isImmutable` is true. A published Release records
 that deployment and the Mooncakes stage completed. The module publication order
 is runner protocol, shared, runner runtime, runner/provider, then CLI. The skill
@@ -148,19 +152,20 @@ has its own version and registry validation. See the
 6. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
    `/usr/local/sbin/moonhub-github-deploy` with mode `0755`, using an existing
    authorized SSM session or Run Command. Compare its checksum with the reviewed
-   file. Publish [the tracked SSM document](github-deploy-document.json) as
-   version `3` of `MoonHub-Deploy` and verify it before dispatching:
+   file. Complete the [runner release setup](runner-releases.md#one-time-setup).
+   Publish [the tracked SSM document](github-deploy-document.json) as version `4`
+   of `MoonHub-Deploy` and verify it before dispatching:
 
    ```sh
    aws ssm update-document --region us-west-2 --name MoonHub-Deploy \
      --document-version '$LATEST' --document-format JSON \
      --content file://deploy/github-deploy-document.json \
      --query 'DocumentDescription.DocumentVersion' --output text
-   aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 3
+   aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 4
    ```
 
-   If version 3 already exists, compare its content and use the reviewed version
-   pinned by `scripts/github-deploy.cjs`. Keep versions 1 and 2 available during
+   If version 4 already exists, compare its content and use the reviewed version
+   pinned by `scripts/github-deploy.cjs`. Keep versions 1 through 3 available during
    the transition. The updated wrapper handles their original arguments.
 
 7. After the release workflow reaches `development` and the first approved run
@@ -208,7 +213,7 @@ require separate verification; editing this documentation does not perform them.
 - GitHub environment `production`, allowing the approved `development` release run.
 - Environment variables `AWS_REGION`, `AWS_DEPLOY_INSTANCE_ID` and
   `AWS_DEPLOY_ROLE_ARN`; no stored AWS access keys.
-- SSM command document `MoonHub-Deploy`, pinned to version `3` for releases.
+- SSM command document `MoonHub-Deploy`, version `4` for releases with runner rollouts.
   The role can send only this document to this Web instance and read command
   invocation status. It cannot send arbitrary shell documents or modify IAM.
 - Root-owned `/usr/local/sbin/moonhub-github-deploy`, installed from

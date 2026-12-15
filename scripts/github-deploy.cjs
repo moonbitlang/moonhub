@@ -11,19 +11,22 @@ async function deploy({ env = process.env, aws = callAws, sleep = ms => new Prom
   const imageSource = env.PRODUCTION_IMAGE_SOURCE || 'ec2';
   const imageSet = env.RELEASE_IMAGE_SET || '';
   const release = env.MOONHUB_RELEASE === '1';
+  const manifest = env.RUNNER_MANIFEST_SHA || '';
   if (imageSource !== 'ec2' && imageSource !== 'ci') throw new Error('Invalid production image source');
   if (imageSource === 'ci' ? !/^[1-9][0-9]*-[1-9][0-9]*$/.test(imageSet) : imageSet !== '') {
     throw new Error('Invalid release image set for the selected image source');
   }
+  if (manifest && (!release || !/^[0-9a-f]{64}$/.test(manifest))) throw new Error('Invalid release runner manifest');
   const parameters = { Revision: [revision] };
   if (imageSet) parameters.ImageSet = [imageSet];
+  if (manifest) parameters.RunnerManifest = [manifest];
   const sent = aws(['ssm', 'send-command', '--instance-ids', instance, '--document-name', document,
-    '--document-version', release ? '3' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
+    '--document-version', manifest ? '4' : release ? '3' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
     '--timeout-seconds', '600', '--comment', `GitHub production ${revision}`]);
   const commandId = sent.Command.CommandId;
   log(`SSM command ${commandId}; commit ${revision}`);
   // SSM's default CLI waiter stops after a few minutes. Builds can take longer.
-  for (let poll = 0; poll < 300; poll++) {
+  for (let poll = 0; poll < (manifest ? 420 : 300); poll++) {
     await sleep(15000);
     let result;
     try {
@@ -43,6 +46,9 @@ async function deploy({ env = process.env, aws = callAws, sleep = ms => new Prom
     const skipped = `MOONHUB_DEPLOY_SKIPPED:${revision}`;
     const lines = (result.StandardOutputContent || '').split(/\r?\n/);
     const deployed = lines.includes(marker);
+    if (manifest && !lines.includes(`MOONHUB_RUNNERS_OK:${revision}:${manifest}`)) {
+      throw new Error('SSM returned success without a runner release verification marker');
+    }
     if (!deployed && (release || !lines.some(line => line.startsWith(`${skipped} (`) || line === skipped))) {
       throw new Error('SSM returned success without a deployment verification marker');
     }

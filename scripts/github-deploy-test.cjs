@@ -55,6 +55,23 @@ test('approved releases use SSM version 3 in either image mode and reject skippe
   }
 });
 
+test('runner releases require the exact manifest verification from SSM version 4', async () => {
+  const manifest = '3'.repeat(64);
+  const releaseEnv = { ...env, MOONHUB_RELEASE: '1', RUNNER_MANIFEST_SHA: manifest };
+  let reply = success;
+  const start = () => deploy({ env: releaseEnv, sleep: async () => {}, log: () => {}, aws: args => {
+    if (args[1] !== 'send-command') return reply;
+    assert.equal(args[args.indexOf('--document-version') + 1], '4');
+    assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
+      Revision: [revision], RunnerManifest: [manifest],
+    });
+    return { Command: { CommandId: 'command-4' } };
+  } });
+  await assert.rejects(start(), /without a runner release verification marker/);
+  reply = { ...success, StandardOutputContent: `${success.StandardOutputContent}\nMOONHUB_RUNNERS_OK:${revision}:${manifest}` };
+  assert.equal(await start(), reply);
+});
+
 test('only an SSM health verification marker enables downstream publication', async () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-deploy-output-'));
   const output = path.join(fixture, 'output');
@@ -85,7 +102,8 @@ for (const reply of [{ Status: 'Failed', ResponseCode: 9 }, { Status: 'TimedOut'
 test('invalid inputs never send a production command', async () => {
   for (const extra of [{ GITHUB_SHA: 'master; id' }, { MOONHUB_DEPLOY_INSTANCE_ID: '' }, { MOONHUB_DEPLOY_DOCUMENT: 'AWS-RunShellScript' },
     { PRODUCTION_IMAGE_SOURCE: 'ci' }, { PRODUCTION_IMAGE_SOURCE: 'ci', RELEASE_IMAGE_SET: '123; id' },
-    { RELEASE_IMAGE_SET: '123-2' }, { PRODUCTION_IMAGE_SOURCE: 'wrong' }]) {
+    { RELEASE_IMAGE_SET: '123-2' }, { PRODUCTION_IMAGE_SOURCE: 'wrong' },
+    { MOONHUB_RELEASE: '1', RUNNER_MANIFEST_SHA: 'invalid' }, { RUNNER_MANIFEST_SHA: 'a'.repeat(64) }]) {
     await assert.rejects(deploy({ env: { ...env, ...extra }, aws: () => assert.fail('called AWS') }));
   }
 });
@@ -108,6 +126,12 @@ test('production wrapper deploys only clean, current fast-forward commits and ve
     fs.writeFileSync(path.join(source, '.gitignore'), 'deploy/production.env\n');
     fs.writeFileSync(path.join(source, 'deploy/production.sh'), '#!/bin/sh\necho "$*" >> "$TEST_CALLS"\nexit "${TEST_UPGRADE_FAIL:-0}"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(source, 'deploy/active-attempts.cjs'), '// fixture\n');
+    fs.writeFileSync(path.join(source, 'deploy/production_runner_release.py'), `import os, sys
+with open(os.environ['TEST_CALLS'], 'a') as calls:
+    print(sys.argv[1], file=calls)
+if sys.argv[1] == 'apply' and os.environ.get('TEST_CANARY_FAIL') == '1':
+    sys.exit('checkout failed')
+`);
     git('add', '.'); git('commit', '-qm', 'initial');
     run('git', ['clone', '-q', '--bare', source, remote]);
     git('remote', 'add', 'origin', 'git@github.com:moonbitlang/moonhub.git');
@@ -133,8 +157,11 @@ esac
     fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\necho wait >> "$TEST_CALLS"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o755 });
     const calls = path.join(root, 'calls');
-    const check = (sha, extra = {}, args = [], release = false) => spawnSync('bash', [wrapper, ...(release ? ['--release'] : []), sha, ...args], { encoding: 'utf8', env: {
-      ...process.env, PATH: bin + ':' + process.env.PATH, TEST_CALLS: calls, TEST_REVISION: sha, ...extra,
+    const runnerState = path.join(root, 'runner-state');
+    const check = (sha, extra = {}, args = [], release = false, manifest = '') => spawnSync('bash', [wrapper, ...(release ? ['--release'] : []),
+      ...(manifest ? ['--runner-manifest', manifest] : []), sha, ...args], { encoding: 'utf8', env: {
+      ...process.env, PATH: bin + ':' + process.env.PATH, TEST_CALLS: calls, TEST_REVISION: sha,
+      MOONHUB_RUNNER_RELEASE_STATE: runnerState, ...extra,
     } });
     let result = check(first);
     assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -188,6 +215,7 @@ esac
     git('add', '.'); git('commit', '-qm', 'release candidate');
     const candidate = git('rev-parse', 'HEAD');
     git('commit', '--allow-empty', '-qm', 'development advances');
+    const advanced = git('rev-parse', 'HEAD');
     git('push', remote, 'HEAD:refs/heads/development');
     git('switch', '--detach', next);
     run('git', ['--git-dir', remote, 'symbolic-ref', 'HEAD', 'refs/heads/development']);
@@ -206,5 +234,27 @@ esac
     result = check(next, {}, [], true);
     assert.notEqual(result.status, 0); assert.match(result.stdout, /non-fast-forward release update/);
     assert.equal(fs.readFileSync(calls, 'utf8'), '');
+
+    const digest = 'd'.repeat(64);
+    const runnerEnv = { MOONHUB_AWS_REGION: 'us-west-2', MOONHUB_RUNNER_RELEASE_FILE: '/test/policy',
+      MOONHUB_DIND_ENVIRONMENTS_FILE: path.join(root, 'dind-policy') };
+    fs.writeFileSync(runnerEnv.MOONHUB_DIND_ENVIRONMENTS_FILE, '{}');
+    fs.mkdirSync(runnerState);
+    fs.writeFileSync(path.join(runnerState, 'pending.json'), JSON.stringify({ revision: candidate }));
+    result = check(advanced, runnerEnv, ['123-3'], true, digest);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /Resume the pending runner release/);
+    assert.equal(git('rev-parse', 'HEAD'), candidate, 'changed checkout before recovering a pending rollout');
+    result = check(candidate, { ...runnerEnv, TEST_CANARY_FAIL: '1' }, ['123-3'], true, digest);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /checkout failed/);
+    assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'prepare\nstatus 123-2\napply\n');
+    fs.writeFileSync(calls, '');
+    result = check(candidate, runnerEnv, ['123-3'], true, digest);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, new RegExp(`MOONHUB_RUNNERS_OK:${candidate}:${digest}`));
+    assert.match(result.stdout, new RegExp(`MOONHUB_DEPLOY_OK:${candidate}`));
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'prepare\nstatus 123-2\napply\nstatus 123-2\n');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

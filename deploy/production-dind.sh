@@ -34,7 +34,13 @@ dind_state() {
 preflight_dind() {
   [ -z "$DIND_PREFLIGHT" ] || return 0
   discover_dind
-  [ "$DIND_ENABLED" = 1 ] || return 0
+  if [ "$DIND_ENABLED" = 0 ]; then
+    [ "${MOONHUB_RUNNER_RELEASE_PREPARED:-}" != 1 ] || {
+      printf 'The runner release requires the production DinD controller.\n' >&2
+      return 1
+    }
+    return 0
+  fi
   # Recover an interrupted transaction before capturing another release's baseline.
   if [ -f "$DIND_STATE/pending-release.json" ]; then
     recover_dind
@@ -44,6 +50,13 @@ preflight_dind() {
   policy=$(python3 "$ROOT/deploy/production-dind-release.py" policy --policy "${MOONHUB_DIND_ENVIRONMENTS_FILE:-}")
   DIND_PREFLIGHT=$(mktemp /tmp/moonhub-dind-preflight.XXXXXX)
   dind_state preflight "$policy" > "$DIND_PREFLIGHT"
+  if [ "${MOONHUB_RUNNER_RELEASE_PREPARED:-}" = 1 ]; then
+    jq -e '. as $p | any(.before.environments[]; .is_default == 1 and (.id as $id | $p.managed | index($id) != null))' \
+      "$DIND_PREFLIGHT" >/dev/null || {
+      printf 'Manage the production DinD default in MOONHUB_DIND_ENVIRONMENTS_FILE before releasing.\n' >&2
+      return 1
+    }
+  fi
 }
 dind_policy_matches() {
   local current expected

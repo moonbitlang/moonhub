@@ -596,6 +596,18 @@ const db=new DatabaseSync(process.env.TEST_DB);db.exec("UPDATE pipeline_worker S
   assert.match(upgraded.stdout,/Recovered DinD/);
   assert.equal(dindPaused(),0);
   assert.deepEqual(currentNamed().map(row=>JSON.parse(row.environment_json).image),installedNamed.map(row=>JSON.parse(row.environment_json).image));
+  const asgReleases = path.join(root, 'runner-releases');
+  fs.mkdirSync(asgReleases);
+  fs.writeFileSync(path.join(asgReleases, 'pending.json'), JSON.stringify({before:[{id:'1'}]}));
+  const handoffEnv = {...ciEnv, MOONHUB_RUNNER_RELEASE_PREPARED:'1', MOONHUB_RUNNER_RELEASE_STATE:asgReleases};
+  upgraded=runUpgrade({...handoffEnv,TEST_WEB_FAIL:'1'},['123-2']);
+  assert.notEqual(upgraded.status,0);
+  assert.equal(paused(),0,'failed Web cutover did not restore the release-managed ASG');
+  assert.equal(dindPaused(),0,'failed Web cutover did not restore DinD');
+  upgraded=runUpgrade(handoffEnv,['123-2']);
+  assert.equal(upgraded.status,0,upgraded.stderr);
+  assert.equal(paused(),1,'successful Web cutover resumed ASG claims ahead of runner rollout');
+  assert.equal(dindPaused(),0,'runner handoff blocked DinD canary claims');
   upgradeDb.close();
   console.log('Production deployment: atomic pause/restore, idle-worker switch, strict controller drain, failure recovery, safe unit and builds passed.');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }
