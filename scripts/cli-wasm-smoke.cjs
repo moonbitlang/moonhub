@@ -20,8 +20,8 @@ const env = {
   XDG_CONFIG_HOME: path.join(temp, 'config'),
   MOONHUB_TOKEN: '',
   MOONHUB_SERVER: '',
-  MOONHUB_REPOSITORY: '',
 };
+delete env.MOONHUB_REPOSITORY;
 const native = process.argv.includes('--native');
 const published = native ? undefined : process.env.MOONHUB_CLI_PACKAGE;
 const runtime = native ? 'Native' : 'Wasm';
@@ -105,6 +105,12 @@ const server = http.createServer(async (request, response) => {
     response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied' } }));
   } else if (request.url === '/-/api/v1/user') {
     response.end(JSON.stringify({ id: '1', username: 'fixture' }));
+  } else if (request.url === '/-/api/v1/inbox?filter=unread&page=1' ||
+             request.url === repositoryPrefix + '/mrs/12/discussions?filter=all&page=1') {
+    assert.equal(request.method, 'GET');
+    response.end(JSON.stringify({ items: [] }));
+  } else if (request.url === repositoryPrefix + '/mrs/12/merge' && request.method === 'POST') {
+    response.end(JSON.stringify({ number: '12' }));
   } else if (request.url === '/-/api/v1/repos' && request.method === 'POST') {
     const { name } = JSON.parse(requests.at(-1).body);
     response.end(JSON.stringify(repository(name, 'pending')));
@@ -220,12 +226,37 @@ async function main() {
   assert.match((await cli([])).stdout, /Setup:/);
   assert.equal((await cli(['--version'])).stdout.trim(), 'moonhub ' + version);
   assert.ok((await cli(['-V'])).stdout.trim().endsWith(version));
+  const oldMerge = await cli(['--version', '3', 'mr', 'merge', '12', ...connection]);
+  assert.equal(oldMerge.stdout.trim(), 'moonhub ' + version);
+  for (const args of [
+    ['--status', 'open', 'mr', 'list'], ['mr', '--title', 'Fix bug', 'create'],
+    ['mr', 'list', '--draft'], ['auth', 'status', '--page', '2'],
+    ['mr', 'checks', '12', '--timeout', '30'], ['issue', 'edit', '1', '--edit-version', '2'],
+  ]) {
+    const invalid = await cli([...args, '--token-file', 'missing.token', '--json'], 2);
+    const { error } = JSON.parse(invalid.stderr);
+    assert.equal(error.code, 'invalid_input');
+    assert.match(error.message, /Usage: moonhub/);
+    assert.doesNotMatch(error.message, /No MoonHub server|Cannot read --token-file/);
+  }
+  assert.match((await cli(['unknown', '--', '--json'], 2)).stderr, /^moonhub: /);
+  assert.match((await cli(['unknown', '--json=value'], 2)).stderr, /^moonhub: /);
+  assert.match((await cli(['repo', 'view', '--', '--json'], 2)).stderr, /^moonhub: /);
+  for (const args of [
+    ['mr', 'create', '--title=', '--push'], ['mr', 'edit', '12', '--title=', '--edit-version', '2'],
+    ['issue', 'edit', '1', '--edit-version', '2', '--body-file='], ['issue', 'view', ''],
+    ['repo', 'view', 'invalid'], ['mr', 'list', '--repo='],
+  ]) {
+    const invalid = await cli([...args, ...connection], 2);
+    assert.equal(JSON.parse(invalid.stderr).error.code, 'invalid_input');
+  }
+  assert.equal(requests.length, 0);
   const setup = await cli(['auth', 'setup', '--server', 'https://moonhub.example']);
   assert.ok(setup.stdout.includes('https://moonhub.example/-/settings/tokens'));
   assert.match(setup.stdout, /read.*write.*execute.*merge/);
   assert.ok(!setup.stdout.includes('--allow-http'), 'HTTPS setup suggested weakening transport');
   const loginHelp = await cli(['auth', 'login', '--help']);
-  assert.match(loginHelp.stdout, /Examples and notes:/);
+  assert.match(loginHelp.stdout, /Example: moonhub auth login/);
   assert.ok(!loginHelp.stdout.includes('--hunk-id'));
   const mergeHelp = await cli(['help', 'mr', 'merge']);
   assert.match(mergeHelp.stdout, /--version/);
@@ -264,6 +295,14 @@ async function main() {
     assert.equal(fs.statSync(credentials).mode & 0o777, 0o600);
   }
   assert.equal(JSON.parse((await cli(['auth', 'status', '--allow-http', '--json'])).stdout).username, 'fixture');
+  await cli(['--json', 'inbox', '--allow-http']);
+  assert.equal(requests.at(-1).url, '/-/api/v1/inbox?filter=unread&page=1');
+  await cli(['mr', '--json', 'discussions', '12', '-R', 'fixture/demo', '--allow-http']);
+  assert.equal(requests.at(-1).url, repositoryPrefix + '/mrs/12/discussions?filter=all&page=1');
+  await cli(['mr', 'merge', '12', '--version', '3', '--edit-version', '2', ...connection], 0,
+    { MOONHUB_REPOSITORY: 'fixture/demo' });
+  assert.equal(requests.at(-1).url, repositoryPrefix + '/mrs/12/merge');
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '3', edit_version: '2' });
   const apiHelp = await cli(['api', '--help']);
   assert.match(apiHelp.stdout, /--input/);
   assert.match(apiHelp.stdout, /moonhub api GET \/user/);
@@ -333,8 +372,14 @@ async function main() {
   execFileSync('git', ['init', '-q', temp]);
   execFileSync('git', ['-C', temp, 'remote', 'add', 'origin', base + '/fixture/demo.git']);
   const beforeCreate = requests.length;
+  for (const args of [
+    ['repo', 'view', ''], ['repo', 'create', ''], ['repo', 'view', '--repo', 'fixture/demo'],
+    ['repo', 'branches', 'fixture/demo'], ['issue', 'list', '--repo='], ['issue', 'list', '-R', 'invalid'],
+  ]) await cli([...args, ...connection], 2, { MOONHUB_REPOSITORY: 'fixture/demo' });
+  await cli(['auth', 'token', 'create', '--name', 'review', '--permission', 'read', '--minutes', '60',
+    '--output', path.join(temp, 'no-implicit.token'), ...connection], 2);
   const missingRepository = await cli(['repo', 'create', ...connection], 2);
-  assert.match(missingRepository.stderr, /repo create requires OWNER\/NAME/);
+  assert.match(missingRepository.stderr, /repository/);
   await cli(['repo', 'create', 'fixture/demo', '--repo', 'fixture/other', ...connection], 2);
   assert.equal(requests.length, beforeCreate);
   const createdRepo = await cli(['repo', 'create', 'fixture/demo', ...connection], 0, { MOONHUB_REPOSITORY: 'fixture/other' });
@@ -345,14 +390,14 @@ async function main() {
     ['GET', '/-/api/v1/repos/fixture/demo'],
   ]);
   assert.deepEqual(JSON.parse(requests[beforeCreate].body), { owner: 'fixture', name: 'demo', visibility: 'private' });
-  const failedRepo = await cli(['repo', 'create', '--repo', 'fixture/failed', ...connection], 1);
+  const failedRepo = await cli(['repo', 'create', 'fixture/failed', ...connection], 1);
   assert.equal(JSON.parse(failedRepo.stdout).state, 'failed');
   const failedText = await cli(['repo', 'create', 'fixture/failed', ...connection.slice(0, -1)], 1);
   assert.match(failedText.stdout, /Creation failed/);
   assert.doesNotMatch(failedText.stdout, /Created|git push/);
   const viewed = await cli(['repo', 'view', ...connection]);
   assert.deepEqual(JSON.parse(viewed.stdout), repository('demo', 'ready'));
-  const branches = await cli(['repo', 'branches', '--page', '2', ...connection]);
+  const branches = await cli(['repo', 'branches', '-R', 'fixture/demo', '--page', '2', ...connection], 0, { MOONHUB_REPOSITORY: 'fixture/other' });
   assert.equal(JSON.parse(branches.stdout).items[0].name, 'release/stable');
   const tree = await cli(['repo', 'tree', '--ref', 'release/stable', '--path', 'src', ...connection]);
   assert.equal(JSON.parse(tree.stdout).items[0].name, 'a & b.mbt');

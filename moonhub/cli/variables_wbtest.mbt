@@ -6,8 +6,8 @@ test "variable CLI uses explicit names and revision-bound file submission" {
   let (_, group) = parsed.subcommand.unwrap()
   let (_, options) = group.subcommand.unwrap()
   assert_eq(option(options, "name"), Some("REGION"))
-  assert_eq(option(parsed, "body-file"), Some("/tmp/value.txt"))
-  assert_eq(option(parsed, "version"), Some("0"))
+  assert_eq(option(options, "body-file"), Some("/tmp/value.txt"))
+  assert_eq(option(options, "version"), Some("0"))
   ignore(command().parse(argv=["variable", "list", "--json"]))
   ignore(
     command().parse(argv=["variable", "delete", "REGION", "--version", "1"]),

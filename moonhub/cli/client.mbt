@@ -235,3 +235,20 @@ pub fn terminal_text(value : String, multiline~ : Bool = false) -> String {
   }
   result.to_string()
 }
+
+///|
+async fn request_and_render(
+  server : String,
+  token : String,
+  path : String,
+  body : Json?,
+  allow_http~ : Bool,
+  json~ : Bool,
+) -> Unit {
+  let result = request(server, token, path, body, allow_http~)
+  if json {
+    println(result.stringify())
+  } else {
+    render(result)
+  }
+}

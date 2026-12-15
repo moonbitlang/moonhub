@@ -54,21 +54,16 @@ async fn require_matching_git_origin(
 async fn create_cli_merge_request(
   repo : String,
   base : String,
-  matches : @argparse.Matches,
   options : @argparse.Matches,
   server : String,
   token : String,
   allow_http~ : Bool,
 ) -> Unit {
-  let direct = option(options, "body")
-  guard !(direct is Some(_) && option(matches, "body-file") is Some(_)) else {
-    raise Invalid("choose --body or --body-file")
-  }
-  let description = match direct {
+  let description = match option(options, "body") {
     Some(text) => text
-    None => read_body(matches)
+    None => read_body(options)
   }
-  let source = match option(matches, "source") {
+  let source = match option(options, "source") {
     Some(branch) => branch
     None =>
       local_git(
@@ -76,7 +71,7 @@ async fn create_cli_merge_request(
         "--source is required outside a checked-out Git branch",
       )
   }
-  let explicit_target = option(matches, "target")
+  let explicit_target = option(options, "target")
   let push = options.flags.get("push").unwrap_or(false)
   let details = if push || explicit_target is None {
     request(server, token, base, None, allow_http~)
@@ -124,11 +119,11 @@ async fn create_cli_merge_request(
     token,
     base + "/mrs",
     Some({
-      "title": required(matches, "title"),
+      "title": required(options, "title"),
       "description": description,
       "source": source,
       "target": target,
-      "draft": matches.flags.get("draft").unwrap_or(false).to_string(),
+      "draft": options.flags.get("draft").unwrap_or(false).to_string(),
     }),
     allow_http~,
   )
@@ -138,7 +133,7 @@ async fn create_cli_merge_request(
   let id = decimal(number) catch { _ => raise InvalidResponse }
   let url = server + "/" + repo + "/merge-requests/" + id
   fields["url"] = Json(url)
-  if matches.flags.get("json").unwrap_or(false) {
+  if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else {
     render(result)
@@ -150,14 +145,13 @@ async fn create_cli_merge_request(
 async fn checkout_merge_request(
   repo : String,
   base : String,
-  matches : @argparse.Matches,
   options : @argparse.Matches,
   server : String,
   token : String,
   allow_http~ : Bool,
 ) -> Unit {
   let number = decimal(required(options, "number"))
-  let branch = option(matches, "branch").unwrap_or("mr-" + number)
+  let branch = option(options, "branch").unwrap_or("mr-" + number)
   guard !branch.has_prefix("-") else { raise Invalid("invalid local branch") }
   ignore(
     local_git(
@@ -219,7 +213,7 @@ async fn checkout_merge_request(
       "could not create the checkout branch; check for an existing branch or conflicting files",
     ),
   )
-  if matches.flags.get("json").unwrap_or(false) {
+  if options.flags.get("json").unwrap_or(false) {
     println(
       ({ "number": number, "branch": branch, "sha": sha } : Json).stringify(),
     )

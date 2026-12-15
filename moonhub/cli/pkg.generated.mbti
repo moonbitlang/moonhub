@@ -6,9 +6,7 @@ import {
 }
 
 // Values
-pub const CLI_VERSION : String = "0.1.3"
-
-pub fn contextual_help(String) -> String
+pub const CLI_VERSION : String = "0.2.0"
 
 pub async fn execute(ArrayView[String]) -> Int32
 

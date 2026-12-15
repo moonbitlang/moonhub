@@ -1,0 +1,194 @@
+///|
+fn variable_command() -> @argparse.Command {
+  let name = @argparse.PositionArg(
+    "name",
+    num_args=@argparse.ValueRange::single(),
+    about="Repository variable name.",
+  )
+  let version = @argparse.OptionArg(
+    "version",
+    required=true,
+    about="Observed version from variable list --json. Use 0 with set to create.",
+  )
+  @argparse.Command(
+    "variable",
+    about="Manage readable CI variables.",
+    arg_required_else_help=true,
+    subcommand_required=true,
+    subcommands=[
+      @argparse.Command(
+        "list",
+        about=(
+          #|List repository variables and their versions.
+          #|Example: moonhub variable list --json
+        ),
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "set",
+        about=(
+          #|Save a readable CI variable.
+          #|Example: moonhub variable set REGION --version 0 --body-file region.txt
+        ),
+        positionals=[name],
+        options=[
+          repo_option(),
+          version,
+          @argparse.OptionArg(
+            "body-file",
+            required=true,
+            about="UTF-8 text file up to 48 KiB. Empty files are allowed.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "delete",
+        about=(
+          #|Delete a repository variable.
+          #|Example: moonhub variable delete REGION --version 2
+        ),
+        positionals=[name],
+        options=[repo_option(), version],
+      ),
+    ],
+  )
+}
+
+///|
+fn secret_command() -> @argparse.Command {
+  let name = @argparse.PositionArg(
+    "name",
+    num_args=@argparse.ValueRange::single(),
+    about="Repository secret name.",
+  )
+  let version = @argparse.OptionArg(
+    "version",
+    required=true,
+    about="Observed version from secret list --json. Use 0 with set to create.",
+  )
+  @argparse.Command(
+    "secret",
+    about="Manage write-only CI secrets.",
+    arg_required_else_help=true,
+    subcommand_required=true,
+    subcommands=[
+      @argparse.Command(
+        "list",
+        about=(
+          #|List repository secrets and their versions.
+          #|Example: moonhub secret list --json
+        ),
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "set",
+        about=(
+          #|Save a secret scoped to a branch and workflow.
+          #|Example: moonhub secret set TOKEN --branch main --workflow .github/workflows/build.yml --version 0 --body-file token.txt
+        ),
+        positionals=[name],
+        options=[
+          repo_option(),
+          version,
+          @argparse.OptionArg(
+            "branch",
+            required=true,
+            about="Exact branch name.",
+          ),
+          @argparse.OptionArg(
+            "workflow",
+            required=true,
+            about="Workflow file path.",
+          ),
+          @argparse.OptionArg(
+            "body-file",
+            about="Private value file. Omit on update to keep the value.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "delete",
+        about=(
+          #|Delete a repository secret.
+          #|Example: moonhub secret delete TOKEN --version 2
+        ),
+        positionals=[name],
+        options=[repo_option(), version],
+      ),
+    ],
+  )
+}
+
+///|
+async fn read_variable_value(path : String) -> String {
+  let value = read_text_input(path, 49152L, "variable --body-file")
+  guard !value.contains("\u{0000}") else {
+    raise Invalid("variable value must not contain NUL characters")
+  }
+  value
+}
+
+///|
+async fn run_setting(
+  group : String,
+  action : String,
+  base : String,
+  options : @argparse.Matches,
+  server : String,
+  token : String,
+  allow_http~ : Bool,
+) -> Unit {
+  let (path, body) : (String, Json?) = match (group, action) {
+    ("variable", "list") => ("\{base}/variables", None)
+    ("variable", "set") => {
+      let name = required(options, "name")
+      let version = required(options, "version")
+      (
+        "\{base}/variables/\{escape(name)}",
+        Some({
+          "value": read_variable_value(required(options, "body-file")),
+          "version": if version == "0" {
+            "0"
+          } else {
+            decimal(version)
+          },
+        }),
+      )
+    }
+    ("variable", "delete") =>
+      (
+        "\{base}/variables/\{escape(required(options, "name"))}/delete",
+        Some({ "version": decimal(required(options, "version")) }),
+      )
+    ("secret", "list") => ("\{base}/secrets", None)
+    ("secret", "set") => {
+      let name = required(options, "name")
+      let version = required(options, "version")
+      let fields : Map[String, Json] = {
+        "branch": Json(required(options, "branch")),
+        "workflow": Json(required(options, "workflow")),
+        "version": Json(if version == "0" { "0" } else { decimal(version) }),
+      }
+      if option(options, "body-file") is Some(file) {
+        fields["value"] = Json(
+          read_text_input(file, 16384L, "secret --body-file"),
+        )
+      }
+      ("\{base}/secrets/\{escape(name)}", Some(Json::object(fields)))
+    }
+    ("secret", "delete") =>
+      (
+        "\{base}/secrets/\{escape(required(options, "name"))}/delete",
+        Some({ "version": decimal(required(options, "version")) }),
+      )
+    _ => raise Invalid("unsupported command")
+  }
+  request_and_render(
+    server,
+    token,
+    path,
+    body,
+    allow_http~,
+    json=options.flags.get("json").unwrap_or(false),
+  )
+}

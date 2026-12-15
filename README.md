@@ -38,10 +38,10 @@ agent. The agent should install the complete skill directory in the skill
 location supported by its host and verify that it can load the skill.
 
 ```text
-Install and enable the MoonHub skill `hackwaly/moonhub@0.1.0` from Mooncakes.
+Install and enable the MoonHub skill `hackwaly/moonhub@0.2.0` from Mooncakes.
 
 Use the Mooncakes Skills CLI to download the complete release with
-`moonx moonbit-community/skills download hackwaly/moonhub@0.1.0 --extract <new-skill-directory>`.
+`moonx moonbit-community/skills download hackwaly/moonhub@0.2.0 --extract <new-skill-directory>`.
 Choose a new destination under a personal or workspace skill directory that
 this agent actually loads, and replace `<new-skill-directory>` with that path.
 Preserve all files in the downloaded directory. If the release is already

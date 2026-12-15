@@ -5,6 +5,7 @@ test "CI run accepts an inputs JSON file and runner group" {
     "--inputs-file", "/tmp/inputs.json", "--json", "--jobs", "build[1],test", "--runner-group",
     "trusted-linux",
   ])
+  let parsed = parsed.subcommand.unwrap().1.subcommand.unwrap().1
   assert_eq(option(parsed, "inputs-file"), Some("/tmp/inputs.json"))
   assert_eq(option(parsed, "jobs"), Some("build[1],test"))
   assert_eq(option(parsed, "runner-group"), Some("trusted-linux"))

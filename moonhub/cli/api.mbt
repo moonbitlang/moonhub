@@ -1,4 +1,41 @@
 ///|
+fn api_command() -> @argparse.Command {
+  @argparse.Command(
+    "api",
+    arg_required_else_help=true,
+    about=(
+      #|Call the configured MoonHub JSON REST API.
+      #|Example: moonhub api GET /user
+    ),
+    positionals=[
+      @argparse.PositionArg(
+        "method",
+        num_args=@argparse.ValueRange::single(),
+        about="GET, POST, PATCH or DELETE.",
+      ),
+      @argparse.PositionArg(
+        "api-path",
+        num_args=@argparse.ValueRange::single(),
+        about="Path below /-/api/v1, starting with /, with an optional query.",
+      ),
+    ],
+    options=[
+      @argparse.OptionArg(
+        "input",
+        about="UTF-8 file containing the JSON request body (up to 16 MiB).",
+        conflicts_with=["field"],
+      ),
+      @argparse.OptionArg(
+        "field",
+        about="Set a string field in the JSON request body (KEY=VALUE, repeatable).",
+        action=Append,
+        conflicts_with=["input"],
+      ),
+    ],
+  )
+}
+
+///|
 fn validate_api_target(target : String) -> Unit raise CliError {
   let invalid = Invalid(
     "API path must start with / and stay below /-/api/v1. Percent-encode spaces and other URL characters.",
@@ -48,9 +85,7 @@ async fn run_api(
   let target = required(options, "api-path")
   validate_api_target(target)
   let payload = if options.sources.get("input") is Some(Argv) {
-    guard option(options, "input") is Some(file) else {
-      raise Invalid("--input must name a JSON file")
-    }
+    let file = required(options, "input")
     guard verb != Get else {
       raise Invalid("--input requires POST, PATCH or DELETE")
     }

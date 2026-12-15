@@ -37,8 +37,9 @@ test "attachment upload accepts file and repository options" {
     "attachment", "upload", "--file", "/tmp/report.pdf", "--repo", "compiler/moonhub",
     "--json",
   ])
-  assert_eq(option(parsed, "file"), Some("/tmp/report.pdf"))
-  assert_eq(option(parsed, "repo"), Some("compiler/moonhub"))
+  let action = parsed.subcommand.unwrap().1.subcommand.unwrap().1
+  assert_eq(option(action, "file"), Some("/tmp/report.pdf"))
+  assert_eq(option(action, "repo"), Some("compiler/moonhub"))
   let (group, options) = parsed.subcommand.unwrap()
   assert_eq(group, "attachment")
   assert_eq(options.subcommand.unwrap().0, "upload")
@@ -50,29 +51,27 @@ test "nested collaboration commands retain global options" {
     "mr", "review", "3", "--server", "https://moonhub.example", "--repo", "compiler/moonhub",
     "--version", "2", "--decision", "approved", "--json",
   ])
-  assert_eq(option(parsed, "repo"), Some("compiler/moonhub"))
-  assert_eq(option(parsed, "version"), Some("2"))
+  assert_eq(option(parsed, "repo"), None)
+  assert_eq(option(parsed, "version"), None)
   assert_true(parsed.flags.get("json") == Some(true))
   let (group, options) = parsed.subcommand.unwrap()
   assert_eq(group, "mr")
   let (action, options) = options.subcommand.unwrap()
   assert_eq(action, "review")
+  assert_eq(option(options, "repo"), Some("compiler/moonhub"))
+  assert_eq(option(options, "version"), Some("2"))
   assert_eq(option(options, "number"), Some("3"))
 }
 
 ///|
-test "MR edit and comment lifecycle commands retain explicit revisions" {
-  for action in ["edit", "delete-comment", "restore-comment"] {
+test "MR comment lifecycle commands retain explicit revisions" {
+  for action in ["delete-comment", "restore-comment"] {
     let parsed = command().parse(argv=[
-      "mr", action, "10", "--edit-version", "2", "--version", "1", "--comment", "9223372036854775807",
-      "--title", "English title", "--json",
+      "mr", action, "10", "--version", "1", "--comment", "9223372036854775807", "--json",
     ])
-    assert_eq(option(parsed, "edit-version"), Some("2"))
-    assert_eq(option(parsed, "version"), Some("1"))
-    assert_eq(option(parsed, "comment"), Some("9223372036854775807"))
-    let (_, group) = parsed.subcommand.unwrap()
-    let (name, options) = group.subcommand.unwrap()
-    assert_eq(name, action)
+    let options = parsed.subcommand.unwrap().1.subcommand.unwrap().1
+    assert_eq(option(options, "version"), Some("1"))
+    assert_eq(option(options, "comment"), Some("9223372036854775807"))
     assert_eq(option(options, "number"), Some("10"))
   }
 }
@@ -82,6 +81,7 @@ test "MR edit accepts a target branch with its observed edit version" {
   let parsed = command().parse(argv=[
     "mr", "edit", "4", "--target", "release/stable", "--edit-version", "2",
   ])
+  let parsed = parsed.subcommand.unwrap().1.subcommand.unwrap().1
   assert_eq(option(parsed, "target"), Some("release/stable"))
   assert_eq(option(parsed, "edit-version"), Some("2"))
 }
@@ -92,14 +92,17 @@ test "discussion commands retain independent discussion and state IDs" {
     action in [
       "discussions", "reply", "resolve-discussion", "reopen-discussion",
     ] {
-    let parsed = command().parse(argv=[
-      "mr", action, "10", "--discussion", "9223372036854775807", "--state-version",
-      "2", "--filter", "unresolved", "--page", "3", "--body-file", "/tmp/comment.md",
-    ])
-    assert_eq(option(parsed, "discussion"), Some("9223372036854775807"))
-    assert_eq(option(parsed, "state-version"), Some("2"))
-    assert_eq(option(parsed, "filter"), Some("unresolved"))
-    assert_eq(option(parsed, "page"), Some("3"))
+    let extra = match action {
+      "discussions" => ["--page", "3"]
+      "reply" => ["--body-file", "reply.md"]
+      _ => ["--state-version", "2"]
+    }
+    let parsed = command().parse(
+      argv=["mr", action, "10", "--discussion", "9223372036854775807", ..extra],
+    )
+    let options = parsed.subcommand.unwrap().1.subcommand.unwrap().1
+    assert_eq(option(options, "discussion"), Some("9223372036854775807"))
+    assert_eq(option(options, extra[0][2:].to_owned()), Some(extra[1]))
   }
 }
 
@@ -172,6 +175,7 @@ test "MR diff accepts a commit independently of the required revision" {
   let parsed = command().parse(argv=[
     "mr", "diff", "12", "--version", "3", "--commit", sha, "--json",
   ])
+  let parsed = parsed.subcommand.unwrap().1.subcommand.unwrap().1
   assert_eq(option(parsed, "version"), Some("3"))
   assert_eq(option(parsed, "commit"), Some(sha))
 }
@@ -203,6 +207,7 @@ test "CLI merge accepts the observed metadata version to confirm closures" {
   let parsed = command().parse(argv=[
     "mr", "merge", "1", "--version", "2", "--edit-version", "3",
   ])
+  let parsed = parsed.subcommand.unwrap().1.subcommand.unwrap().1
   assert_eq(option(parsed, "version"), Some("2"))
   assert_eq(option(parsed, "edit-version"), Some("3"))
 }
@@ -272,7 +277,6 @@ test "structured diff and inline comments accept the same bounded context option
       ],
     ] {
     let parsed = command().parse(argv=args)
-    assert_eq(option(parsed, "context-lines"), Some("23"))
     let (_, group) = parsed.subcommand.unwrap()
     let (_, action) = group.subcommand.unwrap()
     assert_eq(option(action, "context-lines"), Some("23"))

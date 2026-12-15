@@ -2,7 +2,6 @@
 async fn run_repository_content(
   action : String,
   repository_path : String,
-  matches : @argparse.Matches,
   options : @argparse.Matches,
   server : String,
   token : String,
@@ -16,7 +15,7 @@ async fn run_repository_content(
   if action == "file" {
     query.push("path=" + escape(required(options, "file-path")))
   } else {
-    query.push("page=" + decimal(required(matches, "page")))
+    query.push("page=" + decimal(required(options, "page")))
     if action == "tree" && option(options, "path") is Some(path) {
       query.push("path=" + escape(path))
     }
@@ -28,7 +27,7 @@ async fn run_repository_content(
     None,
     allow_http~,
   )
-  if matches.flags.get("json").unwrap_or(false) {
+  if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else if action == "file" {
     guard result

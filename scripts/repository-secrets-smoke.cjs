@@ -8,13 +8,25 @@ const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(root, 'js')] }));
+const client = path.join(root, '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const output = path.join(root, '_build/repository-secrets-smoke');
 const captures = path.join(root, '.impeccable/review/repository-secrets');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-secrets-'));
 const password = randomBytes(24).toString('hex');
 const value = 'disposable-secret-' + randomBytes(16).toString('hex');
-const env = { ...process.env, DB_PATH: path.join(temp, 'moonhub.db'), MAIL_OUTBOX_DIR: path.join(temp, 'mail'), XDG_CONFIG_HOME: path.join(temp, 'config'), MOONHUB_SERVER: '', MOONHUB_TOKEN: '', MOONHUB_REPOSITORY: '' };
+const env = {
+  ...process.env,
+  MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
+  MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER ||
+    path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
+  DB_PATH: path.join(temp, 'moonhub.db'),
+  MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
+  XDG_CONFIG_HOME: path.join(temp, 'config'),
+  MOONHUB_SERVER: '',
+  MOONHUB_TOKEN: '',
+  MOONHUB_REPOSITORY: 'root/demo',
+};
 let server, browser;
 
 async function capture(page, state) {
@@ -85,7 +97,7 @@ async function main() {
   fs.writeFileSync(tokenFile, token, { mode: 0o600 });
   fs.writeFileSync(valueFile, value, { mode: 0o600 });
   const cli = (args, expected = 0) => {
-    const result = spawnSync(binary, [...args, '--server', base, '--allow-http', '--repo', 'root/demo', '--token-file', tokenFile, '--json'], { cwd: temp, env, encoding: 'utf8', timeout: 30000 });
+    const result = spawnSync(client, [...args, '--server', base, '--allow-http', '--token-file', tokenFile, '--json'], { cwd: temp, env, encoding: 'utf8', timeout: 30000 });
     assert.equal(result.status, expected, `CLI ${args[0]} ${args[1]} failed\n${result.stdout}${result.stderr}`);
     assert.ok(!result.stdout.includes(token) && !result.stdout.includes(value), 'CLI exposed credentials');
     return expected === 0 ? JSON.parse(result.stdout.trim()) : null;

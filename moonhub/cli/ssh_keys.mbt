@@ -1,7 +1,58 @@
 ///|
+fn ssh_key_command() -> @argparse.Command {
+  @argparse.Command(
+    "ssh-key",
+    about="Manage account SSH keys with a token that has ssh permission.",
+    arg_required_else_help=true,
+    subcommand_required=true,
+    subcommands=[
+      @argparse.Command(
+        "add",
+        about=(
+          #|Register an OpenSSH Ed25519 public key.
+          #|Example: moonhub ssh-key add --title Laptop --key-file id_ed25519.pub
+        ),
+        options=[
+          @argparse.OptionArg(
+            "title",
+            required=true,
+            about="Label for the key.",
+          ),
+          @argparse.OptionArg(
+            "key-file",
+            required=true,
+            about="File containing a single Ed25519 public key.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "list",
+        about=(
+          #|List account key IDs, fingerprints and revocation status.
+          #|Example: moonhub ssh-key list
+        ),
+      ),
+      @argparse.Command(
+        "delete",
+        about=(
+          #|Revoke an account SSH key.
+          #|Example: moonhub ssh-key delete 12
+        ),
+        positionals=[
+          @argparse.PositionArg(
+            "key-id",
+            num_args=@argparse.ValueRange::single(),
+            about="SSH key ID from ssh-key list.",
+          ),
+        ],
+      ),
+    ],
+  )
+}
+
+///|
 async fn run_ssh_key(
   action : String,
-  matches : @argparse.Matches,
   options : @argparse.Matches,
   server : String,
   token : String,
@@ -10,9 +61,9 @@ async fn run_ssh_key(
   let base = "/user/ssh-keys"
   let (path, body) : (String, Json?) = match action {
     "add" => {
-      let title = required(matches, "title")
+      let title = required(options, "title")
       let key = read_text_input(
-          required(matches, "key-file"),
+          required(options, "key-file"),
           16384L,
           "--key-file",
         )
@@ -45,7 +96,7 @@ async fn run_ssh_key(
     _ => raise Invalid("unknown ssh-key command")
   }
   let result = request(server, token, path, body, allow_http~)
-  if matches.flags.get("json").unwrap_or(false) {
+  if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else {
     match (action, result) {

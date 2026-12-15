@@ -1,4 +1,30 @@
 ///|
+async fn run_watch(
+  path : String,
+  options : @argparse.Matches,
+  server : String,
+  token : String,
+  allow_http~ : Bool,
+  merge_request~ : Bool,
+) -> Int32 {
+  let (result, success, message) = watch(
+    () => request(server, token, path, None, allow_http~),
+    option(options, "timeout"),
+    merge_request~,
+  )
+  if options.flags.get("json").unwrap_or(false) {
+    println(result.stringify())
+  } else {
+    println(terminal_text(message))
+  }
+  if success {
+    0
+  } else {
+    1
+  }
+}
+
+///|
 async fn watch(
   read : async () -> Json,
   timeout : String?,

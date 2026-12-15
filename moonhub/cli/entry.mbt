@@ -41,13 +41,91 @@ async fn print_json_error(err : Error) -> Int32 {
 /// Run the collaboration client with the same diagnostics and exit codes on
 /// native and Wasm entry points. Unexpected failures never print credentials.
 pub async fn execute(args : ArrayView[String]) -> Int32 {
-  // Parse failures have no Matches object. CLI options do not accept flag-like
-  // values as separate arguments, and everything after -- is positional.
-  let json = args
-    .iter()
-    .take_while(arg => arg != "--")
-    .any(arg => arg == "--json")
-  report_error(json, () => run(args))
+  let outcome = command().parse_outcome(argv=args, env=@env.get_env_vars())
+  let json = match outcome {
+    Parsed(matches) => matches.flags.get("json").unwrap_or(false)
+    // There are no matches on a parse error. Stop at the positional separator.
+    Failed(_) =>
+      args.iter().take_while(arg => arg != "--").any(arg => arg == "--json")
+    Help(_) | Version(_) => false
+  }
+  report_error(json, () => run_outcome(outcome))
+}
+
+///|
+/// Like execute, but propagate errors to the caller.
+pub async fn run(args : ArrayView[String]) -> Int32 {
+  run_outcome(command().parse_outcome(argv=args, env=@env.get_env_vars()))
+}
+
+///|
+async fn run_outcome(outcome : @argparse.ParseOutcome) -> Int32 {
+  let matches = match outcome {
+    Parsed(matches) => matches
+    Help(text) | Version(text) => {
+      println(text)
+      return 0
+    }
+    Failed(err) => raise Invalid(err.to_string())
+  }
+  let (group, command) = matches.subcommand.unwrap()
+  let allow_http = matches.flags.get("allow-http").unwrap_or(false)
+  // API is itself an action. All other groups require or default a subcommand.
+  let (action, options) = command.subcommand.unwrap_or((group, command))
+  validate_values(options)
+  if group == "auth" {
+    run_auth(action, options, allow_http~)
+    return 0
+  }
+  let selected = explicit_repo(options)
+  let (server, token) = credentials(matches, allow_http)
+  match group {
+    "api" => run_api(options, server, token, allow_http~)
+    "repo" =>
+      return run_repository(
+        action,
+        selected,
+        options,
+        server,
+        token,
+        allow_http~,
+      )
+    "ssh-key" => return run_ssh_key(action, options, server, token, allow_http~)
+    "inbox" => run_inbox(action, options, server, token, allow_http~)
+    _ => {
+      let repo = match selected {
+        Some(repo) => repo.path()
+        None => discover_repo(server).path()
+      }
+      let base = "/repos/" + repo
+      match group {
+        "release" =>
+          run_release(action, base, options, server, token, allow_http~)
+        "mr" => return run_mr(action, repo, options, server, token, allow_http~)
+        "mirror" =>
+          run_mirror(action, base, options, server, token, allow_http~)
+        "branch-protection" =>
+          run_branch_protection(
+            action,
+            base,
+            options,
+            server,
+            token,
+            allow_http~,
+          )
+        "attachment" =>
+          upload_attachment(base, options, server, token, allow_http~)
+        "issue" => run_issue(action, base, options, server, token, allow_http~)
+        "ci" => return run_ci(action, base, options, server, token, allow_http~)
+        "webhook" =>
+          run_webhook(action, base, options, server, token, allow_http~)
+        "secret" | "variable" =>
+          run_setting(group, action, base, options, server, token, allow_http~)
+        _ => raise Invalid("unsupported command")
+      }
+    }
+  }
+  0
 }
 
 ///|
@@ -89,7 +167,7 @@ async fn report_error(json : Bool, run : async () -> Int32) -> Int32 {
           )
         404 =>
           @stdio.stderr.write(
-            "Check --server, --repo OWNER/NAME and the resource number. Private resources may require additional repository access.\n",
+            "Check --server, the repository name and the resource number. Private resources may require additional repository access.\n",
           )
         _ if status == 409 || code == "stale_version" =>
           @stdio.stderr.write(

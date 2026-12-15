@@ -82,7 +82,7 @@ async function main() {
   const merge = await tokenFile('merge', 'merger');
   const cliEnv = { ...env, XDG_CONFIG_HOME: path.join(temp, 'config'), MOONHUB_TOKEN: '', MOONHUB_SERVER: '', MOONHUB_REPOSITORY: '' };
   function cli(args, token = write, expected = 0, extra = {}, json = true) {
-    const r = require('node:child_process').spawnSync(binary, [...args, '--server', base, '--allow-http', '--repo', 'root/demo', '--token-file', token, ...(json ? ['--json'] : [])], { cwd: temp, env: { ...cliEnv, ...extra }, encoding: 'utf8', timeout: 30000 });
+    const r = require('node:child_process').spawnSync(binary, [...args, '--server', base, '--allow-http', '--token-file', token, ...(json ? ['--json'] : [])], { cwd: temp, env: { ...cliEnv, MOONHUB_REPOSITORY: 'root/demo', ...extra }, encoding: 'utf8', timeout: 30000 });
     assert.equal(r.status, expected, r.stdout + r.stderr);
     assert.ok(!r.stdout.includes(fs.readFileSync(token, 'utf8')), 'token exposed on stdout');
     return expected === 0 ? (json ? JSON.parse(r.stdout.trim()) : r.stdout.trim()) : r;
@@ -303,7 +303,7 @@ async function main() {
     for (const socket of stalledSockets) socket.destroy();
     await new Promise(resolve => stalled.close(resolve));
   }
-  const { chromium } = require('playwright');
+  const { chromium } = require(path.join(root, 'js/node_modules/playwright'));
   browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const split = rootCookie.indexOf('=');
@@ -762,8 +762,8 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   assert.equal(createdJson.default_branch, 'main');
   assert.equal(createdJson.clone_url, 'ssh://git@127.0.0.2:2222/root/cli-created.git.git');
   assert.ok(fs.existsSync(path.join(temp, 'repos', repoName + '.git', 'HEAD')));
-  assert.match(accountCli(['repo', 'view', '--repo', repoName]), /^root\/cli-created\.git\tpublic\tready$/m);
-  accountCli(['repo', 'create', '--repo', repoName], write, 1);
+  assert.match(accountCli(['repo', 'view', repoName]), /^root\/cli-created\.git\tpublic\tready$/m);
+  accountCli(['repo', 'create', repoName], write, 1);
 
   // Route Git's SSH command to the local server entry point and production hooks.
   const transport = path.join(temp, 'ssh');

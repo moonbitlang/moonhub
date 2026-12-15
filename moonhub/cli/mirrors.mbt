@@ -1,15 +1,190 @@
 ///|
+fn mirror_command() -> @argparse.Command {
+  let id = @argparse.PositionArg(
+    "number",
+    num_args=@argparse.ValueRange::single(),
+    about="Mirror ID from mirror list --json.",
+  )
+  let version = @argparse.OptionArg(
+    "version",
+    about="Observed version from mirror view --json. Defaults to a fresh read.",
+  )
+  let branch = @argparse.OptionArg(
+    "branch",
+    about="Sync one exact branch and exclude tags.",
+  )
+  let force_push = @argparse.OptionArg(
+    "force-push",
+    about="Allow non-fast-forward updates (true or false, full mirrors only).",
+  )
+  let prune = @argparse.OptionArg(
+    "prune",
+    about="Delete missing refs (true or false, full mirrors only).",
+  )
+  @argparse.Command(
+    "mirror",
+    about="Manage SSH push mirrors as repository owner or administrator.",
+    arg_required_else_help=true,
+    subcommand_required=true,
+    subcommands=[
+      @argparse.Command(
+        "list",
+        about=(
+          #|List push mirrors, sync scopes and statuses.
+          #|Example: moonhub mirror list
+        ),
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "create",
+        about=(
+          #|Create a disabled push mirror.
+          #|Example: moonhub mirror create --url git@example.com:owner/demo.git
+        ),
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "url",
+            required=true,
+            about="Destination SSH Git URL.",
+          ),
+          branch,
+          force_push,
+          prune,
+        ],
+      ),
+      @argparse.Command(
+        "view",
+        about=(
+          #|Show mirror settings, version and sync status.
+          #|Example: moonhub mirror view 1
+        ),
+        positionals=[id],
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "edit",
+        about=(
+          #|Update mirror settings, preserving omitted fields.
+          #|Example: moonhub mirror edit 1 --branch main --version 2
+        ),
+        positionals=[id],
+        options=[
+          repo_option(),
+          version,
+          @argparse.OptionArg("url", about="Destination SSH Git URL."),
+          branch,
+          force_push,
+          prune,
+        ],
+        flags=[
+          @argparse.FlagArg(
+            "all-branches",
+            conflicts_with=["branch"],
+            about="Return to syncing all branches and tags.",
+          ),
+        ],
+        groups=[
+          @argparse.ArgGroup("changes", required=true, args=[
+            "url", "branch", "all-branches", "force-push", "prune",
+          ]),
+        ],
+      ),
+      @argparse.Command(
+        "public-key",
+        about=(
+          #|Print the public SSH key for write access at the destination.
+          #|Example: moonhub mirror public-key 1
+        ),
+        positionals=[id],
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "verify-host",
+        about=(
+          #|Trust the SSH host only if its fingerprint matches exactly.
+          #|Example: moonhub mirror verify-host 1 --fingerprint SHA256:EXPECTED
+        ),
+        positionals=[id],
+        options=[
+          repo_option(),
+          version,
+          @argparse.OptionArg(
+            "fingerprint",
+            required=true,
+            about="Expected Ed25519 host fingerprint from a trusted source.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "enable",
+        about=(
+          #|Enable automatic sync and queue the first transfer.
+          #|Example: moonhub mirror enable 1 --version 2
+        ),
+        positionals=[id],
+        options=[repo_option(), version],
+      ),
+      @argparse.Command(
+        "disable",
+        about=(
+          #|Disable automatic sync.
+          #|Example: moonhub mirror disable 1 --version 2
+        ),
+        positionals=[id],
+        options=[repo_option(), version],
+      ),
+      @argparse.Command(
+        "sync",
+        about=(
+          #|Queue a transfer for an enabled mirror.
+          #|Example: moonhub mirror sync 1 --version 2
+        ),
+        positionals=[id],
+        options=[repo_option(), version],
+      ),
+      @argparse.Command(
+        "status",
+        about=(
+          #|Show the latest sync status and error.
+          #|Example: moonhub mirror status 1
+        ),
+        positionals=[id],
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "history",
+        about=(
+          #|List the ten most recent transfer attempts.
+          #|Example: moonhub mirror history 1
+        ),
+        positionals=[id],
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "delete",
+        about=(
+          #|Delete the mirror configuration and its dedicated SSH key.
+          #|Example: moonhub mirror delete 1 --version 2
+        ),
+        positionals=[id],
+        options=[repo_option(), version],
+      ),
+    ],
+  )
+}
+
+///|
 fn mirror_settings(
   action : String,
-  matches : @argparse.Matches,
   options : @argparse.Matches,
 ) -> Map[String, Json] raise CliError {
   let fields : Map[String, Json] = Map([])
   if action == "create" || options.sources.get("url") is Some(Argv) {
     fields["url"] = Json(required(options, "url"))
   }
-  if matches.sources.get("branch") is Some(Argv) {
-    fields["branch"] = Json(required(matches, "branch"))
+  if options.sources.get("branch") is Some(Argv) {
+    fields["branch"] = Json(required(options, "branch"))
   } else if options.flags.get("all-branches").unwrap_or(false) {
     fields["branch"] = Json::null()
   }
@@ -21,9 +196,6 @@ fn mirror_settings(
         _ => raise Invalid("--\{name} must be true or false")
       }
     }
-  }
-  guard !fields.is_empty() else {
-    raise Invalid("Specify a mirror setting to change")
   }
   fields
 }
@@ -60,20 +232,11 @@ fn mirror_confirmation(
 async fn run_mirror(
   action : String,
   base : String,
-  matches : @argparse.Matches,
   options : @argparse.Matches,
   server : String,
   token : String,
   allow_http~ : Bool,
 ) -> Unit {
-  // These global options can appear before the subcommand. Never silently
-  // ignore a caller's intended scope or version check.
-  for name in ["branch", "version"] {
-    if matches.sources.get(name) is Some(Argv) &&
-      !action_options("mirror", action).contains(name) {
-      raise Invalid("--\{name} is not supported by mirror \{action}")
-    }
-  }
   let path = if action is ("list" | "create") {
     base + "/mirrors"
   } else {
@@ -88,17 +251,17 @@ async fn run_mirror(
         server,
         token,
         path,
-        Some(Json(mirror_settings(action, matches, options))),
+        Some(Json(mirror_settings(action, options))),
         allow_http~,
       )
     _ => {
       let fields = if action == "edit" {
-        mirror_settings(action, matches, options)
+        mirror_settings(action, options)
       } else {
         Map([])
       }
-      let version = if matches.sources.get("version") is Some(Argv) {
-        decimal(required(matches, "version"))
+      let version = if options.sources.get("version") is Some(Argv) {
+        decimal(required(options, "version"))
       } else {
         guard request(server, token, path, None, allow_http~)
           is { "version": String(version), .. } else {
@@ -146,7 +309,7 @@ async fn run_mirror(
       }
     }
   }
-  let json = matches.flags.get("json").unwrap_or(false)
+  let json = options.flags.get("json").unwrap_or(false)
   if action == "public-key" {
     guard result is { "public_key": String(key), .. } && !key.is_empty() else {
       raise Invalid(

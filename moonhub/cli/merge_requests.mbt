@@ -1,0 +1,644 @@
+///|
+fn mr_command() -> @argparse.Command {
+  let number = @argparse.PositionArg(
+    "number",
+    num_args=@argparse.ValueRange::single(),
+    about="Merge request number.",
+  )
+  let version = @argparse.OptionArg(
+    "version",
+    required=true,
+    about="Observed MR version from mr view --json.",
+  )
+  let confirmation = @argparse.OptionArg(
+    "edit-version",
+    about="Observed edit_version for confirming issue closures.",
+  )
+  let target = @argparse.OptionArg(
+    "target",
+    about="Target branch. Creation defaults to the repository default branch.",
+  )
+  let comment = @argparse.OptionArg(
+    "comment",
+    required=true,
+    about="Comment activity ID from mr view --json.",
+  )
+  let comment_version = @argparse.OptionArg(
+    "version",
+    required=true,
+    about="The comment activity’s own version from mr view --json.",
+  )
+  let discussion = @argparse.OptionArg(
+    "discussion",
+    required=true,
+    about="Discussion ID from mr discussions --json.",
+  )
+  let state_version = @argparse.OptionArg(
+    "state-version",
+    required=true,
+    about="Observed state_version from mr discussions --json.",
+  )
+  let diff_options = [
+    @argparse.OptionArg(
+      "commit",
+      about="Full lowercase commit SHA within the saved MR revision.",
+    ),
+    @argparse.OptionArg(
+      "file-id",
+      about="Opaque file ID from mr diff --format structured --json.",
+    ),
+    @argparse.OptionArg(
+      "mode",
+      about="Structured diff mode (lexical, ast or line).",
+    ),
+    @argparse.OptionArg(
+      "ignore-comments",
+      about="Filter comments (true or false).",
+    ),
+    @argparse.OptionArg("ignore-tests", about="Filter tests (true or false)."),
+    @argparse.OptionArg(
+      "context-lines",
+      about="Structured diff context lines (0–20000, default 3).",
+    ),
+  ]
+  @argparse.Command(
+    "mr",
+    about="Manage merge requests and reviews. Closes #123 closes an issue after merge.",
+    arg_required_else_help=true,
+    subcommand_required=true,
+    subcommands=[
+      @argparse.Command(
+        "list",
+        about=(
+          #|List merge requests.
+          #|Example: moonhub mr list --status open
+        ),
+        options=[
+          repo_option(),
+          page_option(),
+          @argparse.OptionArg(
+            "status",
+            default_values=["open"],
+            about="Select open, closed or merged.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "create",
+        about=(
+          #|Create a merge request. Use Closes #123 in the description to close an issue after merge.
+          #|Example: moonhub mr create --title "Fix bug" --push
+        ),
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "title",
+            required=true,
+            about="Merge request title.",
+          ),
+          @argparse.OptionArg(
+            "source",
+            about="Source branch. Defaults to the checked-out branch.",
+          ),
+          target,
+          @argparse.OptionArg(
+            "body",
+            conflicts_with=["body-file"],
+            about="Merge request description text.",
+          ),
+          body_file_option(),
+        ],
+        flags=[
+          @argparse.FlagArg(
+            "push",
+            about="Push the current branch to the matching origin first.",
+          ),
+          @argparse.FlagArg(
+            "draft",
+            about="Create a draft. Use mr ready to request review.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "view",
+        about=(
+          #|Show version, edit_version, activity and closing_issue_numbers.
+          #|Example: moonhub mr view 12 --json
+        ),
+        positionals=[number],
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "diff",
+        about=(
+          #|Show changes in an observed revision or a single commit.
+          #|Example: moonhub mr diff 12 --version 3
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          version,
+          page_option(),
+          @argparse.OptionArg(
+            "format",
+            about="Use patch (default) or structured.",
+          ),
+          ..diff_options,
+        ],
+      ),
+      @argparse.Command(
+        "checks",
+        about=(
+          #|Show required CI checks and merge readiness.
+          #|Example: moonhub mr checks 12 --wait --timeout 120
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "timeout",
+            requires=["wait"],
+            about="Maximum wait in seconds (1–86400, default 300).",
+          ),
+        ],
+        flags=[
+          @argparse.FlagArg(
+            "wait",
+            about="Wait for the current revision to become ready or blocked.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "comment",
+        about=(
+          #|Post a comment on the observed revision.
+          #|Example: moonhub mr comment 12 --version 3 --body-file comment.md
+        ),
+        positionals=[number],
+        options=[repo_option(), version, body_file_option(required=true)],
+      ),
+      @argparse.Command(
+        "review",
+        about=(
+          #|Review the observed revision with a write token.
+          #|Example: moonhub mr review 12 --version 3 --decision approved
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          version,
+          @argparse.OptionArg(
+            "decision",
+            required=true,
+            about="Choose approved, changes_requested, withdrawn or comment.",
+          ),
+          body_file_option(),
+        ],
+      ),
+      @argparse.Command(
+        "request-review",
+        about=(
+          #|Request a review from an eligible account.
+          #|Example: moonhub mr request-review 12 --version 3 --reviewer 7
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          version,
+          @argparse.OptionArg(
+            "reviewer",
+            required=true,
+            about="Account ID from eligible_reviewers in mr view --json.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "merge",
+        about=(
+          #|Queue a merge request for merging. Check closing_issue_numbers for Closes directives first.
+          #|Example: moonhub mr merge 12 --version 3
+        ),
+        positionals=[number],
+        options=[repo_option(), version, confirmation],
+      ),
+      @argparse.Command(
+        "queue",
+        about=(
+          #|List queue entries and candidate workflow runs for a protected branch.
+          #|Example: moonhub mr queue --branch main
+        ),
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "branch",
+            required=true,
+            about="Exact target branch.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "jump-queue",
+        about=(
+          #|Move an eligible merge request to the front of its queue.
+          #|Example: moonhub mr jump-queue 12 --version 3
+        ),
+        positionals=[number],
+        options=[repo_option(), version, confirmation],
+      ),
+      @argparse.Command(
+        "dequeue",
+        about=(
+          #|Remove a merge request from the queue.
+          #|Example: moonhub mr dequeue 12 --queue-entry 42
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "queue-entry",
+            required=true,
+            about="Active entry ID from mr queue.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "approve-checks",
+        about=(
+          #|Authorize checks with an execute token and manager access.
+          #|Example: moonhub mr approve-checks 12 --version 3
+        ),
+        positionals=[number],
+        options=[repo_option(), version],
+      ),
+      @argparse.Command(
+        "close",
+        about=(
+          #|Close a merge request.
+          #|Example: moonhub mr close 12 --edit-version 2
+        ),
+        positionals=[number],
+        options=[repo_option(), edit_version_option()],
+      ),
+      @argparse.Command(
+        "reopen",
+        about=(
+          #|Reopen a merge request.
+          #|Example: moonhub mr reopen 12 --edit-version 2
+        ),
+        positionals=[number],
+        options=[repo_option(), edit_version_option()],
+      ),
+      @argparse.Command(
+        "draft",
+        about=(
+          #|Mark a merge request as a draft.
+          #|Example: moonhub mr draft 12 --edit-version 2
+        ),
+        positionals=[number],
+        options=[repo_option(), edit_version_option()],
+      ),
+      @argparse.Command(
+        "ready",
+        about=(
+          #|Mark a draft ready for review.
+          #|Example: moonhub mr ready 12 --edit-version 2
+        ),
+        positionals=[number],
+        options=[repo_option(), edit_version_option()],
+      ),
+      @argparse.Command(
+        "edit",
+        about=(
+          #|Edit the merge request and update any Closes directives.
+          #|Example: moonhub mr edit 12 --edit-version 2 --title "Updated title"
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          edit_version_option(),
+          @argparse.OptionArg("title", about="New title."),
+          body_file_option(),
+          target,
+        ],
+        groups=[
+          @argparse.ArgGroup("changes", required=true, args=[
+            "title", "body-file", "target",
+          ]),
+        ],
+      ),
+      @argparse.Command(
+        "checkout",
+        about=(
+          #|Fetch and check out the recorded commit in a new local branch.
+          #|Example: moonhub mr checkout 12 --branch review-12
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "branch",
+            about="Local branch name. Defaults to mr-NUMBER.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "delete-comment",
+        about=(
+          #|Hide a plain comment.
+          #|Example: moonhub mr delete-comment 12 --comment 42 --version 1
+        ),
+        positionals=[number],
+        options=[repo_option(), comment, comment_version],
+      ),
+      @argparse.Command(
+        "restore-comment",
+        about=(
+          #|Restore a hidden comment.
+          #|Example: moonhub mr restore-comment 12 --comment 42 --version 1
+        ),
+        positionals=[number],
+        options=[repo_option(), comment, comment_version],
+      ),
+      @argparse.Command(
+        "discussions",
+        about=(
+          #|List discussions or read one with its replies and state_version.
+          #|Example: moonhub mr discussions 12 --filter unresolved
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          page_option(),
+          @argparse.OptionArg("discussion", about="Discussion ID."),
+          @argparse.OptionArg(
+            "filter",
+            default_values=["all"],
+            about="Select all, unresolved or resolved.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "inline-comment",
+        about=(
+          #|Comment on lines in the observed diff.
+          #|Example: moonhub mr inline-comment 12 --version 3 --path main.mbt --side new --start-line 10 --body-file comment.md
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          version,
+          body_file_option(required=true),
+          @argparse.OptionArg(
+            "path",
+            required=true,
+            about="Repository-relative path on the selected side.",
+          ),
+          @argparse.OptionArg("side", required=true, about="Choose old or new."),
+          @argparse.OptionArg(
+            "start-line",
+            required=true,
+            about="First original line, starting at 1.",
+          ),
+          @argparse.OptionArg(
+            "end-line",
+            about="Last line inclusive. Defaults to --start-line (at most 100 lines).",
+          ),
+          @argparse.OptionArg(
+            "document-id",
+            about="Document ID from the structured file diff.",
+          ),
+          @argparse.OptionArg(
+            "hunk-id",
+            about="Hunk ID from the structured file diff.",
+          ),
+          @argparse.OptionArg(
+            "diff-page",
+            about="Manifest page of the structured file diff.",
+          ),
+          ..diff_options,
+        ],
+      ),
+      @argparse.Command(
+        "reply",
+        about=(
+          #|Reply to a discussion.
+          #|Example: moonhub mr reply 12 --discussion 42 --body-file reply.md
+        ),
+        positionals=[number],
+        options=[repo_option(), discussion, body_file_option(required=true)],
+      ),
+      @argparse.Command(
+        "resolve-discussion",
+        about=(
+          #|Resolve a discussion.
+          #|Example: moonhub mr resolve-discussion 12 --discussion 42 --state-version 2
+        ),
+        positionals=[number],
+        options=[repo_option(), discussion, state_version],
+      ),
+      @argparse.Command(
+        "reopen-discussion",
+        about=(
+          #|Reopen a discussion.
+          #|Example: moonhub mr reopen-discussion 12 --discussion 42 --state-version 2
+        ),
+        positionals=[number],
+        options=[repo_option(), discussion, state_version],
+      ),
+    ],
+  )
+}
+
+///|
+async fn run_mr(
+  action : String,
+  repo : String,
+  options : @argparse.Matches,
+  server : String,
+  token : String,
+  allow_http~ : Bool,
+) -> Int32 {
+  let base = "/repos/" + repo
+  if action == "create" {
+    create_cli_merge_request(repo, base, options, server, token, allow_http~)
+    return 0
+  }
+  if action == "checkout" {
+    checkout_merge_request(repo, base, options, server, token, allow_http~)
+    return 0
+  }
+  let id = option(options, "number").map(decimal).unwrap_or("")
+  if action == "checks" && options.flags.get("wait").unwrap_or(false) {
+    return run_watch(
+      "\{base}/mrs/\{id}/checks",
+      options,
+      server,
+      token,
+      allow_http~,
+      merge_request=true,
+    )
+  }
+  let (path, body) : (String, Json?) = match action {
+    "list" =>
+      (
+        "\{base}/mrs?status=\{escape(required(options, "status"))}&page=\{decimal(required(options, "page"))}",
+        None,
+      )
+    "view" => ("\{base}/mrs/\{id}", None)
+    "diff" =>
+      (
+        "\{base}/mrs/\{id}/diff?version=\{decimal(required(options, "version"))}" +
+        option(options, "commit")
+        .map(commit => "&commit=" + escape(commit))
+        .unwrap_or("") +
+        [
+          "format", "file-id", "mode", "ignore-comments", "ignore-tests", "context-lines",
+        ]
+        .iter()
+        .filter_map(name => {
+          option(options, name).map(value => {
+            "&" + name.replace(old="-", new="_") + "=" + escape(value)
+          })
+        })
+        .collect()
+        .join("") +
+        "&page=" +
+        decimal(required(options, "page")),
+        None,
+      )
+    "checks" => ("\{base}/mrs/\{id}/checks", None)
+    "discussions" => {
+      let selection = if option(options, "discussion") is Some(id) {
+        "discussion=" + decimal(id)
+      } else {
+        "filter=" + escape(required(options, "filter"))
+      }
+      (
+        "\{base}/mrs/\{id}/discussions?\{selection}&page=\{decimal(required(options, "page"))}",
+        None,
+      )
+    }
+    "inline-comment" => {
+      let fields : Map[String, Json] = {
+        "version": decimal(required(options, "version")),
+        "commit": option(options, "commit").unwrap_or(""),
+        "path": required(options, "path"),
+        "side": required(options, "side"),
+        "start_line": decimal(required(options, "start-line")),
+        "end_line": decimal(
+          option(options, "end-line").unwrap_or(required(options, "start-line")),
+        ),
+        "body": read_body(options),
+      }
+      for
+        key in [
+          "document-id", "file-id", "hunk-id", "diff-page", "mode", "ignore-comments",
+          "ignore-tests", "context-lines",
+        ] {
+        if option(options, key) is Some(value) {
+          fields.set(key.replace(old="-", new="_"), Json(value))
+        }
+      }
+      ("\{base}/mrs/\{id}/inline-comment", Some(Json(fields)))
+    }
+    "reply" =>
+      (
+        "\{base}/mrs/\{id}/reply",
+        Some({
+          "discussion": decimal(required(options, "discussion")),
+          "body": read_body(options),
+        }),
+      )
+    "resolve-discussion" | "reopen-discussion" =>
+      (
+        "\{base}/mrs/\{id}/\{action}",
+        Some({
+          "discussion": decimal(required(options, "discussion")),
+          "state_version": decimal(required(options, "state-version")),
+        }),
+      )
+    "edit" => {
+      let fields : Map[String, Json] = {
+        "edit_version": Json(decimal(required(options, "edit-version"))),
+      }
+      if option(options, "title") is Some(title) {
+        fields["title"] = Json(title)
+      }
+      if option(options, "body-file") is Some(_) {
+        fields["description"] = Json(read_body(options))
+      }
+      if option(options, "target") is Some(target) {
+        fields["target"] = Json(target)
+      }
+      ("\{base}/mrs/\{id}/edit", Some(Json::object(fields)))
+    }
+    "delete-comment" | "restore-comment" =>
+      (
+        "\{base}/mrs/\{id}/\{action}",
+        Some({
+          "comment": decimal(required(options, "comment")),
+          "version": decimal(required(options, "version")),
+        }),
+      )
+    "review" | "comment" =>
+      (
+        "\{base}/mrs/\{id}/\{action}",
+        Some({
+          "version": decimal(required(options, "version")),
+          "decision": if action == "comment" {
+            "comment"
+          } else {
+            required(options, "decision")
+          },
+          "body": read_body(options),
+        }),
+      )
+    "request-review" =>
+      (
+        "\{base}/mrs/\{id}/request-review",
+        Some({
+          "version": decimal(required(options, "version")),
+          "reviewer": decimal(required(options, "reviewer")),
+        }),
+      )
+    "queue" =>
+      (
+        base + "/merge-queue?branch=" + escape(required(options, "branch")),
+        None,
+      )
+    "dequeue" =>
+      (
+        "\{base}/mrs/\{id}/dequeue",
+        Some({ "queue_entry": decimal(required(options, "queue-entry")) }),
+      )
+    "merge" | "jump-queue" => {
+      let fields : Map[String, Json] = {
+        "version": Json(decimal(required(options, "version"))),
+      }
+      if option(options, "edit-version") is Some(expected) {
+        fields["edit_version"] = Json(decimal(expected))
+      }
+      ("\{base}/mrs/\{id}/\{action}", Some(Json(fields)))
+    }
+    "approve-checks" =>
+      (
+        "\{base}/mrs/\{id}/\{action}",
+        Some({ "version": decimal(required(options, "version")) }),
+      )
+    "close" | "reopen" | "draft" | "ready" =>
+      (
+        "\{base}/mrs/\{id}/\{action}",
+        Some({ "edit_version": decimal(required(options, "edit-version")) }),
+      )
+    _ => raise Invalid("unsupported command")
+  }
+  request_and_render(
+    server,
+    token,
+    path,
+    body,
+    allow_http~,
+    json=options.flags.get("json").unwrap_or(false),
+  )
+  0
+}

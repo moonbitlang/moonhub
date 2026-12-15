@@ -1,8 +1,57 @@
 ///|
+fn branch_protection_command() -> @argparse.Command {
+  let branch = @argparse.PositionArg(
+    "branch-name",
+    num_args=@argparse.ValueRange::single(),
+    about="Exact Git branch name.",
+  )
+  @argparse.Command(
+    "branch-protection",
+    about="Manage repository branch protection rules.",
+    arg_required_else_help=true,
+    subcommand_required=true,
+    subcommands=[
+      @argparse.Command(
+        "list",
+        about=(
+          #|List rules and requirements.
+          #|Example: moonhub branch-protection list
+        ),
+        options=[repo_option()],
+      ),
+      @argparse.Command(
+        "set",
+        about=(
+          #|Create or replace a protection rule.
+          #|Example: moonhub branch-protection set main --rules-file rules.json
+        ),
+        positionals=[branch],
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "rules-file",
+            required=true,
+            about="JSON with required_approvals, allow_self_approval and required_checks.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "remove",
+        about=(
+          #|Remove a protection rule.
+          #|Example: moonhub branch-protection remove main
+        ),
+        positionals=[branch],
+        options=[repo_option()],
+      ),
+    ],
+  )
+}
+
+///|
 async fn run_branch_protection(
   action : String,
   base : String,
-  matches : @argparse.Matches,
   options : @argparse.Matches,
   server : String,
   token : String,
@@ -45,7 +94,7 @@ async fn run_branch_protection(
       result
     }
   }
-  if matches.flags.get("json").unwrap_or(false) {
+  if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else if action == "list" {
     guard result is { "items": Array(items), .. } else { raise InvalidResponse }

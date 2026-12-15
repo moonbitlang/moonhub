@@ -7,8 +7,24 @@ Runner/provider and administration commands belong to the separate
 `moonhub_server` executable.
 
 These commands document the MoonHub product. Development and CI for this source
-repository use GitHub; see [repository CI and migration](github-ci.md). Workflow
+repository use GitHub; see [repository CI](github-ci.md). Workflow
 examples below refer to files in the repository being operated on.
+
+## Command options
+
+Use `--server`, `--token-file`, `--allow-http` and `--json` before the command
+group, between the group and action, or after the action. Put all other
+options after their action, as in `moonhub --json mr list -R owner/demo --status open`.
+
+Use `moonhub --version` or `moonhub -V` to print the CLI version. For resource
+revisions, pass `--version`, `--edit-version` or `--state-version` to the action,
+as in `moonhub mr merge 12 --version 3`. Use `--commit` to select a commit
+within an MR revision.
+
+Run `moonhub help mr merge` or `moonhub mr merge --help` to see the action’s
+options and an example. Invalid syntax exits with code 2 before credential
+lookup or HTTP requests. For structured parse errors, pass `--json` as a
+separate argument before the `--` separator.
 
 ## Authentication
 
@@ -29,7 +45,7 @@ For the shorter commands below, Bash and Zsh users can define:
 alias moonhub='moonx hackwaly/moonhub/cmd/moonhub@latest'
 ```
 
-`@latest` refreshes the registry version; use `@0.1.3` for a reproducible version.
+`@latest` refreshes the registry version; use `@0.2.0` for a reproducible version.
 Running without arguments or with `--help` shows setup instructions. When the
 server or token is missing, the client explains how to create an access token,
 sign in and verify the saved credentials; a configured server supplies the
@@ -37,17 +53,13 @@ concrete token-settings URL.
 For a trusted local HTTP server, pass `--allow-http` to `auth setup`; the
 generated login and verification commands retain that option. HTTPS setup
 does not suggest enabling HTTP.
-Every subcommand has focused options and examples in `--help`; for example,
-`moonhub mr merge --help` explains where to obtain the required revision and how
-to inspect the issues that a merge will close. `moonhub --version` (or `-V`)
-prints the client release; subcommands use `--version VALUE` for resource revisions.
 The native executable published by the `moonhub` module uses the same
 credentials, environment variables, commands and exit codes as the Wasm client.
 Git must be installed when inferring `--repo` from the current repository. For `--repo` and
 `MOONHUB_REPOSITORY`, use the exact `OWNER/NAME`, such as the `full_name` from
 `repo view --json`. When copying a path from a Git clone URL, remove its final
 transport `.git` suffix. The published entry point is a remote client;
-server, runner and administration commands use the native executable.
+server and administration commands use `moonhub_server`.
 
 To build and check the client from source:
 
@@ -140,7 +152,16 @@ one-time `token` value. Store that value privately.
 
 ## Repository and output
 
-Use `--repo OWNER/NAME` or `MOONHUB_REPOSITORY`. When omitted, the client checks
+| Command | Repository selection |
+| --- | --- |
+| `repo create OWNER/NAME` | Required positional argument, even inside a checkout |
+| `repo view [OWNER/NAME]` | Optional positional argument, with inference |
+| `repo branches`, `tree`, `file`, `log` and other repository actions such as `mr list` | `-R OWNER/NAME` or `--repo OWNER/NAME`, with inference |
+| `auth token create` | Requires `-R`, `--repo` or `MOONHUB_REPOSITORY`. Git inference is disabled |
+| `repo list`, other account commands, `inbox`, `api` | No repository argument |
+
+An explicit name takes precedence over `MOONHUB_REPOSITORY`. Empty or invalid
+names are errors. For commands that support inference, if neither is set, the client checks
 `origin` push URLs first, then the fetch URL, and accepts only a remote whose host
 matches the configured server. It supports SSH URLs, SCP-style Git URLs and HTTP
 Git URLs. It does not infer another server from a Git remote or change remotes.
@@ -252,7 +273,7 @@ equivalent is `GET /-/api/v1/repos?namespace=OWNER&page=2`.
 
 `repo create` makes an empty repository in a namespace you own or administer,
 using the same provisioner as the Web form. It requires a `write` token and an
-`OWNER/NAME` argument or `--repo OWNER/NAME`. Visibility defaults to `private`.
+`OWNER/NAME` positional argument. Visibility defaults to `private`.
 The client polls for up to 30 seconds after the server accepts the request. If
 provisioning is still pending or running, use `repo view` to check again before
 pushing. A failed provisioning job makes `repo create` exit with status 1.
@@ -412,8 +433,8 @@ moonhub mr checkout 4 --branch review-4 --json
 
 `mr create` defaults the source to the checked-out Git branch and the target
 to the MoonHub repository's default branch. Pass `--source` and `--target`
-to override them. Use `--body` or `--body-file` for the description. The
-response includes the MR's web `url`. `--push` explicitly pushes the checked-out
+to override them. Choose either `--body` or `--body-file` for the description.
+The response includes the MR's web `url`. `--push` explicitly pushes the checked-out
 source branch to the matching Git origin before creating the MR. If the SSH
 endpoint uses a separate host, use its advertised clone URL and pass
 `--repo OWNER/NAME` or set `MOONHUB_REPOSITORY`.
@@ -424,6 +445,10 @@ and creates a local branch at that commit. The default branch name is
 `mr-NUMBER`. If the source branch moved, wait for MoonHub to update the
 comparison and rerun the command. Any fixes can be pushed explicitly to the
 MR source branch using Git.
+
+When editing an MR, supply at least one of `--title`, `--body-file` or `--target`.
+Issue edits accept `--assignee` in place of `--target`. Both require the observed
+`--edit-version`. To clear a description, supply an empty file.
 
 ## Publish a release
 
@@ -441,16 +466,14 @@ and `--label` sets an optional label. Publishing a draft makes its contents
 immutable and marks a stable release as latest. Account permissions apply.
 These commands use the MoonHub-only v1 contract: `tag`, `target`, `title`,
 string IDs and sizes, and POST `/releases/ID/publish`. JSON output includes
-`web_url` for releases. See the [API migration guide](api.md).
+`web_url` for releases. See the [API reference](api.md).
 GitHub-shaped API requests use `/api/v3`; `moonhub api` always uses native v1.
 
 ## Commands
 
 Run `moonhub_server --help` for server and administrative commands. The
-published `moonhub --help` shows remote client commands. `moonhub help COMMAND` and
-`moonhub COMMAND --help` show command options. Put remote client options
-after the command group, for example `moonhub mr --repo OWNER/NAME list`.
-The client also accepts them before the group.
+published `moonhub --help` shows remote client commands.
+`moonhub inbox` defaults to `inbox list`, including its filter and page options.
 
 ```sh
 moonhub mr list --repo compiler/moonhub
@@ -704,17 +727,22 @@ moon -C moonhub_shared check --deny-warn
 moon fmt
 moon -C moonhub info
 moon -C moonhub_shared info
-moon -C moonhub test --strip -p hackwaly/moonhub/
+node scripts/test-module.cjs moonhub
 node scripts/check-package-boundaries.cjs
 moon -C moonhub build --strip cmd/moonhub
+npm run build --prefix js
+moon -C moonhub_server build --strip cmd/moonhub-diff-worker
+moon -C moonhub_server build --strip .
+node scripts/cli-wasm-smoke.cjs --native
+node scripts/cli-smoke.cjs --repository-only
 node scripts/cli-smoke.cjs
 ```
 
 The smoke uses a disposable local service, repository/database, private token
 files and a file mail outbox. It tests real CLI login, token revocation, MR/Issue
 mutations, review/merge permissions, CI controls and Inbox, and captures desktop
-and mobile token settings. It requires Node with `node:sqlite` and Playwright on
-its module search path. Evidence remains under `_build/cli-smoke`; it never uses
+and mobile token settings. It requires Node with `node:sqlite` and Playwright in
+the project’s `js` dependencies. Evidence remains under `_build/cli-smoke`; it never uses
 production accounts or runs submitted workflow scripts.
 
 Run `node scripts/cli-smoke.cjs --repository-only` to verify SSH key enrollment

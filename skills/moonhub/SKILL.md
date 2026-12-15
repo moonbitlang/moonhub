@@ -22,9 +22,8 @@ itself uses GitHub and its repository instructions.
   ```
 
   Add the selected subcommand after the module reference. Read its `--help`
-  before choosing mutation options. Use the native `moonhub` executable for
-  server, runner, and administration commands that are not part of the remote
-  client.
+  before choosing mutation options. Use `moonhub_server` for server administration
+  and `moonhub-runner` for runner operations.
 - Do not handcraft MCP requests when a configured MoonHub MCP integration is
   available.
 
@@ -35,6 +34,11 @@ logs, and `inbox` for assigned work and notifications. The client also has
 groups for releases, attachments, webhooks, secrets, variables, and SSH keys.
 Check the relevant group or subcommand's `--help` for exact arguments and
 available operations.
+
+Only `--server`, `--token-file`, `--allow-http` and `--json` are global.
+Put action options after the action, as in
+`moonhub --json mr list -R owner/demo --status open`. Pass the observed
+revision to the action, as in `moonhub mr merge 12 --version 3`.
 
 ## Authentication and repository selection
 
@@ -48,8 +52,13 @@ available operations.
 - Never ask the user to paste a token into chat, a prompt, or repository files.
   Do not print token values. HTTPS is required by default. Use `--allow-http`
   only for a trusted local development server when the user requests it.
-- Use the exact `OWNER/NAME` repository identifier. Pass `--repo` when the
-  current repository cannot be safely matched to the configured MoonHub server.
+- Use `repo create OWNER/NAME` and `repo view [OWNER/NAME]`. For repository
+  content, MR, issue, CI and other repository actions, use `-R OWNER/NAME` or
+  `--repo OWNER/NAME`. An explicit repository takes precedence over
+  `MOONHUB_REPOSITORY`, then a Git origin matching the configured server.
+- `auth token create` requires an explicit repository or `MOONHUB_REPOSITORY`.
+  Omit repository options for other account commands, `repo list`, `inbox`
+  and `api`.
 
 ## Permissions and mutations
 

@@ -8,11 +8,12 @@ const { randomBytes, createHmac } = require('node:crypto');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { DatabaseSync } = require('node:sqlite');
-const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '..');
+const { chromium } = require(path.join(root, 'js/node_modules/playwright'));
 const output = path.join(root, '_build/webhooks-smoke');
 const review = path.join(root, '.impeccable/review/webhooks');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-webhooks-'));
+const client = path.join(root, '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
 const database = path.join(temp, 'moonhub.db');
 const password = randomBytes(24).toString('hex');
@@ -21,7 +22,14 @@ let server, browser, receiver;
 const seen = [];
 let receiverStatus = 204;
 let receiverEarlyHints = true;
-const env = { ...process.env, DB_PATH: database, MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
+const env = {
+  ...process.env,
+  MOONHUB_REPO_ROOT: path.join(temp, 'repos'),
+  MOONHUB_DIFF_WORKER: process.env.MOONHUB_DIFF_WORKER ||
+    path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'),
+  DB_PATH: database,
+  MAIL_OUTBOX_DIR: path.join(temp, 'mail'),
+};
 async function until(f, message) {
   for (let i = 0; i < 150; i++) { const r = await f(); if (r) return r; await new Promise(r => setTimeout(r, 100)); }
   throw new Error(message);
@@ -69,7 +77,7 @@ async function main() {
   const token = created.match(/value="(mh_[a-f0-9]{64})"/)[1];
   const tokenFile = path.join(temp, 'webhook.token'); fs.writeFileSync(tokenFile, token, { mode: 0o600 });
   function cli(args, expected = 0) {
-    const r = spawnSync(binary, [...args, '--server', base, '--allow-http', '--repo', 'root/demo', '--token-file', tokenFile, '--json'], { cwd: temp, env: { ...env, MOONHUB_TOKEN: '', MOONHUB_SERVER: '', MOONHUB_REPOSITORY: '', XDG_CONFIG_HOME: path.join(temp, 'config') }, encoding: 'utf8', timeout: 30000 });
+    const r = spawnSync(client, [...args, '--server', base, '--allow-http', '--token-file', tokenFile, '--json'], { cwd: temp, env: { ...env, MOONHUB_TOKEN: '', MOONHUB_SERVER: '', MOONHUB_REPOSITORY: 'root/demo', XDG_CONFIG_HOME: path.join(temp, 'config') }, encoding: 'utf8', timeout: 30000 });
     assert.equal(r.status, expected, r.stdout + r.stderr);
     assert.ok(!r.stdout.includes(secret)); assert.ok(!r.stdout.includes(token));
     return expected === 0 ? JSON.parse(r.stdout.trim()) : r;
@@ -136,7 +144,7 @@ async function main() {
   const detail = cli(['webhook', 'delivery', hook.id, '--delivery', failed.id]);
   assert.equal(detail.attempts.length, 2);
   // Existing visual system at desktop/mobile. No JavaScript is needed for form submission.
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   await context.addCookies([{ name: cookie.split('=')[0], value: cookie.slice(cookie.indexOf('=') + 1), url: base }]);
   const ui = await context.newPage(); const route = '/root/demo/settings/webhooks';
