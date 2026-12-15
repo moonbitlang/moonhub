@@ -1074,9 +1074,9 @@ test('one-sided line selection keeps original coordinates and opens saved discus
   url.searchParams.set('tab', 'changes');
   url.searchParams.set('code', id!.replace('discussion-', ''));
   await page.goto(url.href);
-  const file = diffFile(page, 'declarations.mbt');
-  await file.scrollIntoViewIfNeeded();
-  await expect(file.getByRole('button', { name: 'new line 6', exact: true })).toBeInViewport();
+  const source = diffFile(page, 'declarations.mbt').getByRole('button', { name: 'new line 6', exact: true });
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport();
 });
 
 
@@ -1148,7 +1148,7 @@ test('byte-only paths stay isolated and later-page comments survive source links
   await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /z-add.txt/ }).click();
   await expectFilePage(page, 2);
   const file = diffFile(page, 'z-add.txt');
-  await file.scrollIntoViewIfNeeded();
+  await expectFileDestination(page, 'z-add.txt');
   await file.getByRole('button', { name: 'new line 1', exact: true }).click();
   const form = page.locator('[data-inline-form]');
   await expect(form.locator('.CodeMirror-focused')).toBeVisible();
@@ -1256,6 +1256,44 @@ async function pagedPage(page: Page, kind: 'commit' | 'MR') {
   await expect(page.getByRole('button', { name: 'Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
 }
 
+async function expectFileDestination(page: Page, path: string) {
+  const file = diffFile(page, path);
+  await expect(file.locator('[data-source-line]').first()).toBeFocused();
+  await expect(file).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.workspace-files [aria-current="location"] .workspace-tree-path')).toHaveText([path]);
+}
+
+test('file navigation restores the chosen file on reload, back and forward', async ({ page }) => {
+  await pagedPage(page, 'commit');
+  const tree = page.locator('.workspace-files a');
+  await tree.filter({ hasText: 'a-170.txt' }).click();
+  await expectFileDestination(page, 'a-170.txt');
+  await tree.filter({ hasText: 'z-new.txt' }).click();
+  await expectFileDestination(page, 'z-new.txt');
+  // Restore the last file before the previous hundred placeholders arrive.
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/diff/files?**', async route => {
+    await held;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await page.reload();
+    await expectFilePage(page, 2);
+    await expectFileDestination(page, 'z-new.txt');
+    await expect(tree.filter({ hasText: 'a-100.txt' })).toHaveCount(0);
+    release();
+    await expect(tree.filter({ hasText: 'a-100.txt' })).toHaveCount(1);
+    await expectFileDestination(page, 'z-new.txt');
+  } finally { release(); }
+  await page.goBack();
+  await expectFilePage(page, 1);
+  await expectFileDestination(page, 'a-170.txt');
+  await page.goForward();
+  await expectFilePage(page, 2);
+  await expectFileDestination(page, 'z-new.txt');
+});
+
 async function expectFilePage(page: Page, number: number) {
   await expect(page).toHaveURL(url => url.searchParams.get('page') === String(number));
   await expect(page.locator('html')).not.toHaveAttribute('aria-busy');
@@ -1321,7 +1359,7 @@ for (const kind of ['commit', 'MR'] as const) test(`${kind} pagination retains o
   await page.getByRole('navigation', { name: 'Changed files', exact: true }).getByRole('link', { name: /z-add.txt/ }).click();
   await expectFilePage(page, 2);
   const file = diffFile(page, 'z-add.txt');
-  await file.scrollIntoViewIfNeeded();
+  await expectFileDestination(page, 'z-add.txt');
   await expect(file.getByRole('button', { name: 'new line 1', exact: true })).toBeVisible();
   expect(fileRequests.length).toBeGreaterThan(0);
   for (const url of fileRequests) expectQuery(url, options);

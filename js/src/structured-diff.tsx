@@ -352,7 +352,7 @@ function visibleSections(sections: Section[], hidden?: Set<number>) {
   }) }));
 }
 
-function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onReady }: { page: number; context: number; setContext: (context: number) => void; onReady: () => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
+function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onSettled }: { page: number; context: number; setContext: (context: number) => void; onSettled: (loaded: boolean) => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
   const [result, setResult] = useState<FileResult | undefined>(initial);
   const [error, setError] = useState("");
   const visible = true; // VirtualFile owns viewport admission and unloading.
@@ -380,12 +380,13 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
     return () => { current = false; };
   }, [result, loader, file]);
   useEffect(() => {
-    if (!result?.document) return;
+    if (!result?.document || location.hash === `#diff-file-${file.id}`) return;
+    const targetId = new URL(location.href).searchParams.get("code");
+    const thread = threads.find(t => t.id === `discussion-${targetId}` && t.path === (t.side === "old" ? file.old_path : file.new_path));
+    if (!targetId || !thread) return;
     const scroll = () => {
       if (!details.current?.isConnected || loader.controller.signal.aborted) return;
-      const targetId = new URL(location.href).searchParams.get("code");
-      const thread = threads.find(t => t.id === `discussion-${targetId}` && t.path === (t.side === "old" ? file.old_path : file.new_path));
-      if (!thread) return;
+      if (new URL(location.href).searchParams.get("code") !== targetId) return;
       const button = details.current.querySelector<HTMLElement>(`[data-source-side="${thread.side}"][data-source-line="${thread.end}"]`);
       if (!button) { details.current.scrollIntoView({ block: "center" }); return; }
       if (focusedSource.current === targetId && (!followingSource.current || document.activeElement !== button)) return;
@@ -416,7 +417,9 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
       window.removeEventListener("load", scroll); document.removeEventListener("moonhub:navigated", scroll);
     };
   }, [result, threads, file, loader]);
-  useLayoutEffect(() => { if (result) onReady(); }, [result]);
+  useLayoutEffect(() => {
+    if (result || error || file.path_error) onSettled(!!result?.document);
+  }, [result, error, file.path_error]);
   const anchor = useRef<{ line: number; top: number } | null>(null);
   useLayoutEffect(() => {
     if (!anchor.current || !details.current || loading) return;
@@ -439,7 +442,7 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
     {!file.path_error && !result && !error && <p role="status">{visible && open ? "Loading changes…" : "Expand to load changes"}</p>}
     {doc?.ignore_reason && <p className="filtered-file" data-change tabIndex={-1}>{doc.ignore_reason === "TestFile" ? "Test changes are hidden. Turn off “Ignore tests” to show them." : "Filters hide these changes. Select Line to see the original comparison."}</p>}
     {file.old_mode !== file.new_mode && !fileSide && <p className="structured-metadata" data-change tabIndex={-1}>Mode: {file.old_mode} → {file.new_mode}</p>}
-    {(file.path_error || error || result?.error) && <p role="alert">{file.path_error || error || result?.error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
+    {(file.path_error || error || result?.error) && <p role="alert" tabIndex={-1}>{file.path_error || error || result?.error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
     {loading && result && <p role="status">Updating this file…</p>}
     {doc && threads.filter(t => !doc.sections.some(s => s.hunks.some(h => h.rows.some(r => r[t.side]?.number === t.end)))).map(thread => <div key={thread.id} className="structured-detached-thread"><p>Location hidden in this view. Saved context:</p><ServerNode node={thread.node} /></div>)}
     {doc && result && <>
@@ -561,20 +564,143 @@ function scrollTarget(node: HTMLElement) {
   for (let parent = node.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
   node.scrollIntoView({ block: "start" });
 }
-function scrollFileLink(file: HTMLElement) {
-  const { hash, searchParams } = new URL(location.href);
-  // File links can retain the discussion query from the previous view.
-  if (hash !== `#${file.id}` && searchParams.has("discussion")) {
-    const thread = document.getElementById(`discussion-${searchParams.get("discussion")}`);
-    if (thread && file.contains(thread)) {
-      const comment = document.getElementById(`comment-${searchParams.get("comment")}`);
-      scrollTarget(comment && thread.contains(comment) ? comment : thread);
-      return;
+
+// Each navigation owns one request, even when the same file is chosen twice.
+// A file can stay mounted after the reader takes over without owning the scroll.
+class FileRequest extends AbortController {
+  focused = false;
+  constructor(readonly id: string, readonly kind: "file" | "restore" | "change") { super(); }
+}
+
+class FileViewport {
+  nodes = new Map<string, HTMLElement>();
+  files: IndexedFile[] = [];
+  active = "";
+  private frame?: number;
+  private toolbar?: HTMLElement;
+
+  constructor(public request?: FileRequest) {}
+
+  follow(request: FileRequest) {
+    this.request?.abort();
+    this.request = request;
+    this.listenForInput(request);
+    this.highlight(request.id);
+    this.schedule();
+  }
+
+  release = () => {
+    if (!this.request) return;
+    this.request.abort();
+    this.request = undefined;
+    this.schedule();
+  };
+
+  // Update only the two affected links. Scrolling across a file boundary
+  // should not reconcile the entire directory and all its placeholders.
+  private highlight(id: string) {
+    if (id !== this.active) document.getElementById(`diff-link-${this.active}`)?.removeAttribute("aria-current");
+    this.active = id;
+    const link = document.getElementById(`diff-link-${id}`);
+    if (link && !link.hasAttribute("aria-current")) link.setAttribute("aria-current", "location");
+  }
+
+  private align(request: FileRequest, toolbarHeight: number) {
+    const file = this.nodes.get(request.id);
+    if (!file) return;
+    const error = file.querySelector<HTMLElement>('.structured-file-body > [role="alert"]');
+    if (!error && !file.querySelector(".structured-file-body[data-document-id]")) return;
+    if (request.kind === "restore" && location.hash !== `#${file.id}` && !error) {
+      const params = new URL(location.href).searchParams;
+      if (params.has("code") || file.querySelector(".structured-inline-composer")) return;
+      if (params.has("discussion")) {
+        const thread = document.getElementById(`discussion-${params.get("discussion")}`);
+        if (thread && file.contains(thread)) {
+          const comment = document.getElementById(`comment-${params.get("comment")}`);
+          scrollTarget(comment && thread.contains(comment) ? comment : thread);
+          return;
+        }
+      }
+    }
+    // The sticky toolbar moves to top: 0 on the first jump. The browser
+    // clamps the scroll naturally for short files at the end of the page.
+    const delta = file.getBoundingClientRect().top - toolbarHeight - 8;
+    if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+    if (!request.focused) {
+      request.focused = true;
+      (error ?? file.querySelector<HTMLElement>("[data-source-line]") ?? file.querySelector<HTMLElement>(".workspace-file-header"))?.focus({ preventScroll: true });
     }
   }
-  // A restored composer has already positioned its source line.
-  if (!file.querySelector(".structured-inline-composer")) scrollTarget(file);
+
+  private trackReadingPosition(line: number) {
+    // Find the first file still readable below the toolbar. In the gap
+    // between articles the preceding file has already left the reading area.
+    let low = 0, high = this.files.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const node = this.nodes.get(this.files[mid].file.id);
+      if (node && node.getBoundingClientRect().bottom <= line) low = mid + 1;
+      else high = mid;
+    }
+    this.highlight(this.files[Math.min(low, this.files.length - 1)]?.file.id ?? "");
+  }
+
+  schedule = () => {
+    if (this.frame !== undefined || !this.toolbar) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = undefined;
+      const toolbar = this.toolbar!.getBoundingClientRect();
+      const request = this.request;
+      if (!request) this.trackReadingPosition(toolbar.bottom + 8);
+      else {
+        this.highlight(request.id);
+        if (request.kind !== "change") this.align(request, toolbar.height);
+      }
+    });
+  };
+
+  private listenForInput(request: FileRequest) {
+    const options = { signal: request.signal, capture: true, passive: true };
+    window.addEventListener("wheel", event => { if (event.deltaY) this.release(); }, options);
+    window.addEventListener("touchmove", this.release, options);
+    window.addEventListener("pointerdown", event => {
+      if (event.clientX >= document.documentElement.clientWidth || event.button === 1 ||
+          request.kind === "restore" && location.hash !== `#diff-file-${request.id}`) this.release();
+    }, options);
+    window.addEventListener("keydown", event => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) this.release();
+    }, options);
+    window.addEventListener("popstate", this.release, options);
+    window.addEventListener("pagehide", this.release, options);
+    window.addEventListener("load", this.schedule, { signal: request.signal });
+    document.addEventListener("moonhub:navigated", this.schedule, options);
+  }
+
+  observe(toolbar: HTMLElement, column: HTMLElement, host: HTMLElement) {
+    this.toolbar = toolbar;
+    const measure = () => {
+      host.style.setProperty("--workspace-toolbar-height", `${toolbar.offsetHeight}px`);
+      this.schedule();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(toolbar, { box: "border-box" });
+    observer.observe(column);
+    const events = new AbortController();
+    if (this.request) this.listenForInput(this.request);
+    window.addEventListener("scroll", () => { if (!this.request) this.schedule(); }, { signal: events.signal, passive: true });
+    window.addEventListener("resize", this.schedule, { signal: events.signal });
+    return () => {
+      events.abort();
+      observer.disconnect();
+      this.request?.abort();
+      if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+      this.frame = undefined;
+      this.toolbar = undefined;
+    };
+  }
 }
+
 // Navigation waits for the requested document's committed DOM, including files
 // remounted from cache. A frame delay alone can skip virtualized destinations.
 function waitForFile(host: HTMLElement, id: string, request: Promise<FileResult | undefined>, signal: AbortSignal, isCurrent: () => boolean): Promise<boolean> {
@@ -610,7 +736,7 @@ function fileURL(host: HTMLElement, options: Options, item: IndexedFile) {
   return url;
 }
 
-function FileTree({ files, active, link, jump, progress }: { files: IndexedFile[]; active: string; link: (item: IndexedFile) => string; jump: (item: IndexedFile) => void; progress: Progress }) {
+function FileTree({ files, link, jump, progress }: { files: IndexedFile[]; link: (item: IndexedFile) => string; jump: (item: IndexedFile) => void; progress: Progress }) {
   type Directory = { directories: Map<string, Directory>; files: IndexedFile[] };
   const root: Directory = { directories: new Map(), files: [] };
   for (const item of files) {
@@ -624,7 +750,7 @@ function FileTree({ files, active, link, jump, progress }: { files: IndexedFile[
   }
   const render = (dir: Directory, prefix = ""): ReactNode => <ul>
     {[...dir.directories].sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => <li key={name}><details open className="workspace-directory"><summary>{name}/</summary>{render(child, prefix + name + "/")}</details></li>)}
-    {[...dir.files].sort((a, b) => pathOf(a.file).localeCompare(pathOf(b.file))).map(item => <li key={item.file.id}><a href={link(item)} aria-current={active === item.file.id ? "location" : undefined} title={item.file.old_path !== item.file.new_path ? `${item.file.old_path} → ${item.file.new_path}` : pathOf(item.file)} onClick={event => {
+    {[...dir.files].sort((a, b) => pathOf(a.file).localeCompare(pathOf(b.file))).map(item => <li key={item.file.id}><a href={link(item)} id={`diff-link-${item.file.id}`} title={item.file.old_path !== item.file.new_path ? `${item.file.old_path} → ${item.file.new_path}` : pathOf(item.file)} onClick={event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); jump(item);
     }}><span className={`workspace-file-status status-${item.file.status[0]}`}>{item.file.status[0]}</span><span className="workspace-tree-path">{pathOf(item.file).slice(prefix.length)}</span>{progress[item.file.id]?.viewed && <span aria-label="Viewed">✓</span>}{Number(progress[item.file.id]?.discussions) > 0 && <small aria-label={`${progress[item.file.id].discussions} discussions`}>{progress[item.file.id].discussions}</small>}</a></li>)}
@@ -632,17 +758,17 @@ function FileTree({ files, active, link, jump, progress }: { files: IndexedFile[
   return <nav aria-label="Changed files">{render(root)}</nav>;
 }
 
-function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, host, force, context, setContext, onReady, onActive, register, unregister, link, retryStats }: {
+function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, viewport, request, context, setContext, onSettled, jump, link, retryStats }: {
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
   threads: Thread[]; selection?: Selection; composer?: HTMLDivElement; notice: string;
-  progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; host: HTMLElement; force: boolean;
+  progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; viewport: FileViewport; request?: { id: string };
   context: number; setContext: (context: number) => void;
-  onReady: (id: string) => void; onActive: (id: string) => void; register: (id: string, node: HTMLElement) => void; unregister: (id: string) => void; link: string;
+  onSettled: (id: string, loaded: boolean) => void; jump: (item: IndexedFile) => void; link: string;
 }) {
   const file = item.file;
-  const [near, setNear] = useState(force || !!initial);
-  const [open, setOpen] = useState(!progress[file.id]?.viewed || force);
+  const [near, setNear] = useState(!!request || !!initial);
+  const [open, setOpen] = useState(!progress[file.id]?.viewed || !!request);
   const [pinned, setPinned] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -652,16 +778,14 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
   const body = useRef<HTMLDivElement>(null);
   const viewedValue = !!progress[file.id]?.viewed;
   const selected = selection?.file === file.id;
-  const mounted = open && (near || force || pinned || selected);
+  const mounted = open && (near || !!request || pinned || selected);
   useLayoutEffect(() => {
-    const current = node.current!; register(file.id, current);
+    const current = node.current!; viewport.nodes.set(file.id, current);
     const observer = new IntersectionObserver(entries => { for (const entry of entries) setNear(entry.isIntersecting); }, { rootMargin: "650px" });
     observer.observe(current);
-    const active = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) onActive(file.id); }, { rootMargin: "-150px 0px -65% 0px" });
-    active.observe(current);
-    return () => { observer.disconnect(); active.disconnect(); unregister(file.id); };
-  }, [file.id, register, unregister, onActive]);
-  useEffect(() => { if (force) setOpen(true); }, [force]);
+    return () => { observer.disconnect(); viewport.nodes.delete(file.id); };
+  }, [file.id, viewport]);
+  useLayoutEffect(() => { if (request) setOpen(true); }, [request]);
   useLayoutEffect(() => {
     const element = body.current;
     const heading = header.current;
@@ -671,13 +795,15 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     const observer = new ResizeObserver(entries => {
       for (const entry of entries) {
         if (entry.target === heading) measureHeader();
-        else if (element.offsetHeight) setHeight(element.offsetHeight);
+        else if (entry.target === element && element.offsetHeight) setHeight(element.offsetHeight);
       }
+      viewport.schedule();
     });
     observer.observe(heading, { box: "border-box" });
     observer.observe(element);
+    observer.observe(node.current!, { box: "border-box" });
     return () => observer.disconnect();
-  }, [mounted]);
+  }, [mounted, viewport]);
   useEffect(() => {
     const current = node.current!;
     const update = () => setPinned(dirty(current) || current.contains(document.activeElement));
@@ -699,7 +825,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     <header ref={header} className="workspace-file-header" data-change={file.path_error || file.stats_status === "binary" || file.status.startsWith("R") || (file.status === "A" || file.status === "D") && file.additions === 0 && file.deletions === 0 ? "" : undefined} tabIndex={-1}>
       <button type="button" className="workspace-collapse" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${pathOf(file)}`} onClick={() => { if (!dirty(node.current)) setOpen(value => !value); else setError("Send or discard this draft before collapsing the file."); }}>{open ? "▾" : "▸"}</button>
       <span className={`workspace-file-status status-${file.status[0]}`} title={file.status}>{file.status[0]}</span>
-      <a className="workspace-file-path" href={link} onClick={event => { if (!event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); if (host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: new URL(link, location.href).href, push: true } }))) { setOpen(true); if (node.current) scrollTarget(node.current); } } }}>{file.old_path && file.new_path && file.old_path !== file.new_path ? `${file.old_path} → ${file.new_path}` : pathOf(file)}</a>
+      <a className="workspace-file-path" href={link} onClick={event => { if (!event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); jump(item); } }}>{file.old_path && file.new_path && file.old_path !== file.new_path ? `${file.old_path} → ${file.new_path}` : pathOf(file)}</a>
       <span className="workspace-stats" title="Raw text changes; independent of semantic filters">{file.stats_status === "text" ? <><span className="additions">+{file.additions}</span> <span className="deletions">−{file.deletions}</span></> : file.stats_status === "binary" ? "Binary" : "Stats unavailable"}</span>
       {file.stats_status === "unavailable" && <button type="button" onClick={() => { void retryStats(item); }}>Retry statistics</button>}
       <button type="button" className="workspace-copy" aria-label={`Copy path ${pathOf(file)}`} onClick={() => { void navigator.clipboard?.writeText(pathOf(file)).then(() => setError("Path copied.")).catch(() => setError("Unable to copy path.")); }}>Copy path</button>
@@ -708,7 +834,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
-      {mounted && <FileView file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onReady={() => onReady(file.id)} />}
+      {mounted && <FileView file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => onSettled(file.id, loaded)} />}
     </div>}
   </article>;
 }
@@ -740,7 +866,6 @@ function FileFilters({ status, hideViewed, canHide, change }: { status: string; 
 }
 
 function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTMLElement; manifest: Manifest; initial?: FileResult; initialOptions: Options }) {
-  const initialURL = new URL(location.href);
   const [files, setFiles] = useState<IndexedFile[]>(manifest.files.map(file => ({ file, page: manifest.page })));
   const [progress, setProgress] = useState<Progress>(() => JSON.parse(host.dataset.progress || "{}"));
   const [complete, setComplete] = useState(!manifest.has_more && manifest.page === 1);
@@ -757,10 +882,12 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const [status, setStatus] = useState("");
   const [hideViewed, setHideViewed] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const [active, setActive] = useState(initial?.file.id ?? manifest.files[0]?.id ?? "");
-  const [target, setTarget] = useState(initialURL.searchParams.get("file_id") ?? "");
+  const [viewport] = useState(() => {
+    const id = new URL(location.href).searchParams.get("file_id");
+    return new FileViewport(id ? new FileRequest(id, "restore") : undefined);
+  });
+  const [target, setTarget] = useState<{ id: string } | undefined>(viewport.request);
   const [notice, setNotice] = useState("");
-  const navigationTarget = useRef(initialURL.searchParams.get("file_id") ?? "");
   const [loader, setLoader] = useState<Loader>();
   const [selection, setSelection] = useState<Selection>();
   const [composerOpen, setComposerOpen] = useState(false);
@@ -770,8 +897,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const [navigationBusy, setNavigationBusy] = useState(false);
   const personalChanges = useRef(new Set<string>());
   const filePages = useRef(new Map<string, number>());
-  const nodes = useRef(new Map<string, HTMLElement>());
-  const ready = useRef(new Set<string>());
+  const columnRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLElement>(null);
   const drawerButton = useRef<HTMLButtonElement>(null);
@@ -780,9 +906,6 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const discussionLoaded = useRef(new Set<string>());
   const discussionRequests = useRef(new Set<string>());
   const changeTarget = useRef<{ file: string; position: number } | null>(null);
-  const onActive = useRef((id: string) => setActive(id)).current;
-  const register = useRef((id: string, node: HTMLElement) => nodes.current.set(id, node)).current;
-  const unregister = useRef((id: string) => nodes.current.delete(id)).current;
   for (const item of files) filePages.current.set(item.file.id, item.page);
   const ordered = [...files].sort((a, b) => a.page - b.page || manifestOrder(a.file, b.file));
   function manifestOrder(a: File, b: File) { const ap = pathOf(a), bp = pathOf(b); return Number(bp.endsWith(".mbti")) - Number(ap.endsWith(".mbti")) || (ap < bp ? -1 : ap > bp ? 1 : a.id.localeCompare(b.id)); }
@@ -824,17 +947,10 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   }, [host, manifest, indexAttempt]);
   useEffect(() => {
     const next = new Loader(host.dataset.endpoint!, manifest, options); setLoader(next);
-    ready.current.clear(); changeTarget.current = null;
+    changeTarget.current = null;
     return () => next.dispose();
   }, [host, manifest, options]);
-  useLayoutEffect(() => {
-    const toolbar = toolbarRef.current!;
-    const measure = () => host.style.setProperty("--workspace-toolbar-height", `${toolbar.offsetHeight}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(toolbar, { box: "border-box" });
-    return () => observer.disconnect();
-  }, [host]);
+  useLayoutEffect(() => viewport.observe(toolbarRef.current!, columnRef.current!, host), [viewport, host]);
   useEffect(() => {
     if (!drawer) return;
     const previous = document.activeElement;
@@ -862,7 +978,8 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const saved = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "";
     if ((saved("body").trim() || composer?.hasAttribute("data-inline-recovery")) && saved("document_id") && saved("file_id")) {
       setComposerOpen(true);
-      setTarget(saved("file_id"));
+      viewport.release();
+      setTarget({ id: saved("file_id") });
       setSelection({ document: saved("document_id"), file: saved("file_id"), hunk: saved("hunk_id"), side: saved("side") === "old" ? "old" : "new", start: Number(saved("start_line")), end: Number(saved("end_line")) });
     }
     const cancel = form.querySelector<HTMLButtonElement>("[data-inline-cancel]");
@@ -884,7 +1001,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     };
     cancel?.addEventListener("click", close); discard?.addEventListener("click", clear);
     return () => { cancel?.removeEventListener("click", close); discard?.removeEventListener("click", clear); };
-  }, [host, composer]);
+  }, [host, composer, viewport]);
   const loadDiscussions = async (id: string) => {
     if (!host.dataset.viewedUrl || discussionLoaded.current.has(id) || discussionRequests.current.has(id)) return;
     discussionRequests.current.add(id);
@@ -963,71 +1080,43 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     return () => host.removeEventListener("click", click, true);
   }, [host, ordered, manifest]);
 
-  const onReady = (id: string) => {
-    ready.current.add(id); void loadDiscussions(id);
-    if (target === id && !changeTarget.current && !ready.current.has(`scrolled:${id}`)) {
-      ready.current.add(`scrolled:${id}`);
-      const current = nodes.current.get(id);
-      if (current) scrollFileLink(current);
-    }
+  const onSettled = (id: string, loaded: boolean) => {
+    if (loaded) void loadDiscussions(id);
+    viewport.schedule();
   };
-  useLayoutEffect(() => {
-    // A preloaded file can report ready before its parent registers the node.
-    // Restore the same anchor when earlier index pages insert placeholders.
-    if (!target || !ready.current.has(target) || changeTarget.current) return;
-    const node = nodes.current.get(target);
-    if (node) scrollFileLink(node);
-  }, [loader, files, target, complete]);
+  const clearNavigation = () => {
+    viewport.release();
+    setTarget(undefined);
+    changeTarget.current = null;
+  };
   const changeOptions = (next: Options) => {
     const url = optionsURL(location.href, next); url.hash = location.hash;
     const pinned = new URL(host.dataset.pageUrl!, location.href);
     for (const [key, value] of pinned.searchParams) if (!url.searchParams.has(key)) url.searchParams.set(key, value);
     if (!url.searchParams.has("page")) url.searchParams.set("page", String(manifest.page));
     if (host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: url.href } }))) {
+      viewport.release();
       setContexts(new Map()); setOptions(next); setNotice(next.mode === "line" ? "Showing Line comparison; comments and tests are included." : `Showing ${next.mode === "lexical" ? "Token" : next.mode.toUpperCase()} comparison. Filters: comments ${next.ignore_comments ? "ignored" : "included"}, tests ${next.ignore_tests ? "ignored" : "included"}.`);
     }
   };
-  const jumpFile = async (item: IndexedFile, updateURL = true) => {
-    if (!loader) return false;
+  const navigate = (id: string, kind: "file" | "change") => {
+    const request = new FileRequest(id, kind);
+    viewport.follow(request);
+    setTarget(request);
+    setDrawer(false);
+    return request;
+  };
+  const jumpFile = (item: IndexedFile) => {
     const url = fileURL(host, options, item);
-    if (updateURL && !host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: url.href, push: true } }))) return false;
-    navigationTarget.current = item.file.id;
-    ready.current.delete(`scrolled:${item.file.id}`);
-    setTarget(item.file.id); setActive(item.file.id); setDrawer(false);
-    // Metadata is present before navigation; the generation validates content
-    // before scrolling to the destination. Failures retain a retryable file.
-    try {
-      while (navigationTarget.current === item.file.id) {
-        loader.controller.signal.throwIfAborted();
-        const context = contextFor(item.file.id);
-        const isCurrent = () => context === contextFor(item.file.id) && navigationTarget.current === item.file.id;
-        const requested = item.file.path_error ? Promise.resolve(undefined) : loader.file(item.file.id, item.page, context);
-        // Expansion can supersede either the fetch or the DOM wait. Restart
-        // against the latest context instead of waiting for an obsolete ID.
-        if (!await waitForFile(host, item.file.id, requested, loader.controller.signal, isCurrent) || !isCurrent()) continue;
-        if (updateURL) requestAnimationFrame(() => {
-          if (!isCurrent() || loader.controller.signal.aborted) return;
-          const node = nodes.current.get(item.file.id);
-          if (!node) return;
-          scrollTarget(node);
-          // Keep the destination anchored as neighboring bodies mount or
-          // unload, including when this file was evicted from the cache.
-          (node.querySelector<HTMLElement>("[data-source-line]") ?? node.querySelector<HTMLElement>(".workspace-file-header"))?.focus({ preventScroll: true });
-        });
-        return true;
-      }
-    }
-    catch {
-      if (!loader.controller.signal.aborted && navigationTarget.current === item.file.id) {
-        setNotice("Unable to load the target file. Use Retry file to try again.");
-        const node = nodes.current.get(item.file.id); if (node) scrollTarget(node);
-      }
-    }
-    return false;
+    if (!host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: url.href, push: true } }))) return;
+    changeTarget.current = null;
+    navigate(item.file.id, "file");
   };
   const select = (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => {
     const form = document.querySelector<HTMLFormElement>('[data-inline-form]');
     if (!form) return;
+    viewport.release();
+    changeTarget.current = null;
     const previous = selection;
     const start = extend && previous?.file === result.file.id && previous.hunk === hunk.id && previous.side === side ? previous.start : number;
     const from = Math.min(start, number), end = Math.max(start, number);
@@ -1057,18 +1146,31 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     if (!loader || navigationBusy) return;
     setNavigationBusy(true);
     try {
-      let index = changeTarget.current ? ordered.findIndex(item => item.file.id === changeTarget.current!.file) : ordered.findIndex(item => item.file.id === active);
-      // A tall commit header can leave the entire file list below the
-      // intersection observer's active band after scrolling back to the top.
-      if (!changeTarget.current && direction > 0 && ordered.length &&
-          (nodes.current.get(ordered[0].file.id)?.getBoundingClientRect().top ?? -1) >= 0) index = 0;
+      if (changeTarget.current?.file !== viewport.active) changeTarget.current = null;
+      let index = ordered.findIndex(item => item.file.id === viewport.active);
       if (index < 0) index = direction > 0 ? 0 : ordered.length - 1;
       let position = changeTarget.current?.position ?? (direction > 0 ? -1 : Number.MAX_SAFE_INTEGER);
       while (index >= 0 && index < ordered.length) {
         const item = ordered[index];
-        if (!await jumpFile(item, false)) return;
-        if (navigationTarget.current !== item.file.id || loader.controller.signal.aborted) return;
-        const targets = [...(nodes.current.get(item.file.id)?.querySelectorAll<HTMLElement>("[data-change]") ?? [])];
+        const request = navigate(item.file.id, "change");
+        // Expansion can supersede either the fetch or the DOM wait. Restart
+        // against the latest context instead of waiting for an obsolete ID.
+        while (!request.signal.aborted) {
+          const context = contextFor(item.file.id);
+          const current = () => context === contextFor(item.file.id) && !request.signal.aborted;
+          const result = item.file.path_error ? Promise.resolve(undefined) : loader.file(item.file.id, item.page, context);
+          try {
+            if (await waitForFile(host, item.file.id, result, request.signal, current) && current()) break;
+          } catch {
+            if (!request.signal.aborted) {
+              setNotice("Unable to load the target file. Use Retry file to try again.");
+              navigate(item.file.id, "file");
+            }
+            return;
+          }
+        }
+        if (request.signal.aborted || loader.controller.signal.aborted) return;
+        const targets = [...(viewport.nodes.get(item.file.id)?.querySelectorAll<HTMLElement>("[data-change]") ?? [])];
         const next = direction > 0 ? position + 1 : Math.min(position - 1, targets.length - 1);
         if (next >= 0 && next < targets.length) {
           changeTarget.current = { file: item.file.id, position: next };
@@ -1121,7 +1223,11 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     } catch (error) { if (!fragmentController.current?.signal.aborted) setNotice(error instanceof Error ? error.message : "Unable to load statistics. Retry statistics."); }
   };
   const lowerQuery = query.toLocaleLowerCase();
-  const shown = ordered.filter(({ file }) => file.id === target || !!selection && selection.file === file.id || dirty(nodes.current.get(file.id) ?? null) || ((!hideViewed || !progress[file.id]?.viewed) && (!status || file.status.startsWith(status)) && `${file.old_path}\n${file.new_path}`.toLocaleLowerCase().includes(lowerQuery)));
+  const shown = ordered.filter(({ file }) => file.id === target?.id || !!selection && selection.file === file.id || dirty(viewport.nodes.get(file.id) ?? null) || ((!hideViewed || !progress[file.id]?.viewed) && (!status || file.status.startsWith(status)) && `${file.old_path}\n${file.new_path}`.toLocaleLowerCase().includes(lowerQuery)));
+  useLayoutEffect(() => {
+    viewport.files = shown;
+    viewport.schedule();
+  }, [viewport, shown]);
   const review = document.getElementById("mr-review-form");
   const canReview = review && (!review.hasAttribute("data-review-stale") || review.hasAttribute("data-draft-restored") || review.hasAttribute("data-review-reopen"));
   return <section className={`structured-diff workspace-diff ${wrap ? "wrap" : "nowrap"}`}>
@@ -1150,22 +1256,31 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         {host.dataset.viewedUrl && canReview && <button className="workspace-review-button" type="button" data-review-open>Review</button>}
       </div>
     </div>
-    <p role="status" className="workspace-notice">{notice}{notice.includes("discussions") && <button type="button" onClick={() => { void loadDiscussions(active); }}>Retry discussions</button>}</p>
+    <p role="status" className="workspace-notice">{notice}{notice.includes("discussions") && <button type="button" onClick={() => { void loadDiscussions(viewport.active); }}>Retry discussions</button>}</p>
     <div className="workspace-columns">
       {drawer && <button className="workspace-drawer-backdrop" aria-label="Close file drawer" onClick={() => setDrawer(false)} />}
       <aside id="workspace-files" className={`workspace-files${drawer ? " is-open" : ""}`} aria-label="File directory" ref={treeRef} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}>
         <div className="workspace-search-row">
-          <label className="workspace-search"><span className="ui-icon" data-icon="search" aria-hidden="true" /><input type="search" aria-label="Filter files" value={query} onChange={event => { setQuery(event.target.value); setTarget(""); navigationTarget.current = ""; }} placeholder="Filter files..." /></label>
-          <FileFilters status={status} hideViewed={hideViewed} canHide={!!host.dataset.viewedUrl} change={(value, hide) => { setStatus(value); setHideViewed(hide); setTarget(""); navigationTarget.current = ""; }} />
+          <label className="workspace-search"><span className="ui-icon" data-icon="search" aria-hidden="true" /><input type="search" aria-label="Filter files" value={query} onChange={event => { setQuery(event.target.value); clearNavigation(); }} placeholder="Filter files..." /></label>
+          <FileFilters status={status} hideViewed={hideViewed} canHide={!!host.dataset.viewedUrl} change={(value, hide) => { setStatus(value); setHideViewed(hide); clearNavigation(); }} />
           <button type="button" className="workspace-drawer-close" aria-label="Close file drawer" onClick={() => setDrawer(false)}>×</button>
         </div>
         {!complete && <p role="status">Loading directory: {ordered.length} / {manifest.total_files ?? "…"} files</p>}
         {indexError && <p role="alert">{indexError} <button type="button" onClick={() => setIndexAttempt(value => value + 1)}>Retry directory</button></p>}
         {!shown.length && <p>{complete ? "No matching files." : "Searching loaded files; more files are loading…"}</p>}
-        <FileTree files={shown} active={active} progress={progress} link={item => fileURL(host, options, item).href} jump={item => { void jumpFile(item); }} />
+        <FileTree files={shown} progress={progress} link={item => fileURL(host, options, item).href} jump={jumpFile} />
       </aside>
-      <div className="workspace-code">
-        {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader} initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap} select={select} threads={threads} selection={selection} composer={composerOpen ? composer : undefined} notice={notice} progress={progress} viewed={markViewed} host={host} retryStats={retryStats} force={target === item.file.id} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? 3} setContext={context => setContexts(previous => new Map(previous).set(item.file.id, context))} onReady={onReady} onActive={onActive} register={register} unregister={unregister} link={fileURL(host, options, item).href} />)}
+      <div className="workspace-code" ref={columnRef}>
+        {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader}
+          initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap}
+          select={select} threads={threads} selection={selection} composer={composerOpen ? composer : undefined}
+          notice={notice} progress={progress} viewed={markViewed} viewport={viewport} retryStats={retryStats}
+          request={target?.id === item.file.id ? target : undefined} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? 3}
+          setContext={context => {
+            if (viewport.request?.kind !== "change") viewport.release();
+            setContexts(previous => new Map(previous).set(item.file.id, context));
+          }}
+          onSettled={onSettled} jump={jumpFile} link={fileURL(host, options, item).href} />)}
       </div>
     </div>
   </section>;

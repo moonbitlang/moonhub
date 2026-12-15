@@ -317,6 +317,117 @@ for (const action of ['complete', 'expand while rendering', 'change mode'] as co
   } finally { release(); await page.unrouteAll({ behavior: 'wait' }); }
 });
 
+async function expectFilePosition(page: Page, path: string) {
+  const target = file(page, path);
+  await expect(target.locator('[data-source-line]').first()).toBeFocused();
+  await expect.poll(() => target.evaluate(node => {
+    const top = document.querySelector('.workspace-toolbar')!.getBoundingClientRect().bottom + 8;
+    return Math.abs(node.getBoundingClientRect().top - top);
+  })).toBeLessThanOrEqual(1);
+  await expect(page.locator('.workspace-files [aria-current="location"] .workspace-tree-path')).toHaveText([path]);
+}
+
+test('file navigation holds its position through delayed neighbors and yields to manual scrolling', async ({ page }) => {
+  await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
+  // Test the workspace compensation independently of native scroll anchoring.
+  await page.addStyleTag({ content: 'html { overflow-anchor: none }' });
+  const before = file(page, 'a-169.txt');
+  const id = await before.getAttribute('data-file-id');
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/commit/*/diff?*', async route => {
+    if (new URL(route.request().url()).searchParams.get('file_id') !== id) return route.continue();
+    const response = await route.fetch();
+    const result = await response.json();
+    const hunk = result.document.sections[0].hunks[0];
+    hunk.rows = Array.from({ length: 25 }, () => hunk.rows[0]);
+    await held;
+    await route.fulfill({ response, json: result });
+  });
+  try {
+    await page.locator('.workspace-files a').filter({ hasText: 'a-170.txt' }).click();
+    await expect(before.getByRole('status')).toContainText('Loading');
+    await expectFilePosition(page, 'a-170.txt');
+    release();
+    await expect(before.locator('tr')).toHaveCount(25);
+    await expectFilePosition(page, 'a-170.txt');
+    await page.mouse.move(900, 600);
+    await page.mouse.wheel(0, 390);
+    await expect.poll(() => page.evaluate(() => {
+      const top = document.querySelector('.workspace-toolbar')!.getBoundingClientRect().bottom + 8;
+      const files = [...document.querySelectorAll('.structured-file')];
+      const current = files.find(node => node.getBoundingClientRect().bottom > top);
+      const path = current?.querySelector('.workspace-file-path')?.textContent;
+      const active = document.querySelectorAll('.workspace-files [aria-current="location"] .workspace-tree-path');
+      return path !== 'a-170.txt' && active.length === 1 && active[0].textContent === path;
+    })).toBe(true);
+    await page.setViewportSize({ width: 960, height: 800 });
+    await expect(file(page, 'a-170.txt')).not.toBeInViewport();
+  } finally { release(); await page.unrouteAll({ behavior: 'wait' }); }
+});
+
+test('file navigation honors only the latest click and reopens the same collapsed file', async ({ page }) => {
+  await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
+  const tree = page.locator('.workspace-files a');
+  const slow = await file(page, 'a-145.txt').getAttribute('data-file-id');
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/commit/*/diff?*', async route => {
+    if (new URL(route.request().url()).searchParams.get('file_id') !== slow) return route.continue();
+    await held;
+    await route.fulfill({ status: 503 });
+  });
+  try {
+    const pending = page.waitForRequest(request => new URL(request.url()).searchParams.get('file_id') === slow);
+    await tree.filter({ hasText: 'a-145.txt' }).click();
+    await pending;
+    await tree.filter({ hasText: 'a-182.txt' }).click();
+    await tree.filter({ hasText: 'a-125.txt' }).click();
+    await expectFilePosition(page, 'a-125.txt');
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+    await expectFilePosition(page, 'a-125.txt');
+    await expect(page.locator('.workspace-notice')).not.toContainText('Unable');
+    const target = file(page, 'a-125.txt');
+    for (const link of [tree.filter({ hasText: 'a-125.txt' }), target.locator('.workspace-file-path')]) {
+      await target.getByRole('button', { name: 'Collapse a-125.txt' }).click();
+      await expect(target.locator('.structured-file-body')).toHaveCount(0);
+      await link.click();
+      await expectFilePosition(page, 'a-125.txt');
+    }
+    await page.getByRole('button', { name: 'Next change' }).click();
+    await expect(target.locator('[data-change]:focus')).toHaveCount(1);
+    await tree.filter({ hasText: 'a-180.txt' }).click();
+    await expectFilePosition(page, 'a-180.txt');
+    await page.getByRole('button', { name: 'Next change' }).click();
+    await expect(file(page, 'a-180.txt').locator('[data-change]:focus')).toHaveCount(1);
+  } finally { release(); await page.unrouteAll({ behavior: 'wait' }); }
+});
+
+test('file navigation focuses a failed destination and keeps retry available', async ({ page }) => {
+  await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
+  const target = file(page, 'a-150.txt');
+  const id = await target.getAttribute('data-file-id');
+  await page.route(url => url.pathname.endsWith('/diff') && url.searchParams.get('file_id') === id,
+    route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.locator('.workspace-files a').filter({ hasText: 'a-150.txt' }).click();
+  await expect(target.getByRole('alert')).toBeFocused();
+  await expect(target.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.workspace-files [aria-current="location"] .workspace-tree-path')).toHaveText(['a-150.txt']);
+  await target.getByRole('button', { name: 'Retry file' }).click();
+  await expect(target.locator('[data-source-line]').first()).toBeInViewport();
+  await expect(target.getByRole('alert')).toHaveCount(0);
+});
+
+test('390px file navigation closes the drawer and aligns the chosen file', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
+  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await page.locator('.workspace-files a').filter({ hasText: 'a-180.txt' }).click();
+  await expect(page.getByRole('dialog', { name: 'File directory' })).toHaveCount(0);
+  await expectFilePosition(page, 'a-180.txt');
+});
+
 test('complete directory searches later pages, restores links and limits bodies for 3000 files', async ({ page }) => {
   test.setTimeout(90000);
   await login(page);
