@@ -88,7 +88,7 @@ async fn serve(
       }
     }
     let credential = credential(req)
-    let (actor, scope) = authorize(pool, repo, credential, service, touch=true)
+    let (actor, scope) = authorize(pool, repo, credential, service)
     let recheck = () => {
       let (_, current) = authorize(pool, repo, credential, service)
       guard current.id == scope.id && current.team_id == scope.team_id else {

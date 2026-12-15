@@ -58,12 +58,7 @@ pub async fn http_receive_hook(
     raise @domain.BadRequest(message="invalid Git push context")
   }
   let updates = read_ref_updates()
-  let actor = @identity.authenticate_git_token(
-    pool,
-    token_hash,
-    write=true,
-    touch=false,
-  )
+  let actor = @identity.authenticate_git_token(pool, token_hash, write=true)
   let repo = @domain.parse_repo_name(repository)
   @repository.authorize_repository(pool, actor, repo, @repository.Write)
   if ["check", "preparing", "prepared"].contains(phase) {

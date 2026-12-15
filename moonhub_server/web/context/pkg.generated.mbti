@@ -31,6 +31,8 @@ pub fn authorize_image_form(@moonback.Request) -> Unit raise
 
 pub fn bearer_access_token(@moonback.Request) -> String raise
 
+pub let body_read_observer : @moonback.TypedKey[() -> Unit]
+
 pub let browser_access_key : @moonback.TypedKey[BrowserAccess]
 
 pub fn client_error(Error) -> (Int32, String, String)?

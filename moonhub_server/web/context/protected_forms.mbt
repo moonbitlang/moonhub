@@ -1,4 +1,22 @@
 ///|
+extenum @moonback.TypedBox += {
+  BodyReadObserver(() -> Unit)
+}
+
+///|
+/// Optional request-scoped notification after the handler claims the stream.
+pub let body_read_observer : @moonback.TypedKey[() -> Unit] = TypedKey(
+  name="moonhub.body_read_observer",
+  box=callback => BodyReadObserver(callback),
+  unbox=value => {
+    match value {
+      BodyReadObserver(callback) => Some(callback)
+      _ => None
+    }
+  },
+)
+
+///|
 pub fn form_csrf_token(session : String, scope : String) -> String {
   @crypto.bytes_to_hex_string(
     @crypto.hmac(
@@ -37,6 +55,9 @@ pub async fn read_form(
 ) -> Map[String, String] {
   let bytes = FixedArray::make(limit + 1, b'\x00')
   let reader = req.body.reader(no_buffer=true)
+  if req.ctx.get_userdata(body_read_observer) is Some(notify) {
+    notify()
+  }
   let mut length = 0
   while length < bytes.length() {
     let count = reader.read(

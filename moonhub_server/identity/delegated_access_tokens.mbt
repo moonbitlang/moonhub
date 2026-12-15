@@ -37,7 +37,7 @@ pub async fn issue_repository_token(
   pool.with_client(client => {
     client.with_transaction(
       tx => {
-        let parent = load_access_token(tx, hash_token(parent_token))
+        let parent = load_access_token(tx.reader(), hash_token(parent_token))
         require_unscoped_token(parent)
         guard parent.permission
           .split(",")
@@ -107,7 +107,6 @@ pub async fn issue_repository_token(
             params=[id, parent.id, repository_id],
           ),
         )
-        touch_access_token(tx, parent)
         { id, token, expires_at, }
       },
       immediate=true,
@@ -123,8 +122,8 @@ pub async fn authenticate_repository_token(
   repo : @domain.RepoId,
 ) -> (@domain.CurrentUser, Int64?) {
   pool.with_client(client => {
-    client.with_transaction(tx => {
-      authenticate_repository_token_tx(tx, token, required, repo)
+    client.with_read_snapshot(reader => {
+      authenticate_repository(reader, token, required, repo)
     })
   })
 }
@@ -136,12 +135,22 @@ pub async fn authenticate_repository_token_tx(
   required : String,
   repo : @domain.RepoId,
 ) -> (@domain.CurrentUser, Int64?) {
+  authenticate_repository(tx.reader(), token, required, repo)
+}
+
+///|
+async fn authenticate_repository(
+  reader : @database.DbReadSnapshot,
+  token : String,
+  required : String,
+  repo : @domain.RepoId,
+) -> (@domain.CurrentUser, Int64?) {
   let delegated = valid_repository_token(token)
   guard delegated || valid_access_token(token) else {
     raise @domain.Unauthorized(message="valid access token required")
   }
   let access = load_access_token(
-    tx,
+    reader,
     hash_token(if delegated { "repository:" + token } else { token }),
   )
   guard delegated == (access.delegation is Some(_)) else {
@@ -151,7 +160,7 @@ pub async fn authenticate_repository_token_tx(
   }
   require_access_permission(access, required)
   if access.repository_id is Some(id) {
-    guard tx.query_opt(
+    guard reader.query_opt(
         (
           #|SELECT r.id FROM repository r JOIN team t ON t.id = r.team_id
           #|WHERE r.id = ? AND t.name_key = ? AND r.name = ? AND r.ready = 1
@@ -162,6 +171,5 @@ pub async fn authenticate_repository_token_tx(
       raise @domain.NotFound(message="repository not found or access denied")
     }
   }
-  touch_access_token(tx, access)
   (access.actor, access.repository_id)
 }

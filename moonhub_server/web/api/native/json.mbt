@@ -78,6 +78,7 @@ async fn api_body(
   let fields = @common.json_body(
     req,
     allowed,
+    on_read?=req.ctx.get_userdata(@web_context.body_read_observer),
     body_limit=if images is Some(_) {
       @attachments.maximum_body_bytes
     } else {

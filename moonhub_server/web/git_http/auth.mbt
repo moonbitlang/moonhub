@@ -31,7 +31,6 @@ async fn authorize(
   repo : @domain.RepoId,
   credential : Credential?,
   service : Service,
-  touch~ : Bool = false,
 ) -> (@domain.CurrentUser?, @repository.RepositoryScope) {
   let write = service is ReceivePack
   if credential is Some(credential) {
@@ -39,7 +38,6 @@ async fn authorize(
       pool,
       credential.token_hash,
       write~,
-      touch~,
     )
     guard credential.username == actor.name_key else {
       raise @domain.Unauthorized(message="invalid Git credentials")

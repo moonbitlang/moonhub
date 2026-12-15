@@ -42,6 +42,7 @@ pub async fn json_body(
   req : @moonback.Request,
   allowed : Array[String],
   body_limit~ : Int32 = 65536,
+  on_read? : () -> Unit,
 ) -> Map[String, Json] {
   let mime = req.headers
     .get("content-type")
@@ -54,6 +55,9 @@ pub async fn json_body(
   }
   let bytes : Array[Byte] = []
   let reader = req.body.reader()
+  if on_read is Some(notify) {
+    notify()
+  }
   @async.with_timeout(
     10000,
     () => {

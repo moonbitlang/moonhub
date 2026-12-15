@@ -84,7 +84,7 @@ async test "access token permission sets retain independent and implied capabili
     assert_eq(authenticate_access_token(pool, token, "execute").id, alice.id)
     assert_eq(authenticate_access_token(pool, token, "ssh").id, alice.id)
     assert_eq(
-      authenticate_git_token(pool, hash_token(token), write=true, touch=false).id,
+      authenticate_git_token(pool, hash_token(token), write=true).id,
       alice.id,
     )
     try create_access_token(pool, alice, "Unsorted", "ssh,read", 30) catch {

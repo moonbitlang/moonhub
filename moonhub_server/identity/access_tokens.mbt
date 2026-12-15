@@ -5,7 +5,6 @@ pub struct AccessToken {
   permission : String
   expires_at : String
   revoked_at : String?
-  last_used_at : String?
 }
 
 ///|
@@ -112,7 +111,7 @@ pub async fn access_tokens(
   pool.with_client(client => {
     client
     .query_all(
-      "SELECT id, name, COALESCE(permission_set, permission) AS permission, expires_at, revoked_at, last_used_at FROM access_token WHERE user_id = ? ORDER BY (revoked_at IS NULL AND expires_at > datetime('now')) DESC, id DESC LIMIT 100",
+      "SELECT id, name, COALESCE(permission_set, permission) AS permission, expires_at, revoked_at FROM access_token WHERE user_id = ? ORDER BY (revoked_at IS NULL AND expires_at > datetime('now')) DESC, id DESC LIMIT 100",
       params=[actor.id],
     )
     .map(row => {
@@ -121,7 +120,6 @@ pub async fn access_tokens(
       permission: row.get_name("permission"),
       expires_at: row.get_name("expires_at"),
       revoked_at: row.get_name("revoked_at"),
-      last_used_at: row.get_name("last_used_at"),
     })
   })
 }
@@ -159,8 +157,8 @@ pub async fn authenticate_access_token(
   required : String,
 ) -> @domain.CurrentUser {
   pool.with_client(client => {
-    client.with_transaction(tx => {
-      authenticate_access_token_tx(tx, token, required)
+    client.with_read_snapshot(reader => {
+      authenticate_account(reader, token, required).actor
     })
   })
 }
@@ -172,7 +170,7 @@ pub async fn authenticate_access_token_tx(
   token : String,
   required : String,
 ) -> @domain.CurrentUser {
-  authenticate_account_tx(tx, token, required).actor
+  authenticate_account(tx.reader(), token, required).actor
 }
 
 ///|
@@ -183,49 +181,44 @@ pub async fn authenticate_account_reader(
   token : String,
 ) -> (@domain.CurrentUser, Bool) {
   pool.with_client(client => {
-    client.with_transaction(tx => {
-      let access = authenticate_account_tx(tx, token, "read")
+    client.with_read_snapshot(reader => {
+      let access = authenticate_account(reader, token, "read")
       (access.actor, allows_access_permission(access, "write"))
     })
   })
 }
 
 ///|
-async fn authenticate_account_tx(
-  tx : @database.DbTransaction,
+async fn authenticate_account(
+  reader : @database.DbReadSnapshot,
   token : String,
   required : String,
 ) -> AuthenticatedToken {
   guard valid_access_token(token) else {
     raise @domain.Unauthorized(message="valid access token required")
   }
-  let access = load_access_token(tx, hash_token(token))
+  let access = load_access_token(reader, hash_token(token))
   require_unscoped_token(access)
   require_access_permission(access, required)
-  touch_access_token(tx, access)
   access
 }
 
 ///|
 // The HTTP transport and trusted receive hooks identify the token by its stored
-// hash. Rechecks during a transfer do not repeatedly write last_used_at.
+// hash.
 pub async fn authenticate_git_token(
   pool : @database.Database,
   token_hash : String,
   write~ : Bool,
-  touch~ : Bool,
 ) -> @domain.CurrentUser {
   pool.with_client(client => {
-    client.with_transaction(tx => {
-      let access = load_access_token(tx, token_hash)
+    client.with_read_snapshot(reader => {
+      let access = load_access_token(reader, token_hash)
       require_unscoped_token(access)
       guard !write || access.permission.split(",").contains("git:write") else {
         raise @domain.Forbidden(
           message="access token lacks git:write permission",
         )
-      }
-      if touch {
-        touch_access_token(tx, access)
       }
       access.actor
     })
@@ -244,10 +237,10 @@ priv struct AuthenticatedToken {
 
 ///|
 async fn load_access_token(
-  tx : @database.DbTransaction,
+  reader : @database.DbReadSnapshot,
   token_hash : String,
 ) -> AuthenticatedToken {
-  guard tx.query_opt(
+  guard reader.query_opt(
       (
         #|SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id,
         #|  COALESCE(a.permission_set, a.permission) AS permission,
@@ -321,17 +314,4 @@ fn allows_access_permission(
     })
   }
   permissions.contains(required)
-}
-
-///|
-async fn touch_access_token(
-  tx : @database.DbTransaction,
-  access : AuthenticatedToken,
-) -> Unit {
-  ignore(
-    tx.execute(
-      "UPDATE access_token SET last_used_at = datetime('now') WHERE id = ?",
-      params=[access.id],
-    ),
-  )
 }

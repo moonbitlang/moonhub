@@ -13,7 +13,7 @@ pub fn bool_field(Map[String, @json.Json], String, Bool) -> Bool raise
 
 pub fn field(Map[String, @json.Json], String, fallback? : String) -> String raise
 
-pub async fn json_body(@moonback.Request, Array[String], body_limit? : Int32) -> Map[String, @json.Json]
+pub async fn json_body(@moonback.Request, Array[String], body_limit? : Int32, on_read? : () -> Unit) -> Map[String, @json.Json]
 
 pub fn number(String, zero? : Bool) -> Int64 raise
 

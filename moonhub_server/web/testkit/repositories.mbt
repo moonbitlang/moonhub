@@ -37,22 +37,11 @@ pub async fn with_repository_test_app(
                   (req, res) => {
                     if req.headers.get("X-Moonhub-Test-Partial-Body") ==
                       Some("1") {
-                      @async.with_task_group(group => {
-                        let handler = group.spawn(() => next(req, res))
-                        @async.pause()
-                        // These handlers do synchronous authorization before
-                        // claiming the stream. Verify that they reached the body
-                        // read before allowing the fixture to retire the repo.
-                        try ignore(req.body.reader()) catch {
-                          _ => started.release()
-                        } noraise {
-                          _ => fail("handler has not started reading the body")
-                        }
-                        handler.wait()
+                      req.ctx.set_userdata(@web_context.body_read_observer, () => {
+                        started.release()
                       })
-                    } else {
-                      next(req, res)
                     }
+                    next(req, res)
                   }
                 }),
               )

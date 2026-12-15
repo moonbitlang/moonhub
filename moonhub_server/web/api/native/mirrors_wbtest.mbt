@@ -238,24 +238,28 @@ async test "mirror API protects keys and enforces management, token scopes, vers
 
 ///|
 async test "mirror API checks revocation after authentication before writing" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
-    let alice = @identity.active_user_by_name(pool, "alice")
-    let token = @identity.create_access_token(pool, alice, "write", "write", 1)
-    let id = @identity.access_tokens(pool, alice)[0].id
-    assert_eq(
-      partial_authenticated_api_request(
-        port,
-        pool,
-        alice,
-        token,
-        id,
-        "/-/api/v1/repos/alice/demo/mirrors",
-        "{\"url\":\"git@source.example:org/demo.git\"}",
-        () => @identity.revoke_access_token(pool, alice, id),
-      ),
-      401,
-    )
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
-    assert_true(@repository.push_mirrors(pool, alice, repo).is_empty())
-  })
+  let started = @async.Semaphore(1, initial_value=0)
+  @web_testkit.with_repository_test_app(
+    (port, pool, _, _, _) => {
+      let alice = @identity.active_user_by_name(pool, "alice")
+      let token = @identity.create_access_token(
+        pool, alice, "write", "write", 1,
+      )
+      let id = @identity.access_tokens(pool, alice)[0].id
+      assert_eq(
+        partial_authenticated_api_request(
+          port,
+          started,
+          token,
+          "/-/api/v1/repos/alice/demo/mirrors",
+          "{\"url\":\"git@source.example:org/demo.git\"}",
+          () => @identity.revoke_access_token(pool, alice, id),
+        ),
+        401,
+      )
+      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      assert_true(@repository.push_mirrors(pool, alice, repo).is_empty())
+    },
+    body_read_started=started,
+  )
 }

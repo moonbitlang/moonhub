@@ -34,14 +34,7 @@ async test "delegated tokens cap expiry and remain scoped when the repository is
       _ => fail("read delegate acquired write access")
     }
     try
-      ignore(
-        authenticate_git_token(
-          pool,
-          hash_token(child.token),
-          write=false,
-          touch=false,
-        ),
-      )
+      ignore(authenticate_git_token(pool, hash_token(child.token), write=false))
     catch {
       @domain.Unauthorized(..) => ()
       err => raise err
