@@ -9,6 +9,42 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-production-test-'));
 try {
   const config = createTestDatabase();
   const db = new PostgresFixture(config);
+  const probe = file => spawnSync(process.execPath, ['--no-warnings', '-'], {
+    env: { ...process.env, MOONHUB_POSTGRES_CONFIG: file }, encoding: 'utf8',
+    input: fs.readFileSync('deploy/upgrade-identity.cjs'),
+  });
+  const otherConfig = createTestDatabase();
+  const other = new PostgresFixture(otherConfig);
+  const site = `CREATE TABLE moonhub_schema(version bigint PRIMARY KEY);
+    CREATE TABLE "user"(id bigint);
+    CREATE TABLE repository(id bigint);
+    INSERT INTO "user" VALUES(10);
+    INSERT INTO repository VALUES(20);`;
+  assert.notEqual(probe(config).status, 0, 'empty schema passed upgrade preflight');
+  assert.equal(db.prepare("SELECT to_regclass('moonhub_schema') AS table_name").get().table_name, null);
+  db.exec(site);
+  assert.notEqual(probe(config).status, 0, 'missing version passed upgrade preflight');
+  db.exec('INSERT INTO moonhub_schema VALUES (76)');
+  const baseline = probe(config);
+  assert.equal(baseline.status, 0, baseline.stderr);
+  assert.match(baseline.stdout, /^[a-f0-9]{64}\n$/);
+  assert.equal(probe(config).stdout, baseline.stdout);
+  other.exec(site + 'INSERT INTO moonhub_schema VALUES (76)');
+  const different = probe(otherConfig);
+  assert.equal(different.status, 0, different.stderr);
+  assert.notEqual(different.stdout, baseline.stdout, 'different schema matched');
+  other.close();
+  for (const sql of ['UPDATE "user" SET id=11', 'UPDATE repository SET id=21', 'UPDATE moonhub_schema SET version=77']) {
+    db.exec(sql);
+    const changed = probe(config);
+    assert.equal(changed.status, 0, changed.stderr);
+    assert.notEqual(changed.stdout, baseline.stdout, sql);
+    db.exec('UPDATE "user" SET id=10; UPDATE repository SET id=20; UPDATE moonhub_schema SET version=76');
+  }
+  db.exec('INSERT INTO moonhub_schema VALUES (77)');
+  assert.notEqual(probe(config).status, 0, 'ambiguous version passed upgrade preflight');
+  db.exec('DELETE FROM moonhub_schema WHERE version=76; UPDATE moonhub_schema SET version=78');
+  assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.exec(`CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);
     CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, repository_scope TEXT, revoked BIGINT, paused BIGINT, mode TEXT, config_revision BIGINT, applied_revision BIGINT);`);
@@ -135,9 +171,9 @@ if sys.argv[1] == 'prune':
   fs.writeFileSync(path.join(fixture,'deploy/deploy.sh'),`#!${process.execPath}
 const fs=require('node:fs'),{PostgresFixture}=require(${postgresFixture});
 if(process.argv[2]==='status')process.exit(0);
-if(process.argv[2]==='check-oidc'){
- fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['oidc-preflight'])+String.fromCharCode(10));
- process.exit(process.env.TEST_OIDC_FAIL==='1'?9:0);
+if(process.argv[2]==='check-upgrade'){
+ fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['upgrade-preflight'])+String.fromCharCode(10));
+ process.exit(process.env.TEST_PREFLIGHT_FAIL==='1'?9:0);
 }
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['web-upgrade'])+String.fromCharCode(10));
 const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);
@@ -323,10 +359,12 @@ else if(a[0]==='autoscaling'){
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(paused(),0,'successful upgrade left provider paused');
   assert.ok(upgraded.calls.some(a=>a[0]==='web-upgrade'));
-  assert.ok(upgraded.calls.findIndex(a=>a[0]==='oidc-preflight') < upgraded.calls.findIndex(a=>a.includes('pause-all')));
-  const badOidc=runUpgrade({TEST_OIDC_FAIL:'1'});
-  assert.notEqual(badOidc.status,0);
-  assert.ok(!badOidc.calls.some(a=>a.includes('pause-all')||a[0]==='web-upgrade'),'invalid OIDC paused production');
+  const preflightIndex=upgraded.calls.findIndex(a=>a[0]==='upgrade-preflight');
+  assert.ok(preflightIndex>=0 && preflightIndex < upgraded.calls.findIndex(a=>a.includes('pause-all')));
+  const rejectedUpgrade=runUpgrade({TEST_PREFLIGHT_FAIL:'1'});
+  assert.notEqual(rejectedUpgrade.status,0);
+  assert.ok(!rejectedUpgrade.calls.some(a=>a.includes('pause-all')||a[0]==='web-upgrade'||(a[0]==='systemctl'&&a[1]==='stop')),
+    'failed upgrade preflight interrupted production');
   assert.ok(!upgraded.calls.some(a=>a[0]==='aws'&&a[1]==='autoscaling'),'unchanged controller required zero ASGs');
   assert.equal(upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,0,'secondary provider left paused');
   const pauseIndex=upgraded.calls.findIndex(a=>a.includes('pause-all'));

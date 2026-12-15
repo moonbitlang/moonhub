@@ -313,7 +313,7 @@ upgrade() {
     publish
   fi
   prepare_controller
-  web_deploy check-oidc
+  web_deploy check-upgrade
   prepare_dind
   local backup unchanged=0
   local drain_timeout=${MOONHUB_PRODUCTION_DRAIN_TIMEOUT:-600}

@@ -48,7 +48,8 @@ if (process.env.TEST_OIDC === '1') {
 }
 if (process.env.TEST_MISSING_POSTGRES !== '1') {
   for (const container of containers.filter(c => ['web-id', 'ssh-id'].includes(c.Id))) {
-    container.Mounts.push(bind('/run/secrets/moonhub-postgres'));
+    container.Mounts.push({ ...bind('/run/secrets/moonhub-postgres'),
+      Source: process.env.TEST_LIVE_POSTGRES_DIR || process.env.MOONHUB_POSTGRES_CONFIG_DIR });
     container.Config.Env.push('MOONHUB_POSTGRES_CONFIG=/run/moonhub/postgres.json');
   }
 }
@@ -61,6 +62,13 @@ if (process.env.TEST_STORAGE_AWS === '1') {
   containers[0].Config.Env.push('AWS_CONFIG_FILE=/run/secrets/storage_aws/config');
 }
 if (process.env.TEST_BASIC === '1') for (const c of containers) delete c.NetworkSettings.Networks.old_pipeline;
+if (process.env.TEST_RESTORED_COMPOSE) {
+  const { volumes } = JSON.parse(fs.readFileSync(process.env.TEST_RESTORED_COMPOSE));
+  for (const { Mounts } of containers) for (const mount of Mounts) {
+    if (mount.Destination === '/data') mount.Name = volumes.data.name;
+    if (mount.Destination === '/var/lib/moonhub/ssh') mount.Name = volumes['ssh-host-keys'].name;
+  }
+}
 if (process.env.TEST_RESOURCE_LIMITS === '1') for (const c of containers) Object.assign(c.HostConfig, {
   CgroupParent: 'moonhub.slice', CgroupnsMode: 'private', NanoCpus: 500000000,
   Memory: 536870912, MemorySwap: 536870912, PidsLimit: 128,
@@ -72,7 +80,20 @@ if (/(^| )build /.test(line)) {
   if (line.includes('base.Dockerfile')) fs.writeFileSync(process.env.TEST_LOG + '.base', 'built');
   process.exit(0);
 }
-if (line.startsWith('image inspect ')) {
+if (a[0] === 'compose' && line.endsWith('config --format json')) {
+  out({
+    volumes: { data: { name: process.env.MOONHUB_DATA_VOLUME || 'old_data' },
+      'ssh-host-keys': { name: process.env.MOONHUB_SSH_KEYS_VOLUME || 'old_keys' } },
+    services: { web: { volumes: [{ target: '/run/secrets/moonhub-postgres', source: process.env.MOONHUB_POSTGRES_CONFIG_DIR }] } },
+    networks: { default: { name: 'fixture_default' } },
+  });
+}
+else if (a.at(-1) === '-' && a.includes('node') && ['exec', 'run'].includes(a[0])) {
+  if (!fs.readFileSync(0, 'utf8').includes('current_schema()')) process.exit(1);
+  if (a[0] === 'run' && fail === 'empty-schema') process.exit(1);
+  out((a[0] === 'run' && fail === 'wrong-schema' ? '2' : '1').repeat(64));
+}
+else if (line.startsWith('image inspect ')) {
   if (fail === 'image') process.exit(1);
   if (process.env.TEST_BASE_MISSING === '1' && line.includes('moonhub-base:') && !fs.existsSync(process.env.TEST_LOG + '.base')) process.exit(1);
   if (a[2] === '-f') out(process.env.TEST_STORAGE_CHANGE === '1' ? id(9) : a.at(-1).replace('moonhub-recovery:', 'sha256:'));

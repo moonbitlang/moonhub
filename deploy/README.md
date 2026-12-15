@@ -500,8 +500,14 @@ volume on restore to keep the server identity. **`docker compose down -v`
 deletes the repositories, local files and SSH host keys**.
 
 For production, use the tracked deployment wrapper after pulling a clean Git
-revision. It builds all images while services remain up, then stops the target
-services, creates a consistent volume backup, and starts the new release:
+revision. It builds all images while services remain up. For an existing
+Compose project, keep Web running for the preflight. The wrapper compares the
+database and schema seen by the running and candidate images and checks the
+PostgreSQL directory and volume names against the current mounts. Run
+`./deploy/deploy.sh check-upgrade` with a locally prepared candidate to repeat
+these checks without switching. A new project with no containers can still
+bootstrap through `upgrade`. After successful checks the wrapper stops the
+target services, creates a consistent volume backup, and starts the new release.
 
 ```sh
 ./deploy/deploy.sh upgrade
@@ -775,6 +781,9 @@ normal upgrades, use the printed `MOONHUB_DEPLOY_ENV_FILE=.../upgrade.env` with
 `deploy.sh upgrade`: it contains the **new volume names**, port/network settings
 and secret paths. Review provider labels/repository grants and build policy before
 upgrading. Do not reuse an old settings file pointing at the pre-restore volumes.
+For `production.sh`, follow the [production rollback steps](production.md#rollback)
+to merge the database directory and both new volume names into `production.env`
+after restoring the controller settings.
 `MOONHUB_RECOVERY_STATE_DIR` overrides the default sibling `recovered/` directory.
 
 Recovery does not restore in-flight job containers, workspace volumes, Docker

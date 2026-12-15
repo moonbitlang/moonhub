@@ -118,7 +118,22 @@ its replacement. Historical attempts retain their provider identifiers.
 ./deploy/production.sh status
 ```
 
-Upgrade builds and publishes before pausing claims. At the switch boundary it
+Upgrade prepares the images and checks the existing installation before stopping
+controllers or pausing claims. It compares the resolved Compose data volume,
+SSH host-key volume and PostgreSQL directory with the Web and SSH mounts.
+The running Web container and a temporary candidate container each read the
+database using their own PostgreSQL client. Both must see the same endpoint,
+database, schema, version table, supported version and sample user/repository
+IDs. This catches a newly effective `schema` field in `postgres.json` even when
+the file has not changed. The candidate probe runs a read-only transaction
+without starting Web. A second check runs after draining, before the Web switch.
+Keep the configuration and mounts unchanged throughout the upgrade.
+
+If either check fails, compare the running configuration with the candidate's
+mounted file and check the recovery settings below. Do not initialize an empty
+schema to make the check pass. Verify the original site's records before retrying.
+
+At the switch boundary the script
 checks for active attempts and pauses every non-revoked provider in one database
 transaction. This includes a Docker/DinD provider running alongside the ASG
 controller. Active attempts still refuse the upgrade without interrupting tasks.
@@ -296,11 +311,24 @@ Pause the provider and wait for active work and both ASGs to drain to zero. Stop
 `moonhub-runner-controller.service`. Restore PostgreSQL separately into a
 dedicated database matching the Web/SSH volume backup, then run
 `deploy/deploy.sh restore BACKUP --postgres-config-dir /private/recovered/postgres --replace`.
-Update `production.env` to point future upgrades at the recovered database.
-Restore the controller unit, binary, private state and settings from the
-corresponding controller backup. The Web database and controller token state
-must match. Run `systemctl daemon-reload`
-and start the controller. Keep old ECR images and launch-template versions until
+Keep the recovery directory printed by the restore command. Before restarting
+the controller or dispatching another release, complete these steps in order.
+
+1. Restore the controller unit, binary, private state and `production.env`
+   from the matching controller backup. The controller tokens must match the
+   recovered database.
+2. Replace **all three** settings in `production.env` with their values from
+   the recovery directory's `upgrade.env`. Use `MOONHUB_POSTGRES_CONFIG_DIR`
+   for the recovered configuration copy, `MOONHUB_DATA_VOLUME` for the restored
+   repositories and `MOONHUB_SSH_KEYS_VOLUME` for the restored host keys.
+   Preserve the other production settings and mode 0600. The controller
+   backup still names the old volumes, which remain on disk.
+3. Compare the resolved names and directory with the restored Web and SSH
+   mounts. Verify a known repository commit and the SSH host-key fingerprint.
+   Run `systemctl daemon-reload`, start the controller and verify the original
+   provider pause state and task claims.
+
+Keep old ECR images and launch-template versions until
 rollback is no longer needed. Controller backups contain credentials: keep 0700
 directories and 0600 files. Web backup retention does not delete controller backups;
 remove obsolete controller bundles manually after verifying a newer recovery point.

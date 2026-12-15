@@ -159,6 +159,26 @@ test "$status" = 303
 curl --fail --silent --show-error -b "$tmp/cookies" "$http/-/settings/ssh-keys" > "$tmp/settings"
 revoke_path=$(settings_value revoke < "$tmp/settings")
 "${compose[@]}" exec -T --user git web moonhub repo-create root/demo
+# Running Web retains the entrypoint's private copy. A new container must read
+# the current bind mount without initializing an accidentally selected schema.
+(
+  export MOONHUB_COMPOSE_PROJECT_NAME="$project" MOONHUB_ROOT_PASSWORD_FILE="$MOONHUB_SMOKE_SECRET"
+  export MOONHUB_IMAGE="${MOONHUB_IMAGE:-moonhub:local}" MOONHUB_DEPLOY_LOCK_DIR="$tmp/upgrade.lock"
+  export MOONHUB_DEPLOY_ENV_FILE="$tmp/upgrade.env"
+  touch "$MOONHUB_DEPLOY_ENV_FILE"
+  bash deploy/deploy.sh check-upgrade
+  "${compose[@]}" exec -T postgres psql -U postgres -d moonhub -c 'CREATE SCHEMA empty_site'
+  config=$MOONHUB_POSTGRES_CONFIG_DIR/postgres.json
+  cp "$config" "$tmp/original.json"
+  jq '.schema = "empty_site"' "$tmp/original.json" > "$config"
+  if bash deploy/deploy.sh check-upgrade 2>"$tmp/rejected"; then
+    echo 'Upgrade accepted an empty PostgreSQL schema' >&2
+    exit 1
+  fi
+  grep -q 'Cannot verify an existing MoonHub PostgreSQL schema' "$tmp/rejected"
+  cp "$tmp/original.json" "$config"
+  test "$("${compose[@]}" exec -T postgres psql -U postgres -d moonhub -Atc "SELECT to_regclass('empty_site.moonhub_schema') IS NULL")" = t
+)
 curl --fail --silent --show-error -b "$tmp/cookies" "$http/root/demo" > "$tmp/response"
 grep -Fq 'This repository is empty' "$tmp/response"
 grep -Fq '<strong>0</strong> commits' "$tmp/response"

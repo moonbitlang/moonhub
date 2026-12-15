@@ -442,6 +442,7 @@ restore_backup() {
   "${restore_compose[@]}" ps
   printf 'Restored project %s. Start/status with: docker compose --env-file /dev/null -p %q -f %q\n' "$project" "$project" "$state/compose.json"
   printf 'For subsequent deploy.sh upgrades, use MOONHUB_DEPLOY_ENV_FILE=%q\n' "$state/upgrade.env"
+  printf 'For production.sh, restore controller settings first, then copy MOONHUB_POSTGRES_CONFIG_DIR, MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME from that file into production.env.\n'
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

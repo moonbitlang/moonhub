@@ -162,6 +162,7 @@ Commands:
             Restore exact saved images and data; --replace first backs up the target.
   status    Show Compose service status.
   config    Validate the resolved Compose configuration.
+  check-upgrade Check an existing site's mounts and database with the candidate Web image.
   check-oidc Validate the optional OIDC configuration with the matching Web image.
 
 Set MOONHUB_ENABLE_PIPELINES=1 to include DinD, provider and Runner deployment.
@@ -264,6 +265,49 @@ JS
 
 validate_compose() {
   "${compose[@]}" config --quiet
+}
+
+validate_upgrade() {
+  local ids target web network postgres live candidate
+  ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")
+  if [ -z "$ids" ]; then
+    [ "$1" = allow-install ] && return 0
+    printf 'No existing deployment found for upgrade. Check the Compose project.\n' >&2
+    return 1
+  fi
+  target=$("${compose[@]}" config --format json | jq -ce '{
+    data: .volumes.data.name, keys: .volumes["ssh-host-keys"].name,
+    network: .networks.default.name,
+    postgres: (.services.web.volumes[] | select(.target == "/run/secrets/moonhub-postgres").source)
+  }')
+  # A restore creates new volumes under the same Compose project. Inspect the
+  # actual containers before trusting the controller backup's production.env.
+  # shellcheck disable=SC2086
+  web=$(docker inspect $ids | jq -er --argjson target "$target" '
+    def service($name): map(select(.Config.Labels["com.docker.compose.service"] == $name))
+      | if length == 1 then .[0] else error("Expected one " + $name + " container") end;
+    def mounted($path; $name): any(.Mounts[]; .Type == "volume" and .Destination == $path and .Name == $name);
+    service("web") as $web | service("ssh") as $ssh |
+    if all(($web, $ssh);
+      mounted("/data"; $target.data) and
+      any(.Mounts[]; .Type == "bind" and .Destination == "/run/secrets/moonhub-postgres"
+          and .RW == false and .Source == $target.postgres))
+      and ($ssh | mounted("/var/lib/moonhub/ssh"; $target.keys))
+    then $web.Id
+    else error("Web and SSH must both use PostgreSQL and match the configured mounts. Check MOONHUB_POSTGRES_CONFIG_DIR, MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME against the restored upgrade.env.")
+    end')
+  network=$(jq -er '.network' <<< "$target")
+  postgres=$(jq -er '.postgres' <<< "$target")
+  live=$(docker exec -i --user git "$web" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
+  # Use the candidate entrypoint to install the JSON and optional CA exactly as
+  # Web will. Never start the server or mount repository data for this probe.
+  candidate=$(docker run --rm -i --pull never --network "$network" \
+    --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly" \
+    "$RUNTIME_IMAGE" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
+  if [[ ! "$live" =~ ^[a-f0-9]{64}$ || "$live" != "$candidate" ]]; then
+    printf 'Candidate PostgreSQL database or schema differs from running Web. Refusing upgrade.\n' >&2
+    return 1
+  fi
 }
 
 build_images() {
@@ -423,6 +467,7 @@ upgrade() {
   build_images
   validate_oidc
   validate_storage
+  validate_upgrade allow-install
   prepare_pipeline_switch
   prepare_backup
   printf 'All images ready. Stopping target services for backup and switch...\n'
@@ -463,6 +508,7 @@ case "${1:-upgrade}" in
   backup) backup ;;
   status) status ;;
   config) config ;;
+  check-upgrade) validate_inputs true; validate_oidc; validate_upgrade existing ;;
   check-oidc) validate_inputs true; validate_oidc ;;
   -h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;

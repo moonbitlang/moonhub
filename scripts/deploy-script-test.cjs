@@ -13,6 +13,7 @@ try {
   fs.copyFileSync(path.join(__dirname, 'resolve-dependencies.cjs'), path.join(root, 'scripts/resolve-dependencies.cjs'));
   fs.mkdirSync(path.join(root, 'bin'));
   fs.copyFileSync(path.join(__dirname, '../deploy/deploy.sh'), path.join(root, 'deploy/deploy.sh'));
+  fs.copyFileSync(path.join(__dirname, '../deploy/upgrade-identity.cjs'), path.join(root, 'deploy/upgrade-identity.cjs'));
   for (const file of ['package.json', 'package-lock.json', 'recovery.sh', 'recovery.jq', 'base-image.sh', 'base.Dockerfile', 'configure-apt.sh', 'install-moonbit.sh', 'shared-build.sh', 'active-attempts.cjs', 'buildkitd.toml', 'compose.oidc.yaml', 'compose.storage.yaml', 'compose.storage-aws.yaml']) fs.copyFileSync(path.join(__dirname, '../deploy', file), path.join(root, 'deploy', file));
   for (const file of ['moon.work', '.dockerignore']) fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
   for (const moduleDirectory of ['moonhub', 'moonhub_server', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']) {
@@ -75,6 +76,26 @@ try {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /both use PostgreSQL/);
   assert.ok(!result.commands.some(line => / stop$/.test(line)));
+  for (const extra of [{ TEST_FAIL: 'empty-schema' }, { TEST_FAIL: 'wrong-schema' },
+    { TEST_LIVE_POSTGRES_DIR: '/recovered/postgres' }, { MOONHUB_DATA_VOLUME: 'stale-data' },
+    { MOONHUB_SSH_KEYS_VOLUME: 'stale-keys' }]) {
+    result = run(extra);
+    assert.notEqual(result.status, 0, JSON.stringify(extra));
+    assert.ok(!result.commands.some(line => /^(pause|stop|save) | stop$| up /.test(line)), result.commands.join('\n'));
+    if (extra.TEST_FAIL) {
+      assert.ok(result.commands.some(line => line.startsWith('exec -i --user git web-id node')));
+      const probe = result.commands.find(line => line.startsWith('run ') && line.endsWith('node --no-warnings -'));
+      assert.ok(probe.includes('--pull never --network fixture_default'));
+      assert.ok(probe.includes('src=' + pgDir + ',dst=/run/secrets/moonhub-postgres,readonly'));
+      assert.ok(!probe.includes('/data'));
+    } else assert.match(result.stderr, /upgrade.env/);
+  }
+  result = run({ TEST_FRESH: '1' }, 'check-upgrade');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /No existing deployment/);
+  result = run({ TEST_FRESH: '1', TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.commands.some(line => line.includes('node --no-warnings -')));
   result = run({ TEST_FAIL: 'build' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'build failure stopped services');
@@ -364,6 +385,13 @@ try {
   assert.equal(fs.readFileSync(path.join(postgresState, 'postgres/postgres.json'), 'utf8'), postgresJson);
   assert.equal(fs.readFileSync(path.join(postgresState, 'postgres/root.crt'), 'utf8'), 'test CA');
   assert.ok(fs.readFileSync(path.join(postgresState, 'upgrade.env'), 'utf8').includes('MOONHUB_POSTGRES_CONFIG_DIR='));
+  const afterRestore = { TEST_RESTORED_COMPOSE: path.join(postgresState, 'compose.json'),
+    TEST_LIVE_POSTGRES_DIR: path.join(postgresState, 'postgres'), MOONHUB_POSTGRES_CONFIG_DIR: path.join(postgresState, 'postgres') };
+  result = run(afterRestore, 'check-upgrade');
+  assert.notEqual(result.status, 0, 'updating only the database directory accepted pre-restore volumes');
+  assert.match(result.stderr, /MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME/);
+  result = run({ ...afterRestore, MOONHUB_DEPLOY_ENV_FILE: path.join(postgresState, 'upgrade.env') }, 'check-upgrade');
+  assert.equal(result.status, 0, result.stderr);
   const limitedRoot = path.join(root, 'backups/limited');
   result = run({ TEST_RESOURCE_LIMITS: '1', MOONHUB_BACKUP_DIR: limitedRoot });
   assert.equal(result.status, 0, result.stderr);
