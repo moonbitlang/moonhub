@@ -91,7 +91,7 @@ test('archive inputs detect content changes and added/deleted interfaces without
     assert.throws(() => assertUnchanged(before, snapshotInputs(root)), /main\.mbt/);
     fs.writeFileSync(path.join(root, 'main.mbt'), 'fn main {}\n');
     fs.unlinkSync(api);
-    assert.throws(() => assertUnchanged(before, snapshotInputs(root)), /pkg\.generated\.mbti/);
+    assert.throws(() => assertUnchanged(before, snapshotInputs(root)), /deleted package\/pkg\.generated\.mbti/);
     fs.writeFileSync(api, 'pub fn main() -> Unit\n');
     fs.writeFileSync(path.join(root, 'package/extra.mbti'), '');
     assert.throws(() => assertUnchanged(before, snapshotInputs(root)), /extra\.mbti/);
@@ -218,3 +218,51 @@ for (const version of ['0.10.17+093cb8f9c', '0.10.18+fd7c30161-nightly', '1.0.0-
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 }
+
+test('development and release check nested assets before testing an archive', t => {
+  const development = fs.readFileSync(path.join(__dirname, '../.github/workflows/development.yml'), 'utf8');
+  assert.match(development, /run: node scripts\/self-check.cjs --check-inputs\s+- name: Test Wasm CLI/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-inputs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const pkg = 'moonhub_server/web/assets';
+  fs.mkdirSync(path.join(root, pkg), { recursive: true });
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.mkdirSync(path.join(root, 'deploy'));
+  for (const file of ['scripts/self-check.cjs', 'scripts/resolve-dependencies.cjs', 'deploy/base.Dockerfile']) {
+    fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
+  }
+  fs.writeFileSync(path.join(root, 'scripts/check-package-boundaries.cjs'), 'console.log("checked boundaries")');
+  fs.writeFileSync(path.join(root, 'moonc'), '#!/bin/sh\necho v1.0.0+test\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(root, 'moon'), `#!/bin/sh
+set -eu
+case "$*" in
+  fmt) echo formatted > ${pkg}/main.mbt ;;
+  '-C moonhub_server info') echo current > ${pkg}/pkg.generated.mbti ;;
+  *'build --target wasm'*) exit 9 ;;
+esac
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(root, pkg, 'moon.pkg'), '');
+  assert.ok(snapshotInputs(root).has(pkg + '/moon.pkg'));
+  for (const args of [['--check-inputs'], []]) {
+    for (const drift of ['format', 'stale', 'missing', 'clean']) {
+      fs.writeFileSync(path.join(root, pkg, 'main.mbt'), drift === 'format' ? 'unformatted' : 'formatted\n');
+      const api = path.join(root, pkg, 'pkg.generated.mbti');
+      if (drift === 'missing') fs.unlinkSync(api);
+      else fs.writeFileSync(api, drift === 'stale' ? 'obsolete' : 'current\n');
+      const result = spawnSync(process.execPath, ['scripts/self-check.cjs', ...args], {
+        cwd: root, encoding: 'utf8', env: { ...process.env, CI: 'true', PATH: root + ':' + process.env.PATH },
+      });
+      if (drift === 'clean') {
+        assert.match(result.stdout, /checked boundaries/);
+        if (args.length) assert.equal(result.status, 0, result.stderr);
+        else assert.match(result.stderr, /Wasm CLI build: exit 9/);
+      } else {
+        assert.notEqual(result.status, 0);
+        const change = drift === 'missing' ? 'added' : 'modified';
+        const file = drift === 'format' ? 'main.mbt' : 'pkg.generated.mbti';
+        assert.ok(result.stderr.includes(`${change} ${pkg}/${file}`), result.stderr);
+        assert.doesNotMatch(result.stdout, /Package boundaries|Wasm CLI/);
+      }
+    }
+  }
+});

@@ -62,21 +62,7 @@ jobs:
           moon update
           node scripts/resolve-dependencies.cjs
       - name: Check MoonBit, formatting, interfaces and package boundaries
-        run: |
-          moon -C moonhub_server check --deny-warn
-          moon -C moonhub check --deny-warn
-          moon -C moonhub_shared check --deny-warn
-          moon -C moonhub_runner check --deny-warn
-          moon -C moonhub_runner_runtime check --deny-warn
-          moon -C moonhub_runner_protocol check --deny-warn
-          moon fmt
-          moon -C moonhub_server info
-          moon -C moonhub info
-          moon -C moonhub_shared info
-          moon -C moonhub_runner info
-          moon -C moonhub_runner_runtime info
-          moon -C moonhub_runner_protocol info
-          node scripts/check-package-boundaries.cjs
+        run: node scripts/self-check.cjs --check-inputs
       - name: Test Wasm CLI
         run: |
           moon -C moonhub build --target wasm --strip --deny-warn cmd/moonhub

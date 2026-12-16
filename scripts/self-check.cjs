@@ -8,11 +8,11 @@ const { performance } = require('node:perf_hooks');
 // Archive checkouts have no Git index. Track both content and the file set so
 // fmt/info cannot silently modify, remove, or introduce generated interfaces.
 function snapshotInputs(root) {
-  const ignored = new Set(['.git', '.mooncakes', '.moon', '.home', '.tmp', '.agents', '.codex', '_build', 'target', 'node_modules', 'assets']);
+  const ignored = new Set(['.git', '.mooncakes', '.moon', '.home', '.tmp', '.agents', '.codex', '_build', 'target', 'node_modules']);
   const inputs = new Map();
   function visit(directory) {
     for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
-      if (ignored.has(entry.name)) continue;
+      if (ignored.has(entry.name) || (!directory && entry.name === 'assets')) continue;
       const file = path.join(directory, entry.name);
       if (entry.isDirectory()) visit(file);
       else if (entry.isFile() && (/\.mbt(?:i|\.md)?$/.test(entry.name) || /^moon\.(pkg|mod)(\.json)?$/.test(entry.name))) {
@@ -26,7 +26,8 @@ function snapshotInputs(root) {
 
 function assertUnchanged(before, after) {
   const changed = [...new Set([...before.keys(), ...after.keys()])]
-    .filter(file => before.get(file) !== after.get(file)).sort();
+    .filter(file => before.get(file) !== after.get(file)).sort()
+    .map(file => `${!before.has(file) ? 'added' : !after.has(file) ? 'deleted' : 'modified'} ${file}`);
   assert.equal(changed.length, 0, 'moon fmt/info changed inputs:\n' + changed.join('\n'));
 }
 
@@ -122,23 +123,32 @@ async function toolchainEnvironment(root, { env = process.env, run = runStage } 
   return selected;
 }
 
-async function main() {
-  const root = path.resolve(__dirname, '..');
-  const env = { ...await toolchainEnvironment(root), MOONHUB_RELEASE_GH: '1' };
-  const run = (name, command, args, timeoutMs = 300000) => runStage(name, command, args, { cwd: root, timeoutMs, env });
-  await run('Toolchain versions', 'moon', ['version', '--all'], 30000);
-  await run('Mooncakes index', 'moon', ['update']);
-  await run('MoonBit dependencies', process.execPath, ['scripts/resolve-dependencies.cjs']);
+async function checkInputs(root, run) {
+  const modules = ['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol'];
   const before = snapshotInputs(root);
-  for (const module of ['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']) {
+  for (const module of modules) {
     await run(`MoonBit check ${module}`, 'moon', ['-C', module, 'check', '--deny-warn']);
   }
   await run('MoonBit format', 'moon', ['fmt']);
-  for (const module of ['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']) {
+  for (const module of modules) {
     await run(`MoonBit interfaces ${module}`, 'moon', ['-C', module, 'info']);
   }
   assertUnchanged(before, snapshotInputs(root));
   await run('Package boundaries', process.execPath, ['scripts/check-package-boundaries.cjs']);
+}
+
+async function main() {
+  const inputsOnly = process.argv[2] === '--check-inputs';
+  const root = path.resolve(__dirname, '..');
+  const env = { ...(inputsOnly ? process.env : await toolchainEnvironment(root)), MOONHUB_RELEASE_GH: '1' };
+  const run = (name, command, args, timeoutMs = 300000) => runStage(name, command, args, { cwd: root, timeoutMs, env });
+  if (!inputsOnly) {
+    await run('Toolchain versions', 'moon', ['version', '--all'], 30000);
+    await run('Mooncakes index', 'moon', ['update']);
+    await run('MoonBit dependencies', process.execPath, ['scripts/resolve-dependencies.cjs']);
+  }
+  await checkInputs(root, run);
+  if (inputsOnly) return;
   await run('Wasm CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'wasm', '--strip', '--deny-warn', 'cmd/moonhub']);
   await run('Wasm CLI tests', 'moon', ['-C', 'moonhub', 'test', '--target', 'wasm', '--strip', '--deny-warn', '-p', 'hackwaly/moonhub/cli']);
   await run('Shared module tests', 'moon', ['-C', 'moonhub_shared', 'test', '--target', 'wasm', '--strip', '--deny-warn', 'domain', 'diff/protocol']);
