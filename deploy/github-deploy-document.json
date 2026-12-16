@@ -14,6 +14,20 @@
       "default": "",
       "allowedPattern": "^([1-9][0-9]*-[1-9][0-9]*)?$",
       "interpolationType": "ENV_VAR"
+    },
+    "RunnerManifest": {
+      "type": "String",
+      "description": "SHA-256 of the approved per-pool AMI manifest",
+      "default": "",
+      "allowedPattern": "^([0-9a-f]{64})?$",
+      "interpolationType": "ENV_VAR"
+    },
+    "DrainOnly": {
+      "type": "String",
+      "description": "Wait for active production pipeline attempts before release deployment",
+      "default": "false",
+      "allowedPattern": "^(true|false)$",
+      "interpolationType": "ENV_VAR"
     }
   },
   "mainSteps": [
@@ -21,11 +35,12 @@
       "action": "aws:runShellScript",
       "name": "deploy",
       "inputs": {
-        "timeoutSeconds": "3600",
+        "timeoutSeconds": "7200",
         "runCommand": [
           "set -eu",
           "if [ -n \"${SSM_ImageSet:-}\" ]; then set -- \"$SSM_ImageSet\"; else set --; fi",
-          "/usr/local/sbin/moonhub-github-deploy --release \"$SSM_Revision\" \"$@\""
+          "if [ \"${SSM_DrainOnly:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --drain-only \"$SSM_Revision\"; fi",
+          "/usr/local/sbin/moonhub-github-deploy --release --runner-manifest \"$SSM_RunnerManifest\" \"$SSM_Revision\" \"$@\""
         ]
       }
     }

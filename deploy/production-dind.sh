@@ -2,6 +2,8 @@
 DIND_SERVICE=${MOONHUB_DIND_CONTROLLER_SERVICE:-moonhub-dind-controller.service}
 DIND_UNIT=/etc/systemd/system/$DIND_SERVICE
 DIND_ENABLED=0
+DIND_UPDATE=1
+[ "${MOONHUB_SKIP_DIND_UPDATE:-0}" != 1 ] || DIND_UPDATE=0
 DIND_KEEP_PAUSED=0
 DIND_VERIFIED=0
 DIND_PREVIOUS_CONTROLLER=''
@@ -34,7 +36,19 @@ dind_state() {
 preflight_dind() {
   [ -z "$DIND_PREFLIGHT" ] || return 0
   discover_dind
-  [ "$DIND_ENABLED" = 1 ] || return 0
+  if [ "$DIND_UPDATE" = 0 ]; then
+    if [ "$DIND_ENABLED" = 1 ] && [ -f "$DIND_STATE/pending-release.json" ]; then
+      recover_dind
+    fi
+    return 0
+  fi
+  if [ "$DIND_ENABLED" = 0 ]; then
+    [ "${MOONHUB_RUNNER_RELEASE_PREPARED:-}" != 1 ] || {
+      printf 'The runner release requires the production DinD controller.\n' >&2
+      return 1
+    }
+    return 0
+  fi
   # Recover an interrupted transaction before capturing another release's baseline.
   if [ -f "$DIND_STATE/pending-release.json" ]; then
     recover_dind
@@ -44,6 +58,13 @@ preflight_dind() {
   policy=$(python3 "$ROOT/deploy/production-dind-release.py" policy --policy "${MOONHUB_DIND_ENVIRONMENTS_FILE:-}")
   DIND_PREFLIGHT=$(mktemp /tmp/moonhub-dind-preflight.XXXXXX)
   dind_state preflight "$policy" > "$DIND_PREFLIGHT"
+  if [ "${MOONHUB_RUNNER_RELEASE_PREPARED:-}" = 1 ]; then
+    jq -e '. as $p | any(.before.environments[]; .is_default == 1 and (.id as $id | $p.managed | index($id) != null))' \
+      "$DIND_PREFLIGHT" >/dev/null || {
+      printf 'Manage the production DinD default in MOONHUB_DIND_ENVIRONMENTS_FILE before releasing.\n' >&2
+      return 1
+    }
+  fi
 }
 dind_policy_matches() {
   local current expected
@@ -190,12 +211,20 @@ recover_dind() {
 }
 verify_dind_status() {
   [ -f "$DIND_STATE/current-release.json" ] || { printf 'No verified release provenance; inspect recovery backup.\n' >&2; return 1; }
-  jq -e --arg revision "$REVISION" --arg image_set "$IMAGE_SET" \
-    '.release.source_sha == $revision and ($image_set == "" or .release.image_set == $image_set)' "$DIND_STATE/current-release.json" >/dev/null || {
-    printf 'Installed DinD release differs from the requested SHA or image set.\n' >&2; return 1;
-  }
-  python3 "$ROOT/deploy/production-dind-images.py" headroom \
-    --socket "$DIND_SOCKET" || return 1
+  if [ "$DIND_UPDATE" = 1 ]; then
+    jq -e --arg revision "$REVISION" --arg image_set "$IMAGE_SET" \
+      '.release.source_sha == $revision and ($image_set == "" or .release.image_set == $image_set)' "$DIND_STATE/current-release.json" >/dev/null || {
+        printf 'Installed DinD release differs from the requested SHA or image set.\n' >&2; return 1;
+      }
+  else
+    jq -e '.release.source_sha | test("^[a-f0-9]{40}$")' "$DIND_STATE/current-release.json" >/dev/null || {
+      printf 'Installed DinD release has invalid source provenance.\n' >&2; return 1;
+    }
+  fi
+  if [ "$DIND_UPDATE" = 1 ]; then
+    python3 "$ROOT/deploy/production-dind-images.py" headroom \
+      --socket "$DIND_SOCKET" || return 1
+  fi
   dind_state verify-release "$(cat "$DIND_STATE/current-release.json")"
   python3 "$ROOT/deploy/production-dind-release.py" verify --manifest <(jq .release "$DIND_STATE/current-release.json") --socket "$DIND_SOCKET"
   local expected

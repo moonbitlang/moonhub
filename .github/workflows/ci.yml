@@ -7,6 +7,10 @@ on:
         description: Commit of the previous successful release
         required: true
         type: string
+      update-runners:
+        description: Package the Windows runner bundle when runner inputs changed
+        required: true
+        type: boolean
     outputs:
       image-artifact:
         description: Tested release image archive artifact ID
@@ -14,6 +18,12 @@ on:
       image-checksum:
         description: SHA-256 checksum of the tested release image archive
         value: ${{ jobs.docker-ssh.outputs.image-checksum }}
+      windows-artifact:
+        description: Tested Windows Server 2025 VM runner artifact ID
+        value: ${{ jobs.windows-runner-bundle.outputs.artifact-id }}
+      windows-checksum:
+        description: SHA-256 checksum of the tested Windows VM runner
+        value: ${{ jobs.windows-runner-bundle.outputs.checksum }}
 
 permissions:
   contents: read
@@ -73,10 +83,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Build production images
+        env:
+          MOONHUB_BUILD_RUNNER_IMAGE: ${{ inputs.update-runners && '1' || '0' }}
+          MOONHUB_USE_CN_MIRRORS: '0'
         run: |
           builder=$(docker buildx create --driver docker-container)
           trap 'docker buildx rm "$builder"' EXIT
           bash deploy/build-production-images.sh "$builder"
+      - name: Read runner MoonBit build pin
+        if: inputs.update-runners
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const match = fs.readFileSync('deploy/base.Dockerfile', 'utf8').match(/^ARG MOONBIT_VERSION=(\S+)$/m);
+          if (!match) throw new Error('Missing production MoonBit pin');
+          fs.appendFileSync(process.env.GITHUB_ENV, `MOONBIT_VERSION=${match[1]}\n`);
+          NODE
       - name: Exercise the production Web and SSH image
         run: |
           export MOONHUB_IMAGE="moonhub:${GITHUB_SHA:0:12}"
@@ -90,6 +112,8 @@ jobs:
       - name: Accept managed DinD images
         run: MOONHUB_MANAGED_REUSE_DEBIAN=1 bash scripts/managed-images-ci.sh
       - name: Verify Ubuntu and Debian runner tools
+        env:
+          MOONHUB_USE_CN_MIRRORS: '0'
         run: |
           docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
             --target environment -t moonhub-runner-tools:ubuntu .
@@ -98,23 +122,49 @@ jobs:
           probe=$(docker run --rm --network none moonhub-runner-tools:ubuntu-22.04 --probe-environment)
           jq -e '.architecture == "x64" and (.os_release | split("\n") |
             index("ID=ubuntu") != null and index("VERSION_ID=\"22.04\"") != null)' <<< "$probe"
-          bash scripts/linux-runner-tools-smoke.sh \
-            moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04 "moonhub-runner:${GITHUB_SHA:0:12}"
+          images=(moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04)
+          if [[ "${{ inputs.update-runners }}" == true ]]; then
+            images+=("moonhub-runner:${GITHUB_SHA:0:12}")
+          fi
+          bash scripts/linux-runner-tools-smoke.sh "${images[@]}"
+      - name: Build tested Ubuntu release runners
+        if: inputs.update-runners
+        env:
+          MOONHUB_USE_CN_MIRRORS: '0'
+        run: |
+          release=${GITHUB_SHA:0:12}
+          arguments=$(python3 deploy/production-dind-release.py arguments)
+          fingerprint=$(python3 deploy/production-dind-release.py fingerprint)
+          for version in 22.04 24.04; do
+            docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile --target runner \
+              --build-arg "UBUNTU_VERSION=$version" \
+              --build-arg "MOONBIT_VERSION=$MOONBIT_VERSION" \
+              --build-arg "MOONHUB_USE_CN_MIRRORS=$MOONHUB_USE_CN_MIRRORS" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "io.moonhub.build.arguments=$fingerprint" \
+              --label "io.moonhub.build.arguments.json=$arguments" \
+              --tag "moonhub-runner:$release-ubuntu-$version" .
+          done
+          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
+          echo "Linux runner images and extracted runtime bundles passed packaging checks."
       - name: Package tested release images
         id: pack-images
         run: |
           set -o pipefail
           release=${GITHUB_SHA:0:12}
-          docker save "moonhub:$release" "moonhub-runner:$release" "moonhub-controller:$release" \
-            "moonhub-runner:$release-ubuntu-22.04" "moonhub-runner:$release-ubuntu-24.04" \
-            | gzip -1 > "$RUNNER_TEMP/release-images.tar.gz"
+          images=("moonhub:$release")
+          if [[ "${{ inputs.update-runners }}" == true ]]; then
+            images+=("moonhub-controller:$release" "moonhub-runner:$release" "moonhub-runner:$release-ubuntu-22.04" "moonhub-runner:$release-ubuntu-24.04")
+          fi
+          docker save "${images[@]}" | gzip -1 > "$RUNNER_TEMP/release-images.tar.gz"
           checksum=$(sha256sum "$RUNNER_TEMP/release-images.tar.gz")
           echo "checksum=${checksum%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         id: upload-images
         with:
           name: release-images-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/release-images.tar.gz
+          path: |
+            ${{ runner.temp }}/release-images.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -174,18 +224,56 @@ jobs:
           node scripts/windows-provider-preflight-test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Windows 11 preflight regression failed' }
       - name: Package Windows VM runner
-        if: matrix.os == 'windows-2025' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        id: pack-windows
+        if: matrix.os == 'windows-2025' && inputs.update-runners && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         shell: pwsh
         run: |
           tar.exe -a -cf windows-vm-runner.zip -C .tmp windows-runner
           if ($LASTEXITCODE -ne 0) { throw 'Windows VM bundle packaging failed' }
+          $checksum = (Get-FileHash windows-vm-runner.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText('windows-vm-runner.sha256', "$checksum  windows-vm-runner.zip`n", [Text.Encoding]::ASCII)
       - name: Upload Windows VM runner
-        if: matrix.os == 'windows-2025' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        id: upload-windows
+        if: matrix.os == 'windows-2025' && inputs.update-runners && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-vm-runner-${{ github.sha }}
           overwrite: true
-          path: windows-vm-runner.zip
+          path: |
+            windows-vm-runner.zip
+            windows-vm-runner.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  windows-runner-bundle:
+    name: Pin tested Windows runner artifact
+    if: inputs.update-runners
+    needs: windows-runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      checksum: ${{ steps.checksum.outputs.value }}
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: windows-vm-runner-${{ github.sha }}
+          path: ${{ runner.temp }}/windows-runner
+      - name: Verify runner bundle checksum
+        id: checksum
+        run: |
+          checksum=$(awk 'NR == 1 { print $1 }' "$RUNNER_TEMP/windows-runner/windows-vm-runner.sha256")
+          [[ "$checksum" =~ ^[0-9a-f]{64}$ ]]
+          (cd "$RUNNER_TEMP/windows-runner" && sha256sum --check --strict windows-vm-runner.sha256)
+          echo "value=$checksum" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
+        with:
+          name: tested-windows-vm-runner-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/windows-runner/windows-vm-runner.zip
+            ${{ runner.temp }}/windows-runner/windows-vm-runner.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -299,6 +387,7 @@ jobs:
             scripts/production-managed-dind-test.cjs \
             scripts/shared-build-test.cjs \
             scripts/shared-host-test.cjs
+          python3 scripts/runner-release-test.py
       - name: Test pipeline Compose configuration
         run: node scripts/pipeline-deployment-smoke.cjs
 
@@ -322,7 +411,7 @@ jobs:
   required:
     name: CI required
     if: ${{ always() }}
-    needs: [self-check, docker-ssh, windows-runner, macos-runner, frontend, build-deploy-regressions, mooncakes-version]
+    needs: [self-check, docker-ssh, windows-runner, windows-runner-bundle, macos-runner, frontend, build-deploy-regressions, mooncakes-version]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -331,6 +420,8 @@ jobs:
           SELF_CHECK_RESULT: ${{ needs.self-check.result }}
           DOCKER_SSH_RESULT: ${{ needs.docker-ssh.result }}
           WINDOWS_RUNNER_RESULT: ${{ needs.windows-runner.result }}
+          WINDOWS_RUNNER_BUNDLE_RESULT: ${{ needs.windows-runner-bundle.result }}
+          UPDATE_RUNNERS: ${{ inputs.update-runners }}
           MACOS_RUNNER_RESULT: ${{ needs.macos-runner.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           BUILD_DEPLOY_RESULT: ${{ needs.build-deploy-regressions.result }}
@@ -338,6 +429,11 @@ jobs:
           test "$SELF_CHECK_RESULT" = success
           test "$DOCKER_SSH_RESULT" = success
           test "$WINDOWS_RUNNER_RESULT" = success
+          if [ "$UPDATE_RUNNERS" = true ]; then
+            test "$WINDOWS_RUNNER_BUNDLE_RESULT" = success
+          else
+            test "$WINDOWS_RUNNER_BUNDLE_RESULT" = skipped
+          fi
           test "$MACOS_RUNNER_RESULT" = success
           test "$FRONTEND_RESULT" = success
           test "$BUILD_DEPLOY_RESULT" = success

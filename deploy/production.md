@@ -45,6 +45,11 @@ SSH-import bind, HTTP bind and Git SSH port. Do not recreate or rename data volu
 The dedicated provider uses the Linux CI profile and all-repository scope. Set
 `MOONHUB_ASG_RUNNER_IMAGE` to the exact CI image preloaded on its AMI. Use a new
 provider name and private state directory when migrating from a reusable ASG.
+The [GitHub runner release](runner-releases.md) updates Linux and Windows
+runner images only when runner build inputs changed or the release input
+`refresh_runner_images=true` was selected. Application-only releases leave saved
+runner image bindings and numeric launch template versions in place. The
+controller startup image remains an enrollment default.
 
 For an operator-managed EC2 build, set `release_sha` to the verified release SHA
 and run these commands in an authorized SSM session:

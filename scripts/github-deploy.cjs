@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 
-async function deploy({ env = process.env, aws = callAws, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = console.log } = {}) {
+async function deploy({ mode = 'deploy', env = process.env, aws = callAws, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = console.log } = {}) {
   const revision = env.GITHUB_SHA;
   const instance = env.MOONHUB_DEPLOY_INSTANCE_ID;
   const document = env.MOONHUB_DEPLOY_DOCUMENT;
@@ -11,19 +11,27 @@ async function deploy({ env = process.env, aws = callAws, sleep = ms => new Prom
   const imageSource = env.PRODUCTION_IMAGE_SOURCE || 'ec2';
   const imageSet = env.RELEASE_IMAGE_SET || '';
   const release = env.MOONHUB_RELEASE === '1';
+  const manifest = env.RUNNER_MANIFEST_SHA || '';
+  const drainOnly = mode === 'drain';
+  if (!['deploy', 'drain'].includes(mode)) throw new Error('Invalid production operation');
+  if (drainOnly && (!release || manifest)) throw new Error('A drain operation requires a release without a runner manifest');
   if (imageSource !== 'ec2' && imageSource !== 'ci') throw new Error('Invalid production image source');
   if (imageSource === 'ci' ? !/^[1-9][0-9]*-[1-9][0-9]*$/.test(imageSet) : imageSet !== '') {
     throw new Error('Invalid release image set for the selected image source');
   }
+  if (manifest && (!release || !/^[0-9a-f]{64}$/.test(manifest))) throw new Error('Invalid release runner manifest');
   const parameters = { Revision: [revision] };
   if (imageSet) parameters.ImageSet = [imageSet];
+  if (manifest) parameters.RunnerManifest = [manifest];
+  if (release) parameters.DrainOnly = [String(drainOnly)];
   const sent = aws(['ssm', 'send-command', '--instance-ids', instance, '--document-name', document,
-    '--document-version', release ? '3' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
+    '--document-version', release ? '5' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
     '--timeout-seconds', '600', '--comment', `GitHub production ${revision}`]);
   const commandId = sent.Command.CommandId;
   log(`SSM command ${commandId}; commit ${revision}`);
   // SSM's default CLI waiter stops after a few minutes. Builds can take longer.
-  for (let poll = 0; poll < 300; poll++) {
+  const maximumPolls = release ? 520 : 300;
+  for (let poll = 0; poll < maximumPolls; poll++) {
     await sleep(15000);
     let result;
     try {
@@ -40,9 +48,19 @@ async function deploy({ env = process.env, aws = callAws, sleep = ms => new Prom
     log(result.StandardErrorContent || '');
     if (result.Status !== 'Success') throw new Error(`SSM deployment ${commandId}: ${result.Status} (${result.ResponseCode})`);
     const marker = `MOONHUB_DEPLOY_OK:${revision}`;
+    const drainMarker = `MOONHUB_DRAIN_OK:${revision}`;
     const skipped = `MOONHUB_DEPLOY_SKIPPED:${revision}`;
     const lines = (result.StandardOutputContent || '').split(/\r?\n/);
     const deployed = lines.includes(marker);
+    if (drainOnly) {
+      if (!lines.includes(drainMarker)) throw new Error('SSM returned success without a pipeline drain verification marker');
+      if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, 'drained=true\n');
+      if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `Production workflows drained before release: \`${revision}\`\n\nSSM command: \`${commandId}\`\n`);
+      return result;
+    }
+    if (manifest && !lines.includes(`MOONHUB_RUNNERS_OK:${revision}:${manifest}`)) {
+      throw new Error('SSM returned success without a runner release verification marker');
+    }
     if (!deployed && (release || !lines.some(line => line.startsWith(`${skipped} (`) || line === skipped))) {
       throw new Error('SSM returned success without a deployment verification marker');
     }
@@ -61,4 +79,4 @@ function callAws(args) {
 }
 
 module.exports = { deploy };
-if (require.main === module) deploy().catch(error => { console.error(error.message); process.exitCode = 1; });
+if (require.main === module) deploy({ mode: process.argv[2] || 'deploy' }).catch(error => { console.error(error.message); process.exitCode = 1; });

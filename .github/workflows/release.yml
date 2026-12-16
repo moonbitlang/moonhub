@@ -2,6 +2,12 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      refresh_runner_images:
+        description: Refresh runners after changing the external AMI or runner image policy
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -20,6 +26,7 @@ jobs:
       contents: read
     outputs:
       baseline: ${{ steps.baseline.outputs.sha }}
+      update-runners: ${{ steps.baseline.outputs.update-runners }}
     steps:
       - name: Require a development dispatch
         run: |
@@ -29,6 +36,7 @@ jobs:
           fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -38,7 +46,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BASELINE_SHA: ${{ vars.RELEASE_BASELINE_SHA }}
+          REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
         run: node scripts/github-release.cjs baseline
+      - name: Show runner image decision
+        env:
+          UPDATE_RUNNERS: ${{ steps.baseline.outputs.update-runners }}
+        run: 'echo "Runner image rollout required: $UPDATE_RUNNERS"'
 
   checks:
     name: Full release CI
@@ -46,12 +59,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       baseline: ${{ needs.candidate.outputs.baseline }}
+      update-runners: ${{ needs.candidate.outputs.update-runners == 'true' }}
 
   publish:
     name: Publish to production
     needs: [candidate, checks]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 360
     environment: production
     permissions:
       actions: read
@@ -73,6 +87,8 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
+          UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
         run: node scripts/github-release.cjs begin
       - name: Require the tested image archive
         if: steps.release.outputs.completed != 'true'
@@ -105,7 +121,48 @@ jobs:
         if: steps.release.outputs.completed != 'true'
         env:
           RELEASE_ECR_PREFIX: ${{ vars.RELEASE_ECR_PREFIX }}
+          PUBLISH_RUNNER_IMAGES: ${{ needs.candidate.outputs.update-runners }}
         run: bash deploy/publish-release-images.sh
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true'
+        with:
+          unset-current-credentials: true
+          role-to-assume: ${{ vars.AWS_RUNNER_IMAGE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: moonhub-runner-images-${{ github.run_id }}
+          role-duration-seconds: 7200
+      - name: Find verified runner AMIs from a previous attempt
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true'
+        id: saved-runners
+        env:
+          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
+        run: python3 deploy/runner_release.py find
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true' && steps.saved-runners.outputs.manifest == ''
+        with:
+          artifact-ids: ${{ needs.checks.outputs.windows-artifact }}
+          path: ${{ runner.temp }}/tested-runners/windows
+      - name: Verify tested runner artifacts
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true' && steps.saved-runners.outputs.manifest == ''
+        env:
+          WINDOWS_CHECKSUM: ${{ needs.checks.outputs.windows-checksum }}
+        run: |
+          [[ "$WINDOWS_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          checksum=$(sha256sum "$RUNNER_TEMP/tested-runners/windows/windows-vm-runner.zip")
+          [[ "${checksum%% *}" == "$WINDOWS_CHECKSUM" ]]
+      - name: Build and cold-test runner AMIs
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true' && steps.saved-runners.outputs.manifest == ''
+        id: runners
+        env:
+          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
+        run: |
+          checksum=$(sha256sum "$RUNNER_TEMP/tested-runners/windows/windows-vm-runner.zip")
+          checksum=${checksum%% *}
+          docker load --input "$RUNNER_TEMP/tested-release/release-images.tar.gz"
+          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/tested-runners/linux"
+          python3 deploy/runner_release.py build \
+            --windows "$RUNNER_TEMP/tested-runners/windows/windows-vm-runner.zip" \
+            --linux "$RUNNER_TEMP/tested-runners/linux" --checksum "$checksum"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         if: steps.release.outputs.completed != 'true'
         with:
@@ -114,6 +171,21 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: moonhub-release-${{ github.run_id }}
           role-duration-seconds: 7200
+      - name: Drain active production workflows
+        if: steps.release.outputs.completed != 'true'
+        env:
+          MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
+          MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
+          MOONHUB_RELEASE: '1'
+        run: node scripts/github-deploy.cjs drain
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.release.outputs.completed != 'true'
+        with:
+          unset-current-credentials: true
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: moonhub-release-deploy-${{ github.run_id }}
+          role-duration-seconds: 7200
       - name: Deploy and verify the release SHA
         if: steps.release.outputs.completed != 'true'
         id: deploy
@@ -121,20 +193,31 @@ jobs:
           MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
           MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
           MOONHUB_RELEASE: '1'
+          UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
+          RUNNER_MANIFEST_SHA: ${{ needs.candidate.outputs.update-runners == 'true' && (steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest) || '' }}
           RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
-        run: node scripts/github-deploy.cjs
+        run: |
+          if [[ "$UPDATE_RUNNERS" == true && ! "$RUNNER_MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            printf 'No verified runner AMI manifest was produced.\n' >&2
+            exit 1
+          fi
+          if [[ "$UPDATE_RUNNERS" != true && -n "$RUNNER_MANIFEST_SHA" ]]; then
+            printf 'Runner manifest was produced without runner source changes.\n' >&2
+            exit 1
+          fi
+          node scripts/github-deploy.cjs
       - name: Require verified production health
         if: steps.release.outputs.completed != 'true'
         env:
           DEPLOYED: ${{ steps.deploy.outputs.deployed }}
         run: test "$DEPLOYED" = true
       - name: Publish Mooncakes modules and skill
-        if: steps.release.outputs.completed != 'true'
+        if: steps.release.outputs.completed != 'true' && steps.release.outputs.refresh-only != 'true'
         env:
           MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
         run: bash deploy/mooncakes-release.sh publish "$EXPECTED_BASELINE"
       - name: Publish GitHub Release
-        if: steps.release.outputs.completed != 'true'
+        if: steps.release.outputs.completed != 'true' && steps.release.outputs.refresh-only != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/github-release.cjs finish

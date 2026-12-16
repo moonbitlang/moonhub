@@ -206,7 +206,7 @@ if(a[0]==='--config'){
  a=a.slice(2);
 }
 if(a.includes('pull')){
- if(a.at(-1).includes('/controller@') && process.env.TEST_PULL_FAIL==='1')process.exit(1);
+ if(a.at(-1).includes('/web@') && process.env.TEST_PULL_FAIL==='1')process.exit(1);
  fs.writeFileSync(pulledFile,JSON.stringify([...pulled(),a.at(-1)]));process.exit(0);
 }
 if(a[0]==='-H'){
@@ -254,7 +254,8 @@ else if(a[0]==='buildx' && a[1]==='bake'){
  const bakeFile=a[a.indexOf('--file')+1];
  const b=JSON.parse(fs.readFileSync(bakeFile));
  assert.ok(a.includes('--allow=fs.read='+b.target.web.context));
- assert.deepEqual(b.group.default.targets,['web','runner','controller']);
+ const expectedTargets = process.env.MOONHUB_BUILD_RUNNER_IMAGE === '0' ? ['web'] : ['web','controller','runner'];
+ assert.deepEqual(b.group.default.targets,expectedTargets);
  assert.equal(b.target.web.labels['org.opencontainers.image.revision'],process.env.TEST_REVISION);
  assert.equal(b.target.web.tags[0],'moonhub:'+process.env.TEST_REVISION.slice(0,12));
  assert.notEqual(path.dirname(bakeFile),b.target.web.context);
@@ -268,7 +269,20 @@ else if(a[0]==='buildx' && a[1]==='bake'){
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 90000000 0 90000000 0%% /\n'
 `,{mode:0o755});
   const productionLock = path.join(root, 'lock');
-  const buildOptions = {cwd:fixture,encoding:'utf8',env:{...process.env,PATH:path.join(root,'bin')+':'+process.env.PATH,TEST_LOG:log,TEST_BUILT:marker,TEST_REVISION:revision,MOONHUB_PRODUCTION_LOCK_DIR:productionLock}};
+  const heldLock = path.join(root, 'lock-held');
+  fs.writeFileSync(path.join(root,'bin/flock'),`#!/bin/sh
+if [ "\${1:-}" = -n ]; then
+  [ ! -f "$TEST_LOCK_HELD" ]
+  exit $?
+fi
+shift
+: > "$TEST_LOCK_HELD"
+"$@"
+result=$?
+rm -f "$TEST_LOCK_HELD"
+exit "$result"
+`,{mode:0o755});
+  const buildOptions = {cwd:fixture,encoding:'utf8',env:{...process.env,PATH:path.join(root,'bin')+':'+process.env.PATH,TEST_LOG:log,TEST_BUILT:marker,TEST_REVISION:revision,TEST_LOCK_HELD:heldLock,MOONHUB_PRODUCTION_LOCK_DIR:productionLock}};
   const lockedBuild = spawnSync('flock', [productionLock, 'bash', 'deploy/production.sh', 'build'], buildOptions);
   assert.notEqual(lockedBuild.status, 0);
   assert.match(lockedBuild.stderr, /Another production operation is running/);
@@ -416,6 +430,19 @@ else if(a[0]==='autoscaling'){
   assert.equal(fallback.status,0,fallback.stderr);
   assert.ok(fallback.calls.some(a=>a[0]==='tag'&&a[1]==='moonhub-runner:'+short&&a[2].endsWith('/runner:'+short)));
   assert.ok(fs.existsSync(serviceState));
+  const applicationRelease = runUpgrade({ ...releaseEnv, MOONHUB_SKIP_DIND_UPDATE: '1' }, ['123-2']);
+  assert.equal(applicationRelease.status,0,applicationRelease.stderr);
+  assert.ok(!applicationRelease.calls.some(a=>a[0]==='tag'&&a.at(-1).includes('/runner:')),
+    'application release tagged a runner image for ECR');
+  assert.ok(!applicationRelease.calls.some(a=>a[0]==='describe-images'&&a.includes('--repository-name')&&a[a.indexOf('--repository-name')+1].endsWith('/runner')),
+    'application release resolved a runner image release digest');
+  assert.deepEqual(applicationRelease.calls.filter(a=>a[0]==='tag').map(a=>a.at(-1)), []);
+  assert.ok(!applicationRelease.calls.some(a=>a[0]==='create'||a[0]==='cp'||a[0]==='systemctl'&&['stop','restart'].includes(a[1])&&a[2]==='moonhub-runner-controller.service'),
+    'application release replaced the installed runner controller');
+  assert.equal(fs.readFileSync(installedBinary,'utf8'),'controller','application release changed the controller binary');
+  assert.ok(!applicationRelease.calls.some(a=>a[0]==='dind-images'&&['prepare','prune'].includes(a[1])||
+    a[0]==='systemctl'&&['stop','start','restart'].includes(a[1])&&a[2]==='moonhub-dind-controller.service'),
+    'application release switched the production DinD controller');
   upgraded=runUpgrade({TEST_SERVICE_INACTIVE:'1'});
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.ok(fs.existsSync(serviceState),'successful upgrade left controller stopped');
@@ -638,6 +665,18 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   assert.match(upgraded.stdout,/Recovered DinD/);
   assert.equal(dindPaused(),0);
   assert.deepEqual(currentNamed().map(row=>JSON.parse(row.environment_json).image),installedNamed.map(row=>JSON.parse(row.environment_json).image));
+  const asgReleases = path.join(root, 'runner-releases');
+  fs.mkdirSync(asgReleases);
+  fs.writeFileSync(path.join(asgReleases, 'pending.json'), JSON.stringify({before:[{id:'1'}]}));
+  const handoffEnv = {...ciEnv, MOONHUB_RUNNER_RELEASE_PREPARED:'1', MOONHUB_RUNNER_RELEASE_STATE:asgReleases};
+  upgraded=runUpgrade({...handoffEnv,TEST_WEB_FAIL:'1'},['123-2']);
+  assert.notEqual(upgraded.status,0);
+  assert.equal(paused(),0,'failed Web cutover did not restore the release-managed ASG');
+  assert.equal(dindPaused(),0,'failed Web cutover did not restore DinD');
+  upgraded=runUpgrade(handoffEnv,['123-2']);
+  assert.equal(upgraded.status,0,upgraded.stderr);
+  assert.equal(paused(),1,'successful Web cutover resumed ASG claims ahead of runner rollout');
+  assert.equal(dindPaused(),0,'runner handoff blocked DinD canary claims');
   upgradeDb.close();
   console.log('Production deployment: atomic pause/restore, idle-worker switch, strict controller drain, failure recovery, safe unit and builds passed.');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

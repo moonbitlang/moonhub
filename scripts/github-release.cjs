@@ -4,6 +4,43 @@ const { appendFileSync } = require('node:fs');
 
 const commitPattern = /^[0-9a-f]{40}$/;
 const releasePattern = /^moonhub-release-([0-9a-f]{40})$/;
+const runnerReleasePaths = [
+  /^Dockerfile$/,
+  /^LICENSE$/,
+  /^deploy\/(?:base\.Dockerfile|production-dind-release\.py)$/,
+  /^deploy\/build-production-images\.sh$/,
+  /^deploy\/(?:configure-apt\.sh|install-moonbit\.sh)$/,
+  /^deploy\/(?:package-linux-runner-release\.sh|runner-release-linux\.sh|runner_release\.py)$/,
+  /^deploy\/(?:package\.json|package-lock\.json)$/,
+  /^deploy\/ubuntu\//,
+  /^deploy\/windows\//,
+  /^js\/package(?:-lock)?\.json$/,
+  /^moonhub_server\/storage\/s3\/package(?:-lock)?\.json$/,
+  /^scripts\/build-windows-runner\.ps1$/,
+  /^moonhub_runner(?:_runtime|_protocol)?\/moon\.mod$/,
+  /^moonhub_shared\/moon\.mod$/,
+  /^moon\.work$/,
+  /^\.dockerignore$/,
+  /^moonhub_(?:runner|runner_runtime|runner_protocol|shared)\//,
+  /^moonhub_runner_runtime\/runner\/actions\/(?:package(?:-lock)?\.json|.*\.mjs)$/,
+  /^scripts\/managed-images-ci\.sh$/,
+  /^scripts\/resolve-dependencies\.cjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+const runnerReleaseBootstrapPaths = new Set([
+  'deploy/production_runner_release.py',
+]);
+
+function runnerReleaseRequired(baseline, candidate, git = execFileSync) {
+  const changes = git('git', ['diff', '--name-status', baseline, candidate], { encoding: 'utf8' })
+    .split(/\r?\n/).filter(Boolean).map(line => {
+      const [status, ...files] = line.split('\t');
+      return { status, files };
+    });
+  return changes.some(({ status, files }) => files.some(file =>
+    runnerReleasePaths.some(pattern => pattern.test(file)) ||
+    status !== 'A' && runnerReleaseBootstrapPaths.has(file)));
+}
 
 function releaseEnvironment(repo, api) {
   const production = api(`${repo}/environments/production`);
@@ -61,7 +98,8 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
     return target.sha;
   };
   const output = (key, value) => appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
-
+  const refreshRunnerImages = env.REFRESH_RUNNER_IMAGES || 'false';
+  assert.ok(['true', 'false'].includes(refreshRunnerImages), 'Invalid runner image refresh input');
   if (mode !== 'finish') {
     const environmentId = releaseEnvironment(repo, api);
     if (mode === 'begin') {
@@ -77,8 +115,15 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
     requireImmutable(completed);
     if (mode === 'begin') {
       checkTag(sha);
-      output('completed', true);
-      log(`Release ${tag} is already published`);
+      if (refreshRunnerImages === 'true') {
+        assert.equal(env.UPDATE_RUNNERS, 'true', 'A completed release refresh must run runner release CI');
+        assert.equal(published[0]?.tag_name, tag, 'Only the latest published release can be refreshed');
+        output('refresh-only', true);
+        log(`Refreshing runner images for completed release ${tag}`);
+      } else {
+        output('completed', true);
+        log(`Release ${tag} is already published`);
+      }
       return;
     }
   }
@@ -87,8 +132,13 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.match(baseline || '', commitPattern, 'Set RELEASE_BASELINE_SHA to the last verified production deployment');
   if (mode === 'baseline') {
     output('sha', baseline);
-    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `Candidate \`${sha}\`\n\nPrevious release \`${baseline}\`\n`);
-    log(`Release candidate ${sha} from baseline ${baseline}`);
+    const updateRunners = refreshRunnerImages === 'true' || runnerReleaseRequired(baseline, sha, git);
+    output('update-runners', updateRunners);
+    if (env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(env.GITHUB_STEP_SUMMARY,
+        `Candidate \`${sha}\`\n\nPrevious release \`${baseline}\`\n\nRunner images ${updateRunners ? 'will be refreshed' : 'will stay pinned'}\n`);
+    }
+    log(`Release candidate ${sha} from baseline ${baseline}; runner update ${updateRunners ? 'required' : 'not required'}`);
     return;
   }
 
@@ -132,4 +182,4 @@ if (require.main === module) {
   try { release(process.argv[2]); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = { release };
+module.exports = { release, runnerReleaseRequired };

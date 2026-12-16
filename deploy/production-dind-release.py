@@ -81,13 +81,19 @@ def verify_source(image, revision, host=None, selector=None, arguments=None):
     return value
 
 
-def sources(revision, images):
+def sources(revision, images, *, runner_image=None):
     """Use the artifact's actual arguments, never the production host's settings."""
+    if not images or (runner_image is not None and runner_image not in images):
+        raise ValueError('Missing required release images')
     arguments = json.loads((inspect(images[0]).get('Config', {}).get('Labels') or {}).get(ARGS_JSON_LABEL, 'null'))
     if not isinstance(arguments, dict) or set(arguments) != set(build_arguments()) or any(not isinstance(v, str) or not v for v in arguments.values()):
         raise ValueError('Missing or invalid image build arguments JSON')
     for image in images:
         verify_source(image, revision, arguments=arguments)
+    if runner_image is not None:
+        labels = inspect(runner_image).get('Config', {}).get('Labels') or {}
+        if labels.get('io.moonhub.runner.environment') != 'debian-12':
+            raise ValueError('Runner release image is missing its Debian userspace label')
     return arguments
 
 
@@ -213,6 +219,7 @@ def main():
     parser.add_argument('--policy')
     parser.add_argument('--images')
     parser.add_argument('--image-set')
+    parser.add_argument('--runner-image')
     args = parser.parse_args()
     if args.operation == 'policy':
         if not args.policy:
@@ -245,7 +252,8 @@ def main():
     if args.operation in ['bake', 'cache', 'publish', 'sources', 'from-images'] and not re.fullmatch('[0-9a-f]{40}', args.revision or ''):
         raise ValueError('Expected a full source SHA')
     if args.operation == 'sources':
-        print(json.dumps(sources(args.revision, json.loads(args.images)), sort_keys=True))
+        images = json.loads(args.images)
+        print(json.dumps(sources(args.revision, images, runner_image=args.runner_image), sort_keys=True))
     elif args.operation == 'from-images':
         if not re.fullmatch('[1-9][0-9]*-[1-9][0-9]*', args.image_set or ''):
             raise ValueError('Expected a CI image set')

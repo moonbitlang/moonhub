@@ -5,12 +5,15 @@ merges and CI. See [CI configuration and cutover](../docs/github-ci.md).
 
 ## Publish from the CLI
 
-A manual `Release` run on `development` pins its trigger SHA. It runs the full
-release tests and prepares a verified image archive before requesting approval
-from the `production` environment. One approved job publishes those exact images
-to ECR, deploys the pinned SHA via SSM, verifies the running revision and health,
-and publishes changed Mooncakes modules and the MoonHub skill. It then publishes
-an immutable GitHub Release with the tag `moonhub-release-<full SHA>`.
+A manual `Release` run on `development` pins its trigger SHA. Its candidate job
+compares runner build inputs against the last successful release. A dispatch
+can also explicitly request a refresh after changing the external runner AMI
+policy. The workflow runs full release CI and prepares a verified image archive
+before requesting approval from `production`. The approved job publishes those
+images to ECR and deploys the pinned SHA via SSM. It builds and tests runner AMIs
+when runner inputs changed or refresh was requested, then verifies pool checkout
+canaries. It publishes changed Mooncakes modules and the MoonHub skill, followed
+by an immutable GitHub Release tagged `moonhub-release-<full SHA>`.
 
 Start the run and capture its ID and URL from `gh`:
 
@@ -19,9 +22,16 @@ repo=moonbitlang/moonhub
 gh workflow run release.yml --repo "$repo" --ref development
 ```
 
+Use the runner refresh input when the production AMI, base-task-image or other
+runner policy changed without a corresponding tracked source change:
+
+```sh
+gh workflow run release.yml --repo "$repo" --ref development -f refresh_runner_images=true
+```
+
 If `gh` does not return a run ID, use `gh run list --repo "$repo" --workflow
 release.yml --branch development --event workflow_dispatch` to find your run.
-Inspect the candidate SHA and CI results before approving:
+Inspect the candidate SHA, runner image decision and CI results before approving:
 
 ```sh
 run_id='REPLACE_WITH_RUN_ID'
@@ -69,9 +79,13 @@ gh release view "moonhub-release-$candidate" --repo "$repo" \
   --json isDraft,isImmutable,tagName,url
 ```
 
-The SSM marker confirms the controller, public login endpoint, and the Web and
-SSH containers' health and exact image revision. Check that `isDraft` is false
-and `isImmutable` is true. A published Release records
+The deployment marker confirms the controller, public login endpoint, and the
+Web and SSH containers' health and exact image revision. When the candidate job
+selects or the dispatch requests a runner refresh, also verify
+`MOONHUB_RUNNERS_OK:<SHA>:<MANIFEST>` in
+the logs. That marker confirms the manifest checksum, applied ASG versions and
+checkout canaries on the intended AMIs and DinD digests. Check that `isDraft` is
+false and `isImmutable` is true. A published Release records
 that deployment and the Mooncakes stage completed. The module publication order
 is runner protocol, shared, runner runtime, runner/provider, then CLI. The skill
 has its own version and registry validation. See the
@@ -153,20 +167,23 @@ has its own version and registry validation. See the
 6. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
    `/usr/local/sbin/moonhub-github-deploy` with mode `0755`, using an existing
    authorized SSM session or Run Command. Compare its checksum with the reviewed
-   file. Publish [the tracked SSM document](github-deploy-document.json) as
-   version `3` of `MoonHub-Deploy` and verify it before dispatching:
+   file. Complete the [runner release setup](runner-releases.md#one-time-setup).
+   Publish [the tracked SSM document](github-deploy-document.json) as version `5`
+   of `MoonHub-Deploy`. It accepts an empty runner manifest for application-only
+   releases, a verified manifest checksum for runner updates, and a separate
+   drain-only operation before deployment:
 
    ```sh
    aws ssm update-document --region us-west-2 --name MoonHub-Deploy \
      --document-version '$LATEST' --document-format JSON \
      --content file://deploy/github-deploy-document.json \
      --query 'DocumentDescription.DocumentVersion' --output text
-   aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 3
+   aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 5
    ```
 
-   If version 3 already exists, compare its content and use the reviewed version
-   pinned by `scripts/github-deploy.cjs`. Keep versions 1 and 2 available during
-   the transition. The updated wrapper handles their original arguments.
+   If version 5 already exists, compare its content and use the reviewed version
+   pinned by `scripts/github-deploy.cjs`. Keep versions 1 through 3 available.
+   The updated wrapper handles their original arguments.
 
 7. After the release workflow reaches `development` and the first approved run
    completes and passes validation, retire the old release branch/PR path,
@@ -213,7 +230,7 @@ require separate verification; editing this documentation does not perform them.
 - GitHub environment `production`, allowing the approved `development` release run.
 - Environment variables `AWS_REGION`, `AWS_DEPLOY_INSTANCE_ID` and
   `AWS_DEPLOY_ROLE_ARN`; no stored AWS access keys.
-- SSM command document `MoonHub-Deploy`, pinned to version `3` for releases.
+- SSM command document `MoonHub-Deploy`, version `5` for approved releases.
   The role can send only this document to this Web instance and read command
   invocation status. It cannot send arbitrary shell documents or modify IAM.
 - Root-owned `/usr/local/sbin/moonhub-github-deploy`, installed from
@@ -230,10 +247,10 @@ preserves the Compose volumes, secrets and existing upgrade path. After health
 checks it records the verified SHA and image batch in the checkout's Git
 directory so a retry can verify an already healthy deployment in place.
 
-The wrapper pulls checked release images by default and supports EC2 builds. It then waits up to 20 minutes for
-active pipeline attempts (including other repositories) to finish before invoking
-the upgrade. The production script atomically refuses to switch if
-another attempt started in the meantime. It then pauses every provider,
+The Release workflow first runs a separate SSM drain command, which waits up to
+95 minutes for active pipeline attempts across repositories. It verifies
+`MOONHUB_DRAIN_OK:<SHA>` before starting deployment. The deployment also checks
+for newly active attempts with a short deadline and pauses every provider,
 including any Docker/DinD provider, waits for cleanup, and restores each original
 pause state on success or failure. Ready workers in unchanged secondary providers
 can remain paused through the Web update; they do not have to be destroyed.
@@ -284,10 +301,11 @@ command ID and commit. The complete root-private log stays at
 `/var/log/moonhub/deploy-SHA.*`; SSM/Actions receives its last 16 KB to avoid
 SSM's output truncation hiding the final verification result.
 
-The SSM document limits execution to one hour. Actions waits up to 75 minutes
-for command completion; if Actions is interrupted, inspect the original SSM
-command before retrying. Host locking serializes deployments even if the
-workflow is canceled. GitHub workflow cancellation does not undo a deployment.
+The SSM drain command and deployment command can each run for up to 120 minutes.
+GitHub tracks their sequential execution within the 360-minute publish job. If
+Actions is interrupted, inspect the original SSM command before retrying. Host
+locking serializes deployments even if the workflow is canceled. GitHub workflow
+cancellation does not undo a deployment.
 
 After checking the previous SSM command, use `gh run rerun "$run_id" --repo
 "$repo" --failed` to retry a failed release. The original run retains its SHA.
@@ -296,9 +314,11 @@ of the same SHA, and resumes Mooncakes publication. Existing module packages
 and skills from a previous attempt must match the packaged content before the
 workflow accepts them. A draft records in-progress publication and blocks a
 newer release from starting publication until the original run finishes. If
-the image archive expired, rerun the entire original workflow with `gh run
-rerun "$run_id" --repo "$repo"`. This rebuilds and retests the same candidate.
-A reviewer may need to approve the retry through the same CLI steps.
+the OCI image archive expired, or the Windows bundle expired before an AMI
+manifest was saved, rerun the entire original workflow with `gh run rerun
+"$run_id" --repo "$repo"`. This rebuilds and retests the same candidate.
+A reviewer may need to approve the retry through the same CLI steps. The retry
+uses the original pinned SHA and the same runner input comparison.
 
 To stop future deployments, run `gh workflow disable release.yml --repo "$repo"`.
 For rollback, use the matching PostgreSQL, Web and controller backups described in
@@ -316,5 +336,6 @@ not revoke this production key. Neither SSH key is an AWS credential.
 
 Validate changes with `node --test scripts/github-deploy-test.cjs` and
 `node --test scripts/production-deploy-test.cjs scripts/production-dind-test.cjs`.
-These deployment regressions also run in release CI. A real release must produce
-`MOONHUB_DEPLOY_OK:SHA` and matching healthy production image revisions.
+These deployment regressions also run in release CI. Every release produces
+`MOONHUB_DEPLOY_OK:SHA`. A release with runner input changes also produces
+`MOONHUB_RUNNERS_OK:SHA:MANIFEST`.
