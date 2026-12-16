@@ -88,6 +88,7 @@ test('Files changed uses the viewport, searchable filter menu and mobile drawer'
   await expect(page.locator('.workspace-pr-details, .workspace-file-navigation, .workspace-raw-label, .mr-sidebar')).toHaveCount(0);
   await expect(page.locator('.workspace-toolbar strong')).toHaveCount(0);
   await expect(search).toHaveAttribute('placeholder', 'Filter files...');
+  await expect(page.locator('.structured-file-body').first()).toHaveAttribute('data-ready', 'true');
   await search.fill('old-guide');
   await expect(tree.getByRole('link')).toHaveCount(1);
   await expect(tree.getByRole('link')).toContainText('guide.txt');

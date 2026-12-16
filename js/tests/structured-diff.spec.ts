@@ -152,10 +152,16 @@ test('MR inline drafts keep their document and source coordinates across mode ch
   await page.keyboard.insertText('Keep this original location');
   await expect(form.locator('textarea[name=body]')).toHaveValue('Keep this original location');
   await page.getByRole('button', { name: 'Line', exact: true }).click();
+  await expect(page.locator('.structured-file-body').first()).toHaveAttribute('data-mode', 'line');
   await expect(form.locator('[name=document_id]')).toHaveValue(document);
   await expect(form.locator('[name=start_line]')).toHaveValue('1');
   await expect(form.locator('[name=mode]')).toHaveValue('lexical');
   await page.getByRole('link', { name: /^Conversation(?: \d+)?$/ }).click();
+  // The header is shared by both tabs. Wait for the discussion page to
+  // replace the diff before returning to the draft.
+  await expect(page).toHaveURL(/tab=discussion&version=1$/);
+  await expect(page.locator('html')).not.toHaveAttribute('aria-busy', 'true');
+  await expect(page.locator('main .structured-toolbar')).toHaveCount(0);
   await expect(header.locator('.structured-toolbar')).toHaveCount(0);
   await expect(header.locator('.breadcrumbs')).toHaveCount(1);
   await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
