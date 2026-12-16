@@ -8,11 +8,15 @@ pub(all) struct TestSmtpTranscript {
 pub async fn run_one_message_smtp_server(
   server : @socket.TcpServer,
   transcript : TestSmtpTranscript,
+  on_connect? : async () -> Unit,
 ) -> Unit {
   defer server.close()
   match @async.with_timeout_opt(5000, () => server.accept()) {
     Some((conn, _)) => {
       defer conn.close()
+      if on_connect is Some(connected) {
+        connected()
+      }
       conn.write("220 moonhub test smtp\r\n")
       let mut in_data = false
       for ;; {
@@ -49,6 +53,6 @@ pub async fn run_one_message_smtp_server(
         }
       }
     }
-    None => abort("smtp test server did not receive a connection")
+    None => fail("smtp test server did not receive a connection")
   }
 }

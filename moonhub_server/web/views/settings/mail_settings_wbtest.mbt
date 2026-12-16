@@ -197,24 +197,8 @@ async test "SMTP settings preserve exact passwords, support no authentication, a
 async test "running mail worker picks up persisted SMTP changes for subsequent messages" {
   @test_support.with_ssh_test_db(pool => {
     @async.with_task_group(group => {
-      let worker = group.spawn(() => {
-        @mail.run_mail_worker(pool, "smtp-settings-test")
-      })
-      defer worker.cancel()
-      @async.sleep(10)
       let actor = @identity.active_user_by_name(pool, "admin")
-      for index in [1, 2] {
-        let server = @socket.TcpServer::TcpServer(
-          @socket.Addr::parse("127.0.0.1:0"),
-          reuse_addr=true,
-        )
-        let transcript : @test_support.TestSmtpTranscript = {
-          lines: [],
-          data: "",
-        }
-        let smtp = group.spawn(() => {
-          @test_support.run_one_message_smtp_server(server, transcript)
-        })
+      async fn configure_and_queue(server : @socket.TcpServer, index : Int32) {
         let form = @web_context.parse_form(smtp_settings_form("", "password"))
         form["smtp_host"] = "127.0.0.1"
         form["smtp_port"] = server.addr.port().to_string()
@@ -232,23 +216,53 @@ async test "running mail worker picks up persisted SMTP changes for subsequent m
             "INSERT INTO email_outbox (to_email, subject, body) VALUES ('reader@example.com', 'Live SMTP', 'Invitation body')",
           )
         })
-        smtp.wait()
+      }
+      let first = @socket.TcpServer::TcpServer(
+        @socket.Addr::parse("127.0.0.1:0"),
+      )
+      defer first.close()
+      let second = @socket.TcpServer::TcpServer(
+        @socket.Addr::parse("127.0.0.1:0"),
+      )
+      defer second.close()
+      configure_and_queue(first, 1)
+      let worker = group.spawn(() => {
+        @mail.run_mail_worker(pool, "smtp-settings-test")
+      })
+      defer worker.cancel()
+      for (index, server) in [(1, first), (2, second)] {
+        let transcript : @test_support.TestSmtpTranscript = {
+          lines: [],
+          data: "",
+        }
+        // Switch while the first delivery is in flight, before the worker
+        // can read the settings for the next claim.
+        @test_support.run_one_message_smtp_server(server, transcript, on_connect=() => {
+          if index == 1 {
+            configure_and_queue(second, 2)
+          }
+        })
         assert_true(
           transcript.lines.contains("MAIL FROM:<sender\{index}@example.com>"),
         )
         assert_true(transcript.data.contains("Invitation body"))
-        pool.with_client(client => {
-          assert_eq(
-            (
-              client
-              .query_one(
-                "SELECT count(*) AS count FROM email_outbox WHERE status = 'sent'",
-              )
-              .get_name("count") : Int64),
-            index.to_int64(),
-          )
-        })
       }
+      // SMTP completion precedes the worker's commit to the outbox.
+      @async.with_timeout(5000, () => {
+        for ;; {
+          let sent : Int64 = pool.with_client(client => {
+            client
+            .query_one(
+              "SELECT count(*) AS count FROM email_outbox WHERE status = 'sent'",
+            )
+            .get_name("count")
+          })
+          if sent == 2L {
+            break
+          }
+          @async.sleep(10)
+        }
+      })
     })
   })
 }
