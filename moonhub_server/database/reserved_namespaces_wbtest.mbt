@@ -82,6 +82,7 @@ async test "conflicts are rejected before migrating the previous release schema"
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
+      @test_support.revert_pipeline_scheduling_schema(client)
       client.batch_execute(
         (
           #|ALTER TABLE access_token ADD COLUMN last_used_at TEXT; UPDATE moonhub_schema SET version=76;

@@ -31,6 +31,8 @@ pub async fn revert_merge_queue_schema(@database.DbClient) -> Unit
 
 pub async fn revert_mirror_branch_schema(@database.DbClient) -> Unit
 
+pub async fn revert_pipeline_scheduling_schema(@database.DbClient) -> Unit
+
 pub async fn run_one_message_smtp_server(@socket.TcpServer, TestSmtpTranscript, on_connect? : async () -> Unit) -> Unit
 
 pub async fn seed_registration_code(@database.Database) -> String

@@ -166,7 +166,20 @@ pub async fn assert_foreign_keys_valid(pool : @database.Database) -> Unit {
 pub let unvalidated_foreign_keys : String = "SELECT conname::text FROM pg_constraint WHERE contype='f' AND connamespace=current_schema()::regnamespace AND NOT convalidated"
 
 ///|
+pub async fn revert_pipeline_scheduling_schema(
+  client : @database.DbClient,
+) -> Unit {
+  client.batch_execute(
+    (
+      #|DROP TABLE pipeline_schedule_retry, pipeline_reconciliation;
+      #|ALTER TABLE pipeline_schedule_config DROP COLUMN scan_revision, DROP COLUMN last_scan_ms;
+    ),
+  )
+}
+
+///|
 pub async fn revert_merge_queue_schema(client : @database.DbClient) -> Unit {
+  revert_pipeline_scheduling_schema(client)
   let sql =
     #|ALTER TABLE access_token ADD COLUMN last_used_at TEXT;
     #|DROP INDEX pipeline_run_merge_group_unique;

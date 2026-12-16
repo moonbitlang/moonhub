@@ -88,7 +88,7 @@ async test "upgrade schema 68 without changing existing account tokens" {
 }
 
 ///|
-async test "PostgreSQL schema 77 preserves credentials and authenticates under the write lock" {
+async test "PostgreSQL schema 78 preserves credentials and authenticates under the write lock" {
   @test_support.with_ssh_test_db(fresh=true, pool => {
     let alice = active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -104,12 +104,13 @@ async test "PostgreSQL schema 77 preserves credentials and authenticates under t
           client
           .query_one("SELECT version FROM moonhub_schema")
           .get_name("version") : Int64),
-        77L,
+        78L,
       )
       assert_eq(
         client.query_all(columns).map(row => (row.get_name("name") : String)),
         key_tables,
       )
+      @test_support.revert_pipeline_scheduling_schema(client)
       client.batch_execute(
         "ALTER TABLE access_token ADD COLUMN last_used_at TEXT; UPDATE moonhub_schema SET version=76",
       )

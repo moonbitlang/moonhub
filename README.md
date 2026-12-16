@@ -206,7 +206,7 @@ export MOONHUB_POSTGRES_CONFIG=/absolute/path/to/postgres.json
 ```
 
 Web initializes an empty database on first start and automatically upgrades
-supported versions to schema 77. Read the [backup and upgrade
+supported versions to schema 78. Read the [backup and upgrade
 instructions](db/README.md) before starting a new release.
 
 Use the tracked test fixture under `testdata/repos`:

@@ -1,24 +1,28 @@
 # Database initialization and upgrades
 
 MoonHub requires [PostgreSQL 16 or later](postgres/README.md). The current
-schema is **77**. Web runs `database.initialize_db` before becoming healthy.
+schema is **78**. Web runs `database.initialize_db` before becoming healthy.
 On an empty database it installs the functions, tables, constraints, triggers
 and merge queue definitions under `db/postgres/`. The version row in
 `moonhub_schema` commits in the same transaction. An existing database at
-version 68 through 76 receives only the missing migrations. Other versions
+version 68 through 77 receives only the missing migrations. Other versions
 are rejected. SSH, Git hooks and management commands require the current
 schema. Keep the SQL assets with the matching server executable.
 
-## Upgrading to 77
+## Upgrading to 78
 
 1. Drain active jobs and stop all old Web, SSH, Git hook and worker processes.
    Take a full backup. Capture a separate, consistent PostgreSQL recovery
    point alongside the repositories, file stores and deployment state.
 2. Start the new Web service. Wait for it to become healthy and verify that
-   `SELECT version FROM moonhub_schema` returns 77. Start the matching SSH
+   `SELECT version FROM moonhub_schema` returns 78. Start the matching SSH
    and worker services. Never mix versions during this upgrade.
 3. To roll back, stop the services and restore the pre-upgrade database, data
    and matching application images. See [recovery](../deploy/README.md#standard-restores).
+
+Migration 078 adds the shared pipeline reconciliation cursor and per-repository
+schedule retry state. Existing schedule settings, poll positions, errors and
+ticks are preserved. No failed minutes are inferred from historical errors.
 
 Migration 077 drops `access_token.last_used_at`. Only the pre-upgrade backup
 retains those timestamps. Existing personal and delegated credentials keep
