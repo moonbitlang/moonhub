@@ -50,6 +50,8 @@ try {
   for (const [key, value] of Object.entries(args)) assert.ok(dockerfile.includes(`ARG ${key}=${value}`));
   assert.ok(dockerfile.includes('RUN moon update && node scripts/resolve-dependencies.cjs'));
   const runnerDockerfile = fs.readFileSync(path.join(root, 'deploy/ubuntu/Dockerfile'), 'utf8');
+  assert.ok(runnerDockerfile.includes('for attempt in 1 2 3; do'), 'Ubuntu runner apt install must retry archive publication races');
+  assert.ok(runnerDockerfile.includes('rm -rf /var/lib/apt/lists/*; \\\n        sleep 5;'), 'Ubuntu runner apt retries must refresh indexes before retrying package downloads');
   const runnerDependencies = runnerDockerfile.indexOf('RUN moon update && node scripts/resolve-dependencies.cjs');
   const runnerBuild = runnerDockerfile.indexOf('RUN MOON_CC=clang moon -C moonhub_runner build');
   assert.ok(runnerDependencies >= 0 && runnerDependencies < runnerBuild, 'standalone runner image must resolve workspace dependencies before building');

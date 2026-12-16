@@ -23,13 +23,21 @@ RUN --mount=type=bind,from=action-dependencies,source=/tmp/moonhub-apt-ca.pem,ta
     fi \
     && printf '%s\n' 'Acquire::https::Timeout "30";' 'Acquire::Retries "3";' \
         'APT::Update::Error-Mode "any";' > /etc/apt/apt.conf.d/99moonhub-network \
-    && apt-get -o Acquire::https::CaInfo=/run/moonhub-apt-ca.pem update \
-    && apt-get -o Acquire::https::CaInfo=/run/moonhub-apt-ca.pem install -y --no-install-recommends \
-    bash ca-certificates curl wget git git-lfs gh openssh-client openssl rsync jq \
-    build-essential clang clang-format clang-tidy lld llvm cmake ninja-build meson \
-    pkg-config autoconf automake libtool libtool-bin bison flex ccache libssl-dev zlib1g-dev \
-    python3 python3-dev python3-pip python3-venv python-is-python3 \
-    zip unzip tar gzip bzip2 xz-utils zstd file patch diffutils findutils procps util-linux ripgrep \
+    && for attempt in 1 2 3; do \
+        if apt-get -o Acquire::https::CaInfo=/run/moonhub-apt-ca.pem update; then \
+            if apt-get -o Acquire::https::CaInfo=/run/moonhub-apt-ca.pem install -y --no-install-recommends \
+                bash ca-certificates curl wget git git-lfs gh openssh-client openssl rsync jq \
+                build-essential clang clang-format clang-tidy lld llvm cmake ninja-build meson \
+                pkg-config autoconf automake libtool libtool-bin bison flex ccache libssl-dev zlib1g-dev \
+                python3 python3-dev python3-pip python3-venv python-is-python3 \
+                zip unzip tar gzip bzip2 xz-utils zstd file patch diffutils findutils procps util-linux ripgrep; then \
+                break; \
+            fi; \
+        fi; \
+        if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+        rm -rf /var/lib/apt/lists/*; \
+        sleep 5; \
+    done \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 runner \
     && useradd --uid 10001 --gid runner --create-home runner \
