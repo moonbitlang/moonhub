@@ -322,9 +322,7 @@ async fn finish_attempt(
     ),
   )
   cancel_matrix_siblings(tx, job_id, effective, now)
-  advance_concurrency(tx)
-  advance_run_jobs(tx, run_id, now)
-  finalize_run(tx, run_id, now)
+  advance_run_and_successors(tx, run_id, now)
 }
 
 ///|
@@ -1018,6 +1016,22 @@ pub fn Coordinator::start_lease_worker(
     for ;; {
       ignore(self.expire_attempts()) catch {
         _ => println("pipeline lease reconciliation failed")
+      }
+      @async.sleep(2000)
+    }
+  })
+  group.spawn_bg(no_wait=true, () => {
+    for ;; {
+      self.pool.with_client(client => {
+        guard client.query_opt(
+            "SELECT id FROM pipeline_run WHERE status IN ('queued','running') LIMIT 1",
+          )
+          is Some(_) else {
+          return
+        }
+        client.with_transaction(tx => advance_all_runs(tx, (self.clock)()))
+      }) catch {
+        _ => println("pipeline run reconciliation failed")
       }
       @async.sleep(2000)
     }

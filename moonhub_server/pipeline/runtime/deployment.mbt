@@ -353,8 +353,7 @@ pub async fn Coordinator::review_deployment(
         ),
       )
       let now = (self.clock)()
-      advance_run_jobs(tx, run.id, now)
-      finalize_run(tx, run.id, now)
+      advance_run_and_successors(tx, run.id, now)
     })
   })
 }

@@ -5,6 +5,16 @@ pub async fn cancel_run_in_transaction(
   now~ : Int64? = None,
 ) -> Unit {
   let now = now.unwrap_or_else(() => @env.now().reinterpret_as_int64())
+  cancel_run_jobs(tx, run_id, now)
+  advance_run_and_successors(tx, run_id, now)
+}
+
+///|
+async fn cancel_run_jobs(
+  tx : @database.DbTransaction,
+  run_id : Int64,
+  now : Int64,
+) -> Unit {
   ignore(
     tx.execute(
       "UPDATE pipeline_run SET cancel_requested = 1,updated_at=datetime('now') WHERE id = ? AND status <> 'completed'",
@@ -29,6 +39,4 @@ pub async fn cancel_run_in_transaction(
       params=[now, run_id],
     ),
   )
-  advance_run_jobs(tx, run_id, now)
-  finalize_run(tx, run_id, now)
 }

@@ -279,20 +279,58 @@ async fn advance_run_jobs(
 
 ///|
 async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
+  // Freeze the upper bound so continuous arrivals cannot extend a pass.
+  // Claims, controllers and the lease worker commit progress with the page.
+  let cursor = tx.query_one(
+    "SELECT after_id,upper_id FROM pipeline_reconciliation WHERE singleton=1 FOR UPDATE",
+  )
+  let after : Int64 = cursor.get_name("after_id")
+  let upper : Int64 = if after == 0L {
+    tx
+    .query_one(
+      "SELECT COALESCE(MAX(id),0) AS last_id FROM pipeline_run WHERE status IN ('queued','running')",
+    )
+    .get_name("last_id")
+  } else {
+    cursor.get_name("upper_id")
+  }
+  let runs = tx.query_all(
+    "SELECT id FROM pipeline_run WHERE status IN ('queued', 'running') AND id>? AND id<=? ORDER BY id LIMIT 100",
+    params=[after, upper],
+  )
+  let last : Int64 = if runs.is_empty() {
+    0L
+  } else {
+    runs[runs.length() - 1].get_name("id")
+  }
+  let done = runs.length() < 100 || last == upper
+  if after != 0L || !done {
+    ignore(
+      tx.execute(
+        "UPDATE pipeline_reconciliation SET after_id=?,upper_id=? WHERE singleton=1",
+        params=[if done { 0L } else { last }, if done { 0L } else { upper }],
+      ),
+    )
+  }
+  guard !runs.is_empty() else { return }
   // Recheck queued approvals before they can consume a provider or a group slot.
   ignore(
     tx.execute(
-      "DELETE FROM pipeline_concurrency_slot WHERE job_id IN (SELECT j.id FROM pipeline_job j JOIN pipeline_job_deployment d ON d.job_id=j.id WHERE j.status='queued' AND NOT EXISTS (SELECT 1 FROM pipeline_deployment_admission a WHERE a.job_id=j.id))",
+      "DELETE FROM pipeline_concurrency_slot WHERE job_id IN (SELECT j.id FROM pipeline_job j JOIN pipeline_job_deployment d ON d.job_id=j.id WHERE j.run_id>? AND j.run_id<=? AND j.status='queued' AND NOT EXISTS (SELECT 1 FROM pipeline_deployment_admission a WHERE a.job_id=j.id))",
+      params=[after, last],
     ),
   )
   ignore(
     tx.execute(
-      "UPDATE pipeline_job SET status='waiting' WHERE status='queued' AND EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=pipeline_job.id) AND NOT EXISTS (SELECT 1 FROM pipeline_deployment_admission a WHERE a.job_id=pipeline_job.id)",
+      "UPDATE pipeline_job SET status='waiting' WHERE run_id>? AND run_id<=? AND status='queued' AND EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=pipeline_job.id) AND NOT EXISTS (SELECT 1 FROM pipeline_deployment_admission a WHERE a.job_id=pipeline_job.id)",
+      params=[after, last],
     ),
   )
-  advance_concurrency(tx)
-  let runs = tx.query_all(
-    "SELECT id FROM pipeline_run WHERE status IN ('queued', 'running') ORDER BY id LIMIT 100",
+  ignore(
+    tx.execute(
+      "\{admit_concurrency} AND pending.run_id>? AND pending.run_id<=?",
+      params=[after, last],
+    ),
   )
   for row in runs {
     let run_id : Int64 = row.get_name("id")

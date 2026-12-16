@@ -217,8 +217,7 @@ pub async fn insert_run_snapshot(
   }
   schedule_run(tx, run, now)
   if definition_version >= 4 {
-    advance_run_jobs(tx, run.id, now)
-    finalize_run(tx, run.id, now)
+    advance_run_and_successors(tx, run.id, now)
     return Run::from_row(
       tx.query_one("SELECT * FROM pipeline_run WHERE id=?", params=[run.id]),
     )

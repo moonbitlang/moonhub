@@ -30,7 +30,11 @@ async fn cancel_concurrency_holder(
   now : Int64,
 ) -> Unit {
   guard job_id is Some(job_id) else {
-    cancel_run_in_transaction(tx, run_id, now=Some(now))
+    // The reservation is still replacing its waiters. Do not recursively
+    // dispatch one of those runs while iterating the old group membership.
+    cancel_run_jobs(tx, run_id, now)
+    advance_run_jobs(tx, run_id, now)
+    finalize_run(tx, run_id, now)
     return
   }
   if tx.query_opt("SELECT job_id FROM pipeline_call_expansion WHERE job_id=?", params=[
@@ -137,7 +141,12 @@ async fn reserve_concurrency(
     }
   }
   // Advance old FIFO waiters before considering this arrival.
-  advance_concurrency(tx)
+  ignore(
+    tx.execute(
+      "\{admit_concurrency} AND pending.repository_id=? AND pending.group_key=?",
+      params=[run.repository_id, key],
+    ),
+  )
   let active = tx.query_opt(
       "SELECT id FROM pipeline_concurrency_live WHERE repository_id=? AND group_key=? AND admitted=1 LIMIT 1",
       params=[run.repository_id, key],
@@ -152,10 +161,43 @@ async fn reserve_concurrency(
 }
 
 ///|
-async fn advance_concurrency(tx : @database.DbTransaction) -> Unit {
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_concurrency_slot AS pending SET admitted=1 WHERE admitted=0 AND EXISTS (SELECT 1 FROM pipeline_concurrency_live s WHERE s.id=pending.id AND s.cancel_requested=0) AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_live active WHERE active.repository_id=pending.repository_id AND active.group_key=pending.group_key AND active.admitted=1) AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_live older WHERE older.repository_id=pending.repository_id AND older.group_key=pending.group_key AND older.admitted=0 AND older.cancel_requested=0 AND older.id<pending.id)",
+// Evaluate all three guards against the live view. In particular, a cancelled
+// holder is still live until acknowledgement or lease expiry.
+let admit_concurrency : String =
+  #|UPDATE pipeline_concurrency_slot AS pending SET admitted=1 WHERE admitted=0
+  #|AND EXISTS (SELECT 1 FROM pipeline_concurrency_live s WHERE s.id=pending.id AND s.cancel_requested=0)
+  #|AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_live active
+  #|  WHERE active.repository_id=pending.repository_id AND active.group_key=pending.group_key AND active.admitted=1)
+  #|AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_live older
+  #|  WHERE older.repository_id=pending.repository_id AND older.group_key=pending.group_key
+  #|    AND older.admitted=0 AND older.cancel_requested=0 AND older.id<pending.id)
+
+///|
+// Reconsider only groups held by this run, after both job and workflow
+// completion are visible. Process one hop here. The rotating scan handles
+// further releases if a successor itself finishes without a worker.
+async fn advance_run_and_successors(
+  tx : @database.DbTransaction,
+  run_id : Int64,
+  now : Int64,
+) -> Unit {
+  advance_run_jobs(tx, run_id, now)
+  finalize_run(tx, run_id, now)
+  let admitted = tx.query_all(
+    (
+      #|WITH admitted AS (
+      $|\{admit_concurrency}
+      #|AND EXISTS (SELECT 1 FROM pipeline_concurrency_slot holder
+      #|  WHERE holder.run_id=? AND holder.admitted=1
+      #|    AND holder.repository_id=pending.repository_id AND holder.group_key=pending.group_key)
+      #|RETURNING pending.run_id)
+      #|SELECT DISTINCT run_id FROM admitted ORDER BY run_id LIMIT 100
     ),
+    params=[run_id],
   )
+  for row in admitted {
+    let next : Int64 = row.get_name("run_id")
+    advance_run_jobs(tx, next, now)
+    finalize_run(tx, next, now)
+  }
 }

@@ -30,6 +30,10 @@ async test "workflow concurrency retains a holder replaces pending work and surv
         restarted.runtime.complete(id, attempt_secret, completion()).conclusion,
         "success",
       )
+      assert_true(
+        @runtime.list_jobs(pool, actor, protocol_repo, latest.number)[0].state
+        is Queued,
+      )
       let next = restarted.runtime
         .claim(provider_secret, claim_request(id="3", secret="d".repeat(64)))
         .unwrap()
@@ -58,6 +62,10 @@ async test "cancel in progress fences old execution before admitting its success
       )
       assert_true(c.runtime.heartbeat(id, attempt_secret, 1).cancel_requested)
       assert_true(
+        @runtime.list_jobs(pool, actor, protocol_repo, next.number)[0].state
+        is Waiting,
+      )
+      assert_true(
         c.runtime.claim(
           provider_secret,
           claim_request(id="2", secret="c".repeat(64)),
@@ -71,6 +79,10 @@ async test "cancel in progress fences old execution before admitting its success
           completion(conclusion="cancelled"),
         ).conclusion,
         "cancelled",
+      )
+      assert_true(
+        @runtime.list_jobs(pool, actor, protocol_repo, next.number)[0].state
+        is Queued,
       )
       assert_eq(
         c.runtime
@@ -350,6 +362,10 @@ async test "expired concurrency holders release their persisted group slot" {
       )
       clock.val += @protocol.lease_ms + 1L
       assert_eq(c.runtime.expire_attempts(), 1)
+      assert_true(
+        @runtime.list_jobs(pool, actor, protocol_repo, next.number)[0].state
+        is Queued,
+      )
       let fresh = test_services(pool, clock=() => clock.val)
       assert_eq(
         fresh.runtime
@@ -359,5 +375,273 @@ async test "expired concurrency holders release their persisted group slot" {
       )
     },
     workflow=source,
+  )
+}
+
+///|
+async test "ASG sees the next run after workflow concurrency is released" {
+  let source = "concurrency: Shared\n" + @test_support.single_job_workflow
+  with_protocol_fixture(
+    (c, pool, root, _, _, _) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let admin = @identity.active_user_by_name(pool, "admin")
+      ignore(
+        c.runtime.create_provider(
+          admin,
+          "managed",
+          "8".repeat(64),
+          ["self-hosted", "linux"],
+          [protocol_repo],
+        ),
+      )
+      let base = control_registration(mode="asg")
+      let req = {
+        ..base,
+        schema: base.schema +
+        [
+          {
+            ..base.schema[0],
+            name: "execution_mode",
+            kind: "choice",
+            choices: ["linux-ci"],
+          },
+        ],
+        defaults: { "image": "runner:v1", "execution_mode": "linux-ci" },
+      }
+      ignore(
+        c.runtime.register_runner("8".repeat(64), {
+          ..req,
+          provider_token: "9".repeat(64),
+        }),
+      )
+      let sync : @protocol.ProviderSyncRequest = {
+        environment_protocol: None,
+        version: 1,
+        controller_id: "first",
+        observed_revision: "1",
+        applied_revision: "1",
+        status: "applied",
+        schema: None,
+        defaults: None,
+      }
+      assert_eq(c.runtime.sync_provider("9".repeat(64), sync).queued_jobs, 1)
+      let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
+      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      ignore(c.runtime.start(id, attempt_secret, 1))
+      let next = create_run(
+        pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+      )
+      ignore(c.runtime.complete(id, attempt_secret, completion()))
+      assert_true(
+        @runtime.list_jobs(pool, actor, protocol_repo, next.number)[0].state
+        is Queued,
+      )
+      // Simulate an older server stopping between finalization and handoff.
+      pool.with_client(client => {
+        ignore(
+          client.execute(
+            "UPDATE pipeline_job SET status='waiting' WHERE run_id=?",
+            params=[next.id],
+          ),
+        )
+        ignore(
+          client.execute(
+            "UPDATE pipeline_concurrency_slot SET admitted=0 WHERE run_id=?",
+            params=[next.id],
+          ),
+        )
+      })
+      let restarted = test_services(pool)
+      assert_eq(
+        restarted.runtime.sync_provider("9".repeat(64), sync).queued_jobs,
+        1,
+      )
+      let got = restarted.runtime
+        .claim(provider_secret, claim_request(id="3", secret="d".repeat(64)))
+        .unwrap()
+      assert_eq(got.run_id, next.id.to_string())
+    },
+    workflow=source,
+  )
+}
+
+///|
+async test "older unrelated runs do not block a newly admitted workflow" {
+  let source = "concurrency: Shared\n" + @test_support.single_job_workflow
+  with_protocol_fixture(
+    (c, pool, root, _, _, _) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
+      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      ignore(c.runtime.start(id, attempt_secret, 1))
+      ignore(
+        @test_support.workflow_commit(
+          protocol_repo.git_dir(root),
+          @test_support.single_job_workflow.replace_all(
+            old="[self-hosted, linux]",
+            new="[self-hosted, windows]",
+          ),
+        ),
+      )
+      for _ in 0..<100 {
+        ignore(
+          create_run(
+            pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+          ),
+        )
+      }
+      ignore(@test_support.workflow_commit(protocol_repo.git_dir(root), source))
+      let next = create_run(
+        pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+      )
+      ignore(c.runtime.complete(id, attempt_secret, completion()))
+      for _ in 0..<3 {
+        if c.runtime.claim(
+            provider_secret,
+            claim_request(id="3", secret="d".repeat(64)),
+          )
+          is Some(job) {
+          assert_eq(job.run_id, next.id.to_string())
+          return
+        }
+      }
+      fail(
+        "No Linux job was claimed after three polls with 100 older Windows runs",
+      )
+    },
+    workflow=source,
+  )
+}
+
+///|
+async test "PostgreSQL rotates past 99, 100 and 101 older runs across repositories" {
+  let windows = @test_support.single_job_workflow.replace_all(
+    old="[self-hosted, linux]",
+    new="[self-hosted, windows]",
+  )
+  with_protocol_fixture(
+    (c, pool, root, first, _, clock) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let other : @domain.RepoId = { owner: "alice", name: "windows", }
+      @repository.create_managed_repository(pool, root, other, "private", false)
+      ignore(@test_support.workflow_commit(other.git_dir(root), windows))
+      let path = ".github/workflows/build.yml"
+      for _ in 0..<98 {
+        ignore(create_run(pool, root, actor, other, "pipeline", path))
+      }
+      ignore(
+        @test_support.workflow_commit(
+          protocol_repo.git_dir(root),
+          @test_support.single_job_workflow,
+        ),
+      )
+      let targets = []
+      for _ in 0..<3 {
+        targets.push(
+          create_run(pool, root, actor, protocol_repo, "pipeline", path),
+        )
+      }
+      // No concurrency slots. Only page reconciliation can make these jobs ready.
+      pool.with_client(client => {
+        ignore(
+          client.execute(
+            "UPDATE pipeline_job SET status='waiting' WHERE run_id>=?",
+            params=[targets[0].id],
+          ),
+        )
+      })
+      assert_eq(
+        c.runtime.claim(provider_secret, claim_request()).unwrap().run_id,
+        targets[0].id.to_string(),
+      )
+      for run in targets[1:] {
+        assert_true(
+          @runtime.list_jobs(pool, actor, protocol_repo, run.number)[0].state
+          is Waiting,
+        )
+      }
+      let arrival = create_run(
+        pool, root, actor, protocol_repo, "pipeline", path,
+      )
+      pool.with_client(client => {
+        let cursor = client.query_one("SELECT * FROM pipeline_reconciliation")
+        assert_eq((cursor.get_name("after_id") : Int64), targets[0].id)
+        assert_eq((cursor.get_name("upper_id") : Int64), targets[2].id)
+        ignore(
+          client.execute(
+            "UPDATE pipeline_job SET status='waiting' WHERE run_id IN (?,?)",
+            params=[first.id, arrival.id],
+          ),
+        )
+      })
+      let restarted = test_services(pool, clock=() => clock.val)
+      // The provider is still busy, but its poll advances the next page.
+      assert_true(
+        restarted.runtime.claim(
+          provider_secret,
+          claim_request(id="2", secret="c".repeat(64)),
+        )
+        is None,
+      )
+      for run in targets[1:] {
+        assert_true(
+          @runtime.list_jobs(pool, actor, protocol_repo, run.number)[0].state
+          is Queued,
+        )
+      }
+      for run in [first, arrival] {
+        assert_true(
+          @runtime.list_jobs(pool, actor, protocol_repo, run.number)[0].state
+          is Waiting,
+        )
+      }
+      ignore(create_run(pool, root, actor, other, "pipeline", path))
+      ignore(
+        c.runtime.claim(
+          provider_secret,
+          claim_request(id="3", secret="d".repeat(64)),
+        ),
+      )
+      assert_true(
+        @runtime.list_jobs(pool, actor, protocol_repo, first.number)[0].state
+        is Queued,
+      )
+      assert_true(
+        @runtime.list_jobs(pool, actor, protocol_repo, arrival.number)[0].state
+        is Waiting,
+      )
+    },
+    workflow=windows,
+  )
+}
+
+///|
+async test "lease worker recovers waiting work after restart without a claim" {
+  with_protocol_fixture(
+    (_, pool, _, run, _, clock) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      pool.with_client(client => {
+        ignore(client.execute("UPDATE pipeline_job SET status='waiting'"))
+        ignore(
+          client.execute("UPDATE pipeline_concurrency_slot SET admitted=0"),
+        )
+      })
+      @async.with_timeout(10000, () => {
+        @async.with_task_group(group => {
+          test_services(pool, clock=() => clock.val).runtime.start_lease_worker(
+            group,
+          )
+          while @runtime.list_jobs(pool, actor, protocol_repo, run.number)[0].state
+                is Waiting {
+            @async.sleep(20)
+          }
+          assert_true(
+            @runtime.list_jobs(pool, actor, protocol_repo, run.number)[0].state
+            is Queued,
+          )
+        })
+      })
+    },
+    workflow="concurrency: shared\n" + @test_support.single_job_workflow,
   )
 }

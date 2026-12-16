@@ -431,6 +431,8 @@ pub async fn Coordinator::sync_provider(
           ],
         ),
       )
+      // A zero-standby controller cannot rely on a worker claim to expose demand.
+      advance_all_runs(tx, now)
     })
     client.with_read_snapshot(snapshot => {
       control_snapshot(snapshot, authenticate_provider(snapshot, token))
