@@ -40,7 +40,7 @@
           "set -eu",
           "if [ -n \"${SSM_ImageSet:-}\" ]; then set -- \"$SSM_ImageSet\"; else set --; fi",
           "if [ \"${SSM_DrainOnly:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --drain-only \"$SSM_Revision\"; fi",
-          "/usr/local/sbin/moonhub-github-deploy --release --runner-manifest \"$SSM_RunnerManifest\" \"$SSM_Revision\" \"$@\""
+          "/usr/local/sbin/moonhub-github-deploy --release --runner-manifest \"${SSM_RunnerManifest:-}\" \"$SSM_Revision\" \"$@\""
         ]
       }
     }

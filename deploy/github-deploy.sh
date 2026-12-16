@@ -51,7 +51,7 @@ if $release; then
 fi
 apply_runner_release() {
   if [ -n "$runner_manifest" ]; then
-    python3 deploy/production_runner_release.py apply "$revision" "$runner_manifest"
+    python3 deploy/production_runner_release.py apply "$revision" "$runner_manifest" || return 1
     if ! verify_deployment "$@"; then
       printf 'Production health check failed after runner checkout verification.\n' >&2
       python3 deploy/production_runner_release.py recover "$revision" "$runner_manifest" || \
@@ -168,7 +168,7 @@ if $release && [[ -f "$receipt" ]] && read -r deployed batch < "$receipt" && [[ 
   if verify_deployment "${deployed_images[@]}"; then
     if [ -n "$runner_manifest" ]; then
       export MOONHUB_RUNNER_RELEASE_PREPARED=1
-      dind_manifest=$(./deploy/production.sh runner-release-manifest "${deployed_images[0]:-}")
+      dind_manifest=$(./deploy/production.sh runner-release-manifest "${deployed_images[@]}")
       python3 deploy/production_runner_release.py prepare "$revision" "$runner_manifest" --dind-manifest "$dind_manifest"
       apply_runner_release "${deployed_images[@]}"
       if [ -f "$pending" ]; then
@@ -183,7 +183,7 @@ fi
 prepare_deploy_runner_release() {
   if [ -n "$runner_manifest" ]; then
     export MOONHUB_RUNNER_RELEASE_PREPARED=1
-    dind_manifest=$(./deploy/production.sh runner-release-manifest "${1:-}")
+    dind_manifest=$(./deploy/production.sh runner-release-manifest "$@")
     python3 deploy/production_runner_release.py prepare "$revision" "$runner_manifest" --dind-manifest "$dind_manifest"
   fi
 }
@@ -192,7 +192,7 @@ prepare_deploy_runner_release() {
 ./deploy/production.sh prepare-release "$@"
 export MOONHUB_PRODUCTION_IMAGES_PREPARED=1
 wait_for_active_attempts
-prepare_deploy_runner_release "${1:-}"
+prepare_deploy_runner_release "$@"
 ./deploy/production.sh upgrade "$@"
 if ! verify_deployment "$@"; then
   printf 'Production health check failed after the upgrade.\n' >&2

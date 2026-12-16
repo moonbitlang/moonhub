@@ -91,7 +91,6 @@ jobs:
           trap 'docker buildx rm "$builder"' EXIT
           bash deploy/build-production-images.sh "$builder"
       - name: Read runner MoonBit build pin
-        if: inputs.update-runners
         run: |
           node <<'NODE'
           const fs = require('node:fs');
@@ -110,7 +109,10 @@ jobs:
       - name: Exercise sudo and job-local Docker
         run: node scripts/linux-ci-smoke.cjs
       - name: Accept managed DinD images
-        run: MOONHUB_MANAGED_REUSE_DEBIAN=1 bash scripts/managed-images-ci.sh
+        env:
+          MOONHUB_MANAGED_REUSE_DEBIAN: ${{ inputs.update-runners && '1' || '0' }}
+          MOONHUB_USE_CN_MIRRORS: '0'
+        run: bash scripts/managed-images-ci.sh
       - name: Verify Ubuntu and Debian runner tools
         env:
           MOONHUB_USE_CN_MIRRORS: '0'
@@ -127,26 +129,9 @@ jobs:
             images+=("moonhub-runner:${GITHUB_SHA:0:12}")
           fi
           bash scripts/linux-runner-tools-smoke.sh "${images[@]}"
-      - name: Build tested Ubuntu release runners
+      - name: Validate the tested Ubuntu runner bundles
         if: inputs.update-runners
-        env:
-          MOONHUB_USE_CN_MIRRORS: '0'
-        run: |
-          release=${GITHUB_SHA:0:12}
-          arguments=$(python3 deploy/production-dind-release.py arguments)
-          fingerprint=$(python3 deploy/production-dind-release.py fingerprint)
-          for version in 22.04 24.04; do
-            docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile --target runner \
-              --build-arg "UBUNTU_VERSION=$version" \
-              --build-arg "MOONBIT_VERSION=$MOONBIT_VERSION" \
-              --build-arg "MOONHUB_USE_CN_MIRRORS=$MOONHUB_USE_CN_MIRRORS" \
-              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-              --label "io.moonhub.build.arguments=$fingerprint" \
-              --label "io.moonhub.build.arguments.json=$arguments" \
-              --tag "moonhub-runner:$release-ubuntu-$version" .
-          done
-          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
-          echo "Linux runner images and extracted runtime bundles passed packaging checks."
+        run: bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
       - name: Package tested release images
         id: pack-images
         run: |

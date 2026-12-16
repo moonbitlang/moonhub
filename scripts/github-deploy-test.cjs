@@ -74,7 +74,7 @@ test('runner releases require the exact manifest verification from SSM version 5
 
 test('release drain runs as a separately verified SSM operation', async () => {
   let reply = { Status: 'Success', StandardOutputContent: `MOONHUB_DRAIN_OK:${revision}` };
-  await deploy({ mode: 'drain', env: { ...env, MOONHUB_RELEASE: '1' }, sleep: async () => {}, log: () => {}, aws: args => {
+  await deploy({ mode: 'drain', env: { ...env, PRODUCTION_IMAGE_SOURCE: 'ci', MOONHUB_RELEASE: '1' }, sleep: async () => {}, log: () => {}, aws: args => {
     if (args[1] !== 'send-command') return reply;
     assert.equal(args[args.indexOf('--document-version') + 1], '5');
     assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
@@ -338,5 +338,11 @@ esac
     assert.match(result.stdout, /Production health check failed/);
     assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
     assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nprepare-release 123-2\nrunner-release-manifest 123-2\nprepare\nupgrade 123-2\nstatus 123-2\nrecover\n');
+    fs.writeFileSync(calls, '');
+    result = check(candidate, { ...runnerEnv, TEST_CANARY_FAIL: '1' }, [], true, digest);
+    assert.notEqual(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /checkout failed/);
+    assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nprepare-release\nrunner-release-manifest\nprepare\nupgrade\nstatus\napply\n');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

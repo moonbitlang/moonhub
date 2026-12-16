@@ -16,12 +16,12 @@ async function deploy({ mode = 'deploy', env = process.env, aws = callAws, sleep
   if (!['deploy', 'drain'].includes(mode)) throw new Error('Invalid production operation');
   if (drainOnly && (!release || manifest)) throw new Error('A drain operation requires a release without a runner manifest');
   if (imageSource !== 'ec2' && imageSource !== 'ci') throw new Error('Invalid production image source');
-  if (imageSource === 'ci' ? !/^[1-9][0-9]*-[1-9][0-9]*$/.test(imageSet) : imageSet !== '') {
+  if (!drainOnly && (imageSource === 'ci' ? !/^[1-9][0-9]*-[1-9][0-9]*$/.test(imageSet) : imageSet !== '')) {
     throw new Error('Invalid release image set for the selected image source');
   }
   if (manifest && (!release || !/^[0-9a-f]{64}$/.test(manifest))) throw new Error('Invalid release runner manifest');
   const parameters = { Revision: [revision] };
-  if (imageSet) parameters.ImageSet = [imageSet];
+  if (!drainOnly && imageSet) parameters.ImageSet = [imageSet];
   if (manifest) parameters.RunnerManifest = [manifest];
   if (release) parameters.DrainOnly = [String(drainOnly)];
   const sent = aws(['ssm', 'send-command', '--instance-ids', instance, '--document-name', document,
