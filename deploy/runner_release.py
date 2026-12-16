@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and cold-test private, immutable runner AMIs from the approved CI artifacts."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import base64
 import hashlib
 import json
@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -131,8 +132,16 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
             f'docker pull {shlex.quote(pool["base_task_image"])}',
             f'docker logout {shlex.quote(registry)}',
         ])
-        commands = ['set -Eeuo pipefail', verify, authenticate_and_pull,
-                    f'test "$(docker inspect --type image --format "$(printf \'%b\' \'\\173\\173.Id\\175\\175\')" {pool["base_task_image"]})" = {pool["base_task_id"]}',
+        base_ref = shlex.quote(pool['base_task_image'])
+        expected_id = shlex.quote(pool['base_task_id'])
+        check_id = (
+            f'actual_id=$(docker inspect --type image --format "$(printf \'%b\' \'\\173\\173.Id\\175\\175\')" {base_ref})\n'
+            f'if [ "$actual_id" != {expected_id} ]; then\n'
+            f'  printf "Base task image %s ID mismatch. Expected %s, got %s.\\n" {base_ref} {expected_id} "$actual_id" >&2\n'
+            '  exit 1\n'
+            'fi'
+        )
+        commands = ['set -Eeuo pipefail', verify, authenticate_and_pull, check_id,
                     install, f'rm -- {archive}', 'cloud-init clean --logs --machine-id']
         test = ['set -Eeuo pipefail', '/usr/local/bin/moonhub-runner --help >/dev/null',
                 f"docker run --rm --network none --entrypoint /usr/local/bin/moonhub-runner {image} execute --probe-environment",
@@ -164,7 +173,10 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
 
 def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha, attempt, *, wait=time.sleep):
     data = component(pool, revision, bundle_uri, bundle_sha, region)
-    fingerprint = digest(canonical([name, pool, data]))
+    instance_config = {}
+    if pool['platform'] == 'Linux':
+        instance_config['additionalInstanceConfiguration'] = {'systemsManagerAgent': {'uninstallAfterBuild': False}}
+    fingerprint = digest(canonical([name, pool, data, instance_config]))
     resource = f'moonhub-{name}-{fingerprint[:20]}'
     tags = {'MoonHubRelease': revision, 'MoonHubRunnerPool': name, 'MoonHubRuntimeSHA256': bundle_sha}
     component_arn = f'arn:aws:imagebuilder:{region}:{account}:component/{resource}/1.0.0/1'
@@ -176,11 +188,10 @@ def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha,
         missing=('ResourceAlreadyExistsException',))
     aws('imagebuilder', 'create-image-recipe', request=dict(name=resource, semanticVersion='1.0.0',
         parentImage=pool['base_ami'], components=[{'componentArn': component_arn}], tags=tags, amiTags=tags,
-        additionalInstanceConfiguration={'systemsManagerAgent': {'uninstallAfterBuild': False}},
         blockDeviceMappings=[{'deviceName': '/dev/sda1' if pool['platform'] == 'Windows' else pool['root_device'],
                               'ebs': {'encrypted': True, 'deleteOnTermination': True, 'volumeType': 'gp3',
                                       'volumeSize': pool['disk_gib']}}],
-        clientToken=digest(canonical(['recipe', fingerprint]))),
+        clientToken=digest(canonical(['recipe', fingerprint])), **instance_config),
         missing=('ResourceAlreadyExistsException',))
     existing = aws('imagebuilder', 'list-image-build-versions', '--image-version-arn', versions_arn,
                    missing=('ResourceNotFoundException',)) or {}
@@ -257,10 +268,20 @@ def main():
             # Every pool gets the same 90-minute build window within the
             # two-hour OIDC session, including when all 12 pools need new AMIs.
             with ThreadPoolExecutor(max_workers=len(pools)) as executor:
-                pending = {name: executor.submit(prepare_image, name, pool, revision, account, region,
-                                                  *bundles[pool.get('selector', 'windows')], attempt)
+                pending = {executor.submit(prepare_image, name, pool, revision, account, region,
+                                           *bundles[pool.get('selector', 'windows')], attempt): name
                            for name, pool in pools.items()}
-                images = {name: result.result() for name, result in pending.items()}
+                images = {}
+                failures = []
+                for result in as_completed(pending):
+                    name = pending[result]
+                    try:
+                        images[name] = result.result()
+                    except (RuntimeError, ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+                        print(f'{name}: {error}', file=sys.stderr, flush=True)
+                        failures.append(name)
+                if failures:
+                    raise RuntimeError(f'Runner AMI preparation failed for {", ".join(sorted(failures))}')
             path.write_bytes(canonical(dict(format=1, revision=revision, policy_sha256=digest(canonical(policy)),
                                             pools=images)))
             manifest_sha = checksum(path)

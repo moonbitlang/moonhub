@@ -46,12 +46,15 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    Check the regional Image Builder and EC2 quotas for one concurrent build
    per configured pool.
 3. Prepare trusted, never-enrolled base AMIs. A Linux base needs AMD64 Ubuntu,
-   Docker, AWS CLI, SSM and the pool's exact preloaded `linux-ci-v1` task image.
+   Docker, AWS CLI and SSM. Grant the builder instance role read access to the
+   pool's `linux-ci-v1` task image in ECR.
    Image Builder authenticates to the account's regional ECR repository, pulls
    the configured image reference and verifies its image ID before building
    the runner AMI.
-   Use `docker image inspect --format '{{.Id}}' IMAGE` on that base to capture its
-   image ID. The release overlays the runner, step launcher and Actions runtime
+   Pull the exact ECR reference on Linux AMD64 before running
+   `docker image inspect --format '{{.Id}}' IMAGE` to record `base_task_id`.
+   This ID is the `config.digest` in the Linux AMD64 image manifest. The release
+   overlays the runner, step launcher and Actions runtime
    onto this image and leaves its distribution and toolchain intact. Use a
    runtime `selector` no newer than either the host or the container distribution.
    A Windows base needs Windows Server 2025 x64, EC2Launch v2, AWS CLI and SSM,
@@ -96,7 +99,7 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
          "root_device": "/dev/sda1",
          "disk_gib": 40,
          "selector": "ubuntu-24.04",
-         "base_task_image": "moonhub-linux-ci:golden-ubuntu24",
+         "base_task_image": "123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/runner-base:ubuntu24",
          "base_task_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
        },
        "windows": {

@@ -49,6 +49,7 @@ class ImageBuilderTest(unittest.TestCase):
                 commands = build['steps'][1]['inputs']['commands']
                 self.assertIn('docker inspect --type image --format', json.dumps(build))
                 self.assertIn(config_id, json.dumps(build))
+                self.assertIn('ID mismatch. Expected %s, got %s.', commands[3])
                 self.assertIn('docker login --username AWS', commands[2])
                 self.assertIn('DOCKER_CONFIG=$docker_config', commands[2])
                 self.assertIn("trap 'rm -rf --", commands[2])
@@ -109,9 +110,13 @@ class ImageBuilderTest(unittest.TestCase):
         self.assertEqual(found['ami'], 'ami-' + 'a' * 17)
         self.assertNotIn('create-image', [call[0] for call in calls])
         self.assertTrue(calls[1][1]['blockDeviceMappings'][0]['ebs']['encrypted'])
+        self.assertEqual(calls[1][1]['additionalInstanceConfiguration'],
+                         {'systemsManagerAgent': {'uninstallAfterBuild': False}})
 
     def test_failed_cold_boot_prevents_a_release_ami(self):
         def aws(service, action, *args, **kwargs):
+            if action == 'create-image-recipe':
+                self.assertNotIn('additionalInstanceConfiguration', kwargs['request'])
             if action == 'create-image':
                 self.assertTrue(kwargs['request']['imageTestsConfiguration']['imageTestsEnabled'])
                 return {'imageBuildVersionArn': 'failed-build'}
