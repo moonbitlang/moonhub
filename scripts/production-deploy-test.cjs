@@ -436,7 +436,7 @@ else if(a[0]==='autoscaling'){
     'application release tagged a runner image for ECR');
   assert.ok(!applicationRelease.calls.some(a=>a[0]==='describe-images'&&a.includes('--repository-name')&&a[a.indexOf('--repository-name')+1].endsWith('/runner')),
     'application release resolved a runner image release digest');
-  assert.deepEqual(applicationRelease.calls.filter(a=>a[0]==='tag').map(a=>a.at(-1)), []);
+  assert.deepEqual(applicationRelease.calls.filter(a=>a[0]==='tag').map(a=>a.at(-1)), ['moonhub:'+short+'-ci-123-2']);
   assert.ok(!applicationRelease.calls.some(a=>a[0]==='create'||a[0]==='cp'||a[0]==='systemctl'&&['stop','restart'].includes(a[1])&&a[2]==='moonhub-runner-controller.service'),
     'application release replaced the installed runner controller');
   assert.equal(fs.readFileSync(installedBinary,'utf8'),'controller','application release changed the controller binary');
