@@ -13,7 +13,7 @@ async function fillMarkdown(page: Page, selector: string, value: string) {
   const textarea = page.locator(selector);
   await textarea.evaluate(element => element.dispatchEvent(new Event('markdown-focus', { cancelable: true })));
   await expect(textarea).toHaveAttribute('data-markdown-source', 'easymde');
-  const editor = textarea.locator('xpath=ancestor::*[@class="markdown-editor"]').locator('.CodeMirror');
+  const editor = textarea.locator('xpath=ancestor::div[contains(@class, "markdown-editor")][1]').locator('.CodeMirror');
   await editor.evaluate((node: any, value) => node.CodeMirror.setValue(value), value);
   await expect(textarea).toHaveValue(value);
 }
