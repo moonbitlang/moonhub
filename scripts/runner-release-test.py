@@ -45,7 +45,7 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertNotEqual(config_id, reference.rsplit('@', 1)[-1])
                 document = release.component(image, REVISION, 's3://runner/bundle', MANIFEST)
                 build = document['phases'][0]
-                self.assertIn('docker inspect', json.dumps(build))
+                self.assertIn('docker inspect --type image --format', json.dumps(build))
                 self.assertIn(config_id, json.dumps(build))
 
     def test_linux_base_task_image_rejects_invalid_immutable_reference(self):
@@ -64,6 +64,11 @@ class ImageBuilderTest(unittest.TestCase):
             build, test = document['phases']
             self.assertEqual(build['steps'][0]['inputs'][0]['source'], 's3://runner/bundle')
             self.assertIn(MANIFEST, json.dumps(build))
+            if pool['platform'] == 'Linux':
+                install = build['steps'][1]['inputs']['commands'][-3]
+                self.assertNotIn('{{', json.dumps(document))
+                self.assertIn('docker inspect --type image --format', json.dumps(document))
+                self.assertIn('base64 -d | bash -s --', install)
             self.assertEqual(test['name'], 'test')
             self.assertIn('execute --probe-environment', json.dumps(test))
         with self.assertRaises(ValueError):
