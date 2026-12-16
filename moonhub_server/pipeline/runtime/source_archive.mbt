@@ -507,6 +507,94 @@ pub async fn[A] with_source_archive(
 }
 
 ///|
+// Parse the pinned job only once. Every subsequent read takes a new statement
+// snapshot and compares the attempt, repository, run and commit to that pin.
+priv struct ArchiveSource {
+  repo : @domain.RepoId
+  repository_id : Int64
+  run_id : Int64
+  job_id : Int64
+  sha : String
+  pin : String
+}
+
+///|
+async fn Coordinator::archive_source(
+  self : Coordinator,
+  id : Int64,
+  token : String,
+  hash : String,
+  pinned? : ArchiveSource,
+) -> ArchiveSource {
+  self.pool.with_client(client => {
+    let now = (self.clock)()
+    let row = if pinned is Some(source) {
+      client.query_opt(
+        (
+          $|SELECT live.authorized AS archive_chunk_allowed
+          $|FROM (\{running_attempt_sql}) live
+          $|WHERE live.id=?2 AND live.token_hash=?3 AND live.repository_id=?4
+          $| AND live.run_id=?5 AND live.job_id=?6 AND live.commit_sha=?7
+        ),
+        params=[
+          now,
+          id,
+          hash,
+          source.repository_id,
+          source.run_id,
+          source.job_id,
+          source.sha,
+        ],
+      )
+    } else {
+      client.query_opt(
+        (
+          $|SELECT live.authorized AS archive_chunk_allowed, live.repo_name, live.repository_id,
+          $| live.run_id, live.job_id, live.commit_sha, t.name_key AS owner_name,
+          $| original.source_ref, r.definition_version, r.definition_json, j.job_key,
+          $| expanded.definition_json AS job_definition_json
+          $|FROM (\{running_attempt_sql}) live
+          $|JOIN team t ON t.id=live.team_id JOIN pipeline_run r ON r.id=live.run_id
+          $|JOIN pipeline_run original ON original.id=COALESCE(r.public_run_id,r.id)
+          $|JOIN pipeline_job j ON j.id=live.job_id
+          $|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
+          $|WHERE live.id=?2 AND live.token_hash=?3
+        ),
+        params=[now, id, hash],
+      )
+    }
+    guard row is Some(row) else {
+      self.authenticate_attempt(id, token)
+      raise Conflict("source requires a running, authorized attempt")
+    }
+    guard (row.get_name("archive_chunk_allowed") : Bool) else {
+      // Recheck under the writer lock. Commit any cancellation before raising.
+      client.with_transaction(tx => {
+        ignore(load_live_attempt(tx, id, token, (self.clock)()))
+      })
+      raise Conflict("source requires a running, authorized attempt")
+    }
+    if pinned is Some(source) {
+      return source
+    }
+    guard attempt_job(row).contents_read else {
+      raise @domain.Forbidden(message="job permissions deny contents access")
+    }
+    {
+      repo: {
+        owner: row.get_name("owner_name"),
+        name: row.get_name("repo_name"),
+      },
+      repository_id: row.get_name("repository_id"),
+      run_id: row.get_name("run_id"),
+      job_id: row.get_name("job_id"),
+      sha: row.get_name("commit_sha"),
+      pin: row.get_name("source_ref"),
+    }
+  })
+}
+
+///|
 pub async fn Coordinator::stream_source_archive(
   self : Coordinator,
   root : String,
@@ -514,15 +602,13 @@ pub async fn Coordinator::stream_source_archive(
   token : String,
   consume : async (Bytes) -> Unit,
 ) -> Unit {
-  let (repo, sha, run_id) = self.source_snapshot(id, token)
-  let pin : String = self.pool.with_client(client => {
-    client
-    .query_one(
-      "SELECT original.source_ref FROM pipeline_run current JOIN pipeline_run original ON original.id=COALESCE(current.public_run_id,current.id) WHERE current.id=?",
-      params=[run_id],
-    )
-    .get_name("source_ref")
-  })
+  check_token(token)
+  let hash = @identity.hash_token(token)
+  let pinned = self.archive_source(id, token, hash)
+  let { repo, sha, pin, .. } = pinned
+  let recheck = async fn() {
+    ignore(self.archive_source(id, token, hash, pinned~))
+  }
   @async.with_timeout(30000, () => {
     let git_dir = @repository.resolve_repository_dir(root, repo)
     validate_archive_tree(git_dir, sha)
@@ -532,7 +618,7 @@ pub async fn Coordinator::stream_source_archive(
     } else if archive_has_substitutions(git_dir, sha) {
       let lock = @repository.repository_write_lock(root, repo)
       defer lock.close()
-      ignore(self.source_snapshot(id, token))
+      recheck()
       if archive_object(git_dir, reference) is Some(object) {
         Some(object)
       } else {
@@ -556,7 +642,7 @@ pub async fn Coordinator::stream_source_archive(
       prepare_source_archive_repository(git_dir, sha, view)
       archive_git_args(view, sha)
     }
-    ignore(self.source_snapshot(id, token))
+    recheck()
     let path = temporary + "/source.tar.gz"
     ignore(
       source_archive_bytes(
@@ -567,10 +653,6 @@ pub async fn Coordinator::stream_source_archive(
         limit=repository_source_archive_limit,
       ),
     )
-    stream_source_archive_file(
-      path,
-      () => ignore(self.source_snapshot(id, token)),
-      consume,
-    )
+    stream_source_archive_file(path, recheck, consume)
   })
 }

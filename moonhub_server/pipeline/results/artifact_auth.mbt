@@ -103,19 +103,22 @@ async fn artifact_access(
   now : Int64,
 ) -> ArtifactAccess {
   let grant = tx.query_opt(
-    "SELECT * FROM pipeline_artifact_runtime WHERE token_hash=? AND expires_ms>?",
-    params=[hash, now],
+    (
+      $|SELECT runtime.attempt_id, runtime.origin, live.run_id, live.repository_id
+      $|FROM pipeline_artifact_runtime runtime JOIN (\{@runtime.running_attempt_sql}) live
+      $| ON live.id=runtime.attempt_id AND live.execution_id=runtime.execution_id
+      $|WHERE runtime.token_hash=?2 AND runtime.expires_ms>?1 AND live.authorized
+    ),
+    params=[now, hash],
   )
   guard grant is Some(grant) else {
     raise @domain.Unauthorized(message="invalid artifact runtime")
   }
-  let id : Int64 = grant.get_name("attempt_id")
-  let row = @runtime.live_attempt(tx, id, grant.get_name("execution_id"), now)
   {
     runtime_hash: hash,
-    attempt_id: id,
-    run_id: row.run_id,
-    repository_id: row.repository_id,
+    attempt_id: grant.get_name("attempt_id"),
+    run_id: grant.get_name("run_id"),
+    repository_id: grant.get_name("repository_id"),
     origin: grant.get_name("origin"),
   }
 }

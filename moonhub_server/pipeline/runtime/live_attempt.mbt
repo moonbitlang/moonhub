@@ -43,17 +43,11 @@ pub async fn live_attempt(
   execution : String,
   now : Int64,
 ) -> LiveAttempt {
-  let row = tx.query_opt(attempt_select + " WHERE a.id=?", params=[attempt])
-  guard row is Some(row) &&
-    (row.get_name("status") : String) == "running" &&
-    (row.get_name("execution_id") : String?) == Some(execution) &&
-    (row.get_name("lease_until_ms") : Int64?) is Some(lease) &&
-    lease > now &&
-    (row.get_name("deadline_ms") : Int64?) is Some(deadline) &&
-    deadline > now &&
-    (row.get_name("cancel_at_ms") : Int64?) is None &&
-    !(row.get_name("cancel_requested") : Bool) &&
-    attempt_authorized(tx, row) else {
+  let row = tx.query_opt(
+    "\{attempt_select} WHERE a.id=? AND a.execution_id=? AND a.status='running' AND a.lease_until_ms>?3 AND a.deadline_ms>?3 AND a.cancel_at_ms IS NULL AND r.cancel_requested=0 AND \{attempt_allowed}",
+    params=[attempt, execution, now],
+  )
+  guard row is Some(row) else {
     raise @domain.Unauthorized(message="artifact runtime is no longer live")
   }
   {

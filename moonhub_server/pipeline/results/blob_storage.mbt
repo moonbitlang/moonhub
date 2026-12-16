@@ -16,17 +16,6 @@ async fn Service::capture_storage_location(
 }
 
 ///|
-async fn blob_location(tx : @database.DbReadSnapshot, id : Int64) -> String {
-  tx
-  .query_opt(
-    "SELECT location FROM pipeline_artifact_location WHERE artifact_id=?",
-    params=[id],
-  )
-  .map(row => (row.get_name("location") : String))
-  .unwrap_or("legacy-fs")
-}
-
-///|
 fn Service::blob_store(
   self : Service,
   root : String,

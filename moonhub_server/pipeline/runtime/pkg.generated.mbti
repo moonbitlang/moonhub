@@ -56,6 +56,8 @@ pub async fn run_attempts(@database.Database, @domain.CurrentUser, @domain.RepoI
 
 pub fn run_event_ref(@workflow.RunContext?, String, mr_number? : Int64?) -> String
 
+pub let running_attempt_sql : String
+
 pub async fn save_dependency_grant(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String, String?, Int64, delete? : Bool) -> Unit
 
 pub async fn save_deployment_value(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit

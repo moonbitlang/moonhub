@@ -124,16 +124,15 @@ fn artifact_block_list(text : String) -> Array[String] raise {
 ///|
 // Release scarce transfer slots on errors/cancellation, and reject authorization
 // that expired while queued before the caller opens files or sends headers.
-async fn[T] with_artifact_transfer(
+async fn[A, T] with_artifact_transfer(
   transfers : @async.Semaphore,
-  authorize : async () -> Unit,
-  f : async () -> T,
+  authorize : async () -> A,
+  f : async (A) -> T,
   timeout_ms~ : Int32 = 30000,
 ) -> T {
   @async.with_timeout(timeout_ms, () => transfers.acquire())
   defer transfers.release()
-  authorize()
-  f()
+  f(authorize())
 }
 
 ///|
@@ -151,15 +150,12 @@ pub let artifact_blob_module : @moonback.Module = Module(ctx => {
       coordinator.authorize_artifact_blob(id, sig, "write")
       with_artifact_transfer(
         transfers,
-        () => coordinator.authorize_artifact_blob(id, sig, "write"),
-        () => {
+        () => coordinator.artifact_block_limit(id, sig),
+        limit => {
           match req.query().get("comp") {
             Some("block") => {
               let block = req.query().get("blockid").unwrap_or("")
-              let bytes = artifact_request_bytes(
-                req,
-                coordinator.artifact_block_limit(id, sig),
-              )
+              let bytes = artifact_request_bytes(req, limit)
               coordinator.stage_artifact_block(root, id, sig, block, bytes)
             }
             Some("blocklist") => {
@@ -172,7 +168,6 @@ pub let artifact_blob_module : @moonback.Module = Module(ctx => {
               )
             }
             None => {
-              let limit = coordinator.artifact_block_limit(id, sig)
               guard limit > @results.maximum_artifact_block_bytes else {
                 raise @domain.BadRequest(message="unsupported blob operation")
               }
@@ -227,7 +222,7 @@ pub let artifact_blob_module : @moonback.Module = Module(ctx => {
         "read",
       )
     }
-    with_artifact_transfer(transfers, authorize, () => {
+    with_artifact_transfer(transfers, authorize, _ => {
       blob.with_reader(reader => {
         authorize()
         let writer = @async.with_timeout(30000, () => {

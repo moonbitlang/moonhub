@@ -15,45 +15,56 @@ async fn artifact_blob_access(
   sig : String,
   operation : String,
   now : Int64,
+  block~ : String = "",
 ) -> @database.DbRow {
   guard sig.length() == 64 else {
     raise @domain.Unauthorized(message="invalid artifact capability")
   }
-  let cap = tx.query_opt(
-    "SELECT * FROM pipeline_artifact_capability WHERE token_hash=? AND artifact_id=? AND operation=? AND expires_ms>?",
-    params=[@identity.hash_token(sig), id, operation, now],
+  let row = tx.query_opt(
+    (
+      $|SELECT art.*, live.id AS live_attempt_id, live.run_id AS live_run_id,
+      $| COALESCE(loc.location,'legacy-fs') AS storage_location,
+      $| old.file_key AS old_file, old.digest AS old_digest, COALESCE(old.size,0) AS old_size,
+      $| cache.scope AS cache_scope, scopes.scope, scopes.base_scope, scopes.default_scope
+      $|FROM pipeline_artifact_capability cap
+      $|JOIN pipeline_artifact_runtime runtime ON runtime.token_hash=cap.runtime_hash
+      $|JOIN (\{@runtime.running_attempt_sql}) live
+      $| ON live.id=runtime.attempt_id AND live.execution_id=runtime.execution_id AND live.authorized
+      $|LEFT JOIN pipeline_artifact art ON art.id=cap.artifact_id AND art.repository_id=live.repository_id
+      $| AND art.state<>'deleted' AND art.expires_ms>?1
+      $|LEFT JOIN pipeline_artifact_location loc ON loc.artifact_id=art.id
+      $|LEFT JOIN pipeline_artifact_block old ON old.artifact_id=art.id AND old.block_id=?5
+      $|LEFT JOIN pipeline_cache cache ON cache.artifact_id=art.id AND cache.state<>'deleted'
+      $|LEFT JOIN pipeline_cache_scope scopes ON scopes.run_id=live.run_id
+      $|WHERE cap.token_hash=?2 AND cap.artifact_id=?3 AND cap.operation=?4
+      $| AND cap.expires_ms>?1 AND runtime.expires_ms>?1
+    ),
+    params=[now, @identity.hash_token(sig), id, operation, block],
   )
-  guard cap is Some(cap) else {
+  guard row is Some(row) else {
     raise @domain.Unauthorized(message="artifact capability expired or invalid")
   }
-  let access = artifact_access(tx, cap.get_name("runtime_hash"), now)
-  let row = tx.query_opt(
-    "SELECT * FROM pipeline_artifact WHERE id=? AND repository_id=? AND state <> 'deleted' AND expires_ms>?",
-    params=[id, access.repository_id, now],
-  )
-  guard row is Some(row) &&
+  guard (row.get_name("id") : Int64?) is Some(_) &&
     (
       operation == "read" ||
-      (row.get_name("attempt_id") : Int64) == access.attempt_id
+      (row.get_name("attempt_id") : Int64) == row.get_name("live_attempt_id")
     ) else {
     raise @domain.Forbidden(message="artifact capability scope mismatch")
   }
   if (row.get_name("kind") : String) == "cache" {
-    let cache = tx.query_opt(
-      "SELECT scope FROM pipeline_cache WHERE artifact_id=? AND state <> 'deleted'",
-      params=[id],
-    )
-    guard cache is Some(cache) &&
-      cache_scopes(tx, access).contains((cache.get_name("scope") : String)) else {
+    guard (row.get_name("cache_scope") : String?) is Some(scope) &&
+      (row.get_name("scope") : String?) is Some(_) else {
       raise @domain.Forbidden(message="cache scope mismatch")
     }
-    if operation == "write" {
-      guard (cache.get_name("scope") : String) == cache_scopes(tx, access)[0] else {
-        raise @domain.Forbidden(message="cache scope is read-only")
-      }
+    let scopes = nonempty_cache_scopes(row)
+    guard scopes.contains(scope) else {
+      raise @domain.Forbidden(message="cache scope mismatch")
+    }
+    guard operation != "write" || scope == scopes[0] else {
+      raise @domain.Forbidden(message="cache scope is read-only")
     }
   } else {
-    guard (row.get_name("run_id") : Int64) == access.run_id else {
+    guard (row.get_name("run_id") : Int64) == row.get_name("live_run_id") else {
       raise @domain.Forbidden(message="artifact run mismatch")
     }
   }
@@ -72,6 +83,40 @@ pub async fn Service::authorize_artifact_blob(
       ignore(artifact_blob_access(tx, id, sig, operation, (self.clock)()))
     })
   })
+}
+
+///|
+// Read the current run or repository usage and the target artifact's usage
+// under the same writer lock. The replaced block is still included in both.
+async fn block_usage(
+  tx : @database.DbTransaction,
+  row : @database.DbRow,
+) -> (Int64, Int64, Int64) {
+  let cache = (row.get_name("kind") : String) == "cache"
+  let filter = if cache {
+    "a.kind='cache' AND a.repository_id=?2"
+  } else {
+    "a.kind='artifact' AND a.run_id=?2"
+  }
+  let scope : Int64 = row.get_name(
+    if cache {
+      "repository_id"
+    } else {
+      "run_id"
+    },
+  )
+  let usage = tx.query_one(
+    (
+      #|SELECT COALESCE(SUM(b.size),0) AS total,
+      #| COALESCE(SUM(b.size) FILTER (WHERE b.artifact_id=?1),0) AS own,
+      #| COUNT(*) FILTER (WHERE b.artifact_id=?1) AS count
+      #|FROM pipeline_artifact_block b JOIN pipeline_artifact a ON a.id=b.artifact_id
+    ) +
+    " WHERE " +
+    filter,
+    params=[(row.get_name("id") : Int64), scope],
+  )
+  (usage.get_name("total"), usage.get_name("own"), usage.get_name("count"))
 }
 
 ///|
@@ -96,51 +141,43 @@ pub async fn Service::stage_artifact_block(
     bytes.length() <= 134217728 else {
     raise @domain.BadRequest(message="invalid or oversized artifact block")
   }
-  self.make_cache_space(root, id, sig, block, bytes.length().to_int64())
-  let (key, location) : (String, String) = self.pool.with_client(client => {
-    client.with_read_snapshot(tx => {
-      let row = artifact_blob_access(tx, id, sig, "write", (self.clock)())
-      guard bytes.length() <=
-        (if (row.get_name("kind") : String) == "cache" {
-          134217728
-        } else {
-          maximum_artifact_block_bytes
-        }) else {
+  let file = @identity.random_hex(32)
+  let size = bytes.length().to_int64()
+  let digest = @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
+  let reservation : (String, String, Bool)? = self.pool.with_client(client => {
+    client.with_transaction(tx => {
+      let now = (self.clock)()
+      let row = artifact_blob_access(tx.reader(), id, sig, "write", now, block~)
+      let cache = (row.get_name("kind") : String) == "cache"
+      guard cache || bytes.length() <= maximum_artifact_block_bytes else {
         raise @domain.BadRequest(message="block size exceeded")
       }
-      guard (row.get_name("state") : String) == "pending" ||
-        (row.get_name("kind") : String) == "cache" else {
+      let state : String = row.get_name("state")
+      if cache &&
+        ["uploaded", "ready"].contains(state) &&
+        (row.get_name("old_size") : Int64) == size &&
+        (row.get_name("old_digest") : String?) == Some(digest) {
+        return None
+      }
+      guard state == "pending" else {
         raise @runtime.Conflict("artifact already committed")
       }
-      ((row.get_name("storage_key") : String), blob_location(tx, id))
+      let evicted = cache && make_cache_space(tx, row, size)
+      let key : String = row.get_name("storage_key")
+      let location : String = row.get_name("storage_location")
+      reserve_blob(tx, location, key + "/" + file, now)
+      Some((key, location, evicted))
     })
   })
-  let replay = self.pool.with_client(client => {
-    let row = client.query_opt(
-      "SELECT a.kind,a.state,b.digest,b.size FROM pipeline_artifact a JOIN pipeline_artifact_block b ON b.artifact_id=a.id WHERE a.id=? AND b.block_id=?",
-      params=[id, block],
-    )
-    if row is Some(row) {
-      (row.get_name("kind") : String) == "cache" &&
-      ["uploaded", "ready"].contains((row.get_name("state") : String)) &&
-      (row.get_name("size") : Int64) == bytes.length().to_int64() &&
-      (row.get_name("digest") : String) ==
-      @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
-    } else {
-      false
-    }
-  })
-  if replay {
-    return
+  guard reservation is Some((key, location, evicted)) else { return }
+  if evicted {
+    // Reclaim only after committing tombstones. Cleanup may take enough time
+    // for the grant to change, so check it again before writing.
+    self.cleanup_artifacts(root)
+    self.authorize_artifact_blob(id, sig, "write")
   }
   let store = self.blob_store(root, location)
-  let file = @identity.random_hex(32)
   let filename = key + "/" + file
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      reserve_blob(tx, location, filename, (self.clock)())
-    })
-  })
   let mut committed = false
   // A failed or cancelled filesystem write can leave a partial file too.
   defer (if !committed {
@@ -151,7 +188,6 @@ pub async fn Service::stage_artifact_block(
     })
   })
   store.put(filename, bytes)
-  let digest = @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
   let old_file : String? = self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = artifact_blob_access(
@@ -160,69 +196,37 @@ pub async fn Service::stage_artifact_block(
         sig,
         "write",
         (self.clock)(),
+        block~,
       )
-      guard (row.get_name("state") : String) == "pending" else {
+      guard (row.get_name("state") : String) == "pending" &&
+        (row.get_name("storage_location") : String) == location &&
+        (row.get_name("storage_key") : String) == key else {
         raise @runtime.Conflict("artifact already committed")
       }
-      let run : Int64 = row.get_name("run_id")
-      let total : Int64 = tx
-        .query_one(
-          "SELECT COALESCE(SUM(b.size),0) AS size FROM pipeline_artifact_block b JOIN pipeline_artifact a ON a.id=b.artifact_id WHERE a.run_id=? AND a.kind='artifact'",
-          params=[run],
-        )
-        .get_name("size")
-      let own : Int64 = tx
-        .query_one(
-          "SELECT COALESCE(SUM(size),0) AS size FROM pipeline_artifact_block WHERE artifact_id=? AND block_id <> ?",
-          params=[id, block],
-        )
-        .get_name("size")
-      let previous = tx.query_opt(
-        "SELECT file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
-        params=[id, block],
-      )
-      let old_size : Int64 = if previous is Some(entry) {
-        entry.get_name("size")
-      } else {
-        0L
-      }
-      if (row.get_name("kind") : String) == "cache" {
-        check_cache_bytes(
-          tx,
-          row.get_name("repository_id"),
-          bytes.length().to_int64() - old_size,
-        )
-      }
+      let (total, own, count) = block_usage(tx, row)
+      let old_file : String? = row.get_name("old_file")
+      let delta = size - (row.get_name("old_size") : Int64)
       let is_cache = (row.get_name("kind") : String) == "cache"
+      if is_cache && total + delta > 10737418240L {
+        raise @domain.BadRequest(
+          message="cache storage quota exceeded; cleanup required",
+        )
+      }
       let byte_limit = if is_cache {
         maximum_cache_bytes
       } else {
         maximum_artifact_bytes
       }
-      guard own + bytes.length().to_int64() <= byte_limit &&
-        (
-          (row.get_name("kind") : String) == "cache" ||
-          total - old_size + bytes.length().to_int64() <= 4294967296L
-        ) else {
+      guard own + delta <= byte_limit &&
+        (is_cache || total + delta <= 4294967296L) else {
         raise @domain.BadRequest(message="artifact byte quota exceeded")
       }
-      let count : Int64 = tx
-        .query_one(
-          "SELECT COUNT(*) AS count FROM pipeline_artifact_block WHERE artifact_id=?",
-          params=[id],
-        )
-        .get_name("count")
       let block_limit = if is_cache {
         64L
       } else {
         maximum_artifact_blocks.to_int64()
       }
-      guard count < block_limit ||
-        tx.query_opt(
-          "SELECT block_id FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
-          params=[id, block],
-        )
-        is Some(_) else {
+      guard count < block_limit || old_file is Some(_) else {
         raise @domain.BadRequest(message="artifact block count exceeded")
       }
       ignore(
@@ -232,15 +236,10 @@ pub async fn Service::stage_artifact_block(
         ),
       )
       release_blob(tx, location, filename)
-      if previous is Some(entry) {
-        reserve_blob(
-          tx,
-          location,
-          key + "/" + (entry.get_name("file_key") : String),
-          (self.clock)(),
-        )
+      if old_file is Some(old) {
+        reserve_blob(tx, location, key + "/" + old, (self.clock)())
       }
-      previous.map(entry => (entry.get_name("file_key") : String))
+      old_file
     })
   })
   committed = true
@@ -298,13 +297,17 @@ pub async fn Service::commit_artifact_blocks(
         guard state == "pending" else {
           raise @runtime.Conflict("artifact commit already started")
         }
+        let staged : Map[String, @database.DbRow] = Map([])
+        for
+          entry in tx.query_all(
+            "SELECT block_id,file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=?",
+            params=[id],
+          ) {
+          staged[entry.get_name("block_id")] = entry
+        }
         let files = [
           for block in blocks => {
-            let entry = tx.query_opt(
-              "SELECT file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=? AND block_id=?",
-              params=[id, block],
-            )
-            guard entry is Some(entry) else {
+            guard staged.get(block) is Some(entry) else {
               raise @domain.BadRequest(message="artifact block missing")
             }
             (
@@ -324,7 +327,7 @@ pub async fn Service::commit_artifact_blocks(
           ),
         )
         let key : String = row.get_name("storage_key")
-        let location = blob_location(tx.reader(), id)
+        let location : String = row.get_name("storage_location")
         reserve_blob(
           tx,
           location,
@@ -401,7 +404,7 @@ pub async fn Service::artifact_blob(
       }
       {
         id,
-        store: self.blob_store(root, blob_location(tx, id)),
+        store: self.blob_store(root, row.get_name("storage_location")),
         downloads: self.downloads,
         key: (row.get_name("storage_key") : String) +
         "/archive-" +

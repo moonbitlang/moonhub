@@ -793,3 +793,51 @@ async test "artifact capabilities expire independently and cancellation fences a
     }
   })
 }
+
+///|
+async test "concurrent blocks share the last byte of artifact quota" {
+  with_protocol_fixture((c, pool, root, _, _, _) => {
+    let (a, grant) = artifact_test_start(c)
+    let request = artifact_test_request(a, { "name": "quota", "version": 4 })
+    let (id, sig) = artifact_test_url(
+      c.results.artifact_rpc(grant.token, "CreateArtifact", request),
+      "signed_upload_url",
+    )
+    c.results.stage_artifact_block(root, id, sig, "first", b"x")
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE pipeline_artifact_block SET size=? WHERE artifact_id=?",
+          params=[@results.maximum_artifact_bytes - 1L, id],
+        ),
+      )
+    })
+    @async.with_task_group(group => {
+      let tasks = [
+        for block in ["second", "third"] => {
+          group.spawn(() => {
+            try {
+              c.results.stage_artifact_block(root, id, sig, block, b"x")
+              true
+            } catch {
+              @domain.BadRequest(message~) if message ==
+                "artifact byte quota exceeded" => false
+              err => raise err
+            }
+          })
+        }
+      ]
+      assert_true(tasks[0].wait() != tasks[1].wait())
+    })
+    pool.with_client(client => {
+      let row = client.query_one(
+        "SELECT SUM(size) AS total FROM pipeline_artifact_block WHERE artifact_id=?",
+        params=[id],
+      )
+      assert_eq(
+        (row.get_name("total") : Int64),
+        @results.maximum_artifact_bytes,
+      )
+    })
+  })
+}

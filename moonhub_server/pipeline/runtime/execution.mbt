@@ -122,46 +122,37 @@ fn attempt_job(row : @database.DbRow) -> @workflow.Job raise {
 }
 
 ///|
-async fn attempt_authorized(
-  tx : @database.DbReadSnapshot,
-  row : @database.DbRow,
-) -> Bool {
-  guard deployment_authorized(tx, row.get_name("job_id")) else { return false }
-  if tx.query_opt(
-      "SELECT j.id FROM pipeline_job j WHERE j.id=? AND j.requires_containers=1 AND NOT EXISTS (SELECT 1 FROM pipeline_provider p WHERE p.id=? AND p.mode='asg' AND json_extract(p.config_json,'$.execution_mode')='linux-ci')",
-      params=[
-        (row.get_name("job_id") : Int64),
-        (row.get_name("provider_id") : Int64?).unwrap_or(0L),
-      ],
-    )
-    is Some(_) {
-    return false
-  }
-  let actor_id : Int64 = row.get_name("requested_by_user_id")
-  let repository_id : Int64 = row.get_name("repository_id")
-  let provider_id : Int64? = row.get_name("provider_id")
-  guard provider_id is Some(provider_id) else { return false }
-  let run_id : Int64 = row.get_name("run_id")
-  if tx.query_opt(
-      "SELECT 1 FROM pipeline_provider_job_group WHERE job_id=? AND provider_id=?",
-      params=[(row.get_name("job_id") : Int64), provider_id],
-    )
-    is None {
-    return false
-  }
-  guard tx.query_opt(
-      "SELECT r.id FROM pipeline_run r WHERE r.id = ? AND \{merge_check_execution_allowed}",
-      params=[run_id],
-    )
-    is Some(_) else {
-    return false
-  }
-  tx.query_opt(
-    "SELECT p.id FROM pipeline_provider p JOIN repository repo ON repo.id = ? JOIN \"user\" u ON u.id = ? LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = repo.team_id WHERE p.id = ? AND (p.repository_scope = 'all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id = p.id AND g.repository_id = repo.id)) AND p.revoked = 0 AND repo.ready = 1 AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin'))",
-    params=[repository_id, actor_id, provider_id],
-  )
-  is Some(_)
-}
+// Correlate authorization with one attempt. Keep the deployment and group
+// views inside EXISTS so that membership never multiplies result rows.
+let attempt_allowed : String =
+  $|(NOT EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=j.id)
+  $| OR EXISTS (SELECT 1 FROM pipeline_deployment_admission d WHERE d.job_id=j.id))
+  $|AND EXISTS (
+  $| SELECT 1 FROM pipeline_provider p JOIN "user" u ON u.id=r.requested_by_user_id
+  $| LEFT JOIN team_member tm ON tm.user_id=u.id AND tm.team_id=repo.team_id
+  $| WHERE p.id=a.provider_id AND p.revoked=0 AND repo.ready=1 AND u.status='active'
+  $| AND (u.is_site_admin=1 OR tm.role IN ('owner','admin'))
+  $| AND (p.repository_scope='all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id=p.id AND g.repository_id=repo.id))
+  $| AND (j.requires_containers=0 OR (p.mode='asg' AND json_extract(p.config_json,'$.execution_mode')='linux-ci'))
+  $|)
+  $|AND EXISTS (SELECT 1 FROM pipeline_provider_job_group g WHERE g.job_id=j.id AND g.provider_id=a.provider_id)
+  $|AND \{merge_check_execution_allowed}
+
+///|
+let attempt_from : String =
+  #|FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id
+  #|JOIN pipeline_run r ON r.id=j.run_id JOIN repository repo ON repo.id=r.repository_id
+
+///|
+/// Embed as a derived table with ?1 bound to the current time in milliseconds.
+/// Check authorized separately so a source reader can persist a revocation.
+pub let running_attempt_sql : String =
+  $|SELECT a.id, a.job_id, a.token_hash, a.execution_id, r.id AS run_id,
+  $| r.repository_id, r.commit_sha, repo.team_id, repo.name AS repo_name,
+  $| (r.cancel_requested=0 AND \{attempt_allowed}) AS authorized
+  $|\{attempt_from}
+  $|WHERE a.status='running' AND j.status='running' AND r.status='running'
+  $| AND a.cancel_at_ms IS NULL AND a.lease_until_ms>?1 AND a.deadline_ms>?1
 
 ///|
 async fn load_live_attempt(
@@ -183,7 +174,12 @@ async fn load_live_attempt(
     raise Conflict("attempt is completed or its lease expired")
   }
   let cancelled : Bool = row.get_name("cancel_requested")
-  if cancelled || !attempt_authorized(tx.reader(), row) {
+  if cancelled ||
+    tx.query_opt(
+      "SELECT a.id \{attempt_from} WHERE a.id=? AND \{attempt_allowed}",
+      params=[id],
+    )
+    is None {
     let _ = tx.execute(
       "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, ?) WHERE id = ?",
       params=[now, id],
