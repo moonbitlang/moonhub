@@ -105,24 +105,27 @@ test "reusable workflows reject moving refs cycles undeclared inputs and wrong t
 }
 
 ///|
-async test "CI required selects the six checks, Mooncakes validation, and pinned frontend callee" {
+async test "CI required selects release checks, the Windows bundle, and the pinned frontend callee" {
   let caller = @fs.read_file("../.github/workflows/ci.yml").text()
   let callee = @fs.read_file("../.github/workflows/frontend-checks.yml").text()
-  assert_eq(reusable_paths(caller, jobs=["required"]), [
-    ".github/workflows/frontend-checks.yml",
-  ])
+  let paths = reusable_paths(caller, jobs=["required"]) catch {
+    InvalidWorkflow(message) => fail(message)
+  }
+  assert_eq(paths, [".github/workflows/frontend-checks.yml"])
   let workflow = parse(caller, jobs=["required"], reusable={
     ".github/workflows/frontend-checks.yml": callee,
-  })
+  }) catch {
+    InvalidWorkflow(message) => fail(message)
+  }
   let required = workflow.jobs
     .iter()
     .find_first(job => job.id == "required")
     .unwrap()
-  assert_eq(required.needs.length(), 8)
+  assert_eq(required.needs.length(), 9)
   for
     name in [
       "self-check", "docker-ssh", "windows-runner", "macos-runner", "frontend", "build-deploy-regressions",
-      "mooncakes-version",
+      "mooncakes-version", "windows-runner-bundle",
     ] {
     assert_true(
       workflow.jobs.any(job => job.id == name || job.matrix_group == name),

@@ -83,13 +83,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Build production images
-        env:
-          MOONHUB_BUILD_RUNNER_IMAGE: ${{ inputs.update-runners && '1' || '0' }}
-          MOONHUB_USE_CN_MIRRORS: '0'
         run: |
           builder=$(docker buildx create --driver docker-container)
           trap 'docker buildx rm "$builder"' EXIT
-          bash deploy/build-production-images.sh "$builder"
+          MOONHUB_BUILD_RUNNER_IMAGE="${{ inputs.update-runners && '1' || '0' }}" \
+            MOONHUB_USE_CN_MIRRORS=0 bash deploy/build-production-images.sh "$builder"
       - name: Read runner MoonBit build pin
         run: |
           node <<'NODE'
@@ -109,14 +107,12 @@ jobs:
       - name: Exercise sudo and job-local Docker
         run: node scripts/linux-ci-smoke.cjs
       - name: Accept managed DinD images
-        env:
-          MOONHUB_MANAGED_REUSE_DEBIAN: ${{ inputs.update-runners && '1' || '0' }}
-          MOONHUB_USE_CN_MIRRORS: '0'
-        run: bash scripts/managed-images-ci.sh
-      - name: Verify Ubuntu and Debian runner tools
-        env:
-          MOONHUB_USE_CN_MIRRORS: '0'
         run: |
+          MOONHUB_MANAGED_REUSE_DEBIAN="${{ inputs.update-runners && '1' || '0' }}" \
+            MOONHUB_USE_CN_MIRRORS=0 bash scripts/managed-images-ci.sh
+      - name: Verify Ubuntu and Debian runner tools
+        run: |
+          export MOONHUB_USE_CN_MIRRORS=0
           docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
             --target environment -t moonhub-runner-tools:ubuntu .
           docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \

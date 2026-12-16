@@ -403,7 +403,7 @@ test('one approved job publishes tested images, verifies deployment and publishe
   assert.doesNotMatch(ci + development, /secrets\.(MOONCAKES_CREDENTIALS|RELEASE_APP_PRIVATE_KEY)|id-token: write/);
   assert.match(ci, /workflow_call:[\s\S]*jobs\.docker-ssh\.outputs\.image-artifact/);
   assert.match(ci, /Validate the tested Ubuntu runner bundles[\s\S]*package-linux-runner-release\.sh[\s\S]*Package tested release images[\s\S]*docker save[\s\S]*actions\/upload-artifact@[\s\S]*if-no-files-found: error/);
-  assert.match(ci, /MOONHUB_BUILD_RUNNER_IMAGE: \$\{\{ inputs\.update-runners && '1' \|\| '0' \}\}/);
+  assert.match(ci, /MOONHUB_BUILD_RUNNER_IMAGE=\"\$\{\{ inputs\.update-runners && '1' \|\| '0' \}\}\"/);
   assert.match(ci, /images=\(moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22\.04\)[\s\S]*if \[\[ "\$\{\{ inputs\.update-runners \}\}" == true \]\][\s\S]*images\+=\("moonhub-runner:\$\{GITHUB_SHA:0:12\}"\)[\s\S]*linux-runner-tools-smoke\.sh "\$\{images\[@\]\}"/);
   assert.doesNotMatch(ci, /runner-images\.tar\.gz/);
   for (const platform of ['windows', 'macos']) {
@@ -797,7 +797,7 @@ test('managed-image acceptance is path-triggered on PRs and included in the exis
   assert.match(workflow,/git diff --name-only "\$BASE_SHA" HEAD/);
   assert.match(workflow,/Dockerfile deploy\/ scripts\/ moonhub_runner\/ moonhub_runner_runtime\/ moonhub_runner_protocol\/ moonhub_shared\//);
   assert.match(workflow,/run: bash scripts\/managed-images-ci.sh/);
-  assert.match(ci,/name: Accept managed DinD images\n        env:\n          MOONHUB_MANAGED_REUSE_DEBIAN: \$\{\{ inputs\.update-runners && '1' \|\| '0' \}\}[\s\S]*?run: bash scripts\/managed-images-ci\.sh/);
+  assert.match(ci,/name: Accept managed DinD images\n        run: \|\n          MOONHUB_MANAGED_REUSE_DEBIAN=\"\$\{\{ inputs\.update-runners && '1' \|\| '0' \}\}\"[\s\S]*?bash scripts\/managed-images-ci\.sh/);
   for(const test of ['production-deploy-test.cjs','production-dind-test.cjs','production-managed-dind-test.cjs']) {
     assert.ok(development.includes('scripts/'+test));assert.ok(ci.includes('scripts/'+test));
   }
