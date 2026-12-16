@@ -50,6 +50,8 @@ try {
   const diffHead = git(['commit-tree', diffTree('fn b() { 3 }\n\n///|\nfn a() { 1 }\n'), '-p', diffBase, '-m', 'MoonDiff reordered declarations']);
   git(['update-ref', 'refs/heads/moondiff-base', diffBase]);
   git(['update-ref', 'refs/heads/moondiff-feature', diffHead]);
+  // Keep the review form independent of the structured diff test's open PR.
+  git(['update-ref', 'refs/heads/review-feature', diffHead]);
   git(['update-ref', 'refs/heads/workspace-base', diffBase]);
   git(['update-ref', 'refs/heads/workspace-feature', diffHead]);
   const singleTree = (files) => git(['mktree'], Object.entries(files).map(([name, value]) =>

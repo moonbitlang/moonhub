@@ -13,7 +13,9 @@ async function fillMarkdown(page: Page, selector: string, value: string) {
   const textarea = page.locator(selector);
   await textarea.evaluate(element => element.dispatchEvent(new Event('markdown-focus', { cancelable: true })));
   await expect(textarea).toHaveAttribute('data-markdown-source', 'easymde');
-  await textarea.evaluate((element, value) => (element.closest('.markdown-editor')!.querySelector('.CodeMirror') as any).CodeMirror.setValue(value), value);
+  const editor = textarea.locator('xpath=ancestor::*[@class="markdown-editor"]').locator('.CodeMirror');
+  await editor.evaluate((node: any, value) => node.CodeMirror.setValue(value), value);
+  await expect(textarea).toHaveValue(value);
 }
 
 test('Code aligns with its row and the clone menu stays inside the viewport', async ({ page }) => {
@@ -529,7 +531,7 @@ test('pull request creation and review use existing fields, versions and indepen
   await page.goto('/alice/demo/merge-requests/new');
   expect(await page.locator('.mr-branch-fields select').evaluateAll(fields => fields.map(field => field.getAttribute('name')))).toEqual(['target', 'source']);
   await page.getByLabel('Base branch', { exact: true }).selectOption('moondiff-base');
-  await page.getByLabel('Compare branch', { exact: true }).selectOption('moondiff-feature');
+  await page.getByLabel('Compare branch', { exact: true }).selectOption('review-feature');
   await page.getByLabel('Title', { exact: true }).fill('Repository UX review');
   await fillMarkdown(page, 'textarea[name=description]', 'Review !1 and #1 independently.');
   await page.getByLabel('Related issue number (optional)', { exact: true }).fill(issueNumber);
@@ -552,7 +554,11 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(page).toHaveURL(/tab=discussion&version=1#pr-checks$/);
   await expect(page.getByRole('region', { name: 'Checks', exact: true })).toBeVisible();
   await expect(page.locator('.mr-tabs .pr-tab-count')).toHaveText(['0', '1', '1']);
+  // The checks anchor already displays a composer. Wait for its replacement
+  // before editing so a late navigation cannot tear down the targeted editor.
   await page.getByRole('link', { name: /^Conversation/ }).click();
+  await expect(page).toHaveURL(/tab=discussion&version=1$/);
+  await expect(page.locator('html')).not.toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('.review-composer .CodeMirror')).toBeVisible();
   await fillMarkdown(page, '.mr-review-form textarea[name=body]', 'Draft review survives tab navigation');
   await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
