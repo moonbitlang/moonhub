@@ -142,7 +142,7 @@ async test "snapshot creation records immediate completion and concurrency cance
 
 ///|
 async test "run timing upgrade retains legacy NULLs and finishes active runs after repeated initialization" {
-  @test_support.with_ssh_test_db(pool => {
+  @test_support.with_ssh_test_db(fresh=true, pool => {
     let source = @test_support.single_job_workflow
     let (legacy, active) = pool.with_client(client => {
       client.with_transaction(tx => {

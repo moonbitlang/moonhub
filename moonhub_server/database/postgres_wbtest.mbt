@@ -180,7 +180,7 @@ async test "PostgreSQL read snapshot errors and cancellation return the only con
 ///|
 async test "PostgreSQL schema 68 through 70 upgrades run timing and initializes repeatedly" {
   for version in [68L, 69L, 70L] {
-    @test_support.with_ssh_test_db(db => {
+    @test_support.with_ssh_test_db(fresh=true, db => {
       db.with_client(client => {
         @test_support.revert_mirror_branch_schema(client)
         client.batch_execute(
@@ -227,7 +227,7 @@ async test "PostgreSQL schema 68 through 70 upgrades run timing and initializes 
 
 ///|
 async test "PostgreSQL upgrade schema 72 with pipeline queue indexes" {
-  @test_support.with_ssh_test_db(db => {
+  @test_support.with_ssh_test_db(fresh=true, db => {
     db.with_client(client => {
       @test_support.revert_mirror_branch_schema(client)
       client.batch_execute(
@@ -252,7 +252,7 @@ async test "PostgreSQL upgrade schema 72 with pipeline queue indexes" {
 
 ///|
 async test "PostgreSQL install commit indexes atomically from schema 73" {
-  @test_support.with_ssh_test_db(db => {
+  @test_support.with_ssh_test_db(fresh=true, db => {
     let catalog = "SELECT indexname::text AS name FROM pg_indexes WHERE schemaname=current_schema()"
     let sql = "SELECT name FROM (\{catalog}) AS indexes WHERE name IN ('merge_request_merged_sha','merge_revision_source_sha','pipeline_run_commit_workflow') ORDER BY name"
     let expected = [

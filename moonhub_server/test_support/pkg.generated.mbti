@@ -20,6 +20,8 @@ pub async fn merge_test_commit(String, String, String, String, preserve_files? :
 
 pub async fn mock_import_config(String, String) -> @repository.RepoImportConfig
 
+pub async fn[G] open_test_database(@async.TaskGroup[G], connections? : Int32, fresh? : Bool) -> @database.Database
+
 pub async fn ref_events(@database.Database, @repository.RepositoryScope) -> Array[RefEvent]
 
 pub async fn revert_merge_queue_schema(@database.DbClient) -> Unit
@@ -34,7 +36,7 @@ pub let single_job_workflow : String
 
 pub async fn structured_diff_fixture(String) -> (String, String)
 
-pub async fn[G] test_database_config(@async.TaskGroup[G]) -> String
+pub async fn[G] test_database_config(@async.TaskGroup[G], initialized? : Bool) -> String
 
 pub let test_mail_outbox_dir : String
 
@@ -48,7 +50,7 @@ pub async fn with_repository_test_data(async (@database.Database, String) -> Uni
 
 pub async fn with_runner_workspace(async (String, String, String) -> Unit) -> Unit
 
-pub async fn with_ssh_test_db(async (@database.Database) -> Unit, connections? : Int32) -> Unit
+pub async fn with_ssh_test_db(async (@database.Database) -> Unit, fresh? : Bool, connections? : Int32) -> Unit
 
 pub async fn workflow_commit(String, String, mode? : String) -> String
 

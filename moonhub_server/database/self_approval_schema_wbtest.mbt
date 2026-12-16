@@ -1,6 +1,6 @@
 ///|
 async test "baseline disables self approval and validates policy updates" {
-  @test_support.with_ssh_test_db(pool => {
+  @test_support.with_ssh_test_db(fresh=true, pool => {
     pool.with_client(client => {
       client.batch_execute(
         "INSERT INTO branch_rule (repository_id, branch, required_approvals) VALUES (1, 'main', 1); INSERT INTO branch_required_check (repository_id, branch, workflow_path) VALUES (1, 'main', '.github/workflows/check.yml');",

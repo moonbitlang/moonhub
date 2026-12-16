@@ -56,3 +56,35 @@ async test "write transactions roll back failures and allow the next transaction
     })
   })
 }
+
+///|
+async test "write coordination is shared on reopen and isolated across cloned databases" {
+  if @env.get_env_var("MOONHUB_TEST_CLONE_DATABASES") == Some("1") {
+    @async.with_task_group(group => {
+      let config = @test_support.test_database_config(group, initialized=true)
+      let first = open_configured_database(group, postgres_config=config)
+      defer first.close()
+      let reopened = open_configured_database(group, postgres_config=config)
+      defer reopened.close()
+      let second = @test_support.open_test_database(group)
+      defer second.close()
+      first.with_client(writer => {
+        writer.with_transaction(_ => {
+          reopened.with_client(other => {
+            let row = other.query_one(
+              "SELECT pg_try_advisory_xact_lock(6430126808) AS acquired",
+            )
+            assert_false(row.get_name("acquired"))
+          })
+          @async.with_timeout(5000, () => {
+            second.with_client(other => {
+              other.with_transaction(tx => {
+                assert_true(tx.query_all("SELECT id FROM team").is_empty())
+              })
+            })
+          })
+        })
+      })
+    })
+  }
+}

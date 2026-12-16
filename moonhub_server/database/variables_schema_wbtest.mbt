@@ -1,6 +1,6 @@
 ///|
 async test "baseline preserves repository variables and cascades deletion" {
-  @test_support.with_ssh_test_db(pool => {
+  @test_support.with_ssh_test_db(fresh=true, pool => {
     pool.with_client(client => {
       client.batch_execute(
         (

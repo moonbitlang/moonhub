@@ -70,7 +70,7 @@ async test "delegated tokens cap expiry and remain scoped when the repository is
 
 ///|
 async test "upgrade schema 68 without changing existing account tokens" {
-  @test_support.with_ssh_test_db(pool => {
+  @test_support.with_ssh_test_db(fresh=true, pool => {
     let alice = active_user_by_name(pool, "alice")
     let original = create_access_token(pool, alice, "existing", "read", 1)
     pool.with_client(client => {
@@ -89,7 +89,7 @@ async test "upgrade schema 68 without changing existing account tokens" {
 
 ///|
 async test "PostgreSQL schema 77 preserves credentials and authenticates under the write lock" {
-  @test_support.with_ssh_test_db(pool => {
+  @test_support.with_ssh_test_db(fresh=true, pool => {
     let alice = active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let columns =

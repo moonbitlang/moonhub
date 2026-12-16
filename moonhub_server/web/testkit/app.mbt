@@ -69,12 +69,8 @@ pub async fn[G] test_app_config(
   repo_root~ : String = test_repo_root,
   assets_root~ : String = test_assets_root,
 ) -> @moonback.Config {
-  let pool = @database.open_configured_database(
-    group,
-    postgres_config=@test_support.test_database_config(group),
-  )
+  let pool = @test_support.open_test_database(group)
   group.add_defer(() => pool.close())
-  @database.initialize_db(pool)
   @moonback.Config(custom=[
     @moonback.Config::custom(@web_context.config_db_pool, pool),
     @moonback.Config::custom(@web_context.config_root, repo_root),
@@ -222,16 +218,10 @@ pub async fn with_production_test_app(
   @test_support.database_test_slot.acquire()
   defer @test_support.database_test_slot.release()
   @async.with_task_group(group => {
-    let pool = @database.open_configured_database(
-      group,
-      postgres_config=@test_support.test_database_config(group),
-    ) catch {
+    let pool = @test_support.open_test_database(group) catch {
       err => abort("database open failed: \{(err : Error)}")
     }
     defer pool.close()
-    @database.initialize_db(pool) catch {
-      err => abort("database initialization failed: \{err}")
-    }
     reset_auth_test_data(pool) catch {
       err => abort("reset auth test data failed: \{err}")
     }

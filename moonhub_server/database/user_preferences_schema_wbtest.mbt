@@ -1,6 +1,6 @@
 ///|
 async test "baseline preserves display preferences and account timestamps" {
-  @test_support.with_ssh_test_db(pool => {
+  @test_support.with_ssh_test_db(fresh=true, pool => {
     pool.with_client(client => {
       client.batch_execute(
         "UPDATE \"user\" SET created_at='2024-01-02 03:04:05' WHERE id=1;",

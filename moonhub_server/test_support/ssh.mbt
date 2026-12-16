@@ -8,9 +8,59 @@ pub let test_ssh_public_key : String = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEB
 pub let database_test_slot : @async.Semaphore = @async.Semaphore(1)
 
 ///|
-/// Each fixture gets a private namespace. A private config file also lets child
-/// Git hooks and reopened connections join that namespace.
-pub async fn[G] test_database_config(group : @async.TaskGroup[G]) -> String {
+// Only scripts/start-test-postgres.sh opts in its own disposable cluster.
+let clone_databases : Bool = @env.get_env_var("MOONHUB_TEST_CLONE_DATABASES") ==
+  Some("1")
+
+///|
+// Serialize the first initialization across test binaries on the maintenance
+// database. CREATE DATABASE must use a separate, non-transactional connection.
+async fn ensure_template(
+  admin : @database.DbClient,
+  config : Map[String, Json],
+  dir : String,
+) -> Unit {
+  let ready = "SELECT datallowconn FROM pg_database WHERE datname='moonhub_fixture'"
+  if admin.query_opt(ready) is Some(row) &&
+    !(row.get_name("datallowconn") : Bool) {
+    return
+  }
+  admin.with_transaction(tx => {
+    if tx.query_opt(ready) is Some(row) {
+      guard !(row.get_name("datallowconn") : Bool) else {
+        fail("unexpected unsealed fixture database")
+      }
+      return
+    }
+    admin.batch_execute("CREATE DATABASE moonhub_fixture TEMPLATE template0")
+    errdefer @async.protect_from_cancel(() => {
+      admin.batch_execute("DROP DATABASE moonhub_fixture WITH (FORCE)")
+    })
+    let file = dir + "/template.json"
+    config["database"] = Json::string("moonhub_fixture")
+    @fs.write_file(file, Json::object(config).stringify(), permission=0o600)
+    @async.with_task_group(group => {
+      let db = @database.open_configured_database(
+        group,
+        postgres_config=file,
+        connections=1,
+      )
+      defer db.close()
+      @database.initialize_db(db)
+    })
+    admin.batch_execute(
+      "ALTER DATABASE moonhub_fixture ALLOW_CONNECTIONS false",
+    )
+  })
+}
+
+///|
+/// The private config follows child Git hooks and reopened connections.
+/// Raw configs default to empty namespaces for schema and migration tests.
+pub async fn[G] test_database_config(
+  group : @async.TaskGroup[G],
+  initialized~ : Bool = false,
+) -> String {
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(path) &&
     !path.is_empty() else {
     fail("set MOONHUB_TEST_POSTGRES_CONFIG to a disposable PostgreSQL database")
@@ -18,42 +68,82 @@ pub async fn[G] test_database_config(group : @async.TaskGroup[G]) -> String {
   guard @json.parse(@fs.read_file(path).text()) is Object(config) else {
     fail("invalid test database configuration")
   }
+  let dir = @fs.tmpdir(prefix="moonhub-db-test-")
+  group.add_defer(() => @fs.rmdir(dir, recursive=true))
   let admin = @database.open_configured_database(
     group,
     postgres_config=path,
-    connections=1,
+    connections=2,
   )
   defer admin.close()
-  let schema : String = admin.with_client(client => {
+  let name : String = admin.with_client(client => {
     let name : String = client
       .query_one(
-        "SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS schema",
+        "SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS name",
       )
-      .get_name("schema")
-    client.batch_execute("CREATE SCHEMA " + name)
-    name
-  })
-  group.add_defer(() => {
+      .get_name("name")
+    // Never register a DROP for a failed CREATE. Shield the gap between the
+    // server acknowledging creation and registering cleanup on the task group.
     @async.protect_from_cancel(() => {
-      @async.with_task_group(cleanup => {
-        let db = @database.open_configured_database(
-          cleanup,
-          postgres_config=path,
-          connections=1,
+      if clone_databases {
+        let template = if initialized {
+          ensure_template(client, config, dir)
+          "moonhub_fixture"
+        } else {
+          "template0"
+        }
+        client.batch_execute(
+          "CREATE DATABASE " + name + " TEMPLATE " + template,
         )
-        defer db.close()
-        db.with_client(client => {
-          client.batch_execute("DROP SCHEMA " + schema + " CASCADE")
+      } else {
+        client.batch_execute("CREATE SCHEMA " + name)
+      }
+      group.add_defer(() => {
+        @async.protect_from_cancel(() => {
+          @async.with_task_group(cleanup => {
+            let db = @database.open_configured_database(
+              cleanup,
+              postgres_config=path,
+              connections=1,
+            )
+            defer db.close()
+            db.with_client(client => {
+              if clone_databases {
+                client.batch_execute("DROP DATABASE " + name + " WITH (FORCE)")
+              } else {
+                client.batch_execute("DROP SCHEMA " + name + " CASCADE")
+              }
+            })
+          })
         })
       })
     })
+    name
   })
-  let dir = @fs.tmpdir(prefix="moonhub-db-test-")
-  group.add_defer(() => @fs.rmdir(dir, recursive=true))
-  config["schema"] = Json::string(schema)
+  config[if clone_databases { "database" } else { "schema" }] = Json::string(
+    name,
+  )
   let file = dir + "/postgres.json"
   @fs.write_file(file, Json::object(config).stringify(), permission=0o600)
   file
+}
+
+///|
+pub async fn[G] open_test_database(
+  group : @async.TaskGroup[G],
+  connections~ : Int32 = 8,
+  fresh~ : Bool = false,
+) -> @database.Database {
+  let pool = @database.open_configured_database(
+    group,
+    connections~,
+    postgres_config=test_database_config(group, initialized=!fresh),
+  )
+  errdefer pool.close()
+  if fresh || !clone_databases {
+    @database.initialize_db(pool)
+  }
+  pool
 }
 
 ///|
@@ -100,18 +190,14 @@ pub async fn revert_mirror_branch_schema(client : @database.DbClient) -> Unit {
 ///|
 pub async fn with_ssh_test_db(
   f : async (@database.Database) -> Unit,
+  fresh~ : Bool = false,
   connections~ : Int32 = 8,
 ) -> Unit {
   database_test_slot.acquire()
   defer database_test_slot.release()
   @async.with_task_group(group => {
-    let pool = @database.open_configured_database(
-      group,
-      connections~,
-      postgres_config=test_database_config(group),
-    )
+    let pool = open_test_database(group, connections~, fresh~)
     defer pool.close()
-    @database.initialize_db(pool)
     pool.with_client(client => {
       client.batch_execute(
         (

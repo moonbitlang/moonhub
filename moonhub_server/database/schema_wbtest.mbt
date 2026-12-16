@@ -31,7 +31,7 @@ async test "saved runner images follow resolved expanded job identities" {
 
 ///|
 async test "current schema initialization preserves data and schema" {
-  @test_support.with_ssh_test_db(pool => {
+  @test_support.with_ssh_test_db(fresh=true, pool => {
     pool.with_client(client => {
       client.batch_execute(
         (

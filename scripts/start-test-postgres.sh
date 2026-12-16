@@ -17,10 +17,12 @@ for ((attempt=1; attempt<=60; attempt++)); do
   sleep 1
 done
 MOONHUB_TEST_POSTGRES_PORT=$(docker port "$container" 5432/tcp | cut -d: -f2)
+export MOONHUB_TEST_CLONE_DATABASES=1
 export MOONHUB_TEST_POSTGRES_CONFIG="$temporary/postgres.json"
 printf '{"host":"127.0.0.1","port":%d,"user":"postgres","database":"moonhub","password":"fixture-password","tls":false}\n' \
   "$MOONHUB_TEST_POSTGRES_PORT" > "$MOONHUB_TEST_POSTGRES_CONFIG"
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  echo "MOONHUB_TEST_CLONE_DATABASES=1" >> "$GITHUB_ENV"
   echo "MOONHUB_TEST_POSTGRES_CONFIG=$MOONHUB_TEST_POSTGRES_CONFIG" >> "$GITHUB_ENV"
 fi

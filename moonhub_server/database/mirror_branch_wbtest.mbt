@@ -1,6 +1,6 @@
 ///|
 async test "PostgreSQL upgrades from schema 71 preserve full mirrors and schedule exact branch changes" {
-  @test_support.with_ssh_test_db(db => {
+  @test_support.with_ssh_test_db(fresh=true, db => {
     db.with_client(client => {
       @test_support.revert_mirror_branch_schema(client)
       // Ensure the migration replaces both functions on existing triggers.
