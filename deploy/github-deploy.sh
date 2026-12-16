@@ -52,6 +52,10 @@ fi
 apply_runner_release() {
   if [ -n "$runner_manifest" ]; then
     python3 deploy/production_runner_release.py apply "$revision" "$runner_manifest" || return 1
+    if [ -f "$pending" ]; then
+      printf 'Runner release remains pending after checkout verification: %s\n' "$pending" >&2
+      return 1
+    fi
     if ! verify_deployment "$@"; then
       printf 'Production health check failed after runner checkout verification.\n' >&2
       python3 deploy/production_runner_release.py recover "$revision" "$runner_manifest" || \
@@ -165,16 +169,13 @@ if $release && [[ -f "$receipt" ]] && read -r deployed batch < "$receipt" && [[ 
     [[ "$batch" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || exit 1
     deployed_images=("$batch")
   fi
-  if verify_deployment "${deployed_images[@]}"; then
+  # Bash 3 treats an empty array as unset under nounset.
+  if verify_deployment ${deployed_images[@]+"${deployed_images[@]}"}; then
     if [ -n "$runner_manifest" ]; then
       export MOONHUB_RUNNER_RELEASE_PREPARED=1
-      dind_manifest=$(./deploy/production.sh runner-release-manifest "${deployed_images[@]}")
+      dind_manifest=$(./deploy/production.sh runner-release-manifest ${deployed_images[@]+"${deployed_images[@]}"})
       python3 deploy/production_runner_release.py prepare "$revision" "$runner_manifest" --dind-manifest "$dind_manifest"
-      apply_runner_release "${deployed_images[@]}"
-      if [ -f "$pending" ]; then
-        printf 'Runner release remains pending after the previous deployment attempt: %s\n' "$pending" >&2
-        exit 1
-      fi
+      apply_runner_release ${deployed_images[@]+"${deployed_images[@]}"}
     fi
     printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
     exit 0

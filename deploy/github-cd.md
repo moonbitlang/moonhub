@@ -195,8 +195,9 @@ has its own version and registry validation. See the
 ## CI image batches
 
 The approved job loads the checksum-verified archive from Docker SSH and pushes
-five images with immutable `SHA-RUN_ID-RUN_ATTEMPT` tags across
-`moonhub-release/web`, `moonhub-release/controller` and `moonhub-release/runner`.
+the application image to `moonhub-release/web` with an immutable
+`SHA-RUN_ID-RUN_ATTEMPT` tag. A runner update adds the controller and three
+runner images in `moonhub-release/controller` and `moonhub-release/runner`.
 Ubuntu runner variants append `-ubuntu-22.04` or `-ubuntu-24.04`. Keep the
 scoped ECR permissions, immutable tags and digests needed for rollback.
 

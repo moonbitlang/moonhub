@@ -113,7 +113,7 @@ class RolloutTest(unittest.TestCase):
         pending = path / 'pending.json'
         receipt = path / f'{REVISION}-{MANIFEST}-{production.digest(production.canonical(settings))}.json'
         dind_manifest = path / 'dind-release.json'
-        dind_manifest.write_text(json.dumps({'source_sha': REVISION, 'variants': []}))
+        production.save(dind_manifest, {'source_sha': REVISION, 'variants': []})
         self_check = self
 
         def state(operation, **request):
@@ -211,6 +211,20 @@ class RolloutTest(unittest.TestCase):
                 production.rollout(settings, manifest, MANIFEST, path, dind_manifest)
                 self.assertEqual(set(operations), {'state', 'release-targets'})
             self.assertEqual(attempted, ['linux', 'windows', 'debian'])
+            if outcome == 'success':
+                production.save(dind_manifest, {'source_sha': REVISION, 'variants': [], 'image_set': '42-2'})
+                with self.assertRaisesRegex(RuntimeError, 'changed since checkout verification'):
+                    production.rollout(settings, manifest, MANIFEST, path)
+                self.assertFalse(pending.exists())
+                self.assertTrue(receipt.exists())
+                self.assertEqual(len(attempted), 3)
+                production.prepare(settings, manifest, MANIFEST, path, dind_manifest)
+                self.assertFalse(receipt.exists())
+                self.assertTrue(pending.exists())
+                production.rollout(settings, manifest, MANIFEST, path)
+                self.assertFalse(pending.exists())
+                self.assertTrue(receipt.exists())
+                self.assertEqual(attempted, ['linux', 'windows', 'debian'] * 2)
 
     def test_unacknowledged_asg_still_has_to_drain(self):
         row = dict(id='1', mode='asg', name='linux', config={'template_version': '7'}, revision='22', paused=1,
@@ -233,7 +247,7 @@ class RolloutTest(unittest.TestCase):
             production.save(journal, saved)
             production.restore(saved, {}, journal)
             state.assert_called_once_with('state', providers=[row])
-            self.assertFalse(journal.exists())
+            self.assertTrue(journal.exists(), 'keep recovery state until all receipts have been removed')
 
     def test_canary_rejects_wrong_worker_image_or_provider(self):
         canary = object.__new__(production.Canary)

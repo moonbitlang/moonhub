@@ -62,21 +62,21 @@ manual dispatch on `development`.
 `Self-check` selects Node 24, installs the exact MoonBit pin and runs
 `node scripts/self-check.cjs`. The script runs the checks, native tests and build
 with `--strip`, followed by storage, Docker and runner lifecycle integration
-tests. `Docker SSH` builds the Linux AMD64 Web/SSH, runner and controller images
-from the candidate's Git archive with the same Bake recipe as production. It
-loads those images into the CI runner's local Docker store, tests HTTP and Git
-SSH on the Web/SSH image, and checks the tools in the Debian runner image. It
-also checks the Ubuntu runner environments, including job-local Docker.
-The managed-image acceptance step tests all three real distribution images and
-reuses the Debian production image. Release archives contain five images: Web,
-Controller, Debian 12 Runner and Ubuntu 22.04/24.04 Runners.
+tests. `Docker SSH` builds the Linux AMD64 Web/SSH image from the candidate's
+Git archive with the same Bake recipe as production and tests HTTP and Git SSH.
+It also tests the Ubuntu runner environments, including job-local Docker.
+Managed-image acceptance tests all three distributions on every release. When a
+runner update is selected, the release archive includes the Web/SSH image, the
+controller and the three tested runner images. Application-only releases archive
+only Web/SSH and build the runner images for acceptance tests.
 The tested archive goes to the approved publishing job after `CI required`
 passes. See [CI image batches](../deploy/github-cd.md#ci-image-batches).
 
 `Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
 the Windows worker and legacy task image and verify shells, Actions, process
 cleanup and reusable container workers. Both matrix instances must pass the
-single Windows result in the aggregate gate. Application workflows such as
+single Windows result in the aggregate gate. A runner update also requires the
+checksum-verified Server 2025 bundle for AMI builds. Application workflows such as
 openseek TUI and Desktop run in their own MoonHub repository; the MoonHub
 required checks do not fetch or execute openseek source or build its C++ task
 environment. The generic build image and opt-in acceptance tools remain available
@@ -121,8 +121,9 @@ end-to-end scripts remain opt-in; these jobs do not invoke them.
 ## Release from development
 
 `Development required` protects changes to `development`. For production releases,
-`CI required` aggregates all six release checks and the Mooncakes module and
-skill checks before the `production` environment requests approval. The same
+`CI required` aggregates the release checks and the Mooncakes module and skill
+checks before the `production` environment requests approval. It also requires
+the Windows runner bundle when the release updates runners. The same
 workflow then publishes the tested images, deploys and verifies the SHA,
 publishes to Mooncakes, and publishes a GitHub Release for that commit. See the
 [CLI release, approval and retry commands](../deploy/github-cd.md#publish-from-the-cli).

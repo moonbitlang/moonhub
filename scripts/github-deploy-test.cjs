@@ -186,7 +186,8 @@ elif sys.argv[1] == 'recover':
 elif sys.argv[1] == 'apply':
     if os.environ.get('TEST_CANARY_FAIL') == '1':
         sys.exit('checkout failed')
-    pending.unlink(missing_ok=True)
+    if os.environ.get('TEST_PENDING_AFTER_APPLY') != '1':
+        pending.unlink(missing_ok=True)
 `);
     git('add', '.'); git('commit', '-qm', 'initial');
     run('git', ['clone', '-q', '--bare', source, remote]);
@@ -344,5 +345,13 @@ esac
     assert.match(result.stdout, /checkout failed/);
     assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
     assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nprepare-release\nrunner-release-manifest\nprepare\nupgrade\nstatus\napply\n');
+    const receipt = path.join(source, '.git', 'moonhub-verified-deployment');
+    for (const reuseWeb of [true, false]) {
+      if (!reuseWeb) fs.unlinkSync(receipt);
+      result = check(candidate, { ...runnerEnv, TEST_PENDING_AFTER_APPLY: '1' }, [], true, digest);
+      assert.notEqual(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /Runner release remains pending/);
+      assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
+    }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

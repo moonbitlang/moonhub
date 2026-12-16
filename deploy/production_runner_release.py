@@ -336,8 +336,6 @@ def restore(saved, pools, journal):
     if all(same(row, original) and not row['paused'] for row, original in zip(rows, before)):
         # Preflight can fail before the rollover owns any pause or binding.
         # Leave live capacity and running jobs alone in that case.
-        journal.unlink()
-        sync_dir(journal.parent)
         return
     state('pause', providers=rows)
     rows = state('state', providers=before)
@@ -352,24 +350,31 @@ def restore(saved, pools, journal):
             raise RuntimeError(f'Rollback settings do not match the journal: {journal}')
     await_applied(expected, pools, paused=1)
     state('resume', providers=expected)
-    journal.unlink()
-    sync_dir(journal.parent)
+
+
+def verified_receipts(directory, revision, manifest_sha, policy_sha):
+    # The SHA-only receipt was written by the previous rollout implementation.
+    receipt = directory / f'{revision}-{manifest_sha}-{policy_sha}.json'
+    legacy = directory / f'{revision}.json'
+    paths = [receipt] if receipt.exists() else []
+    if legacy.exists():
+        saved = json.loads(private_file(legacy).read_bytes())
+        if saved['manifest'] == manifest_sha and saved['deployment_policy'] == policy_sha:
+            paths.append(legacy)
+    return paths
 
 
 def recover(settings, manifest, manifest_sha, directory):
     journal = directory / 'pending.json'
-    receipt = directory / f'{manifest["revision"]}-{manifest_sha}-{digest(canonical(settings))}.json'
-    rollback_of = None
-    if not journal.exists() and receipt.exists():
-        saved_receipt = json.loads(private_file(receipt).read_bytes())
-        rollback_of = str(receipt)
-        saved_receipt['rollback'] = True
-        saved_receipt['rollback_of'] = rollback_of
-        save(journal, saved_receipt)
-    if not journal.exists():
+    policy_sha = digest(canonical(settings))
+    receipts = verified_receipts(directory, manifest['revision'], manifest_sha, policy_sha)
+    if journal.exists():
+        saved = json.loads(private_file(journal).read_bytes())
+    elif receipts:
+        saved = json.loads(private_file(receipts[0]).read_bytes())
+    else:
         return
-    saved = json.loads(private_file(journal).read_bytes())
-    if saved['manifest'] != manifest_sha or saved['deployment_policy'] != digest(canonical(settings)):
+    if saved['manifest'] != manifest_sha or saved['deployment_policy'] != policy_sha:
         raise RuntimeError(f'Runner release policy or manifest conflicts with {journal}')
     pools = configure_targets(settings, manifest)
     saved['rollback'] = True
@@ -380,52 +385,43 @@ def recover(settings, manifest, manifest_sha, directory):
         except (OSError, ValueError) as error:
             print(f'Could not initialize canary cancellation: {error}', file=sys.stderr, flush=True)
     restore(saved, {pool['name']: pool for pool in pools.values()}, journal)
-    if receipt.exists():
+    for receipt in receipts:
         receipt.unlink()
-        sync_dir(directory)
-    rollback_of = saved.get('rollback_of') or rollback_of
-    if rollback_of and Path(rollback_of).exists():
-        Path(rollback_of).unlink()
-        sync_dir(directory)
+    sync_dir(directory)
+    journal.unlink()
+    sync_dir(directory)
 
 
-def prepare(settings, manifest, manifest_sha, directory, dind_manifest_path=None):
+def prepare(settings, manifest, manifest_sha, directory, dind_manifest_path):
     pools = configure_targets(settings, manifest)
     policy_sha = digest(canonical(settings))
-    receipt = directory / f'{manifest["revision"]}-{manifest_sha}-{policy_sha}.json'
-    legacy_receipt = directory / f'{manifest["revision"]}.json'
     pending_path = directory / 'pending.json'
-    dind_manifest_sha = checksum(Path(dind_manifest_path)) if dind_manifest_path else ''
+    if not dind_manifest_path:
+        raise ValueError('Prepared DinD manifest is required for runner canary preparation')
+    dind_manifest_path = private_file(dind_manifest_path)
+    dind_data = dind_manifest_path.read_bytes()
+    dind_manifest_sha = digest(dind_data)
+    dind_manifest = json.loads(dind_data)
+    if dind_manifest.get('source_sha') != manifest['revision']:
+        raise RuntimeError('Prepared DinD images do not match the runner release SHA')
     if pending_path.exists():
         pending = json.loads(private_file(pending_path).read_bytes())
-        same_runner_release = pending['manifest'] == manifest_sha and pending['deployment_policy'] == policy_sha
-        if same_runner_release and (pending.get('rollback') or pending.get('dind_manifest_sha') != dind_manifest_sha):
-            recover(settings, manifest, manifest_sha, directory)
-        elif not same_runner_release:
+        if pending['manifest'] != manifest_sha or pending['deployment_policy'] != policy_sha:
             raise RuntimeError(f'Runner release policy or manifest conflicts with {pending_path}')
-    for path in (receipt, legacy_receipt, directory / 'pending.json'):
-        if not path.exists():
-            continue
-        saved = json.loads(private_file(path).read_bytes())
-        same_release = saved['manifest'] == manifest_sha and saved['deployment_policy'] == policy_sha
-        if path.name == 'pending.json' and same_release:
+        if not pending.get('rollback') and pending.get('dind_manifest_sha') == dind_manifest_sha:
             return
-        if path.name == 'pending.json' and not same_release:
-            pending_saved = Path(os.environ.get('MOONHUB_RUNNER_RELEASE_STATE', '/var/lib/moonhub-runner/releases')) / f'{saved["revision"]}-{saved["manifest"]}-{saved["deployment_policy"]}.json'
-            if pending_saved.exists() and saved.get('rollback'):
-                continue
-            raise RuntimeError(f'Runner release policy or manifest conflicts with {path}')
-        if same_release and path.name != 'pending.json':
-            return
+        recover(settings, manifest, manifest_sha, directory)
+    else:
+        receipts = verified_receipts(directory, manifest['revision'], manifest_sha, policy_sha)
+        if receipts:
+            saved = json.loads(private_file(receipts[0]).read_bytes())
+            if saved.get('dind_manifest_sha') == dind_manifest_sha:
+                return
+            recover(settings, manifest, manifest_sha, directory)
     canary = Canary(settings['canary'])
     canary.check_branch()
     canary.request('/runs')
     policy = json.loads(private_file(os.environ['MOONHUB_DIND_ENVIRONMENTS_FILE']).read_bytes())
-    if not dind_manifest_path:
-        raise ValueError('Prepared DinD manifest is required for runner canary preparation')
-    dind_manifest = json.loads(Path(dind_manifest_path).read_bytes())
-    if dind_manifest.get('source_sha') != manifest['revision']:
-        raise RuntimeError('Prepared DinD images do not match the runner release SHA')
     if not policy['environments'] or {item['name'] for item in policy['environments']} != set(settings['dind']):
         raise RuntimeError('Configure a canary for every release-managed DinD environment')
     dind_id = match(ID, policy['provider']['id'], 'DinD provider ID')
@@ -460,34 +456,33 @@ def rollout(settings, manifest, manifest_sha, directory, dind_manifest_path=None
     journal = directory / 'pending.json'
     policy_sha = digest(canonical(settings))
     receipt = directory / f'{manifest["revision"]}-{manifest_sha}-{policy_sha}.json'
-    legacy_receipt = directory / f'{manifest["revision"]}.json'
-    path = receipt if receipt.exists() else journal
-    if not receipt.exists() and legacy_receipt.exists():
-        legacy = json.loads(private_file(legacy_receipt).read_bytes())
-        if legacy['manifest'] == manifest_sha and legacy['deployment_policy'] == policy_sha:
-            path = legacy_receipt
+    path = journal
+    if not journal.exists():
+        receipts = verified_receipts(directory, manifest['revision'], manifest_sha, policy_sha)
+        if receipts:
+            path = receipts[0]
     saved = json.loads(private_file(path).read_bytes())
-    if saved['manifest'] != manifest_sha or saved['deployment_policy'] != digest(canonical(settings)):
+    if saved['manifest'] != manifest_sha or saved['deployment_policy'] != policy_sha:
         raise RuntimeError(f'Runner release policy or manifest conflicts with {path}')
+    if saved.get('rollback'):
+        raise RuntimeError(f'Runner rollback remains pending: {path}')
     before, after = saved['before'], saved['after']
-    if path == receipt:
+    dind_manifest_path = dind_manifest_path or saved.get('dind_manifest')
+    if path != journal:
+        if dind_manifest_path and saved.get('dind_manifest_sha') != checksum(private_file(dind_manifest_path)):
+            raise RuntimeError('Prepared DinD manifest changed since checkout verification. Retry the release to prepare it again.')
         for key, image in manifest['pools'].items():
             verify_ami(key, image, manifest['revision'])
         await_applied(after, by_name, paused=0)
-        dind_manifest_path = saved.get('dind_manifest') or dind_manifest_path
-        if dind_manifest_path and saved.get('dind_manifest_sha') != checksum(Path(dind_manifest_path)):
-            recover(settings, manifest, manifest_sha, directory)
-            return prepare(settings, manifest, manifest_sha, directory, dind_manifest_path)
         dind = dind_targets(settings, manifest['revision'], dind_manifest_path)
         check_targets(settings, pools, dind)
         if {target['name']: target['image'] for target in dind} != saved['dind_images']:
             raise RuntimeError('DinD images changed after the checkout canaries')
-        print(f'Runner release already verified: {receipt}', flush=True)
+        print(f'Runner release already verified: {path}', flush=True)
         return
 
     # A prior invocation may have stopped after switching the DB or dispatching
     # canaries. Only resume known states and cancel stale canaries before retrying.
-    dind_manifest_path = saved.get('dind_manifest') or dind_manifest_path
     rows = state('state', providers=before)
     changes = []
     for row, original, target in zip(rows, before, after):
@@ -497,6 +492,8 @@ def rollout(settings, manifest, manifest_sha, directory, dind_manifest_path=None
             raise RuntimeError(f'Runner configuration drifted since release preparation: {row["name"]}')
         changes.append(dict(row, paused=1, changes=target['config']))
     try:
+        if not dind_manifest_path or saved.get('dind_manifest_sha') != checksum(private_file(dind_manifest_path)):
+            raise RuntimeError('Prepared DinD manifest changed since runner release preparation')
         canary = Canary(settings['canary'])
         canary.cancel_many(saved['runs'])
         saved['runs'] = []

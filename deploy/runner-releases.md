@@ -14,10 +14,9 @@ The deploy creates numeric launch template versions cloned from the currently
 applied versions, changes the saved provider bindings and waits for controller
 acknowledgements and the corresponding ASG configuration. Each pool and managed
 DinD environment then runs a checkout on MoonHub. The deploy checks the actual
-attempt conclusion, provider ID, and EC2 AMI or Docker digest. Both
-`MOONHUB_DEPLOY_OK` must appear before publishing Mooncakes modules, the skill
-and the GitHub Release. Runner input changes also require
-`MOONHUB_RUNNERS_OK`.
+attempt conclusion, provider ID, and EC2 AMI or Docker digest. Publication to
+Mooncakes and GitHub requires `MOONHUB_DEPLOY_OK`. A runner update also requires
+`MOONHUB_RUNNERS_OK` after all canaries pass.
 
 The candidate job automatically selects runner changes from tracked build
 inputs. If only the external `RUNNER_RELEASE_POLICY` or its base AMIs changed,
@@ -219,7 +218,8 @@ The Web receipt and runner receipt are separate. An already verified Web
 revision is reused while a failed runner rollout retries. The root-private
 `MOONHUB_RUNNER_RELEASE_STATE` directory holds the runner journal and verified
 receipts. The journal records the old and new configuration revisions, template
-versions, AMIs and canary runs. A failed checkout rollout cancels its outstanding
+versions, AMIs and canary runs. The receipt is valid for the recorded DinD
+manifest checksum. A changed manifest requires a fresh canary run. A failed checkout rollout cancels its outstanding
 canaries, pauses the affected ASGs, drains attempts and reapplies their previous
 bindings. A failed Web health check after handoff also restores the ASG bindings
 and claim state. DinD retains its independently verified deployment. A recovery conflict
