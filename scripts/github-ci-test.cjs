@@ -686,8 +686,8 @@ test('Development Linux runs the complete native Server graph once with the rele
     assert.ok(packages.has('hackwaly/moonhub_server/' + pkg), pkg);
   }
   for (const workflow of [linux, ci]) {
-    assert.match(workflow, /MOONHUB_TEST_METRICS: '1'/);
-    assert.match(workflow, /if: always\(\) && env.MOONHUB_TEST_POSTGRES_CONTAINER != ''\s+run: bash scripts\/postgres-summary.sh/);
+    assert.match(workflow, /MOONHUB_TEST_METRICS=1 bash scripts\/start-test-postgres\.sh/);
+    assert.match(workflow, /if: always\(\)\s+run: bash scripts\/postgres-summary.sh/);
   }
 });
 
