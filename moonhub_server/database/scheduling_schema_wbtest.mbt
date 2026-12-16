@@ -27,6 +27,16 @@ async test "baseline defaults workflow scheduling columns" {
           .get_name("upper_id") : Int64),
         0L,
       )
+      assert_true(
+        client
+        .query_all("SELECT rule_snapshot::text FROM pipeline_schedule_config")
+        .is_empty(),
+      )
+      assert_true(
+        client
+        .query_all("SELECT allowed_rules::text FROM pipeline_schedule_retry")
+        .is_empty(),
+      )
       @test_support.revert_pipeline_scheduling_schema(client)
       client.batch_execute(
         (
@@ -43,7 +53,7 @@ async test "baseline defaults workflow scheduling columns" {
     initialize_db(pool)
     pool.with_client(client => {
       client.batch_execute(
-        "UPDATE pipeline_reconciliation SET after_id=3,upper_id=8; INSERT INTO pipeline_schedule_retry VALUES(1,42)",
+        "UPDATE pipeline_reconciliation SET after_id=3,upper_id=8; INSERT INTO pipeline_schedule_retry(repository_id,minute) VALUES(1,42)",
       )
     })
     initialize_db(pool)
@@ -56,8 +66,9 @@ async test "baseline defaults workflow scheduling columns" {
         database_schema_version,
       )
       let state = client.query_one(
-        "SELECT * FROM pipeline_reconciliation CROSS JOIN pipeline_schedule_config JOIN pipeline_schedule_retry USING(repository_id)",
+        "SELECT after_id,upper_id,polled_minute,minute,last_error,scan_revision, rule_snapshot IS NULL AND allowed_rules IS NULL AS unknown_rules FROM pipeline_reconciliation CROSS JOIN pipeline_schedule_config JOIN pipeline_schedule_retry USING(repository_id)",
       )
+      assert_true(state.get_name("unknown_rules"))
       assert_eq((state.get_name("after_id") : Int64), 3L)
       assert_eq((state.get_name("upper_id") : Int64), 8L)
       assert_eq((state.get_name("polled_minute") : Int64), 42L)

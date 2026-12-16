@@ -71,6 +71,13 @@ async fn reserve_concurrency(
   queue_max : Bool,
   now : Int64,
 ) -> Unit {
+  // Advance old FIFO waiters before considering this arrival.
+  ignore(
+    tx.execute(
+      "\{admit_concurrency} AND pending.repository_id=? AND pending.group_key=?",
+      params=[run.repository_id, key],
+    ),
+  )
   let existing = tx.query_all(
     "SELECT run_id,job_id,admitted FROM pipeline_concurrency_live WHERE repository_id=? AND group_key=? ORDER BY id",
     params=[run.repository_id, key],
@@ -140,13 +147,6 @@ async fn reserve_concurrency(
       )
     }
   }
-  // Advance old FIFO waiters before considering this arrival.
-  ignore(
-    tx.execute(
-      "\{admit_concurrency} AND pending.repository_id=? AND pending.group_key=?",
-      params=[run.repository_id, key],
-    ),
-  )
   let active = tx.query_opt(
       "SELECT id FROM pipeline_concurrency_live WHERE repository_id=? AND group_key=? AND admitted=1 LIMIT 1",
       params=[run.repository_id, key],
@@ -173,17 +173,12 @@ let admit_concurrency : String =
   #|    AND older.admitted=0 AND older.cancel_requested=0 AND older.id<pending.id)
 
 ///|
-// Reconsider only groups held by this run, after both job and workflow
-// completion are visible. Process one hop here. The rotating scan handles
-// further releases if a successor itself finishes without a worker.
-async fn advance_run_and_successors(
+async fn admit_successors(
   tx : @database.DbTransaction,
   run_id : Int64,
-  now : Int64,
-) -> Unit {
-  advance_run_jobs(tx, run_id, now)
-  finalize_run(tx, run_id, now)
-  let admitted = tx.query_all(
+) -> Array[Int64] {
+  tx
+  .query_all(
     (
       #|WITH admitted AS (
       $|\{admit_concurrency}
@@ -195,8 +190,30 @@ async fn advance_run_and_successors(
     ),
     params=[run_id],
   )
-  for row in admitted {
-    let next : Int64 = row.get_name("run_id")
+  .map(row => row.get_name("run_id"))
+}
+
+///|
+// Give existing waiters the released job slots before newly ready jobs
+// reserve them. Finalizing the workflow can release another slot.
+async fn advance_run_and_successors(
+  tx : @database.DbTransaction,
+  run_id : Int64,
+  now : Int64,
+) -> Unit {
+  let successors = admit_successors(tx, run_id)
+  advance_run_jobs(tx, run_id, now)
+  finalize_run(tx, run_id, now)
+  for next in admit_successors(tx, run_id) {
+    if !successors.contains(next) {
+      successors.push(next)
+    }
+  }
+  // The rotating scan handles further releases and overflow.
+  for i, next in successors {
+    if i >= 100 {
+      break
+    }
     advance_run_jobs(tx, next, now)
     finalize_run(tx, next, now)
   }

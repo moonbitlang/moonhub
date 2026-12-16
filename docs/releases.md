@@ -195,7 +195,10 @@ polls every 15 seconds and retries failed minutes within a five-minute window
 that includes the current minute. After a restart, only recorded failures
 can be retried from before startup. Minutes missed during downtime are skipped.
 Each retry checks current permissions, repository identity, default branch and
-workflow triggers. An exhausted error stays visible through idle scans until
+workflow triggers. Only [unchanged schedule rules](pipelines.md) can run for
+past minutes. Saving an enabled schedule again as the same manager preserves
+pending retries and their errors. Changing managers starts a fresh scan and
+clears pending retries. An exhausted error stays visible through idle scans until
 a later due workflow succeeds or a manager saves the schedule settings.
 Disabling schedules clears retries and stops future runs. Existing runs
 require explicit cancellation.

@@ -1,35 +1,152 @@
 ///|
+#derive(Eq, ToJson, FromJson)
+priv struct ScheduleRule {
+  path : String
+  cron : String
+  timezone : String
+}
+
+///|
+#derive(ToJson, FromJson)
+priv struct ScheduleSnapshot {
+  branch : String
+  rules : Array[ScheduleRule]
+}
+
+///|
+fn schedule_snapshot(raw : String?, branch : String) -> ScheduleSnapshot? raise {
+  guard raw is Some(raw) else { return None }
+  let saved : ScheduleSnapshot = @json.from_json(@json.parse(raw))
+  if saved.branch == branch {
+    Some(saved)
+  } else {
+    None
+  }
+}
+
+///|
+async fn read_schedule_rules(
+  pool : @database.Database,
+  root : String,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+  branch : String,
+  previous : ScheduleSnapshot?,
+) -> (ScheduleSnapshot, Array[(ScheduleRule, @workflow.Schedule)], Bool) {
+  let (reader, dir) = @repository.open_repository_read(
+    pool,
+    root,
+    Some(actor),
+    scope,
+  )
+  defer reader.close()
+  let sha = @gitops.branch_sha(dir, branch)
+  let output = @gitops.merge_git(dir, ["ls-tree", sha, ".github/workflows/"])
+  let paths = @domain.split_lines(output)
+    .iter()
+    .filter_map(line => line.split_once("\t").map(p => p.1.to_owned()))
+    .filter(p => p.has_suffix(".yml") || p.has_suffix(".yaml"))
+    .collect()
+  guard paths.length() <= 64 else {
+    raise @domain.BadRequest(message="too many scheduled workflows")
+  }
+  let rules = []
+  let parsed = []
+  let mut failed = false
+  for path in paths {
+    try {
+      let source = read_workflow_source(dir, sha, path)
+      for schedule in @workflow.triggers(source).schedules {
+        let rule : ScheduleRule = {
+          path,
+          cron: schedule.cron,
+          timezone: schedule.timezone,
+        }
+        rules.push(rule)
+        parsed.push((rule, schedule))
+      }
+    } catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => {
+        failed = true
+        if previous is Some(saved) {
+          rules.append(saved.rules.filter(rule => rule.path == path))
+        }
+      }
+    }
+  }
+  ({ branch, rules, }, parsed, failed)
+}
+
+///|
 pub async fn set_scheduled_runs(
   pool : @database.Database,
+  root : String,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   enabled : Bool,
   now_ms~ : Int64 = @env.now().reinterpret_as_int64(),
 ) -> Unit {
   let scope = @runtime.require_run_author(pool, actor, repo)
-  let previous_minute = now_ms / 60000L - 1L
+  let minute = now_ms / 60000L
+  let baseline = if enabled {
+    try {
+      let branch : String = pool.with_client(c => {
+        c
+        .query_one("SELECT default_branch FROM repository WHERE id=?", params=[
+          scope.id,
+        ])
+        .get_name("default_branch")
+      })
+      let (snapshot, _, _) = read_schedule_rules(
+        pool,
+        root,
+        actor,
+        scope,
+        branch,
+        None,
+      )
+      ToJson::to_json(snapshot).stringify()
+    } catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => ""
+    }
+  } else {
+    ""
+  }
   pool.with_client(c => {
     c.with_transaction(tx => {
-      ignore(
-        tx.execute(
-          (
-            #|INSERT INTO pipeline_schedule_config(repository_id,actor_id,enabled,polled_minute)
-            #|VALUES(?,?,?,?) ON CONFLICT(repository_id) DO UPDATE SET
-            #|actor_id=excluded.actor_id,enabled=excluded.enabled,last_error='',last_scan_ms=0,
-            #|scan_revision=pipeline_schedule_config.scan_revision+1,
-            #|polled_minute=CASE WHEN pipeline_schedule_config.enabled<>excluded.enabled
-            #|  OR pipeline_schedule_config.actor_id<>excluded.actor_id
-            #|  THEN excluded.polled_minute ELSE pipeline_schedule_config.polled_minute END
+      let changed = tx.execute(
+        (
+          #|INSERT INTO pipeline_schedule_config(repository_id,actor_id,enabled,polled_minute,rule_snapshot)
+          #|VALUES(?,?,?,?,NULLIF(?,'')::jsonb) ON CONFLICT(repository_id) DO UPDATE SET
+          #|actor_id=excluded.actor_id,enabled=excluded.enabled,last_error='',last_scan_ms=0,
+          #|scan_revision=pipeline_schedule_config.scan_revision+1,
+          #|polled_minute=excluded.polled_minute,rule_snapshot=excluded.rule_snapshot
+          #|WHERE pipeline_schedule_config.enabled<>excluded.enabled
+          #|  OR pipeline_schedule_config.actor_id<>excluded.actor_id
+        ),
+        params=[scope.id, actor.id, enabled, minute - 1L, baseline],
+      )
+      if changed == 1 {
+        ignore(
+          tx.execute(
+            "DELETE FROM pipeline_schedule_retry WHERE repository_id=?",
+            params=[scope.id],
           ),
-          params=[scope.id, actor.id, enabled, previous_minute],
-        ),
-      )
-      ignore(
-        tx.execute(
-          "DELETE FROM pipeline_schedule_retry WHERE repository_id=?",
-          params=[scope.id],
-        ),
-      )
+        )
+      } else {
+        // The upsert locked the unchanged configuration. Only clear exhausted errors.
+        ignore(
+          tx.execute(
+            (
+              #|UPDATE pipeline_schedule_config SET last_error='' WHERE repository_id=?
+              #|AND NOT EXISTS (SELECT 1 FROM pipeline_schedule_retry WHERE repository_id=? AND minute>=?)
+            ),
+            params=[scope.id, scope.id, minute - schedule_lookback_minutes + 1L],
+          ),
+        )
+      }
     })
   })
 }
@@ -69,7 +186,8 @@ pub async fn run_due_schedules(
   let rows = pool.with_client(c => {
     c.query_all(
       (
-        #|SELECT s.*,r.default_branch,r.name,t.name_key owner,u.name_key actor
+        #|SELECT s.repository_id,s.actor_id,s.polled_minute,s.scan_revision,s.last_error,
+        #|  s.rule_snapshot::text AS saved_rules,r.default_branch,r.name,t.name_key owner,u.name_key actor
         #|FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id
         #|JOIN team t ON t.id=r.team_id JOIN "user" u ON u.id=s.actor_id
         #|WHERE s.enabled=1 AND r.ready=1 AND (s.polled_minute<?
@@ -90,14 +208,22 @@ pub async fn run_due_schedules(
     let revision : Int64 = row.get_name("scan_revision")
     // A retry can predate this process, but minutes between that failure
     // and startup were never scanned. Keep the set sparse.
-    let minutes = pool.with_client(c => {
-      c
-      .query_all(
-        "SELECT minute FROM pipeline_schedule_retry WHERE repository_id=? AND minute BETWEEN ? AND ? ORDER BY minute",
+    let branch : String = row.get_name("default_branch")
+    let previous = schedule_snapshot(row.get_name("saved_rules"), branch)
+    let mut latest = previous
+    let allowed : Map[Int64, ScheduleSnapshot?] = Map([])
+    let minutes : Array[Int64] = []
+    let retries = pool.with_client(c => {
+      c.query_all(
+        "SELECT minute,allowed_rules::text AS rules FROM pipeline_schedule_retry WHERE repository_id=? AND minute BETWEEN ? AND ? ORDER BY minute",
         params=[id, earliest, Int64::min(polled, minute)],
       )
-      .map(r => (r.get_name("minute") : Int64))
     })
+    for retry in retries {
+      let due : Int64 = retry.get_name("minute")
+      minutes.push(due)
+      allowed[due] = schedule_snapshot(retry.get_name("rules"), branch)
+    }
     let first = if polled < 0L {
       minute
     } else {
@@ -105,72 +231,61 @@ pub async fn run_due_schedules(
     }
     for due = first; due <= minute; due = due + 1L {
       minutes.push(due)
+      allowed[due] = previous
     }
     guard !minutes.is_empty() else { continue }
     let mut scan_failed = false
     let failures : Array[Int64] = []
-    let workflows : Array[(String, Int64)] = []
+    let matches : Map[Int64, Map[String, Array[ScheduleRule]]] = Map([])
+    let unknown = minutes.any(due => due < minute && allowed[due] is None)
     try {
       let actor = @identity.active_user_by_name(pool, row.get_name("actor"))
       let scope = @runtime.require_run_author(pool, actor, repo)
       guard actor.id == actor_id && scope.id == id else {
         raise @domain.NotFound(message="scheduled repository has changed")
       }
-      let branch : String = row.get_name("default_branch")
-      {
-        let (reader, dir) = @repository.open_repository_read(
-          pool,
-          root,
-          Some(actor),
-          scope,
+      let (snapshot, parsed, partial) = read_schedule_rules(
+        pool, root, actor, scope, branch, previous,
+      )
+      latest = Some(snapshot)
+      scan_failed = partial
+      // Only a fresh current minute can adopt newly discovered rules.
+      if minute > polled || allowed.get(minute) is Some(None) {
+        allowed[minute] = latest
+      }
+      for (rule, schedule) in parsed {
+        let (due_minutes, invalid) = matching_schedule_minutes(
+          [schedule],
+          minutes,
         )
-        defer reader.close()
-        let sha = @gitops.branch_sha(dir, branch)
-        let output = @gitops.merge_git(dir, [
-          "ls-tree", sha, ".github/workflows/",
-        ])
-        let paths = @domain.split_lines(output)
-          .iter()
-          .filter_map(line => line.split_once("\t").map(p => p.1.to_owned()))
-          .filter(p => p.has_suffix(".yml") || p.has_suffix(".yaml"))
-          .collect()
-        guard paths.length() <= 64 else {
-          raise @domain.BadRequest(message="too many scheduled workflows")
-        }
-        for path in paths {
-          try {
-            let source = read_workflow_source(dir, sha, path)
-            let triggers = @workflow.triggers(source)
-            let (matches, invalid_timezone) = matching_schedule_minutes(
-              triggers.schedules,
-              minutes,
-            )
-            scan_failed = scan_failed || invalid_timezone
-            for due in matches {
-              workflows.push((path, due))
-            }
-          } catch {
-            err if @async.is_being_cancelled() => raise err
-            _ => scan_failed = true
+        scan_failed = scan_failed || invalid
+        for due in due_minutes {
+          guard allowed[due] is Some(saved) && saved.rules.contains(rule) else {
+            continue
           }
+          let paths = matches.get_or_init(due, () => Map([]))
+          paths.get_or_init(rule.path, () => []).push(rule)
         }
       }
-      workflows.sort_by((a, b) => a.1.compare(b.1))
-      for (path, due) in workflows {
-        ignore(
-          create_run_event(
-            pool,
-            root,
-            actor,
-            scope,
-            branch,
-            path,
-            scheduled_minute=due,
-            schedule_revision=revision,
-          ),
-        ) catch {
-          err if @async.is_being_cancelled() => raise err
-          _ => if !failures.contains(due) { failures.push(due) }
+      for due in minutes {
+        guard matches.get(due) is Some(paths) else { continue }
+        for path, rules in paths {
+          ignore(
+            create_run_event(
+              pool,
+              root,
+              actor,
+              scope,
+              branch,
+              path,
+              scheduled_minute=due,
+              schedule_revision=revision,
+              schedule_rules=rules,
+            ),
+          ) catch {
+            err if @async.is_being_cancelled() => raise err
+            _ => if !failures.contains(due) { failures.push(due) }
+          }
         }
       }
     } catch {
@@ -178,9 +293,9 @@ pub async fn run_due_schedules(
       _ => scan_failed = true
     }
     let retry = if scan_failed { minutes } else { failures }
-    let error : String = if !retry.is_empty() {
+    let error : String = if unknown || !retry.is_empty() {
       "One or more scheduled workflows could not run. Check workflow validation and runner access."
-    } else if workflows.is_empty() {
+    } else if matches.is_empty() {
       row.get_name("last_error")
     } else {
       ""
@@ -193,7 +308,7 @@ pub async fn run_due_schedules(
         guard tx.execute(
             (
               #|UPDATE pipeline_schedule_config SET polled_minute=GREATEST(polled_minute,?),
-              #|last_scan_ms=?,last_error=?,scan_revision=scan_revision+1
+              #|last_scan_ms=?,last_error=?,rule_snapshot=NULLIF(?,'')::jsonb,scan_revision=scan_revision+1
               #|WHERE repository_id=? AND enabled=1 AND actor_id=? AND scan_revision=?
               #|AND EXISTS (SELECT 1 FROM repository r JOIN team t ON t.id=r.team_id
               #|  WHERE r.id=pipeline_schedule_config.repository_id AND r.ready=1 AND t.name_key=? AND r.name=?)
@@ -202,6 +317,7 @@ pub async fn run_due_schedules(
               minute,
               now_ms,
               error,
+              latest.map(s => ToJson::to_json(s).stringify()).unwrap_or(""),
               id,
               actor_id,
               revision,
@@ -221,24 +337,20 @@ pub async fn run_due_schedules(
         for due in retry {
           ignore(
             tx.execute(
-              "INSERT INTO pipeline_schedule_retry(repository_id,minute) VALUES(?,?)",
-              params=[id, due],
+              "INSERT INTO pipeline_schedule_retry(repository_id,minute,allowed_rules) VALUES(?,?,NULLIF(?,'')::jsonb)",
+              params=[
+                id,
+                due,
+                allowed[due]
+                .map(s => ToJson::to_json(s).stringify())
+                .unwrap_or(""),
+              ],
             ),
           )
         }
       })
     })
   }
-}
-
-///|
-async fn schedules_due(
-  schedules : Array[@workflow.Schedule],
-  now_ms : Int64,
-) -> Bool {
-  let minute = now_ms / 60000L
-  let (matches, _) = matching_schedule_minutes(schedules, [minute])
-  !matches.is_empty()
 }
 
 ///|

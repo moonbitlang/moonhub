@@ -172,7 +172,7 @@ pub async fn revert_pipeline_scheduling_schema(
   client.batch_execute(
     (
       #|DROP TABLE pipeline_schedule_retry, pipeline_reconciliation;
-      #|ALTER TABLE pipeline_schedule_config DROP COLUMN scan_revision, DROP COLUMN last_scan_ms;
+      #|ALTER TABLE pipeline_schedule_config DROP COLUMN rule_snapshot, DROP COLUMN scan_revision, DROP COLUMN last_scan_ms;
     ),
   )
 }

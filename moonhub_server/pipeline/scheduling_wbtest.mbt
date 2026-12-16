@@ -645,3 +645,44 @@ async test "lease worker recovers waiting work after restart without a claim" {
     workflow="concurrency: shared\n" + @test_support.single_job_workflow,
   )
 }
+
+///|
+async test "a waiting job takes the released group before a newly unlocked dependency" {
+  let source =
+    #|on: workflow_dispatch
+    #|jobs:
+    #|  a:
+    #|    concurrency: shared
+    #|    runs-on: [self-hosted, linux]
+    #|    steps:
+    #|      - run: echo a
+    #|  b:
+    #|    concurrency: shared
+    #|    runs-on: [self-hosted, linux]
+    #|    steps:
+    #|      - run: echo b
+    #|  c:
+    #|    needs: a
+    #|    concurrency: shared
+    #|    runs-on: [self-hosted, linux]
+    #|    steps:
+    #|      - run: echo c
+  with_protocol_fixture(
+    (c, _, _, _, _, _) => {
+      for i, key in ["a", "b", "c"] {
+        let secret = ["c", "d", "e"][i].repeat(64)
+        let assignment = c.runtime
+          .claim(
+            provider_secret,
+            claim_request(id=(i + 1).to_string(), secret~),
+          )
+          .unwrap()
+        assert_eq(assignment.job.id, key)
+        let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        ignore(c.runtime.start(id, secret, 1))
+        ignore(c.runtime.complete(id, secret, completion()))
+      }
+    },
+    workflow=source,
+  )
+}

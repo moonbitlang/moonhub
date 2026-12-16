@@ -1093,3 +1093,12 @@ The schedule worker checks the latest five minutes, including the current
 minute, for due ticks it has yet to scan. This lets a delayed repository batch
 pick up a tick after the minute rolls over. Enabling schedules starts the scan
 in the minute they were enabled.
+
+When schedules are enabled, the worker records the default branch, workflow
+path, cron expression and time zone (UTC by default) for each rule. A delayed
+scan or retry can run a past minute only if the same rule was recorded for
+that minute and still matches. Changes to steps or other files take effect
+from the latest default-branch commit. If the repository is unavailable,
+the worker uses the last confirmed rules for that branch. Without a known
+baseline it skips historical minutes, reports the error and still evaluates
+the current minute.

@@ -26,7 +26,7 @@ async test "scheduled snapshots are opt in use UTC default branch and deduplicat
     let when = 1794463200000L
     run_due_schedules(pool, root, now_ms=when)
     assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
-    set_scheduled_runs(pool, actor, protocol_repo, true, now_ms=when)
+    set_scheduled_runs(pool, root, actor, protocol_repo, true, now_ms=when)
     run_due_schedules(pool, root, now_ms=when)
     run_due_schedules(pool, root, now_ms=when)
     let runs = @runtime.list_runs(pool, actor, protocol_repo)
@@ -49,7 +49,7 @@ async test "scheduled snapshots are opt in use UTC default branch and deduplicat
       inputs={ "version": "1.2.3" },
     )
     assert_eq(manual.display_title, "Release 1.2.3 by @alice")
-    set_scheduled_runs(pool, actor, protocol_repo, false)
+    set_scheduled_runs(pool, root, actor, protocol_repo, false)
     run_due_schedules(pool, root, now_ms=when + 86400000L)
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
   })
@@ -81,12 +81,12 @@ async test "scheduled repository batches pick up the due minute after rollover" 
           @test_support.single_job_workflow,
         ),
       )
-      set_scheduled_runs(pool, alice, repo, true, now_ms=when - 60000L)
+      set_scheduled_runs(pool, root, alice, repo, true, now_ms=when - 60000L)
     }
-    set_scheduled_runs(pool, alice, protocol_repo, true, now_ms=when)
     pool.with_client(c => {
       ignore(c.execute("UPDATE repository SET default_branch='pipeline'"))
     })
+    set_scheduled_runs(pool, root, alice, protocol_repo, true, now_ms=when)
     run_due_schedules(pool, root, now_ms=when)
     assert_true(@runtime.list_runs(pool, alice, protocol_repo).is_empty())
     run_due_schedules(pool, root, now_ms=when + 60000L)
@@ -106,7 +106,7 @@ async test "scheduled repository batches pick up the due minute after rollover" 
 async test "a scheduled tick cannot dispatch to a replacement repository after transfer" {
   @test_support.with_repository_test_data((pool, root) => {
     let alice = @identity.active_user_by_name(pool, "alice")
-    set_scheduled_runs(pool, alice, protocol_repo, true)
+    set_scheduled_runs(pool, root, alice, protocol_repo, true)
     let stale = @runtime.require_run_author(pool, alice, protocol_repo)
     let target = @repository.transfer_repository(
       pool,
@@ -120,7 +120,7 @@ async test "a scheduled tick cannot dispatch to a replacement repository after t
     @repository.create_managed_repository(
       pool, root, protocol_repo, "private", false,
     )
-    set_scheduled_runs(pool, alice, protocol_repo, true)
+    set_scheduled_runs(pool, root, alice, protocol_repo, true)
     let workflow = ".github/workflows/build.yml"
     ignore(
       @test_support.workflow_commit(
@@ -309,7 +309,7 @@ async fn with_failed_scan(
         c.execute("UPDATE repository SET default_branch='pipeline' WHERE id=1"),
       )
     })
-    set_scheduled_runs(pool, actor, protocol_repo, true, now_ms=daily_due)
+    set_scheduled_runs(pool, root, actor, protocol_repo, true, now_ms=daily_due)
     run_due_schedules(pool, root + "/unavailable", now_ms=daily_due)
     let error = scheduled_runs_status(pool, actor, protocol_repo).1
     assert_false(error.is_empty())
@@ -360,7 +360,7 @@ async test "expired schedule failure survives idle scans until a later due succe
     }
     assert_true(
       pool.with_client(c => {
-        c.query_all("SELECT * FROM pipeline_schedule_retry").is_empty()
+        c.query_all("SELECT minute FROM pipeline_schedule_retry").is_empty()
       }),
     )
     run_due_schedules(pool, root, now_ms=daily_due + 86400000L)
@@ -394,6 +394,7 @@ async test "schedule retries respect revoked access and reconfiguration" {
     })
     set_scheduled_runs(
       pool,
+      root,
       actor,
       protocol_repo,
       false,
@@ -403,6 +404,7 @@ async test "schedule retries respect revoked access and reconfiguration" {
     run_due_schedules(pool, root, now_ms=daily_due + 75000L)
     set_scheduled_runs(
       pool,
+      root,
       actor,
       protocol_repo,
       true,
@@ -417,9 +419,7 @@ async test "schedule retries respect revoked access and reconfiguration" {
 async test "schedule retries load current triggers on the current default branch" {
   with_failed_scan((pool, root, actor) => {
     let dir = protocol_repo.git_dir(root)
-    let sha = @test_support.workflow_commit(
-      dir, @test_support.single_job_workflow,
-    )
+    let sha = @test_support.workflow_commit(dir, daily_workflow)
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/changed", sha]))
     ignore(@test_support.workflow_commit(dir, daily_workflow))
     pool.with_client(c => {
@@ -506,4 +506,244 @@ async test "PostgreSQL only retries the failed tick when another minute commits"
     },
     source=daily_workflow.replace(old="0 6", new="* 6"),
   )
+}
+
+///|
+async test "saving enabled schedules retains the retry and uses updated steps" {
+  with_failed_scan((pool, root, actor) => {
+    let error = scheduled_runs_status(pool, actor, protocol_repo).1
+    let sha = @test_support.workflow_commit(
+      protocol_repo.git_dir(root),
+      daily_workflow
+      .replace(old="echo due", new="echo changed")
+      .replace(old="jobs:", new="      timezone: UTC\njobs:"),
+    )
+    set_scheduled_runs(
+      pool,
+      root,
+      actor,
+      protocol_repo,
+      true,
+      now_ms=daily_due + 60000L,
+    )
+    assert_eq(scheduled_runs_status(pool, actor, protocol_repo).1, error)
+    pool.with_client(c => {
+      let row = c.query_one(
+        "SELECT scan_revision,polled_minute FROM pipeline_schedule_config",
+      )
+      assert_eq((row.get_name("scan_revision") : Int64), 1L)
+      assert_eq((row.get_name("polled_minute") : Int64), daily_due / 60000L)
+    })
+    run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+    run_due_schedules(pool, root, now_ms=daily_due + 75000L)
+    let runs = @runtime.list_runs(pool, actor, protocol_repo)
+    assert_eq(runs.length(), 1)
+    assert_eq(runs[0].commit_sha, sha)
+  })
+}
+
+///|
+async test "changing schedule manager discards pending minutes" {
+  with_failed_scan((pool, root, actor) => {
+    let admin = @identity.active_user_by_name(pool, "admin")
+    set_scheduled_runs(
+      pool,
+      root,
+      admin,
+      protocol_repo,
+      true,
+      now_ms=daily_due + 60000L,
+    )
+    run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+    assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+    assert_true(scheduled_runs_status(pool, admin, protocol_repo).1.is_empty())
+  })
+}
+
+///|
+async test "a new matching cron timezone or path cannot recover an old minute" {
+  for
+    source in [
+      daily_workflow.replace(old="0 6", new="0 *"),
+      daily_workflow.replace(old="jobs:", new="      timezone: Etc/UTC\njobs:"),
+    ] {
+    with_failed_scan((pool, root, actor) => {
+      let dir = protocol_repo.git_dir(root)
+      ignore(
+        filter_test_commit(dir, "", "pipeline", [
+          (".github/workflows/build.yml", source),
+          (".github/workflows/new.yml", daily_workflow),
+        ]),
+      )
+      run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+      assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+    })
+  }
+}
+
+///|
+async test "only unchanged matching rules recover their original minutes" {
+  let source = daily_workflow.replace(
+    old="jobs:",
+    new="    - cron: '1 6 * * *'\njobs:",
+  )
+  with_failed_scan(
+    (pool, root, actor) => {
+      run_due_schedules(pool, root + "/missing", now_ms=daily_due + 60000L)
+      let sha = @test_support.workflow_commit(
+        protocol_repo.git_dir(root),
+        source.replace(old="1 6", new="1 *"),
+      )
+      run_due_schedules(pool, root, now_ms=daily_due + 120000L)
+      let runs = @runtime.list_runs(pool, actor, protocol_repo)
+      assert_eq(runs.length(), 1)
+      assert_eq(runs[0].commit_sha, sha)
+      pool.with_client(c => {
+        assert_eq(
+          (
+            c
+            .query_one("SELECT minute FROM pipeline_schedule_tick")
+            .get_name("minute") : Int64),
+          daily_due / 60000L,
+        )
+      })
+    },
+    source~,
+  )
+}
+
+///|
+async test "unknown schedule history skips missed ticks while current rules run" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    ignore(
+      @test_support.workflow_commit(
+        protocol_repo.git_dir(root),
+        daily_workflow.replace(old="0 6", new="* 6"),
+      ),
+    )
+    pool.with_client(c => {
+      ignore(
+        c.execute("UPDATE repository SET default_branch='pipeline' WHERE id=1"),
+      )
+    })
+    set_scheduled_runs(
+      pool,
+      root + "/missing",
+      actor,
+      protocol_repo,
+      true,
+      now_ms=daily_due,
+    )
+    run_due_schedules(pool, root + "/missing", now_ms=daily_due)
+    run_due_schedules(pool, root, now_ms=daily_due + 120000L)
+    pool.with_client(c => {
+      assert_eq(
+        (
+          c
+          .query_one("SELECT minute FROM pipeline_schedule_tick")
+          .get_name("minute") : Int64),
+        daily_due / 60000L + 2L,
+      )
+    })
+    assert_false(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
+    set_scheduled_runs(
+      pool,
+      root,
+      actor,
+      protocol_repo,
+      true,
+      now_ms=daily_due + 120000L,
+    )
+    assert_true(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
+  })
+}
+
+///|
+async test "delayed polling respects a confirmed empty baseline" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let dir = protocol_repo.git_dir(root)
+    ignore(
+      @test_support.workflow_commit(dir, @test_support.single_job_workflow),
+    )
+    pool.with_client(c => {
+      ignore(
+        c.execute("UPDATE repository SET default_branch='pipeline' WHERE id=1"),
+      )
+    })
+    set_scheduled_runs(pool, root, actor, protocol_repo, true, now_ms=daily_due)
+    ignore(@test_support.workflow_commit(dir, daily_workflow))
+    set_scheduled_runs(
+      pool,
+      root,
+      actor,
+      protocol_repo,
+      true,
+      now_ms=daily_due + 60000L,
+    )
+    run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+    assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+    assert_true(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
+  })
+}
+
+///|
+async test "partial parsing retains prior rules only for unreadable workflows" {
+  with_failed_scan((pool, root, actor) => {
+    let dir = protocol_repo.git_dir(root)
+    let path = ".github/workflows/build.yml"
+    let other = ".github/workflows/other.yml"
+    ignore(
+      filter_test_commit(dir, "", "pipeline", [
+        (path, "on: ["),
+        (other, @test_support.single_job_workflow),
+      ]),
+    )
+    run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+    ignore(
+      filter_test_commit(dir, "", "pipeline", [
+        (path, daily_workflow),
+        (other, daily_workflow),
+      ]),
+    )
+    run_due_schedules(pool, root, now_ms=daily_due + 120000L)
+    let runs = @runtime.list_runs(pool, actor, protocol_repo)
+    assert_eq(runs.length(), 1)
+    assert_eq(runs[0].workflow_path, path)
+  })
+}
+
+///|
+async test "locked schedule snapshot rejects another rule matching the same minute" {
+  with_failed_scan((pool, root, actor) => {
+    let path = ".github/workflows/build.yml"
+    ignore(
+      @test_support.workflow_commit(
+        protocol_repo.git_dir(root),
+        daily_workflow.replace(old="0 6", new="0 *"),
+      ),
+    )
+    let scope = @runtime.require_run_author(pool, actor, protocol_repo)
+    try
+      create_run_event(
+        pool,
+        root,
+        actor,
+        scope,
+        "pipeline",
+        path,
+        scheduled_minute=daily_due / 60000L,
+        schedule_revision=1L,
+        schedule_rules=[{ path, cron: "0 6 * * *", timezone: "UTC", }],
+      )
+    catch {
+      @domain.BadRequest(message~) =>
+        assert_true(message.contains("schedule changed"))
+      err => raise err
+    } noraise {
+      _ => fail("a newly matching rule replaced the scanned rule")
+    }
+    assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+  })
 }

@@ -78,6 +78,7 @@ async fn create_run_event(
   jobs~ : Array[String] = [],
   runner_group~ : String? = None,
   scheduled_minute~ : Int64 = -1L,
+  schedule_rules~ : Array[ScheduleRule] = [],
   schedule_revision~ : Int64 = 0L,
 ) -> @runtime.Run {
   let repo = scope.repo
@@ -151,7 +152,15 @@ async fn create_run_event(
       )
     }
     if scheduled_minute >= 0L {
-      guard schedules_due(triggers.schedules, scheduled_minute * 60000L) else {
+      let retained = triggers.schedules.filter(schedule => {
+        schedule_rules.contains({
+          path: workflow_path,
+          cron: schedule.cron,
+          timezone: schedule.timezone,
+        })
+      })
+      let (matches, _) = matching_schedule_minutes(retained, [scheduled_minute])
+      guard !matches.is_empty() else {
         raise @domain.BadRequest(
           message="workflow schedule changed before snapshot",
         )

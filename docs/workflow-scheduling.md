@@ -9,19 +9,23 @@ independent browser-correctness job, with the original workflow concurrency.
 ## Workflow concurrency
 
 Workflow-level and job-level `concurrency` accept a string group or a mapping
-with `group`, `cancel-in-progress` and optional `queue: max`. The latter is a boolean or a boolean expression;
-omission defaults to false. Groups are case-insensitive and repository-scoped,
+with `group`, `cancel-in-progress` and optional `queue: max`. The cancellation
+flag accepts a boolean or a boolean expression and defaults to false.
+Groups are case-insensitive and repository-scoped,
 including when multiple workflow files intentionally use the same group.
 
 The coordinator saves admission in `pipeline_concurrency_slot`; the historical
 `pipeline_run_schedule` query is preserved as a view. Workflow admission happens
 in the snapshot transaction; job admission happens after its dependencies and
-condition pass, and after its workflow is admitted. Each group has one admitted run and at most one pending
-run. New arrivals cancel and replace the previous pending run. With
+condition pass, and after its workflow is admitted. By default each group has
+one admitted run and at most one pending run.
+While the slot is occupied, new arrivals replace the previous pending run. With
 `cancel-in-progress: true`, the admitted run is cancelled too. Its slot remains
 occupied until active attempts complete or their leases expire, so a replacement
 cannot overlap an execution still being fenced. With false, the admitted run is
-allowed to finish. Pending work is admitted transactionally on the next claim.
+allowed to finish. When a job finishes, the oldest eligible waiter takes its slot
+before newly unlocked jobs can request it. Workflow completion releases
+the workflow slot in the same transaction.
 No ownership or pending state is kept only in process memory.
 
 Groups may use captured `github.workflow`, `github.ref`, `github.repository`,
