@@ -32,6 +32,7 @@ async fn ensure_template(
       }
       return
     }
+    let started = @env.now()
     admin.batch_execute("CREATE DATABASE moonhub_fixture TEMPLATE template0")
     errdefer @async.protect_from_cancel(() => {
       admin.batch_execute("DROP DATABASE moonhub_fixture WITH (FORCE)")
@@ -51,6 +52,14 @@ async fn ensure_template(
     admin.batch_execute(
       "ALTER DATABASE moonhub_fixture ALLOW_CONNECTIONS false",
     )
+    if @env.get_env_var("MOONHUB_TEST_POSTGRES_CONTAINER") is Some(_) {
+      ignore(
+        admin.execute(
+          "INSERT INTO fixture_times(scenario,elapsed_ms) VALUES ('Template initialization',?)",
+          params=[(@env.now() - started).reinterpret_as_int64()],
+        ),
+      )
+    }
   })
 }
 

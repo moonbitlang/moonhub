@@ -92,15 +92,14 @@ jobs:
         run: moon -C moonhub_server build --target native --strip --deny-warn cmd/moonhub-diff-worker
       - name: Build server executable for process-backed Web tests
         run: moon -C moonhub_server build --target native --strip --deny-warn .
-      - name: Start PostgreSQL for isolated test schemas
+      - name: Start PostgreSQL for isolated test databases
+        env:
+          MOONHUB_TEST_METRICS: '1'
         run: |
           npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
           bash scripts/start-test-postgres.sh
-      - name: Test core Linux packages
-        run: |
-          moon -C moonhub_server test --target native --strip --deny-warn \
-            repository database collaboration gitops diff/compute pipeline/workflow web/context web/views/auth
-          moon -C moonhub_shared test --target native --strip --deny-warn filelock
+      - name: Test shared file locking
+        run: moon -C moonhub_shared test --target native --strip --deny-warn filelock
       - name: Test CI and tooling scripts
         run: |
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
@@ -108,8 +107,6 @@ jobs:
             scripts/development-ci-changes-test.cjs \
             scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \
             scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
-      - name: Test pipeline scheduling
-        run: moon -C moonhub_server test --target native --strip --deny-warn pipeline pipeline/runtime
       - name: Install action runtime test dependencies
         run: npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
       - name: Test managed runner environments
@@ -117,33 +114,22 @@ jobs:
           moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform runner
           moon -C moonhub_runner build --target native --strip --deny-warn cmd/moonhub-runner
           node scripts/managed-runner-smoke.cjs --environments
-      - name: Test implicit checkout and Git tree history
-        run: |
-          moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner --filter 'implicit checkout*'
-          moon -C moonhub_server test --target native --strip --deny-warn gitops --filter 'tree history*'
-      - name: Test repository and pipeline Web routes
-        run: |
-          node --test moonhub_runner_runtime/runner/actions/dependencies.test.mjs
-          moon -C moonhub_server test --target native --strip --deny-warn \
-            web/views/repositories web/views/pipelines web/pipeline_api/source_lfs_wbtest.mbt web/mcp
-      - name: Test Git over HTTPS
-        run: |
-          moon -C moonhub_server build --target native --strip --deny-warn .
-          moon -C moonhub_server test --target native --strip --deny-warn web/git_http
-      - name: Test REST adapters and application composition
+      - name: Test implicit checkout
+        run: moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner --filter 'implicit checkout*'
+      - name: Test action dependencies
+        run: node --test moonhub_runner_runtime/runner/actions/dependencies.test.mjs
+      - name: Test full native Server suite
         env:
           MOONHUB_RELEASE_GH: '1'
-        run: |
-          moon -C moonhub_server test --target native --strip --deny-warn \
-            web/api/common web/api/native web/api/github web
+        run: node scripts/test-module.cjs moonhub_server
       - name: Test native CLI workflow
         run: |
           moon -C moonhub build --target native --strip --deny-warn cmd/moonhub
           moon -C moonhub test --target native --strip --deny-warn -p hackwaly/moonhub/cli
-          node scripts/test-module.cjs moonhub_server
           node scripts/cli-smoke.cjs --repository-only
-      - name: Test merge request Web routes
-        run: moon -C moonhub_server test --target native --strip --deny-warn web/views/merge_requests
+      - name: Report PostgreSQL performance
+        if: always() && env.MOONHUB_TEST_POSTGRES_CONTAINER != ''
+        run: bash scripts/postgres-summary.sh
 
   postgres:
     name: Development PostgreSQL 18 tests
@@ -177,6 +163,7 @@ jobs:
       - name: Test PostgreSQL backend
         env:
           MOONHUB_TEST_POSTGRES_VERSION: '18'
+          MOONHUB_TEST_METRICS: '1'
         run: bash scripts/postgres-backend-test.sh
       - name: Test deployment recovery
         run: node --test scripts/deploy-script-test.cjs

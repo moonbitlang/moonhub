@@ -149,7 +149,7 @@ async fn with_artifact_http(
 
 ///|
 async test "artifact HTTP mounts validate credentials Twirp fields and Azure block operations" {
-  with_artifact_http((port, c, _, _, a, lease) => {
+  with_artifact_http((port, c, pool, _, a, lease) => {
     let id = @protocol.parse_decimal(a.attempt_id).unwrap()
     let execution = "e".repeat(32)
     ignore(c.runtime.start(id, lease, 1, execution_id=execution))
@@ -202,26 +202,33 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
         fail("missing upload URL")
       }
       let path = url.strip_prefix(origin).unwrap().to_owned()
-      let upload = client.put(path + "&comp=block&blockid=YQ%3D%3D", b"archive")
-      assert_eq(upload.code, 201)
-      ignore(client.read_all())
-      let entries : Array[String] = ["<Latest>YQ==</Latest>"]
-      for i = 1; i < 256; i = i + 1 {
-        let block = "part" + i.to_string()
-        let staged = client.put(path + "&comp=block&blockid=" + block, b"x")
-        assert_eq(staged.code, 201)
+      @test_support.measure_transfer(pool, archive=false, chunks => {
+        let upload = client.put(
+          path + "&comp=block&blockid=YQ%3D%3D",
+          b"archive",
+        )
+        assert_eq(upload.code, 201)
         ignore(client.read_all())
-        entries.push("<Latest>" + block + "</Latest>")
-      }
-      let commit = client.put(
-        path + "&comp=blocklist",
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>" +
-        entries.join("") +
-        "</BlockList>",
-      )
-      assert_eq(commit.code, 201)
-      assert_true(commit.headers.get("etag") is Some(_))
-      ignore(client.read_all())
+        chunks.val += 1L
+        let entries : Array[String] = ["<Latest>YQ==</Latest>"]
+        for i = 1; i < 256; i = i + 1 {
+          let block = "part" + i.to_string()
+          let staged = client.put(path + "&comp=block&blockid=" + block, b"x")
+          assert_eq(staged.code, 201)
+          ignore(client.read_all())
+          chunks.val += 1L
+          entries.push("<Latest>" + block + "</Latest>")
+        }
+        let commit = client.put(
+          path + "&comp=blocklist",
+          "<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>" +
+          entries.join("") +
+          "</BlockList>",
+        )
+        assert_eq(commit.code, 201)
+        assert_true(commit.headers.get("etag") is Some(_))
+        ignore(client.read_all())
+      })
       let oversized = client.put(path + "&comp=blocklist", " ".repeat(65537))
       assert_eq(oversized.code, 413)
       ignore(client.read_all())

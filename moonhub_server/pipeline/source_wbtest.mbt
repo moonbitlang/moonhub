@@ -586,8 +586,11 @@ async test "implicit archive streams repeated files beyond the bundle download l
     ).unwrap()
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     let mut size = 0L
-    coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
-      size += bytes.length().to_int64()
+    @test_support.measure_transfer(pool, archive=true, chunks => {
+      coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
+        chunks.val += 1L
+        size += bytes.length().to_int64()
+      })
     })
     assert_true(size > @protocol.max_source_bytes)
   })

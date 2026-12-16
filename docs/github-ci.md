@@ -19,19 +19,33 @@ protected merge.
 `development` is the default branch. PRs run `Development required` on GitHub-hosted
 Ubuntu 24.04 with the production MoonBit pin from `deploy/base.Dockerfile`. It checks
 MoonBit warnings, formatting, generated interfaces, package boundaries, the Wasm CLI,
-browser asset compilation, TypeScript and CI scripts. It also runs selected native
-tests for repositories, the pipeline protocol, parsing and scheduling, runner
-platform logic, implicit checkout, Git tree history, authentication and key Web routes.
-The native and GitHub REST adapters, common HTTP mechanisms and Web application
-composition tests run after the native executable is built, including the
-explicitly enabled real `gh` Release smoke test.
-The gate also requires Playwright coverage for repository navigation. Web tests
-use built browser assets, and the repository and merge request route tests use
-the native diff worker. A new run for the same PR cancels its earlier run.
+browser asset compilation, TypeScript and CI scripts. The `Test full native Server suite`
+step runs `node scripts/test-module.cjs moonhub_server` once after building browser
+assets, the native executable and the diff worker. It selects every native Server
+package, including repository, database, collaboration, Git, pipeline, REST and
+Web route tests. `MOONHUB_RELEASE_GH=1` enables the real `gh` Release smoke.
+The workflow regression checks the former individual selections against Moon's
+native package graph. Shared file locking, runner platform and implicit checkout,
+action dependencies and native CLI integration retain separate checks.
+Playwright covers repository navigation. A new run for the same PR cancels its
+earlier run.
 
 Linux, frontend and deployment tests use disposable PostgreSQL 16 instances.
-Each test gets a separate schema. The focused PostgreSQL job also runs the
-migration, authentication and concurrency regressions on PostgreSQL 18.
+The focused PostgreSQL job runs migration, authentication and concurrency
+regressions on PostgreSQL 18. Ordinary MoonBit fixtures clone a job-local
+database initialized once by the first fixture. Migration tests initialize
+empty databases. External PostgreSQL configurations and JavaScript fixtures
+use separate schemas. See the [write lock audit](postgres-write-locks.md).
+
+Development Linux targets 25 minutes with its existing 60-minute job timeout.
+The disposable Linux, PostgreSQL 18 and release self-check clusters enable
+`pg_stat_statements` and sample lock waiters once per second. Job summaries
+show aggregate calls excluding utility statements, lock acquisitions, sampled
+waits and template timing. Check the eviction count before interpreting totals.
+The full suite records transfer timings and counters for the 65 MiB archive and
+256-block upload. Archive checks include two setup reads. Upload counts include
+the block-list commit and lock counts include heartbeat renewals. Raw SQL,
+parameters and credentials stay out of the report.
 
 Development CI starts with `Detect changed areas`. Linux, PostgreSQL, frontend and
 managed-image jobs run only when their source areas changed. A `moon.mod` version-only

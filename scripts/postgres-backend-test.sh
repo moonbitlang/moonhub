@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ -z "${MOONHUB_TEST_POSTGRES_CONFIG:-}" ]]; then
-  trap 'if [[ -n "${container:-}" ]]; then docker stop "$container" >/dev/null; fi; if [[ -n "${temporary:-}" ]]; then rm -f "$temporary/postgres.json"; rmdir "$temporary"; fi' EXIT
+  cleanup_postgres() {
+    local status=$?
+    if [[ -n "${MOONHUB_TEST_POSTGRES_CONTAINER:-}" ]]; then
+      bash scripts/postgres-summary.sh || status=1
+    fi
+    if [[ -n "${container:-}" ]]; then docker stop "$container" >/dev/null; fi
+    if [[ -n "${temporary:-}" ]]; then rm -f "$temporary/postgres.json"; rmdir "$temporary"; fi
+    exit "$status"
+  }
+  trap cleanup_postgres EXIT
   source scripts/start-test-postgres.sh
 fi
 moon -C moonhub_server test --strip --deny-warn database

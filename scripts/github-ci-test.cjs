@@ -662,8 +662,33 @@ test('native CLI CI tests only native packages in each module', () => {
   const nativeStep = development.match(/      - name: Test native CLI workflow\n        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(nativeStep);
   assert.match(nativeStep, /moon -C moonhub test --target native --strip --deny-warn -p hackwaly\/moonhub\/cli\n/);
-  assert.match(nativeStep, /node scripts\/test-module\.cjs moonhub_server\n/);
+  assert.match(nativeStep, /node scripts\/cli-smoke\.cjs --repository-only/);
   assert.doesNotMatch(nativeStep, /-p hackwaly\/moonhub(?:_server)?\n/);
+});
+
+test('Development Linux runs the complete native Server graph once with the release smoke enabled', () => {
+  const linux = development.match(/^  linux:\n([\s\S]*?)(?=^  postgres:)/m)[1];
+  assert.equal(linux.match(/node scripts\/test-module\.cjs moonhub_server/g)?.length, 1);
+  assert.doesNotMatch(linux, /moon -C moonhub_server test/);
+  assert.match(linux, /name: Test full native Server suite\s+env:\s+MOONHUB_RELEASE_GH: '1'\s+run: node scripts\/test-module\.cjs moonhub_server/);
+  for (const command of ['npm run build --prefix js', 'cmd/moonhub-diff-worker',
+    'moon -C moonhub_server build --target native --strip --deny-warn .',
+    'scripts/start-test-postgres.sh', 'moonhub_shared test --target native --strip --deny-warn filelock',
+    'runner --filter \'implicit checkout*\'', 'runner/actions/dependencies.test.mjs']) {
+    assert.ok(linux.includes(command) && linux.indexOf(command) < linux.indexOf('Test full native Server suite'), command);
+  }
+  const { nativePackageSelectors } = require('./self-check.cjs');
+  const packages = new Set(nativePackageSelectors(root, 'moonhub_server'));
+  for (const pkg of ['repository', 'database', 'collaboration', 'gitops', 'diff/compute',
+    'pipeline/workflow', 'pipeline', 'pipeline/runtime', 'web/context', 'web/views/auth',
+    'web/views/repositories', 'web/views/pipelines', 'web/pipeline_api', 'web/mcp', 'web/git_http',
+    'web/api/common', 'web/api/native', 'web/api/github', 'web', 'web/views/merge_requests']) {
+    assert.ok(packages.has('hackwaly/moonhub_server/' + pkg), pkg);
+  }
+  for (const workflow of [linux, ci]) {
+    assert.match(workflow, /MOONHUB_TEST_METRICS: '1'/);
+    assert.match(workflow, /if: always\(\) && env.MOONHUB_TEST_POSTGRES_CONTAINER != ''\s+run: bash scripts\/postgres-summary.sh/);
+  }
 });
 
 test('Development CI tests PostgreSQL 18 once and keeps deployment recovery in that job', () => {

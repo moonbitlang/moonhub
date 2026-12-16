@@ -7,6 +7,7 @@ import {
   "moonbitlang/async",
   "moonbitlang/async/semaphore",
   "moonbitlang/async/socket",
+  "moonbitlang/core/ref",
 }
 
 // Values
@@ -15,6 +16,8 @@ pub async fn assert_foreign_keys_valid(@database.Database) -> Unit
 pub async fn create_oidc_config(String, String) -> Unit
 
 pub let database_test_slot : @semaphore.Semaphore
+
+pub async fn measure_transfer(@database.Database, archive~ : Bool, async (@ref.Ref[Int64]) -> Unit) -> Unit
 
 pub async fn merge_test_commit(String, String, String, String, preserve_files? : Bool) -> String
 

@@ -6,16 +6,39 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 temporary=$(mktemp -d)
 chmod 700 "$temporary"
-# Concurrent DROP SCHEMA CASCADE operations lock entire test schemas at once.
+options=(-c max_locks_per_transaction=512)
+if [[ "${GITHUB_ACTIONS:-}" == true && "${MOONHUB_TEST_METRICS:-}" == 1 ]]; then
+  options+=(-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=150000
+    -c pg_stat_statements.track_utility=off -c pg_stat_statements.save=off)
+fi
 container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
   --env POSTGRES_PASSWORD=fixture-password --env POSTGRES_DB=moonhub \
   "postgres:${MOONHUB_TEST_POSTGRES_VERSION:-16}-alpine" \
-  -c max_locks_per_transaction=512)
+  "${options[@]}")
 for ((attempt=1; attempt<=60; attempt++)); do
   if docker exec "$container" pg_isready -h 127.0.0.1 -d moonhub -U postgres >/dev/null; then break; fi
   if ((attempt == 60)); then echo "PostgreSQL startup timed out" >&2; exit 1; fi
   sleep 1
 done
+if [[ "${GITHUB_ACTIONS:-}" == true && "${MOONHUB_TEST_METRICS:-}" == 1 ]]; then
+  export MOONHUB_TEST_POSTGRES_CONTAINER="$container"
+  docker exec -i "$container" psql -Xq -v ON_ERROR_STOP=1 -U postgres moonhub <<'SQL'
+CREATE EXTENSION pg_stat_statements;
+CREATE UNLOGGED TABLE fixture_times (scenario text, elapsed_ms bigint, chunks bigint, calls bigint, checks bigint, locks bigint);
+CREATE UNLOGGED TABLE wait_samples (waiting bigint, advisory bigint);
+SQL
+  # Keep the sampler inside the disposable container across workflow steps.
+  docker exec -i "$container" sh -c 'cat > /tmp/sample.sql' <<'SQL'
+INSERT INTO wait_samples
+SELECT count(*), count(*) FILTER (WHERE wait_event='advisory')
+FROM pg_stat_activity WHERE wait_event_type='Lock'
+\watch 1
+SQL
+  docker exec -d "$container" psql -Xq -v ON_ERROR_STOP=1 -U postgres moonhub -f /tmp/sample.sql
+  if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    echo "MOONHUB_TEST_POSTGRES_CONTAINER=$container" >> "$GITHUB_ENV"
+  fi
+fi
 MOONHUB_TEST_POSTGRES_PORT=$(docker port "$container" 5432/tcp | cut -d: -f2)
 export MOONHUB_TEST_CLONE_DATABASES=1
 export MOONHUB_TEST_POSTGRES_CONFIG="$temporary/postgres.json"

@@ -51,12 +51,17 @@ jobs:
           const actual = execFileSync('moonc', ['-v'], { encoding: 'utf8' }).trim();
           assert.equal(actual.split(/\s/)[0], `v${process.env.MOONBIT_VERSION}`, actual);
           NODE
-      - name: Start PostgreSQL for isolated test schemas
+      - name: Start PostgreSQL for isolated test databases
+        env:
+          MOONHUB_TEST_METRICS: '1'
         run: |
           npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
           bash scripts/start-test-postgres.sh
       - name: Build and test MoonHub
         run: node scripts/self-check.cjs
+      - name: Report PostgreSQL performance
+        if: always() && env.MOONHUB_TEST_POSTGRES_CONTAINER != ''
+        run: bash scripts/postgres-summary.sh
 
   docker-ssh:
     name: Docker SSH
