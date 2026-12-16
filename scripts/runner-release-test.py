@@ -50,8 +50,10 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertIn('docker inspect --type image --format', json.dumps(build))
                 self.assertIn(config_id, json.dumps(build))
                 self.assertIn('docker login --username AWS', commands[2])
-                self.assertIn(f'docker pull {reference}', commands[3])
-                self.assertEqual(commands[4], f'docker logout {ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com')
+                self.assertIn('DOCKER_CONFIG=$docker_config', commands[2])
+                self.assertIn("trap 'rm -rf --", commands[2])
+                self.assertIn(f'docker pull {reference}', commands[2])
+                self.assertIn(f'docker logout {ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com', commands[2])
 
     def test_linux_base_task_image_rejects_invalid_immutable_reference(self):
         image = dict(LINUX, base_task_image='runner@sha256:' + 'z' * 64)

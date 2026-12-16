@@ -122,11 +122,16 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
         # literal until Docker builds the image.
         install = f"printf '%s' {shlex.quote(bake)} | base64 -d | bash -s -- {shlex.join([archive, pool['base_task_image'], image, revision])}"
         registry = pool['base_task_image'].split('/', 1)[0]
-        pull = (f"aws ecr get-login-password --region {shlex.quote(region)} | "
-                f"docker login --username AWS --password-stdin {shlex.quote(registry)}")
-        commands = ['set -Eeuo pipefail', verify, pull,
-                    f'docker pull {shlex.quote(pool["base_task_image"])}',
-                    f'docker logout {shlex.quote(registry)}',
+        authenticate_and_pull = '\n'.join([
+            'docker_config=$(mktemp -d)',
+            "trap 'rm -rf -- \"$docker_config\"' EXIT",
+            'export DOCKER_CONFIG=$docker_config',
+            f"aws ecr get-login-password --region {shlex.quote(region)} | "
+            f"docker login --username AWS --password-stdin {shlex.quote(registry)}",
+            f'docker pull {shlex.quote(pool["base_task_image"])}',
+            f'docker logout {shlex.quote(registry)}',
+        ])
+        commands = ['set -Eeuo pipefail', verify, authenticate_and_pull,
                     f'test "$(docker inspect --type image --format "$(printf \'%b\' \'\\173\\173.Id\\175\\175\')" {pool["base_task_image"]})" = {pool["base_task_id"]}',
                     install, f'rm -- {archive}', 'cloud-init clean --logs --machine-id']
         test = ['set -Eeuo pipefail', '/usr/local/bin/moonhub-runner --help >/dev/null',
