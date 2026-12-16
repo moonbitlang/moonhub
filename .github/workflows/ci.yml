@@ -223,6 +223,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Runner cancellation tests failed' }
           node scripts/windows-provider-preflight-test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Windows 11 preflight regression failed' }
+      - name: Test Windows VM job accounts
+        if: matrix.os == 'windows-2025'
+        run: node scripts/windows-vm-guest-test.cjs
+      - name: Build Windows Server 2022 task image
+        shell: pwsh
+        run: |
+          node --test scripts/prepare-windows-docker-test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Docker readiness regressions failed' }
+          node scripts/prepare-windows-docker.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Docker daemon is not ready' }
+          docker build --isolation=process -f deploy/windows/Dockerfile -t moonhub:runner-windows .tmp/windows-runner
+          if ($LASTEXITCODE -ne 0) { throw 'Windows task image build failed' }
+      - name: Verify MoonBit core with restricted PATH in Windows 2022
+        shell: pwsh
+        run: |
+          node scripts/windows-moonbit-runtime-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Windows 2022 MoonBit runtime regression failed' }
+      - name: Exercise reusable Windows worker with real containers
+        shell: pwsh
+        run: |
+          node scripts/windows-runner-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Windows container smoke failed' }
+      - name: Install and exercise a standalone Windows provider
+        shell: pwsh
+        run: |
+          node scripts/windows-runner-smoke.cjs --standalone
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone Windows provider smoke failed' }
       - name: Package Windows VM runner
         id: pack-windows
         if: matrix.os == 'windows-2025' && inputs.update-runners && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -277,33 +304,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Test Windows VM job accounts
-        if: matrix.os == 'windows-2025'
-        run: node scripts/windows-vm-guest-test.cjs
-      - name: Build Windows Server 2022 task image
-        shell: pwsh
-        run: |
-          node --test scripts/prepare-windows-docker-test.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows Docker readiness regressions failed' }
-          node scripts/prepare-windows-docker.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows Docker daemon is not ready' }
-          docker build --isolation=process -f deploy/windows/Dockerfile -t moonhub:runner-windows .tmp/windows-runner
-          if ($LASTEXITCODE -ne 0) { throw 'Windows task image build failed' }
-      - name: Verify MoonBit core with restricted PATH in Windows 2022
-        shell: pwsh
-        run: |
-          node scripts/windows-moonbit-runtime-smoke.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows 2022 MoonBit runtime regression failed' }
-      - name: Exercise reusable Windows worker with real containers
-        shell: pwsh
-        run: |
-          node scripts/windows-runner-smoke.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows container smoke failed' }
-      - name: Install and exercise a standalone Windows provider
-        shell: pwsh
-        run: |
-          node scripts/windows-runner-smoke.cjs --standalone
-          if ($LASTEXITCODE -ne 0) { throw 'Standalone Windows provider smoke failed' }
 
   macos-runner:
     name: macOS runner

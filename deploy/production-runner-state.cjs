@@ -1,5 +1,6 @@
 // Invoked only by the root-owned deployment on the Web host.
-const { DatabaseSync } = require('node:sqlite');
+const { openDeploymentPostgres } = require(require('node:path').resolve(__dirname,
+  process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
 const { isDeepStrictEqual } = require('node:util');
 
 async function runnerState(db, request) {
@@ -100,11 +101,9 @@ async function runnerState(db, request) {
 async function main() {
   const request = JSON.parse(process.argv[2]);
   const readOnly = ['state', 'attempt', 'release-targets'].includes(request.operation);
-  const config = process.env.MOONHUB_POSTGRES_CONFIG;
-  const db = config ? await require('/app/deploy/postgres-client.cjs').openDeploymentPostgres(config, readOnly)
-    : new DatabaseSync(process.env.DB_PATH || '/data/moonhub.db', { readOnly, timeout: 5000 });
+  const db = await openDeploymentPostgres(process.env.MOONHUB_POSTGRES_CONFIG, readOnly);
   try {
-    await db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+    await db.exec(readOnly ? 'BEGIN' : 'BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
     const value = await runnerState(db, request);
     await db.exec('COMMIT');
     console.log(JSON.stringify(value));
@@ -113,5 +112,4 @@ async function main() {
   }
 }
 
-if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { runnerState };
+main().catch(error => { console.error(error.message); process.exitCode = 1; });
