@@ -94,10 +94,13 @@ def build_policy(raw, account, region):
         if pool['platform'] == 'Linux':
             if pool['selector'] not in ('ubuntu-22.04', 'ubuntu-24.04'):
                 raise ValueError(f'Unsupported Linux runtime for {name}')
-            match(
+            task_image = match(
                 r'[a-z0-9./_-]+(?::[a-zA-Z0-9._-]+|@sha256:' + DIGEST + r')',
                 pool['base_task_image'], 'preloaded Linux task image',
             )
+            expected_registry = f'{account}.dkr.ecr.{region}.amazonaws.com/'
+            if not task_image.startswith(expected_registry):
+                raise ValueError(f'Linux task image for {name} must use this account\'s regional ECR repository')
             match(r'sha256:' + DIGEST, pool['base_task_id'], 'preloaded Linux image ID')
             match(r'/dev/(sd|xvd)[a-z][0-9]?', pool['root_device'], 'Linux AMI root device')
         elif pool['platform'] != 'Windows':
@@ -107,7 +110,7 @@ def build_policy(raw, account, region):
     return bucket, pools
 
 
-def component(pool, revision, bundle_uri, bundle_sha):
+def component(pool, revision, bundle_uri, bundle_sha, region):
     linux = pool['platform'] == 'Linux'
     image = f'moonhub-linux-ci:release-{revision}'
     if linux:
@@ -118,7 +121,12 @@ def component(pool, revision, bundle_uri, bundle_sha):
         # the tracked shell script at runtime so its Dockerfile templates stay
         # literal until Docker builds the image.
         install = f"printf '%s' {shlex.quote(bake)} | base64 -d | bash -s -- {shlex.join([archive, pool['base_task_image'], image, revision])}"
-        commands = ['set -Eeuo pipefail', verify,
+        registry = pool['base_task_image'].split('/', 1)[0]
+        pull = (f"aws ecr get-login-password --region {shlex.quote(region)} | "
+                f"docker login --username AWS --password-stdin {shlex.quote(registry)}")
+        commands = ['set -Eeuo pipefail', verify, pull,
+                    f'docker pull {shlex.quote(pool["base_task_image"])}',
+                    f'docker logout {shlex.quote(registry)}',
                     f'test "$(docker inspect --type image --format "$(printf \'%b\' \'\\173\\173.Id\\175\\175\')" {pool["base_task_image"]})" = {pool["base_task_id"]}',
                     install, f'rm -- {archive}', 'cloud-init clean --logs --machine-id']
         test = ['set -Eeuo pipefail', '/usr/local/bin/moonhub-runner --help >/dev/null',
@@ -150,7 +158,7 @@ def component(pool, revision, bundle_uri, bundle_sha):
 
 
 def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha, attempt, *, wait=time.sleep):
-    data = component(pool, revision, bundle_uri, bundle_sha)
+    data = component(pool, revision, bundle_uri, bundle_sha, region)
     fingerprint = digest(canonical([name, pool, data]))
     resource = f'moonhub-{name}-{fingerprint[:20]}'
     tags = {'MoonHubRelease': revision, 'MoonHubRunnerPool': name, 'MoonHubRuntimeSHA256': bundle_sha}

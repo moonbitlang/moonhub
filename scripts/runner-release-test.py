@@ -17,7 +17,8 @@ ACCOUNT = '123456789012'
 REGION = 'us-west-2'
 LINUX = {'platform': 'Linux', 'base_ami': 'ami-' + '0' * 17,
          'infrastructure': f'arn:aws:imagebuilder:{REGION}:{ACCOUNT}:infrastructure-configuration/linux',
-         'base_task_image': 'linux:base', 'base_task_id': 'sha256:' + '0' * 64,
+         'base_task_image': f'{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/moonhub-release/runner-base:base',
+         'base_task_id': 'sha256:' + '0' * 64,
          'disk_gib': 40, 'root_device': '/dev/sda1', 'selector': 'ubuntu-22.04'}
 WINDOWS = {'platform': 'Windows', 'base_ami': 'ami-' + '1' * 17,
            'disk_gib': 120,
@@ -43,10 +44,14 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertEqual(pools['linux']['base_task_image'], reference)
                 self.assertEqual(pools['linux']['base_task_id'], config_id)
                 self.assertNotEqual(config_id, reference.rsplit('@', 1)[-1])
-                document = release.component(image, REVISION, 's3://runner/bundle', MANIFEST)
+                document = release.component(image, REVISION, 's3://runner/bundle', MANIFEST, REGION)
                 build = document['phases'][0]
+                commands = build['steps'][1]['inputs']['commands']
                 self.assertIn('docker inspect --type image --format', json.dumps(build))
                 self.assertIn(config_id, json.dumps(build))
+                self.assertIn('docker login --username AWS', commands[2])
+                self.assertIn(f'docker pull {reference}', commands[3])
+                self.assertEqual(commands[4], f'docker logout {ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com')
 
     def test_linux_base_task_image_rejects_invalid_immutable_reference(self):
         image = dict(LINUX, base_task_image='runner@sha256:' + 'z' * 64)
@@ -58,9 +63,19 @@ class ImageBuilderTest(unittest.TestCase):
                 REGION,
             )
 
+    def test_linux_base_task_image_must_use_account_ecr(self):
+        image = dict(LINUX, base_task_image='public.ecr.aws/moonhub/runner:base')
+
+        with self.assertRaisesRegex(ValueError, 'regional ECR repository'):
+            release.build_policy(
+                dict(bucket='runner', pools={'linux': image, 'windows': WINDOWS}),
+                ACCOUNT,
+                REGION,
+            )
+
     def test_exact_artifact_is_installed_and_tested_on_cold_boot(self):
         for pool in (LINUX, WINDOWS):
-            document = release.component(pool, REVISION, 's3://runner/bundle', MANIFEST)
+            document = release.component(pool, REVISION, 's3://runner/bundle', MANIFEST, REGION)
             build, test = document['phases']
             self.assertEqual(build['steps'][0]['inputs'][0]['source'], 's3://runner/bundle')
             self.assertIn(MANIFEST, json.dumps(build))

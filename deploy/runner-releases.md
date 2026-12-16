@@ -47,6 +47,9 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    per configured pool.
 3. Prepare trusted, never-enrolled base AMIs. A Linux base needs AMD64 Ubuntu,
    Docker, AWS CLI, SSM and the pool's exact preloaded `linux-ci-v1` task image.
+   Image Builder authenticates to the account's regional ECR repository, pulls
+   the configured image reference and verifies its image ID before building
+   the runner AMI.
    Use `docker image inspect --format '{{.Id}}' IMAGE` on that base to capture its
    image ID. The release overlays the runner, step launcher and Actions runtime
    onto this image and leaves its distribution and toolchain intact. Use a
