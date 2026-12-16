@@ -78,6 +78,7 @@ async fn create_run_event(
   jobs~ : Array[String] = [],
   runner_group~ : String? = None,
   scheduled_minute~ : Int64 = -1L,
+  schedule_revision~ : Int64 = 0L,
 ) -> @runtime.Run {
   let repo = scope.repo
   @runtime.validate_workflow_path(workflow_path)
@@ -208,8 +209,26 @@ async fn create_run_event(
           client.with_transaction(tx => {
             if scheduled_minute >= 0L {
               guard tx.query_opt(
-                  "SELECT s.repository_id FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id WHERE s.repository_id=? AND s.enabled=1 AND s.actor_id=? AND r.default_branch=? AND s.polled_minute<?",
-                  params=[scope.id, actor.id, branch, scheduled_minute],
+                  (
+                    #|SELECT s.repository_id FROM pipeline_schedule_config s
+                    #|JOIN repository r ON r.id=s.repository_id
+                    #|JOIN "user" u ON u.id=s.actor_id
+                    #|LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id
+                    #|WHERE s.repository_id=? AND s.enabled=1 AND s.actor_id=?
+                    #|AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin'))
+                    #|AND r.ready=1 AND r.team_id=? AND r.default_branch=? AND s.scan_revision=?
+                    #|AND (s.polled_minute<? OR EXISTS (SELECT 1 FROM pipeline_schedule_retry f
+                    #|  WHERE f.repository_id=s.repository_id AND f.minute=?))
+                  ),
+                  params=[
+                    scope.id,
+                    actor.id,
+                    scope.team_id,
+                    branch,
+                    schedule_revision,
+                    scheduled_minute,
+                    scheduled_minute,
+                  ],
                 )
                 is Some(_) else {
                 raise @domain.Forbidden(

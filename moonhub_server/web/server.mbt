@@ -1,5 +1,6 @@
 ///|
 pub async fn serve(config : Config) -> Unit {
+  let started_minute = @env.now().reinterpret_as_int64() / 60000L
   let diff_executor = diff_executor_from_env(observe=event => {
     println(event.stringify())
   })
@@ -129,7 +130,7 @@ pub async fn serve(config : Config) -> Unit {
     })
     group.spawn_bg(no_wait=true, () => {
       for ;; {
-        @pipeline.run_due_schedules(pool, config.root) catch {
+        @pipeline.run_due_schedules(pool, config.root, started_minute~) catch {
           _ => println("scheduled workflow scan failed; will retry")
         }
         @async.sleep(15000)

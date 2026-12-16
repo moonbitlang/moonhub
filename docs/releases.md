@@ -190,10 +190,15 @@ Content-Type: application/json
 GET on that route returns the configuration and sanitized last error. The actor
 who enables it must remain active and authorized. The worker scans current UTC
 minutes on the default branch, takes immutable snapshots, and deduplicates each
-workflow/minute through the repository lock and a unique database key. Restart
-and overlapping scans cannot create duplicate runs for a tick. Missed minutes
-while the service is down are not replayed. Disabling schedules stops future
-runs; cancellation of an existing run remains explicit.
+workflow/minute through the repository lock and a unique database key. The worker
+polls every 15 seconds and retries failed minutes within a five-minute window
+that includes the current minute. After a restart, only recorded failures
+can be retried from before startup. Minutes missed during downtime are skipped.
+Each retry checks current permissions, repository identity, default branch and
+workflow triggers. An exhausted error stays visible through idle scans until
+a later due workflow succeeds or a manager saves the schedule settings.
+Disabling schedules clears retries and stops future runs. Existing runs
+require explicit cancellation.
 
 `run-name` supports the bounded expression engine's github/inputs contexts and
 is captured as a display title, separate from the workflow's stable name.

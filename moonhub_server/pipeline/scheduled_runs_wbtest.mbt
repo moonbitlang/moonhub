@@ -281,3 +281,229 @@ async test "explicit contents read grants release reads without publication or l
     }
   })
 }
+
+///|
+let daily_workflow =
+  #|on:
+  #|  schedule:
+  #|    - cron: '0 6 * * *'
+  #|jobs:
+  #|  build:
+  #|    runs-on: [self-hosted, linux]
+  #|    steps:
+  #|      - run: echo due
+
+///|
+let daily_due = 1794463200000L
+
+///|
+async fn with_failed_scan(
+  f : async (@database.Database, String, @domain.CurrentUser) -> Unit,
+  source~ : String = daily_workflow,
+) -> Unit {
+  @test_support.with_repository_test_data((pool, root) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    ignore(@test_support.workflow_commit(protocol_repo.git_dir(root), source))
+    pool.with_client(c => {
+      ignore(
+        c.execute("UPDATE repository SET default_branch='pipeline' WHERE id=1"),
+      )
+    })
+    set_scheduled_runs(pool, actor, protocol_repo, true, now_ms=daily_due)
+    run_due_schedules(pool, root + "/unavailable", now_ms=daily_due)
+    let error = scheduled_runs_status(pool, actor, protocol_repo).1
+    assert_false(error.is_empty())
+    assert_false(error.contains(root))
+    f(pool, root, actor)
+  })
+}
+
+///|
+async test "schedule retries after temporary repository unavailability" {
+  with_failed_scan((pool, root, actor) => {
+    run_due_schedules(pool, root, now_ms=daily_due + 15000L)
+    assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
+    run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+    assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
+    assert_true(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
+  })
+}
+
+///|
+async test "PostgreSQL restart recovers the failed minute but skips the downtime gap" {
+  with_failed_scan(
+    (pool, root, actor) => {
+      let start = daily_due / 60000L + 4L
+      run_due_schedules(pool, root, started_minute=start, now_ms=start * 60000L)
+      let ticks = pool.with_client(c => {
+        c
+        .query_all("SELECT minute FROM pipeline_schedule_tick ORDER BY minute")
+        .map(row => (row.get_name("minute") : Int64))
+      })
+      assert_eq(ticks, [start - 4L, start])
+      assert_true(
+        scheduled_runs_status(pool, actor, protocol_repo).1.is_empty(),
+      )
+    },
+    source=daily_workflow.replace(old="0 6", new="* 6"),
+  )
+}
+
+///|
+async test "expired schedule failure survives idle scans until a later due success" {
+  with_failed_scan((pool, root, actor) => {
+    let error = scheduled_runs_status(pool, actor, protocol_repo).1
+    for offset in [300000L, 360000L] {
+      run_due_schedules(pool, root, now_ms=daily_due + offset)
+      assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+      assert_eq(scheduled_runs_status(pool, actor, protocol_repo).1, error)
+    }
+    assert_true(
+      pool.with_client(c => {
+        c.query_all("SELECT * FROM pipeline_schedule_retry").is_empty()
+      }),
+    )
+    run_due_schedules(pool, root, now_ms=daily_due + 86400000L)
+    assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
+    assert_true(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
+  })
+}
+
+///|
+async test "schedule retries respect revoked access and reconfiguration" {
+  with_failed_scan((pool, root, actor) => {
+    pool.with_client(c => {
+      ignore(
+        c.execute(
+          "UPDATE team_member SET role='member' WHERE team_id=1 AND user_id=?",
+          params=[actor.id],
+        ),
+      )
+    })
+    run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+    pool.with_client(c => {
+      assert_true(
+        c.query_all("SELECT * FROM pipeline_schedule_tick").is_empty(),
+      )
+      ignore(
+        c.execute(
+          "UPDATE team_member SET role='owner' WHERE team_id=1 AND user_id=?",
+          params=[actor.id],
+        ),
+      )
+    })
+    set_scheduled_runs(
+      pool,
+      actor,
+      protocol_repo,
+      false,
+      now_ms=daily_due + 60000L,
+    )
+    assert_true(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
+    run_due_schedules(pool, root, now_ms=daily_due + 75000L)
+    set_scheduled_runs(
+      pool,
+      actor,
+      protocol_repo,
+      true,
+      now_ms=daily_due + 90000L,
+    )
+    run_due_schedules(pool, root, now_ms=daily_due + 90000L)
+    assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+  })
+}
+
+///|
+async test "schedule retries load current triggers on the current default branch" {
+  with_failed_scan((pool, root, actor) => {
+    let dir = protocol_repo.git_dir(root)
+    let sha = @test_support.workflow_commit(
+      dir, @test_support.single_job_workflow,
+    )
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/changed", sha]))
+    ignore(@test_support.workflow_commit(dir, daily_workflow))
+    pool.with_client(c => {
+      ignore(
+        c.execute("UPDATE repository SET default_branch='changed' WHERE id=1"),
+      )
+    })
+    run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+    assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+  })
+}
+
+///|
+async test "PostgreSQL concurrent schedule retries preserve successful ticks after a partial scan" {
+  let partial = daily_workflow.replace(
+    old="jobs:",
+    new="    - cron: '0 7 * * *'\n      timezone: Invalid/MoonHubTestZone\njobs:",
+  )
+  with_failed_scan(
+    (pool, root, actor) => {
+      run_due_schedules(pool, root, now_ms=daily_due + 15000L)
+      assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
+      assert_false(
+        scheduled_runs_status(pool, actor, protocol_repo).1.is_empty(),
+      )
+      ignore(
+        @test_support.workflow_commit(
+          protocol_repo.git_dir(root),
+          daily_workflow,
+        ),
+      )
+      @async.with_task_group(group => {
+        let one = group.spawn(() => {
+          run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+        })
+        run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+        one.wait()
+      })
+      run_due_schedules(pool, root, now_ms=daily_due + 75000L)
+      assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
+      assert_true(
+        scheduled_runs_status(pool, actor, protocol_repo).1.is_empty(),
+      )
+    },
+    source=partial,
+  )
+}
+
+///|
+async test "PostgreSQL only retries the failed tick when another minute commits" {
+  with_failed_scan(
+    (pool, root, actor) => {
+      let minute = daily_due / 60000L
+      pool.with_client(c => {
+        c.batch_execute(
+          "ALTER TABLE pipeline_schedule_tick ADD CONSTRAINT fail_one CHECK (minute<>\{minute})",
+        )
+      })
+      run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+      pool.with_client(c => {
+        assert_eq(
+          (
+            c
+            .query_one("SELECT minute FROM pipeline_schedule_tick")
+            .get_name("minute") : Int64),
+          minute + 1L,
+        )
+        assert_eq(
+          (
+            c
+            .query_one("SELECT minute FROM pipeline_schedule_retry")
+            .get_name("minute") : Int64),
+          minute,
+        )
+        c.batch_execute(
+          "ALTER TABLE pipeline_schedule_tick DROP CONSTRAINT fail_one",
+        )
+      })
+      run_due_schedules(pool, root, now_ms=daily_due + 75000L)
+      assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
+      assert_true(
+        scheduled_runs_status(pool, actor, protocol_repo).1.is_empty(),
+      )
+    },
+    source=daily_workflow.replace(old="0 6", new="* 6"),
+  )
+}

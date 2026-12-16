@@ -25,7 +25,7 @@ pub async fn request_merge_check_run_cancellation(@database.DbTransaction, Int64
 
 pub async fn rerun_run(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, failed_only? : Bool, expected_mr? : Int64?, use_saved_runner? : Bool) -> @runtime.Run
 
-pub async fn run_due_schedules(@database.Database, String, now_ms? : Int64) -> Unit
+pub async fn run_due_schedules(@database.Database, String, started_minute? : Int64, now_ms? : Int64) -> Unit
 
 pub async fn run_next_merge_check(@database.Database, String) -> Bool
 
