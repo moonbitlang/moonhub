@@ -25,6 +25,39 @@ WINDOWS = {'platform': 'Windows', 'base_ami': 'ami-' + '1' * 17,
 
 
 class ImageBuilderTest(unittest.TestCase):
+    def test_linux_base_task_image_accepts_immutable_manifest_reference(self):
+        references = [
+            '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/runner-base:immutable-v2',
+            '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/runner-base@sha256:' + '2' * 64,
+        ]
+        config_id = 'sha256:' + '3' * 64
+        for reference in references:
+            with self.subTest(reference=reference):
+                image = dict(LINUX, base_task_image=reference, base_task_id=config_id)
+                _, pools = release.build_policy(
+                    dict(bucket='runner', pools={'linux': image, 'windows': WINDOWS}),
+                    ACCOUNT,
+                    REGION,
+                )
+
+                self.assertEqual(pools['linux']['base_task_image'], reference)
+                self.assertEqual(pools['linux']['base_task_id'], config_id)
+                self.assertNotEqual(config_id, reference.rsplit('@', 1)[-1])
+                document = release.component(image, REVISION, 's3://runner/bundle', MANIFEST)
+                build = document['phases'][0]
+                self.assertIn('docker inspect', json.dumps(build))
+                self.assertIn(config_id, json.dumps(build))
+
+    def test_linux_base_task_image_rejects_invalid_immutable_reference(self):
+        image = dict(LINUX, base_task_image='runner@sha256:' + 'z' * 64)
+
+        with self.assertRaisesRegex(ValueError, 'preloaded Linux task image'):
+            release.build_policy(
+                dict(bucket='runner', pools={'linux': image, 'windows': WINDOWS}),
+                ACCOUNT,
+                REGION,
+            )
+
     def test_exact_artifact_is_installed_and_tested_on_cold_boot(self):
         for pool in (LINUX, WINDOWS):
             document = release.component(pool, REVISION, 's3://runner/bundle', MANIFEST)

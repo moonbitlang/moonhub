@@ -94,7 +94,10 @@ def build_policy(raw, account, region):
         if pool['platform'] == 'Linux':
             if pool['selector'] not in ('ubuntu-22.04', 'ubuntu-24.04'):
                 raise ValueError(f'Unsupported Linux runtime for {name}')
-            match(r'[a-z0-9./_-]+:[a-zA-Z0-9._-]+', pool['base_task_image'], 'preloaded Linux task image')
+            match(
+                r'[a-z0-9./_-]+(?::[a-zA-Z0-9._-]+|@sha256:' + DIGEST + r')',
+                pool['base_task_image'], 'preloaded Linux task image',
+            )
             match(r'sha256:' + DIGEST, pool['base_task_id'], 'preloaded Linux image ID')
             match(r'/dev/(sd|xvd)[a-z][0-9]?', pool['root_device'], 'Linux AMI root device')
         elif pool['platform'] != 'Windows':
