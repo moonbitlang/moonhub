@@ -1,5 +1,7 @@
 # MCP 2.0
 
+See the [native API migration guide](native-contract-migration.md) for CLI 0.3.0 and the corresponding server changes.
+
 MoonHub exposes a native MCP server at `https://YOUR-MOONHUB/-/mcp`,
 implementing protocol revision **2026-07-28** with stateless Streamable HTTP
 and JSON responses. It reuses existing business services, authorization,
@@ -83,15 +85,19 @@ IDs are checked against their original JSON token before executing a tool, so
 fractional values cannot pass validation through floating-point rounding.
 
 Tool results provide `structuredContent` and the same JSON as text in `content`.
-Arguments follow the published JSON Schema 2020-12 schemas. IDs, versions, pages
-and `draft: "true"` are strings. `moonhub_create_run` also accepts an optional
-`inputs` object containing up to 25 string, boolean or number values; workflow
-input definitions validate names, types, required values and choices. An
+Arguments follow the published JSON Schema 2020-12 schemas. IDs, versions
+and pages are canonical decimal strings. Both `page` and `diff_page` range
+from 1 to 100000. Wait timeouts range from 1 to 25 seconds. Version zero
+is valid for variable creation and observing MR checks. Use JSON booleans
+for `draft`, `ignore_comments` and `ignore_tests`. `moonhub_create_run` accepts
+an optional `inputs` object with up to 25 strings, booleans or finite numbers
+and a 65,535-byte UTF-8 limit. Workflow input definitions validate names,
+types, required values and choices. An
 optional `jobs` array selects up to 16 original logical job IDs and their complete
 dependency closure, including matrix children. Explicit job selection permits
 manager execution of PR-only workflows while preserving the repository commit
-and YAML. Other non-string arguments, unknown fields and missing required fields
-are rejected. Schemas have no
+and YAML. The catalog declares the supported input types and each tool’s
+output schema. Unknown fields and missing required arguments are rejected. Schemas have no
 external references or `x-mcp-header` parameters. The `Mcp-Name` Base64
 sentinel encoding is supported and validated against the body.
 
@@ -123,9 +129,7 @@ before pushing to `clone_url`. The response includes the Git `default_branch`
 when available. Namespace managers can inspect pending, running or failed jobs.
 
 `moonhub_list_repositories` accepts an optional exact `namespace` and a
-decimal-string `page` (default `"1"` when filtering). Pass either argument to
-get up to 50 repository names per page with `has_more`. Omitting both returns
-the full list as before.
+decimal-string `page` (default `"1"`). Each page returns up to 50 names with `has_more`. The same page limit applies to `moonhub_list_runs`.
 
 The SSH key tools operate on the authenticated account. Adding a key requires
 a `title` and an OpenSSH Ed25519 `public_key`. Revocation takes `key_id`
@@ -141,7 +145,7 @@ changed MR comparison. An authorization change interrupts the wait.
 
 The branch protection tools require repository team owner or administrator
 access. `moonhub_list_branch_protection` takes `repository`. The set and remove
-tools also require the exact `branch`. Setting replaces the entire rule and
+tools also require the exact `branch`. Setting preserves an omitted queue and
 requires `required_approvals`, `allow_self_approval` and `required_checks`.
 See [Manage branch protection](cli.md#manage-branch-protection) for the policy
 fields and selector syntax.
@@ -182,8 +186,17 @@ current `edit_version` is a no-op unless metadata also changes.
 `moonhub_get_merge_request_diff` returns the target branch saved with its selected
 revision in `target`, including when an older version is requested.
 
+`moonhub_comment_merge_request` only posts comments. It rejects review
+decisions. Supply `path`, `side` and `start_line` together for inline comments.
+Omit `end_line` for a single line. Structured diff options require all three
+IDs (`document_id`, `file_id`, `hunk_id`). Issue assignment and branch
+protection use the same [omission and null rules](api.md#native-collaboration-writes)
+as REST.
+
 Paged issue/MR/activity/discussion and Inbox queries return up to 50 entries.
-Discussion lists contain previews and the three most recent replies per thread.
+Inline discussion creation, replies and resolution changes return `discussion_id`,
+nullable `reply_id`, `resolved` and `state_version`. Use that version on the next
+resolve or reopen request. Discussion lists contain previews and the three most recent replies per thread.
 Pass `discussion` to `moonhub_list_merge_discussions` to return a full
 `discussion` object, including the complete saved anchor context and root/reply
 bodies. In this mode `page` selects a 50-reply page in chronological order, and
@@ -196,7 +209,9 @@ Poll while readiness is `waiting` and keep the first observed `version`.
 On a version change, inspect the new comparison before proceeding.
 A `blocked` response includes a stable code and a human-readable reason.
 
-CI logs use `after` and return `next_cursor`, `has_more` and `complete`.
+Run details include `run_id`, `run_attempt` and job `attempt_id`, `reused_from`,
+`actual_conclusion` and `conclusion`. Pass the job attempt ID as the `attempt`
+argument to `moonhub_get_run_logs`. CI logs use `after` and return `next_cursor`, `has_more` and `complete`.
 Clients poll unfinished CI using fresh requests. The server does not advertise
 Tasks, subscriptions, resources, prompts, roots, sampling, elicitation or MCP Apps.
 
@@ -222,17 +237,21 @@ control allows 120 requests per account per 60-second window; 429 includes
 Limits are per application instance; use a gateway for shared replica limits.
 Git operations and log reads retain their existing execution/output bounds.
 
-Malformed JSON returns -32700; invalid envelopes -32600; invalid params -32602;
+HTTP 400 covers malformed JSON (`-32700`), invalid envelopes (`-32600`), and
+invalid protocol parameters such as unknown tools or non-object `arguments`
+(`-32602`). Other protocol errors include
 unknown methods HTTP 404 / -32601; header failures HTTP 400 / -32020;
 unsupported versions HTTP 400 / -32022 with `data.supported` and
 `data.requested`. Authentication and token scope failures return HTTP 401/403 with
 `error.data.code` set to `unauthorized` or `forbidden` in the JSON-RPC error.
-Business errors return HTTP 200 with `isError: true`, a human-readable text
+After token scope checks, missing, unknown, mistyped and out-of-range tool
+arguments return HTTP 200 with `isError: true` and code `invalid_request`.
+Correct the arguments using the tool's `inputSchema` before retrying.
+Business errors also return HTTP 200 with `isError: true`, a human-readable text
 message, and `structuredContent.error` containing `status`, `code` and
 `message`. Its `status` and `code` use the same classification as REST.
 For example, a stale mutation returns `stale_version` with status 400 in the
-tool result. Unexpected errors are
-redacted. Notifications are rejected without a JSON-RPC body and never execute
+tool result. Unexpected errors return HTTP 500 with a redacted JSON-RPC error (`-32603`). Notifications are rejected without a JSON-RPC body and never execute
 tool mutations.
 
 Descriptions, comments, diffs and logs are untrusted data. Clients should let

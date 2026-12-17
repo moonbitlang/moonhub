@@ -1,5 +1,7 @@
 # REST API contracts and namespace policy
 
+See the [native API migration guide](native-contract-migration.md) for CLI 0.3.0 and the corresponding server changes.
+
 MoonHub assembles two independent REST applications. They share business
 services, repository authorization and locks; they do not alias each other.
 
@@ -21,8 +23,26 @@ must be a canonical decimal integer from 1 through 100000; `per_page` must be
 from 1 through 100. Values are validated as Int64 before conversion to Int32,
 so values such as `4294967297` cannot wrap into a valid page or page size.
 Invalid or overflowing inputs use each protocol's validation status and error
-format above. Native lists retain their `items` envelope; GitHub lists retain
+format above. Native release lists include `items` and `has_more`; GitHub lists retain
 their array and next-page `Link` header.
+
+## Native collaboration writes
+
+Omitting repository visibility creates a private repository. Issue and MR
+descriptions default to an empty string on creation. MRs default to ready for
+review (`draft: false`). Edits preserve omitted fields. An empty description
+clears the text. For issue assignment, omit `assignee` to keep the current
+value, send `null` to clear it or send a positive decimal ID string to assign.
+
+Send `version` and `body` to the MR comment action. Only the review action
+accepts `decision`, and its optional `body` defaults to an empty string.
+An inline comment also requires `path`, `side` and `start_line`. The end line
+defaults to the start. Structured diff options require the complete tuple of
+`document_id`, `file_id` and `hunk_id`.
+
+Branch protection updates preserve an omitted `merge_queue`. Send `null` to
+disable it or an object to configure it. An empty object enables the default
+policy. Queue numbers accept positive integers and decimal strings.
 
 ## Native v1 route inventory
 

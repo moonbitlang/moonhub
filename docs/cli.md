@@ -1,5 +1,7 @@
 # Collaboration CLI
 
+See the [native API migration guide](native-contract-migration.md) for CLI 0.3.0 and the corresponding server changes.
+
 The published `moonhub` executable is a remote collaboration client.
 `auth`, `repo`, `ssh-key`, `mirror`, `mr`, `issue`, `ci`, `secret` and `inbox` connect to the Web
 service through `/-/api/v1`. They do not open the server database. Existing Web startup,
@@ -45,7 +47,7 @@ For the shorter commands below, Bash and Zsh users can define:
 alias moonhub='moonx hackwaly/moonhub/cmd/moonhub@latest'
 ```
 
-`@latest` refreshes the registry version; use `@0.2.0` for a reproducible version.
+`@latest` refreshes the registry version; use `@0.3.0` for a reproducible version.
 Running without arguments or with `--help` shows setup instructions. When the
 server or token is missing, the client explains how to create an access token,
 sign in and verify the saved credentials; a configured server supplies the
@@ -169,13 +171,24 @@ Use Git or explicitly pass `mr create --push` to publish the source branch
 before creating an MR. Git uses its own credentials for the configured remote. Development of MoonHub itself uses
 the GitHub remote described in [repository CI](github-ci.md).
 
-Add `--json` for machine-readable output. Resource IDs, versions and cursors are
+Add `--json` for machine-readable output. Dedicated commands validate known
+response fields and retain additional fields, including nested fields and
+variable values. Secret commands return only metadata or a deletion
+acknowledgement. Token creation prints public metadata and writes the token
+to the requested private file. Mirror public-key output contains only the
+public key. The general `api` command passes through dynamic JSON.
+
+Resource IDs, versions and cursors are
 canonical decimal strings, avoiding JSON integer precision loss. List commands
 accept `--page` where supported; MR/Issue/Inbox pages contain at most 50 entries.
-CI lists use the server's existing latest-run limit. Human-readable lists strip
+CI lists also return up to 50 entries. Use `ci list --page 2` for the next page. Human-readable lists strip
 terminal control characters from repository content.
 
-`ci run --jobs build,test` selects logical job IDs and their complete dependency
+Use `ci run --inputs-file FILE` for a UTF-8 JSON object containing up to 25
+strings, booleans or finite numbers. The file, the encoded inputs object and
+the resolved inputs after workflow defaults each have a 65,535-byte limit.
+
+`ci run --jobs build,test` selects up to 16 logical job IDs and their complete dependency
 closure, including all matrix children. Use `--jobs 'build[1],build[3]'` to select
 exact rows of a static matrix in their original expansion order, starting at 1.
 A logical dependency on `build` still includes every row. Giving both `build`
@@ -278,11 +291,12 @@ The client polls for up to 30 seconds after the server accepts the request. If
 provisioning is still pending or running, use `repo view` to check again before
 pushing. A failed provisioning job makes `repo create` exit with status 1.
 
-`repo view --json` reports `state` as `ready`, `pending`, `running` or `failed`.
+`repo view --json` reports `state` as `ready`, `pending`, `running`, `transferring` or `failed`.
 Only namespace managers can see unprovisioned repositories. The response also
 includes `default_branch`, which is `null` during provisioning or when Git HEAD
 is detached, and `clone_url`, which is `null` until a site
-administrator configures the public SSH address.
+administrator configures the public SSH address. During transfer both fields are
+`null`. Wait for `ready` and confirm the current repository path before pushing.
 
 Create a `write` token and an `ssh` token in account settings. With a local
 `main` and `feature` branch ready to push, the rest of the flow runs in the terminal.
@@ -342,14 +356,13 @@ required checks and audit history as the Web settings.
 
 The rules file sets the full policy. All three fields are required. Approvals
 must be the decimal string `"0"` or `"1"`. Use an empty `required_checks` array
-to clear checks. Read the [required result selector syntax](merge-checks.md#enable)
-for whole workflows and named results.
+to clear checks. Use `kind: "workflow"` for an entire workflow. A `job` or `check` also requires a name. Omit `merge_queue` to preserve it, pass `null` to disable it or an object to enable it.
 
 ```json
 {
   "required_approvals": "1",
   "allow_self_approval": false,
-  "required_checks": [".github/workflows/ci.yml::job::tests"]
+  "required_checks": [{"kind":"job","workflow":".github/workflows/ci.yml","name":"tests"}]
 }
 ```
 
@@ -510,6 +523,7 @@ moonhub ci run --branch main --workflow .github/workflows/ci.yml --jobs tui-wind
 moonhub ci run --branch master --workflow .github/workflows/release.yml \
   --inputs-file /absolute/path/inputs.json
 moonhub ci view 9 --json
+moonhub ci list --page 2 --json
 moonhub ci logs 9 --attempt 14 --after 0 --json
 moonhub ci cancel 9
 moonhub ci rerun 9
@@ -595,9 +609,10 @@ hunk on one side. Binary files, pure renames and absent diff positions are
 rejected. Creation requires a write token and repository contributor access.
 
 The API endpoint is `POST /-/api/v1/repos/:owner/:repo/mrs/:number/inline-comment`.
-Its JSON fields are strings: `version`, optional `commit`, `path`, `side`,
+Use JSON strings for `version`, optional `commit`, `path`, `side`,
 `start_line`, `end_line` and `body`. Unlike the CLI option, API `end_line` is
-required even for one line. Omitted or empty `commit` selects All changes.
+required even for one line. Structured selection flags `ignore_comments` and
+`ignore_tests` are booleans. Omitted or empty `commit` selects All changes.
 
 Inline discussions retain their saved version, comparison, base/head object IDs,
 old/new paths, side, line range and code context after source updates. They use
