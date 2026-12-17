@@ -771,19 +771,17 @@ let routes_module : @moonback.Module = Module(ctx => {
       let page = @common.page(req)
       match req.query().get("view").unwrap_or("full") {
         "compact" =>
-          ToJson::to_json(
+          (
             @dto.page(
               @runtime.list_run_summaries(pool, actor, repo, page),
               @dto.run_summary,
-            ),
-          )
+            ) : &ToJson)
         "full" =>
-          ToJson::to_json(
+          (
             @dto.page(
               @runtime.list_runs(pool, actor, repo, page~),
               @dto.run_response,
-            ),
-          )
+            ) : &ToJson)
         _ => raise @domain.BadRequest(message="invalid run view")
       }
     }),

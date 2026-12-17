@@ -1,4 +1,23 @@
 ///|
+#derive(ToJson)
+priv struct JobUpdate {
+  id : String
+  report_revision : String
+  job : @v1.JobDetail
+  reason : String
+  display : @runtime.JobDisplay
+}
+
+///|
+#derive(ToJson)
+priv struct PipelineUpdate {
+  display : @runtime.RunDisplay
+  deployment_signature : String
+  run : @v1.RunState
+  jobs : Array[JobUpdate]
+}
+
+///|
 let pipeline_updates_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
@@ -17,30 +36,25 @@ let pipeline_updates_module : @moonback.Module = Module(ctx => {
           .iter()
           .find_first(item => item.id == job.id.to_string())
           .unwrap()
-        let json : Json = {
-          "id": job.id.to_string(),
-          "report_revision": job.report_revision.to_string(),
-          "job": ToJson::to_json(
-            @dto.job_detail(job, environments.get(job.job_key)),
-          ),
-          "reason": reasons
-          .get(job.job_key)
-          .map(queue_reason_text)
-          .unwrap_or(""),
-          "display": ToJson::to_json(presentation),
+        JobUpdate::{
+          id: job.id.to_string(),
+          report_revision: job.report_revision.to_string(),
+          job: @dto.job_detail(job, environments.get(job.job_key)),
+          reason: reasons.get(job.job_key).map(queue_reason_text).unwrap_or(""),
+          display: presentation,
         }
-        json
       }
     ]
+    let update = PipelineUpdate::{
+      display,
+      deployment_signature: ToJson::to_json(
+        @runtime.job_deployments(pool, actor, repo, number),
+      ).stringify(),
+      run: @dto.run_state(run.summary()),
+      jobs,
+    }
     res.send_json(
-      {
-        "display": ToJson::to_json(display),
-        "deployment_signature": ToJson::to_json(
-          @runtime.job_deployments(pool, actor, repo, number),
-        ).stringify(),
-        "run": ToJson::to_json(@dto.run_state(run.summary())),
-        "jobs": ToJson::to_json(jobs),
-      },
+      ToJson::to_json(update),
       headers=@web_context.private_page_headers(),
     )
   })

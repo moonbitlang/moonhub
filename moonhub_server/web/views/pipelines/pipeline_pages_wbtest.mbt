@@ -235,6 +235,7 @@ async test "pipeline polling uses browser authorization cursors and final log co
           guard @json.parse(json)
             is Object(
               {
+                "deployment_signature": String(_),
                 "run": { "status": String(state), .. },
                 "jobs": Array(jobs),
                 ..
@@ -277,6 +278,9 @@ async test "pipeline polling uses browser authorization cursors and final log co
             is Object(
               {
                 "id": String(job_id),
+                "report_revision": String(_),
+                "reason": String(_),
+                "display": { "id": String(display_id), .. },
                 "job": { "attempt_id": String(attempt_id), .. },
                 ..
               },
@@ -297,8 +301,62 @@ async test "pipeline polling uses browser authorization cursors and final log co
           }
           assert_true(fields.get("job") == Some(expected))
           assert_false(fields.contains("steps"))
+          assert_eq(display_id, job_id)
           assert_eq(job_id, assignment.job_id)
           assert_eq(attempt_id, assignment.attempt_id)
+          let (history_code, history) = @web_testkit.api_request(
+            port,
+            "/repos/alice/demo/actions/workflows/build.yml/runs",
+            reader,
+            None,
+            prefix="/api/v3",
+          )
+          assert_eq(history_code, 200)
+          guard history
+            is {
+              "total_count": Number(total, ..),
+              "workflow_runs": [
+                { "status": "queued", "conclusion": Null, .. },
+                {
+                  "id": Number(id, ..),
+                  "run_attempt": Number(_, ..),
+                  "record_number": Number(record, ..),
+                  "status": String(status),
+                  "conclusion": conclusion,
+                  ..
+                },
+              ],
+              ..
+            } else {
+            fail("invalid workflow history")
+          }
+          assert_eq(total, 2.0)
+          assert_eq(id, run.public_id.to_double())
+          assert_eq(record, run.number.to_double())
+          assert_eq(status, if completed { "completed" } else { "in_progress" })
+          assert_eq(
+            conclusion,
+            if completed {
+              Json("success")
+            } else {
+              Json::null()
+            },
+          )
+          for view in ["compact", "full"] {
+            let (code, page) = @web_testkit.api_request(
+              port,
+              "/repos/alice/demo/runs?view=" + view,
+              reader,
+              None,
+              prefix="/-/api/v1",
+            )
+            assert_eq(code, 200)
+            guard page is { "items": [_, Object(item)], "has_more": False, .. } else {
+              fail("invalid run page")
+            }
+            assert_eq(item.get("number"), Some(Json(run.number.to_string())))
+            assert_eq(item.contains("context"), view == "full")
+          }
           let (logs, json) = @web_testkit.http_get_path_with_cookie(
             port,
             logs_path + "?after=" + cursor,

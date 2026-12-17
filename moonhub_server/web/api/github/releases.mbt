@@ -72,26 +72,93 @@ fn release_base(origin : String, repo : @domain.RepoId) -> String raise {
 }
 
 ///|
-fn release_asset_json(
+#derive(ToJson)
+priv struct ReleaseAssetResponse {
+  id : Double
+  node_id : String
+  name : String
+  label : String
+  size : Double
+  digest : String
+  state : String
+  content_type : String
+  created_at : String
+  updated_at : String
+  download_count : Int32
+  url : String
+  browser_download_url : String
+}
+
+///|
+#derive(ToJson)
+priv struct ReleaseAuthor {
+  login : String
+  node_id : String
+}
+
+///|
+#derive(ToJson)
+priv struct ReleaseResponse {
+  id : Double
+  node_id : String
+  tag_name : String
+  target_commitish : String
+  name : String
+  body : String
+  draft : Bool
+  prerelease : Bool
+  immutable : Bool
+  created_at : String
+  published_at : @v1.Nullable[String]
+  author : ReleaseAuthor
+  url : String
+  html_url : String
+  upload_url : String
+  assets : Array[ReleaseAssetResponse]
+}
+
+///|
+#derive(ToJson)
+priv struct WorkflowRunResponse {
+  id : Double
+  run_attempt : Double
+  record_number : Double
+  name : String
+  display_title : String
+  head_sha : String
+  head_branch : String
+  status : String
+  conclusion : @v1.Nullable[@v1.JobConclusion]
+}
+
+///|
+#derive(ToJson)
+priv struct WorkflowRunsResponse {
+  total_count : Double
+  workflow_runs : Array[WorkflowRunResponse]
+}
+
+///|
+fn release_asset_response(
   origin : String,
   repo : @domain.RepoId,
   asset : @releases.Asset,
-) -> Json raise {
+) -> ReleaseAssetResponse raise {
   let base = release_base(origin, repo)
   {
-    "id": asset.id.to_double(),
-    "node_id": "RA_" + asset.id.to_string(),
-    "name": asset.name,
-    "label": asset.label,
-    "size": asset.size.to_double(),
-    "digest": asset.digest,
-    "state": "uploaded",
-    "content_type": asset.media_type,
-    "created_at": asset.created_at,
-    "updated_at": asset.created_at,
-    "download_count": 0,
-    "url": base + "/releases/assets/" + asset.id.to_string(),
-    "browser_download_url": base +
+    id: asset.id.to_double(),
+    node_id: "RA_" + asset.id.to_string(),
+    name: asset.name,
+    label: asset.label,
+    size: asset.size.to_double(),
+    digest: asset.digest,
+    state: "uploaded",
+    content_type: asset.media_type,
+    created_at: asset.created_at,
+    updated_at: asset.created_at,
+    download_count: 0,
+    url: base + "/releases/assets/" + asset.id.to_string(),
+    browser_download_url: base +
     "/release-assets/" +
     asset.id.to_string() +
     "/download",
@@ -99,35 +166,29 @@ fn release_asset_json(
 }
 
 ///|
-fn release_json(
+fn release_response(
   origin : String,
   repo : @domain.RepoId,
   release : @releases.Release,
-) -> Json raise {
+) -> ReleaseResponse raise {
   let base = release_base(origin, repo) + "/releases/" + release.id.to_string()
   {
-    "id": release.id.to_double(),
-    "node_id": "R_" + release.id.to_string(),
-    "tag_name": release.tag,
-    "target_commitish": release.commit_sha,
-    "name": release.title,
-    "body": release.body,
-    "draft": release.draft,
-    "prerelease": release.prerelease,
-    "immutable": !release.draft,
-    "created_at": release.created_at,
-    "published_at": release.published_at
-    .map(Json::string)
-    .unwrap_or(Json::null()),
-    "author": { "login": release.author, "node_id": "U_" + release.author },
-    "url": base,
-    "html_url": origin +
-    "/" +
-    repo.path() +
-    "/releases/" +
-    release.id.to_string(),
-    "upload_url": base + "/assets{?name,label}",
-    "assets": release.assets.map(a => release_asset_json(origin, repo, a)),
+    id: release.id.to_double(),
+    node_id: "R_" + release.id.to_string(),
+    tag_name: release.tag,
+    target_commitish: release.commit_sha,
+    name: release.title,
+    body: release.body,
+    draft: release.draft,
+    prerelease: release.prerelease,
+    immutable: !release.draft,
+    created_at: release.created_at,
+    published_at: @v1.Nullable(release.published_at),
+    author: { login: release.author, node_id: "U_" + release.author, },
+    url: base,
+    html_url: origin + "/" + repo.path() + "/releases/" + release.id.to_string(),
+    upload_url: base + "/assets{?name,label}",
+    assets: release.assets.map(a => release_asset_response(origin, repo, a)),
   }
 }
 
@@ -180,32 +241,27 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
         status=req.query().get("status").unwrap_or(""),
         branch=req.query().get("branch").unwrap_or(""),
       )
-      res.send_json(
-        {
-          "total_count": count.to_double(),
-          "workflow_runs": runs.map(run => {
-            (
-              {
-                "id": run.public_id.to_double(),
-                "run_attempt": run.run_attempt.to_double(),
-                "record_number": run.number.to_double(),
-                "name": run.workflow_name,
-                "display_title": run.display_title,
-                "head_sha": run.commit_sha,
-                "head_branch": run.source_branch,
-                "status": if run.state is Completed {
-                  "completed"
-                } else if run.state is Running {
-                  "in_progress"
-                } else {
-                  "queued"
-                },
-                "conclusion": ToJson::to_json(run.conclusion),
-              } : Json)
-          }),
-        },
-        headers={ "Cache-Control": "no-store" },
-      )
+      let response = WorkflowRunsResponse::{
+        total_count: count.to_double(),
+        workflow_runs: runs.map(run => WorkflowRunResponse::{
+          id: run.public_id.to_double(),
+          run_attempt: run.run_attempt.to_double(),
+          record_number: run.number.to_double(),
+          name: run.workflow_name,
+          display_title: run.display_title,
+          head_sha: run.commit_sha,
+          head_branch: run.source_branch,
+          status: match run.state {
+            Completed => "completed"
+            Running => "in_progress"
+            Queued => "queued"
+          },
+          conclusion: @v1.Nullable(run.conclusion),
+        }),
+      }
+      res.send_json(ToJson::to_json(response), headers={
+        "Cache-Control": "no-store",
+      })
     }),
   )
   ctx.get(
@@ -227,7 +283,7 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
           ">; rel=\"next\""
       }
       res.send_json(
-        ToJson::to_json(releases.map(r => release_json(origin, repo, r))),
+        ToJson::to_json(releases.map(r => release_response(origin, repo, r))),
         headers~,
       )
     }),
@@ -238,10 +294,12 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       ignore(release_base(origin, repo))
       res.send_json(
-        release_json(
-          origin,
-          repo,
-          service.latest(release_access(pool, coordinator, req, repo)),
+        ToJson::to_json(
+          release_response(
+            origin,
+            repo,
+            service.latest(release_access(pool, coordinator, req, repo)),
+          ),
         ),
         headers={ "Cache-Control": "no-store" },
       )
@@ -253,12 +311,14 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       ignore(release_base(origin, repo))
       res.send_json(
-        release_json(
-          origin,
-          repo,
-          service.by_tag(
-            release_access(pool, coordinator, req, repo),
-            @web_context.required_param(req, "tag", "tag"),
+        ToJson::to_json(
+          release_response(
+            origin,
+            repo,
+            service.by_tag(
+              release_access(pool, coordinator, req, repo),
+              @web_context.required_param(req, "tag", "tag"),
+            ),
           ),
         ),
         headers={ "Cache-Control": "no-store" },
@@ -285,9 +345,11 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
         prerelease=@common.bool_field(body, "prerelease", false),
         latest=body.get("make_latest") != Some(Json::string("false")),
       )
-      res.send_json(release_json(origin, repo, r), status=201, headers={
-        "Cache-Control": "no-store",
-      })
+      res.send_json(
+        ToJson::to_json(release_response(origin, repo, r)),
+        status=201,
+        headers={ "Cache-Control": "no-store" },
+      )
     }),
   )
   ctx.get(
@@ -296,12 +358,14 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       ignore(release_base(origin, repo))
       res.send_json(
-        release_json(
-          origin,
-          repo,
-          service.get(
-            release_access(pool, coordinator, req, repo),
-            @common.resource_id(req, "release"),
+        ToJson::to_json(
+          release_response(
+            origin,
+            repo,
+            service.get(
+              release_access(pool, coordinator, req, repo),
+              @common.resource_id(req, "release"),
+            ),
           ),
         ),
         headers={ "Cache-Control": "no-store" },
@@ -345,18 +409,20 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
       let draft = bool_value("draft")
       let prerelease = bool_value("prerelease")
       res.send_json(
-        release_json(
-          origin,
-          repo,
-          service.edit(
-            access,
-            @common.resource_id(req, "release"),
-            title?,
-            body?=notes,
-            target?,
-            draft?,
-            prerelease?,
-            latest=body.get("make_latest") == Some(Json::string("true")),
+        ToJson::to_json(
+          release_response(
+            origin,
+            repo,
+            service.edit(
+              access,
+              @common.resource_id(req, "release"),
+              title?,
+              body?=notes,
+              target?,
+              draft?,
+              prerelease?,
+              latest=body.get("make_latest") == Some(Json::string("true")),
+            ),
           ),
         ),
         headers={ "Cache-Control": "no-store" },
@@ -396,9 +462,11 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
         .unwrap_or("application/octet-stream"),
         () => reader.read_some(max_len=65536),
       )
-      res.send_json(release_asset_json(origin, repo, a), status=201, headers={
-        "Cache-Control": "no-store",
-      })
+      res.send_json(
+        ToJson::to_json(release_asset_response(origin, repo, a)),
+        status=201,
+        headers={ "Cache-Control": "no-store" },
+      )
     }),
   )
   ctx.get(
@@ -435,10 +503,15 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
         })
       } else {
         res.send_json(
-          release_asset_json(
-            origin,
-            repo,
-            service.get_asset(access, @common.resource_id(req, "release asset")),
+          ToJson::to_json(
+            release_asset_response(
+              origin,
+              repo,
+              service.get_asset(
+                access,
+                @common.resource_id(req, "release asset"),
+              ),
+            ),
           ),
           headers={ "Cache-Control": "no-store" },
         )

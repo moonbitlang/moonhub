@@ -14,6 +14,20 @@ const WATCH_TIMEOUT_MESSAGE : String = "Timed out waiting for the result."
 const STALE_WATCH_MESSAGE : String = "The merge request version changed while waiting. Read the new version before continuing."
 
 ///|
+#derive(ToJson)
+priv struct CliErrorDetail {
+  code : String
+  message : String
+  status : Int32?
+}
+
+///|
+#derive(ToJson)
+priv struct CliErrorResponse {
+  error : CliErrorDetail
+}
+
+///|
 async fn print_json_error(err : Error) -> Int32 {
   let (code, message, status, exit_code) = match err {
     Invalid(message) => ("invalid_input", message, None, 2)
@@ -30,15 +44,8 @@ async fn print_json_error(err : Error) -> Int32 {
       (code, terminal_text(message), Some(status), 1)
     _ => ("request_failed", REQUEST_FAILED_MESSAGE, None, 1)
   }
-  let fields : Map[String, Json] = {
-    "code": Json(code),
-    "message": Json(message),
-  }
-  if status is Some(status) {
-    fields["status"] = ToJson::to_json(status)
-  }
-  let payload : Json = { "error": Json(fields) }
-  @stdio.stderr.write(payload.stringify() + "\n")
+  let payload = CliErrorResponse::{ error: { code, message, status, }, }
+  @stdio.stderr.write(ToJson::to_json(payload).stringify() + "\n")
   exit_code
 }
 

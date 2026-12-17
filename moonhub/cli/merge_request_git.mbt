@@ -1,4 +1,27 @@
 ///|
+priv struct CreatedMergeRequest {
+  mr : @v1.MergeRequestResponse
+  url : String
+}
+
+///|
+impl ToJson for CreatedMergeRequest with fn to_json(self) {
+  guard ToJson::to_json(self.mr) is Object(fields) else {
+    abort("expected merge request object")
+  }
+  fields["url"] = Json(self.url)
+  Json::object(fields)
+}
+
+///|
+#derive(ToJson)
+priv struct CheckoutResult {
+  number : String
+  branch : String
+  sha : String
+}
+
+///|
 async fn local_git(
   args : Array[String],
   failure : String,
@@ -134,13 +157,11 @@ async fn create_cli_merge_request(
     ),
     allow_http~,
   )
-  let (result, mr) : (Json, @v1.MergeRequestResponse) = checked_output(result)
-  guard result is Object(fields) else { raise InvalidResponse }
+  let mr : @v1.MergeRequestResponse = decode_response(result)
   let id = mr.number.0.to_string()
   let url = server + "/" + repo + "/merge-requests/" + id
-  fields["url"] = Json(url)
   if options.flags.get("json").unwrap_or(false) {
-    println(result.stringify())
+    println(ToJson::to_json(CreatedMergeRequest::{ mr, url, }).stringify())
   } else {
     render_mr(mr)
     println(url)
@@ -222,7 +243,7 @@ async fn checkout_merge_request(
   )
   if options.flags.get("json").unwrap_or(false) {
     println(
-      ({ "number": number, "branch": branch, "sha": sha } : Json).stringify(),
+      ToJson::to_json(CheckoutResult::{ number, branch, sha, }).stringify(),
     )
   } else {
     println("Checked out MR #\{number} on \{terminal_text(branch)}.")

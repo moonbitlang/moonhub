@@ -43,17 +43,50 @@ async test "release REST authorization rejects wrong scopes and origin configura
       prefix="/api/v3",
     )
     assert_eq(code, 201)
-    assert_true(
-      release
+    guard release
       is {
+        "id": Number(id, ..),
+        "published_at": Null,
+        "author": { "login": "alice", "node_id": "U_alice", .. },
         "draft": True,
         "target_commitish": String(target),
         "assets": Array(items),
         ..
-      } &&
-      target == sha &&
-      items.is_empty(),
+      } else {
+      fail("invalid draft release")
+    }
+    assert_eq(target, sha)
+    assert_true(items.is_empty())
+    let path = route + "/" + id.to_int64().to_string()
+    let (uploaded, asset) = @web_testkit.api_request(
+      port,
+      path + "/assets?name=app.json",
+      write,
+      Some({}),
+      prefix="/api/v3",
     )
+    assert_eq(uploaded, 201)
+    assert_true(
+      asset
+      is {
+        "id": Number(_, ..),
+        "size": Number(size, ..),
+        "name": "app.json",
+        "state": "uploaded",
+        "browser_download_url": String(_),
+        ..
+      } &&
+      size == 2.0,
+    )
+    let (status, detail) = @web_testkit.api_request(
+      port,
+      path,
+      write,
+      None,
+      prefix="/api/v3",
+    )
+    assert_eq(status, 200)
+    assert_true(detail is { "assets": [nested], .. } && nested == asset)
     assert_eq(
       @web_testkit.api_request(port, route, write, Some(body), prefix="/api/v3").0,
       409,
