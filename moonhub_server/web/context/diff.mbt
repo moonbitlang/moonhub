@@ -55,43 +55,25 @@ pub fn diff_page(req : @moonback.Request) -> Int32 raise {
 pub fn diff_selection(
   form : Map[String, String],
 ) -> @gitops.DiffSelection? raise {
-  let document_id = form.get("document_id").unwrap_or("")
-  if document_id.is_empty() {
-    guard ["file_id", "hunk_id"].all(key => {
-      form.get(key).unwrap_or("").is_empty()
-    }) else {
-      raise @domain.BadRequest(
-        message="document_id is required for structured comments",
-      )
-    }
-    return None
-  }
-  let file_id = form.get("file_id").unwrap_or("")
-  let hunk_id = form.get("hunk_id").unwrap_or("")
-  guard document_id.length() == 64 &&
-    file_id.length() == 64 &&
-    !hunk_id.is_empty() &&
-    hunk_id.length() <= 64 else {
-    raise @domain.BadRequest(message="invalid structured comment identity")
-  }
-  let page = @string.parse_int(form.get("diff_page").unwrap_or("1")) catch {
-    _ => raise @domain.BadRequest(message="invalid diff page")
-  }
-  guard page > 0 && page <= 100000 else {
-    raise @domain.BadRequest(message="invalid diff page")
-  }
-  Some({
-    document_id,
-    file_id,
-    hunk_id,
+  let page = form
+    .get("diff_page")
+    .map(value => {
+      @string.parse_int64(value) catch {
+        _ => raise @domain.BadRequest(message="invalid diff page")
+      }
+    })
+  @gitops.diff_selection(
+    form.get("document_id"),
+    form.get("file_id"),
+    form.get("hunk_id"),
     page,
-    options: @gitops.diff_options(
-      mode=form.get("mode").unwrap_or("lexical"),
-      ignore_comments=form.get("ignore_comments").unwrap_or("true"),
-      ignore_tests=form.get("ignore_tests").unwrap_or("true"),
-      context_lines=diff_context_lines(form.get("context_lines")),
-    ),
-  })
+    mode=form.get("mode"),
+    ignore_comments=form.get("ignore_comments"),
+    ignore_tests=form.get("ignore_tests"),
+    context_lines=form
+      .get("context_lines")
+      .map(value => diff_context_lines(Some(value)).to_int64()),
+  )
 }
 
 ///|

@@ -3,7 +3,6 @@ package "hackwaly/moonhub_server/web/ui"
 
 import {
   "hackwaly/moonhub_server/collaboration",
-  "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_shared/diff/protocol",
@@ -31,7 +30,7 @@ pub fn page_middleware(open_counts? : async (@moonback.Request, @domain.RepoId) 
 
 pub fn render_breadcrumb_trail(Array[(String, String?)], label? : String, file_path? : Bool, slash_separator? : Bool, current_page? : Bool) -> @moonback.Html
 
-pub fn render_diff_document(@gitops.FileDiff) -> @moonback.Html
+pub fn render_diff_document(@protocol.FileDiff) -> @moonback.Html
 
 pub fn render_diff_options(@protocol.Options, String) -> @moonback.Html
 
@@ -41,7 +40,7 @@ pub fn render_repo_nav(@domain.RepoId, String, String?, https_url? : String?, co
 
 pub fn render_secret_variable_tabs(@domain.RepoId, String, Bool) -> @moonback.Html
 
-pub fn render_structured_diff(@gitops.DiffManifest, @gitops.FileDiff?, @protocol.Options, String, String, view_url~ : String, toolbar_target? : String, progress? : @json.Json, viewed_url? : String, csrf? : String, version? : String, commit? : String) -> @moonback.Html
+pub fn render_structured_diff(@protocol.DiffManifest, @protocol.FileDiff?, @protocol.Options, String, String, view_url~ : String, toolbar_target? : String, progress? : @json.Json, viewed_url? : String, csrf? : String, version? : String, commit? : String) -> @moonback.Html
 
 pub fn render_team_repositories(@identity.TeamSummary, Array[@repository.TeamRepository], Bool) -> @moonback.Html
 

@@ -1,96 +1,14 @@
 ///|
-#derive(ToJson, FromJson)
-pub struct DiffFile {
-  id : String
-  status : String
-  old_path : String
-  new_path : String
-  old_mode : String
-  new_mode : String
-  old_blob : String
-  new_blob : String
-  path_error : String?
-  additions : Int32?
-  deletions : Int32?
-  stats_status : String?
-}
+pub type DiffFile = @diff_protocol.DiffFile
 
 ///|
-pub extend DiffFile with ToJson::{to_json}
+pub type DiffSummary = @diff_protocol.DiffSummary
 
 ///|
-pub extend DiffFile with @json.FromJson::{from_json}
+pub type DiffManifest = @diff_protocol.DiffManifest
 
 ///|
-/// Raw Git counts for the entire comparison, independent of pagination.
-#derive(ToJson, FromJson, Eq)
-pub struct DiffSummary {
-  total_files : Int32
-  additions : Int64?
-  deletions : Int64?
-  binary_files : Int32
-}
-
-///|
-pub extend DiffSummary with ToJson::{to_json}
-
-///|
-pub extend DiffSummary with @json.FromJson::{from_json}
-
-///|
-#derive(ToJson, FromJson)
-pub struct DiffManifest {
-  protocol : String
-  engine : String
-  comparison_id : String
-  base_sha : String
-  head_sha : String
-  page : Int32
-  has_more : Bool
-  total_files : Int32?
-  summary : DiffSummary?
-  files : Array[DiffFile]
-}
-
-///|
-pub extend DiffManifest with ToJson::{to_json}
-
-///|
-pub extend DiffManifest with @json.FromJson::{from_json}
-
-///|
-#derive(FromJson)
-pub struct FileDiff {
-  protocol : String
-  engine : String
-  comparison_id : String
-  document_id : String
-  file : DiffFile
-  options : @diff_protocol.Options
-  document : @diff_protocol.Document?
-  error : String?
-}
-
-///|
-// Explicit null distinguishes unavailable source from a missing response field.
-pub impl ToJson for FileDiff with fn to_json(self) {
-  {
-    "protocol": self.protocol,
-    "engine": self.engine,
-    "comparison_id": self.comparison_id,
-    "document_id": self.document_id,
-    "file": self.file.to_json(),
-    "options": self.options.to_json(),
-    "document": self.document.map(doc => doc.to_json()).unwrap_or(Json::null()),
-    "error": self.error.map(message => Json(message)).unwrap_or(Json::null()),
-  }
-}
-
-///|
-pub extend FileDiff with ToJson::{to_json}
-
-///|
-pub extend FileDiff with @json.FromJson::{from_json}
+pub type FileDiff = @diff_protocol.FileDiff
 
 ///|
 fn diff_identity(value : Json) -> String {
@@ -314,4 +232,56 @@ async fn raw_commit_parent(git_dir : String, commit : String) -> String? {
   } else {
     None
   }
+}
+
+///|
+pub fn diff_selection(
+  document_id : String?,
+  file_id : String?,
+  hunk_id : String?,
+  page : Int64?,
+  mode~ : String?,
+  ignore_comments~ : String?,
+  ignore_tests~ : String?,
+  context_lines~ : Int64?,
+) -> DiffSelection? raise {
+  if document_id is None &&
+    file_id is None &&
+    hunk_id is None &&
+    page is None &&
+    mode is None &&
+    ignore_comments is None &&
+    ignore_tests is None &&
+    context_lines is None {
+    return None
+  }
+  guard document_id is Some(document_id) &&
+    file_id is Some(file_id) &&
+    hunk_id is Some(hunk_id) &&
+    document_id.length() == 64 &&
+    file_id.length() == 64 &&
+    !hunk_id.is_empty() &&
+    hunk_id.length() <= 64 else {
+    raise @domain.BadRequest(message="invalid structured comment identity")
+  }
+  let page = page.unwrap_or(1L)
+  guard page > 0L && page <= 100000L else {
+    raise @domain.BadRequest(message="invalid diff page")
+  }
+  let lines = context_lines.unwrap_or(3L)
+  guard lines >= 0L && lines <= 20000L else {
+    raise @domain.BadRequest(message="invalid context lines")
+  }
+  Some({
+    document_id,
+    file_id,
+    hunk_id,
+    page: page.to_int(),
+    options: diff_options(
+      mode=mode.unwrap_or("lexical"),
+      ignore_comments=ignore_comments.unwrap_or("true"),
+      ignore_tests=ignore_tests.unwrap_or("true"),
+      context_lines=lines.to_int(),
+    ),
+  })
 }

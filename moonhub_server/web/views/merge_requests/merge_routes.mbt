@@ -1023,6 +1023,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         )
         defer reader.close()
         let mr = @collaboration.require_merge_request(pool, scope, number)
+        let start_line = @web_context.positive_resource_number(
+          form.get("start_line").unwrap_or(""),
+        )
         Some(
           @collaboration.prepare_anchored_merge_discussion(
             pool,
@@ -1036,12 +1039,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             form.get("commit").filter(value => !value.is_empty()),
             form.get("path").unwrap_or(""),
             form.get("side").unwrap_or(""),
-            @web_context.positive_resource_number(
-              form.get("start_line").unwrap_or(""),
-            ),
-            @web_context.positive_resource_number(
-              form.get("end_line").unwrap_or(""),
-            ),
+            start_line,
+            form
+            .get("end_line")
+            .map(@web_context.positive_resource_number)
+            .unwrap_or(start_line),
             form.get("body").unwrap_or(""),
             structured?=@web_context.diff_selection(form).map(selection => {
               (diff_executor, selection)

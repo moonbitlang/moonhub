@@ -33,6 +33,8 @@ pub async fn default_ref(String) -> String
 
 pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : String, context_lines? : Int32) -> @protocol.Options raise
 
+pub fn diff_selection(String?, String?, String?, Int64?, mode~ : String?, ignore_comments~ : String?, ignore_tests~ : String?, context_lines~ : Int64?) -> DiffSelection? raise
+
 pub async fn file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock
 
 pub async fn find_blob_paths(String, String) -> (Array[String], Bool)
@@ -178,49 +180,15 @@ pub struct DiffExecutor {
 }
 pub async fn DiffExecutor::changed_file_count(Self, String, String, String) -> Int32
 pub async fn DiffExecutor::execute(Self, String, async () -> @protocol.Request) -> @protocol.Document
-pub async fn DiffExecutor::file(Self, String, DiffManifest, String, @protocol.Options, object_mode? : GitObjectMode) -> FileDiff
-pub async fn DiffExecutor::locate_anchor(Self, String, DiffAnchor) -> (DiffManifest, String)?
-pub async fn DiffExecutor::manifest(Self, String, String, String, page? : Int32, object_mode? : GitObjectMode) -> DiffManifest
+pub async fn DiffExecutor::file(Self, String, @protocol.DiffManifest, String, @protocol.Options, object_mode? : GitObjectMode) -> @protocol.FileDiff
+pub async fn DiffExecutor::locate_anchor(Self, String, DiffAnchor) -> (@protocol.DiffManifest, String)?
+pub async fn DiffExecutor::manifest(Self, String, String, String, page? : Int32, object_mode? : GitObjectMode) -> @protocol.DiffManifest
 pub fn DiffExecutor::new(worker? : String, concurrency? : Int32, deadline_ms? : Int32, observe? : (@json.Json) -> Unit, cache_limit_bytes? : Int64) -> Self raise
-pub async fn DiffExecutor::patch_summary(Self, String, String, String, object_mode~ : GitObjectMode) -> DiffSummary
+pub async fn DiffExecutor::patch_summary(Self, String, String, String, object_mode~ : GitObjectMode) -> @protocol.DiffSummary
 pub fn DiffExecutor::retry_unavailable_statistics(Self, String, String, String, object_mode? : GitObjectMode) -> Bool
 pub async fn DiffExecutor::structured(Self, String, String, String, @protocol.Options, page? : Int32, file_id? : String, object_mode? : GitObjectMode) -> @json.Json
 pub async fn DiffExecutor::validate_anchor(Self, String, Revision, String?, DiffSelection, String, String, Int64, Int64) -> DiffAnchor
 pub async fn DiffExecutor::verify(Self) -> Unit
-
-#derive(@json.FromJson, @json.ToJson)
-pub struct DiffFile {
-  id : String
-  status : String
-  old_path : String
-  new_path : String
-  old_mode : String
-  new_mode : String
-  old_blob : String
-  new_blob : String
-  path_error : String?
-  additions : Int32?
-  deletions : Int32?
-  stats_status : String?
-}
-pub fn DiffFile::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn DiffFile::to_json(Self) -> @json.Json
-
-#derive(@json.FromJson, @json.ToJson)
-pub struct DiffManifest {
-  protocol : String
-  engine : String
-  comparison_id : String
-  base_sha : String
-  head_sha : String
-  page : Int32
-  has_more : Bool
-  total_files : Int32?
-  summary : DiffSummary?
-  files : Array[DiffFile]
-}
-pub fn DiffManifest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn DiffManifest::to_json(Self) -> @json.Json
 
 pub(all) struct DiffSelection {
   document_id : String
@@ -229,31 +197,6 @@ pub(all) struct DiffSelection {
   page : Int32
   options : @protocol.Options
 }
-
-#derive(Eq, @json.FromJson, @json.ToJson)
-pub struct DiffSummary {
-  total_files : Int32
-  additions : Int64?
-  deletions : Int64?
-  binary_files : Int32
-}
-pub fn DiffSummary::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn DiffSummary::to_json(Self) -> @json.Json
-
-#derive(@json.FromJson)
-pub struct FileDiff {
-  protocol : String
-  engine : String
-  comparison_id : String
-  document_id : String
-  file : DiffFile
-  options : @protocol.Options
-  document : @protocol.Document?
-  error : String?
-}
-pub fn FileDiff::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn FileDiff::to_json(Self) -> @json.Json
-pub impl @json.ToJson for FileDiff
 
 pub(all) enum GitObjectMode {
   RespectReplacements
@@ -319,5 +262,12 @@ pub async fn TreeHistory::revision(Self, String, String?, path? : String) -> Bro
 pub async fn TreeHistory::summary(Self, Int64, String, String, deferred? : Bool) -> BrowseCommit
 
 // Type aliases
+pub using @protocol {type DiffFile}
+
+pub using @protocol {type DiffManifest}
+
+pub using @protocol {type DiffSummary}
+
+pub using @protocol {type FileDiff}
 
 // Traits
