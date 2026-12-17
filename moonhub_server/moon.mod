@@ -26,8 +26,8 @@ import {
   "moonbit-community/yaml@0.0.10",
   "moonbit-community/cmark@0.4.17",
   "moonbit-community/postgres@0.1.4",
-  "hackwaly/moonhub_shared@0.1.0",
-  "hackwaly/moonhub_runner@0.1.0",
+  "hackwaly/moonhub_shared@0.2.0",
+  "hackwaly/moonhub_runner@0.1.1",
   "hackwaly/moonhub_runner_runtime@0.1.0",
   "hackwaly/moonhub_runner_protocol@0.1.0",
 }
