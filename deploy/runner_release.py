@@ -151,13 +151,29 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
         commands = [
             "$ErrorActionPreference = 'Stop'",
             f"if ((Get-FileHash '{archive}' -Algorithm SHA256).Hash.ToLowerInvariant() -ne '{bundle_sha}') {{ throw 'Release bundle checksum mismatch' }}",
+            "$ProgressPreference = 'SilentlyContinue'",
+            "$awsCliMsi = Join-Path $env:SystemRoot 'Temp\\moonhub-aws-cli.msi'",
+            "$awsCliLog = [IO.Path]::ChangeExtension($awsCliMsi, '.log')",
+            "try {",
+            "  Invoke-WebRequest 'https://awscli.amazonaws.com/AWSCLIV2-2.38.6.msi' -OutFile $awsCliMsi -UseBasicParsing -TimeoutSec 300",
+            "  if ((Get-FileHash $awsCliMsi -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'd954d0a917b486e0d68c357ab6caa24a930573f12849b5f6770347b7a7db1353') { throw 'AWS CLI MSI checksum mismatch' }",
+            "  $args = '/i \"{0}\" /qn /norestart /l*v \"{1}\"' -f $awsCliMsi, $awsCliLog",
+            "  $installer = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru",
+            "  if ($installer.ExitCode -notin 0,3010) {",
+            "    if (Test-Path $awsCliLog) { Get-Content $awsCliLog -Tail 40 }",
+            "    throw \"AWS CLI MSI installation failed ($($installer.ExitCode))\"",
+            "  }",
+            "} finally { Remove-Item $awsCliMsi, $awsCliLog -Force -ErrorAction SilentlyContinue }",
+            "$env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')",
             "$stage = 'C:/moonhub-build'",
             'New-Item -ItemType Directory $stage | Out-Null',
             f"try {{ & tar.exe -xf '{archive}' -C $stage; if ($LASTEXITCODE -ne 0) {{ throw 'Cannot unpack release bundle' }}; & \"$stage/windows-runner/install-vm-image.ps1\" }} finally {{ Remove-Item $stage -Recurse -Force; Remove-Item '{archive}' -Force }}",
         ]
         # Image Builder generalizes Windows and verifies the image on a fresh
         # instance. Keep SSM installed for MoonHub's normal bootstrap path.
-        test = ["$ErrorActionPreference = 'Stop'", "& 'C:/moonhub/bin/moonhub-runner.exe' execute --probe-environment",
+        test = ["$ErrorActionPreference = 'Stop'", "& aws.exe --version",
+                "if ($LASTEXITCODE -ne 0) { throw 'AWS CLI failed cold boot' }",
+                "& 'C:/moonhub/bin/moonhub-runner.exe' execute --probe-environment",
                 "if ($LASTEXITCODE -ne 0) { throw 'Windows runner failed cold boot' }",
                 "& 'C:/moonhub/bin/node.exe' --check 'C:/moonhub/actions/runtime.mjs'",
                 "if ($LASTEXITCODE -ne 0) { throw 'Windows Actions runtime failed cold boot' }"]

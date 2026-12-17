@@ -87,6 +87,9 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertNotIn('{{', json.dumps(document))
                 self.assertIn('docker inspect --type image --format', json.dumps(document))
                 self.assertIn('base64 -d | bash -s --', install)
+            else:
+                self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
+                self.assertIn('aws.exe --version', json.dumps(test))
             self.assertEqual(test['name'], 'test')
             self.assertIn('execute --probe-environment', json.dumps(test))
         with self.assertRaises(ValueError):

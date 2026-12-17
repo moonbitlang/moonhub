@@ -51,15 +51,16 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    Image Builder authenticates to the account's regional ECR repository, pulls
    the configured image reference and verifies its image ID before building
    the runner AMI.
-   Pull the exact ECR reference on Linux AMD64 before running
+   Pull the exact ECR reference on the Linux AMD64 base AMI before running
    `docker image inspect --format '{{.Id}}' IMAGE` to record `base_task_id`.
-   This ID is the `config.digest` in the Linux AMD64 image manifest. The release
-   overlays the runner, step launcher and Actions runtime
+   Docker's containerd image store can report the registry image digest as
+   the image ID. The release overlays the runner, step launcher and Actions runtime
    onto this image and leaves its distribution and toolchain intact. Use a
    runtime `selector` no newer than either the host or the container distribution.
-   A Windows base needs Windows Server 2025 x64, EC2Launch v2, AWS CLI and SSM,
+   A Windows base needs Windows Server 2025 x64, EC2Launch v2 and SSM Agent,
    with any required auxiliary job tools preinstalled. The release bundle's
-   installer adds the runner and pinned Visual Studio tools. Size each image's
+   installer adds the runner and pinned Visual Studio tools. Image Builder
+   installs and verifies the pinned AWS CLI for runner bootstrap. Size each image's
    root disk for its base snapshot and installation. Leave the production launch
    template's root snapshot ID unset so the root comes from the new AMI. Set the
    disk size to at least the resulting snapshot size if overriding it.
