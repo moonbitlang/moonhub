@@ -74,6 +74,30 @@ async test "environment API preserves revisions hides credentials and binds revi
     )
     assert_true(listed.stringify().contains("saved-region"))
     assert_false(listed.stringify().contains("environment-private-token"))
+    let environment = @runtime.list_deployment_environments(pool, actor, repo)[0]
+    for
+      (path, version) in [
+        ("/variables/REGION", environment.variable_versions["REGION"]),
+        ("/secrets/TOKEN", environment.secrets["TOKEN"]),
+      ] {
+      assert_eq(
+        @web_testkit.api_request(
+          port,
+          route + path,
+          write,
+          Some({
+            "environment_id": id,
+            "version": version.to_string(),
+            "value": null,
+          }),
+          prefix="/-/api/v1",
+        ).0,
+        200,
+      )
+    }
+    let cleared = @runtime.list_deployment_environments(pool, actor, repo)[0]
+    assert_false(cleared.variables.contains("REGION"))
+    assert_false(cleared.secrets.contains("TOKEN"))
     let source = @test_support.single_job_workflow.replace_all(
       old="    runs-on:",
       new="    environment: production\n    runs-on:",

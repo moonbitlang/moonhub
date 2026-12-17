@@ -66,22 +66,6 @@ fn api_bearer_token(req : @moonback.Request) -> String raise {
 }
 
 ///|
-async fn api_body(
-  req : @moonback.Request,
-  allowed : Array[String],
-  body_limit~ : Int32 = 65536,
-  preserve_number_repr~ : Bool = false,
-) -> Map[String, Json] {
-  @common.json_body(
-    req,
-    allowed,
-    preserve_number_repr~,
-    on_read?=req.ctx.get_userdata(@web_context.body_read_observer),
-    body_limit~,
-  )
-}
-
-///|
 fn api_error(err : Error) -> (Int32, Json) {
   let (status, code, message) = if err is @releases.Conflict(message) {
     (409, "conflict", message)
@@ -91,4 +75,22 @@ fn api_error(err : Error) -> (Int32, Json) {
     )
   }
   (status, ToJson::to_json(@v1.ErrorResponse::{ error: { code, message, }, }))
+}
+
+///|
+async fn[T : @v1.WriteRequest] read_request(
+  req : @moonback.Request,
+  body_limit~ : Int32 = 65536,
+  allow_empty~ : Bool = false,
+) -> T {
+  let fields = @common.json_body(
+    req,
+    T::fields(),
+    body_limit~,
+    allow_empty~,
+    on_read?=req.ctx.get_userdata(@web_context.body_read_observer),
+  )
+  @v1.decode_request(Json::object(fields)) catch {
+    _ => raise @domain.BadRequest(message="invalid request body")
+  }
 }

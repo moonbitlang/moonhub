@@ -23,14 +23,9 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
       let actor = @identity.authenticate_access_token(
         pool, write_token, "write",
       )
-      let body = api_body(req, ["owner", "name", "visibility"])
+      let body : @v1.CreateRepositoryRequest = read_request(req)
       @commands.create_repository(
-        pool,
-        root,
-        actor,
-        addresses,
-        write_token,
-        @commands.decode(body),
+        pool, root, actor, addresses, write_token, body,
       )
     }),
   )
@@ -53,25 +48,24 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let token = api_bearer_token(req)
       let repo = @web_context.repo_param(req)
-      let body = api_body(
-        req,
-        ["name", "permission", "minutes"],
-        body_limit=4096,
-      )
-      let permission = @common.field(body, "permission")
+      let body : @v1.CreateRepositoryToken = read_request(req, body_limit=4096)
+      let permission = match body.permission {
+        Read => "read"
+        Write => "write"
+      }
       let issued = @identity.issue_repository_token(
         pool,
         token,
         repo,
-        @common.field(body, "name"),
+        body.name,
         permission,
-        @common.number(@common.field(body, "minutes")),
+        body.minutes.0,
       )
       @v1.IssuedRepositoryToken::{
         id: @v1.ResourceId::new(issued.id),
         token: issued.token,
         repository: repo.path(),
-        permission: @v1.RepositoryTokenPermission::parse(permission),
+        permission: body.permission,
         expires_at: @dto.timestamp(issued.expires_at),
       }
     }),
@@ -112,26 +106,7 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
           @web_context.repo_param(req),
         )
         let branch = branch_protection_target(req.search)
-        let input = if protect {
-          let fields = api_body(req, [
-            "required_approvals", "allow_self_approval", "required_checks", "merge_queue",
-          ])
-          if fields.get("merge_queue") is Some(Object(options)) {
-            guard options
-              .keys()
-              .all(key => {
-                [
-                  "merge_method", "build_concurrency", "timeout_minutes", "minimum_batch",
-                  "maximum_batch", "batch_wait_minutes", "only_passing",
-                ].contains(key)
-              }) else {
-              raise @domain.BadRequest(message="invalid merge queue option")
-            }
-          }
-          Some(@commands.decode(fields))
-        } else {
-          None
-        }
+        let input = if protect { Some(read_request(req)) } else { None }
         @commands.protect_branch(
           pool, root, actor, scope, branch, write_token, input,
         )

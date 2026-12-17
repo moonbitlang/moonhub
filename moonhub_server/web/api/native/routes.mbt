@@ -95,23 +95,17 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/dependency-grants",
     api_handler(req => {
       let actor = api_actor(pool, req, "write")
-      let body = api_body(req, [
-        "kind", "target", "ref", "credential", "version", "delete",
-      ])
+      let body : @v1.SetDependencyGrant = read_request(req)
       @runtime.save_dependency_grant(
         pool,
         actor,
         @web_context.repo_param(req),
-        @common.field(body, "kind"),
-        @common.field(body, "target"),
-        @common.field(body, "ref"),
-        match body.get("credential") {
-          None | Some(Null) => None
-          Some(String(value)) => Some(value)
-          _ => raise @domain.BadRequest(message="credential must be a string")
-        },
-        @common.number(@common.field(body, "version"), zero=true),
-        delete=@common.bool_field(body, "delete", false),
+        body.kind,
+        body.target,
+        body.reference,
+        body.credential.unwrap_or(Nullable(None)).0,
+        body.version.0,
+        delete=body.delete.unwrap_or(false),
       )
       @v1.Acknowledgement::{ ok: true, }
     }),
@@ -156,39 +150,14 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/environments/:environment",
     api_handler(req => {
       let actor = api_actor(pool, req, "write")
-      let body = api_body(req, ["environment_id", "version", "reviewers"])
-      let version = @common.number(@common.field(body, "version"), zero=true)
-      let environment_id = if version == 0L && !body.contains("environment_id") {
-        None
-      } else {
-        Some(@common.number(@common.field(body, "environment_id")))
-      }
-      let reviewers : Array[Int64] = match body.get("reviewers") {
-        Some(Array(values)) =>
-          values.map(value => {
-            match value {
-              String(value) => @common.number(value)
-              Number(value, ..) if value > 0 &&
-                value <= 9007199254740991.0 &&
-                value.floor() == value => value.to_int64()
-              _ =>
-                raise @domain.BadRequest(
-                  message="Reviewer IDs must be positive integers.",
-                )
-            }
-          })
-        _ =>
-          raise @domain.BadRequest(
-            message="reviewers must be an array of user IDs.",
-          )
-      }
+      let body : @v1.SetEnvironment = read_request(req)
       coordinator.save_deployment_environment(
         actor,
         @web_context.repo_param(req),
         @web_context.required_param(req, "environment", "environment"),
-        version,
-        reviewers,
-        expected_environment_id?=environment_id,
+        body.version.0,
+        body.reviewers.map(id => id.0),
+        expected_environment_id?=body.environment_id.map(id => id.0),
       )
       @v1.Acknowledgement::{ ok: true, }
     }),
@@ -197,15 +166,13 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/environments/:environment/delete",
     api_handler(req => {
       let actor = api_actor(pool, req, "write")
-      let body = api_body(req, ["environment_id", "version"])
+      let body : @v1.DeleteEnvironment = read_request(req)
       coordinator.delete_deployment_environment(
         actor,
         @web_context.repo_param(req),
         @web_context.required_param(req, "environment", "environment"),
-        @common.number(@common.field(body, "version")),
-        expected_environment_id=@common.number(
-          @common.field(body, "environment_id"),
-        ),
+        body.version.0,
+        expected_environment_id=body.environment_id.0,
       )
       @v1.Acknowledgement::{ ok: true, }
     }),
@@ -215,9 +182,8 @@ let routes_module : @moonback.Module = Module(ctx => {
       "/repos/:owner/:repo/environments/:environment/" + kind + "/:name",
       api_handler(req => {
         let actor = api_actor(pool, req, "write")
-        let body = api_body(
+        let body : @v1.SetEnvironmentValue = read_request(
           req,
-          ["environment_id", "version", "value"],
           body_limit=327680,
         )
         @runtime.save_deployment_value(
@@ -226,19 +192,10 @@ let routes_module : @moonback.Module = Module(ctx => {
           @web_context.repo_param(req),
           @web_context.required_param(req, "environment", "environment"),
           @web_context.required_param(req, "name", "name"),
-          match body.get("value") {
-            Some(Null) => None
-            Some(String(value)) => Some(value)
-            _ =>
-              raise @domain.BadRequest(
-                message="value must be a string, or null to delete.",
-              )
-          },
-          @common.number(@common.field(body, "version"), zero=true),
+          body.value.0,
+          body.version.0,
           secret=kind == "secrets",
-          expected_environment_id=@common.number(
-            @common.field(body, "environment_id"),
-          ),
+          expected_environment_id=body.environment_id.0,
         )
         @v1.Acknowledgement::{ ok: true, }
       }),
@@ -248,15 +205,15 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/runs/:number/deployments/:job",
     api_handler(req => {
       let actor = api_actor(pool, req, "execute")
-      let body = api_body(req, ["environment_id", "policy_version", "decision"])
+      let body : @v1.DeploymentReviewRequest = read_request(req)
       coordinator.review_deployment(
         actor,
         @web_context.repo_param(req),
         @common.number(@web_context.required_param(req, "number", "run")),
         @common.number(@web_context.required_param(req, "job", "job")),
-        @common.number(@common.field(body, "environment_id")),
-        @common.number(@common.field(body, "policy_version")),
-        @common.field(body, "decision"),
+        body.environment_id.0,
+        body.policy_version.0,
+        body.decision,
       )
       @v1.Acknowledgement::{ ok: true, }
     }),
@@ -265,17 +222,7 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/dispatches",
     api_handler(req => {
       let actor = api_actor(pool, req, "execute")
-      let body = api_body(
-        req,
-        ["event_type", "client_payload", "request_id"],
-        body_limit=73728,
-      )
-      let payload = match body.get("client_payload") {
-        None => Map([])
-        Some(Object(values)) => values
-        _ =>
-          raise @domain.BadRequest(message="client_payload must be an object")
-      }
+      let body : @v1.RepositoryDispatch = read_request(req, body_limit=73728)
       @v1.EventResult::{
         event_id: @v1.ResourceId::new(
           @pipeline.dispatch_repository_event(
@@ -283,14 +230,9 @@ let routes_module : @moonback.Module = Module(ctx => {
             root,
             actor,
             @web_context.repo_param(req),
-            @common.field(body, "event_type"),
-            payload,
-            request_id=match body.get("request_id") {
-              None => ""
-              Some(String(value)) => value
-              _ =>
-                raise @domain.BadRequest(message="request_id must be a string")
-            },
+            body.event_type,
+            body.client_payload.unwrap_or(Map([])),
+            request_id=body.request_id.unwrap_or(""),
           ),
         ),
       }
@@ -313,14 +255,14 @@ let routes_module : @moonback.Module = Module(ctx => {
       let actor = api_actor(pool, req, "write")
       let repo = @web_context.repo_param(req)
       let name = @web_context.required_param(req, "variable", "variable").to_upper()
-      let body = api_body(req, ["value", "version"], body_limit=327680)
+      let body : @v1.SetVariable = read_request(req, body_limit=327680)
       @runtime.save_variable(
         pool,
         actor,
         repo,
         name,
-        @common.field(body, "value"),
-        @common.number(@common.field(body, "version"), zero=true),
+        body.value,
+        body.version.0,
       )
       let variable = @runtime.list_variables(pool, actor, repo)
         .iter()
@@ -335,13 +277,13 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/variables/:variable/delete",
     api_handler(req => {
       let actor = api_actor(pool, req, "write")
-      let body = api_body(req, ["version"])
+      let body : @v1.VersionRequest = read_request(req)
       @runtime.delete_variable(
         pool,
         actor,
         @web_context.repo_param(req),
         @web_context.required_param(req, "variable", "variable"),
-        @common.number(@common.field(body, "version")),
+        body.version.0,
       )
       @v1.Acknowledgement::{ ok: true, }
     }),
@@ -364,21 +306,17 @@ let routes_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       let name = @web_context.required_param(req, "secret", "secret").to_upper()
       let scope = @repository.repository_scope(pool, actor, repo)
-      let body = api_body(req, ["value", "branch", "workflow", "version"])
+      let body : @v1.SetSecret = read_request(req, body_limit=128 * 1024)
       @runtime.save_secret(
         pool,
         root,
         actor,
         scope,
         name,
-        if body.contains("value") {
-          Some(@common.field(body, "value"))
-        } else {
-          None
-        },
-        @common.field(body, "branch"),
-        @common.field(body, "workflow"),
-        @common.number(@common.field(body, "version"), zero=true),
+        body.value,
+        body.branch,
+        body.workflow,
+        body.version.0,
       )
       let secret = @runtime.list_secrets(pool, actor, repo)
         .iter()
@@ -393,13 +331,13 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/secrets/:secret/delete",
     api_handler(req => {
       let actor = api_actor(pool, req, "write")
-      let body = api_body(req, ["version"])
+      let body : @v1.VersionRequest = read_request(req)
       @runtime.delete_secret(
         pool,
         actor,
         @web_context.repo_param(req),
         @web_context.required_param(req, "secret", "secret"),
-        @common.number(@common.field(body, "version")),
+        body.version.0,
       )
       @v1.Acknowledgement::{ ok: true, }
     }),
@@ -472,9 +410,8 @@ let routes_module : @moonback.Module = Module(ctx => {
         actor,
         @web_context.repo_param(req),
       )
-      let body = api_body(
+      let body : @v1.CreateMergeRequest = read_request(
         req,
-        ["title", "description", "source", "target", "draft", "issue"],
         body_limit=@attachments.maximum_body_bytes,
       )
       @dto.mr_response(
@@ -484,7 +421,7 @@ let routes_module : @moonback.Module = Module(ctx => {
           scope,
           actor,
           api_bearer_token(req),
-          @commands.decode(body),
+          body,
         ),
       )
     }),
@@ -688,51 +625,27 @@ let routes_module : @moonback.Module = Module(ctx => {
         actor,
         @web_context.repo_param(req),
       )
-      let body = api_body(
-        req,
-        match action {
-          "inline-comment" =>
-            [
-              "version", "commit", "path", "side", "start_line", "end_line", "body",
-              "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments",
-              "ignore_tests", "context_lines",
-            ]
-          "reply" => ["discussion", "body"]
-          "resolve-discussion" | "reopen-discussion" =>
-            ["discussion", "state_version"]
-          "edit" => ["edit_version", "title", "description", "target"]
-          "dequeue" => ["queue_entry"]
-          "delete-comment" | "restore-comment" => ["version", "comment"]
-          "review" => ["version", "decision", "body"]
-          "comment" => ["version", "body"]
-          "request-review" => ["version", "reviewer"]
-          "merge" | "jump-queue" => ["version", "edit_version"]
-          "approve-checks" => ["version"]
-          "close" | "reopen" | "ready" | "draft" => ["edit_version"]
-          _ => raise @domain.BadRequest(message="unsupported MR action")
-        },
-        body_limit=@attachments.maximum_body_bytes,
-      )
+      let body_limit = @attachments.maximum_body_bytes
       let id = @common.number(@web_context.required_param(req, "number", "MR"))
       let op : @commands.MergeAction = match action {
-        "inline-comment" => Inline(@commands.decode(body))
-        "reply" => Reply(@commands.decode(body))
-        "resolve-discussion" => Resolve(@commands.decode(body))
-        "reopen-discussion" => ReopenDiscussion(@commands.decode(body))
-        "edit" => Edit(@commands.decode(body))
-        "dequeue" => Dequeue(@commands.decode(body))
-        "delete-comment" => DeleteComment(@commands.decode(body))
-        "restore-comment" => RestoreComment(@commands.decode(body))
-        "review" => Review(@commands.decode(body))
-        "comment" => Comment(@commands.decode(body))
-        "request-review" => Invite(@commands.decode(body))
-        "merge" => Merge(@commands.decode(body))
-        "jump-queue" => Jump(@commands.decode(body))
-        "approve-checks" => ApproveChecks(@commands.decode(body))
-        "close" => Close(@commands.decode(body))
-        "reopen" => Reopen(@commands.decode(body))
-        "ready" => Ready(@commands.decode(body))
-        "draft" => Draft(@commands.decode(body))
+        "inline-comment" => Inline(read_request(req, body_limit~))
+        "reply" => Reply(read_request(req, body_limit~))
+        "resolve-discussion" => Resolve(read_request(req, body_limit~))
+        "reopen-discussion" => ReopenDiscussion(read_request(req, body_limit~))
+        "edit" => Edit(read_request(req, body_limit~))
+        "dequeue" => Dequeue(read_request(req, body_limit~))
+        "delete-comment" => DeleteComment(read_request(req, body_limit~))
+        "restore-comment" => RestoreComment(read_request(req, body_limit~))
+        "review" => Review(read_request(req, body_limit~))
+        "comment" => Comment(read_request(req, body_limit~))
+        "request-review" => Invite(read_request(req, body_limit~))
+        "merge" => Merge(read_request(req, body_limit~))
+        "jump-queue" => Jump(read_request(req, body_limit~))
+        "approve-checks" => ApproveChecks(read_request(req, body_limit~))
+        "close" => Close(read_request(req, body_limit~))
+        "reopen" => Reopen(read_request(req, body_limit~))
+        "ready" => Ready(read_request(req, body_limit~))
+        "draft" => Draft(read_request(req, body_limit~))
         _ => raise @domain.BadRequest(message="unsupported MR action")
       }
       match
@@ -785,9 +698,8 @@ let routes_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let (actor, scope, bound) = repository_api_actor(pool, req, "write")
       let delegated_token = bound.map(_ => api_bearer_token(req))
-      let body = api_body(
+      let body : @v1.CreateIssue = read_request(
         req,
-        ["title", "description", "assignee"],
         body_limit=if bound is None {
           @attachments.maximum_body_bytes
         } else {
@@ -795,14 +707,7 @@ let routes_module : @moonback.Module = Module(ctx => {
         },
       )
       @dto.issue_response(
-        @commands.create_issue(
-          pool,
-          root,
-          scope,
-          actor,
-          @commands.decode(body),
-          delegated_token?,
-        ),
+        @commands.create_issue(pool, root, scope, actor, body, delegated_token?),
       )
     }),
   )
@@ -832,25 +737,16 @@ let routes_module : @moonback.Module = Module(ctx => {
         @web_context.required_param(req, "number", "Issue"),
       )
       let action = @web_context.required_param(req, "action", "action")
-      let body = api_body(
-        req,
-        match action {
-          "edit" => ["edit_version", "title", "description", "assignee"]
-          "comment" => ["body"]
-          "close" | "reopen" => ["edit_version"]
-          _ => raise @domain.BadRequest(message="unsupported Issue action")
-        },
-        body_limit=if bound is None {
-          @attachments.maximum_body_bytes
-        } else {
-          65536
-        },
-      )
+      let body_limit = if bound is None {
+        @attachments.maximum_body_bytes
+      } else {
+        65536
+      }
       let op : @commands.IssueAction = match action {
-        "edit" => Edit(@commands.decode(body))
-        "comment" => Comment(@commands.decode(body))
-        "close" => Close(@commands.decode(body))
-        "reopen" => Reopen(@commands.decode(body))
+        "edit" => Edit(read_request(req, body_limit~))
+        "comment" => Comment(read_request(req, body_limit~))
+        "close" => Close(read_request(req, body_limit~))
+        "reopen" => Reopen(read_request(req, body_limit~))
         _ => raise @domain.BadRequest(message="unsupported Issue action")
       }
       @dto.issue_response(
@@ -870,15 +766,25 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/runs",
     api_handler(req => {
       let actor = api_actor(pool, req, "read")
-      @dto.page(
-        @runtime.list_runs(
-          pool,
-          actor,
-          @web_context.repo_param(req),
-          page=@common.page(req),
-        ),
-        @dto.run_response,
-      )
+      let repo = @web_context.repo_param(req)
+      let page = @common.page(req)
+      match req.query().get("view").unwrap_or("full") {
+        "compact" =>
+          ToJson::to_json(
+            @dto.page(
+              @runtime.list_run_summaries(pool, actor, repo, page),
+              @dto.run_summary,
+            ),
+          )
+        "full" =>
+          ToJson::to_json(
+            @dto.page(
+              @runtime.list_runs(pool, actor, repo, page~),
+              @dto.run_response,
+            ),
+          )
+        _ => raise @domain.BadRequest(message="invalid run view")
+      }
     }),
   )
   ctx.get(
@@ -897,33 +803,7 @@ let routes_module : @moonback.Module = Module(ctx => {
           @dto.run_response,
         ),
         jobs: @runtime.list_jobs(pool, actor, repo, id).map(job => {
-          let j = @dto.job_response(job)
-          @v1.JobDetail::{
-            key: j.key,
-            status: j.status,
-            conclusion: j.conclusion,
-            actual_conclusion: j.actual_conclusion,
-            attempt_id: j.attempt_id,
-            reused_from: j.reused_from,
-            environment: Nullable(
-              environments
-              .get(job.job_key)
-              .map(e => @v1.JobEnvironment::{
-                name: e.name,
-                selector: e.selector,
-                architecture: e.architecture,
-                image: e.image,
-                labels: e.labels,
-              }),
-            ),
-            scheduling_error: Nullable(
-              if job.scheduling_error.is_empty() {
-                None
-              } else {
-                Some(job.scheduling_error)
-              },
-            ),
-          }
+          @dto.job_detail(job, environments.get(job.job_key))
         }),
       }
     }),
@@ -933,10 +813,11 @@ let routes_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let actor = api_actor(pool, req, "execute")
       // The inputs object may use 65535 bytes before the request wrapper.
-      let body = api_body(
+      let body = @common.json_body(
         req,
         @dispatch.CreateRunRequest::fields(),
         preserve_number_repr=true,
+        on_read?=req.ctx.get_userdata(@web_context.body_read_observer),
         body_limit=73728,
       )
       let run = @dispatch.CreateRunRequest::decode(Json(body)) catch {
@@ -962,19 +843,12 @@ let routes_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let actor = api_actor(pool, req, "execute")
       let action = @web_context.required_param(req, "action", "action")
-      let body = api_body(
-        req,
-        if action == "rerun" {
-          ["failed_only"]
-        } else {
-          []
-        },
-      )
-      let failed_only = match body.get("failed_only") {
-        None => false
-        Some(True) => true
-        Some(False) => false
-        _ => raise @domain.BadRequest(message="failed_only must be a boolean")
+      let failed_only = if action == "rerun" {
+        let body : @v1.RerunRun = read_request(req)
+        body.failed_only.unwrap_or(false)
+      } else {
+        let _ : @v1.EmptyRequest = read_request(req)
+        false
       }
       let repo = @web_context.repo_param(req)
       let id = @common.number(@web_context.required_param(req, "number", "run"))
@@ -1025,7 +899,7 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/inbox/:number/read",
     api_handler(req => {
       let actor = api_actor(pool, req, "write")
-      ignore(api_body(req, []))
+      let _ : @v1.EmptyRequest = read_request(req)
       let item = @collaboration.mark_notification_read(
         pool,
         actor,

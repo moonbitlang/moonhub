@@ -143,7 +143,7 @@ async function main(source, image) {
       assert.equal(snapshot.workflow_source, original);
       const jobs = JSON.parse(snapshot.definition_json).jobs;
       assert.deepEqual(jobs.map(row => [row.id, row.matrix.platform]), [[jobKey, platform]]);
-      const updates = await (await request(`/${repo}/pipelines/${run.number}/updates`)).json();
+      const updates = await (await request(`/${repo}/pipelines/${run.number}/live/updates`)).json();
       assert.equal(updates.jobs.length, 1);
       assert.equal(updates.jobs[0].reason,
         'No authorized provider matches all required job labels.');

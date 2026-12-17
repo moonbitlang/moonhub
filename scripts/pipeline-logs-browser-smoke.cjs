@@ -124,13 +124,15 @@ async function main() {
   await setup.close();
   const active = attempts[0];
   for (const width of [1440, 1280, 390]) {
+    // Keep both simulated runners leased while checking multiple viewports.
+    for (const attempt of attempts) await api(attempt.endpoint + '/heartbeat', attempt.token);
     const ctx = await context({ viewport: { width, height: 900 } });
     const page = await ctx.newPage();
     const requests = [];
     let navigations = 0;
     page.on('request', request => {
       if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations++;
-      if (request.url().startsWith(base + route + '/') && /\/updates$|\/logs\?/.test(request.url())) requests.push(request.url());
+      if (request.url().startsWith(base + route + '/') && /\/live\/updates$|\/logs\?/.test(request.url())) requests.push(request.url());
     });
     const response = await page.goto(base + route);
     await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling);
@@ -171,7 +173,7 @@ async function main() {
     const search = panel.getByPlaceholder('Search logs', { exact: true });
     await search.fill(`needle ${width}`);
     assert.equal(await panel.locator('[data-log-matches]').textContent(), '1/1');
-    await page.waitForResponse(r => r.url() === base + route + '/updates');
+    await page.waitForResponse(r => r.url() === base + route + '/live/updates');
     assert.equal(await search.inputValue(), `needle ${width}`);
     assert.equal(await search.evaluate(e => e === document.activeElement), true, 'polling stole search focus');
     if (width >= 900) assert.ok(await page.evaluate(() => document.querySelector('.job-navigation').getBoundingClientRect().top >= document.querySelector('.repository-tabs').getBoundingClientRect().bottom), 'sticky run navigation overlaps repository tabs');
@@ -232,13 +234,14 @@ async function main() {
       await api(active.endpoint + '/complete', active.token, { conclusion: 'success', last_log_sequence: String(active.sequence) });
       await page.waitForFunction(() => document.querySelector('[data-pipeline-job] .pipeline-logs').dataset.logComplete === 'true');
       const count = requests.filter(url => url.includes(active.endpoint + '/logs')).length;
-      for (let n = 0; n < 2; n++) await page.waitForResponse(r => r.url() === base + route + '/updates');
+      for (let n = 0; n < 2; n++) await page.waitForResponse(r => r.url() === base + route + '/live/updates');
       assert.equal(requests.filter(url => url.includes(active.endpoint + '/logs')).length, count, 'completed job kept polling');
       await page.screenshot({ path: path.join(output, 'job-success-390.png'), fullPage: false });
       // Pause, finish with > 100 chunks and no trailing newline, then drain to EOF.
       await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
       const pausedCount = requests.length; await page.waitForTimeout(2200); assert.equal(requests.length, pausedCount);
       const last = attempts[1];
+      await api(last.endpoint + '/heartbeat', last.token);
       for (let i = 0; i < 105; i++) await log(last, `backlog ${i}\n`);
       const tail = 'EOF:final-log-tail'; await log(last, tail);
       await step(last, 'check', 'failure', 1);
@@ -287,12 +290,23 @@ async function main() {
       await page.setViewportSize({width: 390, height: 900});
       const next = await dispatch(page);
       await page.screenshot({ path: path.join(output, 'summary-queued-390.png'), fullPage: true });
-      const updatesUrl = base + next + '/updates';
+      const updatesUrl = base + next + '/live/updates';
       await page.route(updatesUrl, request => request.fulfill({ status: 503, body: 'Unavailable' }));
       await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling === 'retrying');
       await page.screenshot({ path: path.join(output, 'connection-retry-390.png'), fullPage: true });
       await page.unroute(updatesUrl);
       await page.waitForFunction(() => document.querySelector('[data-update-error]').hidden);
+      const queued = await (await page.waitForResponse(r => r.url() === updatesUrl)).json();
+      assert.deepEqual(queued.run, { status: 'queued', conclusion: null });
+      assert.equal(queued.jobs[0].job.attempt_id, null);
+      assert.equal(queued.jobs[0].job.scheduling_error, null);
+      // Exercise notices that require scheduler failures or continue-on-error.
+      Object.assign(queued.jobs[0].job, { status: 'completed', conclusion: 'success', actual_conclusion: 'failure' });
+      queued.jobs[1].job.scheduling_error = 'No matching runner';
+      await page.route(updatesUrl, request => request.fulfill({ json: queued }));
+      await page.waitForFunction(() => !document.querySelector('[data-allowed-failure]').hidden &&
+        document.querySelectorAll('[data-scheduling-error]')[1].textContent === 'No matching runner');
+      await page.unroute(updatesUrl);
       await page.route(updatesUrl, request => request.fulfill({ status: 403, body: 'Forbidden' }));
       await page.waitForFunction(() => document.querySelector('[data-pipeline-run]').dataset.polling === 'stopped');
       await page.unroute(updatesUrl);

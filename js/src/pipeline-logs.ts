@@ -1,10 +1,19 @@
 type Timing = { completed: boolean; started_at_ms: string | null; finished_at_ms: string | null };
 type StepUpdate = Timing & { step_id: string; name: string; ordinal: number; state: string; exit_code: number };
 type JobDisplay = Timing & { id: string; name: string; needs: string[]; required_labels: string[]; steps: StepUpdate[] };
-type JobUpdate = { report_revision: string; id: string; attempt_id: string; result: string; actual_result: string; scheduling_error: string; reason: string; display: JobDisplay; steps: StepUpdate[]; environment?: { name: string; architecture: string; image: string } | null };
-type RunUpdate = { deployment_signature: string; state: string; result: string; display: Timing & { now_ms: string }; jobs: JobUpdate[] };
-type LogChunk = { id: string; text: string; step_id: string };
-type LogPage = { chunks: LogChunk[]; next_cursor: string; has_more: boolean; complete: boolean };
+type RunState = { status: string; conclusion: string | null };
+type JobDetail = RunState & {
+  key: string;
+  attempt_id: string | null;
+  reused_from: string | null;
+  actual_conclusion: string | null;
+  scheduling_error: string | null;
+  environment: { name: string; architecture: string; image: string; selector: string; labels: string[] } | null;
+};
+type JobUpdate = { report_revision: string; id: string; job: JobDetail; reason: string; display: JobDisplay };
+type RunUpdate = { deployment_signature: string; run: RunState; display: Timing & { now_ms: string }; jobs: JobUpdate[] };
+type LogChunk = { id: string; text: string; step: string };
+type LogPage = { chunks: (LogChunk & { stream: string })[]; next_cursor: string; has_more: boolean; complete: boolean };
 const label = (state: string) => ({ success: 'Success', failure: 'Failure', timed_out: 'Timed out', lost: 'Runner lost', leased: 'In progress', running: 'In progress', cancelled: 'Cancelled', pending: 'Pending', waiting: 'Waiting', queued: 'Queued', skipped: 'Skipped', completed: 'Completed' }[state] ?? state);
 const defaultOpen = (state: string) => ['running', 'failure', 'timed_out', 'lost'].includes(state);
 const windowSize = 1200;
@@ -29,7 +38,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
   type Job = { element: HTMLElement; panel: HTMLElement; chunks: Map<string, LogChunk>; steps: Map<string, Step>; query: string; match: number; follow: boolean; wrap: boolean; matches: { step: string; line: number; at: number }[] };
   function createJob(element: HTMLElement): Job {
     const panel = element.querySelector<HTMLElement>('.pipeline-logs')!;
-    const chunks = new Map([...panel.querySelectorAll<HTMLElement>('[data-log-chunk]')].map(chunk => [chunk.dataset.logChunk!, { id: chunk.dataset.logChunk!, step_id: chunk.dataset.logStep!, text: chunk.textContent ?? '' }]));
+    const chunks = new Map([...panel.querySelectorAll<HTMLElement>('[data-log-chunk]')].map(chunk => [chunk.dataset.logChunk!, { id: chunk.dataset.logChunk!, step: chunk.dataset.logStep!, text: chunk.textContent ?? '' }]));
     panel.querySelector('[data-log-source]')?.remove();
     const steps = new Map([...element.querySelectorAll<HTMLDetailsElement>('[data-step-id]')].map(step => [step.dataset.stepId!, { element: step, log: step.querySelector('pre')!, text: '', start: 0, rendered: '', touched: false, state: step.querySelector<HTMLElement>('[data-step-state]')?.dataset.state ?? '' }]));
     return { element, panel, chunks, steps, query: '', match: 0, follow: false, wrap: true, matches: [] };
@@ -92,7 +101,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
   function groupLogs(job: Job) {
     for (const step of job.steps.values()) step.text = '';
     for (const chunk of job.chunks.values()) {
-      const step = job.steps.get(chunk.step_id) ?? job.steps.get('')!;
+      const step = job.steps.get(chunk.step) ?? job.steps.get('')!;
       step.text += chunk.text;
     }
     job.steps.get('')!.element.hidden = !job.steps.get('')!.text;
@@ -234,7 +243,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
         let readLatest = !!job.element.dataset.attemptId && job.panel.dataset.logComplete !== 'true';
         while (readLatest || job.panel.dataset.logMore === 'true') {
           readLatest = false;
-          const response = await fetch(`${base}/attempts/${encodeURIComponent(job.element.dataset.attemptId!)}/logs?after=${job.panel.dataset.logCursor}`, { signal, cache: 'no-store', credentials: 'same-origin' });
+          const response = await fetch(`${base}/live/attempts/${encodeURIComponent(job.element.dataset.attemptId!)}/logs?after=${job.panel.dataset.logCursor}`, { signal, cache: 'no-store', credentials: 'same-origin' });
           if (!response.ok || response.redirected) throw new Error();
           ingest(job, await response.json());
         }
@@ -263,37 +272,40 @@ export function mountPipelineLogs(signal: AbortSignal) {
   }
   revealURL();
   function updateStatus(update: RunUpdate) {
-    run!.dataset.runPhase = update.state; serverOffset = Number(update.display.now_ms) - Date.now();
-    updateBadge(run!.querySelector('[data-run-state]'), update.result);
-    run!.querySelector<HTMLElement>('[data-summary-state]')!.textContent = label(update.result);
+    const runResult = update.run.conclusion ?? update.run.status;
+    run!.dataset.runPhase = update.run.status; serverOffset = Number(update.display.now_ms) - Date.now();
+    updateBadge(run!.querySelector('[data-run-state]'), runResult);
+    run!.querySelector<HTMLElement>('[data-summary-state]')!.textContent = label(runResult);
     setTiming(summary.querySelector('[data-duration]')!, update.display);
     const cancel = run!.querySelector<HTMLElement>('[data-run-cancel]'), rerun = run!.querySelector<HTMLElement>('[data-run-rerun]');
-    if (cancel) cancel.hidden = update.state === 'completed'; if (rerun) rerun.hidden = update.state !== 'completed';
+    if (cancel) cancel.hidden = update.run.status === 'completed'; if (rerun) rerun.hidden = update.run.status !== 'completed';
     for (const status of update.jobs) {
       const job = jobs.get(status.id)!;
-      updateBadge(job.element.querySelector('[data-job-state]'), status.result);
-      job.element.querySelector<HTMLElement>('[data-job-result]')!.textContent = label(status.result);
-      updateBadge(run!.querySelector(`.job-navigation [data-job-select="${status.id}"] [data-nav-job-state]`), status.result);
+      const detail = status.job;
+      const result = detail.conclusion ?? detail.status;
+      updateBadge(job.element.querySelector('[data-job-state]'), result);
+      job.element.querySelector<HTMLElement>('[data-job-result]')!.textContent = label(result);
+      updateBadge(run!.querySelector(`.job-navigation [data-job-select="${status.id}"] [data-nav-job-state]`), result);
       const graph = run!.querySelector<HTMLElement>(`[data-graph-job="${status.id}"]`)!;
-      updateBadge(graph.querySelector('[data-graph-state]'), status.result);
+      updateBadge(graph.querySelector('[data-graph-state]'), result);
       setTiming(graph.querySelector('[data-duration]')!, status.display);
       setTiming(job.element.querySelector('[data-duration]')!, status.display);
-      for (const [selector, text] of [['[data-queue-reason]', status.reason], ['[data-scheduling-error]', status.scheduling_error]] as const) {
+      for (const [selector, text] of [['[data-queue-reason]', status.reason], ['[data-scheduling-error]', detail.scheduling_error]] as const) {
         const element = job.element.querySelector<HTMLElement>(selector); if (element) { element.textContent = text; element.hidden = !text; }
       }
       const labels = job.element.querySelector<HTMLElement>('[data-required-labels]')!;
       labels.hidden = !status.reason; labels.textContent = `Required labels: ${status.display.required_labels.join(', ')}`;
-      const allowed = job.element.querySelector<HTMLElement>('[data-allowed-failure]'); if (allowed) allowed.hidden = !(status.actual_result === 'failure' && status.result === 'success');
+      const allowed = job.element.querySelector<HTMLElement>('[data-allowed-failure]'); if (allowed) allowed.hidden = !(detail.actual_conclusion === 'failure' && result === 'success');
       const environment = job.element.querySelector<HTMLElement>('[data-job-environment-image]');
       if (environment) {
-        environment.hidden = !status.environment;
-        environment.querySelector<HTMLElement>('[data-job-environment]')!.textContent = status.environment ? `${status.environment.name} · ${status.environment.architecture}` : '';
-        environment.querySelector<HTMLElement>('[data-job-environment-reference]')!.textContent = status.environment?.image ?? '';
+        environment.hidden = !detail.environment;
+        environment.querySelector<HTMLElement>('[data-job-environment]')!.textContent = detail.environment ? `${detail.environment.name} · ${detail.environment.architecture}` : '';
+        environment.querySelector<HTMLElement>('[data-job-environment-reference]')!.textContent = detail.environment?.image ?? '';
       }
-      if (job.element.dataset.attemptId !== status.attempt_id) {
-        job.element.dataset.attemptId = status.attempt_id; job.panel.dataset.logCursor = '0'; job.panel.dataset.logComplete = String(!status.attempt_id); job.chunks.clear(); groupLogs(job);
+      if ((job.element.dataset.attemptId || null) !== detail.attempt_id) {
+        job.element.dataset.attemptId = detail.attempt_id ?? ''; job.panel.dataset.logCursor = '0'; job.panel.dataset.logComplete = String(!detail.attempt_id); job.chunks.clear(); groupLogs(job);
       }
-      for (const state of status.steps) {
+      for (const state of status.display.steps) {
         const step = job.steps.get(state.step_id); if (!step) continue;
         if (!step.touched && step.state !== state.state && defaultOpen(state.state)) step.element.open = true;
         step.state = state.state;
@@ -362,12 +374,12 @@ export function mountPipelineLogs(signal: AbortSignal) {
     run!.dataset.polling = 'active'; const request = new AbortController(); controller = request; let delay = 2000;
     try {
       if (run!.dataset.runPhase !== 'completed') {
-        const update = await read<RunUpdate>(`${base}/updates`, request);
+        const update = await read<RunUpdate>(`${base}/live/updates`, request);
         await refreshPresentation(update, request); updateStatus(update);
       }
       for (const job of jobs.values()) {
         const attempt = job.element.dataset.attemptId; if (!attempt || job.panel.dataset.logComplete === 'true') continue;
-        const page = await read<LogPage>(`${base}/attempts/${encodeURIComponent(attempt)}/logs?after=${job.panel.dataset.logCursor}`, request);
+        const page = await read<LogPage>(`${base}/live/attempts/${encodeURIComponent(attempt)}/logs?after=${job.panel.dataset.logCursor}`, request);
         ingest(job, page); if (page.has_more) delay = 0;
       }
       retryDelay = 2000; error.hidden = true;

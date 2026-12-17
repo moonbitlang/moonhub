@@ -2,6 +2,7 @@
 package "hackwaly/moonhub_server/web/dto"
 
 import {
+  "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/ssh",
@@ -31,6 +32,8 @@ pub fn issue_detail(@collaboration.Issue, Array[@collaboration.IssueActivity]) -
 
 pub fn issue_response(@collaboration.Issue) -> @v1.IssueResponse raise
 
+pub fn job_detail(@runtime.JobRun, @environment.Definition?) -> @v1.JobDetail raise
+
 pub fn job_response(@runtime.JobRun) -> @v1.JobResponse raise
 
 pub fn log_page(@runtime.LogPage) -> @v1.LogPage raise
@@ -48,6 +51,10 @@ pub fn optional_id(Int64?) -> @v1.Nullable[@v1.ResourceId] raise
 pub fn[A, B] page(Array[A], (A) -> B raise) -> @v1.PageResponse[B] raise
 
 pub fn run_response(@runtime.Run) -> @v1.RunResponse raise
+
+pub fn run_state(@runtime.RunSummary) -> @v1.RunState raise
+
+pub fn run_summary(@runtime.RunSummary) -> @v1.CompactRun raise
 
 pub fn secret_response(@runtime.RepositorySecret) -> @v1.SecretMetadata raise
 

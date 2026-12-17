@@ -104,7 +104,7 @@ const packageRules = {
         'pipeline/runtime', 'attachments', 'web/dto', 'web/commands', 'web/context',
       ],
       'web/commands': ['api/v1', 'domain', 'database', 'identity', 'attachments', 'collaboration', 'repository', 'gitops'],
-      'web/dto': ['api/v1', 'domain', 'collaboration', 'pipeline/runtime', 'ssh'],
+      'web/dto': ['pipeline/environment', 'api/v1', 'domain', 'collaboration', 'pipeline/runtime', 'ssh'],
       'web/pipeline_api': [
         'domain', 'identity', 'pipeline/protocol', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc',
         'web/context',
@@ -132,6 +132,7 @@ const packageRules = {
       ],
       'web/views/settings': ['domain', 'identity', 'mail', 'repository', 'web/assets', 'web/context', 'web/ui'],
       'web/views/pipelines': [
+        'web/dto',
         'domain', 'database', 'identity', 'repository', 'pipeline', 'pipeline/runtime', 'pipeline/results', 'pipeline/protocol',
         'pipeline/environment', 'web/assets', 'web/context', 'web/ui',
       ],

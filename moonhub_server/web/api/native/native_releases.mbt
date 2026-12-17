@@ -103,21 +103,19 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let repo = @web_context.repo_param(req)
       let access = native_release_access(pool, req, repo)
-      let body = api_body(req, [
-        "tag", "target", "title", "body", "draft", "prerelease", "latest",
-      ])
-      let tag = @common.field(body, "tag")
+      let body : @v1.CreateRelease = read_request(req, body_limit=512 * 1024)
+      let tag = body.tag
       native_release_response(
         repo,
         service.create(
           access,
           tag,
-          @common.field(body, "target", fallback="HEAD"),
-          @common.field(body, "title", fallback=tag),
-          @common.field(body, "body", fallback=""),
-          draft=@common.bool_field(body, "draft", true),
-          prerelease=@common.bool_field(body, "prerelease", false),
-          latest=@common.bool_field(body, "latest", true),
+          body.target.unwrap_or("HEAD"),
+          body.title.unwrap_or(tag),
+          body.body.unwrap_or(""),
+          draft=body.draft.unwrap_or(true),
+          prerelease=body.prerelease.unwrap_or(false),
+          latest=body.latest.unwrap_or(true),
         ),
       )
     }),
@@ -127,14 +125,14 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let repo = @web_context.repo_param(req)
       let access = native_release_access(pool, req, repo)
-      let body = api_body(req, ["latest"])
+      let body : @v1.PublishRelease = read_request(req)
       native_release_response(
         repo,
         service.edit(
           access,
           @common.resource_id(req, "release"),
           draft=false,
-          latest=@common.bool_field(body, "latest", true),
+          latest=body.latest.unwrap_or(true),
         ),
       )
     }),

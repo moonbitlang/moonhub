@@ -39,7 +39,12 @@ pub fn variable_response(
 
 ///|
 pub fn compact_run(run : @runtime.Run) -> @v1.CompactRun raise {
-  let state : @v1.RunState = match (run.state, run.conclusion) {
+  run_summary(run.summary())
+}
+
+///|
+pub fn run_state(run : @runtime.RunSummary) -> @v1.RunState raise {
+  match (run.state, run.conclusion) {
     (Queued, None) => Queued
     (Running, None) => Running
     (Completed, Some(Success)) => Completed(Success)
@@ -49,8 +54,12 @@ pub fn compact_run(run : @runtime.Run) -> @v1.CompactRun raise {
     (Completed, Some(Cancelled)) => Completed(Cancelled)
     _ => raise Failure::Failure("inconsistent run state")
   }
+}
+
+///|
+pub fn run_summary(run : @runtime.RunSummary) -> @v1.CompactRun raise {
   {
-    state,
+    state: run_state(run),
     identity: {
       number: @v1.ResourceNumber::new(run.number),
       run_id: @v1.ResourceId::new(run.public_id),
@@ -118,5 +127,31 @@ pub fn log_page(logs : @runtime.LogPage) -> @v1.LogPage raise {
     next_cursor: @v1.Cursor::new(@string.parse_int64(logs.next_cursor)),
     has_more: logs.has_more,
     complete: logs.complete,
+  }
+}
+
+///|
+pub fn job_detail(
+  job : @runtime.JobRun,
+  environment : @environment.Definition?,
+) -> @v1.JobDetail raise {
+  let j = job_response(job)
+  @v1.JobDetail::{
+    key: j.key,
+    status: j.status,
+    conclusion: j.conclusion,
+    actual_conclusion: j.actual_conclusion,
+    attempt_id: j.attempt_id,
+    reused_from: j.reused_from,
+    environment: Nullable(
+      environment.map(e => @v1.JobEnvironment::{
+        name: e.name,
+        selector: e.selector,
+        architecture: e.architecture,
+        image: e.image,
+        labels: e.labels,
+      }),
+    ),
+    scheduling_error: Nullable(nonempty(job.scheduling_error)),
   }
 }

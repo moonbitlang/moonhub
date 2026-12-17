@@ -172,6 +172,68 @@ pub async fn get_run(
 }
 
 ///|
+pub struct RunSummary {
+  public_id : Int64
+  run_attempt : Int64
+  number : Int64
+  workflow_path : String
+  workflow_name : String
+  source_branch : String
+  commit_sha : String
+  state : RunState
+  conclusion : Conclusion?
+  created_at : String
+}
+
+///|
+pub fn Run::summary(self : Run) -> RunSummary {
+  {
+    public_id: self.public_id,
+    run_attempt: self.run_attempt,
+    number: self.number,
+    workflow_path: self.workflow_path,
+    workflow_name: self.workflow_name,
+    source_branch: self.source_branch,
+    commit_sha: self.commit_sha,
+    state: self.state,
+    conclusion: self.conclusion,
+    created_at: self.created_at,
+  }
+}
+
+///|
+pub async fn list_run_summaries(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+  page : Int64,
+) -> Array[RunSummary] {
+  guard page > 0L && page <= 100000L else {
+    raise @domain.BadRequest(message="invalid page")
+  }
+  let scope = @repository.repository_scope(pool, actor, repo)
+  pool.with_client(client => {
+    client
+    .query_all(
+      "SELECT COALESCE(public_run_id,id) AS public_id, run_attempt, number, workflow_path, workflow_name, source_branch, commit_sha, status, conclusion, created_at FROM pipeline_run WHERE repository_id = ? ORDER BY number DESC LIMIT 51 OFFSET ?",
+      params=[scope.id, (page - 1L) * 50L],
+    )
+    .map(row => RunSummary::{
+      public_id: row.get_name("public_id"),
+      run_attempt: row.get_name("run_attempt"),
+      number: row.get_name("number"),
+      workflow_path: row.get_name("workflow_path"),
+      workflow_name: row.get_name("workflow_name"),
+      source_branch: row.get_name("source_branch"),
+      commit_sha: row.get_name("commit_sha"),
+      created_at: row.get_name("created_at"),
+      state: decode_run_state(row.get_name("status")),
+      conclusion: decode_conclusion(row.get_name("conclusion")),
+    })
+  })
+}
+
+///|
 pub async fn list_runs(
   pool : @database.Database,
   actor : @domain.CurrentUser,

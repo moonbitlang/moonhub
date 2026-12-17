@@ -153,8 +153,25 @@ async test "pipeline polling uses browser authorization cursors and final log co
           }),
         )
         let route = "/alice/demo/pipelines/" + run.number.to_string()
-        let logs_path = route + "/attempts/" + assignment.attempt_id + "/logs"
-        for endpoint in [route + "/updates", logs_path] {
+        let reader = @identity.create_access_token(
+          pool, actor, "reader", "read", 1,
+        )
+        let native = "/repos/alice/demo/runs/" + run.number.to_string()
+        let logs_path = route +
+          "/live/attempts/" +
+          assignment.attempt_id +
+          "/logs"
+        for
+          old in [
+            route + "/updates",
+            route + "/attempts/" + assignment.attempt_id + "/logs",
+          ] {
+          let (removed, _) = @web_testkit.http_get_path_with_cookie(
+            port, old, cookie,
+          )
+          assert_eq(removed.code, 404)
+        }
+        for endpoint in [route + "/live/updates", logs_path] {
           let (anonymous, _) = @web_testkit.http_get_path(port, endpoint)
           assert_eq(anonymous.code, 303)
           let (denied, _) = @web_testkit.http_get_path_with_cookie(
@@ -177,7 +194,7 @@ async test "pipeline polling uses browser authorization cursors and final log co
           port,
           "/alice/demo/pipelines/" +
           other.number.to_string() +
-          "/attempts/" +
+          "/live/attempts/" +
           assignment.attempt_id +
           "/logs",
           cookie,
@@ -210,13 +227,19 @@ async test "pipeline polling uses browser authorization cursors and final log co
           assert_true(body.contains("live logs"))
           let (updates, json) = @web_testkit.http_get_path_with_cookie(
             port,
-            route + "/updates",
+            route + "/live/updates",
             cookie,
           )
           assert_eq(updates.code, 200)
           assert_eq(updates.headers.get("cache-control"), Some("no-store"))
           guard @json.parse(json)
-            is Object({ "state": String(state), "jobs": Array(jobs), .. }) else {
+            is Object(
+              {
+                "run": { "status": String(state), .. },
+                "jobs": Array(jobs),
+                ..
+              },
+            ) else {
             fail("invalid run update")
           }
           let display = coordinator.read_display(actor, repo, run.number)
@@ -252,10 +275,28 @@ async test "pipeline polling uses browser authorization cursors and final log co
           assert_eq(jobs.length(), 1)
           guard jobs[0]
             is Object(
-              { "id": String(job_id), "attempt_id": String(attempt_id), .. },
+              {
+                "id": String(job_id),
+                "job": { "attempt_id": String(attempt_id), .. },
+                ..
+              },
             ) else {
             fail("numeric IDs leaked into browser JSON")
           }
+          let (code, detail) = @web_testkit.api_request(
+            port,
+            native,
+            reader,
+            None,
+            prefix="/-/api/v1",
+          )
+          assert_eq(code, 200)
+          guard detail is { "jobs": Array([expected]), .. } &&
+            jobs[0] is Object(fields) else {
+            fail("missing job detail")
+          }
+          assert_true(fields.get("job") == Some(expected))
+          assert_false(fields.contains("steps"))
           assert_eq(job_id, assignment.job_id)
           assert_eq(attempt_id, assignment.attempt_id)
           let (logs, json) = @web_testkit.http_get_path_with_cookie(
@@ -263,6 +304,15 @@ async test "pipeline polling uses browser authorization cursors and final log co
             logs_path + "?after=" + cursor,
             cookie,
           )
+          let (log_code, page) = @web_testkit.api_request(
+            port,
+            native + "/logs/" + assignment.attempt_id + "?after=" + cursor,
+            reader,
+            None,
+            prefix="/-/api/v1",
+          )
+          assert_eq(log_code, 200)
+          assert_true(page == @json.parse(json))
           assert_eq(logs.code, 200)
           assert_eq(logs.headers.get("cache-control"), Some("no-store"))
           guard @json.parse(json)
@@ -280,6 +330,12 @@ async test "pipeline polling uses browser authorization cursors and final log co
           assert_eq(done, ToJson::to_json(completed))
           assert_eq(more, ToJson::to_json(false))
           assert_eq(chunks.length(), if completed { 0 } else { 1 })
+          if !completed {
+            assert_true(
+              chunks[0]
+              is { "step": String("check"), "text": String("live logs\n"), .. },
+            )
+          }
           cursor = next
         }
       },

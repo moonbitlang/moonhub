@@ -92,65 +92,51 @@ let mirrors_api_module : @moonback.Module = Module(ctx => {
           pool, write_token, "write",
         )
         let repo = @web_context.repo_param(req)
-        let allowed = ["url", "branch", "active", "force_push", "prune"]
-        let current = if updating {
-          allowed.push("version")
+        let (id, version, url, branch, active, force_push, prune) = if updating {
           let id = @common.number(
             @web_context.required_param(req, "mirror", "mirror"),
           )
-          Some(@repository.push_mirror(pool, actor, repo, id))
-        } else {
-          ignore(@repository.require_mirror_manager(pool, actor, repo))
-          None
-        }
-        let fields = api_body(req, allowed)
-        // Partial updates must inherit fields from the client's exact version.
-        // The save repeats this check under the mirror lock.
-        if current is Some(saved) {
-          guard @common.number(@common.field(fields, "version")) ==
-            saved.version else {
+          let saved = @repository.push_mirror(pool, actor, repo, id)
+          let input : @v1.EditMirror = read_request(req)
+          // Inherit settings from the observed version. Save checks it again under lock.
+          guard input.version.0 == saved.version else {
             raise @domain.BadRequest(
               message="mirror changed or was removed; reload before saving",
             )
           }
-          guard fields.length() > 1 else {
-            raise @domain.BadRequest(
-              message="at least one mirror setting required",
-            )
-          }
-        }
-        let change : @v1.Patch[String] = @v1.Patch::read(fields, "branch") catch {
-          _ =>
-            raise @domain.BadRequest(message="branch must be a string or null")
-        }
-        let branch = match change {
-          Unchanged => current.bind(m => m.branch)
-          Clear => None
-          Set(name) => Some(name)
+          (
+            saved.id,
+            saved.version,
+            input.url.unwrap_or(saved.url),
+            input.branch.unwrap_or(Nullable(saved.branch)).0,
+            input.active.unwrap_or(saved.active),
+            input.force_push.unwrap_or(saved.force_push),
+            input.prune.unwrap_or(saved.prune),
+          )
+        } else {
+          ignore(@repository.require_mirror_manager(pool, actor, repo))
+          let input : @v1.CreateMirror = read_request(req)
+          (
+            0L,
+            0L,
+            input.url,
+            input.branch.bind(b => b.0),
+            input.active.unwrap_or(false),
+            input.force_push.unwrap_or(false),
+            input.prune.unwrap_or(false),
+          )
         }
         let id = @repository.save_push_mirror(
           pool,
           root,
           actor,
           repo,
-          current.map(m => m.id).unwrap_or(0L),
-          current.map(m => m.version).unwrap_or(0L),
-          @common.field(fields, "url", fallback?=current.map(m => m.url)),
-          @common.bool_field(
-            fields,
-            "active",
-            current.map(m => m.active).unwrap_or(false),
-          ),
-          @common.bool_field(
-            fields,
-            "force_push",
-            current.map(m => m.force_push).unwrap_or(false),
-          ),
-          @common.bool_field(
-            fields,
-            "prune",
-            current.map(m => m.prune).unwrap_or(false),
-          ),
+          id,
+          version,
+          url,
+          active,
+          force_push,
+          prune,
           branch?,
           write_token~,
         )
@@ -171,15 +157,13 @@ let mirrors_api_module : @moonback.Module = Module(ctx => {
         let id = @common.number(
           @web_context.required_param(req, "mirror", "mirror"),
         )
-        let body = api_body(
-          req,
-          if action == "confirm-host" {
-            ["version", "challenge"]
-          } else {
-            ["version"]
-          },
-        )
-        let version = @common.number(@common.field(body, "version"))
+        let (version, challenge) = if action == "confirm-host" {
+          let body : @v1.ConfirmMirrorHost = read_request(req)
+          (body.version.0, body.challenge)
+        } else {
+          let body : @v1.VersionRequest = read_request(req)
+          (body.version.0, "")
+        }
         match action {
           "initialize-host" =>
             @repository.initialize_mirror_host(
@@ -200,7 +184,7 @@ let mirrors_api_module : @moonback.Module = Module(ctx => {
               repo,
               id,
               version,
-              @common.field(body, "challenge"),
+              challenge,
               write_token~,
             )
           _ =>
