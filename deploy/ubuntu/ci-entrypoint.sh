@@ -15,7 +15,13 @@ chmod 444 /run/moonhub-ci/profile
   --exec-opt native.cgroupdriver=cgroupfs > /run/moonhub-ci/docker.log 2>&1 &
 daemon=$!
 for attempt in $(seq 1 60); do
-  kill -0 "$daemon" 2>/dev/null || { cat /run/moonhub-ci/docker.log >&2; exit 125; }
+  if ! kill -0 "$daemon" 2>/dev/null; then
+    status=0
+    wait "$daemon" || status=$?
+    printf 'Job Docker daemon exited during startup (status %s).\n' "$status" >&2
+    tail -n 40 /run/moonhub-ci/docker.log >&2
+    exit 125
+  fi
   if docker --host unix:///var/run/docker.sock info >/dev/null 2>&1; then
     # Retain non-root PID 1 for runner process protection. Scripts may use sudo
     # inside this explicit profile; the whole EC2 is treated as untrusted.
@@ -24,4 +30,5 @@ for attempt in $(seq 1 60); do
   sleep 1
 done
 echo 'Job Docker daemon did not become ready' >&2
+tail -n 40 /run/moonhub-ci/docker.log >&2
 exit 125

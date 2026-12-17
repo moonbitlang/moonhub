@@ -25,6 +25,7 @@ USER 0
 RUN rm -rf /usr/local/lib/moonhub/actions
 COPY bin/ /usr/local/bin/
 COPY actions/ /usr/local/lib/moonhub/actions/
+COPY ci-entrypoint.sh /usr/local/libexec/moonhub-ci-entrypoint
 USER $base_user
 DOCKERFILE
 DOCKER_BUILDKIT=0 docker build --network none --pull=false --tag "$image" "$work"

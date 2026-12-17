@@ -144,7 +144,11 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
         commands = ['set -Eeuo pipefail', verify, authenticate_and_pull, check_id,
                     install, f'rm -- {archive}', 'cloud-init clean --logs --machine-id']
         test = ['set -Eeuo pipefail', '/usr/local/bin/moonhub-runner --help >/dev/null',
-                f"docker run --rm --network none --entrypoint /usr/local/bin/moonhub-runner {image} execute --probe-environment",
+                'printf "%s\\n" "Starting the Linux CI task container and its Docker daemon."',
+                'timeout --kill-after=5s 55s docker run --rm --network none --privileged '
+                '--cgroupns private --pids-limit 512 --memory 4096m --cpus 2 '
+                '--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g --volume /workspace '
+                f'--volume /var/lib/docker {image} --linux-ci --probe-environment',
                 f'docker run --rm --network none --entrypoint node {image} --check /usr/local/lib/moonhub/actions/runtime.mjs']
     else:
         archive = r'C:\Windows\Temp\moonhub-release-runtime.zip'

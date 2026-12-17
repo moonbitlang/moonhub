@@ -26,6 +26,7 @@ for version in 22.04 24.04; do
   docker rm "$container" >/dev/null
   container=''
   install -m 0755 deploy/ubuntu/ci-host.sh "$root/ci-host.sh"
+  install -m 0755 deploy/ubuntu/ci-entrypoint.sh "$root/ci-entrypoint.sh"
   tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
-    -C "$root" -cf "$output/$selector.tar" bin actions ci-host.sh
+    -C "$root" -cf "$output/$selector.tar" bin actions ci-host.sh ci-entrypoint.sh
 done

@@ -87,11 +87,17 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertNotIn('{{', json.dumps(document))
                 self.assertIn('docker inspect --type image --format', json.dumps(document))
                 self.assertIn('base64 -d | bash -s --', install)
+                task_probe = next(command for command in test['steps'][0]['inputs']['commands']
+                                  if '--probe-environment' in command)
+                self.assertIn('55s docker run --rm --network none --privileged', task_probe)
+                self.assertIn('--volume /var/lib/docker', task_probe)
+                self.assertIn(f'moonhub-linux-ci:release-{REVISION} --linux-ci --probe-environment', task_probe)
+                self.assertNotIn('--entrypoint', task_probe)
             else:
                 self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
                 self.assertIn('aws.exe --version', json.dumps(test))
+                self.assertIn('execute --probe-environment', json.dumps(test))
             self.assertEqual(test['name'], 'test')
-            self.assertIn('execute --probe-environment', json.dumps(test))
         with self.assertRaises(ValueError):
             release.build_policy(dict(bucket='runner', pools={'linux': LINUX, 'windows': WINDOWS}),
                                  ACCOUNT, 'us-west-1')

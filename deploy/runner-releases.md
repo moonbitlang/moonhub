@@ -7,6 +7,8 @@ inputs changed. After approval, the workflow publishes OCI images, extracts the
 Linux runtime from the tested Ubuntu images in the verified release archive, and supplies that runtime and the
 checksum-verified Windows bundle to EC2 Image Builder. Each declared ASG pool
 gets a private, encrypted AMI that passes a test on a fresh EC2 instance.
+The Linux test starts the task image through its configured entrypoint and
+requires its Docker daemon and runner probe to start within the job lease.
 
 The production deploy checks the AMI manifest checksum before updating Web/SSH.
 The existing deployment pause holds release-managed ASGs across that switch.
