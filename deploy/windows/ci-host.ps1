@@ -9,7 +9,8 @@ param(
   [Parameter(Mandatory,ParameterSetName='Start')]
   [ValidatePattern('^[1-9][0-9]{0,18}$')][string]$StartJob,
   [Parameter(Mandatory,ParameterSetName='Run')]
-  [ValidatePattern('^[1-9][0-9]{0,18}$')][string]$RunJob
+  [ValidatePattern('^[1-9][0-9]{0,18}$')][string]$RunJob,
+  [Parameter(Mandatory,ParameterSetName='Probe')][switch]$ProbeJobTools
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -21,6 +22,17 @@ $marker = "$root\vm\isolated"
 $task = 'MoonHubWindowsVmJob'
 $bootstrap = "$root\private\bootstrap.json"
 $jobPassword = "$root\private\job-account"
+
+if ($PSCmdlet.ParameterSetName -in 'Run','Probe') {
+  $env:Path = "C:\moonhub\bin;C:\moonhub\pwsh;C:\moonhub\git\cmd;C:\moonhub\git\usr\bin;$env:Path"
+}
+if ($ProbeJobTools) {
+  & git.exe --version
+  if ($LASTEXITCODE -ne 0) { throw 'Cannot run Git from the Windows job PATH' }
+  & bash.exe --version
+  if ($LASTEXITCODE -ne 0) { throw 'Cannot run Bash from the Windows job PATH' }
+  return
+}
 
 if ($PSCmdlet.ParameterSetName -eq 'Run') {
   $job = "$root\workspace\$RunJob"

@@ -96,6 +96,7 @@ class ImageBuilderTest(unittest.TestCase):
             else:
                 self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
                 self.assertIn('aws.exe --version', json.dumps(test))
+                self.assertIn('-ProbeJobTools', json.dumps(test))
                 self.assertIn('execute --probe-environment', json.dumps(test))
             self.assertEqual(test['name'], 'test')
         with self.assertRaises(ValueError):

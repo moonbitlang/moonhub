@@ -177,6 +177,8 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
         # instance. Keep SSM installed for MoonHub's normal bootstrap path.
         test = ["$ErrorActionPreference = 'Stop'", "& aws.exe --version",
                 "if ($LASTEXITCODE -ne 0) { throw 'AWS CLI failed cold boot' }",
+                "& 'C:/moonhub/pwsh/pwsh.exe' -NoProfile -NonInteractive -File 'C:/moonhub/ci-host.ps1' -ProbeJobTools",
+                "if ($LASTEXITCODE -ne 0) { throw 'Windows job tools failed cold boot' }",
                 "& 'C:/moonhub/bin/moonhub-runner.exe' execute --probe-environment",
                 "if ($LASTEXITCODE -ne 0) { throw 'Windows runner failed cold boot' }",
                 "& 'C:/moonhub/bin/node.exe' --check 'C:/moonhub/actions/runtime.mjs'",

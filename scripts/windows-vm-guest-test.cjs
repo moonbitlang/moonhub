@@ -63,6 +63,12 @@ async function runGuestJob() {
       "if ($identity.Name -notlike '*\\MoonHubJob') { throw 'Unexpected job account' }",
       '$principal = [Security.Principal.WindowsPrincipal]::new($identity)',
       "if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Expected an elevated local administrator' }",
+      "$git = (Get-Command git.exe -CommandType Application | Select-Object -First 1).Source",
+      "if ($git -ne 'C:\\moonhub\\git\\cmd\\git.exe') { throw ('Expected the bundled Git, got ' + $git) }",
+      'git.exe --version',
+      "if ($LASTEXITCODE -ne 0) { throw 'Bundled Git failed' }",
+      'bash.exe --version',
+      "if ($LASTEXITCODE -ne 0) { throw 'Bundled Bash failed' }",
       "$target = Join-Path (Get-Location) 'target.txt'",
       "$alias = Join-Path (Get-Location) 'alias.txt'",
       "[IO.File]::WriteAllText($target, 'moonhub')",
@@ -109,6 +115,8 @@ async function runGuestJob() {
     assert.ok(fs.existsSync(donePath), 'Guest dispatch did not finish');
     assert.match(logs, /VM_JOB_ACCOUNT_AND_SYMLINK_OK/);
     assert.match(logs, /VM_JOB_NODE_ENTRY_OK/);
+    assert.match(logs, /git version /);
+    assert.match(logs, /GNU bash, version /);
     assert.ok(!fs.existsSync(directory + '/dispatch.json'), 'Attempt credential file was retained');
     assert.ok(!fs.existsSync(state + '/private/job-account'), 'The prepared account password file was retained');
     console.log('Standard Windows selector ran as a VM administrator, created a file symlink and ran a Node entry point');
