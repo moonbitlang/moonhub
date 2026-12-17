@@ -161,7 +161,66 @@ async function main() {
   assert.match(fs.readFileSync(delegated, 'utf8'), /^mhr_[a-f0-9]{64}\n$/);
   assert.equal(cli(['repo', 'file', 'README.md', '--ref', source], delegated).content, 'feature\n');
   assert.equal(JSON.parse(cli(['auth', 'status'], delegated, 1).stderr).error.code, 'unauthorized');
-  if (process.argv.includes('--repository-only')) {
+  if (process.argv.includes('--contract-only') || process.argv.includes('--repository-only')) {
+    cli(['issue', 'create', '--title', 'Activity']);
+    const fixture = new PostgresFixture(database);
+    try {
+      for (const [command, table, parent] of [['issue', 'issue_activity', 'issue'], ['mr', 'merge_activity', 'merge_request']]) {
+        const view = [command, 'view', '1'];
+        const initial = cli(view).activity.length;
+        fixture.exec(`INSERT INTO ${table}(${parent}_id, actor_id, kind, body)
+          SELECT id, author_id, 'comment', 'page-' || n FROM ${parent}
+          CROSS JOIN generate_series(1, ${51 - initial}) n WHERE number = 1`);
+        const first = cli(view);
+        const second = cli([...view, '--page', '2']);
+        assert.deepEqual([first.activity.length, first.has_more, second.activity.length, second.has_more], [50, true, 1, false]);
+        const all = [...first.activity, ...second.activity];
+        assert.equal(new Set(all.map(a => JSON.stringify(a))).size, 51);
+      }
+      const run = cli(['ci', 'run', '--branch', 'main', '--workflow', '.github/workflows/build.yml'], execute);
+      cli(['ci', 'cancel', run.number], execute);
+      fixture.exec(`INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,
+        source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,status,conclusion,context_json)
+        SELECT repository_id,n,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,
+        source_ref || '-' || n,definition_version,workflow_source,definition_json,status,conclusion,
+        jsonb_set(context_json::jsonb,'{variables}',jsonb_build_object('A',repeat('x',45000),'B',repeat('y',45000)))::text
+        FROM pipeline_run CROSS JOIN generate_series(2,51) n WHERE number=1`);
+      const compact = cli(['ci', 'list']);
+      const last = cli(['ci', 'list', '--page', '2']);
+      assert.deepEqual(compact.items.map(item => item.number), Array.from({ length: 50 }, (_, i) => String(51 - i)));
+      assert.ok(compact.has_more && compact.items.every(item => !('context' in item)));
+      assert.deepEqual(last.items.map(item => item.number), ['1']);
+      assert.equal(last.has_more, false);
+      assert.equal(cli(['ci', 'view', '51']).run.context.variables.A.length, 45000);
+      for (const query of ['', '?view=full']) {
+        const response = await fetch(base + '/-/api/v1/repos/root/demo/runs' + query,
+          { headers: { Authorization: 'Bearer ' + fs.readFileSync(reader, 'utf8').trim() } });
+        const text = await response.text();
+        assert.ok(Buffer.byteLength(text) > 4194304);
+        assert.equal(JSON.parse(text).items[49].context.variables.B.length, 45000);
+      }
+      const escaped = path.join(temp, 'escaped.txt');
+      fs.writeFileSync(escaped, '\x01'.repeat(16384));
+      const secret = ['secret', 'set', 'FIXTURE', '--branch', 'main', '--workflow', '.github/workflows/build.yml'];
+      const saved = cli([...secret, '--version', '0', '--body-file', escaped]);
+      cli([...secret, '--version', saved.version]);
+      assert.ok(fixture.prepare("SELECT value FROM repository_secret WHERE name='FIXTURE'").all()[0].value === fs.readFileSync(escaped, 'utf8'));
+      fs.writeFileSync(escaped, '\x01'.repeat(65536));
+      const draft = cli(['release', 'create', 'v0.1', '--target', 'main', '--body-file', escaped]);
+      assert.ok(draft.body === fs.readFileSync(escaped, 'utf8'));
+      fs.appendFileSync(escaped, 'a');
+      cli(['release', 'create', 'v0.2', '--target', 'main', '--body-file', escaped], write, 2);
+      const rejected = await fetch(base + '/-/api/v1/repos/root/demo/releases', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + fs.readFileSync(write, 'utf8').trim(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tag: 'v0.2', target: 'main', body: fs.readFileSync(escaped, 'utf8') }),
+      });
+      assert.equal(rejected.status, 400);
+      assert.match((await rejected.json()).error.message, /invalid release text/);
+      console.log('Native v1 activity pages, compact runs, escaped release and secret writes passed.');
+    } finally { fixture.close(); }
+    if (process.argv.includes('--contract-only')) return;
+
     await repositoryAcceptance(base, cliEnv, write, tokenFile);
     return;
   }
