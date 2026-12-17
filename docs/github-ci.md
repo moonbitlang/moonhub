@@ -19,7 +19,9 @@ protected merge.
 `development` is the default branch. PRs run `Development required` on GitHub-hosted
 Ubuntu 24.04 with the production MoonBit pin from `deploy/base.Dockerfile`. It checks
 MoonBit warnings, formatting, generated interfaces, package boundaries, the Wasm CLI,
-browser asset compilation, TypeScript and CI scripts. The `Test full native Server suite`
+browser asset compilation, TypeScript and CI scripts. Shared domain and protocol
+tests run on native, Wasm, Wasm GC and JS. Changes to Shared `domain` and
+`diff/protocol` also trigger frontend checks. The `Test full native Server suite`
 step runs `node scripts/test-module.cjs moonhub_server` once after building browser
 assets, the native executable and the diff worker. It selects every native Server
 package, including repository, database, collaboration, Git, pipeline, REST and

@@ -2,13 +2,23 @@
 package "hackwaly/moonhub_shared/domain"
 
 // Values
+pub const MAX_ATTACHMENT_BYTES : Int32 = 26_214_400
+
+pub const MAX_IMAGE_BYTES : Int32 = 5_242_880
+
+pub const MAX_MARKDOWN_SOURCE_BYTES : Int32 = 16_777_216
+
 pub const MAX_RELEASE_BODY_BYTES : Int32 = 65536
 
 pub const PUBLIC_ASSETS_OWNER : String = "assets"
 
+pub fn attachment_byte_limit(String) -> Int32
+
 pub let email_delivery_error_message : String
 
 pub let internal_error_message : String
+
+pub fn is_supported_image(String) -> Bool
 
 pub let merge_error_message : String
 
@@ -31,6 +41,8 @@ pub fn split_lines(String) -> Array[String]
 pub fn strip_git_suffix(String) -> String?
 
 pub fn trim_trailing_slash(String) -> String
+
+pub fn valid_attachment_size(String, Int64) -> Bool
 
 pub fn valid_email(String) -> Bool
 

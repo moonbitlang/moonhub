@@ -20,7 +20,16 @@ pub let result_limit : Int32 = 2097152
 pub let stderr_limit : Int32 = 65536
 
 ///|
-pub let context_lines : Int32 = 3
+const DEFAULT_CONTEXT_LINES : Int32 = 3
+
+///|
+pub let context_lines : Int32 = DEFAULT_CONTEXT_LINES
+
+///|
+pub const FILES_PER_PAGE : Int32 = 100
+
+///|
+pub const MAX_INLINE_LINES : Int32 = 100
 
 ///|
 pub let graph_limit : UInt32 = 3000000U
@@ -48,13 +57,13 @@ pub fn Options::new(
   mode~ : String = "lexical",
   ignore_comments~ : Bool = true,
   ignore_tests~ : Bool = true,
-  context_lines~ : Int32 = 3,
+  context_lines~ : Int32 = DEFAULT_CONTEXT_LINES,
 ) -> Options {
   {
     mode,
     ignore_comments,
     ignore_tests,
-    context_lines: if context_lines == 3 {
+    context_lines: if context_lines == DEFAULT_CONTEXT_LINES {
       None
     } else {
       Some(context_lines)

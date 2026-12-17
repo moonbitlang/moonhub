@@ -6,6 +6,10 @@ import {
 }
 
 // Values
+pub const FILES_PER_PAGE : Int32 = 100
+
+pub const MAX_INLINE_LINES : Int32 = 100
+
 pub let cache_limit : Int64
 
 pub let context_lines : Int32

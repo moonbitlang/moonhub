@@ -2,5 +2,3 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/json",
 }
-
-supported_targets = "native+wasm"

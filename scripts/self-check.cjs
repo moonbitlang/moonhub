@@ -151,7 +151,9 @@ async function main() {
   if (inputsOnly) return;
   await run('Wasm CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'wasm', '--strip', '--deny-warn', 'cmd/moonhub']);
   await run('Wasm CLI tests', 'moon', ['-C', 'moonhub', 'test', '--target', 'wasm', '--strip', '--deny-warn', '-p', 'hackwaly/moonhub/cli']);
-  await run('Shared module tests', 'moon', ['-C', 'moonhub_shared', 'test', '--target', 'wasm', '--strip', '--deny-warn', 'api/v1', 'dispatch', 'domain', 'diff/protocol']);
+  for (const target of ['wasm', 'wasm-gc', 'js']) {
+    await run(`Shared module tests (${target})`, 'moon', ['-C', 'moonhub_shared', 'test', '--target', target, '--strip', '--deny-warn', 'api/v1', 'dispatch', 'domain', 'diff/protocol']);
+  }
   await run('Wasm CLI smoke', process.execPath, ['scripts/cli-wasm-smoke.cjs']);
   await run('Native CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub']);
   await run('Script tests', process.execPath, ['--test',
