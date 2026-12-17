@@ -48,7 +48,7 @@ executable. The CLI does not depend on server or runner modules.
 | `moonhub_runner_protocol/pipeline/protocol` | Versioned runner request/response types and limits; no database or HTTP dependency |
 | `ssh` | SSH keys, authentication, Git transport and trusted receive hook entry points |
 | `web` | Application composition, dependency providers and server lifecycle |
-| `web/api/native` | Native v1 routes, credentials, field allowlists, body limits and HTTP tests |
+| `web/api/native` | Native v1 routes, credentials, typed request decoding, body limits and HTTP tests |
 | `web/api/github` | Complete GitHub v3 REST module and bounded GraphQL module, compatibility credentials, DTOs, URLs and HTTP tests |
 | `web/api/common` | Bounded JSON reads, field/number/header parsing, response commitment tracking and bare router misses; protocol policy is injected |
 | `web/git_http` | Git Smart HTTP discovery and RPC, Basic token authentication, and bounded transfers |
@@ -455,6 +455,14 @@ middleware and Runner credentials. Identity owns scoped, expiring access tokens;
 `web/views/account` owns their CSRF-protected creation/revocation pages. API
 mutations reuse business services and repository locks. The API never implicitly
 authorizes code execution when creating an MR with a collaboration write token.
+
+The CLI and Native handlers use `moonhub_shared/api/v1` for JSON write types,
+allowed fields and protocol validation. Manual CI dispatch uses
+`moonhub_shared/dispatch` to retain numeric input literals. The HTTP layer
+bounds reads and maps errors. Business services own permissions, transactions
+and version checks. The release text limit lives in the shared domain.
+The compact run list reads only summary columns from `pipeline_run` and
+shares the full response's identity and state conversion in `web/dto`.
 
 `web/mcp` is an outer adapter mounted at `/-/mcp`, independently of browser
 middleware. It obtains database, repository root, Runtime coordinator and origin

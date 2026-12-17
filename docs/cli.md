@@ -175,14 +175,29 @@ Add `--json` for machine-readable output. Dedicated commands validate known
 response fields and retain additional fields, including nested fields and
 variable values. Secret commands return only metadata or a deletion
 acknowledgement. Token creation prints public metadata and writes the token
-to the requested private file. Mirror public-key output contains only the
-public key. The general `api` command passes through dynamic JSON.
+to the requested private file. Mirror and webhook output excludes fields
+named `secret`, `private_key` or `token`. Mirror public-key output contains
+only the public key. The general `api` command passes through dynamic JSON.
 
-Resource IDs, versions and cursors are
-canonical decimal strings, avoiding JSON integer precision loss. List commands
-accept `--page` where supported; MR/Issue/Inbox pages contain at most 50 entries.
-CI lists also return up to 50 entries. Use `ci list --page 2` for the next page. Human-readable lists strip
+Resource IDs, versions and cursors use canonical decimal strings. Use
+`--page` with a number from 1 through 100000, without leading zeros.
+Issue and MR activity, inbox and CI results start on page 1 with up to
+50 entries. When `has_more` is true, request the next page.
+
+```sh
+moonhub issue view 2 --page 2 --json
+moonhub mr view 4 --page 2 --json
+moonhub ci list --page 2 --json
+```
+
+Both text and JSON output for `ci list` use the compact view. Run
+`moonhub ci view 42 --json` to read the full context, including variables.
+The client limits each response to 4 MiB. Human-readable lists strip
 terminal control characters from repository content.
+
+Webhook settings and branch protection files reject unknown fields before
+sending a request. Omit `version` when creating a webhook and include its
+current positive version string when editing. See [webhooks](webhooks.md).
 
 Use `ci run --inputs-file FILE` for a UTF-8 JSON object containing up to 25
 strings, booleans or finite numbers. The file, the encoded inputs object and
@@ -470,6 +485,11 @@ moonhub release create v1.2.3 --title 'Version 1.2.3' --body-file notes.md --jso
 moonhub release upload 12 --file dist.tar.gz --json
 moonhub release publish 12 --json
 ```
+
+Release notes must be valid UTF-8 without NUL and fit in 65,536 bytes.
+The CLI checks the file before sending it. The server accepts up to 512 KiB
+of JSON for release creation and 128 KiB for secret writes to allow for
+escaping. Secret values remain limited to 16,384 UTF-8 bytes.
 
 `release create` creates a draft and prints its ID. Use that ID for uploads
 and publication. `--target` selects an existing branch or commit, and defaults

@@ -78,6 +78,29 @@ requires a live repository-bound job credential with `contents: write`, not an
 account token, and retains protected-ref checks and execution reauthorization.
 It is unavailable under v3.
 
+`GET R/runs` and `GET R/runs?view=full` return full runs with `context`.
+Use `view=compact` to omit that field and retain the identity, workflow,
+branch, commit, creation time, status and conclusion. Both views return
+`items` and `has_more` in descending run number order. Other views return 400.
+`GET R/runs/NUMBER` includes context. Reruns accept an optional boolean
+`failed_only` that defaults to false.
+
+Run lists and the `activity` in `GET R/issues/NUMBER` and `GET R/mrs/NUMBER`
+accept a canonical decimal `page` from 1 through 100000, defaulting to 1.
+Each page contains up to 50 entries. Follow `has_more` to continue.
+
+Native writes reject unknown fields. Webhook creation rejects `version`.
+Edits and deletes require a positive version string. Ping and redelivery
+accept an empty body or `{}`. See [webhooks](webhooks.md).
+
+Native release creation allows a 512 KiB JSON request for up to 65,536
+UTF-8 bytes of release text. Secret writes allow a 128 KiB request for up to
+16,384 UTF-8 bytes of value. These request limits include JSON escaping.
+Neither value can contain NUL. Secret creation requires a nonempty value.
+Omit it on update to keep the saved value. An explicit empty string or
+`null` is invalid. Variables accept empty strings. Use version `"0"` to
+create a variable or secret and a positive version to update or delete it.
+
 Native release creation accepts `tag`, `target`, `title`, `body`, `draft`,
 `prerelease`, `latest`; creation defaults to a draft. Publication accepts
 `{ "latest": true }`. Metadata uses `id`, `tag`, `commit_sha`, `title`, `body`,
