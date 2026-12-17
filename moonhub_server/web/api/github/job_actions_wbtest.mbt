@@ -409,3 +409,168 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
     )
   })
 }
+
+///|
+async test "workflow job API returns matrix names and real failures to an actions read job" {
+  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let workflow =
+      #|name: Matrix
+      #|on: workflow_dispatch
+      #|jobs:
+      #|  lint:
+      #|    name: lint [${{ matrix.channel }}]
+      #|    runs-on: [self-hosted, linux]
+      #|    continue-on-error: true
+      #|    permissions: {checks: write}
+      #|    strategy:
+      #|      matrix:
+      #|        channel: [latest, nightly]
+      #|    steps:
+      #|      - id: check
+      #|        run: exit 1
+      #|  gate:
+      #|    needs: lint
+      #|    runs-on: [self-hosted, linux]
+      #|    permissions: {actions: read}
+      #|    steps:
+      #|      - run: echo gate
+    ignore(@test_support.workflow_commit(repo.git_dir(root), workflow))
+    let run = @pipeline.create_run(
+      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let c = @runtime.Coordinator::new(pool)
+    let provider = @identity.random_hex(32)
+    ignore(
+      c.create_provider(
+        @identity.active_user_by_name(pool, "admin"),
+        "job-status-api",
+        provider,
+        ["self-hosted", "linux"],
+        [repo],
+      ),
+    )
+    let path = "/repos/alice/demo/actions/runs/\{run.public_id}/jobs"
+    let mut expired = ""
+    for index in 0..<3 {
+      let lease = @identity.random_hex(32)
+      let execution = @identity.random_hex(16)
+      let assignment = c
+        .claim(provider, {
+          version: 1,
+          request_id: @identity.random_hex(16),
+          attempt_token: lease,
+          runner_os: None,
+          environments: None,
+        })
+        .unwrap()
+      let id = @common.number(assignment.attempt_id)
+      ignore(c.start(id, lease, 1, execution_id=execution))
+      if index < 2 {
+        if index == 0 {
+          let token = c.api_runtime(id, lease, {
+              version: 1,
+              execution_id: execution,
+            }).token
+          assert_eq(
+            @web_testkit.api_request(port, path, token, None, prefix="/api/v3").0,
+            403,
+          )
+          expired = token
+        }
+        ignore(
+          c.complete(id, lease, {
+            version: 1,
+            conclusion: "failure",
+            last_log_sequence: "0",
+            outputs: Map([]),
+          }),
+        )
+        continue
+      }
+      let token = c.api_runtime(id, lease, {
+          version: 1,
+          execution_id: execution,
+        }).token
+      let (status, results) = @web_testkit.api_request(
+        port,
+        path,
+        token,
+        None,
+        prefix="/api/v3",
+      )
+      assert_eq(status, 200, msg=results.stringify())
+      assert_true(
+        results
+        is {
+          "total_count": 3,
+          "jobs": Array(
+            [
+              {
+                "name": "lint [latest]",
+                "conclusion": "failure",
+                "status": "completed",
+                ..
+              },
+              {
+                "name": "lint [nightly]",
+                "conclusion": "failure",
+                "status": "completed",
+                ..
+              },
+              {
+                "name": "gate",
+                "conclusion": Null,
+                "status": "in_progress",
+                ..
+              },
+            ],
+          ),
+          ..
+        },
+      )
+      let (status, page) = @web_testkit.api_request(
+        port,
+        path + "?page=2&per_page=1",
+        token,
+        None,
+        prefix="/api/v3",
+      )
+      assert_eq(status, 200, msg=page.stringify())
+      assert_true(
+        page
+        is {
+          "total_count": 3,
+          "jobs": Array([{ "name": "lint [nightly]", .. }]),
+          ..
+        },
+      )
+      let (response, _) = @http.get(
+        "http://127.0.0.1:\{port}/api/v3\{path}?per_page=2",
+        headers={ "Authorization": "Bearer " + token },
+      )
+      assert_eq(response.code, 200)
+      assert_eq(
+        response.headers.get("Link"),
+        Some(
+          "<https://moonhub.test/api/v3\{path}?page=2&per_page=2>; rel=\"next\"",
+        ),
+      )
+      assert_eq(
+        @web_testkit.api_request(port, path, expired, None, prefix="/api/v3").0,
+        401,
+      )
+      assert_eq(
+        @web_testkit.api_request(
+          port,
+          path.replace_all(old="/alice/", new="/bob/"),
+          token,
+          None,
+          prefix="/api/v3",
+        ).0,
+        403,
+      )
+    }
+  })
+}

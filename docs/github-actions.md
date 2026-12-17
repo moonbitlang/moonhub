@@ -133,6 +133,10 @@ temporary Git source. See [Git LFS checkout](source-access.md#git-lfs-checkout)
 for object provisioning and limits. Private submodule credential propagation
 and arbitrary ungranted refs are unsupported. A job with API permissions receives a live MoonHub-scoped
 `github.token` for supported MoonHub APIs.
+Jobs with `actions: read` can list a workflow run's latest job results with
+`gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"`.
+The response includes the expanded matrix job names and each job's actual
+conclusion, including failures allowed by `continue-on-error`.
 
 In versions 5–9, checkout is under `/workspace/repository`; the job HOME and temporary
 state are sibling directories, so checkout cleaning cannot delete action runtime

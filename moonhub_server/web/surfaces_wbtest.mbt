@@ -57,6 +57,7 @@ async test "REST surfaces own their routes and reject the former aliases with in
         ("/repos/alice/demo/check-runs/1", @http.Patch),
         ("/repos/alice/demo/pulls/1", @http.Patch),
         ("/repos/alice/demo/commits/abc/check-runs", @http.Get),
+        ("/repos/alice/demo/actions/runs/1/jobs", @http.Get),
         ("/repos/alice/demo/actions/runs/1/artifacts", @http.Get),
         ("/repos/alice/demo/actions/artifacts/1/zip", @http.Get),
         ("/repos/alice/demo/actions/workflows/build.yml/runs", @http.Get),

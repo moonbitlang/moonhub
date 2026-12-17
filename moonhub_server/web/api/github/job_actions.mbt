@@ -107,6 +107,56 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
     }),
   )
   ctx.get(
+    "/repos/:owner/:repo/actions/runs/:id/jobs",
+    release_handler((req, res) => {
+      let repo = @web_context.repo_param(req)
+      let token = release_token(req).unwrap_or("")
+      let actor = @identity.authenticate_access_token(pool, token, "read") catch {
+        @domain.Unauthorized(_) =>
+          coordinator.authenticate_job_api(token, repo, "actions:read")
+        err => raise err
+      }
+      let id = @common.resource_id(req, "workflow run")
+      let (page, per_page) = @common.pagination(req)
+      guard req.query().get("filter").unwrap_or("latest") == "latest" else {
+        raise @domain.BadRequest(
+          message="only the latest run attempt is supported",
+        )
+      }
+      let (count, jobs) = @runtime.workflow_run_jobs(
+        pool,
+        actor,
+        repo,
+        id,
+        page~,
+        per_page~,
+      )
+      let headers = { "Cache-Control": "no-store" }
+      if (page * per_page).to_int64() < count {
+        let base = release_base(origin, repo)
+        headers["Link"] = "<\{base}/actions/runs/\{id}/jobs?page=\{page + 1}&per_page=\{per_page}>; rel=\"next\""
+      }
+      res.send_json(
+        {
+          "total_count": count.to_double(),
+          "jobs": jobs.map(job => {
+            (
+              {
+                "id": job.id.to_double(),
+                "run_id": id.to_double(),
+                "name": job.name,
+                "status": job.status,
+                "conclusion": job.conclusion
+                .map(Json::string)
+                .unwrap_or(Json::null()),
+              } : Json)
+          }),
+        },
+        headers~,
+      )
+    }),
+  )
+  ctx.get(
     "/repos/:owner/:repo/actions/runs/:id/artifacts",
     github_json_handler(req => {
       let repo = @web_context.repo_param(req)

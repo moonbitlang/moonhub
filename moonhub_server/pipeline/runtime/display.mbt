@@ -39,6 +39,19 @@ pub struct RunDisplay {
 }
 
 ///|
+fn stored_job_definition(
+  definitions : Map[String, @workflow.Job],
+  key : String,
+  expanded : String?,
+) -> @workflow.Job raise {
+  if expanded is Some(text) {
+    return @json.from_json(@json.parse(text))
+  }
+  guard definitions.get(key) is Some(definition) else { raise InvalidRecord }
+  definition
+}
+
+///|
 // Keep all display IO here so the query budget can be checked independently of
 // job count. The callback only loads rows; decoding and indexing happen after
 // the caller releases the snapshot.
@@ -114,15 +127,11 @@ pub async fn Coordinator::read_display(
   let jobs = rows.map(row => {
     let id : Int64 = row.get_name("id")
     let key : String = row.get_name("job_key")
-    let definition : @workflow.Job = match
-      (row.get_name("job_definition_json") : String?) {
-      Some(text) => @json.from_json(@json.parse(text))
-      None =>
-        match definitions.get(key) {
-          Some(job) => job
-          None => raise InvalidRecord
-        }
-    }
+    let definition = stored_job_definition(
+      definitions,
+      key,
+      row.get_name("job_definition_json"),
+    )
     let completed = (row.get_name("job_status") : String) == "completed"
     let records = (row.get_name("attempt_id") : Int64?)
       .bind(id => steps_by_attempt.get(id))

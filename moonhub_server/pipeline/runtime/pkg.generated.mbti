@@ -74,6 +74,8 @@ pub async fn[A] with_source_archive(@database.Database, String, String, String, 
 
 pub async fn workflow_run_history(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run])
 
+pub async fn workflow_run_jobs(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, page~ : Int32, per_page~ : Int32) -> (Int64, Array[WorkflowRunJob])
+
 // Errors
 pub(all) suberror ExecutionError {
   Conflict(String)
@@ -452,6 +454,13 @@ pub struct TriggerEvent {
   error : String
   created_at : String
   runs : Array[Run]
+}
+
+pub struct WorkflowRunJob {
+  id : Int64
+  name : String
+  status : String
+  conclusion : String?
 }
 
 // Type aliases
