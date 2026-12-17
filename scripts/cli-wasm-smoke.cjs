@@ -146,6 +146,8 @@ const server = http.createServer(async (request, response) => {
     response.end(JSON.stringify({ size: '8', sha: 'a'.repeat(40), path: 'src/a & b.mbt', content: 'fixture\n', encoding: 'utf-8' }));
   } else if (request.url === repositoryPrefix + '/commits?page=1') {
     response.end(JSON.stringify({ sha: 'a'.repeat(40), items: [{ sha: 'a'.repeat(40), author: 'Fixture', date: '2026-11-27T00:00:00Z', subject: 'Initial commit' }], has_more: false }));
+  } else if (request.url === repositoryPrefix + '/hooks' && request.method === 'POST') {
+    response.writeHead(400).end(JSON.stringify({ error: { code: 'invalid_request', message: unapproved } }));
   } else if (request.url === repositoryPrefix + '/secrets') {
     response.end(JSON.stringify({ items: [{ ...secretMetadata, value: unapproved }], extra: unapproved }));
   } else if (request.url === repositoryPrefix + '/secrets/TOKEN') {
@@ -210,19 +212,19 @@ const server = http.createServer(async (request, response) => {
     const count = checksReads.get(route) || 0;
     checksReads.set(route, count + 1);
     response.end(JSON.stringify(payloads[Math.min(count, payloads.length - 1)]));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/99') {
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/99?page=1') {
     response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied\u001b[31m' } }));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/98') {
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/98?page=1') {
     response.end('invalid JSON');
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/97') {
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/97?page=1') {
     response.writeHead(401).end(JSON.stringify({ error: { message: 'token expired' } }));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/96') {
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/96?page=1') {
     response.writeHead(409).end(JSON.stringify({ error: { message: 'stale version' } }));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/95') {
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/95?page=1') {
     response.writeHead(400).end(JSON.stringify({ error: { code: 'stale_version', message: 'reload' } }));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/94') {
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/94?page=1') {
     response.writeHead(502).end('<html>gateway error</html>');
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/93') {
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/93?page=1') {
     // Exercise the real request deadline without sending response headers.
     return;
   } else {
@@ -527,6 +529,57 @@ async function main() {
     mr, activity: [], checks: [], has_more: false, source_sha: sha, reviewers: [],
     review_candidates: [], unresolved_discussions: '0',
   };
+  for (const [command, payload] of [['mr', detail], ['issue', { issue, activity: [], has_more: false }]]) {
+    await respond([command, 'view', '1', '--page', '2'], payload);
+    assert.equal(requests.at(-1).url, repositoryPrefix + '/' + command + 's/1?page=2');
+  }
+  const compact = run('1', 'queued');
+  delete compact.context;
+  for (const json of [true, false]) {
+    await respond(['ci', 'list'], { items: [compact], has_more: true }, json);
+    assert.equal(requests.at(-1).url, repositoryPrefix + '/runs?view=compact&page=1');
+  }
+  for (const failed of [false, true]) {
+    await respond(['ci', 'rerun', '1', ...(failed ? ['--failed'] : [])], run('2', 'queued'));
+    assert.deepEqual(JSON.parse(requests.at(-1).body), { failed_only: failed });
+  }
+  await respond(['ci', 'list', '--page', '100000'], { items: [], has_more: false });
+  assert.equal(requests.at(-1).url, repositoryPrefix + '/runs?view=compact&page=100000');
+  const beforePage = requests.length;
+  for (const page of ['01', '0', '100001', '9223372036854775808']) {
+    await cli(['issue', 'view', '1', '--page', page, ...repoArgs], 2);
+    await cli(['ci', 'list', '--page', page, ...repoArgs], 2);
+  }
+  const notes = path.join(temp, 'notes');
+  const createRelease = ['release', 'create', 'v1', '--body-file', notes];
+  for (const content of ['a'.repeat(65537), 'a\0b', Buffer.from([255])]) {
+    fs.writeFileSync(notes, content);
+    await cli([...createRelease, ...repoArgs], 2);
+  }
+  const hook = { url: 'https://example.com/hook', events: ['push'], active: false };
+  const hookArgs = ['webhook', 'create', '--body-file', notes];
+  for (const extra of [{ version: '1' }, { unknown: true }, { active: null }]) {
+    fs.writeFileSync(notes, JSON.stringify({ ...hook, secret: unapproved, ...extra }));
+    await cli([...hookArgs, ...repoArgs], 2);
+  }
+  assert.equal(requests.length, beforePage);
+  fs.writeFileSync(notes, JSON.stringify({ ...hook, secret: unapproved }));
+  await cli([...hookArgs, ...repoArgs], 1);
+  const createdHook = await respond(hookArgs, { ...hook, id: '1', version: '1', secret: unapproved, future: 1 });
+  assert.equal(JSON.parse(createdHook.stdout).future, 1);
+  assert.ok(JSON.parse(requests.at(-1).body).secret === unapproved);
+  fs.writeFileSync(notes, 'é'.repeat(32768));
+  const release = { id: '1', tag: 'v1', commit_sha: sha, title: 'v1', body: '', draft: true,
+    prerelease: false, revision: '1', author: 'alice', created_at: 'a', published_at: null, web_url: '', assets: [] };
+  await respond(createRelease, release);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { tag: 'v1', title: 'v1', target: 'HEAD',
+    body: fs.readFileSync(notes, 'utf8'), draft: true, prerelease: false });
+  await respond(['release', 'publish', '1'], release);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { latest: true });
+  fs.writeFileSync(notes, '');
+  await respond(['variable', 'set', 'REGION', '--version', '0', '--body-file', notes],
+    { name: 'REGION', value: '', version: '1', created_at: 'a', updated_at: 'b' });
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '0', value: '' });
   const view = ['mr', 'view', '1'];
   for (const actor_id of ['1', null, []]) {
     const comment = {
@@ -588,6 +641,7 @@ async function main() {
   assert.equal((await respond(diffFileArgs, file, false)).stdout.trim(), 'unavailable');
   await rejectResponse(diffFileArgs, { ...file, document_id: undefined });
   await rejectResponse(diffFileArgs, { ...file, document: {}, error: null });
+  await respond(['mirror', 'view', '6'], { ...mirror, private_key: unapproved });
   const beforeScan = requests.length;
   await rejectResponse(['mirror', ...verifyHost], {
     version: '4', host_check: { challenge: 'fixture', fingerprints: scannedKeys },
@@ -602,6 +656,8 @@ async function main() {
     const command = ['secret', ...args, ...repoArgs];
     assert.deepEqual(JSON.parse((await cli(command)).stdout), expected);
     await cli(command.slice(0, -1));
+    if (args[0] === 'set') assert.deepEqual(JSON.parse(requests.at(-1).body),
+      { version: '1', branch: 'main', workflow: 'ci.yml' });
   }
   const variables = JSON.parse((await cli(['variable', 'list', ...repoArgs])).stdout);
   assert.equal(variables.future, 42);
@@ -650,6 +706,12 @@ async function main() {
   fs.writeFileSync(ruleFile, '[');
   assert.equal(JSON.parse((await cli(setRule, 2)).stderr).error.code, 'invalid_input');
   assert.equal(requests.length, beforeRule);
+  for (const extra of [{ unknown: 1 }, { merge_queue: { unknown: 1 } },
+    { required_checks: [{ kind: 'workflow', workflow: 'a', unknown: true }] }]) {
+    fs.writeFileSync(ruleFile, JSON.stringify({ ...rule, ...extra }));
+    await cli(setRule, 2);
+    assert.equal(requests.length, beforeRule);
+  }
   fs.writeFileSync(ruleFile, JSON.stringify(rule));
   assert.deepEqual(JSON.parse((await cli(setRule)).stdout), { branch: 'release/stable', protected: true });
   assert.deepEqual(JSON.parse(requests.at(-1).body), rule);
@@ -750,7 +812,7 @@ async function main() {
       const { error } = JSON.parse(result.stderr);
       assert.equal(error.code, 'timeout');
       assert.ok(!Object.hasOwn(error, 'status'));
-      assert.equal(requests.filter(item => item.url.endsWith('/issues/93')).length, 1);
+      assert.equal(requests.filter(item => item.url.endsWith('/issues/93?page=1')).length, 1);
     })(),
   ]);
   assert.ok(requests.every(request => request.authorized));
