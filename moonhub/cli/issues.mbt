@@ -48,10 +48,10 @@ fn issue_command() -> @argparse.Command {
         "view",
         about=(
           #|Show the issue, comments and edit_version.
-          #|Example: moonhub issue view 12 --json
+          #|Example: moonhub issue view 12 --page 2 --json
         ),
         positionals=[number],
-        options=[repo_option()],
+        options=[repo_option(), page_option()],
       ),
       @argparse.Command(
         "comment",
@@ -125,10 +125,10 @@ async fn run_issue(
   let (path, body) : (String, Json?) = match action {
     "list" =>
       (
-        "\{base}/issues?status=\{escape(required(options, "status"))}&page=\{decimal(required(options, "page"))}",
+        "\{base}/issues?status=\{escape(required(options, "status"))}&page=\{page_number(options)}",
         None,
       )
-    "view" => ("\{base}/issues/\{id}", None)
+    "view" => ("\{base}/issues/\{id}?page=\{page_number(options)}", None)
     "create" =>
       (
         "\{base}/issues",

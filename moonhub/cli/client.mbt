@@ -75,12 +75,27 @@ pub async fn request(
       (@http.Post, Some(@utf8.encode(body.stringify())), "application/json")
     (Some(_), Some(_)) => raise Invalid("choose JSON or a raw request body")
   }
-  guard exchange_api(
-      server, token, verb, path, payload, content_type, allow_http,
-    )
-    is Some(result) else {
-    raise InvalidResponse
+  let response = exchange_api(
+    server, token, verb, path, payload, content_type, allow_http,
+  ) catch {
+    Rejected(status, code, message) as err => {
+      // A rejected write may echo the supplied credential in either field.
+      let secret = match body {
+        Some({ "secret": String(value), .. }) => value
+        Some({ "value": String(value), .. }) if path.contains("/secrets/") =>
+          value
+        _ => ""
+      }
+      if [token, secret].any(value => {
+          !value.is_empty() && (message.contains(value) || code.contains(value))
+        }) {
+        raise rejected_response(status, Json::null())
+      }
+      raise err
+    }
+    err => raise err
   }
+  guard response is Some(result) else { raise InvalidResponse }
   result
 }
 

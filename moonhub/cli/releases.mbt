@@ -14,7 +14,7 @@ fn release_command() -> @argparse.Command {
       @argparse.Command(
         "create",
         about=(
-          #|Create a release draft for a tag.
+          #|Create a release draft. Notes must be UTF-8 without NUL, up to 65,536 bytes.
           #|Example: moonhub release create v1.2.3
         ),
         positionals=[
@@ -91,18 +91,33 @@ async fn run_release(
   let result = match action {
     "create" => {
       let tag = required(options, "tag")
+      let body = if option(options, "body-file") is Some(file) {
+        read_text_input(
+          file,
+          @domain.MAX_RELEASE_BODY_BYTES.to_int64(),
+          "--body-file",
+        )
+      } else {
+        ""
+      }
+      guard !body.contains("\u0000") else {
+        raise Invalid("release body cannot contain NUL")
+      }
       request(
         server,
         token,
         endpoint,
-        Some({
-          "tag": tag,
-          "target": required(options, "target"),
-          "title": option(options, "title").unwrap_or(tag),
-          "body": read_body(options),
-          "draft": true,
-          "prerelease": options.flags.get("prerelease").unwrap_or(false),
-        }),
+        Some(
+          ToJson::to_json(@v1.CreateRelease::{
+            tag,
+            latest: None,
+            target: Some(required(options, "target")),
+            title: Some(option(options, "title").unwrap_or(tag)),
+            body: Some(body),
+            draft: Some(true),
+            prerelease: Some(options.flags.get("prerelease").unwrap_or(false)),
+          }),
+        ),
         allow_http~,
       )
     }
@@ -148,7 +163,7 @@ async fn run_release(
         server,
         token,
         endpoint + "/" + id + "/publish",
-        Some({ "latest": true }),
+        Some(ToJson::to_json(@v1.PublishRelease::{ latest: Some(true), })),
         allow_http~,
       )
     }

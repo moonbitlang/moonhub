@@ -161,44 +161,49 @@ async fn run_setting(
     VariableList => ("\{base}/variables", None)
     VariableSet => {
       let name = required(options, "name")
-      let version = required(options, "version")
-      (
-        "\{base}/variables/\{escape(name)}",
-        Some({
-          "value": read_variable_value(required(options, "body-file")),
-          "version": if version == "0" {
-            "0"
-          } else {
-            decimal(version)
-          },
-        }),
-      )
+      let input : @v1.SetVariable = {
+        version: contract_option(options, "version"),
+        value: read_variable_value(required(options, "body-file")),
+      }
+      ("\{base}/variables/\{escape(name)}", Some(ToJson::to_json(input)))
     }
     VariableDelete =>
       (
         "\{base}/variables/\{escape(required(options, "name"))}/delete",
-        Some({ "version": decimal(required(options, "version")) }),
+        Some(
+          ToJson::to_json(@v1.VersionRequest::{
+            version: contract_option(options, "version"),
+          }),
+        ),
       )
     SecretList => ("\{base}/secrets", None)
     SecretSet => {
       let name = required(options, "name")
-      let version = required(options, "version")
-      let fields : Map[String, Json] = {
-        "branch": Json(required(options, "branch")),
-        "workflow": Json(required(options, "workflow")),
-        "version": Json(if version == "0" { "0" } else { decimal(version) }),
+      let input : @v1.SetSecret = {
+        version: contract_option(options, "version"),
+        branch: required(options, "branch"),
+        workflow: required(options, "workflow"),
+        value: if option(options, "body-file") is Some(file) {
+          Some(read_text_input(file, 16384L, "secret --body-file"))
+        } else {
+          None
+        },
       }
-      if option(options, "body-file") is Some(file) {
-        fields["value"] = Json(
-          read_text_input(file, 16384L, "secret --body-file"),
+      guard @v1.WriteRequest::validate(input) else {
+        raise Invalid(
+          "a non-empty secret value is required on creation and when supplied",
         )
       }
-      ("\{base}/secrets/\{escape(name)}", Some(Json::object(fields)))
+      ("\{base}/secrets/\{escape(name)}", Some(ToJson::to_json(input)))
     }
     SecretDelete =>
       (
         "\{base}/secrets/\{escape(required(options, "name"))}/delete",
-        Some({ "version": decimal(required(options, "version")) }),
+        Some(
+          ToJson::to_json(@v1.VersionRequest::{
+            version: contract_option(options, "version"),
+          }),
+        ),
       )
   }
   let response = request(server, token, path, body, allow_http~)
