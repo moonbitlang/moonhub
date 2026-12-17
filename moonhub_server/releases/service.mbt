@@ -328,7 +328,7 @@ pub async fn Service::create(
 ) -> Release {
   ignore(self.authorize(access, true))
   validate_text(title, 1024)
-  validate_text(body, 65536)
+  validate_text(body, @domain.MAX_RELEASE_BODY_BYTES)
   let actor = access.actor.unwrap()
   let id = @repository.with_repository_write(
     self.pool,
@@ -415,7 +415,7 @@ pub async fn Service::edit(
       let next_title = title.unwrap_or(before.title)
       let next_body = body.unwrap_or(before.body)
       validate_text(next_title, 1024)
-      validate_text(next_body, 65536)
+      validate_text(next_body, @domain.MAX_RELEASE_BODY_BYTES)
       let sha = if target is Some(target) {
         release_commit(self.root, access.repo, before.tag, target)
       } else {

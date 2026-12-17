@@ -92,3 +92,21 @@ fn api_error(err : Error) -> (Int32, Json) {
   }
   (status, ToJson::to_json(@v1.ErrorResponse::{ error: { code, message, }, }))
 }
+
+///|
+async fn[T : @v1.WriteRequest] read_request(
+  req : @moonback.Request,
+  body_limit~ : Int32 = 65536,
+  allow_empty~ : Bool = false,
+) -> T {
+  let fields = @common.json_body(
+    req,
+    T::fields(),
+    body_limit~,
+    allow_empty~,
+    on_read?=req.ctx.get_userdata(@web_context.body_read_observer),
+  )
+  @v1.decode_request(Json::object(fields)) catch {
+    _ => raise @domain.BadRequest(message="invalid request body")
+  }
+}

@@ -49,6 +49,8 @@ pub fn[A, B] page(Array[A], (A) -> B raise) -> @v1.PageResponse[B] raise
 
 pub fn run_response(@runtime.Run) -> @v1.RunResponse raise
 
+pub fn run_summary(@runtime.RunSummary) -> @v1.CompactRun raise
+
 pub fn secret_response(@runtime.RepositorySecret) -> @v1.SecretMetadata raise
 
 pub fn ssh_key_response(@ssh.UserSshKey) -> @v1.SshKeyResponse raise

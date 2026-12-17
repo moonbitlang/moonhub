@@ -8,6 +8,26 @@ async test "webhook API enforces manager permissions and never returns secrets" 
     let read = @identity.create_access_token(
       pool, actor, "Webhook read", "read", 1,
     )
+    let hooks = "/repos/alice/demo/hooks"
+    let prefix = "/-/api/v1"
+    let (invalid, error) = @web_testkit.api_request(
+      port,
+      hooks,
+      token,
+      Some({
+        "url": "https://example.com/hook",
+        "secret": "0123456789abcdef",
+        "events": ["push"],
+        "version": "1",
+      }),
+      prefix~,
+    )
+    assert_eq(invalid, 400)
+    assert_false(error.stringify().contains("0123456789abcdef"))
+    assert_true(
+      @web_testkit.api_request(port, hooks, read, None, prefix~).1
+      is { "items": [], .. },
+    )
     let base = "http://127.0.0.1:\{port}"
     let client = @http.Client(base)
     defer client.close()
@@ -29,6 +49,34 @@ async test "webhook API enforces manager permissions and never returns secrets" 
     let body = client.read_all().text()
     assert_false(body.contains("0123456789abcdef"))
     assert_true(body.contains("example.com"))
+    let deliveries = hooks + "/1/deliveries"
+    for path in [hooks + "/1/ping", deliveries + "/1/redeliver"] {
+      assert_eq(
+        @web_testkit.api_request(
+          port,
+          path,
+          token,
+          Some({ "extra": true }),
+          prefix~,
+        ).0,
+        400,
+      )
+    }
+    assert_true(
+      @web_testkit.api_request(port, deliveries, read, None, prefix~).1
+      is { "items": [], .. },
+    )
+    assert_eq(
+      @web_testkit.api_request(
+        port,
+        hooks + "/1/ping",
+        token,
+        None,
+        verb=Post,
+        prefix~,
+      ).0,
+      200,
+    )
     let client = @http.Client(base)
     defer client.close()
     let response = client.post(

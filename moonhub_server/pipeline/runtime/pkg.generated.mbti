@@ -37,6 +37,8 @@ pub async fn list_deployment_environments(@database.Database, @domain.CurrentUse
 
 pub async fn list_jobs(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobRun]
 
+pub async fn list_run_summaries(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[RunSummary]
+
 pub async fn list_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, page? : Int64, status? : String, branch? : String, workflow? : String) -> Array[Run]
 
 pub async fn list_secrets(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[RepositorySecret]
@@ -387,6 +389,7 @@ pub struct Run {
   created_at : String
   // private fields
 }
+pub fn Run::summary(Self) -> RunSummary
 pub fn Run::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug, @json.ToJson)
@@ -411,6 +414,19 @@ pub enum RunState {
 pub fn RunState::equal(Self, Self) -> Bool
 pub fn RunState::not_equal(Self, Self) -> Bool
 pub fn RunState::to_repr(Self) -> @debug.Repr
+
+pub struct RunSummary {
+  public_id : Int64
+  run_attempt : Int64
+  number : Int64
+  workflow_path : String
+  workflow_name : String
+  source_branch : String
+  commit_sha : String
+  state : RunState
+  conclusion : @v1.JobConclusion?
+  created_at : String
+}
 
 pub struct RunnerGroup {
   name : String

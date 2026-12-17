@@ -39,6 +39,11 @@ pub fn variable_response(
 
 ///|
 pub fn compact_run(run : @runtime.Run) -> @v1.CompactRun raise {
+  run_summary(run.summary())
+}
+
+///|
+pub fn run_summary(run : @runtime.RunSummary) -> @v1.CompactRun raise {
   let state : @v1.RunState = match (run.state, run.conclusion) {
     (Queued, None) => Queued
     (Running, None) => Running
