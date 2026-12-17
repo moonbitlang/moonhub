@@ -119,3 +119,35 @@ pub(all) struct SetBranchProtection {
   required_checks : Array[RequiredCheck]
   merge_queue : Nullable[MergeQueueOptions]?
 }
+
+///|
+pub impl WriteRequest for SetBranchProtection with fn fields() {
+  [
+    "required_approvals", "allow_self_approval", "required_checks", "merge_queue",
+  ]
+}
+
+///|
+fn MergeQueueOptions::fields() -> Array[String] {
+  [
+    "merge_method", "build_concurrency", "timeout_minutes", "minimum_batch", "maximum_batch",
+    "batch_wait_minutes", "only_passing",
+  ]
+}
+
+///|
+pub impl WriteRequest for SetBranchProtection with fn valid_nested(fields) {
+  if fields.get("merge_queue") is Some(Object(queue)) {
+    let allowed = MergeQueueOptions::fields()
+    guard queue.keys().all(key => allowed.contains(key)) else { return false }
+  }
+  if fields.get("required_checks") is Some(Array(checks)) {
+    for check in checks {
+      guard check is Object(obj) &&
+        obj.keys().all(key => ["workflow", "name", "kind"].contains(key)) else {
+        return false
+      }
+    }
+  }
+  true
+}

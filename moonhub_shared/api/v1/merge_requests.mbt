@@ -200,3 +200,48 @@ pub fn ReviewDecision::to_string(self : ReviewDecision) -> String {
     Comment => "comment"
   }
 }
+
+///|
+pub impl WriteRequest for MergeComment with fn fields() {
+  ["version", "body"]
+}
+
+///|
+pub impl WriteRequest for ReviewRequest with fn fields() {
+  ["version", "decision", "body"]
+}
+
+///|
+pub impl WriteRequest for RequestReviewer with fn fields() {
+  ["version", "reviewer"]
+}
+
+///|
+pub impl WriteRequest for MergeRequestEdit with fn fields() {
+  ["edit_version", "title", "description", "target"]
+}
+
+///|
+pub impl WriteRequest for ChangeComment with fn fields() {
+  ["version", "comment"]
+}
+
+///|
+pub impl WriteRequest for MergeRequestAction with fn fields() {
+  ["version", "edit_version"]
+}
+
+///|
+pub impl WriteRequest for DequeueMerge with fn fields() {
+  ["queue_entry"]
+}
+
+///|
+pub impl WriteRequest for ApproveChecks with fn fields() {
+  ["version"]
+}
+
+///|
+pub impl WriteRequest for CreateMergeRequest with fn fields() {
+  ["title", "description", "source", "target", "draft", "issue"]
+}

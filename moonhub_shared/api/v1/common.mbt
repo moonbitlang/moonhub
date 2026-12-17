@@ -350,3 +350,8 @@ pub impl @json.FromJson for DiscussionStateVersion with fn from_json(json, path)
 pub(all) struct ChangeStatus {
   edit_version : EditVersion
 }
+
+///|
+pub impl WriteRequest for ChangeStatus with fn fields() {
+  ["edit_version"]
+}

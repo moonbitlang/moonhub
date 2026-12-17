@@ -7,6 +7,7 @@ import {
 }
 
 // Values
+pub fn[T : WriteRequest] decode_request(@json.Json) -> T raise Failure
 
 // Errors
 
@@ -15,6 +16,13 @@ import {
 pub(all) struct Acknowledgement {
   ok : Bool
 }
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct AddSshKey {
+  title : String
+  public_key : String
+}
+pub impl WriteRequest for AddSshKey
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ApiError {
@@ -26,6 +34,7 @@ pub(all) struct ApiError {
 pub(all) struct ApproveChecks {
   version : Version
 }
+pub impl WriteRequest for ApproveChecks
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Attachment {
@@ -64,17 +73,20 @@ pub(all) struct ChangeComment {
   version : Version
   comment : ResourceId
 }
+pub impl WriteRequest for ChangeComment
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ChangeDiscussionState {
   discussion : ResourceId
   state_version : DiscussionStateVersion
 }
+pub impl WriteRequest for ChangeDiscussionState
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ChangeStatus {
   edit_version : EditVersion
 }
+pub impl WriteRequest for ChangeStatus
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CheckStatus {
@@ -154,6 +166,13 @@ pub fn Comparison::parse(String) -> Self raise Failure
 pub impl @json.FromJson for Comparison
 pub impl @json.ToJson for Comparison
 
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ConfirmMirrorHost {
+  version : Version
+  challenge : String
+}
+pub impl WriteRequest for ConfirmMirrorHost
+
 #derive(Eq, @debug.Debug)
 pub struct Count(Int64)
 pub fn Count::new(Int64) -> Self raise Failure
@@ -166,6 +185,7 @@ pub(all) struct CreateIssue {
   description : String?
   assignee : Nullable[ResourceId]?
 }
+pub impl WriteRequest for CreateIssue
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct CreateMergeRequest {
@@ -176,6 +196,29 @@ pub(all) struct CreateMergeRequest {
   draft : Bool?
   issue : ResourceNumber?
 }
+pub impl WriteRequest for CreateMergeRequest
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CreateMirror {
+  url : String
+  branch : Nullable[String]?
+  active : Bool?
+  force_push : Bool?
+  prune : Bool?
+}
+pub impl WriteRequest for CreateMirror
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CreateRelease {
+  tag : String
+  target : String?
+  title : String?
+  body : String?
+  draft : Bool?
+  prerelease : Bool?
+  latest : Bool?
+}
+pub impl WriteRequest for CreateRelease
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct CreateRepositoryRequest {
@@ -183,6 +226,24 @@ pub(all) struct CreateRepositoryRequest {
   name : String
   visibility : RepositoryVisibility?
 }
+pub impl WriteRequest for CreateRepositoryRequest
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CreateRepositoryToken {
+  name : String
+  permission : RepositoryTokenPermission
+  minutes : Count
+}
+pub impl WriteRequest for CreateRepositoryToken
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CreateWebhook {
+  url : String
+  events : Array[String]
+  active : Bool?
+  secret : String?
+}
+pub impl WriteRequest for CreateWebhook
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct CurrentUserResponse {
@@ -263,6 +324,7 @@ pub(all) struct DeploymentReviewRequest {
 pub(all) struct DequeueMerge {
   queue_entry : ResourceId
 }
+pub impl WriteRequest for DequeueMerge
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiffMetadata {
@@ -351,6 +413,7 @@ pub(all) struct DiscussionReply {
   discussion : ResourceId
   body : String
 }
+pub impl WriteRequest for DiscussionReply
 
 #derive(Eq, @debug.Debug)
 pub struct DiscussionStateVersion(Int64)
@@ -376,12 +439,40 @@ pub(all) struct EditIssue {
   description : String?
   assignee : Nullable[ResourceId]?
 }
+pub impl WriteRequest for EditIssue
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct EditMirror {
+  version : Version
+  url : String?
+  branch : Nullable[String]?
+  active : Bool?
+  force_push : Bool?
+  prune : Bool?
+}
+pub impl WriteRequest for EditMirror
 
 #derive(Eq, @debug.Debug)
 pub struct EditVersion(Int64)
 pub fn EditVersion::new(Int64) -> Self raise Failure
 pub impl @json.FromJson for EditVersion
 pub impl @json.ToJson for EditVersion
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct EditWebhook {
+  version : Version
+  url : String
+  events : Array[String]
+  active : Bool?
+  secret : String?
+}
+pub impl WriteRequest for EditWebhook
+
+pub(all) struct EmptyRequest {
+}
+pub impl WriteRequest for EmptyRequest
+pub impl @json.FromJson for EmptyRequest
+pub impl @json.ToJson for EmptyRequest
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct EnvironmentVariable {
@@ -455,6 +546,7 @@ pub(all) struct InlineComment {
   ignore_tests : Bool?
   context_lines : Count?
 }
+pub impl WriteRequest for InlineComment
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct IssueActivity {
@@ -468,6 +560,7 @@ pub(all) struct IssueActivity {
 pub(all) struct IssueComment {
   body : String
 }
+pub impl WriteRequest for IssueComment
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct IssueDetail {
@@ -633,6 +726,7 @@ pub(all) struct MergeComment {
   version : Version
   body : String
 }
+pub impl WriteRequest for MergeComment
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MergeJobStatus {
@@ -687,6 +781,7 @@ pub(all) struct MergeRequestAction {
   version : Version
   edit_version : EditVersion?
 }
+pub impl WriteRequest for MergeRequestAction
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeRequestDetail {
@@ -707,6 +802,7 @@ pub(all) struct MergeRequestEdit {
   description : String?
   target : String?
 }
+pub impl WriteRequest for MergeRequestEdit
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeRequestResponse {
@@ -827,6 +923,12 @@ pub impl @json.FromJson for ProtectionResult
 pub impl @json.ToJson for ProtectionResult
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct PublishRelease {
+  latest : Bool?
+}
+pub impl WriteRequest for PublishRelease
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct QueueItem {
   id : ResourceId
   number : ResourceNumber
@@ -942,6 +1044,7 @@ pub(all) struct RequestReviewer {
   version : Version
   reviewer : ResourceId
 }
+pub impl WriteRequest for RequestReviewer
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RequiredCheck {
@@ -952,6 +1055,12 @@ pub(all) enum RequiredCheck {
 pub fn RequiredCheck::selector(Self) -> String
 pub impl @json.FromJson for RequiredCheck
 pub impl @json.ToJson for RequiredCheck
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RerunRun {
+  failed_only : Bool?
+}
+pub impl WriteRequest for RerunRun
 
 #derive(Eq, @debug.Debug)
 pub struct ResourceId(Int64)
@@ -983,6 +1092,7 @@ pub(all) struct ReviewRequest {
   decision : ReviewDecision
   body : String?
 }
+pub impl WriteRequest for ReviewRequest
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Reviewer {
@@ -1091,6 +1201,23 @@ pub(all) struct SetBranchProtection {
   required_checks : Array[RequiredCheck]
   merge_queue : Nullable[MergeQueueOptions]?
 }
+pub impl WriteRequest for SetBranchProtection
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct SetSecret {
+  version : WriteVersion
+  branch : String
+  workflow : String
+  value : String?
+}
+pub impl WriteRequest for SetSecret
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct SetVariable {
+  version : WriteVersion
+  value : String
+}
+pub impl WriteRequest for SetVariable
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct SshKeyResponse {
@@ -1154,6 +1281,12 @@ pub impl @json.FromJson for Version
 pub impl @json.ToJson for Version
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct VersionRequest {
+  version : Version
+}
+pub impl WriteRequest for VersionRequest
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct WaitResult[T] {
   status : String
   result : Nullable[T]
@@ -1168,3 +1301,8 @@ pub impl @json.ToJson for WriteVersion
 // Type aliases
 
 // Traits
+pub(open) trait WriteRequest : @json.FromJson + @json.ToJson {
+  fn fields() -> Array[String]
+  fn valid_nested(Map[String, @json.Json]) -> Bool = _
+  fn validate(Self) -> Bool = _
+}
