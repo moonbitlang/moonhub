@@ -139,6 +139,9 @@ state are sibling directories, so checkout cleaning cannot delete action runtime
 state. Existing versions keep their old directory layout. Actions with no checkout
 step retain the previous automatic source extraction behavior.
 
+On Linux, `actions/setup-dotnet` installs into `$RUNNER_TEMP/dotnet` by default.
+Jobs can set `DOTNET_INSTALL_DIR` to choose another writable directory.
+
 ## Expressions and step status
 
 Server-resolved public references retain their historical nonrecursive behavior.

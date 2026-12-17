@@ -24,6 +24,22 @@ async function action(config, name, yaml, scripts = {}) {
   return './' + name;
 }
 
+test('setup-dotnet defaults to job-writable storage on Linux', { skip: process.platform !== 'linux' }, async t => {
+  const { config, runtime } = await fixture(t);
+  delete runtime.baseEnv.DOTNET_INSTALL_DIR;
+  const dotnet = { repository: 'actions/setup-dotnet', directory: config.temp };
+  const value = { runs: { using: 'node24', main: 'setup.cjs' } };
+  await fs.writeFile(path.join(config.temp, 'setup.cjs'), '');
+  for (const directory of [undefined, '', '/custom/dotnet']) {
+    runtime.process = async (_, __, env) => {
+      assert.equal(env.DOTNET_INSTALL_DIR, directory || path.join(config.temp, 'dotnet'));
+      return 0;
+    };
+    const supplied = directory === undefined ? {} : { DOTNET_INSTALL_DIR: directory };
+    assert.equal((await runtime.javascript(dotnet, value, {}, supplied, runtime.context(), {}, 'main')).code, 0);
+  }
+});
+
 test('expressions parse without JavaScript evaluation and interpolate once', () => {
   const context = { inputs: { name: "x'$(touch escaped)" }, steps: { build: { outputs: { version: '1.2.3' } } } };
   assert.equal(evaluate("inputs.name != '' && !failure()", context), true);

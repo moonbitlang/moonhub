@@ -339,6 +339,9 @@ export class ActionRuntime {
     const stateEnv = Object.fromEntries(Object.entries(saved || {}).map(([name, value]) => [`STATE_${name}`, value]));
     const env = this.environment({ ...supplied, ...inputEnv, ...stateEnv, GITHUB_ACTION_PATH: action.directory,
       GITHUB_ACTION_REPOSITORY: action.repository, GITHUB_ACTION_REF: action.ref }, context);
+    if (repositoryName === 'actions/setup-dotnet' && runnerOS === 'Linux' && !env.DOTNET_INSTALL_DIR) {
+      env.DOTNET_INSTALL_DIR = path.join(this.temp, 'dotnet');
+    }
     if (source) {
       sourceEnvironment(env, source, this.config);
       if (lfs) gitSetting(env, 'lfs.url', pathToFileURL(source.git).href);
