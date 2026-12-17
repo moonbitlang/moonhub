@@ -14,7 +14,8 @@ pub let attachments_module : @moonback.Module = Module(ctx => {
       )
       @repository.authorize_repository(pool, actor, scope.repo, Write)
       let bytes = @web_context.read_bounded_body(
-        req, @image_store.maximum_attachment_bytes,
+        req,
+        @domain.MAX_ATTACHMENT_BYTES,
       )
       let image = @image_store.upload(
         pool,

@@ -17,7 +17,7 @@ fn attachment_command() -> @argparse.Command {
           @argparse.OptionArg(
             "file",
             required=true,
-            about="Regular file up to 25 MiB, or 5 MiB for images.",
+            about="Regular file up to \{@domain.MAX_ATTACHMENT_BYTES / 1048576} MiB, or \{@domain.MAX_IMAGE_BYTES / 1048576} MiB for images.",
           ),
         ],
       ),
@@ -35,9 +35,10 @@ async fn upload_attachment(
 ) -> Unit {
   let path = required(options, "file")
   guard @fs.kind(path, follow_symlink=false) is Regular &&
-    @fs.file_size(path) > 0L &&
-    @fs.file_size(path) <= 26214400L else {
-    raise Invalid("attachment must be a regular file between 1 byte and 25 MiB")
+    @domain.valid_attachment_size("", @fs.file_size(path)) else {
+    raise Invalid(
+      "attachment must be a regular file between 1 byte and \{@domain.MAX_ATTACHMENT_BYTES / 1048576} MiB",
+    )
   }
   let filename = path.split("/").collect().last().unwrap().to_owned()
   let result = request(

@@ -1,13 +1,4 @@
 ///|
-pub let maximum_image_bytes : Int32 = 5242880
-
-///|
-pub let maximum_attachment_bytes : Int32 = 26214400
-
-///|
-pub let maximum_body_bytes : Int32 = 16777216
-
-///|
 pub struct Attachment {
   id : String
   url : String
@@ -60,9 +51,10 @@ pub async fn upload(
   bytes : Bytes,
 ) -> Attachment {
   @repository.authorize_repository(pool, actor, scope.repo, Write)
-  guard !bytes.is_empty() && bytes.length() <= maximum_attachment_bytes else {
+  let byte_size = bytes.length().to_int64()
+  guard @domain.valid_attachment_size("", byte_size) else {
     raise @domain.BadRequest(
-      message="each attachment must be between 1 byte and 25 MiB",
+      message="each attachment must be between 1 byte and \{@domain.MAX_ATTACHMENT_BYTES / 1048576} MiB",
     )
   }
   guard !filename.is_empty() &&
@@ -74,13 +66,13 @@ pub async fn upload(
     @domain.BadRequest(_) => "application/octet-stream"
     err => raise err
   }
-  guard media_type == "application/octet-stream" ||
-    bytes.length() <= maximum_image_bytes else {
-    raise @domain.BadRequest(message="each image must be at most 5 MiB")
+  guard @domain.valid_attachment_size(media_type, byte_size) else {
+    raise @domain.BadRequest(
+      message="each image must be at most \{@domain.MAX_IMAGE_BYTES / 1048576} MiB",
+    )
   }
   let id = @identity.random_hex(32)
   let digest = @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
-  let byte_size = bytes.length().to_int64()
   let lock = @filelock.acquire(open_attachment_storage_lock(root))
   defer lock.close()
   @repository.authorize_repository(pool, actor, scope.repo, Write)
@@ -225,7 +217,12 @@ pub async fn prepare_markdown(
   actor : @domain.CurrentUser,
   markdown : String,
 ) -> String {
-  guard markdown.length() <= maximum_body_bytes else {
+  // Each UTF-16 code unit takes at most three UTF-8 bytes.
+  guard markdown.length() <= @domain.MAX_MARKDOWN_SOURCE_BYTES / 3 ||
+    (
+      markdown.length() <= @domain.MAX_MARKDOWN_SOURCE_BYTES &&
+      @utf8.encode(markdown).length() <= @domain.MAX_MARKDOWN_SOURCE_BYTES
+    ) else {
     raise @domain.BadRequest(message="image-inclusive Markdown is too large")
   }
   let links = image_links(markdown)
@@ -246,16 +243,15 @@ pub async fn prepare_markdown(
       )
     }
     let declared = image.url[5:separator].to_owned()
-    guard ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(
-      declared,
-    ) else {
+    guard @domain.is_supported_image(declared) else {
       raise @domain.BadRequest(message="unsupported inline image type")
     }
     let bytes = @base64.decode(image.url[separator + 8:]) catch {
       @base64.InvalidChar(_) =>
         raise @domain.BadRequest(message="invalid inline image base64")
     }
-    guard bytes.length() <= maximum_image_bytes && image_type(bytes) == declared else {
+    guard bytes.length() <= @domain.MAX_IMAGE_BYTES &&
+      image_type(bytes) == declared else {
       raise @domain.BadRequest(message="inline image type or size is invalid")
     }
     total_bytes += bytes.length()

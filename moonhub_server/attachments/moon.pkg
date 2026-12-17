@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/encoding/utf8",
   "hackwaly/moonhub_shared/filelock",
   "hackwaly/moonhub_shared/domain",
   "hackwaly/moonhub_server/database",
