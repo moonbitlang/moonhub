@@ -37,7 +37,7 @@ const packageRules = {
       'pipeline/oidc', 'pipeline/results', 'pipeline/runtime', 'pipeline/workflow',
       'releases', 'repository', 'ssh', 'storage', 'test_support', 'web', 'web/api/common',
       'web/api/github', 'web/api/native', 'web/assets', 'web/client', 'web/context',
-      'web/dto', 'web/git_http', 'web/mcp', 'web/pipeline_api', 'web/spa', 'web/testkit',
+      'web/commands', 'web/dto', 'web/git_http', 'web/mcp', 'web/pipeline_api', 'web/spa', 'web/testkit',
       'web/ui', 'web/views/account', 'web/views/attachments', 'web/views/auth',
       'web/views/issues', 'web/views/merge_requests', 'web/views/namespaces',
       'web/views/notifications', 'web/views/pipelines', 'web/views/releases',
@@ -91,8 +91,8 @@ const packageRules = {
       'web/views/releases': ['releases', 'domain', 'repository', 'web/context', 'web/ui'],
       'web/git_http': ['database', 'domain', 'git_transport', 'identity', 'pipeline/runtime', 'repository', 'web/context'],
       'web/api/native': [
-        'web/api/common', 'releases', 'webhooks', 'domain', 'database', 'identity', 'repository', 'ssh',
-        'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/context',
+        'api/v1', 'web/api/common', 'releases', 'webhooks', 'domain', 'database', 'identity', 'repository', 'ssh',
+        'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/commands', 'web/context',
       ],
       'web/api/github': [
         'web/api/common', 'domain', 'database', 'identity', 'repository', 'collaboration', 'pipeline/runtime',
@@ -101,9 +101,10 @@ const packageRules = {
       'web/api/common': ['domain'],
       'web/mcp': [
         'domain', 'database', 'identity', 'repository', 'ssh', 'gitops', 'collaboration', 'pipeline',
-        'pipeline/runtime', 'attachments', 'web/dto', 'web/context',
+        'pipeline/runtime', 'attachments', 'web/dto', 'web/commands', 'web/context',
       ],
-      'web/dto': ['domain', 'collaboration', 'pipeline/runtime', 'ssh'],
+      'web/commands': ['api/v1', 'domain', 'database', 'identity', 'attachments', 'collaboration', 'repository', 'gitops'],
+      'web/dto': ['api/v1', 'domain', 'collaboration', 'pipeline/runtime', 'ssh'],
       'web/pipeline_api': [
         'domain', 'identity', 'pipeline/protocol', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc',
         'web/context',
@@ -164,8 +165,8 @@ const packageRules = {
       'pipeline/protocol': ['pipeline/environment'],
     },
   },
-  cli: { allowed: ['cli', 'cmd/moonhub'], edges: { cli: ['domain', 'diff/protocol'], 'cmd/moonhub': ['cli'] } },
-  shared: { allowed: ['diff/protocol', 'domain', 'filelock'], edges: { 'diff/protocol': [], domain: [], filelock: [] } },
+  cli: { allowed: ['cli', 'cmd/moonhub'], edges: { cli: ['dispatch', 'api/v1', 'domain', 'diff/protocol'], 'cmd/moonhub': ['cli'] } },
+  shared: { allowed: ['api/v1', 'dispatch', 'diff/protocol', 'domain', 'filelock'], edges: { 'api/v1': [], dispatch: [], 'diff/protocol': [], domain: [], filelock: [] } },
 };
 
 const failures = [];
@@ -187,6 +188,9 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     }
     if (production && local.has(edge.to) && ['test_support', 'web/testkit'].includes(target.rel) && from !== 'web/testkit') {
       failures.push(`${moduleName}/${from || '(root)'} must not import test fixtures in production`);
+    }
+    if (moduleKey === 'shared' && ['api/v1', 'dispatch'].includes(from) && target.module !== 'moonbitlang/core') {
+      failures.push('Shared API contracts must depend only on core');
     }
     if (moduleKey === 'shared' && from === 'filelock' && !['moonbitlang/async', 'moonbitlang/core'].includes(target.module)) {
       failures.push('moonhub_shared/filelock must depend only on async and core packages');

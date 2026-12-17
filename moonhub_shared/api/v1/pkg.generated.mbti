@@ -1,0 +1,1170 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_shared/api/v1"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Acknowledgement {
+  ok : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ApiError {
+  code : String
+  message : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ApproveChecks {
+  version : Version
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Attachment {
+  id : String
+  url : String
+  filename : String
+  markdown : String
+  media_type : String
+  byte_size : Count
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Branch {
+  name : String
+  sha : CommitId
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct BranchPage {
+  default_branch : Nullable[String]
+  items : Array[Branch]
+  has_more : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct BranchProtection {
+  branch : String
+  required_approvals : Count
+  allow_self_approval : Bool
+  required_checks : Array[RequiredCheck]
+  merge_queue : Nullable[MergeQueuePolicy]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ChangeComment {
+  version : Version
+  comment : ResourceId
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ChangeDiscussionState {
+  discussion : ResourceId
+  state_version : DiscussionStateVersion
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ChangeStatus {
+  edit_version : EditVersion
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CheckStatus {
+  AwaitingApproval
+  Pending
+  Queued
+  Running
+  Completed
+  Error
+}
+pub fn CheckStatus::parse(String) -> Self raise Failure
+pub impl @json.FromJson for CheckStatus
+pub impl @json.ToJson for CheckStatus
+
+#alias(CommentPreview)
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CommentDetail {
+  id : ResourceId
+  actor_id : Nullable[ResourceId]
+  actor : String
+  kind : String
+  body : String
+  body_truncated : Bool
+  version : RevisionVersion
+  created_at : String
+  discussion_id : Nullable[ResourceId]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct CommitId(GitObjectId)
+pub fn CommitId::parse(String) -> Self raise Failure
+pub impl @json.FromJson for CommitId
+pub impl @json.ToJson for CommitId
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CommitPage {
+  sha : Nullable[CommitId]
+  items : Array[CommitSummary]
+  has_more : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CommitSummary {
+  sha : CommitId
+  subject : String
+  author : String
+  date : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CompactMergeRequest {
+  mr : MergeRequestResponse
+  activity : Array[CommentDetail]
+  checks : Array[MergeCheck]
+  has_more : Bool
+}
+
+pub(all) struct CompactRun {
+  identity : RunIdentity
+  state : RunState
+}
+pub impl @json.FromJson for CompactRun
+pub impl @json.ToJson for CompactRun
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CompactRunDetail {
+  run : CompactRun
+  jobs : Array[JobResponse]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Comparison {
+  All
+  Commit
+}
+pub fn Comparison::parse(String) -> Self raise Failure
+pub impl @json.FromJson for Comparison
+pub impl @json.ToJson for Comparison
+
+#derive(Eq, @debug.Debug)
+pub struct Count(Int64)
+pub fn Count::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for Count
+pub impl @json.ToJson for Count
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CreateIssue {
+  title : String
+  description : String?
+  assignee : Nullable[ResourceId]?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CreateMergeRequest {
+  title : String
+  description : String?
+  source : String
+  target : String
+  draft : Bool?
+  issue : ResourceNumber?
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CreateRepositoryRequest {
+  owner : String
+  name : String
+  visibility : RepositoryVisibility?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct CurrentUserResponse {
+  id : ResourceId
+  username : String
+  display_name : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Cursor(Int64)
+pub fn Cursor::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for Cursor
+pub impl @json.ToJson for Cursor
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Delivery {
+  id : ResourceId
+  event_id : ResourceId
+  event : String
+  status : String
+  attempts : Count
+  response_code : Nullable[Count]
+  error : String
+  created_at : String
+  next_attempt_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DeliveryAttempt {
+  attempt : ResourceNumber
+  response_code : Nullable[Count]
+  error : String
+  started_at : String
+  completed_at : Nullable[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DeliveryDetail {
+  payload : String
+  attempts : Array[DeliveryAttempt]
+}
+
+pub(all) struct DependencyGrant {
+  kind : String
+  target : String
+  reference : String
+  version : Version
+}
+pub impl @json.FromJson for DependencyGrant
+pub impl @json.ToJson for DependencyGrant
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DeploymentEnvironment {
+  id : ResourceId
+  name : String
+  version : Version
+  reviewers : Array[UserSummary]
+  variables : Array[EnvironmentVariable]
+  secrets : Map[String, Version]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DeploymentReview {
+  actor_id : Nullable[ResourceId]
+  decision : String
+  policy_version : Version
+  created_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DeploymentReviewRequest {
+  environment_id : ResourceId
+  policy_version : Version
+  decision : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DequeueMerge {
+  queue_entry : ResourceId
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiffMetadata {
+  version : Version
+  source_sha : CommitId
+  target_sha : CommitId
+  target : String
+  comparison : Comparison
+  base_sha : CommitId
+  head_sha : CommitId
+  commit_sha : Nullable[CommitId]
+  parent_count : Int32
+}
+
+pub(all) struct DiffResponse[T] {
+  metadata : DiffMetadata
+  content : T
+}
+pub impl[T : @json.FromJson] @json.FromJson for DiffResponse[T]
+pub impl[T : @json.ToJson] @json.ToJson for DiffResponse[T]
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionAnchor {
+  comparison : Comparison
+  commit_sha : Nullable[CommitId]
+  base_sha : CommitId
+  head_sha : CommitId
+  old_path : String
+  new_path : String
+  side : String
+  start_line : ResourceNumber
+  end_line : ResourceNumber
+  context : String
+  context_truncated : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionChanged {
+  discussion : DiscussionDetail
+  reply_id : Nullable[ResourceId]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionCreated {
+  discussion : DiscussionDetail
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionDetail {
+  id : ResourceId
+  version : RevisionVersion
+  resolved : Bool
+  state_version : DiscussionStateVersion
+  state_actor : String
+  state_changed_at : String
+  can_resolve : Bool
+  root : CommentDetail
+  anchor : Nullable[DiscussionAnchor]
+  replies : Array[CommentDetail]
+  reply_count : Count
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionList {
+  items : Array[DiscussionDetail]
+  has_more : Bool
+  unresolved_count : Count
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionMutationResult {
+  discussion_id : ResourceId
+  reply_id : Nullable[ResourceId]
+  resolved : Bool
+  state_version : DiscussionStateVersion
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionPage {
+  discussion : DiscussionDetail
+  has_more : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionReply {
+  discussion : ResourceId
+  body : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct DiscussionStateVersion(Int64)
+pub fn DiscussionStateVersion::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for DiscussionStateVersion
+pub impl @json.ToJson for DiscussionStateVersion
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiscussionSummary {
+  id : ResourceId
+  version : RevisionVersion
+  resolved : Bool
+  state_version : DiscussionStateVersion
+  root : CommentDetail
+  replies : Array[CommentDetail]
+  reply_count : Count
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct EditIssue {
+  edit_version : EditVersion
+  title : String?
+  description : String?
+  assignee : Nullable[ResourceId]?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct EditVersion(Int64)
+pub fn EditVersion::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for EditVersion
+pub impl @json.ToJson for EditVersion
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct EnvironmentVariable {
+  name : String
+  value : String
+  version : Version
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ErrorResponse {
+  error : ApiError
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct EventResult {
+  event_id : ResourceId
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FileEncoding {
+  Utf8
+  Base64
+}
+pub fn FileEncoding::parse(String) -> Self raise Failure
+pub impl @json.FromJson for FileEncoding
+pub impl @json.ToJson for FileEncoding
+
+#derive(Eq, @debug.Debug)
+pub struct GitObjectId(String)
+pub fn GitObjectId::parse(String) -> Self raise Failure
+pub impl @json.FromJson for GitObjectId
+pub impl @json.ToJson for GitObjectId
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Hook {
+  id : ResourceId
+  url : String
+  active : Bool
+  events : Array[String]
+  version : Version
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct HostCheck {
+  challenge : String
+  fingerprints : Array[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct InboxPage {
+  unread : Count
+  has_more : Bool
+  items : Array[Notification]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct InlineComment {
+  version : Version
+  body : String
+  commit : String?
+  path : String
+  side : String
+  start_line : ResourceNumber
+  end_line : ResourceNumber?
+  document_id : String?
+  file_id : String?
+  hunk_id : String?
+  diff_page : Page?
+  mode : String?
+  ignore_comments : Bool?
+  ignore_tests : Bool?
+  context_lines : Count?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct IssueActivity {
+  actor : String
+  kind : String
+  body : String
+  created_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct IssueComment {
+  body : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct IssueDetail {
+  issue : IssueResponse
+  has_more : Bool
+  activity : Array[IssueActivity]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct IssueResponse {
+  number : ResourceNumber
+  title : String
+  description : String
+  status : IssueStatus
+  author : UserSummary
+  assignee : Nullable[UserSummary]
+  edit_version : EditVersion
+  updated_at : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IssueStatus {
+  Open
+  Closed
+}
+pub fn IssueStatus::parse(String) -> Self raise Failure
+pub impl @json.FromJson for IssueStatus
+pub impl @json.ToJson for IssueStatus
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct IssuedRepositoryToken[T] {
+  id : ResourceId
+  repository : String
+  permission : RepositoryTokenPermission
+  expires_at : String
+  token : T
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JobConclusion {
+  Success
+  Failure
+  Cancelled
+  TimedOut
+  Lost
+  Skipped
+}
+pub fn JobConclusion::parse(String) -> Self raise Failure
+pub fn JobConclusion::to_string(Self) -> String
+pub impl @json.FromJson for JobConclusion
+pub impl @json.ToJson for JobConclusion
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct JobDeployment {
+  job_id : ResourceId
+  job_key : String
+  environment_id : ResourceId
+  name : String
+  url : String
+  policy_version : Version
+  state : String
+  can_review : Bool
+  reviews : Array[DeploymentReview]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct JobDetail {
+  key : String
+  status : JobStatus
+  conclusion : Nullable[JobConclusion]
+  actual_conclusion : Nullable[JobConclusion]
+  attempt_id : Nullable[ResourceId]
+  reused_from : Nullable[ResourceNumber]
+  environment : Nullable[JobEnvironment]
+  scheduling_error : Nullable[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct JobEnvironment {
+  name : String
+  selector : String
+  architecture : String
+  image : String
+  labels : Array[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct JobResponse {
+  key : String
+  status : JobStatus
+  conclusion : Nullable[JobConclusion]
+  actual_conclusion : Nullable[JobConclusion]
+  attempt_id : Nullable[ResourceId]
+  reused_from : Nullable[ResourceNumber]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JobStatus {
+  Waiting
+  Queued
+  Leased
+  Running
+  Completed
+}
+pub fn JobStatus::parse(String) -> Self raise Failure
+pub fn JobStatus::to_string(Self) -> String
+pub impl @json.FromJson for JobStatus
+pub impl @json.ToJson for JobStatus
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct KeyCreated {
+  id : ResourceId
+  title : String
+  fingerprint : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct KeyRevoked {
+  id : ResourceId
+  revoked : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ListResponse[T] {
+  items : Array[T]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct LogChunk {
+  id : String
+  step : String
+  stream : String
+  text : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct LogPage {
+  chunks : Array[LogChunk]
+  next_cursor : Cursor
+  has_more : Bool
+  complete : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeCheck {
+  workflow : String
+  required : Bool
+  status : CheckStatus
+  conclusion : Nullable[JobConclusion]
+  run_number : Nullable[ResourceNumber]
+  error : Nullable[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeChecksResponse {
+  version : RevisionVersion
+  checks : Array[MergeCheck]
+  merge_readiness : MergeReadiness
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeComment {
+  version : Version
+  body : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MergeJobStatus {
+  Pending
+  Running
+  Succeeded
+  Failed
+}
+pub fn MergeJobStatus::parse(String) -> Self raise Failure
+pub impl @json.FromJson for MergeJobStatus
+pub impl @json.ToJson for MergeJobStatus
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeQueue {
+  branch : String
+  items : Array[QueueItem]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeQueueOptions {
+  merge_method : String?
+  build_concurrency : QueueNumber?
+  timeout_minutes : QueueNumber?
+  minimum_batch : QueueNumber?
+  maximum_batch : QueueNumber?
+  batch_wait_minutes : QueueNumber?
+  only_passing : Bool?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeQueuePolicy {
+  merge_method : String
+  build_concurrency : Count
+  timeout_minutes : Count
+  minimum_batch : Count
+  maximum_batch : Count
+  batch_wait_minutes : Count
+  only_passing : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MergeReadiness {
+  Ready
+  Waiting(code~ : String, message~ : String)
+  Blocked(code~ : String, message~ : String)
+}
+pub impl @json.FromJson for MergeReadiness
+pub impl @json.ToJson for MergeReadiness
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeRequestAction {
+  version : Version
+  edit_version : EditVersion?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeRequestDetail {
+  mr : MergeRequestResponse
+  activity : Array[CommentDetail]
+  checks : Array[MergeCheck]
+  has_more : Bool
+  source_sha : Nullable[CommitId]
+  reviewers : Array[Reviewer]
+  review_candidates : Array[CurrentUserResponse]
+  unresolved_discussions : Count
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeRequestEdit {
+  edit_version : EditVersion
+  title : String?
+  description : String?
+  target : String?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeRequestResponse {
+  number : ResourceNumber
+  title : String
+  description : String
+  author : UserSummary
+  source : String
+  target : String
+  draft : Bool
+  status : MergeRequestStatus
+  version : RevisionVersion
+  edit_version : EditVersion
+  merged_sha : Nullable[CommitId]
+  merge_status : Nullable[MergeJobStatus]
+  merge_error : Nullable[String]
+  linked_issue_number : Nullable[ResourceNumber]
+  closing_issue_numbers : Array[ResourceNumber]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MergeRequestStatus {
+  Open
+  Closed
+  Merged
+}
+pub fn MergeRequestStatus::parse(String) -> Self raise Failure
+pub impl @json.FromJson for MergeRequestStatus
+pub impl @json.ToJson for MergeRequestStatus
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Mirror {
+  id : ResourceId
+  version : Version
+  url : String
+  branch : Nullable[String]
+  active : Bool
+  force_push : Bool
+  prune : Bool
+  public_key : String
+  fingerprints : Array[String]
+  host_check : Nullable[HostCheck]
+  status : String
+  attempts : Count
+  error : String
+  last_success_at : Nullable[String]
+  next_attempt_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MirrorAttempt {
+  status : String
+  error : String
+  started_at : String
+  completed_at : Nullable[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MirrorList {
+  items : Array[Mirror]
+  can_write : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Notification {
+  id : ResourceId
+  repository : String
+  number : ResourceNumber
+  title : String
+  kind : String
+  read : Bool
+  discussion_id : Nullable[ResourceId]
+  comment_id : Nullable[ResourceId]
+  url : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct NotificationLink {
+  url : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Nullable[T](T?)
+pub impl[T : @json.FromJson] @json.FromJson for Nullable[T]
+pub impl[T : @json.ToJson] @json.ToJson for Nullable[T]
+
+#derive(Eq, @debug.Debug)
+pub struct Page(Int64)
+pub fn Page::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for Page
+pub impl @json.ToJson for Page
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct PageResponse[T] {
+  items : Array[T]
+  has_more : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Patch[T] {
+  Unchanged
+  Clear
+  Set(T)
+}
+pub fn[T : @json.FromJson] Patch::read(Map[String, @json.Json], String) -> Self[T] raise @json.JsonDecodeError
+pub fn[T : @json.ToJson] Patch::write(Self[T], Map[String, @json.Json], String) -> Unit
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct PatchContent {
+  patch : String
+}
+
+pub(all) struct ProtectionResult {
+  branch : String
+  enabled : Bool
+}
+pub impl @json.FromJson for ProtectionResult
+pub impl @json.ToJson for ProtectionResult
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct QueueItem {
+  id : ResourceId
+  number : ResourceNumber
+  title : String
+  state : String
+  candidate_sha : String
+  run_numbers : Array[ResourceNumber]
+}
+
+pub struct QueueNumber(Int64)
+pub impl @json.FromJson for QueueNumber
+pub impl @json.ToJson for QueueNumber
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Release {
+  id : ResourceId
+  tag : String
+  commit_sha : CommitId
+  title : String
+  body : String
+  draft : Bool
+  prerelease : Bool
+  revision : Version
+  author : String
+  created_at : String
+  published_at : Nullable[String]
+  web_url : String
+  assets : Array[ReleaseAsset]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ReleaseAsset {
+  id : ResourceId
+  release_id : ResourceId
+  name : String
+  label : String
+  size : Count
+  media_type : String
+  digest : String
+  created_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RepositoryFile {
+  path : String
+  sha : CommitId
+  size : Count
+  encoding : FileEncoding
+  content : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RepositoryResponse {
+  owner : String
+  name : String
+  full_name : String
+  visibility : RepositoryVisibility
+  state : RepositoryState
+  default_branch : Nullable[String]
+  clone_url : Nullable[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RepositoryState {
+  Pending
+  Running
+  Ready
+  Failed
+  Transferring
+}
+pub fn RepositoryState::parse(String) -> Self raise Failure
+pub fn RepositoryState::to_string(Self) -> String
+pub impl @json.FromJson for RepositoryState
+pub impl @json.ToJson for RepositoryState
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RepositoryTokenMetadata {
+  id : ResourceId
+  repository : String
+  permission : RepositoryTokenPermission
+  expires_at : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RepositoryTokenPermission {
+  Read
+  Write
+}
+pub fn RepositoryTokenPermission::parse(String) -> Self raise Failure
+pub impl @json.FromJson for RepositoryTokenPermission
+pub impl @json.ToJson for RepositoryTokenPermission
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RepositoryTree {
+  sha : Nullable[CommitId]
+  path : String
+  items : Array[TreeEntry]
+  has_more : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RepositoryVisibility {
+  Public
+  Private
+}
+pub fn RepositoryVisibility::parse(String) -> Self raise Failure
+pub fn RepositoryVisibility::to_string(Self) -> String
+pub impl @json.FromJson for RepositoryVisibility
+pub impl @json.ToJson for RepositoryVisibility
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RequestReviewer {
+  version : Version
+  reviewer : ResourceId
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RequiredCheck {
+  Workflow(String)
+  Job(String, String)
+  Check(String, String)
+}
+pub fn RequiredCheck::selector(Self) -> String
+pub impl @json.FromJson for RequiredCheck
+pub impl @json.ToJson for RequiredCheck
+
+#derive(Eq, @debug.Debug)
+pub struct ResourceId(Int64)
+pub fn ResourceId::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for ResourceId
+pub impl @json.ToJson for ResourceId
+
+#derive(Eq, @debug.Debug)
+pub struct ResourceNumber(Int64)
+pub fn ResourceNumber::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for ResourceNumber
+pub impl @json.ToJson for ResourceNumber
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ReviewDecision {
+  Approved
+  Withdrawn
+  ChangesRequested
+  Comment
+}
+pub fn ReviewDecision::parse(String) -> Self raise Failure
+pub fn ReviewDecision::to_string(Self) -> String
+pub impl @json.FromJson for ReviewDecision
+pub impl @json.ToJson for ReviewDecision
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ReviewRequest {
+  version : Version
+  decision : ReviewDecision
+  body : String?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Reviewer {
+  id : ResourceId
+  display_name : String
+  pending : Bool
+  version : RevisionVersion
+}
+
+#derive(Eq, @debug.Debug)
+pub struct RevisionVersion(Int64)
+pub fn RevisionVersion::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for RevisionVersion
+pub impl @json.ToJson for RevisionVersion
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RunConclusion {
+  Success
+  Failure
+  Cancelled
+  TimedOut
+  Lost
+}
+pub fn RunConclusion::parse(String) -> Self raise Failure
+pub fn RunConclusion::to_string(Self) -> String
+pub impl @json.FromJson for RunConclusion
+pub impl @json.ToJson for RunConclusion
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RunContext {
+  repository : String
+  sha : String
+  event_name : String
+  head_ref : String
+  base_ref : String
+  inputs : Map[String, @json.Json]
+  variables : Map[String, String]
+  event : Map[String, @json.Json]?
+  release_tag : String?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RunDetail {
+  run : RunResponse
+  attempts : Array[RunResponse]
+  deployments : Array[JobDeployment]
+  jobs : Array[JobDetail]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RunIdentity {
+  number : ResourceNumber
+  run_id : ResourceId
+  run_attempt : Count
+  workflow : String
+  name : String
+  branch : String
+  commit_sha : CommitId
+  created_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RunObservation {
+  run : RunResponse
+  deployments : Array[JobDeployment]
+}
+
+pub(all) struct RunResponse {
+  identity : RunIdentity
+  state : RunState
+  context : Nullable[RunContext]
+}
+pub impl @json.FromJson for RunResponse
+pub impl @json.ToJson for RunResponse
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RunState {
+  Queued
+  Running
+  Completed(RunConclusion)
+}
+pub fn RunState::write(Self, Map[String, @json.Json]) -> Unit
+pub impl @json.FromJson for RunState
+pub impl @json.ToJson for RunState
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Schedule {
+  enabled : Bool
+  last_error : Nullable[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct SecretMetadata {
+  name : String
+  branch : String
+  workflow : String
+  version : Version
+  created_at : String
+  updated_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct SetBranchProtection {
+  required_approvals : Count
+  allow_self_approval : Bool
+  required_checks : Array[RequiredCheck]
+  merge_queue : Nullable[MergeQueueOptions]?
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct SshKeyResponse {
+  id : ResourceId
+  title : String
+  fingerprint : String
+  created_at : String
+  last_used_at : Nullable[String]
+  revoked_at : Nullable[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ToolError {
+  code : String
+  message : String
+  status : Int32
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ToolErrorResponse {
+  error : ToolError
+}
+
+pub(all) struct TreeEntry {
+  name : String
+  kind : TreeEntryKind
+  sha : GitObjectId
+}
+pub impl @json.FromJson for TreeEntry
+pub impl @json.ToJson for TreeEntry
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TreeEntryKind {
+  Blob
+  Tree
+  Commit
+}
+pub fn TreeEntryKind::parse(String) -> Self raise Failure
+pub impl @json.FromJson for TreeEntryKind
+pub impl @json.ToJson for TreeEntryKind
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct UserSummary {
+  id : ResourceId
+  display_name : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Variable {
+  name : String
+  value : String
+  version : Version
+  created_at : String
+  updated_at : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Version(Int64)
+pub fn Version::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for Version
+pub impl @json.ToJson for Version
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct WaitResult[T] {
+  status : String
+  result : Nullable[T]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct WriteVersion(Int64)
+pub fn WriteVersion::new(Int64) -> Self raise Failure
+pub impl @json.FromJson for WriteVersion
+pub impl @json.ToJson for WriteVersion
+
+// Type aliases
+
+// Traits

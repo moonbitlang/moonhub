@@ -34,6 +34,50 @@ pub let stderr_limit : Int32
 
 // Types and methods
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiffFile {
+  id : String
+  status : String
+  old_path : String
+  new_path : String
+  old_mode : String
+  new_mode : String
+  old_blob : String
+  new_blob : String
+  path_error : String?
+  additions : Int32?
+  deletions : Int32?
+  stats_status : String?
+}
+pub fn DiffFile::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn DiffFile::to_json(Self) -> @json.Json
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiffManifest {
+  protocol : String
+  engine : String
+  comparison_id : String
+  base_sha : String
+  head_sha : String
+  page : Int32
+  has_more : Bool
+  total_files : Int32?
+  summary : DiffSummary?
+  files : Array[DiffFile]
+}
+pub fn DiffManifest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn DiffManifest::to_json(Self) -> @json.Json
+
+#derive(Eq, @json.FromJson, @json.ToJson)
+pub(all) struct DiffSummary {
+  total_files : Int32
+  additions : Int64?
+  deletions : Int64?
+  binary_files : Int32
+}
+pub fn DiffSummary::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn DiffSummary::to_json(Self) -> @json.Json
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct Document {
   protocol : String
   engine : String
@@ -52,6 +96,21 @@ pub(all) struct Document {
 }
 pub fn Document::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Document::to_json(Self) -> @json.Json
+
+pub(all) struct FileDiff {
+  protocol : String
+  engine : String
+  comparison_id : String
+  document_id : String
+  file : DiffFile
+  options : Options
+  document : Document?
+  error : String?
+}
+pub fn FileDiff::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn FileDiff::to_json(Self) -> @json.Json
+pub impl @json.FromJson for FileDiff
+pub impl @json.ToJson for FileDiff
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Hunk {

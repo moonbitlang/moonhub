@@ -1,0 +1,57 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_shared/dispatch"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const MaxBytes : Int32 = 65535
+
+pub const MaxInputs : Int32 = 25
+
+pub const MaxJobs : Int32 = 16
+
+// Errors
+pub(all) suberror InvalidDispatch {
+  InvalidDispatch(String)
+}
+
+// Types and methods
+pub(all) struct CreateRunRequest {
+  branch : String
+  workflow : String
+  inputs : DispatchInputs?
+  jobs : SelectedJobs?
+  runner_group : String?
+}
+pub fn CreateRunRequest::decode(@json.Json) -> Self raise InvalidDispatch
+pub fn CreateRunRequest::fields() -> Array[String]
+pub impl @json.FromJson for CreateRunRequest
+pub impl @json.ToJson for CreateRunRequest
+
+pub enum DispatchInputValue {
+  Text(String)
+  Flag(Bool)
+  Numeric(Double, String?)
+}
+pub fn DispatchInputValue::json_types() -> Array[String]
+pub impl @json.ToJson for DispatchInputValue
+
+pub struct DispatchInputs {
+  // private fields
+}
+pub fn DispatchInputs::decode(@json.Json) -> Self raise InvalidDispatch
+pub fn DispatchInputs::to_map(Self) -> Map[String, @json.Json]
+pub impl @json.ToJson for DispatchInputs
+
+pub struct SelectedJobs {
+  // private fields
+}
+pub fn SelectedJobs::decode(@json.Json) -> Self raise InvalidDispatch
+pub fn SelectedJobs::to_array(Self) -> Array[String]
+pub impl @json.ToJson for SelectedJobs
+
+// Type aliases
+
+// Traits
