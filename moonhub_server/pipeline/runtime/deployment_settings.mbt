@@ -6,6 +6,7 @@ pub struct DeploymentEnvironment {
   version : Int64
   reviewers : Array[Int64]
   reviewer_names : Array[String]
+  reviewer_users : Array[(Int64, String)]
   variables : Map[String, String]
   variable_versions : Map[String, Int64]
   secrets : Map[String, Int64]
@@ -27,21 +28,20 @@ pub async fn list_deployment_environments(
       for row in rows => {
         let id : Int64 = row.get_name("id")
         let variables : Map[String, String] = Map([])
-        for
-          value in client.query_all(
-            "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
-            params=[id],
-          ) {
-          variables[value.get_name("name")] = value.get_name("value")
-        }
         let variable_versions : Map[String, Int64] = Map([])
         for
           value in client.query_all(
-            "SELECT name,version FROM deployment_environment_variable WHERE environment_id=?",
+            "SELECT name,value,version FROM deployment_environment_variable WHERE environment_id=? ORDER BY name",
             params=[id],
           ) {
-          variable_versions[value.get_name("name")] = value.get_name("version")
+          let name : String = value.get_name("name")
+          variables[name] = value.get_name("value")
+          variable_versions[name] = value.get_name("version")
         }
+        let users = client.query_all(
+          "SELECT id,name_key,display_name FROM \"user\" WHERE id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)) ORDER BY name_key",
+          params=[(row.get_name("reviewers_json") : String)],
+        )
         let secrets : Map[String, Int64] = Map([])
         for
           value in client.query_all(
@@ -57,12 +57,10 @@ pub async fn list_deployment_environments(
           reviewers: @json.from_json(
             @json.parse((row.get_name("reviewers_json") : String)),
           ),
-          reviewer_names: client
-          .query_all(
-            "SELECT name_key FROM \"user\" WHERE id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)) ORDER BY name_key",
-            params=[(row.get_name("reviewers_json") : String)],
-          )
-          .map(user => user.get_name("name_key")),
+          reviewer_names: users.map(user => user.get_name("name_key")),
+          reviewer_users: users.map(user => {
+            (user.get_name("id"), user.get_name("display_name"))
+          }),
           variables,
           variable_versions,
           secrets,

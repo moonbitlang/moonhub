@@ -86,9 +86,7 @@ async fn Coordinator::source_git_snapshot(
         params=[attempt.run_id],
       )
       let saved : @workflow.RunContext? = (
-        run.get_name("context_json") : String?).map(text => {
-        @json.from_json(@json.parse(text))
-      })
+        run.get_name("context_json") : String?).map(@workflow.RunContext::parse)
       let tag = run_event_ref(saved, "")
       let pr_head = if saved is Some({ event_name: "pull_request", .. }) {
         source_pull_request_head(tx, attempt.run_id)

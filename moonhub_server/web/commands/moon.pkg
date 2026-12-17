@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/json",
+  "hackwaly/moonhub_shared/api/v1",
+  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/attachments",
+  "hackwaly/moonhub_server/collaboration",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/gitops",
+}
+
+supported_targets = "native"

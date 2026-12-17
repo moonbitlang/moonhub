@@ -13,30 +13,53 @@ pub(all) enum ContentRequest {
 }
 
 ///|
+pub(all) enum RepositoryContent {
+  Branches(@v1.BranchPage)
+  Tree(@v1.RepositoryTree)
+  File(@v1.RepositoryFile)
+  Log(@v1.CommitPage)
+}
+
+///|
+pub impl ToJson for RepositoryContent with fn to_json(self) {
+  match self {
+    Branches(page) => ToJson::to_json(page)
+    Tree(page) => ToJson::to_json(page)
+    File(file) => ToJson::to_json(file)
+    Log(page) => ToJson::to_json(page)
+  }
+}
+
+///|
 pub async fn read_repository_content(
   pool : @database.Database,
   root : String,
   actor : @domain.CurrentUser,
   scope : RepositoryScope,
   request : ContentRequest,
-) -> Json {
+) -> RepositoryContent {
   let (reader, git_dir) = open_repository_read(pool, root, Some(actor), scope)
   defer reader.close()
-  let result : Json = match request {
+  let result : RepositoryContent = match request {
     Branches(page) => {
       let offset = content_offset(page)
       let branches = @gitops.content_branches(git_dir)
       let default_branch = @gitops.default_ref(git_dir)
       let (items, has_more) = content_page(branches, offset)
-      {
-        "default_branch": if default_branch == "HEAD" {
-          Json::null()
-        } else {
-          Json::string(default_branch)
-        },
-        "items": items.map(fn(pair) { { "name": pair.0, "sha": pair.1 } }),
-        "has_more": has_more,
-      }
+      Branches({
+        default_branch: Nullable(
+          if default_branch == "HEAD" {
+            None
+          } else {
+            Some(default_branch)
+          },
+        ),
+        items: items.map(pair => {
+          name: pair.0,
+          sha: @v1.CommitId::parse(pair.1),
+        }),
+        has_more,
+      })
     }
     Tree(revision, path, page) => {
       let offset = content_offset(page)
@@ -52,14 +75,16 @@ pub async fn read_repository_content(
         None => raise @domain.NotFound(message="directory not found")
       }
       let (items, has_more) = content_page(entries, offset)
-      {
-        "sha": sha.map(Json::string).unwrap_or(Json::null()),
-        "path": path,
-        "items": items.map(fn(entry) {
-          { "name": entry.name, "type": entry.kind, "sha": entry.object_id }
+      Tree({
+        sha: Nullable(sha.map(@v1.CommitId::parse)),
+        path,
+        items: items.map(entry => {
+          name: entry.name,
+          kind: @v1.TreeEntryKind::parse(entry.kind),
+          sha: @v1.GitObjectId::parse(entry.object_id),
         }),
-        "has_more": has_more,
-      }
+        has_more,
+      })
     }
     File(revision, path) => {
       validate_content_path(path, root_allowed=false)
@@ -82,13 +107,13 @@ pub async fn read_repository_content(
         Some(value) => ("utf-8", value)
         None => ("base64", @base64.encode(bytes))
       }
-      {
-        "sha": sha,
-        "path": path,
-        "size": blob.size.to_string(),
-        "encoding": encoding,
-        "content": content,
-      }
+      File({
+        sha: @v1.CommitId::parse(sha),
+        path,
+        size: @v1.Count::new(blob.size),
+        encoding: @v1.FileEncoding::parse(encoding),
+        content,
+      })
     }
     Log(revision, page) => {
       let offset = content_offset(page)
@@ -104,18 +129,16 @@ pub async fn read_repository_content(
         None => []
       }
       let (items, has_more) = content_page(commits, 0)
-      {
-        "sha": sha.map(Json::string).unwrap_or(Json::null()),
-        "items": items.map(fn(commit) {
-          {
-            "sha": commit.hash,
-            "subject": commit.subject,
-            "author": commit.author,
-            "date": commit.date,
-          }
+      Log({
+        sha: Nullable(sha.map(@v1.CommitId::parse)),
+        items: items.map(commit => {
+          sha: @v1.CommitId::parse(commit.hash),
+          subject: commit.subject,
+          author: commit.author,
+          date: commit.date,
         }),
-        "has_more": has_more,
-      }
+        has_more,
+      })
     }
   }
   require_current_scope(pool, scope)

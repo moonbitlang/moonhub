@@ -1,5 +1,6 @@
 import {
-  "hackwaly/moonhub_server/attachments",
+  "hackwaly/moonhub_shared/dispatch",
+  "hackwaly/moonhub_shared/api/v1",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_shared/domain",
@@ -16,6 +17,7 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/moonback",
   "hackwaly/moonhub_server/web/dto",
+  "hackwaly/moonhub_server/web/commands",
   "hackwaly/moonhub_server/pipeline/runtime",
 }
 

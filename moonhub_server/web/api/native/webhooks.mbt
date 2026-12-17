@@ -1,11 +1,11 @@
 ///|
-fn hook_json(hook : @webhooks.Hook) -> Json {
+fn hook_response(hook : @webhooks.Hook) -> @v1.Hook raise {
   {
-    "id": hook.id.to_string(),
-    "url": hook.url,
-    "events": hook.events.split(",").map(v => v.to_owned()).collect(),
-    "active": hook.active,
-    "version": hook.version.to_string(),
+    id: @v1.ResourceId::new(hook.id),
+    url: hook.url,
+    events: hook.events.split(",").map(v => v.to_owned()).collect(),
+    active: hook.active,
+    version: @v1.Version::new(hook.version),
   }
 }
 
@@ -17,9 +17,9 @@ let webhooks_api_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/hooks",
     api_handler(req => {
       let actor = api_actor(pool, req, "read")
-      {
-        "items": @webhooks.list_hooks(pool, actor, @web_context.repo_param(req)).map(
-          hook_json,
+      @v1.ListResponse::{
+        items: @webhooks.list_hooks(pool, actor, @web_context.repo_param(req)).map(
+          hook_response,
         ),
       }
     }),
@@ -75,7 +75,7 @@ let webhooks_api_module : @moonback.Module = Module(ctx => {
           active,
           policy,
         )
-        hook_json(@webhooks.get_hook(pool, actor, repo, id))
+        hook_response(@webhooks.get_hook(pool, actor, repo, id))
       }),
     )
   }
@@ -89,23 +89,30 @@ let webhooks_api_module : @moonback.Module = Module(ctx => {
         @web_context.repo_param(req),
         @common.number(@web_context.required_param(req, "hook", "webhook")),
         page=@common.page(req),
+        lookahead=true,
       )
-      {
-        "items": rows.map(d => {
+      @v1.PageResponse::{
+        items: rows[:Int32::min(50, rows.length())].map(d => {
           (
             {
-              "id": d.id.to_string(),
-              "event_id": d.event_id.to_string(),
-              "event": d.kind,
-              "status": d.status,
-              "attempts": d.attempts.to_string(),
-              "response_code": d.response_code.to_string(),
-              "error": d.error,
-              "created_at": d.created_at,
-              "next_attempt_at": d.next_attempt_at,
-            } : Json)
+              id: @v1.ResourceId::new(d.id),
+              event_id: @v1.ResourceId::new(d.event_id),
+              event: d.kind,
+              status: d.status,
+              attempts: @v1.Count::new(d.attempts),
+              response_code: Nullable(
+                if d.response_code == 0L {
+                  None
+                } else {
+                  Some(@v1.Count::new(d.response_code))
+                },
+              ),
+              error: d.error,
+              created_at: @dto.timestamp(d.created_at),
+              next_attempt_at: @dto.timestamp(d.next_attempt_at),
+            } : @v1.Delivery)
         }),
-        "has_more": rows.length() == 50,
+        has_more: rows.length() > 50,
       }
     }),
   )
@@ -131,7 +138,7 @@ let webhooks_api_module : @moonback.Module = Module(ctx => {
         @common.number(@web_context.required_param(req, "hook", "webhook")),
         @common.number(@web_context.required_param(req, "delivery", "delivery")),
       )
-      { "ok": true }
+      @v1.Acknowledgement::{ ok: true, }
     }),
   )
   for action in ["ping", "delete"] {
@@ -155,7 +162,7 @@ let webhooks_api_module : @moonback.Module = Module(ctx => {
         } else {
           @webhooks.ping(pool, actor, repo, id)
         }
-        { "ok": true }
+        @v1.Acknowledgement::{ ok: true, }
       }),
     )
   }

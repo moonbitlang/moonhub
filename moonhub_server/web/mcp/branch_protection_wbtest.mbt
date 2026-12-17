@@ -21,7 +21,13 @@ async test "MCP branch protection tools validate policy and enforce permissions"
     assert_eq(mcp_tool(port, read, set, policy).0, 403)
     let (_, invalid) = mcp_tool(port, write, set, policy)
     assert_true(invalid is { "result": { "isError": True, .. }, .. })
-    policy["required_checks"] = [".github/workflows/ci.yml::check::build"]
+    policy["required_checks"] = [
+      {
+        "kind": "check",
+        "workflow": ".github/workflows/ci.yml",
+        "name": "build",
+      },
+    ]
     let (_, denied) = mcp_tool(port, outsider, set, policy)
     assert_true(denied is { "result": { "isError": True, .. }, .. })
     let (_, created) = mcp_tool(port, write, set, policy)
@@ -50,7 +56,12 @@ async test "MCP branch protection tools validate policy and enforce permissions"
               {
                 "branch": String("release/stable"),
                 "required_checks": [
-                  String(".github/workflows/ci.yml::check::build"),
+                  {
+                    "kind": String("check"),
+                    "workflow": String(".github/workflows/ci.yml"),
+                    "name": String("build"),
+                    ..
+                  },
                 ],
                 ..
               },

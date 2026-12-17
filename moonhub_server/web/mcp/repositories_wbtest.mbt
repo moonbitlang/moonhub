@@ -27,7 +27,7 @@ async test "MCP repository tools share namespace permissions and provisioning me
         "repository": Json("alice/mcp-demo"),
         "source_url": Json("ssh://git.example.test/alice/other.git"),
       }).0,
-      400,
+      200,
     )
     let (status, created) = mcp_tool(port, write, create, args)
     assert_eq(status, 200)

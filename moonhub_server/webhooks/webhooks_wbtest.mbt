@@ -41,11 +41,13 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
     })
     let detail = delivery_detail(pool, actor, repo, id, rows[0].id)
     assert_true(
-      detail is { "payload": String(value), .. } &&
+      detail is { payload: value, .. } &&
       value.contains("Before") &&
       value.contains("Hello 世界"),
     )
-    assert_false(detail.stringify().contains("0123456789abcdef"))
+    assert_false(
+      ToJson::to_json(detail).stringify().contains("0123456789abcdef"),
+    )
     ignore(
       save_hook(
         pool,
@@ -200,9 +202,7 @@ async test "signed HTTP delivery retry redelivery and redirect rejection" {
       assert_eq(deliveries(pool, actor, repo, id)[0].response_code, 302L)
       assert_eq(seen.length(), 3)
       let detail = delivery_detail(pool, actor, repo, id, delivery.id)
-      assert_true(
-        detail is { "attempts": Array(items), .. } && items.length() == 3,
-      )
+      assert_true(detail is { attempts: items, .. } && items.length() == 3)
     })
   })
 }
@@ -400,7 +400,7 @@ async test "MR discussion reviews merge pushes and pipeline completion emit tran
     let opened = deliveries(pool, actor, repo, id)[0]
     assert_true(
       delivery_detail(pool, actor, repo, id, opened.id)
-      is { "payload": String(value), .. } &&
+      is { payload: value, .. } &&
       value.contains(head) &&
       value.contains("opened"),
     )
@@ -443,7 +443,7 @@ async test "MR discussion reviews merge pushes and pipeline completion emit tran
         id,
         deliveries(pool, actor, repo, id)[0].id,
       )
-      is { "payload": String(value), .. } &&
+      is { payload: value, .. } &&
       value.contains("Reply body") &&
       value.contains("discussion_id"),
     )
@@ -455,7 +455,7 @@ async test "MR discussion reviews merge pushes and pipeline completion emit tran
     assert_eq(pushes.length(), 1)
     assert_true(
       delivery_detail(pool, actor, repo, id, pushes[0].id)
-      is { "payload": String(value), .. } &&
+      is { payload: value, .. } &&
       value.contains(merged.merged_sha) &&
       value.contains(base),
     )
@@ -472,7 +472,7 @@ async test "MR discussion reviews merge pushes and pipeline completion emit tran
     assert_eq(events.length(), 2)
     assert_true(
       delivery_detail(pool, actor, repo, id, events[0].id)
-      is { "payload": String(value), .. } &&
+      is { payload: value, .. } &&
       value.contains("completed") &&
       value.contains("cancelled") &&
       value.contains(sha),
@@ -528,7 +528,7 @@ async test "deploy key pushes retain machine identity and never authorize CI" {
     assert_eq(rows.length(), 1)
     assert_true(
       delivery_detail(pool, actor, repo, id, rows[0].id)
-      is { "payload": String(value), .. } &&
+      is { payload: value, .. } &&
       value.contains("deploy_key") &&
       !value.contains("username"),
     )

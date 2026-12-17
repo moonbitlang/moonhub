@@ -29,7 +29,6 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
       "path": "README.md",
       "side": "old",
       "start_line": "2",
-      "end_line": "2",
       "body": "Please check this line",
     }
     let (status, _) = @web_testkit.api_request(
@@ -57,6 +56,7 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
             "head_sha": String(head_sha),
             "context": String(context),
             "start_line": String("2"),
+            "end_line": String("2"),
             ..
           },
           ..
@@ -175,7 +175,7 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
     let (status, _) = @web_testkit.http_post_path_with_cookie(
       port,
       url + "/inline-comment",
-      "version=1&path=README.md&side=new&start_line=1&end_line=1&body=Native",
+      "version=1&path=README.md&side=new&start_line=1&body=Native",
       cookie,
     )
     assert_eq(status.code, 403)
@@ -202,7 +202,7 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
       csrf +
       "&version=1&commit=" +
       head +
-      "&path=README.md&side=new&start_line=1&end_line=1&body=Native",
+      "&path=README.md&side=new&start_line=1&body=Native",
       cookie,
     )
     assert_eq(status.code, 303)

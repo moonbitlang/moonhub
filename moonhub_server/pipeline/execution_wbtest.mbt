@@ -294,7 +294,7 @@ async fn with_protocol_fixture(
       protocol_repo,
       "pipeline",
       ".github/workflows/build.yml",
-      inputs~,
+      inputs=Some(@dispatch.DispatchInputs::decode(Json(inputs))),
     )
     f(coordinator, pool, root, run, provider, clock)
   })

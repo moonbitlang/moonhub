@@ -130,8 +130,8 @@ async fn Service::oidc_claims(
         "SELECT r.*, m.number AS mr_number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
         params=[row.run_id],
       )
-      let context : @workflow.RunContext = @json.from_json(
-        @json.parse((run.get_name("context_json") : String?).unwrap_or("{}")),
+      let context : @workflow.RunContext = @workflow.RunContext::parse(
+        (run.get_name("context_json") : String?).unwrap_or("{}"),
       )
       let repository_id : Int64 = row.repository_id
       let repo = context.repository

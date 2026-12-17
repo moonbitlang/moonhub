@@ -5,18 +5,12 @@ async fn wait_for_tool(
   scope : @repository.RepositoryScope,
   id : Int64,
   name : String,
-  args : Map[String, Json],
-) -> Json {
-  let seconds = decimal(string_arg(args, "timeout", fallback="25"))
-  guard seconds <= 25L else {
-    raise @domain.BadRequest(message="timeout must be between 1 and 25 seconds")
-  }
-  let mut expected = if args.contains("version") {
-    Some(decimal(string_arg(args, "version"), zero=true))
-  } else {
-    None
-  }
-  let mut last : Json = Json::null()
+  numbers : Map[String, Int64],
+) -> &ToJson {
+  let seconds = numbers.get("timeout").unwrap_or(25L)
+  let mut expected = numbers.get("version")
+  let mut checks_result : @v1.MergeChecksResponse? = None
+  let mut run_result : @v1.RunObservation? = None
   let completed = @async.with_timeout_opt(seconds.to_int() * 1000, () => {
     while true {
       let actor = @identity.authenticate_access_token(pool, token, "read")
@@ -31,7 +25,9 @@ async fn wait_for_tool(
           )
         }
         expected = Some(version)
-        last = @dto.merge_checks_json(version, checks, readiness)
+        checks_result = Some(
+          @dto.merge_checks_response(version, checks, readiness),
+        )
         match readiness {
           Ready => "ready"
           Waiting(_, _) => "waiting"
@@ -42,10 +38,10 @@ async fn wait_for_tool(
       } else {
         let run = @runtime.get_run(pool, actor, scope.repo, id)
         let deployments = @runtime.job_deployments(pool, actor, scope.repo, id)
-        last = {
-          "run": @dto.run_json(run),
-          "deployments": ToJson::to_json(deployments),
-        }
+        run_result = Some({
+          run: @dto.run_response(run),
+          deployments: deployments.map(@dto.deployment),
+        })
         match run.state {
           Completed => "completed"
           _ if deployments
@@ -63,5 +59,9 @@ async fn wait_for_tool(
   })
   let actor = @identity.authenticate_access_token(pool, token, "read")
   @repository.require_repository_read(pool, Some(actor), scope)
-  { "status": completed.unwrap_or("timed_out"), "result": last }
+  let status = completed.unwrap_or("timed_out")
+  if name == "moonhub_wait_merge_request_checks" {
+    return @v1.WaitResult::{ status, result: Nullable(checks_result), }
+  }
+  @v1.WaitResult::{ status, result: Nullable(run_result), }
 }

@@ -429,7 +429,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       )
       assert_true(
         @runtime.get_run(pool, actor, repo, run.number).conclusion
-        is Some(@runtime.Success),
+        is Some(Success),
       )
     })
   })

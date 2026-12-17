@@ -3,17 +3,17 @@ fn commit_workflow_status(
   run : @runtime.CommitWorkflowRun,
 ) -> (String, String, String) {
   match run.conclusion {
-    Some(@runtime.Success) => ("success", "check", "Passed")
-    Some(@runtime.Failure) => ("failure", "x", "Failed")
-    Some(@runtime.TimedOut) => ("failure", "x", "Timed out")
-    Some(@runtime.Lost) => ("failure", "x", "Runner lost")
-    Some(@runtime.Cancelled) => ("neutral", "ellipsis", "Cancelled")
-    Some(@runtime.Skipped) => ("neutral", "ellipsis", "Skipped")
+    Some(Success) => ("success", "check", "Passed")
+    Some(Failure) => ("failure", "x", "Failed")
+    Some(TimedOut) => ("failure", "x", "Timed out")
+    Some(Lost) => ("failure", "x", "Runner lost")
+    Some(Cancelled) => ("neutral", "ellipsis", "Cancelled")
+    Some(Skipped) => ("neutral", "ellipsis", "Skipped")
     None =>
       match run.state {
-        @runtime.Queued => ("pending", "circle-dot", "Queued")
-        @runtime.Running => ("pending", "circle-dot", "Running")
-        @runtime.Completed => ("neutral", "ellipsis", "Completed")
+        Queued => ("pending", "circle-dot", "Queued")
+        Running => ("pending", "circle-dot", "Running")
+        Completed => ("neutral", "ellipsis", "Completed")
       }
   }
 }
@@ -35,7 +35,7 @@ fn render_commit_actions(
     ("failure", "x", "Failed")
   } else if checks.iter().any(check => check.1.0 == "pending") {
     ("pending", "circle-dot", "In progress")
-  } else if runs.iter().any(run => run.conclusion is Some(@runtime.Cancelled)) {
+  } else if runs.iter().any(run => run.conclusion is Some(Cancelled)) {
     ("neutral", "ellipsis", "Cancelled")
   } else if passed > 0 {
     ("success", "check", "Passed")

@@ -5,40 +5,57 @@ import {
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/ssh",
-  "hackwaly/moonhub_shared/domain",
-  "moonbitlang/core/json",
+  "hackwaly/moonhub_shared/api/v1",
 }
 
 // Values
-pub fn activity_json(@collaboration.MergeActivity, preview? : Bool) -> @json.Json
+pub fn branch_rule_response(@collaboration.BranchRule) -> @v1.BranchProtection raise
 
-pub fn branch_rule_json(@collaboration.BranchRule) -> @json.Json
+pub fn check_response(@collaboration.MergeCheck) -> @v1.MergeCheck raise
 
-pub fn branch_rule_requirements(Map[String, @json.Json]) -> (Int64, Bool, Array[String], @collaboration.MergeQueuePolicy?) raise
+pub fn compact_mr(@collaboration.MergeRequest, Array[@collaboration.MergeActivity], Array[@collaboration.MergeCheck]) -> @v1.CompactMergeRequest raise
 
-pub fn check_json(@collaboration.MergeCheck) -> @json.Json
+pub fn compact_run(@runtime.Run) -> @v1.CompactRun raise
 
-pub fn conclusion_json(@runtime.Conclusion?) -> String
+pub fn deployment(@runtime.JobDeployment) -> @v1.JobDeployment raise
 
-pub fn discussion_json(@collaboration.MergeDiscussion, preview? : Bool) -> @json.Json
+pub fn diff_metadata(Int64, source_sha~ : String, target_sha~ : String, target~ : String, base_sha~ : String, head_sha~ : String, commit~ : String?, parent_count~ : Int32) -> @v1.DiffMetadata raise
 
-pub fn issue_json(@collaboration.Issue) -> @json.Json
+pub fn discussion_page(@collaboration.MergeDiscussion, Int64) -> @v1.DiscussionPage raise
 
-pub fn merge_checks_json(Int64, Array[@collaboration.MergeCheck], @collaboration.MergeReadiness) -> @json.Json
+pub fn discussion_response(@collaboration.MergeDiscussion, preview? : Bool) -> @v1.DiscussionDetail raise
 
-pub fn merge_queue_json(String, Array[@collaboration.MergeQueueItem]) -> @json.Json
+pub fn inbox_page(Array[@collaboration.InboxItem], Int64) -> @v1.InboxPage raise
 
-pub fn mr_json(@collaboration.MergeRequest) -> @json.Json
+pub fn issue_detail(@collaboration.Issue, Array[@collaboration.IssueActivity]) -> @v1.IssueDetail raise
 
-pub fn repository_json(@domain.RepositoryDetails) -> @json.Json
+pub fn issue_response(@collaboration.Issue) -> @v1.IssueResponse raise
 
-pub fn run_json(@runtime.Run) -> @json.Json
+pub fn job_response(@runtime.JobRun) -> @v1.JobResponse raise
 
-pub fn secret_json(@runtime.RepositorySecret) -> @json.Json
+pub fn log_page(@runtime.LogPage) -> @v1.LogPage raise
 
-pub fn ssh_key_json(@ssh.UserSshKey) -> @json.Json
+pub fn merge_checks_response(Int64, Array[@collaboration.MergeCheck], @collaboration.MergeReadiness) -> @v1.MergeChecksResponse raise
 
-pub fn variable_json(@runtime.RepositoryVariable) -> @json.Json
+pub fn merge_queue_response(String, Array[@collaboration.MergeQueueItem]) -> @v1.MergeQueue raise
+
+pub fn mr_response(@collaboration.MergeRequest) -> @v1.MergeRequestResponse raise
+
+pub fn nonempty(String) -> String?
+
+pub fn optional_id(Int64?) -> @v1.Nullable[@v1.ResourceId] raise
+
+pub fn[A, B] page(Array[A], (A) -> B raise) -> @v1.PageResponse[B] raise
+
+pub fn run_response(@runtime.Run) -> @v1.RunResponse raise
+
+pub fn secret_response(@runtime.RepositorySecret) -> @v1.SecretMetadata raise
+
+pub fn ssh_key_response(@ssh.UserSshKey) -> @v1.SshKeyResponse raise
+
+pub fn timestamp(String) -> String
+
+pub fn variable_response(@runtime.RepositoryVariable) -> @v1.Variable raise
 
 // Errors
 

@@ -12,6 +12,8 @@ import {
 }
 
 // Values
+pub const MaxRequiredChecks : Int32 = 16
+
 pub async fn activate_merge_request(@database.Database, @repository.RepositoryScope, String, @domain.CurrentUser, MergeRequest, Int64, Bool) -> MergeRequest
 
 pub async fn approve_merge_checks(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, Int64) -> Unit

@@ -162,13 +162,13 @@ async test "real runner carries version outputs through conditional matrix build
         }
         let runs = @runtime.list_runs(pool, actor, repo)
         assert_eq(runs.length(), 1)
-        assert_true(runs[0].conclusion is Some(@runtime.Success))
+        assert_true(runs[0].conclusion is Some(Success))
         assert_true(
           @runtime.list_jobs(pool, actor, repo, runs[0].number)
           .iter()
           .find_first(job => job.job_key == "skipped")
           .unwrap().conclusion
-          is Some(@runtime.Skipped),
+          is Some(Skipped),
         )
         assert_true(
           c.runtime.claim("a".repeat(64), {
@@ -276,8 +276,8 @@ async test "real runner terminates a job after the shared output budget rejects 
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let actor = @identity.active_user_by_name(pool, "alice")
       let runs = @runtime.list_runs(pool, actor, repo)
-      assert_true(runs[0].state is @runtime.Completed)
-      assert_true(runs[0].conclusion is Some(@runtime.Failure))
+      assert_true(runs[0].state is Completed)
+      assert_true(runs[0].conclusion is Some(Failure))
       let logs = c.runtime.read_log_page(
           actor,
           repo,

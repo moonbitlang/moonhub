@@ -1,9 +1,11 @@
 ///|
-fn api_handler(
-  handler : async (@moonback.Request) -> Json,
+fn[T : ToJson] api_handler(
+  handler : async (@moonback.Request) -> T,
 ) -> @moonback.Handler {
   (req, res) => {
-    let (status, json) = (200, handler(req)) catch { err => api_error(err) }
+    let (status, json) = (200, ToJson::to_json(handler(req))) catch {
+      err => api_error(err)
+    }
     let headers = { "Cache-Control": "no-store", "Connection": "close" }
     if status == 503 {
       headers["Retry-After"] = "2"
@@ -68,33 +70,15 @@ async fn api_body(
   req : @moonback.Request,
   allowed : Array[String],
   body_limit~ : Int32 = 65536,
-  images? : (
-    @database.Database,
-    String,
-    @repository.RepositoryScope,
-    @domain.CurrentUser,
-  ),
+  preserve_number_repr~ : Bool = false,
 ) -> Map[String, Json] {
-  let fields = @common.json_body(
+  @common.json_body(
     req,
     allowed,
+    preserve_number_repr~,
     on_read?=req.ctx.get_userdata(@web_context.body_read_observer),
-    body_limit=if images is Some(_) {
-      @attachments.maximum_body_bytes
-    } else {
-      body_limit
-    },
+    body_limit~,
   )
-  if images is Some((pool, root, scope, actor)) {
-    for key in ["description", "body"] {
-      if fields.get(key) is Some(String(value)) {
-        fields[key] = Json(
-          @attachments.prepare_markdown(pool, root, scope, actor, value),
-        )
-      }
-    }
-  }
-  fields
 }
 
 ///|
@@ -106,5 +90,5 @@ fn api_error(err : Error) -> (Int32, Json) {
       (500, "internal_error", @domain.internal_error_message),
     )
   }
-  (status, { "error": { "code": code, "message": message } })
+  (status, ToJson::to_json(@v1.ErrorResponse::{ error: { code, message, }, }))
 }

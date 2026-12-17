@@ -57,34 +57,15 @@ fn pipeline_html(value : String) -> String {
 ///|
 fn pipeline_run_state(state : @runtime.RunState) -> String {
   match state {
-    @runtime.Queued => "queued"
-    @runtime.Running => "running"
-    @runtime.Completed => "completed"
-  }
-}
-
-///|
-fn pipeline_job_state(state : @runtime.JobState) -> String {
-  match state {
-    @runtime.Waiting => "waiting"
-    @runtime.Queued => "queued"
-    @runtime.Leased => "leased"
-    @runtime.Running => "running"
-    @runtime.Completed => "completed"
+    Queued => "queued"
+    Running => "running"
+    Completed => "completed"
   }
 }
 
 ///|
 fn pipeline_conclusion(value : @runtime.Conclusion?) -> String {
-  match value {
-    None => ""
-    Some(@runtime.Success) => "success"
-    Some(@runtime.Failure) => "failure"
-    Some(@runtime.Cancelled) => "cancelled"
-    Some(@runtime.TimedOut) => "timed_out"
-    Some(@runtime.Lost) => "lost"
-    Some(@runtime.Skipped) => "skipped"
-  }
+  value.map(c => c.to_string()).unwrap_or("")
 }
 
 ///|
@@ -629,7 +610,7 @@ fn render_pipeline_detail(
       if manager {
         b <+
           $|<form data-run-cancel method="post" action="\{base}/cancel"
-        if run.state is @runtime.Completed {
+        if run.state is Completed {
           b <+ " hidden"
         }
         b <+
@@ -639,7 +620,7 @@ fn render_pipeline_detail(
           .unwrap_or(false) {
           b <+
             $|<form data-run-rerun method="post" action="\{base}/rerun"
-          if !(run.state is @runtime.Completed) {
+          if !(run.state is Completed) {
             b <+ " hidden"
           }
           b <+
@@ -747,14 +728,8 @@ fn render_pipeline_detail(
               "<p><a href=\"\{item.url}\" rel=\"noreferrer\">View deployment</a></p>"
           }
           for review in item.reviews {
-            if review
-              is {
-                "decision": String(decision),
-                "created_at": String(created),
-                ..
-              } {
-              b <+ "<p class=\"muted\">\{decision} · \{created}</p>"
-            }
+            b <+
+              "<p class=\"muted\">\{review.decision} · \{review.created_at}</p>"
           }
           if item.can_review {
             b <+
@@ -855,7 +830,7 @@ fn render_pipeline_detail(
 fn pipeline_result_from_job(job : @runtime.JobRun) -> String {
   let conclusion = pipeline_conclusion(job.conclusion)
   if conclusion.is_empty() {
-    pipeline_job_state(job.state)
+    job.state.to_string()
   } else {
     conclusion
   }

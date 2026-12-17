@@ -9,7 +9,9 @@ fn selected_job_closure(
   fields : Map[String, @yaml.Yaml],
   jobs : Array[String],
 ) -> Map[String, SelectedJob] raise InvalidWorkflow {
-  guard !fields.is_empty() && fields.length() <= 16 && jobs.length() <= 16 else {
+  guard !fields.is_empty() &&
+    fields.length() <= 16 &&
+    jobs.length() <= @dispatch.MaxJobs else {
     raise InvalidWorkflow("workflow requires between 1 and 16 jobs")
   }
   let selected : Map[String, SelectedJob] = Map([])

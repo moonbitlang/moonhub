@@ -374,7 +374,7 @@ async test "native schedule settings accept repeated enable and disable" {
       )
       assert_eq(status, 200)
       assert_true(
-        settings is { "enabled": value, "last_error": "", .. } &&
+        settings is { "enabled": value, "last_error": Null, .. } &&
         value == ToJson::to_json(enabled),
       )
     }

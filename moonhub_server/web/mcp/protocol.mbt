@@ -518,7 +518,7 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
               _ => raise ProtocolError(400, -32700, "Invalid UTF-8 JSON", None)
             }
             let raw_id = raw_request_id_token(body_text)
-            let body = @json.parse(body_text) catch {
+            let body = @json.parse(body_text, preserve_number_repr=true) catch {
               _ => raise ProtocolError(400, -32700, "Invalid UTF-8 JSON", None)
             }
             guard body is Object(envelope) else {
@@ -607,7 +607,6 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                       None,
                     )
                 }
-                tool.validate(args)
                 // Authentication/scope is deliberately outside the tool-error catch.
                 let actor = @identity.authenticate_access_token(
                   pool,
@@ -615,16 +614,19 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                   tool.permission,
                 )
                 try {
-                  let data = invoke_tool(
-                    pool,
-                    root,
-                    coordinator,
-                    diff_executor,
-                    addresses,
-                    actor,
-                    name,
-                    args,
-                    token~,
+                  let decoded = tool.decode(args)
+                  let data = ToJson::to_json(
+                    invoke_tool(
+                      pool,
+                      root,
+                      coordinator,
+                      diff_executor,
+                      addresses,
+                      actor,
+                      name,
+                      decoded,
+                      token~,
+                    ),
                   )
                   complete_result({
                     "content": [{ "type": "text", "text": data.stringify() }],
@@ -640,13 +642,9 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                     }
                     complete_result({
                       "content": [{ "type": "text", "text": message }],
-                      "structuredContent": {
-                        "error": {
-                          "status": status,
-                          "code": code,
-                          "message": message,
-                        },
-                      },
+                      "structuredContent": ToJson::to_json(@v1.ToolErrorResponse::{
+                        error: { status, code, message, },
+                      }),
                       "isError": true,
                     })
                   }

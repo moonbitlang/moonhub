@@ -176,7 +176,7 @@ pub let webhooks_module : @moonback.Module = Module(ctx => {
         assets,
         Html(b => {
           b <+
-            "<section class=\"webhook-settings ssh-settings\"><a href=\"\{@web_ui.repo_link(repo)}/settings/webhooks/\{id.to_string()}/deliveries\">Deliveries</a><h1>Delivery #\{delivery.to_string()}</h1><p class=\"muted\">Payload and attempt history. Signing secrets and response bodies are never displayed.</p><pre class=\"webhook-payload\">\{detail.stringify(indent=2)}</pre></section>"
+            "<section class=\"webhook-settings ssh-settings\"><a href=\"\{@web_ui.repo_link(repo)}/settings/webhooks/\{id.to_string()}/deliveries\">Deliveries</a><h1>Delivery #\{delivery.to_string()}</h1><p class=\"muted\">Payload and attempt history. Signing secrets and response bodies are never displayed.</p><pre class=\"webhook-payload\">\{ToJson::to_json(detail).stringify(indent=2)}</pre></section>"
         }),
         current_user=Some(actor),
         navigation=@web_ui.RepositoryNavigation(repo, "webhooks", true),

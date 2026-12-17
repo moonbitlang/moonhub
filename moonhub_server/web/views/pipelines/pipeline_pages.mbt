@@ -498,11 +498,16 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       scope.repo,
       branch,
       workflow,
-      inputs~,
-      jobs=if form.get("job").unwrap_or("").is_empty() {
-        []
+      inputs=Some(
+        @dispatch.DispatchInputs::decode(Json(inputs)) catch {
+          @dispatch.InvalidDispatch(message) =>
+            raise @domain.BadRequest(message~)
+        },
+      ),
+      jobs=if form.get("job").unwrap_or("") is "" {
+        None
       } else {
-        [form.get("job").unwrap()]
+        Some(@dispatch.SelectedJobs::decode([form.get("job").unwrap()]))
       },
     ) catch {
       @domain.BadRequest(message~) => {
@@ -589,9 +594,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     }
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
     let merge = @runtime.merge_check_context(pool, actor, scope.repo, number)
-    let rerun_change = if manager &&
-      merge is Some(_) &&
-      run.state is @runtime.Completed {
+    let rerun_change = if manager && merge is Some(_) && run.state is Completed {
       coordinator
       .rerun_environment_changes(actor, scope.repo, [number])
       .get(number)

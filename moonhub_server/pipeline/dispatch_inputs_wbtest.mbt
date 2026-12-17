@@ -145,11 +145,11 @@ async test "invalid dispatch inputs leave no run or source pin" {
             protocol_repo,
             "pipeline",
             ".github/workflows/build.yml",
-            inputs~,
+            inputs=Some(@dispatch.DispatchInputs::decode(Json(inputs))),
           ),
         )
       catch {
-        @domain.BadRequest(_) => ()
+        @domain.BadRequest(_) | @dispatch.InvalidDispatch(_) => ()
         err => raise err
       } noraise {
         _ => fail("invalid dispatch accepted")

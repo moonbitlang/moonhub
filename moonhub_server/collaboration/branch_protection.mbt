@@ -1,4 +1,7 @@
 ///|
+pub const MaxRequiredChecks = 16
+
+///|
 pub async fn save_branch_rule(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
@@ -43,9 +46,9 @@ pub async fn save_branch_rule(
   guard code == 0 else {
     raise @domain.BadRequest(message="invalid branch protection rule")
   }
-  guard checks.length() <= 16 else {
+  guard checks.length() <= MaxRequiredChecks else {
     raise @domain.BadRequest(
-      message="at most 16 required results are supported",
+      message="at most \{MaxRequiredChecks} required results are supported",
     )
   }
   let unique : Map[String, Bool] = Map([])

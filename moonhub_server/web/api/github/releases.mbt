@@ -193,26 +193,14 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
                 "display_title": run.display_title,
                 "head_sha": run.commit_sha,
                 "head_branch": run.source_branch,
-                "status": if run.state is @runtime.Completed {
+                "status": if run.state is Completed {
                   "completed"
-                } else if run.state is @runtime.Running {
+                } else if run.state is Running {
                   "in_progress"
                 } else {
                   "queued"
                 },
-                "conclusion": run.conclusion
-                .map(c => {
-                  match c {
-                    @runtime.Success => "success"
-                    @runtime.Failure => "failure"
-                    @runtime.Cancelled => "cancelled"
-                    @runtime.TimedOut => "timed_out"
-                    @runtime.Lost => "lost"
-                    @runtime.Skipped => "skipped"
-                  }
-                })
-                .map(Json::string)
-                .unwrap_or(Json::null()),
+                "conclusion": ToJson::to_json(run.conclusion),
               } : Json)
           }),
         },

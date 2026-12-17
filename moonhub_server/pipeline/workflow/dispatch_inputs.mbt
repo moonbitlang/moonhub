@@ -36,7 +36,7 @@ fn dispatch_input_value(
     _ => raise InvalidWorkflow(ctx + " requires a valid " + kind + " input")
   }
   guard !(result is String(text) && text.contains("\u{0000}")) &&
-    @utf8.encode(result.stringify()).length() <= 65535 else {
+    @utf8.encode(result.stringify()).length() <= @dispatch.MaxBytes else {
     raise InvalidWorkflow(ctx + " exceeds input limits")
   }
   result
@@ -48,8 +48,10 @@ fn parse_dispatch_inputs(
 ) -> Array[DispatchInput] raise InvalidWorkflow {
   guard value is Some(value) else { return [] }
   let fields = yaml_as_obj(value, "on.workflow_dispatch.inputs")
-  guard fields.length() <= 25 else {
-    raise InvalidWorkflow("workflow_dispatch accepts at most 25 inputs")
+  guard fields.length() <= @dispatch.MaxInputs else {
+    raise InvalidWorkflow(
+      "workflow_dispatch accepts at most \{@dispatch.MaxInputs} inputs",
+    )
   }
   let result : Array[DispatchInput] = []
   for name, value in fields {
@@ -143,10 +145,11 @@ pub fn resolve_dispatch_inputs(
   definitions : Array[DispatchInput],
   supplied : Map[String, Json],
 ) -> Map[String, Json] raise InvalidWorkflow {
-  guard supplied.length() <= 25 &&
-    @utf8.encode(ToJson::to_json(supplied).stringify()).length() <= 65535 else {
+  guard supplied.length() <= @dispatch.MaxInputs &&
+    @utf8.encode(ToJson::to_json(supplied).stringify()).length() <=
+    @dispatch.MaxBytes else {
     raise InvalidWorkflow(
-      "dispatch input payload exceeds 65535 bytes or 25 inputs",
+      "dispatch input payload exceeds \{@dispatch.MaxBytes} bytes or \{@dispatch.MaxInputs} inputs",
     )
   }
   for name, _ in supplied {
@@ -189,8 +192,11 @@ pub fn resolve_dispatch_inputs(
     }
     result[name] = value
   }
-  guard @utf8.encode(ToJson::to_json(result).stringify()).length() <= 65535 else {
-    raise InvalidWorkflow("resolved dispatch inputs exceed 65535 bytes")
+  guard @utf8.encode(ToJson::to_json(result).stringify()).length() <=
+    @dispatch.MaxBytes else {
+    raise InvalidWorkflow(
+      "resolved dispatch inputs exceed \{@dispatch.MaxBytes} bytes",
+    )
   }
   result
 }

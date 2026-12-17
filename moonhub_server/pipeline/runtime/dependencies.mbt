@@ -120,24 +120,22 @@ pub async fn dependency_grants(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-) -> Json {
+) -> Array[@v1.DependencyGrant] {
   require_provider_admin(pool, actor)
   let scope = @repository.repository_scope(pool, actor, repo)
-  Json::array(
-    pool.with_client(c => {
-      c
-      .query_all(
-        "SELECT kind,target,reference,version FROM pipeline_dependency_grant WHERE repository_id=? ORDER BY kind,target,reference",
-        params=[scope.id],
-      )
-      .map(row => {
-        "kind": Json((row.get_name("kind") : String)),
-        "target": Json((row.get_name("target") : String)),
-        "ref": Json((row.get_name("reference") : String)),
-        "version": Json((row.get_name("version") : Int64).to_string()),
-      })
-    }),
-  )
+  pool.with_client(c => {
+    c
+    .query_all(
+      "SELECT kind,target,reference,version FROM pipeline_dependency_grant WHERE repository_id=? ORDER BY kind,target,reference",
+      params=[scope.id],
+    )
+    .map(row => @v1.DependencyGrant::{
+      kind: row.get_name("kind"),
+      target: row.get_name("target"),
+      reference: row.get_name("reference"),
+      version: @v1.Version::new(row.get_name("version")),
+    })
+  })
 }
 
 ///|
@@ -275,8 +273,8 @@ async fn require_trusted_dependency(
     "SELECT merge_check_id,context_json FROM pipeline_run WHERE id=?",
     params=[row.run_id],
   )
-  let context : @workflow.RunContext = @json.from_json(
-    @json.parse((run.get_name("context_json") : String?).unwrap_or("{}")),
+  let context : @workflow.RunContext = @workflow.RunContext::parse(
+    (run.get_name("context_json") : String?).unwrap_or("{}"),
   )
   require_secret_event(Some(context))
   guard (run.get_name("merge_check_id") : Int64?) is None &&

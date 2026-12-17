@@ -258,12 +258,25 @@ async test "transfer recovery waits for the name lock and restores the source af
     let target : @domain.RepoId = { owner: "workshop", name: "demo", }
     let sha = @gitops.branch_sha(source.git_dir(root), "master")
     @fs.mkdir("\{root}/workshop")
+    let addresses : SshAddressConfig = {
+      public_override: Some({ host: "example.org", port: 22, }),
+      internal: None,
+    }
+    assert_eq(
+      repository_details(pool, root, alice, source, addresses).state,
+      Ready,
+    )
     for moved in [false, true] {
       pool.with_client(client => {
         client.batch_execute(
           "INSERT INTO repository_transfer(repository_id,target_team_id,name) VALUES(1,3,'demo'); UPDATE repository SET ready=0 WHERE id=1;",
         )
       })
+      let pending = repository_details(pool, root, alice, source, addresses)
+      assert_eq(pending.state, Transferring)
+      assert_true(
+        pending.clone_url.0 is None && pending.default_branch.0 is None,
+      )
       if moved {
         @fs.rename(source.git_dir(root), target.git_dir(root), replace=false)
       }
@@ -283,6 +296,9 @@ async test "transfer recovery waits for the name lock and restores the source af
       assert_false(can_read_repository(pool, Some(alice), source))
       lock.close()
       ignore(recover_repository_transfers(pool, root))
+      let restored = repository_details(pool, root, alice, source, addresses)
+      assert_eq(restored.state, Ready)
+      assert_true(restored.clone_url.0 is Some(_))
       assert_eq(repository_scope(pool, alice, source).id, 1L)
       assert_false(@fs.exists(target.git_dir(root)))
       assert_eq(@gitops.branch_sha(source.git_dir(root), "master"), sha)

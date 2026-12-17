@@ -42,6 +42,7 @@ pub async fn json_body(
   req : @moonback.Request,
   allowed : Array[String],
   body_limit~ : Int32 = 65536,
+  preserve_number_repr~ : Bool = false,
   on_read? : () -> Unit,
 ) -> Map[String, Json] {
   let mime = req.headers
@@ -72,7 +73,10 @@ pub async fn json_body(
     },
     error=@domain.BadRequest(message="request body timed out"),
   )
-  let json = @json.parse(@utf8.decode(Bytes::from_array(bytes))) catch {
+  let json = @json.parse(
+    @utf8.decode(Bytes::from_array(bytes)),
+    preserve_number_repr~,
+  ) catch {
     _ => raise @domain.BadRequest(message="invalid UTF-8 JSON body")
   }
   guard json is Object(fields) else {

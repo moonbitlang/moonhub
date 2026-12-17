@@ -20,21 +20,25 @@ test "MCP variables distinguish read access from management and expose scalar sc
     .iter()
     .find_first(tool => tool.name == "moonhub_set_variable")
     .unwrap()
-  save.validate({
-    "repository": "alice/demo",
-    "name": "REGION",
-    "value": "",
-    "version": "0",
-  })
-  try
-    save.validate({
+  ignore(
+    save.decode({
       "repository": "alice/demo",
       "name": "REGION",
-      "value": false,
+      "value": "",
       "version": "0",
-    })
+    }),
+  )
+  try
+    ignore(
+      save.decode({
+        "repository": "alice/demo",
+        "name": "REGION",
+        "value": false,
+        "version": "0",
+      }),
+    )
   catch {
-    ProtocolError(400, -32602, _, _) => ()
+    @domain.BadRequest(_) => ()
     err => raise err
   } noraise {
     _ => fail("accepted nonstring variable")

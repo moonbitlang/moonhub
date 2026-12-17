@@ -101,11 +101,19 @@ async fn mcp_tool(
   name : String,
   args : Map[String, Json],
 ) -> (Int32, Json) {
-  mcp_http(
+  let result = mcp_http(
     port,
     token,
     mcp_request("tools/call", { "name": Json(name), "arguments": Json(args) }),
   )
+  if result.1 is { "result": { "structuredContent": data, .. }, .. } {
+    for tool in tool_catalog() {
+      if tool.name == name && !conforms(tool.output_schema(), data) {
+        fail("output schema mismatch for " + name)
+      }
+    }
+  }
+  result
 }
 
 ///|
@@ -570,6 +578,8 @@ async test "MCP issue mutations reuse repository access and optimistic concurren
           "structuredContent": {
             "number": String("1"),
             "title": String("MCP issue"),
+            "assignee": Null,
+            "author": { "id": String(_), "display_name": String(_), .. },
             "edit_version": String("1"),
             ..
           },
@@ -681,6 +691,24 @@ async test "MCP malformed tool calls and notifications cannot mutate repository 
       "write",
       1,
     )
+    let (bad, protocol) = mcp_http(
+      port,
+      write,
+      mcp_request("tools/call", {
+        "name": "moonhub_create_issue",
+        "arguments": [],
+      }),
+    )
+    assert_eq(bad, 400)
+    assert_true(protocol is { "error": { "code": Number(-32602, ..), .. }, .. })
+    let read = @identity.create_access_token(
+      pool,
+      @identity.active_user_by_name(pool, "alice"),
+      "read",
+      "read",
+      1,
+    )
+    assert_eq(mcp_tool(port, read, "moonhub_create_issue", Map([])).0, 403)
     for
       (name, args) in [
         ("unknown", Map([])),
@@ -699,8 +727,26 @@ async test "MCP malformed tool calls and notifications cannot mutate repository 
         ),
       ] {
       let (status, data) = mcp_tool(port, write, name, args)
-      assert_eq(status, 400)
-      assert_true(data is { "error": { "code": Number(-32602, ..), .. }, .. })
+      if name == "unknown" {
+        assert_eq(status, 400)
+        assert_true(data is { "error": { "code": Number(-32602, ..), .. }, .. })
+      } else {
+        assert_eq(status, 200)
+        assert_true(
+          data
+          is {
+            "result": {
+              "isError": True,
+              "structuredContent": {
+                "error": { "code": String("invalid_request"), .. },
+                ..
+              },
+              ..
+            },
+            ..
+          },
+        )
+      }
     }
     let (status, data) = mcp_http(port, write, {
       "jsonrpc": "2.0",
@@ -836,6 +882,24 @@ async test "MCP merge requests preserve version guards discussions and execution
       assert_eq(status, 200)
       assert_true(data is { "result": { "isError": False, .. }, .. })
     }
+    for
+      (key, value) in [
+        ("decision", "approved"),
+        ("start_line", "1"),
+        ("file_id", "partial"),
+      ] {
+      let invalid : Map[String, Json] = {
+        "repository": "alice/demo",
+        "number": "1",
+        "version": "1",
+        "body": "invalid",
+      }
+      invalid[key] = Json(value)
+      let (_, rejected) = mcp_tool(
+        port, write, "moonhub_comment_merge_request", invalid,
+      )
+      assert_true(rejected is { "result": { "isError": True, .. }, .. })
+    }
     let (_, data) = mcp_tool(port, write, "moonhub_comment_merge_request", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
@@ -852,14 +916,48 @@ async test "MCP merge requests preserve version guards discussions and execution
       "discussion": Json(discussion.id.to_string()),
       "body": Json("Reply"),
     })
-    assert_true(data is { "result": { "isError": False, .. }, .. })
+    assert_true(
+      data
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "discussion_id": String(did),
+            "reply_id": String(_),
+            "resolved": False,
+            "state_version": String("1"),
+            ..
+          },
+          ..
+        },
+        ..
+      } &&
+      did == discussion.id.to_string(),
+    )
     let (_, data) = mcp_tool(port, write, "moonhub_resolve_merge_discussion", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
       "discussion": Json(discussion.id.to_string()),
       "state_version": Json(discussion.state_version.to_string()),
     })
-    assert_true(data is { "result": { "isError": False, .. }, .. })
+    assert_true(
+      data
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "discussion_id": String(did),
+            "reply_id": Null,
+            "resolved": True,
+            "state_version": String("2"),
+            ..
+          },
+          ..
+        },
+        ..
+      } &&
+      did == discussion.id.to_string(),
+    )
     assert_true(
       @collaboration.merge_discussion(pool, scope, actor, mr, discussion.id).resolved,
     )
@@ -1230,7 +1328,7 @@ async test "MCP CI tools create query cancel rerun and reject out of scope log r
         attempt_token,
       })
       .unwrap()
-    let attempt = decimal(assignment.attempt_id)
+    let attempt = @string.parse_int64(assignment.attempt_id)
     ignore(coordinator.start(attempt, attempt_token, 1))
     ignore(
       coordinator.append_log(attempt, attempt_token, {
@@ -1272,17 +1370,52 @@ async test "MCP CI tools create query cancel rerun and reject out of scope log r
         "result": {
           "isError": False,
           "structuredContent": {
-            "run": {
-              "context": { "event_name": String("workflow_dispatch"), .. },
-              ..
-            },
-            "jobs": [_, ..],
+            "run": { "run_id": String(_), "run_attempt": String(_), .. },
+            "jobs": [
+              {
+                "attempt_id": String(_),
+                "actual_conclusion": _,
+                "reused_from": _,
+                ..
+              },
+              ..,
+            ],
             ..
           },
           ..
         },
         ..
       },
+    )
+    let (status, rest) = @web_testkit.api_request(
+      port,
+      "/repos/alice/demo/runs/" + number,
+      execute,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(status, 200)
+    guard rest is Object(full) &&
+      full.get("run") is Some(Object(identity)) &&
+      full.get("jobs") is Some(Array(jobs)) else {
+      fail("invalid run detail")
+    }
+    for key in ["attempts", "deployments"] {
+      assert_true(full.contains(key))
+      full.remove(key)
+    }
+    assert_true(identity.contains("context"))
+    identity.remove("context")
+    for job in jobs {
+      guard job is Object(fields) else { fail("invalid job") }
+      for key in ["environment", "scheduling_error"] {
+        assert_true(fields.contains(key))
+        fields.remove(key)
+      }
+    }
+    assert_true(
+      data is { "result": { "structuredContent": compact, .. }, .. } &&
+      compact == rest,
     )
     let (_, data) = mcp_tool(port, execute, "moonhub_list_runs", {
       "repository": Json("alice/demo"),
@@ -1611,8 +1744,8 @@ async test "MCP structured diff and inline comments use the same fixed document"
       "file_id": Json(file_id),
       "hunk_id": Json(hunk_id),
       "mode": Json("line"),
-      "ignore_comments": Json("false"),
-      "ignore_tests": Json("false"),
+      "ignore_comments": Json::boolean(false),
+      "ignore_tests": Json::boolean(false),
       "context_lines": Json("23"),
     }
     let (status, stale) = mcp_tool(
@@ -1637,7 +1770,23 @@ async test "MCP structured diff and inline comments use the same fixed document"
     let (_, result) = mcp_tool(
       port, token, "moonhub_comment_merge_request", args,
     )
-    assert_true(result is { "result": { "isError": False, .. }, .. })
+    assert_true(
+      result
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "discussion_id": String(_),
+            "reply_id": Null,
+            "resolved": False,
+            "state_version": String("1"),
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
     let (_, result) = mcp_tool(port, token, "moonhub_list_merge_discussions", {
       "repository": Json("alice/demo"),
       "number": Json("1"),

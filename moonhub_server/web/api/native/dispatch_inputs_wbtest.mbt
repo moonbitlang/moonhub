@@ -177,7 +177,29 @@ async test "run API accepts typed dispatch inputs and rejects invalid input obje
     )
     assert_eq(denied, 403)
     for
+      jobs in [
+        Json::null(),
+        Json([false]),
+        Json(Array::make(17, Json("build"))),
+      ] {
+      let (status, _) = @web_testkit.api_request(
+        port,
+        "/repos/alice/demo/runs",
+        execute,
+        Some({
+          "branch": "pipeline",
+          "workflow": ".github/workflows/build.yml",
+          "inputs": { "version": "1.2.3" },
+          "jobs": jobs,
+        }),
+        prefix="/-/api/v1",
+      )
+      assert_eq(status, 400)
+    }
+    for
       inputs in [
+        ({ "version": "1.2.3", "count": [] } : Json),
+        ({ "version": "1.2.3", "count": {} } : Json),
         Json("bad"),
         Json::null(),
         Json({ "unknown": "value" }),

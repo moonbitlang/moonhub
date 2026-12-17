@@ -17,7 +17,7 @@ let pipeline_updates_module : @moonback.Module = Module(ctx => {
           .iter()
           .find_first(item => item.id == job.id.to_string())
           .unwrap()
-        let state = pipeline_job_state(job.state)
+        let state = job.state.to_string()
         let conclusion = pipeline_conclusion(job.conclusion)
         let json : Json = {
           "id": job.id.to_string(),

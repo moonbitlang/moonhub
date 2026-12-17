@@ -23,7 +23,8 @@ async test "structured diff preserves patch compatibility permissions and valida
         prefix="/-/api/v1",
       )
       assert_eq(status, 200)
-      assert_true(legacy is { "patch": String(_), .. })
+      let patch : @v1.DiffResponse[@v1.PatchContent] = @json.from_json(legacy)
+      assert_true(patch.content.patch.contains("changed"))
       let (status, manifest) = @web_testkit.api_request(
         port,
         url + "&format=structured",
@@ -32,22 +33,15 @@ async test "structured diff preserves patch compatibility permissions and valida
         prefix="/-/api/v1",
       )
       assert_eq(status, 200)
-      guard manifest
-        is {
-          "protocol": String("moonhub-diff/1"),
-          "version": String("1"),
-          "files": Array(files),
-          ..
-        } else {
-        fail("missing structured manifest")
-      }
-      let file = files
+      let page : @v1.DiffResponse[@gitops.DiffManifest] = @json.from_json(
+        manifest,
+      )
+      assert_eq(page.content.protocol, "moonhub-diff/1")
+      assert_eq(page.metadata.version.0, 1L)
+      let file_id = page.content.files
         .iter()
-        .find_first(f => f is { "new_path": String("README.md"), .. })
-        .unwrap()
-      guard file is { "id": String(file_id), .. } else {
-        fail("missing file ID")
-      }
+        .find_first(f => f.new_path == "README.md")
+        .unwrap().id
       let file_url = url + "&format=structured&file_id=" + file_id
       let (status, result) = @web_testkit.api_request(
         port,
@@ -57,20 +51,11 @@ async test "structured diff preserves patch compatibility permissions and valida
         prefix="/-/api/v1",
       )
       assert_eq(status, 200)
-      guard result
-        is {
-          "document_id": String(document_id),
-          "options": { "mode": String("line"), .. },
-          "document": {
-            "sections": Array(
-              [{ "hunks": Array([{ "id": String(hunk_id), .. }, ..]), .. }, ..],
-            ),
-            ..
-          },
-          ..
-        } else {
-        fail("missing file document")
-      }
+      let detail : @v1.DiffResponse[@gitops.FileDiff] = @json.from_json(result)
+      assert_eq(detail.content.file.id, file_id)
+      assert_eq(detail.content.options.mode, "line")
+      let document_id = detail.content.document_id
+      let hunk_id = detail.content.document.unwrap().sections[0].hunks[0].id
       let body : Map[String, Json] = {
         "version": Json("1"),
         "path": Json("README.md"),
@@ -82,8 +67,8 @@ async test "structured diff preserves patch compatibility permissions and valida
         "file_id": Json(file_id),
         "hunk_id": Json(hunk_id),
         "mode": Json("line"),
-        "ignore_comments": Json("false"),
-        "ignore_tests": Json("false"),
+        "ignore_comments": Json::boolean(false),
+        "ignore_tests": Json::boolean(false),
       }
       let (status, created) = @web_testkit.api_request(
         port,
@@ -101,6 +86,18 @@ async test "structured diff preserves patch compatibility permissions and valida
         } &&
         context.contains("changed"),
       )
+      for key in ["document_id", "file_id", "hunk_id"] {
+        let partial = body.copy()
+        partial.remove(key)
+        let (status, _) = @web_testkit.api_request(
+          port,
+          "/repos/alice/demo/mrs/1/inline-comment",
+          token,
+          Some(Json(partial)),
+          prefix="/-/api/v1",
+        )
+        assert_eq(status, 400)
+      }
       body.set("document_id", Json("0".repeat(64)))
       let (status, stale) = @web_testkit.api_request(
         port,
@@ -225,8 +222,8 @@ async test "queued inline diff leaves ordinary HTTP requests and repository writ
         "file_id": file.id,
         "hunk_id": document.sections[0].hunks[0].id,
         "mode": "line",
-        "ignore_comments": "false",
-        "ignore_tests": "false",
+        "ignore_comments": false,
+        "ignore_tests": false,
         "context_lines": "23",
       }
       executor.slots.acquire()

@@ -217,6 +217,15 @@ async fn deployment_variables(
 
 ///|
 #derive(Debug, ToJson)
+pub struct DeploymentReview {
+  actor_id : Int64?
+  decision : String
+  policy_version : Int64
+  created_at : String
+}
+
+///|
+#derive(Debug, ToJson)
 pub struct JobDeployment {
   job_id : Int64
   job_key : String
@@ -226,7 +235,7 @@ pub struct JobDeployment {
   policy_version : Int64
   state : String
   can_review : Bool
-  reviews : Array[Json]
+  reviews : Array[DeploymentReview]
 }
 
 ///|
@@ -260,13 +269,11 @@ pub async fn job_deployments(
           .map(review => {
             (
               {
-                "actor_id": ToJson::to_json(
-                  (review.get_name("actor_id") : Int64?),
-                ),
-                "decision": (review.get_name("decision") : String),
-                "policy_version": (review.get_name("policy_version") : Int64).to_string(),
-                "created_at": (review.get_name("created_at") : String),
-              } : Json)
+                actor_id: review.get_name("actor_id"),
+                decision: review.get_name("decision"),
+                policy_version: review.get_name("policy_version"),
+                created_at: review.get_name("created_at"),
+              } : DeploymentReview)
           })
         {
           job_id: row.get_name("current_job_id"),

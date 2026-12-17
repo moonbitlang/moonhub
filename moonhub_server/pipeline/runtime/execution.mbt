@@ -634,9 +634,9 @@ pub async fn Coordinator::claim(
         params=[(row.get_name("run_id") : Int64)],
       )
       let saved : @workflow.RunContext? = (
-        captured.get_name("context_json") : String?).map(text => {
-        @json.from_json(@json.parse(text))
-      })
+        captured.get_name("context_json") : String?).map(
+        @workflow.RunContext::parse,
+      )
       let context : Map[String, String] = {
         "ref": run_event_ref(
           saved,

@@ -46,7 +46,7 @@ async test "scheduled snapshots are opt in use UTC default branch and deduplicat
       protocol_repo,
       "pipeline",
       ".github/workflows/build.yml",
-      inputs={ "version": "1.2.3" },
+      inputs=Some(@dispatch.DispatchInputs::decode({ "version": "1.2.3" })),
     )
     assert_eq(manual.display_title, "Release 1.2.3 by @alice")
     set_scheduled_runs(pool, root, actor, protocol_repo, false)

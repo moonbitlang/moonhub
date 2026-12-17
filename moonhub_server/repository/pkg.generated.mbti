@@ -4,6 +4,7 @@ package "hackwaly/moonhub_server/repository"
 import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_shared/api/v1",
   "hackwaly/moonhub_shared/domain",
   "hackwaly/moonhub_shared/filelock",
   "moonbitlang/async",
@@ -26,7 +27,7 @@ pub async fn cleanup_deleted_repositories(@database.Database, String) -> Unit
 
 pub async fn confirm_mirror_host(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String, write_token? : String) -> Unit
 
-pub async fn create_empty_repository(@database.Database, String, @domain.CurrentUser, @domain.RepoId, String, SshAddressConfig, write_token~ : String) -> @domain.RepositoryDetails
+pub async fn create_empty_repository(@database.Database, String, @domain.CurrentUser, @domain.RepoId, String, SshAddressConfig, write_token~ : String) -> @v1.RepositoryResponse
 
 pub async fn create_managed_repository(@database.Database, String, @domain.RepoId, String, Bool) -> Unit
 
@@ -68,7 +69,7 @@ pub async fn push_mirror_action(@database.Database, String, @domain.CurrentUser,
 
 pub async fn push_mirrors(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[PushMirror]
 
-pub async fn read_repository_content(@database.Database, String, @domain.CurrentUser, RepositoryScope, ContentRequest) -> @json.Json
+pub async fn read_repository_content(@database.Database, String, @domain.CurrentUser, RepositoryScope, ContentRequest) -> RepositoryContent
 
 pub async fn readable_repository_scope(@database.Database, @domain.CurrentUser?, @domain.RepoId) -> RepositoryScope
 
@@ -88,7 +89,7 @@ pub async fn recover_webhook_refs_locked(@database.Database, RepositoryScope, St
 
 pub fn repo_import_config_from_env() -> RepoImportConfig? raise
 
-pub async fn repository_details(@database.Database, String, @domain.CurrentUser, @domain.RepoId, SshAddressConfig, expected_id? : Int64) -> @domain.RepositoryDetails
+pub async fn repository_details(@database.Database, String, @domain.CurrentUser, @domain.RepoId, SshAddressConfig, expected_id? : Int64) -> @v1.RepositoryResponse
 
 pub async fn repository_job_source(@database.Database, @domain.CurrentUser, RepositoryJob, SshAddressConfig) -> SshImportSource?
 
@@ -220,6 +221,14 @@ pub(all) enum RepoOperation {
 pub fn RepoOperation::equal(Self, Self) -> Bool
 pub fn RepoOperation::not_equal(Self, Self) -> Bool
 pub fn RepoOperation::to_repr(Self) -> @debug.Repr
+
+pub(all) enum RepositoryContent {
+  Branches(@v1.BranchPage)
+  Tree(@v1.RepositoryTree)
+  File(@v1.RepositoryFile)
+  Log(@v1.CommitPage)
+}
+pub impl @json.ToJson for RepositoryContent
 
 pub struct RepositoryJob {
   id : Int64

@@ -5,7 +5,9 @@ let ssh_keys_api_module : @moonback.Module = Module(ctx => {
     "/user/ssh-keys",
     api_handler(req => {
       let actor = api_actor(pool, req, "ssh")
-      { "items": @ssh.user_ssh_keys(pool, actor).map(@dto.ssh_key_json) }
+      @v1.ListResponse::{
+        items: @ssh.user_ssh_keys(pool, actor).map(@dto.ssh_key_response),
+      }
     }),
   )
   ctx.post(
@@ -18,7 +20,11 @@ let ssh_keys_api_module : @moonback.Module = Module(ctx => {
       // Body reads can suspend while the caller's credential is revoked.
       let actor = api_actor(pool, req, "ssh")
       let id = @ssh.add_ssh_key(pool, actor, title, key)
-      { "id": id.to_string(), "title": title, "fingerprint": key.fingerprint }
+      @v1.KeyCreated::{
+        id: @v1.ResourceId::new(id),
+        title,
+        fingerprint: key.fingerprint,
+      }
     }),
   )
   ctx.post(
@@ -29,7 +35,7 @@ let ssh_keys_api_module : @moonback.Module = Module(ctx => {
       ignore(api_body(req, [], body_limit=1024))
       let actor = api_actor(pool, req, "ssh")
       @ssh.revoke_own_ssh_key(pool, actor, id)
-      { "id": id.to_string(), "revoked": true }
+      @v1.KeyRevoked::{ id: @v1.ResourceId::new(id), revoked: true, }
     }),
   )
 })

@@ -51,7 +51,7 @@ async test "manual runner group restricts selected jobs dependencies and reruns"
       repo,
       "pipeline",
       ".github/workflows/build.yml",
-      jobs=["test"],
+      jobs=Some(@dispatch.SelectedJobs::decode(["test"])),
       runner_group=Some("Trusted"),
     )
     assert_eq(run.workflow_source, source)
@@ -146,7 +146,7 @@ async test "manual runner group rejects conflicts dynamic matrices and reusable 
           repo,
           "pipeline",
           name,
-          jobs=[job],
+          jobs=Some(@dispatch.SelectedJobs::decode([job])),
           runner_group=Some("trusted"),
         )
       catch {

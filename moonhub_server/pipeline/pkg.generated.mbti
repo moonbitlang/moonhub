@@ -5,13 +5,14 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/pipeline/workflow",
+  "hackwaly/moonhub_shared/dispatch",
   "hackwaly/moonhub_shared/domain",
   "moonbitlang/async",
   "moonbitlang/core/json",
 }
 
 // Values
-pub async fn create_run(@database.Database, String, @domain.CurrentUser, @domain.RepoId, String, String, inputs? : Map[String, @json.Json], jobs? : Array[String], runner_group? : String?) -> @runtime.Run
+pub async fn create_run(@database.Database, String, @domain.CurrentUser, @domain.RepoId, String, String, inputs? : @dispatch.DispatchInputs?, jobs? : @dispatch.SelectedJobs?, runner_group? : String?) -> @runtime.Run
 
 pub async fn dispatch_choices(@database.Database, String, @domain.CurrentUser, @domain.RepoId, String) -> DispatchChoices
 

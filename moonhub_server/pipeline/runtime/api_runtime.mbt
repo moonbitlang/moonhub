@@ -111,8 +111,8 @@ pub async fn Coordinator::job_api_access_hash(
           "SELECT merge_check_id,context_json FROM pipeline_run WHERE id=?",
           params=[row.run_id],
         )
-        let context : @workflow.RunContext = @json.from_json(
-          @json.parse((run.get_name("context_json") : String?).unwrap_or("{}")),
+        let context : @workflow.RunContext = @workflow.RunContext::parse(
+          (run.get_name("context_json") : String?).unwrap_or("{}"),
         )
         if permission == "git:write" {
           require_secret_event(Some(context))

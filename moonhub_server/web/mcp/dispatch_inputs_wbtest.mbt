@@ -9,7 +9,19 @@ test "MCP dispatch schema allows only a bounded scalar input object" {
     is {
       "inputSchema": {
         "properties": {
+          "jobs": {
+            "type": String("array"),
+            "maxItems": Number(16, ..),
+            "items": { "type": String("string"), .. },
+            ..
+          },
           "inputs": {
+            "additionalProperties": {
+              "type": Array(
+                [String("string"), String("boolean"), String("number")],
+              ),
+              ..
+            },
             "type": String("object"),
             "maxProperties": Number(25, ..),
             ..
@@ -27,7 +39,7 @@ test "MCP dispatch schema allows only a bounded scalar input object" {
     "workflow": ".github/workflows/build.yml",
     "inputs": { "version": "1.2.3", "release": false, "count": 2 },
   }
-  tool.validate(args)
+  ignore(tool.decode(args))
   for
     invalid in [
       Json("bad"),
@@ -37,8 +49,8 @@ test "MCP dispatch schema allows only a bounded scalar input object" {
       Json({ "x": Json::null() }),
     ] {
     args["inputs"] = invalid
-    try tool.validate(args) catch {
-      ProtocolError(400, -32602, _, _) => ()
+    try ignore(tool.decode(args)) catch {
+      @domain.BadRequest(_) => ()
       err => raise err
     } noraise {
       _ => fail("accepted invalid dispatch inputs")
@@ -65,6 +77,39 @@ async test "MCP create run preserves typed dispatch input values" {
       "workflow": ".github/workflows/build.yml",
     })
     assert_true(missing is { "result": { "isError": True, .. }, .. })
+    for
+      (key, invalid) in [
+        ("jobs", Json::null()),
+        ("jobs", Json([false])),
+        ("jobs", Json(Array::make(17, Json("build")))),
+        ("inputs", ({ "version": "1.2.3", "count": [] } : Json)),
+        ("inputs", ({ "version": "1.2.3", "count": {} } : Json)),
+        ("runner_group", Json("private")),
+      ] {
+      let args : Map[String, Json] = {
+        "repository": "alice/demo",
+        "branch": "pipeline",
+        "workflow": ".github/workflows/build.yml",
+        "inputs": { "version": "1.2.3" },
+      }
+      args[key] = invalid
+      let (status, err) = mcp_tool(port, execute, "moonhub_create_run", args)
+      assert_eq(status, 200)
+      assert_true(
+        err
+        is {
+          "result": {
+            "isError": True,
+            "structuredContent": {
+              "error": { "code": String("invalid_request"), .. },
+              ..
+            },
+            ..
+          },
+          ..
+        },
+      )
+    }
     let (_, data) = mcp_tool(port, execute, "moonhub_create_run", {
       "repository": "alice/demo",
       "branch": "pipeline",

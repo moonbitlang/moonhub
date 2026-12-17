@@ -14,7 +14,13 @@ async test "branch protection API enforces scopes and applies complete policies"
     let rule : Json = {
       "required_approvals": "1",
       "allow_self_approval": true,
-      "required_checks": [".github/workflows/ci.yml::job::Test"],
+      "required_checks": [
+        {
+          "kind": "job",
+          "workflow": ".github/workflows/ci.yml",
+          "name": "Test",
+        },
+      ],
     }
     assert_eq(
       @web_testkit.api_request(port, endpoint, "", None, prefix="/-/api/v1").0,
@@ -135,7 +141,14 @@ async test "branch protection API enforces scopes and applies complete policies"
             "branch": String("release/stable"),
             "required_approvals": String("1"),
             "allow_self_approval": True,
-            "required_checks": [String(".github/workflows/ci.yml::job::Test")],
+            "required_checks": [
+              {
+                "kind": String("job"),
+                "workflow": String(".github/workflows/ci.yml"),
+                "name": String("Test"),
+                ..
+              },
+            ],
             ..
           },
         ],
@@ -183,7 +196,9 @@ async test "branch protection API enforces scopes and applies complete policies"
     let replacement : Json = {
       "required_approvals": "0",
       "allow_self_approval": false,
-      "required_checks": [".github/workflows/other.yml"],
+      "required_checks": [
+        { "kind": "workflow", "workflow": ".github/workflows/other.yml" },
+      ],
     }
     assert_eq(
       @web_testkit.api_request(
@@ -230,7 +245,13 @@ async test "branch protection API enforces scopes and applies complete policies"
           {
             "required_approvals": String("0"),
             "allow_self_approval": False,
-            "required_checks": [String(".github/workflows/other.yml")],
+            "required_checks": [
+              {
+                "kind": String("workflow"),
+                "workflow": String(".github/workflows/other.yml"),
+                ..
+              },
+            ],
             ..
           },
         ],

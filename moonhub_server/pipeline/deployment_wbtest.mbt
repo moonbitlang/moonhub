@@ -471,7 +471,7 @@ async test "environment rejection and cancellation are durable and reruns retain
         full.number,
       )[0]
     assert_eq(cancelled.state, "cancelled")
-    assert_true(cancelled.reviews[0] is { "decision": "cancelled", .. })
+    assert_eq(cancelled.reviews[0].decision, "cancelled")
   })
 }
 

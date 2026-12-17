@@ -4,9 +4,9 @@ package "hackwaly/moonhub_server/webhooks"
 import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_shared/api/v1",
   "hackwaly/moonhub_shared/domain",
   "moonbitlang/async",
-  "moonbitlang/core/json",
 }
 
 // Values
@@ -14,9 +14,9 @@ pub async fn delete_hook(@database.Database, @domain.CurrentUser, @domain.RepoId
 
 pub async fn deliver_next(@database.Database, Policy) -> Bool
 
-pub async fn deliveries(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, page? : Int64) -> Array[Delivery]
+pub async fn deliveries(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, page? : Int64, lookahead? : Bool) -> Array[Delivery]
 
-pub async fn delivery_detail(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @json.Json
+pub async fn delivery_detail(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @v1.DeliveryDetail
 
 pub let event_kinds : Array[String]
 

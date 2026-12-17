@@ -156,6 +156,7 @@ pub async fn Service::list(
   access : Access,
   page~ : Int32 = 1,
   per_page~ : Int32 = 30,
+  lookahead~ : Bool = false,
 ) -> Array[Release] {
   let repo = self.authorize(access, false)
   guard page >= 1 && page <= 100000 && per_page >= 1 && per_page <= 100 else {
@@ -169,7 +170,7 @@ pub async fn Service::list(
       params=[
         repo,
         drafts,
-        per_page.to_int64(),
+        (if lookahead { per_page + 1 } else { per_page }).to_int64(),
         ((page - 1) * per_page).to_int64(),
       ],
     )

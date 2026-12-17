@@ -284,7 +284,7 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
       })
       assert_true(
         delivery_detail(pool, actor, repo, id, delivery)
-        is { "attempts": Array(items), .. } &&
+        is { attempts: items, .. } &&
         items.length() == 12,
       )
     })

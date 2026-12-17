@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/string",
   "hackwaly/moonhub_server/collaboration",
+  "hackwaly/moonhub_shared/api/v1",
   "hackwaly/moonhub_shared/domain",
   "hackwaly/moonhub_server/ssh",
   "hackwaly/moonhub_server/pipeline/runtime",

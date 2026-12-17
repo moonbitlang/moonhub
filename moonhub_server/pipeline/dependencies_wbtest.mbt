@@ -77,7 +77,7 @@ async test "private action grants pin commits hide credentials and recheck revoc
         0L,
       )
       assert_true(
-        !@runtime.dependency_grants(pool, admin, protocol_repo)
+        !ToJson::to_json(@runtime.dependency_grants(pool, admin, protocol_repo))
         .stringify()
         .contains("github-private-download-value"),
       )

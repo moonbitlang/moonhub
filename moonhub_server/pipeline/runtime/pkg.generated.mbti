@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_shared/api/v1",
   "hackwaly/moonhub_shared/domain",
   "moonbitlang/async",
   "moonbitlang/core/debug",
@@ -24,7 +25,7 @@ pub async fn delete_secret(@database.Database, @domain.CurrentUser, @domain.Repo
 
 pub async fn delete_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, Int64) -> Unit
 
-pub async fn dependency_grants(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @json.Json
+pub async fn dependency_grants(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[@v1.DependencyGrant]
 
 pub async fn get_run(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Run
 
@@ -125,21 +126,8 @@ pub struct CommitWorkflowRun {
   number : Int64
   workflow_name : String
   state : RunState
-  conclusion : Conclusion?
+  conclusion : @v1.JobConclusion?
 }
-
-#derive(Eq, @debug.Debug)
-pub enum Conclusion {
-  Success
-  Failure
-  Cancelled
-  TimedOut
-  Lost
-  Skipped
-}
-pub fn Conclusion::equal(Self, Self) -> Bool
-pub fn Conclusion::not_equal(Self, Self) -> Bool
-pub fn Conclusion::to_repr(Self) -> @debug.Repr
 
 pub struct Coordinator {
   // private fields
@@ -207,9 +195,18 @@ pub struct DeploymentEnvironment {
   version : Int64
   reviewers : Array[Int64]
   reviewer_names : Array[String]
+  reviewer_users : Array[(Int64, String)]
   variables : Map[String, String]
   variable_versions : Map[String, Int64]
   secrets : Map[String, Int64]
+}
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct DeploymentReview {
+  actor_id : Int64?
+  decision : String
+  policy_version : Int64
+  created_at : String
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -222,7 +219,7 @@ pub struct JobDeployment {
   policy_version : Int64
   state : String
   can_review : Bool
-  reviews : Array[@json.Json]
+  reviews : Array[DeploymentReview]
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -242,27 +239,15 @@ pub struct JobRun {
   id : Int64
   run_id : Int64
   job_key : String
-  state : JobState
-  conclusion : Conclusion?
+  state : @v1.JobStatus
+  conclusion : @v1.JobConclusion?
   attempt_id : Int64?
   report_revision : Int64
-  actual_conclusion : Conclusion?
+  actual_conclusion : @v1.JobConclusion?
   scheduling_error : String
   reused_from : Int64?
 }
 pub fn JobRun::to_repr(Self) -> @debug.Repr
-
-#derive(Eq, @debug.Debug)
-pub enum JobState {
-  Waiting
-  Queued
-  Leased
-  Running
-  Completed
-}
-pub fn JobState::equal(Self, Self) -> Bool
-pub fn JobState::not_equal(Self, Self) -> Bool
-pub fn JobState::to_repr(Self) -> @debug.Repr
 
 pub struct LiveAttempt {
   id : Int64
@@ -398,7 +383,7 @@ pub struct Run {
   definition : @workflow.Workflow
   context : @workflow.RunContext?
   state : RunState
-  conclusion : Conclusion?
+  conclusion : @v1.JobConclusion?
   created_at : String
   // private fields
 }
@@ -464,5 +449,8 @@ pub struct WorkflowRunJob {
 }
 
 // Type aliases
+pub using @v1 {type JobConclusion as Conclusion}
+
+pub using @v1 {type JobStatus as JobState}
 
 // Traits

@@ -117,8 +117,7 @@ async test "real runner consumes captured vars in env conditions Action inputs p
           }
         }
         assert_true(
-          @runtime.list_runs(pool, actor, repo)[0].conclusion
-          is Some(@runtime.Success),
+          @runtime.list_runs(pool, actor, repo)[0].conclusion is Some(Success),
         )
       })
     },

@@ -210,6 +210,7 @@ pub async fn deliveries(
   repo : @domain.RepoId,
   hook_id : Int64,
   page~ : Int64 = 1L,
+  lookahead~ : Bool = false,
 ) -> Array[Delivery] {
   ignore(get_hook(pool, actor, repo, hook_id))
   guard page >= 1L && page <= 1000000L else {
@@ -218,8 +219,8 @@ pub async fn deliveries(
   pool.with_client(client => {
     client
     .query_all(
-      "SELECT d.*,e.kind,e.created_at FROM webhook_delivery d JOIN webhook_event e ON e.id=d.event_id WHERE d.webhook_id=? ORDER BY d.id DESC LIMIT 50 OFFSET ?",
-      params=[hook_id, (page - 1L) * 50L],
+      "SELECT d.*,e.kind,e.created_at FROM webhook_delivery d JOIN webhook_event e ON e.id=d.event_id WHERE d.webhook_id=? ORDER BY d.id DESC LIMIT ? OFFSET ?",
+      params=[hook_id, if lookahead { 51L } else { 50L }, (page - 1L) * 50L],
     )
     .map(row => {
       id: row.get_name("id"),
@@ -242,7 +243,7 @@ pub async fn delivery_detail(
   repo : @domain.RepoId,
   hook_id : Int64,
   id : Int64,
-) -> Json {
+) -> @v1.DeliveryDetail {
   ignore(get_hook(pool, actor, repo, hook_id))
   pool.with_client(client => {
     guard client.query_opt(
@@ -253,21 +254,26 @@ pub async fn delivery_detail(
       raise @domain.NotFound(message="delivery not found")
     }
     {
-      "payload": (row.get_name("payload") : String),
-      "attempts": client
+      payload: (row.get_name("payload") : String),
+      attempts: client
       .query_all(
-        "SELECT attempt,response_code,error,started_at,completed_at FROM webhook_attempt WHERE delivery_id=? ORDER BY attempt",
+        "SELECT attempt,response_code,error,replace(started_at,' ','T') || 'Z' AS started_at,replace(completed_at,' ','T') || 'Z' AS completed_at FROM webhook_attempt WHERE delivery_id=? ORDER BY attempt",
         params=[id],
       )
       .map(a => {
         (
           {
-            "attempt": (a.get_name("attempt") : Int64).to_string(),
-            "response_code": (a.get_name("response_code") : Int64).to_string(),
-            "error": (a.get_name("error") : String),
-            "started_at": (a.get_name("started_at") : String),
-            "completed_at": (a.get_name("completed_at") : String?).unwrap_or(""),
-          } : Json)
+            attempt: @v1.ResourceNumber::new(a.get_name("attempt")),
+            response_code: Nullable(
+              match (a.get_name("response_code") : Int64) {
+                0L => None
+                code => Some(@v1.Count::new(code))
+              },
+            ),
+            error: (a.get_name("error") : String),
+            started_at: (a.get_name("started_at") : String),
+            completed_at: Nullable(a.get_name("completed_at")),
+          } : @v1.DeliveryAttempt)
       }),
     }
   })

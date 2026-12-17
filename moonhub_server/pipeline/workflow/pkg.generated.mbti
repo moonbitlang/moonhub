@@ -159,6 +159,7 @@ pub(all) struct RunContext {
   event : Map[String, @json.Json]?
 }
 pub fn RunContext::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RunContext::parse(String) -> Self raise
 pub fn RunContext::to_json(Self) -> @json.Json
 pub fn RunContext::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for RunContext

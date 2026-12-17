@@ -229,3 +229,24 @@ test "dispatch numeric validation rejects every nonfinite Double" {
     )
   }
 }
+
+///|
+test "defaults count towards the resolved dispatch payload limit" {
+  let definitions = triggers(
+      "on: {workflow_dispatch: {inputs: {text: {}, extra: {default: more}}}}",
+    ).inputs
+  try
+    ignore(resolve_dispatch_inputs(definitions, { "text": "x".repeat(65524) }))
+  catch {
+    InvalidWorkflow(message) => assert_true(message.contains("resolved"))
+  } noraise {
+    _ => fail("resolved inputs exceeded the byte budget")
+  }
+}
+
+///|
+test "snapshot reads keep decimal dispatch input precision" {
+  let raw =
+    #|{"repository":"a/b","sha":"rev","event_name":"workflow_dispatch","head_ref":"","base_ref":"","inputs":{"value":0.1234567890123456789},"variables":{}}
+  assert_eq(ToJson::to_json(RunContext::parse(raw)).stringify(), raw)
+}

@@ -23,40 +23,38 @@ async fn native_release_access(
 }
 
 ///|
-fn native_asset_json(asset : @releases.Asset) -> Json {
+fn native_asset_response(asset : @releases.Asset) -> @v1.ReleaseAsset raise {
   {
-    "id": asset.id.to_string(),
-    "release_id": asset.release_id.to_string(),
-    "name": asset.name,
-    "label": asset.label,
-    "size": asset.size.to_string(),
-    "media_type": asset.media_type,
-    "digest": asset.digest,
-    "created_at": asset.created_at,
+    id: @v1.ResourceId::new(asset.id),
+    release_id: @v1.ResourceId::new(asset.release_id),
+    name: asset.name,
+    label: asset.label,
+    size: @v1.Count::new(asset.size),
+    media_type: asset.media_type,
+    digest: asset.digest,
+    created_at: @dto.timestamp(asset.created_at),
   }
 }
 
 ///|
-fn native_release_json(
+fn native_release_response(
   repo : @domain.RepoId,
   release : @releases.Release,
-) -> Json {
+) -> @v1.Release raise {
   {
-    "id": release.id.to_string(),
-    "tag": release.tag,
-    "commit_sha": release.commit_sha,
-    "title": release.title,
-    "body": release.body,
-    "draft": release.draft,
-    "prerelease": release.prerelease,
-    "revision": release.revision.to_string(),
-    "author": release.author,
-    "created_at": release.created_at,
-    "published_at": release.published_at
-    .map(Json::string)
-    .unwrap_or(Json::null()),
-    "web_url": "/" + repo.path() + "/releases/" + release.id.to_string(),
-    "assets": release.assets.map(native_asset_json),
+    id: @v1.ResourceId::new(release.id),
+    tag: release.tag,
+    commit_sha: @v1.CommitId::parse(release.commit_sha),
+    title: release.title,
+    body: release.body,
+    draft: release.draft,
+    prerelease: release.prerelease,
+    revision: @v1.Version::new(release.revision),
+    author: release.author,
+    created_at: @dto.timestamp(release.created_at),
+    published_at: Nullable(release.published_at.map(@dto.timestamp)),
+    web_url: "/" + repo.path() + "/releases/" + release.id.to_string(),
+    assets: release.assets.map(native_asset_response),
   }
 }
 
@@ -78,15 +76,20 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       let access = native_release_access(pool, req, repo)
       let (page, per_page) = @common.pagination(req)
-      let items = service.list(access, page~, per_page~)
-      { "items": items.map(r => native_release_json(repo, r)) }
+      let items = service.list(access, page~, per_page~, lookahead=true)
+      @v1.PageResponse::{
+        items: items[:Int32::min(per_page, items.length())].map(r => {
+          native_release_response(repo, r)
+        }),
+        has_more: items.length() > per_page,
+      }
     }),
   )
   ctx.get(
     "/repos/:owner/:repo/releases/:id",
     api_handler(req => {
       let repo = @web_context.repo_param(req)
-      native_release_json(
+      native_release_response(
         repo,
         service.get(
           native_release_access(pool, req, repo),
@@ -104,7 +107,7 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
         "tag", "target", "title", "body", "draft", "prerelease", "latest",
       ])
       let tag = @common.field(body, "tag")
-      native_release_json(
+      native_release_response(
         repo,
         service.create(
           access,
@@ -125,7 +128,7 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       let access = native_release_access(pool, req, repo)
       let body = api_body(req, ["latest"])
-      native_release_json(
+      native_release_response(
         repo,
         service.edit(
           access,
@@ -155,7 +158,7 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
         .unwrap_or("application/octet-stream"),
         () => reader.read_some(max_len=65536),
       )
-      res.send_json(native_asset_json(asset), headers={
+      res.send_json(ToJson::to_json(native_asset_response(asset)), headers={
         "Cache-Control": "no-store",
       })
     }),

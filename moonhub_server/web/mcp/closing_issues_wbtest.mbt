@@ -122,6 +122,26 @@ async test "MCP agents can discover declare preview edit and confirm merge closu
         ..
       },
     )
+    let (status, rest) = @web_testkit.api_request(
+      port,
+      "/repos/alice/demo/mrs/1",
+      token,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(status, 200)
+    guard rest is Object(full) else { fail("invalid MR detail") }
+    for
+      key in [
+        "source_sha", "reviewers", "review_candidates", "unresolved_discussions",
+      ] {
+      assert_true(full.contains(key))
+      full.remove(key)
+    }
+    assert_true(
+      data is { "result": { "structuredContent": compact, .. }, .. } &&
+      compact == rest,
+    )
     for
       args in [
         {

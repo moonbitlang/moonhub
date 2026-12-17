@@ -10,7 +10,7 @@ let schedules_api_module : @moonback.Module = Module(ctx => {
         api_actor(pool, req, "read"),
         @web_context.repo_param(req),
       )
-      { "enabled": enabled, "last_error": error }
+      @v1.Schedule::{ enabled, last_error: Nullable(@dto.nonempty(error)), }
     }),
   )
   ctx.post(
@@ -25,7 +25,7 @@ let schedules_api_module : @moonback.Module = Module(ctx => {
         @web_context.repo_param(req),
         @common.bool_field(body, "enabled", false),
       )
-      { "ok": true }
+      @v1.Acknowledgement::{ ok: true, }
     }),
   )
 })

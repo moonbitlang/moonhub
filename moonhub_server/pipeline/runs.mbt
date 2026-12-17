@@ -49,8 +49,8 @@ pub async fn create_run(
   repo : @domain.RepoId,
   branch : String,
   workflow_path : String,
-  inputs~ : Map[String, Json] = Map([]),
-  jobs~ : Array[String] = [],
+  inputs~ : @dispatch.DispatchInputs? = None,
+  jobs~ : @dispatch.SelectedJobs? = None,
   runner_group~ : String? = None,
 ) -> @runtime.Run {
   create_run_event(
@@ -60,8 +60,8 @@ pub async fn create_run(
     @runtime.require_run_author(pool, actor, repo),
     branch,
     workflow_path,
-    inputs~,
-    jobs~,
+    inputs=inputs.map(i => i.to_map()).unwrap_or(Map([])),
+    jobs=jobs.map(j => j.to_array()).unwrap_or([]),
     runner_group~,
   )
 }

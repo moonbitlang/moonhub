@@ -14,6 +14,12 @@ pub(all) struct RunContext {
 }
 
 ///|
+/// Preserve dispatch number literals across snapshot reads, including reruns.
+pub fn RunContext::parse(text : String) -> RunContext raise {
+  @json.from_json(@json.parse(text, preserve_number_repr=true))
+}
+
+///|
 pub impl ToJson for RunContext with fn to_json(self) {
   let fields : Map[String, Json] = {
     "repository": self.repository,

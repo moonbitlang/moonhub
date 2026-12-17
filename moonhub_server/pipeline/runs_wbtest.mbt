@@ -267,7 +267,7 @@ async test "manager selected jobs run original PR-only workflow without changing
       repo,
       "pipeline",
       ".github/workflows/build.yml",
-      jobs=["build"],
+      jobs=Some(@dispatch.SelectedJobs::decode(["build"])),
     )
     assert_eq(run.commit_sha, sha)
     assert_eq(@gitops.branch_sha(repo.git_dir(root), "pipeline"), sha)

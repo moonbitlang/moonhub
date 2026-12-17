@@ -47,7 +47,7 @@ async test "pipeline pages list runs, show jobs, and cancel with CSRF" {
             repo,
             run.number,
           ).conclusion
-        assert_true(conclusion is Some(@runtime.Cancelled))
+        assert_true(conclusion is Some(Cancelled))
       },
       repo_root=root,
     )

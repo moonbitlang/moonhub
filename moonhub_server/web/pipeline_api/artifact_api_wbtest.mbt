@@ -77,7 +77,7 @@ async fn with_artifact_http(
         repo,
         "pipeline",
         ".github/workflows/build.yml",
-        inputs~,
+        inputs=Some(@dispatch.DispatchInputs::decode(Json(inputs))),
       ),
     )
     let lease = "b".repeat(64)

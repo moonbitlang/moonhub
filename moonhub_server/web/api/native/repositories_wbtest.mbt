@@ -42,14 +42,21 @@ async test "repository API creates through namespace authorization and reports p
       prefix="/-/api/v1",
     )
     assert_eq(unknown_owner, 404)
-    let (bad_visibility, _) = @web_testkit.api_request(
-      port,
-      "/repos",
-      write,
-      Some({ "owner": "alice", "name": "hello-moon", "visibility": "internal" }),
-      prefix="/-/api/v1",
-    )
-    assert_eq(bad_visibility, 400)
+    for visibility in (["internal", null, false] : Array[Json]) {
+      let (status, error) = @web_testkit.api_request(
+        port,
+        "/repos",
+        write,
+        Some({
+          "owner": "alice",
+          "name": "hello-moon",
+          "visibility": visibility,
+        }),
+        prefix="/-/api/v1",
+      )
+      assert_eq(status, 400)
+      assert_true(error is { "error": { "code": "invalid_request", .. }, .. })
+    }
     let (unknown_field, _) = @web_testkit.api_request(
       port,
       "/repos",

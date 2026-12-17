@@ -170,8 +170,7 @@ async test "pull request automatically runs built-in checkout against its merged
           }
         })
         assert_true(
-          @runtime.get_run(pool, actor, repo, run.number).state
-          is @runtime.Running,
+          @runtime.get_run(pool, actor, repo, run.number).state is Running,
         )
         assert_eq(
           source_status(
