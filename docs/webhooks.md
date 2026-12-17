@@ -137,16 +137,20 @@ moonhub webhook redeliver 1 --delivery 42 --json
 moonhub webhook delete 1 --version 2 --json
 ~~~
 
-Edit JSON includes version as a decimal string. Omit secret or use an empty
-string to keep it. Events is an array and active a boolean. Inspect the current
-configuration/version before retrying a stale edit.
+Creation requires `url`, a signing `secret` and an `events` array of strings.
+Omit `version` on creation. Edits require a positive decimal string
+`version`, the URL and the events. Omit `secret` or use an empty string
+on edit to keep it. The optional boolean `active` defaults to true.
+The CLI and server reject unknown fields. Check the current configuration
+before retrying a stale edit.
 
 API prefix: /-/api/v1/repos/:owner/:repo/hooks
 
 - GET / and POST /: list/create; POST /:hook: versioned edit.
-- POST /:hook/ping and POST /:hook/delete (body contains version).
+- POST /:hook/ping accepts an empty body or `{}`.
+- POST /:hook/delete requires a positive `version` string.
 - GET /:hook/deliveries?page=1 and GET /:hook/deliveries/:delivery.
-- POST /:hook/deliveries/:delivery/redeliver.
+- POST /:hook/deliveries/:delivery/redeliver accepts an empty body or `{}`.
 
 ## Upgrade and verification
 

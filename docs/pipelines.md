@@ -560,9 +560,20 @@ runner upload sequences, also cover these flushed records.
 Pipeline detail pages are initially server-rendered, then updated by JavaScript
 without reloading the document. Browser-session endpoints are:
 
-- `GET /:owner/:repo/pipelines/:number/updates`: run, job, step and queue state.
-- `GET /:owner/:repo/pipelines/:number/attempts/:attempt/logs?after=0`:
+- `GET /:owner/:repo/pipelines/:number/live/updates`: run, job, step and queue state.
+- `GET /:owner/:repo/pipelines/:number/live/attempts/:attempt/logs?after=0`:
   a bounded incremental log page. All IDs and cursors are decimal strings.
+
+The update contains a Native v1 `RunState` in `run` and a `JobDetail` in each
+`jobs[].job`. Use `conclusion ?? status` for badges and `actual_conclusion` to
+distinguish allowed failures. An unassigned `attempt_id` and an absent
+`scheduling_error` are JSON null. Each job also carries its page ID, report
+revision, queue reason and `display.steps`. Match the Native `LogPage` chunk's
+`step` to the display step's `step_id`. Runner messages retain `step_id`.
+
+The previous polling URLs without `/live` return 404. An open page using those
+URLs stops polling and prompts the user to reload. The detail page URL stays
+the same.
 
 These endpoints require repository read access and use `Cache-Control: no-store`;
 runner/provider tokens do not authorize browser requests. Polling is serialized

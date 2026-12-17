@@ -1,8 +1,9 @@
 # Native API migration for CLI 0.3.0
 
-Upgrade MoonHub Server, CLI 0.3.0 and shared types 0.2.0 together. The URL stays
-`/-/api/v1`. Refresh cached MCP tool definitions before sending writes. The
-GitHub compatibility API and runner protocol keep their existing formats.
+Upgrade MoonHub Server first so it supports compact run lists, then upgrade
+the CLI. The URL stays `/-/api/v1`. Refresh cached MCP tool definitions before
+sending writes. The GitHub compatibility API and runner protocol keep their
+existing formats.
 
 ## Reading data
 
@@ -67,10 +68,21 @@ and variable deletion still use explicit delete actions. Token issuance returns
 a credential once. The CLI writes it to the requested private file and prints
 only metadata. Generic `moonhub api` still passes REST data through.
 
+Dedicated Native v1 writes use shared request types and reject unknown fields.
+Remove `version` from webhook creation files. Include a positive version
+on edits and deletes. Send an empty body or `{}` for ping and redelivery.
+Release notes still allow 65,536 UTF-8 bytes and secret values 16,384.
+Their JSON request budgets are now 512 KiB and 128 KiB respectively.
+
 ## Pagination
 
 Start at page `"1"` and continue while `has_more` is true. Pages stop at
 `"100000"`. MCP repository listings now default to the first 50 results.
+Use `issue view NUMBER --page 2` or `mr view NUMBER --page 2` for the next 50
+activity entries. Both forms of `ci list` now request `view=compact`, which
+omits `context`. Use `ci view NUMBER --json` for the snapshot. Existing
+REST clients get full runs by default or with `view=full`.
+
 CI lists accept `page` and return `items` and `has_more`, as do native releases
 and webhook deliveries. Release `per_page` remains 1 through 100. SSH key lists
 remain unpaged. Log pages use `chunks`, `next_cursor`, `has_more` and `complete`.
