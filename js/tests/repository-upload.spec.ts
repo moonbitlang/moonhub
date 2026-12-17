@@ -13,6 +13,12 @@ test('pending uploads block navigation and submission; failed uploads preserve i
   await body.evaluate(element => element.dispatchEvent(new Event('markdown-focus', { cancelable: true })));
   await expect(body).toHaveAttribute('data-markdown-source', 'easymde');
   await body.evaluate(element => (element.closest('.markdown-editor')!.querySelector('.CodeMirror') as any).CodeMirror.setValue('Keep this description.'));
+  const input = page.locator('.markdown-editor input[type=file]');
+  for (const [mimeType, size, limit] of [['text/plain', 0, 25], ['image/png', 5 * 1024 * 1024 + 1, 5]] as const) {
+    await input.setInputFiles({ name: 'invalid', mimeType, buffer: Buffer.alloc(size) });
+    await expect(page.locator('.markdown-editor-status')).toContainText(`between 1 byte and ${limit} MiB`);
+    await expect(body).toHaveValue('Keep this description.');
+  }
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/attachments?*', async route => {

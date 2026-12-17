@@ -1,4 +1,4 @@
-type Timing = { completed: boolean; started_at_ms: string | null; finished_at_ms: string | null };
+type Timing = { completed: boolean; started_at_ms?: string; finished_at_ms?: string };
 type StepUpdate = Timing & { step_id: string; name: string; ordinal: number; state: string; exit_code: number };
 type JobDisplay = Timing & { id: string; name: string; needs: string[]; required_labels: string[]; steps: StepUpdate[] };
 type JobUpdate = { report_revision: string; id: string; attempt_id: string; result: string; actual_result: string; scheduling_error: string; reason: string; display: JobDisplay; steps: StepUpdate[]; environment?: { name: string; architecture: string; image: string } | null };

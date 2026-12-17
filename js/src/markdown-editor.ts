@@ -1,10 +1,8 @@
+import { isSupportedImage, attachmentByteLimit, validAttachmentSize } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import type { ImageInsertion, MarkdownCommand, MarkdownSource } from './markdown-source';
 
 export function mountMarkdownEditors(signal: AbortSignal, root: ParentNode = document) {
 
-  const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-  const maximumImageBytes = 5 * 1024 * 1024;
-  const maximumAttachmentBytes = 25 * 1024 * 1024;
   let sourceModule: Promise<typeof import('./markdown-source')> | undefined;
 
   for (const textarea of root.querySelectorAll<HTMLTextAreaElement>('textarea[name=body], textarea[name=description]')) {
@@ -67,7 +65,7 @@ export function mountMarkdownEditors(signal: AbortSignal, root: ParentNode = doc
     preview.setAttribute('aria-label', 'Markdown preview');
     const help = document.createElement('p');
     help.className = 'markdown-editor-help muted';
-    help.textContent = 'Paste or drop files. Images up to 5 MiB; other files up to 25 MiB. Up to 8 attachments per body.';
+    help.textContent = `Paste or drop files. Images up to ${attachmentByteLimit('image/png') / 1048576} MiB; other files up to ${attachmentByteLimit('') / 1048576} MiB. Up to 8 attachments per body.`;
     const status = document.createElement('p');
     status.className = 'markdown-editor-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.hidden = true;
     const retry = document.createElement('button');
@@ -177,8 +175,10 @@ export function mountMarkdownEditors(signal: AbortSignal, root: ParentNode = doc
           showStatus('Uploading ' + (file.name || 'attachment') + '…');
           let retryable = true;
           try {
-            const limit = imageTypes.has(file.type) ? maximumImageBytes : maximumAttachmentBytes;
-            if (file.size === 0 || file.size > limit) { retryable = false; throw new Error('Each file must be between 1 byte and ' + (limit / 1024 / 1024) + ' MiB.'); }
+            if (!validAttachmentSize(file.type, file.size)) {
+              retryable = false;
+              throw new Error(`Each file must be between 1 byte and ${attachmentByteLimit(file.type) / 1048576} MiB.`);
+            }
             const response = await fetch(base + '/attachments?filename=' + encodeURIComponent(file.name || 'attachment'), { method: 'POST', headers, body: file, credentials: 'same-origin', signal });
             if (!response.ok) { retryable = response.status >= 500 || response.status === 429; throw new Error(await responseError(response)); }
             const result = await response.json() as { url: string; markdown: string; media_type: string };
@@ -193,7 +193,7 @@ export function mountMarkdownEditors(signal: AbortSignal, root: ParentNode = doc
               selection = textarea.selectionStart;
               textarea.dispatchEvent(new Event('input', { bubbles: true }));
             }
-            showStatus(imageTypes.has(result.media_type) ? 'Image added.' : 'File attached.');
+            showStatus(isSupportedImage(result.media_type) ? 'Image added.' : 'File attached.');
           } catch (error) {
             if (retryable) failed.push(file);
             failures.push(error instanceof Error ? error.message : 'Upload failed. Retry or choose another file.');
