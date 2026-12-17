@@ -1,4 +1,7 @@
 ///|
+let response_too_large_message : String = "API response exceeds the CLI limit of \{RESPONSE_LIMIT_MIB} MiB"
+
+///|
 const TIMEOUT_MESSAGE : String = "API request timed out; check --server and network connectivity. Mutations are not retried automatically."
 
 ///|
@@ -18,6 +21,8 @@ async fn print_json_error(err : Error) -> Int32 {
       ("invalid_response", "invalid API JSON response", None, 1)
     InvalidHttpResponse(status) =>
       ("invalid_response", "invalid API JSON response", Some(status), 1)
+    ResponseTooLarge(status) =>
+      ("response_too_large", response_too_large_message, Some(status), 1)
     TimedOut => ("timeout", TIMEOUT_MESSAGE, None, 1)
     WatchTimedOut => ("watch_timeout", WATCH_TIMEOUT_MESSAGE, None, 1)
     StaleWatchVersion => ("stale_version", STALE_WATCH_MESSAGE, None, 1)
@@ -138,6 +143,10 @@ async fn report_error(json : Bool, run : async () -> Int32) -> Int32 {
     }
     InvalidResponse | InvalidHttpResponse(_) => {
       @stdio.stderr.write("moonhub: invalid API JSON response\n")
+      1
+    }
+    ResponseTooLarge(_) => {
+      @stdio.stderr.write("moonhub: " + response_too_large_message + "\n")
       1
     }
     TimedOut => {

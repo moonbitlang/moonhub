@@ -1,9 +1,13 @@
 ///|
+const RESPONSE_LIMIT_MIB : Int32 = 4
+
+///|
 pub suberror CliError {
   Invalid(String)
   Rejected(Int32, String, String)
   InvalidResponse
   InvalidHttpResponse(Int32)
+  ResponseTooLarge(Int32)
   TimedOut
   WatchTimedOut
   StaleWatchVersion
@@ -149,11 +153,12 @@ async fn exchange_api(
       let success = status >= 200 && status < 300
       let bytes : Array[Byte] = []
       while client.read_some(max_len=8192) is Some(chunk) {
-        guard bytes.length() + chunk.length() <= 4194304 else {
+        guard bytes.length() + chunk.length() <=
+          RESPONSE_LIMIT_MIB * 1024 * 1024 else {
           if !success {
             raise rejected_response(status, Json::null())
           }
-          raise InvalidHttpResponse(status)
+          raise ResponseTooLarge(status)
         }
         for byte in chunk {
           bytes.push(byte)

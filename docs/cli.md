@@ -716,6 +716,9 @@ emit one JSON object on stderr, for example
 `{"error":{"status":400,"code":"stale_version","message":"merge request changed; reload before saving"}}`.
 API responses supply the HTTP status and error code. For non-JSON errors or
 older servers that omit the code, the CLI uses a status-based fallback.
+If a successful HTTP response exceeds the CLI limit of 4 MiB, the CLI exits
+with code 1 and reports `response_too_large` with the original HTTP status.
+For write requests, check whether the change took effect before retrying.
 Local errors omit `status` and use `invalid_input`, `timeout`,
 `invalid_response` or `request_failed`. A stale MR, Issue or discussion
 mutation returns HTTP 400 with `stale_version`, so clients can reread the

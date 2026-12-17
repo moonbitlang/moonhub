@@ -227,6 +227,8 @@ const server = http.createServer(async (request, response) => {
   } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/93?page=1') {
     // Exercise the real request deadline without sending response headers.
     return;
+  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/91?page=1') {
+    response.writeHead(502).end('x'.repeat(4 * 1024 * 1024 + 1));
   } else {
     response.writeHead(404).end(JSON.stringify({ error: { message: 'missing fixture' } }));
   }
@@ -600,6 +602,19 @@ async function main() {
     await rejectResponse(['issue', 'view', '1'], { issue, activity: [], has_more: false, [key]: undefined });
   }
   await rejectResponse(['issue', 'list'], { items: [issue, {}], has_more: false });
+  const atLimit = JSON.stringify({ items: [issue], has_more: false }).padEnd(4 * 1024 * 1024);
+  const accepted = await respond(['issue', 'list'], atLimit, false);
+  assert.match(accepted.stdout, /Wasm CLI/);
+  const message = 'API response exceeds the CLI limit of 4 MiB';
+  for (const json of [true, false]) {
+    const result = await respond(['issue', 'list'], atLimit + ' ', json, 1);
+    assert.equal(result.stdout, '');
+    if (json) {
+      assert.deepEqual(JSON.parse(result.stderr).error, { status: 200, code: 'response_too_large', message });
+    } else {
+      assert.equal(result.stderr.trim(), 'moonhub: ' + message);
+    }
+  }
   await rejectResponse(['mr', 'discussions', '1'], { items: [], has_more: false });
   const branchArgs = ['repo', 'branches'];
   const page = { items: [], has_more: false };
@@ -761,6 +776,7 @@ async function main() {
     ['96', { status: 409, code: 'conflict', message: 'stale version' }],
     ['95', { status: 400, code: 'stale_version', message: 'reload' }],
     ['94', { status: 502, code: 'http_error', message: 'request rejected' }],
+    ['91', { status: 502, code: 'http_error', message: 'request rejected' }],
     ['92', { status: 404, code: 'not_found', message: 'missing fixture' }],
     ['98', { status: 200, code: 'invalid_response', message: 'invalid API JSON response' }],
   ];

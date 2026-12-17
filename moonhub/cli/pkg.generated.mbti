@@ -24,6 +24,7 @@ pub suberror CliError {
   Rejected(Int32, String, String)
   InvalidResponse
   InvalidHttpResponse(Int32)
+  ResponseTooLarge(Int32)
   TimedOut
   WatchTimedOut
   StaleWatchVersion
