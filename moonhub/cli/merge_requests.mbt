@@ -58,7 +58,7 @@ fn mr_command() -> @argparse.Command {
     @argparse.OptionArg("ignore-tests", about="Filter tests (true or false)."),
     @argparse.OptionArg(
       "context-lines",
-      about="Structured diff context lines (0–20000, default 3).",
+      about="Structured diff context lines (0–\{@diff_protocol.line_limit}, default \{@diff_protocol.context_lines}).",
     ),
   ]
   @argparse.Command(
@@ -401,7 +401,7 @@ fn mr_command() -> @argparse.Command {
           ),
           @argparse.OptionArg(
             "end-line",
-            about="Last line inclusive. Defaults to --start-line (at most 100 lines).",
+            about="Last line inclusive. Defaults to --start-line (at most \{@diff_protocol.MAX_INLINE_LINES} lines).",
           ),
           @argparse.OptionArg(
             "document-id",

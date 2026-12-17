@@ -20,7 +20,7 @@ pub fn diff_options(
   mode~ : String = "lexical",
   ignore_comments~ : String = "true",
   ignore_tests~ : String = "true",
-  context_lines~ : Int32 = 3,
+  context_lines~ : Int32 = @diff_protocol.context_lines,
 ) -> @diff_protocol.Options raise {
   guard context_lines >= 0 &&
     context_lines <= @diff_protocol.line_limit &&
@@ -89,7 +89,9 @@ pub async fn DiffExecutor::file(
       mode="line",
       ignore_comments=false,
       ignore_tests=false,
-      context_lines=options.context_lines.unwrap_or(3),
+      context_lines=options.context_lines.unwrap_or(
+        @diff_protocol.context_lines,
+      ),
     )
   } else {
     options
@@ -268,8 +270,8 @@ pub fn diff_selection(
   guard page > 0L && page <= 100000L else {
     raise @domain.BadRequest(message="invalid diff page")
   }
-  let lines = context_lines.unwrap_or(3L)
-  guard lines >= 0L && lines <= 20000L else {
+  let lines = context_lines.unwrap_or(@diff_protocol.context_lines.to_int64())
+  guard lines >= 0L && lines <= @diff_protocol.line_limit.to_int64() else {
     raise @domain.BadRequest(message="invalid context lines")
   }
   Some({

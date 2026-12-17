@@ -22,10 +22,10 @@ pub async fn DiffExecutor::validate_anchor(
   guard (side == "old" || side == "new") &&
     start_line > 0L &&
     end_line >= start_line &&
-    end_line - start_line < 100L &&
+    end_line - start_line < @diff_protocol.MAX_INLINE_LINES.to_int64() &&
     end_line <= 1000000000L else {
     raise @domain.BadRequest(
-      message="select 1–100 consecutive lines on one diff side",
+      message="select 1–\{@diff_protocol.MAX_INLINE_LINES} consecutive lines on one diff side",
     )
   }
   let comparison = revision_comparison(git_dir, revision, commit)

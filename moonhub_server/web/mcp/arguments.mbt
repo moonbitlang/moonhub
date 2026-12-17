@@ -74,7 +74,10 @@ fn ArgumentConstraint::schema(self : ArgumentConstraint) -> Map[String, Json] {
     Page => { "type": "string", "pattern": "^([1-9][0-9]{0,4}|100000)$" }
     Timeout => { "type": "string", "pattern": "^([1-9]|1[0-9]|2[0-5])$" }
     Context =>
-      { "type": "string", "pattern": "^(0|[1-9][0-9]{0,3}|1[0-9]{4}|20000)$" }
+      {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]{0,3}|1[0-9]{4}|\{@diff_protocol.line_limit})$",
+      }
     Inputs =>
       {
         "type": "object",
@@ -241,8 +244,8 @@ fn ArgumentSpec::decode(
     }
     Context => {
       let n = (@json.from_json(value) : @v1.WriteVersion).0
-      guard n <= 20000L else {
-        raise invalid("a decimal string from 0 to 20000")
+      guard n <= @diff_protocol.line_limit.to_int64() else {
+        raise invalid("a decimal string from 0 to \{@diff_protocol.line_limit}")
       }
       args.numbers[key] = n
     }
