@@ -1,3 +1,4 @@
+import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -8,8 +9,8 @@ import HighlightWorker from "./diff-highlight.worker?worker";
 
 type Options = { mode: "lexical" | "ast" | "line"; ignore_comments: boolean; ignore_tests: boolean; context_lines?: number | null };
 type File = { id: string; status: string; old_path: string; new_path: string; old_mode: string; new_mode: string; path_error?: string | null; additions?: number | null; deletions?: number | null; stats_status?: string };
-type DiffSummary = { total_files: number; binary_files: number; additions?: string | null; deletions?: string | null };
-type Manifest = { summary?: DiffSummary | null; protocol: string; comparison_id: string; page: number; total_files: number; has_more: boolean; base_sha: string; head_sha: string; files: File[] };
+type DiffSummary = { total_files?: number | null; binary_files: number; additions?: string | null; deletions?: string | null };
+type Manifest = { summary?: DiffSummary | null; protocol: string; comparison_id: string; page: number; total_files?: number | null; has_more: boolean; base_sha: string; head_sha: string; files: File[] };
 type Line = { number: number; segments: { kind: string; text: string }[] };
 type Row = { kind: string; old?: Line; new?: Line };
 type Hunk = { id: string; rows: Row[] };
@@ -76,7 +77,7 @@ class Loader {
   cache = new Map<string, { value: FileResult; bytes: number }>();
   bytes = 0;
   inflight = new Map<string, Promise<FileResult>>();
-  async file(id: string, page = this.manifest.page, context = this.options.context_lines ?? 3): Promise<FileResult> {
+  async file(id: string, page = this.manifest.page, context = this.options.context_lines ?? defaultContextLines()): Promise<FileResult> {
     const key = `${page}:${id}:${context}`;
     const cached = this.cache.get(key);
     if (cached) { this.cache.delete(key); this.cache.set(key, cached); return cached.value; }
@@ -111,7 +112,7 @@ class Loader {
       const response = await fetch(url, { signal: this.controller.signal, cache: "no-store", headers: { Accept: "application/json" } });
       if (!response.ok) throw new Error("Unable to load this file. Retry or select Line mode.");
       const result: FileResult & { comparison_id: string; protocol: string } = await response.json();
-      if (result.protocol !== "moonhub-diff/1" || result.comparison_id !== this.manifest.comparison_id || result.file.id !== id) throw new Error("Comparison changed. Refresh this page.");
+      if (result.protocol !== diffProtocolVersion() || result.comparison_id !== this.manifest.comparison_id || result.file.id !== id) throw new Error("Comparison changed. Refresh this page.");
       if (result.error || !result.document) throw new Error(result.error || "Unable to load this file. Retry or select Line mode.");
       return result;
     } finally { this.active--; this.queue.shift()?.(); }
@@ -362,7 +363,7 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
   const [completed, setCompleted] = useState<{ request: typeof request; result?: FileResult; error?: string } | undefined>(() =>
     initial && (initial.document || initial.error) && page === loader.manifest.page && initial.options.mode === loader.options.mode &&
     initial.options.ignore_comments === loader.options.ignore_comments && initial.options.ignore_tests === loader.options.ignore_tests &&
-    (initial.options.context_lines ?? 3) === context ? { request, result: initial } : undefined);
+    (initial.options.context_lines ?? defaultContextLines()) === context ? { request, result: initial } : undefined);
   const result = completed?.result;
   const ready = !!file.path_error || completed?.request === request;
   const error = ready ? completed?.error || result?.error : undefined;
@@ -487,8 +488,8 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
               loader.expandedDocuments.add(result.document_id);
               loader.hiddenLines.set(file.id, hidden);
               anchor.current = { line: up ? to : from, top: event.currentTarget.getBoundingClientRect().top };
-              if (context === 20000) setAttempt(a => a + 1);
-              else setContext(Math.min(20000, context + 20));
+              if (context === maxContextLines()) setAttempt(a => a + 1);
+              else setContext(Math.min(maxContextLines(), context + 20));
             }}>{up ? "↑" : direction === "down" ? "↓" : "↕"}</button>;
           };
           return <div className="context-gap">
@@ -931,7 +932,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const [contexts, setContexts] = useState(new Map<string, number>());
   const contextsRef = useRef(contexts);
   useLayoutEffect(() => { contextsRef.current = contexts; }, [contexts]);
-  const contextFor = (id: string) => contextsRef.current.get(id) ?? initialOptions.context_lines ?? 3;
+  const contextFor = (id: string) => contextsRef.current.get(id) ?? initialOptions.context_lines ?? defaultContextLines();
   const [unified, setUnified] = useState(() => narrowDiff.matches);
   const [wrap, setWrap] = useState(true);
   const [query, setQuery] = useState("");
@@ -982,20 +983,24 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const controller = new AbortController(); indexController.current = controller;
     setIndexError("");
     void (async () => {
-      const totalPages = Math.max(1, Math.ceil((manifest.total_files ?? manifest.files.length) / 100));
-      for (let page = 1; page <= totalPages; page++) {
-        if (page === manifest.page) continue;
+      for (let page = 1; !controller.signal.aborted; page++) {
+        if (page === manifest.page) {
+          if (!manifest.has_more) break;
+          continue;
+        }
         const url = new URL(host.dataset.endpoint!, location.href); url.pathname += "/files"; url.searchParams.set("page", String(page));
         const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
         if (!response.ok) throw new Error(`Unable to load file directory, page ${page}.`);
         const data: { manifest: Manifest; progress?: Progress } = await response.json();
-        if (data.manifest.protocol !== "moonhub-diff/1" || data.manifest.comparison_id !== manifest.comparison_id || data.manifest.page !== page) throw new Error("Comparison changed. Refresh this page.");
+        if (controller.signal.aborted) return;
+        if (data.manifest.protocol !== diffProtocolVersion() || data.manifest.comparison_id !== manifest.comparison_id || data.manifest.page !== page) throw new Error("Comparison changed. Refresh this page.");
         setFiles(previous => [...previous.filter(item => item.page !== page), ...data.manifest.files.map(file => ({ file, page }))]);
         setProgress(previous => {
           const next = { ...previous };
           for (const [id, state] of Object.entries(data.progress ?? {})) if (!personalChanges.current.has(id)) next[id] = state;
           return next;
         });
+        if (!data.manifest.has_more) break;
       }
       if (!controller.signal.aborted) setComplete(true);
     })().catch(error => { if (!controller.signal.aborted) setIndexError(error.message); });
@@ -1177,7 +1182,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const start = extend && previous?.file === result.file.id && previous.hunk === hunk.id && previous.side === side ? previous.start : number;
     const from = Math.min(start, number), end = Math.max(start, number);
     const displayed = new Set(hunk.rows.flatMap(row => row[side] ? [row[side]!.number] : []));
-    if (end - from >= 100 || Array.from({ length: end - from + 1 }, (_, i) => from + i).some(n => !displayed.has(n))) { setNotice("Select 1–100 consecutive lines on one side and in one hunk."); return; }
+    if (end - from >= maxInlineLines() || Array.from({ length: end - from + 1 }, (_, i) => from + i).some(n => !displayed.has(n))) { setNotice("Select 1–" + maxInlineLines() + " consecutive lines on one side and in one hunk."); return; }
     const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
     const body = field("body") as HTMLTextAreaElement | null;
     if (body?.value.trim() || body?.dataset.imageUploadPending === "true") {
@@ -1190,7 +1195,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       } else setNotice("Your draft keeps its original comparison and lines. Send or discard it before choosing another location.");
       return;
     }
-    const values = { document_id: result.document_id, file_id: result.file.id, hunk_id: hunk.id, diff_page: String(filePages.current.get(result.file.id) ?? manifest.page), mode: result.options.mode, ignore_comments: String(result.options.ignore_comments), ignore_tests: String(result.options.ignore_tests), context_lines: String(result.options.context_lines ?? 3), path: side === "old" ? result.file.old_path : result.file.new_path, side, start_line: String(from), end_line: String(end) };
+    const values = { document_id: result.document_id, file_id: result.file.id, hunk_id: hunk.id, diff_page: String(filePages.current.get(result.file.id) ?? manifest.page), mode: result.options.mode, ignore_comments: String(result.options.ignore_comments), ignore_tests: String(result.options.ignore_tests), context_lines: String(result.options.context_lines ?? defaultContextLines()), path: side === "old" ? result.file.old_path : result.file.new_path, side, start_line: String(from), end_line: String(end) };
     for (const [name, value] of Object.entries(values)) { const input = field(name); if (input) input.value = value; }
     setSelection({ document: result.document_id, file: result.file.id, hunk: hunk.id, side, start, end: number });
     setComposerOpen(true);
@@ -1259,7 +1264,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       const response = await fetch(url, { cache: "no-store", signal: fragmentController.current?.signal });
       if (!response.ok) throw new Error("Unable to load statistics. Retry statistics.");
       const data: { manifest: Manifest } = await response.json();
-      if (data.manifest.protocol !== "moonhub-diff/1" || data.manifest.comparison_id !== manifest.comparison_id || data.manifest.page !== item.page) throw new Error("Comparison changed. Refresh this page.");
+      if (data.manifest.protocol !== diffProtocolVersion() || data.manifest.comparison_id !== manifest.comparison_id || data.manifest.page !== item.page) throw new Error("Comparison changed. Refresh this page.");
       setFiles(previous => [...previous.filter(file => file.page !== item.page), ...data.manifest.files.map(file => ({ file, page: item.page }))]);
       const summary = data.manifest.summary;
       const header = document.querySelector<HTMLElement>("[data-commit-stats]");
@@ -1331,7 +1336,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
           initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap}
           select={select} threads={threads} selection={selection} composer={composerOpen ? composer : undefined}
           notice={notice} progress={progress} viewed={markViewed} viewport={viewport} retryStats={retryStats}
-          request={target?.id === item.file.id ? target : undefined} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? 3}
+          request={target?.id === item.file.id ? target : undefined} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? defaultContextLines()}
           setContext={context => {
             if (viewport.request?.kind !== "change") viewport.release();
             setContexts(previous => new Map(previous).set(item.file.id, context));
@@ -1351,7 +1356,7 @@ class MoonhubStructuredDiff extends HTMLElement {
       if (!this.isConnected || this.#root) return;
       try {
         const manifest: Manifest = JSON.parse(this.dataset.manifest!);
-        if (manifest.protocol !== "moonhub-diff/1") return;
+        if (manifest.protocol !== diffProtocolVersion()) return;
         const options: Options = JSON.parse(this.dataset.options!);
         const initial: FileResult | undefined = this.dataset.selected ? JSON.parse(this.dataset.selected) : undefined;
         this.#mount = document.createElement("div"); this.append(this.#mount);

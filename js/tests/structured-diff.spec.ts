@@ -1513,3 +1513,51 @@ test('view URL updates are rejected during submissions, page replacement and vet
   await expect(page).toHaveURL(original);
   await expect(page.getByRole('button', { name: 'Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('directory follows has_more without totals, retries mismatches and aborts on removal', async ({ page }) => {
+  await pagedPage(page, 'commit');
+  const host = page.locator('moonhub-structured-diff');
+  await expect(host.getByText(/Loading directory/)).toHaveCount(0);
+  const initial = JSON.parse((await host.getAttribute('data-manifest'))!);
+  const requests: number[] = [];
+  await page.route('**/diff/files?**', async route => {
+    const number = Number(new URL(route.request().url()).searchParams.get('page'));
+    requests.push(number);
+    const manifest = { ...initial, page: number, total_files: null, has_more: number < 3,
+      files: [initial.files[number - 1]] };
+    if (requests.length === 1) manifest.protocol = 'unsupported';
+    await route.fulfill({ json: { manifest } });
+  });
+  async function mount(number: number) {
+    await host.evaluate((node, number) => {
+      const manifest = JSON.parse(node.getAttribute('data-manifest')!);
+      delete manifest.total_files;
+      manifest.page = number;
+      manifest.files = [manifest.files[number - 1]];
+      const replacement = node.cloneNode(false) as HTMLElement;
+      replacement.dataset.manifest = JSON.stringify(manifest);
+      node.replaceWith(replacement);
+    }, number);
+  }
+  await mount(2);
+  await expect(host.getByRole('alert')).toContainText('Comparison changed');
+  await host.getByRole('button', { name: 'Retry directory' }).click();
+  await expect(host.getByRole('navigation', { name: 'Changed files' }).getByRole('link')).toHaveCount(3);
+  expect(requests).toEqual([1, 1, 3]);
+  await page.unroute('**/diff/files?**');
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = (input, init) => {
+      if (!String(input).includes('/diff/files?')) return original(input, init);
+      document.body.dataset.directory = 'pending';
+      return new Promise((_, reject) => init!.signal!.addEventListener('abort', () => {
+        document.body.dataset.directory = 'aborted';
+        reject(new DOMException('Cancelled', 'AbortError'));
+      }));
+    };
+  });
+  await mount(1);
+  await expect(page.locator('body')).toHaveAttribute('data-directory', 'pending');
+  await host.evaluate(node => node.remove());
+  await expect(page.locator('body')).toHaveAttribute('data-directory', 'aborted');
+});

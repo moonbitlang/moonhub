@@ -14,6 +14,8 @@ COPY moonhub_runner/moon.mod moonhub_runner/moon.mod
 COPY moonhub_runner_runtime/moon.mod moonhub_runner_runtime/moon.mod
 COPY moonhub_runner_protocol/moon.mod moonhub_runner_protocol/moon.mod
 COPY moonhub_server/web/spa/ moonhub_server/web/spa/
+COPY moonhub_shared/domain/ moonhub_shared/domain/
+COPY moonhub_shared/diff/protocol/ moonhub_shared/diff/protocol/
 COPY moonhub_server/web/client/ moonhub_server/web/client/
 COPY js/ js/
 WORKDIR /src/js

@@ -1,3 +1,4 @@
+import { maxInlineLines } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import "./structured-diff";
 import {
@@ -180,7 +181,7 @@ function inlineLocation(items: CodeViewItem<undefined>[], selection: CodeViewLin
   const side = range.side ?? "additions";
   const start = Math.min(range.start, range.end);
   const end = Math.max(range.start, range.end);
-  if ((range.endSide && range.endSide !== side) || start < 1 || end - start >= 100) return;
+  if ((range.endSide && range.endSide !== side) || start < 1 || end - start >= maxInlineLines()) return;
   const displayed = item.fileDiff.hunks.some(hunk => {
     const first = side === "deletions" ? hunk.deletionStart : hunk.additionStart;
     const count = side === "deletions" ? hunk.deletionCount : hunk.additionCount;
@@ -485,7 +486,7 @@ function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefin
         setSelectedFile(item.id); viewerRef.current?.scrollTo({ type: "item", id: item.id, align: "start" });
       }}>{item.fileDiff.name ?? item.fileDiff.prevName ?? "File"}</button>)}</nav>}
       <div className="diff-canvas">
-      {inline?.form && <p className="inline-line-hint">Use the + beside a line to comment. Select or Shift-click line numbers for a range.{selection && !selected && <span role="status"> Choose up to 100 displayed lines on one side of a hunk.</span>}</p>}
+      {inline?.form && <p className="inline-line-hint">Use the + beside a line to comment. Select or Shift-click line numbers for a range.{selection && !selected && <span role="status"> Choose up to {maxInlineLines()} displayed lines on one side of a hunk.</span>}</p>}
       {anyLargeDiffs ? (
         <div className="moonhub-code-view-toolbar">
           <span>Large diffs are collapsed by default.</span>

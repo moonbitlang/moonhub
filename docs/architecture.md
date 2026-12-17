@@ -11,8 +11,8 @@ executable. The CLI does not depend on server or runner modules.
 
 | Package | Owns |
 | --- | --- |
-| `moonhub_shared/dispatch` | Manual run requests and bounded dispatch inputs and jobs shared by CLI, Native API, MCP and pipeline forms (Core only, native and Wasm) |
-| `moonhub_shared/api/v1` | Versioned CLI, REST and MCP requests and responses (native and Wasm) |
+| `moonhub_shared/dispatch` | Manual run requests and bounded dispatch inputs and jobs shared by CLI, Native API, MCP and pipeline forms (Core only) |
+| `moonhub_shared/api/v1` | Versioned CLI, REST and MCP requests and responses (Core only) |
 | `moonhub_shared/domain` | Shared account/repository identities, name and path validation, public errors and diagnostic redaction |
 | `moonhub_shared/diff/protocol` | Shared versioned diff worker/data protocol and resource limits |
 | `moonhub_runner_protocol/pipeline/*` | Action, environment and runner wire protocols shared with server services |
@@ -107,6 +107,12 @@ schema and fixture paths resolve. See [database
 initialization](../db/README.md).
 
 ## Dependency Direction
+
+Shared's `domain`, `api/v1`, `dispatch` and `diff/protocol` packages support native,
+Wasm, Wasm GC and JavaScript. Only `filelock` requires native. The browser's
+`web/client` ESM entry exports attachment rules from `domain` and diff settings
+from `diff/protocol`. The server checks image signatures independently of the
+browser's MIME hint.
 
 `moonhub_shared` exports `api/v1`, `dispatch`, `domain`, `diff/protocol` and `filelock`. `moonhub`
 depends on shared. `moonhub_server` uses shared types, runner protocols and
