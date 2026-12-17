@@ -12,8 +12,8 @@ const modules = {
   runner_protocol: { name: 'hackwaly/moonhub_runner_protocol', directory: 'moonhub_runner_protocol' },
 };
 
-function packageGraph(directory) {
-  const graph = JSON.parse(execFileSync('moon', ['tree', '--package', '--json'], {
+function packageGraph(directory, target = 'native') {
+  const graph = JSON.parse(execFileSync('moon', ['tree', '--package', '--json', '--target', target], {
     cwd: path.join(root, directory),
     encoding: 'utf8',
     maxBuffer: 10 * 1024 * 1024,
@@ -100,6 +100,7 @@ const packageRules = {
       ],
       'web/api/common': ['domain'],
       'web/mcp': [
+        'diff/protocol',
         'domain', 'database', 'identity', 'repository', 'ssh', 'gitops', 'collaboration', 'pipeline',
         'pipeline/runtime', 'attachments', 'web/dto', 'web/commands', 'web/context',
       ],
@@ -116,7 +117,7 @@ const packageRules = {
       ],
       'web/ui': ['diff/protocol', 'gitops', 'domain', 'identity', 'repository', 'collaboration', 'web/assets', 'web/spa'],
       'web/spa': [],
-      'web/client': ['web/spa'],
+      'web/client': ['web/spa', 'domain', 'diff/protocol'],
       'web/views/notifications': ['collaboration', 'domain', 'web/context', 'web/ui'],
       'web/views/attachments': ['attachments', 'domain', 'repository', 'web/context', 'web/ui'],
       'web/views/auth': ['domain', 'database', 'identity', 'web/context', 'web/ui'],
@@ -128,6 +129,7 @@ const packageRules = {
       ],
       'web/views/issues': ['domain', 'identity', 'repository', 'collaboration', 'web/assets', 'web/context', 'web/ui'],
       'web/views/merge_requests': [
+        'diff/protocol',
         'domain', 'gitops', 'identity', 'repository', 'collaboration', 'pipeline/runtime', 'web/assets', 'web/context', 'web/ui',
       ],
       'web/views/settings': ['domain', 'identity', 'mail', 'repository', 'web/assets', 'web/context', 'web/ui'],
@@ -231,6 +233,19 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
         target.rel.startsWith('web/views/') && from !== target.rel) {
       failures.push(`${from} must not depend on sibling page package ${target.rel}`);
     }
+  }
+}
+
+// The native graph omits the browser client's JS-only edges.
+const browser = packageGraph(modules.server.directory, 'js');
+const client = browser.root.find(id => browser.nodes[id].rel === 'web/client');
+assert.ok(client !== undefined, 'Missing web/client in the JS package graph');
+for (const edge of browser.edges) {
+  if (edge.from !== client || !edge.kinds.includes('source')) continue;
+  const target = browser.nodes[edge.to];
+  if (Object.values(modules).some(module => module.name === target.module) &&
+      !packageRules.server.edges['web/client'].includes(target.rel)) {
+    failures.push(`web/client must not import ${target.module}/${target.rel}`);
   }
 }
 

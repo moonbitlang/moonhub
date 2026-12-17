@@ -282,7 +282,7 @@ fn manifest_page(
   object_mode : GitObjectMode,
 ) -> DiffManifest {
   let files = full.files
-  let start = (page - 1) * 100
+  let start = (page - 1) * @diff_protocol.FILES_PER_PAGE
   {
     protocol: @diff_protocol.protocol_version,
     engine: @diff_protocol.engine_version,
@@ -290,14 +290,14 @@ fn manifest_page(
     base_sha,
     head_sha,
     page,
-    has_more: files.length() > start + 100,
+    has_more: files.length() > start + @diff_protocol.FILES_PER_PAGE,
     total_files: Some(full.summary.total_files),
     summary: Some(full.summary),
     files: if start >= files.length() {
       []
     } else {
-      let end = if start + 100 < files.length() {
-        start + 100
+      let end = if start + @diff_protocol.FILES_PER_PAGE < files.length() {
+        start + @diff_protocol.FILES_PER_PAGE
       } else {
         files.length()
       }
@@ -358,7 +358,7 @@ pub async fn DiffExecutor::locate_anchor(
             anchor.base_sha,
             anchor.head_sha,
             full,
-            i / 100 + 1,
+            i / @diff_protocol.FILES_PER_PAGE + 1,
             RespectReplacements,
           ),
           file.id,

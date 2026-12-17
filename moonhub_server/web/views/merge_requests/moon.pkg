@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_shared/diff/protocol" @diff_protocol,
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_shared/domain",
   "hackwaly/moonhub_server/gitops",

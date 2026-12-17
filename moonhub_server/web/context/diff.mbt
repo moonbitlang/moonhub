@@ -78,10 +78,12 @@ pub fn diff_selection(
 
 ///|
 fn diff_context_lines(value : String?) -> Int32 raise {
-  let count = @string.parse_int(value.unwrap_or("3")) catch {
+  let count = @string.parse_int(
+    value.unwrap_or(@diff_protocol.context_lines.to_string()),
+  ) catch {
     _ => raise @domain.BadRequest(message="invalid context lines")
   }
-  guard count >= 0 && count <= 20000 else {
+  guard count >= 0 && count <= @diff_protocol.line_limit else {
     raise @domain.BadRequest(message="invalid context lines")
   }
   count

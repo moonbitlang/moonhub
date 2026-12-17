@@ -127,6 +127,18 @@ test "expanded context retains source coordinates and default semantic options" 
       options: @protocol.Options::new(context_lines=context),
     }).document.unwrap()
   }
+  assert_eq(calculate(0).sections[0].hunks[0].rows.length(), 1)
+  assert_true(
+    @compute.compute({
+      protocol: @protocol.protocol_version,
+      old_path: "a.txt",
+      new_path: "a.txt",
+      old_source: Some(old),
+      new_source: Some(new),
+      options: @protocol.Options::new(context_lines=20001),
+    }).document
+    is None,
+  )
   let compact = calculate(3)
   let expanded = calculate(23)
   let full = calculate(20000)
@@ -137,7 +149,9 @@ test "expanded context retains source coordinates and default semantic options" 
   let defaults = @protocol.Options::new()
   assert_eq(defaults.mode, "lexical")
   assert_true(defaults.ignore_comments && defaults.ignore_tests)
-  assert_eq(defaults.context_lines.unwrap_or(3), 3)
+  assert_true(defaults.context_lines is None)
+  assert_eq(@protocol.context_lines, 3)
+  assert_true(@protocol.Options::new(context_lines=3) == defaults)
   let legacy : @protocol.Options = @json.from_json({
     "mode": "lexical",
     "ignore_comments": true,

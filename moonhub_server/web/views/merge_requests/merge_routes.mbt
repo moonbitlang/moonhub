@@ -207,7 +207,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let page = @string.parse_int(form.get("page").unwrap_or("1")) catch {
       _ => raise @domain.BadRequest(message="invalid diff page")
     }
-    let context = @string.parse_int(form.get("context_lines").unwrap_or("3")) catch {
+    let context = @string.parse_int(
+      form
+      .get("context_lines")
+      .unwrap_or(@diff_protocol.context_lines.to_string()),
+    ) catch {
       _ => raise @domain.BadRequest(message="invalid context lines")
     }
     let options = @gitops.diff_options(
@@ -734,7 +738,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               if edit_mode == "inline" {
                 recovery_location = Some(
                   view_url +
-                  "&mode=\{options.mode}&ignore_comments=\{options.ignore_comments}&ignore_tests=\{options.ignore_tests}&context_lines=\{options.context_lines.unwrap_or(3)}",
+                  "&mode=\{options.mode}&ignore_comments=\{options.ignore_comments}&ignore_tests=\{options.ignore_tests}&context_lines=\{options.context_lines.unwrap_or(@diff_protocol.context_lines)}",
                 )
               }
               structured_view = Some(

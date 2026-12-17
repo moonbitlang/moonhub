@@ -147,8 +147,9 @@ fn section(
 pub fn compute(request : @protocol.Request) -> @protocol.Response {
   let error = if request.protocol != @protocol.protocol_version {
     Some("unsupported diff protocol")
-  } else if request.options.context_lines.unwrap_or(3) < 0 ||
-    request.options.context_lines.unwrap_or(3) > @protocol.line_limit {
+  } else if request.options.context_lines.unwrap_or(@protocol.context_lines) < 0 ||
+    request.options.context_lines.unwrap_or(@protocol.context_lines) >
+    @protocol.line_limit {
     Some("invalid context lines")
   } else if !["lexical", "ast", "line"].contains(request.options.mode) {
     Some("unsupported diff mode")
@@ -177,7 +178,9 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
       mode="line",
       ignore_comments=false,
       ignore_tests=false,
-      context_lines=request.options.context_lines.unwrap_or(3),
+      context_lines=request.options.context_lines.unwrap_or(
+        @protocol.context_lines,
+      ),
     )
   }
   let (document, status, ignore_reason) = if syntax {
@@ -187,7 +190,7 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
       old_name=request.old_path,
       new_name=request.new_path,
       options=@mbtdiff.DiffOptions(
-        context_lines=options.context_lines.unwrap_or(3),
+        context_lines=options.context_lines.unwrap_or(@protocol.context_lines),
         graph_limit=@protocol.graph_limit,
         ignore_comments=options.ignore_comments,
         ignore_tests=options.ignore_tests,
@@ -211,7 +214,7 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
         document: @linediff.line_diff(
           old=left.lines[:],
           new=right.lines[:],
-          context=options.context_lines.unwrap_or(3),
+          context=options.context_lines.unwrap_or(@protocol.context_lines),
         ),
         fallbacks: [],
       }),

@@ -39,13 +39,13 @@ pub async fn validate_diff_anchor(
   guard (side == "old" || side == "new") &&
     start_line > 0L &&
     end_line >= start_line &&
-    end_line - start_line < 100L &&
+    end_line - start_line < @diff_protocol.MAX_INLINE_LINES.to_int64() &&
     end_line <= 1000000000L &&
     !path.is_empty() &&
     path.length() <= 4096 &&
     !path.contains("\u{0000}") else {
     raise @domain.BadRequest(
-      message="select 1–100 consecutive lines on one diff side",
+      message="select 1–\{@diff_protocol.MAX_INLINE_LINES} consecutive lines on one diff side",
     )
   }
   let comparison = revision_comparison(git_dir, revision, commit)
@@ -100,7 +100,7 @@ pub async fn validate_diff_anchor(
     "--no-ext-diff",
     "--no-textconv",
     "--find-renames",
-    "--unified=3",
+    "--unified=\{@diff_protocol.context_lines}",
     comparison.base_sha,
     comparison.head_sha,
     "--",
