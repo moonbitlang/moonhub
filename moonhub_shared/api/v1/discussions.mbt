@@ -192,3 +192,22 @@ pub(all) struct InlineComment {
   ignore_tests : Bool?
   context_lines : Count?
 }
+
+///|
+pub impl WriteRequest for InlineComment with fn fields() {
+  [
+    "version", "body", "commit", "path", "side", "start_line", "end_line", "document_id",
+    "file_id", "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests",
+    "context_lines",
+  ]
+}
+
+///|
+pub impl WriteRequest for DiscussionReply with fn fields() {
+  ["discussion", "body"]
+}
+
+///|
+pub impl WriteRequest for ChangeDiscussionState with fn fields() {
+  ["discussion", "state_version"]
+}

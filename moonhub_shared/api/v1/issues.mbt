@@ -64,3 +64,18 @@ pub(all) struct EditIssue {
 pub(all) struct IssueComment {
   body : String
 }
+
+///|
+pub impl WriteRequest for CreateIssue with fn fields() {
+  ["title", "description", "assignee"]
+}
+
+///|
+pub impl WriteRequest for EditIssue with fn fields() {
+  ["edit_version", "title", "description", "assignee"]
+}
+
+///|
+pub impl WriteRequest for IssueComment with fn fields() {
+  ["body"]
+}

@@ -100,3 +100,8 @@ pub(all) struct RepositoryResponse {
   default_branch : Nullable[String]
   clone_url : Nullable[String]
 }
+
+///|
+pub impl WriteRequest for CreateRepositoryRequest with fn fields() {
+  ["owner", "name", "visibility"]
+}

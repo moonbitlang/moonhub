@@ -2,6 +2,8 @@
 package "hackwaly/moonhub_shared/domain"
 
 // Values
+pub const MAX_RELEASE_BODY_BYTES : Int32 = 65536
+
 pub const PUBLIC_ASSETS_OWNER : String = "assets"
 
 pub let email_delivery_error_message : String
