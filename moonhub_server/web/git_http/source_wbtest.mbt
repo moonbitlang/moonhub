@@ -108,6 +108,38 @@ async test "CI Git fetch retrieves the pinned MR commit with an attempt-scoped c
       "-C", checkout, "cat-file", "-e", base,
     ])
     assert_true(code != 0)
+    let (head_refs, advertised) = @http.get(url + advertisement, headers={
+      "Authorization": auth,
+      "X-MoonHub-Source-Commit": head,
+    })
+    assert_eq(head_refs.code, 200, msg=advertised.text())
+    assert_true(advertised.text().contains(head))
+    assert_false(advertised.text().contains(sha))
+    assert_eq(
+      @process.run("git", ["-C", checkout, "checkout", "--detach", "FETCH_HEAD"]),
+      0,
+    )
+    let (head_code, head_output) = @process.collect_output_merged(
+      "git",
+      ["-C", checkout, "fetch", "--depth=1", "--no-tags", url, head],
+      extra_env={
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "http.extraHeader",
+        "GIT_CONFIG_VALUE_0": "Authorization: " + auth,
+        "GIT_CONFIG_KEY_1": "http.extraHeader",
+        "GIT_CONFIG_VALUE_1": "X-MoonHub-Source-Commit: " + head,
+      },
+    )
+    assert_eq(head_code, 0, msg=head_output.text())
+    assert_eq(
+      @gitops.merge_git(checkout + "/.git", ["rev-parse", "FETCH_HEAD"]).trim(),
+      head[:],
+    )
+    let (other_commit, _) = @http.get(url + advertisement, headers={
+      "Authorization": auth,
+      "X-MoonHub-Source-Commit": base,
+    })
+    assert_eq(other_commit.code, 403)
     ignore(
       c.complete(id, attempt, {
         version: 1,

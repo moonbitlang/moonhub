@@ -1,7 +1,12 @@
 ///|
 // The Git view shares the repository's object store. Keep negotiation scoped
-// to its pinned commit, including the client's reported shallow boundaries.
-fn check_source_request(packet : Bytes, sha : String) -> Unit raise {
+// to its pinned commit. A previous checkout of the other authorized PR
+// commit can still be present in the client's shallow boundaries.
+fn check_source_request(
+  packet : Bytes,
+  sha : String,
+  other_commit : String?,
+) -> Unit raise {
   let mut offset = 0
   while offset < packet.length() {
     guard offset + 4 <= packet.length() else {
@@ -27,7 +32,8 @@ fn check_source_request(packet : Bytes, sha : String) -> Unit raise {
     let fields = line.split(" ").collect()
     let valid = match fields {
       ["want", oid, ..] => oid == sha
-      ["have" | "shallow", oid] => oid == sha
+      ["have", oid] => oid == sha
+      ["shallow", oid] => oid == sha || other_commit == Some(oid.to_owned())
       ["deepen", depth] => depth == "1"
       ["done"] => true
       _ => false
@@ -76,14 +82,21 @@ async fn serve_source_git(
       }
     }
     let token = source_git_token(req)
+    let requested_commit = match
+      req.headers.get_all("x-moonhub-source-commit") {
+      [] => None
+      [commit] if commit.length() == 40 => Some(commit.to_owned())
+      _ => raise @domain.BadRequest(message="invalid source commit")
+    }
     guard reads.try_acquire() else { raise TransferCapacity }
     defer reads.release()
     @async.with_timeout(
       180000,
       () => {
-        coordinator.with_source_git(root, id, token, repo, (
+        coordinator.with_source_git(root, id, token, repo, requested_commit, (
           dir,
           sha,
+          other_commit,
           env,
           recheck,
         ) => {
@@ -95,7 +108,11 @@ async fn serve_source_git(
             None
           } else {
             let input = spool_request(req, scratch, UploadPack)
-            check_source_request(@fs.read_file(input).binary(), sha)
+            check_source_request(
+              @fs.read_file(input).binary(),
+              sha,
+              other_commit,
+            )
             Some(input)
           }
           recheck()

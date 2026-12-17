@@ -186,6 +186,25 @@ test('shallow checkout reports the source grant error only when it needs the gra
   assert.equal((await checkout({ 'fetch-depth': '0' })).code, 0);
 });
 
+test('a pull request can explicitly check out its captured head SHA', async t => {
+  const { config } = await fixture(t);
+  const head = 'c'.repeat(40);
+  const runtime = new ActionRuntime({ ...config, attempt_id: '1', dispatch_context: true,
+    context: { event_name: 'pull_request', ref: 'refs/pull/42/merge' },
+    event: { pull_request: { head: { sha: head, repo: { full_name: config.repository } } } } });
+  runtime.sourceToken = 'e'.repeat(64);
+  const action = { repository: 'actions/checkout', directory: config.temp };
+  const metadata = { runs: { using: 'node24', main: 'checkout.cjs' } };
+  await fs.writeFile(path.join(config.temp, 'checkout.cjs'), '');
+  runtime.process = async (_, __, env) => {
+    assert.equal(env.INPUT_REF, head);
+    assert.equal(env.GITHUB_SHA, config.sha);
+    assert.equal(env.GIT_CONFIG_VALUE_3, `X-MoonHub-Source-Commit: ${head}`);
+    return 0;
+  };
+  assert.equal((await runtime.javascript(action, metadata, { ref: head }, {}, runtime.context(), {}, 'main')).code, 0);
+});
+
 test('Git push credentials are URL scoped and invocation files disappear after success and failure', async t => {
   const { config } = await fixture(t);
   const runtime = new ActionRuntime({ ...config, api_permissions: 3 });

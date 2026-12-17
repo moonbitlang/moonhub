@@ -281,7 +281,9 @@ export class ActionRuntime {
   }
   async javascript(action, value, inputs, supplied, context, saved, phase) {
     let source;
-    const checkout = action.repository.toLowerCase() === 'actions/checkout';
+    let sourceCommit = this.config.sha;
+    const repositoryName = action.repository.toLowerCase();
+    const checkout = repositoryName === 'actions/checkout';
     const lfs = checkout && inputs.lfs?.trim().toUpperCase() === 'TRUE';
     if (lfs && phase === 'main' && !this.dependency) throw new Error('Git LFS checkout requires authorized MoonHub source access');
     const managedCheckout = checkout && phase === 'main';
@@ -298,11 +300,15 @@ export class ActionRuntime {
       if (managedCheckout && !primary && !this.dependency) throw new Error('Secondary checkout requires a repository grant');
       if (primary) {
         const original = this.config.context?.ref || '';
-        if (inputs.ref && ![this.config.sha, original, original.replace(/^refs\/heads\//, ''), original.replace(/^refs\/tags\//, '')].includes(inputs.ref)) throw new Error('Primary checkout must retain the run commit');
+        const head = this.event.pull_request?.head;
+        const checkoutHead = this.config.context?.event_name === 'pull_request' &&
+          head?.repo?.full_name === this.config.repository && /^[a-f0-9]{40}$/.test(head.sha) && inputs.ref === head.sha;
+        if (checkoutHead) sourceCommit = head.sha;
+        if (inputs.ref && ![sourceCommit, original, original.replace(/^refs\/heads\//, ''), original.replace(/^refs\/tags\//, '')].includes(inputs.ref)) throw new Error('Primary checkout must retain the run commit or its captured pull request head');
         // An empty ref lets upstream checkout use both the captured branch and
         // GITHUB_SHA. A SHA-only input deliberately checks out a detached HEAD.
         const bundledTag = original.startsWith('refs/tags/') && (lfs || inputs['fetch-depth'] === '0');
-        inputs.ref = inputs.ref === this.config.sha || !original || bundledTag ? this.config.sha : '';
+        inputs.ref = inputs.ref === sourceCommit || !original || bundledTag ? sourceCommit : '';
       } else {
         inputs.path = inputs.path?.trim();
         if (!inputs.ref || !validRelative(inputs.path)) throw new Error('Secondary checkout requires an explicit granted ref and separate path');
@@ -322,7 +328,7 @@ export class ActionRuntime {
       }
       if (phase === 'main' && (lfs || !primary || inputs['fetch-depth'] === '0')) {
         if (!this.dependency) throw new Error('This checkout requires MoonHub dependency access');
-        source = await this.dependency.source(repository, primary ? this.config.sha : inputs.ref, inputs['fetch-depth'] === '0', this.baseEnv, lfs);
+        source = await this.dependency.source(repository, primary ? sourceCommit : inputs.ref, inputs['fetch-depth'] === '0', this.baseEnv, lfs);
         if (!primary) inputs.ref = source.sha;
       }
     }
@@ -345,6 +351,7 @@ export class ActionRuntime {
       gitSetting(env, `url.${target}.insteadOf`, origin);
       gitSetting(env, `http.${target}.extraheader`, '');
       gitSetting(env, `http.${target}.extraheader`, `Authorization: Basic ${Buffer.from(`x-access-token:${this.sourceToken}`).toString('base64')}`);
+      if (sourceCommit !== this.config.sha) gitSetting(env, `http.${target}.extraheader`, `X-MoonHub-Source-Commit: ${sourceCommit}`);
       gitSetting(env, 'http.followRedirects', 'false');
       gitSetting(env, 'protocol.version', '0');
     }

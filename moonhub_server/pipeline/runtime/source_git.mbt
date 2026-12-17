@@ -38,12 +38,26 @@ pub async fn Coordinator::source_runtime(
 }
 
 ///|
+async fn source_pull_request_head(
+  tx : @database.DbReadSnapshot,
+  run_id : Int64,
+) -> String? {
+  tx
+  .query_opt(
+    "SELECT v.source_sha FROM pipeline_run r JOIN merge_check c ON c.id=r.merge_check_id JOIN merge_revision v ON v.merge_request_id=c.merge_request_id AND v.version=c.version WHERE r.id=?",
+    params=[run_id],
+  )
+  .map(row => row.get_name("source_sha"))
+}
+
+///|
 async fn Coordinator::source_git_snapshot(
   self : Coordinator,
   id : Int64,
   token : String,
   repo : @domain.RepoId,
-) -> (Int64, String, String) {
+  requested_commit : String?,
+) -> (Int64, String, String, String?) {
   check_token(token)
   self.pool.with_client(client => {
     client.with_read_snapshot(tx => {
@@ -76,13 +90,29 @@ async fn Coordinator::source_git_snapshot(
         @json.from_json(@json.parse(text))
       })
       let tag = run_event_ref(saved, "")
+      let pr_head = if saved is Some({ event_name: "pull_request", .. }) {
+        source_pull_request_head(tx, attempt.run_id)
+      } else {
+        None
+      }
+      let sha = requested_commit.unwrap_or(attempt.commit_sha)
+      guard sha == attempt.commit_sha || pr_head == Some(sha) else {
+        raise @domain.Forbidden(
+          message="Git source is outside the authorized snapshot",
+        )
+      }
       (
         attempt.repository_id,
-        attempt.commit_sha,
+        sha,
         if tag.has_prefix("refs/tags/") {
           tag
         } else {
           ""
+        },
+        if sha == attempt.commit_sha {
+          pr_head
+        } else {
+          Some(attempt.commit_sha)
         },
       )
     })
@@ -98,14 +128,23 @@ pub async fn Coordinator::with_source_git(
   id : Int64,
   token : String,
   repo : @domain.RepoId,
-  use_view : async (String, String, Map[String, String], async () -> Unit) -> Unit,
+  requested_commit : String?,
+  use_view : async (
+    String,
+    String,
+    String?,
+    Map[String, String],
+    async () -> Unit,
+  ) -> Unit,
 ) -> Unit {
-  let (repository_id, sha, tag) = self.source_git_snapshot(id, token, repo)
+  let snapshot = self.source_git_snapshot(id, token, repo, requested_commit)
+  let (repository_id, sha, tag, other_commit) = snapshot
   guard @gitops.valid_commit_sha(sha) else {
     raise @domain.BadRequest(message="invalid source commit")
   }
   let check = () => {
-    guard self.source_git_snapshot(id, token, repo) == (repository_id, sha, tag) else {
+    guard self.source_git_snapshot(id, token, repo, requested_commit) ==
+      snapshot else {
       raise @domain.Forbidden(message="Git source changed")
     }
   }
@@ -132,5 +171,5 @@ pub async fn Coordinator::with_source_git(
     )
   }
   check()
-  use_view(view, sha, env, check)
+  use_view(view, sha, other_commit, env, check)
 }

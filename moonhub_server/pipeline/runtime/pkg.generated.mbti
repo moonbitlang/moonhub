@@ -194,7 +194,7 @@ pub async fn Coordinator::stream_source_archive(Self, String, Int64, String, asy
 pub async fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot
 pub async fn Coordinator::update_step(Self, Int64, String, @protocol.StepRequest) -> @protocol.LeaseState
-pub async fn Coordinator::with_source_git(Self, String, Int64, String, @domain.RepoId, async (String, String, Map[String, String], async () -> Unit) -> Unit) -> Unit
+pub async fn Coordinator::with_source_git(Self, String, Int64, String, @domain.RepoId, String?, async (String, String, String?, Map[String, String], async () -> Unit) -> Unit) -> Unit
 pub async fn Coordinator::write_check_run(Self, String, @domain.RepoId, CheckRunWrite, id? : Int64) -> CheckRun
 pub async fn Coordinator::write_report(Self, Int64, String, @protocol.ReportRequest) -> @protocol.LeaseState
 

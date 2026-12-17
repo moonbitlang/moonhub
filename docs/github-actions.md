@@ -75,6 +75,9 @@ attempt-scoped, read-only credential authorizes the fetch while the execution
 and lease are live. The runner configures Git authentication for the checkout
 process and disables credential persistence. The default source is one commit
 even when a positive `fetch-depth` greater than one is specified.
+For `pull_request` runs, `ref: ${{ github.event.pull_request.head.sha }}`
+selects the source commit captured for the merge check. The default checkout
+and `github.sha` continue to use the synthetic merge commit.
 
 Git builds the pack on the server and streams it to the runner. The transfer
 shares Git HTTP's read concurrency limit and is limited to 64 MiB. The runner
@@ -117,7 +120,7 @@ credentials still fence execution as a lost runner.
 The default remains shallow. A v17 `fetch-depth: 0` checkout includes the saved
 commit's complete ancestors and ancestral tags within the source budgets. An
 explicit repository/ref grant permits a second private MoonHub checkout into a
-separate path. The primary checkout always retains the run SHA. Authorized
+separate path. Authorized
 `contents: write` jobs can push through the HTTPS Git endpoint; temporary job
 credentials are removed after invocations and checkout disables persistence.
 See [source access](source-access.md) for configuration, limits and examples.

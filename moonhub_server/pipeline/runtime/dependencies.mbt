@@ -313,15 +313,16 @@ async fn Coordinator::dependency_scope(
           )
         }
         if target == row.owner_name + "/" + row.repo_name {
-          guard reference == row.commit_sha else {
+          guard reference == row.commit_sha ||
+            source_pull_request_head(tx.reader(), row.run_id) == Some(reference) else {
             raise @domain.Forbidden(
-              message="primary checkout must retain the run commit",
+              message="primary checkout must retain the run commit or its captured pull request head",
             )
           }
           return {
             run_id: run,
             grant_id: 0L,
-            sha: row.commit_sha,
+            sha: reference,
             credential: None,
             repository_id: Some(row.repository_id),
           }

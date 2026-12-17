@@ -68,8 +68,9 @@ jobs:
           path: vendor/dependency
 ```
 
-The primary checkout stays at the captured run SHA. Full-history export includes
-its complete ancestor graph and tags whose commits are ancestors of that SHA.
+The primary checkout uses the captured run SHA by default. A `pull_request`
+workflow can explicitly select its captured head SHA. Full-history export
+includes the selected commit's ancestors and their tags.
 Default checkout fetches one commit via Git Smart HTTP with an attempt-scoped
 credential. Full history, LFS and separately granted sources use the dependency
 service. Secondary checkout requires a separate
@@ -86,8 +87,8 @@ limit diagnostic. Submodules do not inherit these grants.
 
 Install Git LFS on the coordinator and runner. Update both together, then use
 upstream `actions/checkout` with `with: {lfs: true}` and `contents: read`.
-The attempt can access the main repository at the run's SHA and secondary
-repositories at their exact authorized snapshots from the checkout above.
+The attempt can access the main repository at the checkout SHA described above
+and secondary repositories at their exact authorized snapshots.
 Git history may contain pointers for other commits. The LFS transfer covers
 objects referenced by the commit being checked out. Leaving `lfs` disabled
 keeps pointer files in the workspace.
