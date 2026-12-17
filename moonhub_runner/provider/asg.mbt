@@ -47,11 +47,35 @@ fn valid_cloud_name(value : String) -> Bool {
 }
 
 ///|
+fn aws_error_code(output : String) -> String? {
+  for line in output.split("\n") {
+    let line = line.trim().to_owned()
+    let line = match line.strip_prefix("aws: [ERROR]: ") {
+      Some(message) => message.to_owned()
+      None => line
+    }
+    if line.strip_prefix("An error occurred (") is Some(details) &&
+      details.to_owned().split_once(") when calling the ") is Some((code, _)) &&
+      !code.is_empty() &&
+      code.length() <= 80 &&
+      code
+      .iter()
+      .all(c => {
+        c.is_ascii_alphabetic() || c.is_ascii_digit() || c == '.' || c == '_'
+      }) {
+      return Some(code.to_owned())
+    }
+  }
+  None
+}
+
+///|
 async fn aws_request(
   options : ManagedOptions,
   args : Array[String],
   body~ : Json? = None,
 ) -> Json {
+  let operation = args[0] + " " + args[1]
   let args = args.copy()
   args.append([
     "--region",
@@ -77,8 +101,10 @@ async fn aws_request(
   defer (@fs.remove(path) catch { _ => () })
   @async.with_timeout(25000, () => {
     let (code, output) = @process.collect_output_merged(options.aws, args)
-    // Never echo AWS output: SSM values and user data may contain credentials.
+    // Log only the API error code. SSM values and user data can contain credentials.
     guard code == 0 else {
+      let reason = aws_error_code(output.text()).unwrap_or("no AWS error code")
+      println("runner: aws \{operation} failed (exit \{code}, \{reason})")
       raise InvalidConfiguration(
         "AWS request failed; inspect AWS permissions and resource configuration.",
       )

@@ -53,6 +53,29 @@ test "backend schema exposes only locally allowed instance types and purchase po
 }
 
 ///|
+test "ASG AWS diagnostics retain only the API error code" {
+  assert_eq(
+    aws_error_code(
+      "\naws: [ERROR]: An error occurred (AccessDenied) when calling the UpdateAutoScalingGroup operation: sensitive details\n",
+    ),
+    Some("AccessDenied"),
+  )
+  assert_eq(
+    aws_error_code(
+      "An error occurred (Client.UnauthorizedOperation) when calling the RunInstances operation: sensitive details",
+    ),
+    Some("Client.UnauthorizedOperation"),
+  )
+  assert_eq(aws_error_code("aws: [ERROR]: an endpoint URL"), None)
+  assert_eq(
+    aws_error_code(
+      "An error occurred (unexpected value) when calling the operation",
+    ),
+    None,
+  )
+}
+
+///|
 test "ASG capacity counts busy tasks and queued jobs, respects cap and pause" {
   let options = managed_test_options()
   let config = config_defaults(options)

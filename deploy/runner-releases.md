@@ -81,10 +81,12 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    manifests, EC2 image, template and instance reads, ASG reads, and
    `ec2:CreateLaunchTemplateVersion` on the configured templates. The ASG
    controllers retain their existing update and launch permissions. Ensure
-   their `ec2:RunInstances` AMI grants accept the account-owned, per-pool
-   `MoonHubRunnerPool`-tagged release images. A policy pinned only to today's AMI
-   would prevent the controller from applying the next release. Keep the
-   existing scoped subnet, instance, volume and PassRole conditions. The
+   their `ec2:RunInstances` AMI grants use `arn:aws:ec2:REGION::image/ami-*`
+   with `ec2:Owner` set to the release account, `ec2:Public` set to `false`,
+   and `ec2:ResourceTag/MoonHubRunnerPool` set to the allowed pool. EC2
+   evaluates AMI resource ARNs with an empty account segment when Auto
+   Scaling validates a launch template update. Keep the existing scoped
+   subnet, instance, volume and PassRole conditions. The
    GitHub deployment role continues to invoke only the existing MoonHub SSM
    document on the Web instance.
 5. In GitHub `production`, set `AWS_RUNNER_IMAGE_ROLE_ARN` and
