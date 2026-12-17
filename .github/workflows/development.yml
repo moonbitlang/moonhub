@@ -67,9 +67,14 @@ jobs:
         run: |
           moon -C moonhub build --target wasm --strip --deny-warn cmd/moonhub
           moon -C moonhub test --target wasm --strip --deny-warn -p hackwaly/moonhub/cli
-          moon -C moonhub_shared test --target wasm --strip --deny-warn api/v1 dispatch domain diff/protocol
           moon -C moonhub_runner_protocol test --target wasm --strip --deny-warn pipeline/environment
           node scripts/cli-wasm-smoke.cjs
+      - name: Test Shared across targets
+        run: |
+          moon -C moonhub_shared test --target wasm --strip --deny-warn api/v1 dispatch domain diff/protocol
+          moon -C moonhub_shared test --target wasm-gc --strip --deny-warn api/v1 dispatch domain diff/protocol
+          moon -C moonhub_shared test --target js --strip --deny-warn api/v1 dispatch domain diff/protocol
+          moon -C moonhub_shared test --target native --strip --deny-warn api/v1 dispatch domain diff/protocol
       - name: Build browser assets for Web tests
         run: |
           npm ci --prefix js --no-audit --no-fund

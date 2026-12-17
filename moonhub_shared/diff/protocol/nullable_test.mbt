@@ -7,3 +7,17 @@ test "decode unavailable document" {
   assert_eq(result.to_json(), raw)
   assert_eq(result.error, Some("unavailable"))
 }
+
+///|
+test "only default context is omitted from the wire" {
+  let defaults = @protocol.Options::new().to_json()
+  let wire =
+    #|{"mode":"lexical","ignore_comments":true,"ignore_tests":true}
+  assert_eq(defaults, @json.parse(wire))
+  assert_eq(@protocol.Options::new(context_lines=3).to_json(), defaults)
+  for n in [0, 20000] {
+    let options = @protocol.Options::new(context_lines=n)
+    let decoded : @protocol.Options = @json.from_json(options.to_json())
+    assert_eq(decoded.context_lines, Some(n))
+  }
+}
