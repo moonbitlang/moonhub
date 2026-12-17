@@ -20,7 +20,7 @@ async test "dispatch inputs files preserve scalar types and reject malformed or 
   @fs.write_file(
     file, "{\"version\":\"1.2.3\",\"release\":false,\"count\":2.5}",
   )
-  let values = read_dispatch_inputs(file)
+  let values = read_dispatch_inputs(file).to_map()
   assert_eq(values.get("version"), Some(Json("1.2.3")))
   assert_eq(values.get("release"), Some(Json(false)))
   assert_eq(values.get("count"), Some(Json(2.5)))

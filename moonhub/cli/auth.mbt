@@ -177,6 +177,8 @@ async fn run_auth(
   }
   let (server, token) = credentials(options, allow_http)
   let user = request(server, token, "/user", None, allow_http~)
+  let (user, account) : (Json, @v1.CurrentUserResponse) = checked_output(user)
+  guard !account.username.is_empty() else { raise InvalidResponse }
   if action == "login" {
     let path = credential_file()
     // Derive the parent without string trimming's character-set semantics.
@@ -209,13 +211,9 @@ async fn run_auth(
   if options.flags.get("json").unwrap_or(false) {
     println(user.stringify())
   } else {
-    match user {
-      { "username": String(username), "id": String(id), .. } =>
-        println(
-          "Signed in to \{server} as \{terminal_text(username)} (account ID \{terminal_text(id)}).",
-        )
-      _ => raise InvalidResponse
-    }
+    println(
+      "Signed in to \{server} as \{terminal_text(account.username)} (account ID \{account.id.0}).",
+    )
     if action == "login" {
       println(
         "Credentials saved to \{credential_file()} with private permissions.",

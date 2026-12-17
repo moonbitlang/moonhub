@@ -124,18 +124,14 @@ async fn run_repository(
       path = path + "&namespace=" + escape(owner)
     }
     let result = request(server, token, path, None, allow_http~)
+    let page : @v1.PageResponse[String] = decode_response(result)
     if options.flags.get("json").unwrap_or(false) {
       println(result.stringify())
     } else {
-      guard result
-        is { "items": Array(items), "has_more": True | False as more, .. } else {
-        raise InvalidResponse
-      }
-      for item in items {
-        guard item is String(name) else { raise InvalidResponse }
+      for name in page.items {
         println(terminal_text(name))
       }
-      if more is True {
+      if page.has_more {
         println("More results available. Use --page to continue.")
       }
     }
@@ -151,45 +147,41 @@ async fn run_repository(
     run_repository_content(action, path, options, server, token, allow_http~)
     return 0
   }
-  let mut result = if create {
-    let visibility = required(options, "visibility")
-    guard visibility == "private" || visibility == "public" else {
-      raise Invalid("--visibility must be private or public")
+  let result = if create {
+    let visibility : @v1.RepositoryVisibility = @json.from_json(
+      Json::string(required(options, "visibility")),
+    ) catch {
+      _ => raise Invalid("--visibility must be private or public")
     }
-    request(
-      server,
-      token,
-      "/repos",
-      Some({ "owner": repo.owner, "name": repo.name, "visibility": visibility }),
-      allow_http~,
-    )
+    let input : @v1.CreateRepositoryRequest = {
+      owner: repo.owner,
+      name: repo.name,
+      visibility: Some(visibility),
+    }
+    request(server, token, "/repos", Some(ToJson::to_json(input)), allow_http~)
   } else {
     request(server, token, path, None, allow_http~)
   }
+  let mut observed : (Json, @v1.RepositoryResponse) = checked_output(result)
   if create {
     // Retain the last observed state if the polling deadline expires.
     ignore(
       @async.with_timeout_opt(30000, () => {
-        while result is { "state": String("pending" | "running"), .. } {
+        while observed.1.state is (Pending | Running) {
           @async.sleep(1000)
-          result = request(server, token, path, None, allow_http~)
+          let result = request(server, token, path, None, allow_http~)
+          observed = checked_output(result)
         }
       }),
     )
   }
-  guard result
-    is {
-      "state": String("ready" | "pending" | "running" | "failed" as state),
-      ..
-    } else {
-    raise InvalidResponse
-  }
+  let (result, details) = observed
   if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else {
-    render_repository(result, server, repo, state, create)
+    render_repository(details, server, repo, create)
   }
-  if create && state == "failed" {
+  if create && details.state is Failed {
     1
   } else {
     0
@@ -204,33 +196,26 @@ fn shell_argument(value : String) -> String {
 
 ///|
 fn render_repository(
-  json : Json,
+  details : @v1.RepositoryResponse,
   server : String,
   repo : @domain.RepoId,
-  state : String,
   create : Bool,
-) -> Unit raise CliError {
-  guard json
-    is { "full_name": String(full_name), "visibility": String(visibility), .. } else {
-    raise InvalidResponse
-  }
-  let name = terminal_text(full_name)
-  let visibility = terminal_text(visibility)
-  if create && state == "ready" {
+) -> Unit {
+  let name = terminal_text(details.full_name)
+  let visibility = details.visibility.to_string()
+  if create && details.state is Ready {
     println("Created \{name} (\{visibility}).")
   } else {
-    println("\{name}\t\{visibility}\t\{state}")
+    println("\{name}\t\{visibility}\t\{details.state.to_string()}")
   }
-  let branch = match json {
-    { "default_branch": String(branch), .. } => Some(terminal_text(branch))
-    _ => None
-  }
+  let branch = details.default_branch.0.map(value => terminal_text(value))
   if branch is Some(branch) {
     println("Default branch: \{branch}")
   }
-  let clone_url = match json {
-    { "clone_url": String(url), .. } => Some(terminal_text(url))
-    _ => None
+  let clone_url = details.clone_url.0.map(value => terminal_text(value))
+  if details.state is Transferring {
+    println("Repository transfer in progress.")
+    return
   }
   match clone_url {
     Some(url) => println("Clone URL: \{url}")
@@ -239,8 +224,8 @@ fn render_repository(
         "Clone URL unavailable: a site administrator must configure the SSH address.",
       )
   }
-  match state {
-    "ready" if create && clone_url is Some(url) => {
+  match details.state {
+    Ready if create && clone_url is Some(url) => {
       let refspec = branch
         .map(branch => "HEAD:refs/heads/" + branch)
         .unwrap_or("HEAD")
@@ -248,12 +233,12 @@ fn render_repository(
         "Next:\n  git remote add origin \{shell_argument(url)}\n  git push -u origin \{shell_argument(refspec)}",
       )
     }
-    "ready" => ()
-    "failed" =>
+    Ready | Transferring => ()
+    Failed =>
       println(
         "Creation failed. Retry or discard it at \{server}/\{repo.owner}/-/repositories/\{repo.name}/status",
       )
-    _ =>
+    Pending | Running =>
       println("Still provisioning. Check again with: moonhub repo view \{name}")
   }
 }

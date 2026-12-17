@@ -519,87 +519,113 @@ async fn run_mr(
       )
     }
     "inline-comment" => {
-      let fields : Map[String, Json] = {
-        "version": decimal(required(options, "version")),
-        "commit": option(options, "commit").unwrap_or(""),
-        "path": required(options, "path"),
-        "side": required(options, "side"),
-        "start_line": decimal(required(options, "start-line")),
-        "end_line": decimal(
-          option(options, "end-line").unwrap_or(required(options, "start-line")),
-        ),
-        "body": read_body(options),
+      let flag = fn(key) raise {
+        option(options, key).map(value => {
+          match value {
+            "true" => true
+            "false" => false
+            _ => raise Invalid("invalid diff boolean")
+          }
+        })
       }
-      for
-        key in [
-          "document-id", "file-id", "hunk-id", "diff-page", "mode", "ignore-comments",
-          "ignore-tests", "context-lines",
-        ] {
-        if option(options, key) is Some(value) {
-          fields.set(key.replace(old="-", new="_"), Json(value))
-        }
+      let input : @v1.InlineComment = {
+        version: contract_option(options, "version"),
+        commit: option(options, "commit"),
+        path: required(options, "path"),
+        side: required(options, "side"),
+        body: read_body(options),
+        start_line: contract_option(options, "start-line"),
+        end_line: option(options, "end-line").map(_ => {
+          contract_option(options, "end-line")
+        }),
+        document_id: option(options, "document-id"),
+        file_id: option(options, "file-id"),
+        hunk_id: option(options, "hunk-id"),
+        diff_page: option(options, "diff-page").map(_ => {
+          contract_option(options, "diff-page")
+        }),
+        mode: option(options, "mode"),
+        ignore_comments: flag("ignore-comments"),
+        ignore_tests: flag("ignore-tests"),
+        context_lines: option(options, "context-lines").map(_ => {
+          contract_option(options, "context-lines")
+        }),
       }
-      ("\{base}/mrs/\{id}/inline-comment", Some(Json(fields)))
+      ("\{base}/mrs/\{id}/inline-comment", Some(ToJson::to_json(input)))
     }
     "reply" =>
       (
         "\{base}/mrs/\{id}/reply",
-        Some({
-          "discussion": decimal(required(options, "discussion")),
-          "body": read_body(options),
-        }),
+        Some(
+          ToJson::to_json(@v1.DiscussionReply::{
+            discussion: contract_option(options, "discussion"),
+            body: read_body(options),
+          }),
+        ),
       )
     "resolve-discussion" | "reopen-discussion" =>
       (
         "\{base}/mrs/\{id}/\{action}",
-        Some({
-          "discussion": decimal(required(options, "discussion")),
-          "state_version": decimal(required(options, "state-version")),
-        }),
+        Some(
+          ToJson::to_json(@v1.ChangeDiscussionState::{
+            discussion: contract_option(options, "discussion"),
+            state_version: contract_option(options, "state-version"),
+          }),
+        ),
       )
     "edit" => {
-      let fields : Map[String, Json] = {
-        "edit_version": Json(decimal(required(options, "edit-version"))),
+      let input : @v1.MergeRequestEdit = {
+        edit_version: contract_option(options, "edit-version"),
+        title: option(options, "title"),
+        target: option(options, "target"),
+        description: if option(options, "body-file") is Some(_) {
+          Some(read_body(options))
+        } else {
+          None
+        },
       }
-      if option(options, "title") is Some(title) {
-        fields["title"] = Json(title)
-      }
-      if option(options, "body-file") is Some(_) {
-        fields["description"] = Json(read_body(options))
-      }
-      if option(options, "target") is Some(target) {
-        fields["target"] = Json(target)
-      }
-      ("\{base}/mrs/\{id}/edit", Some(Json::object(fields)))
+      ("\{base}/mrs/\{id}/edit", Some(ToJson::to_json(input)))
     }
     "delete-comment" | "restore-comment" =>
       (
         "\{base}/mrs/\{id}/\{action}",
-        Some({
-          "comment": decimal(required(options, "comment")),
-          "version": decimal(required(options, "version")),
-        }),
+        Some(
+          ToJson::to_json(@v1.ChangeComment::{
+            comment: contract_option(options, "comment"),
+            version: contract_option(options, "version"),
+          }),
+        ),
       )
-    "review" | "comment" =>
+    "comment" =>
       (
-        "\{base}/mrs/\{id}/\{action}",
-        Some({
-          "version": decimal(required(options, "version")),
-          "decision": if action == "comment" {
-            "comment"
-          } else {
-            required(options, "decision")
-          },
-          "body": read_body(options),
-        }),
+        "\{base}/mrs/\{id}/comment",
+        Some(
+          ToJson::to_json(@v1.MergeComment::{
+            version: contract_option(options, "version"),
+            body: read_body(options),
+          }),
+        ),
+      )
+    "review" =>
+      (
+        "\{base}/mrs/\{id}/review",
+        Some(
+          ToJson::to_json(@v1.ReviewRequest::{
+            version: contract_option(options, "version"),
+            decision: contract_option(options, "decision"),
+            body: Some(read_body(options)),
+          }),
+        ),
       )
     "request-review" =>
       (
         "\{base}/mrs/\{id}/request-review",
-        Some({
-          "version": decimal(required(options, "version")),
-          "reviewer": decimal(required(options, "reviewer")),
-        }),
+        Some(
+          ToJson::to_json(@v1.RequestReviewer::{
+            version: contract_option(options, "version"),
+            reviewer: contract_option(options, "reviewer"),
+          }),
+        ),
       )
     "queue" =>
       (
@@ -609,36 +635,133 @@ async fn run_mr(
     "dequeue" =>
       (
         "\{base}/mrs/\{id}/dequeue",
-        Some({ "queue_entry": decimal(required(options, "queue-entry")) }),
+        Some(
+          ToJson::to_json(@v1.DequeueMerge::{
+            queue_entry: contract_option(options, "queue-entry"),
+          }),
+        ),
       )
     "merge" | "jump-queue" => {
-      let fields : Map[String, Json] = {
-        "version": Json(decimal(required(options, "version"))),
+      let input : @v1.MergeRequestAction = {
+        version: contract_option(options, "version"),
+        edit_version: if option(options, "edit-version") is Some(_) {
+          Some(contract_option(options, "edit-version"))
+        } else {
+          None
+        },
       }
-      if option(options, "edit-version") is Some(expected) {
-        fields["edit_version"] = Json(decimal(expected))
-      }
-      ("\{base}/mrs/\{id}/\{action}", Some(Json(fields)))
+      ("\{base}/mrs/\{id}/\{action}", Some(ToJson::to_json(input)))
     }
     "approve-checks" =>
       (
         "\{base}/mrs/\{id}/\{action}",
-        Some({ "version": decimal(required(options, "version")) }),
+        Some(
+          ToJson::to_json(@v1.ApproveChecks::{
+            version: contract_option(options, "version"),
+          }),
+        ),
       )
     "close" | "reopen" | "draft" | "ready" =>
       (
         "\{base}/mrs/\{id}/\{action}",
-        Some({ "edit_version": decimal(required(options, "edit-version")) }),
+        Some(
+          ToJson::to_json(@v1.ChangeStatus::{
+            edit_version: contract_option(options, "edit-version"),
+          }),
+        ),
       )
     _ => raise Invalid("unsupported command")
   }
-  request_and_render(
-    server,
-    token,
-    path,
-    body,
-    allow_http~,
-    json=options.flags.get("json").unwrap_or(false),
-  )
+  let result = request(server, token, path, body, allow_http~)
+  let json = options.flags.get("json").unwrap_or(false)
+  match action {
+    "checks" => ignore((decode_response(result) : @v1.MergeChecksResponse))
+    "inline-comment" =>
+      ignore((decode_response(result) : @v1.DiscussionCreated))
+    "reply" | "resolve-discussion" | "reopen-discussion" =>
+      ignore((decode_response(result) : @v1.DiscussionChanged))
+    "discussions" =>
+      if option(options, "discussion") is Some(_) {
+        ignore((decode_response(result) : @v1.DiscussionPage))
+      } else {
+        ignore((decode_response(result) : @v1.DiscussionList))
+        print_json_items(result, json)
+        return 0
+      }
+    "queue" => {
+      let queue : @v1.MergeQueue = decode_response(result)
+      if !json {
+        for item in queue.items {
+          println(
+            "\{item.id.0}\t!\{item.number.0}\t\{terminal_text(item.state)}\t\{terminal_text(item.title)}\t\{terminal_text(item.candidate_sha)}",
+          )
+        }
+        return 0
+      }
+    }
+    "diff" => {
+      if option(options, "format") != Some("structured") {
+        let diff : @v1.DiffResponse[@v1.PatchContent] = decode_response(result)
+        if !json {
+          println(terminal_text(diff.content.patch, multiline=true))
+        }
+      } else if option(options, "file-id") is Some(_) {
+        let diff : @v1.DiffResponse[@diff_protocol.FileDiff] = decode_response(
+          result,
+        )
+        guard diff.content.error is Some(_) || diff.content.document is Some(_) else {
+          raise InvalidResponse
+        }
+        if !json {
+          render_file_diff(diff.content)
+        }
+      } else {
+        let diff : @v1.DiffResponse[@diff_protocol.DiffManifest] = decode_response(
+          result,
+        )
+        if !json {
+          render_manifest(diff.content)
+        }
+      }
+      if !json {
+        return 0
+      }
+    }
+    "view" => {
+      let detail : @v1.MergeRequestDetail = decode_response(result)
+      if !json {
+        render_mr(detail.mr)
+      }
+    }
+    "list" => {
+      let page : @v1.PageResponse[@v1.MergeRequestResponse] = decode_response(
+        result,
+      )
+      if !json {
+        for mr in page.items {
+          render_mr(mr)
+        }
+        return 0
+      }
+    }
+    _ => {
+      let mr : @v1.MergeRequestResponse = decode_response(result)
+      if !json {
+        render_mr(mr)
+        return 0
+      }
+    }
+  }
+  println(result.stringify())
   0
+}
+
+///|
+fn render_mr(mr : @v1.MergeRequestResponse) -> Unit {
+  let status = match mr.status {
+    Open => "open"
+    Closed => "closed"
+    Merged => "merged"
+  }
+  println("\{mr.number.0}\t\{status}\t\{terminal_text(mr.title)}")
 }

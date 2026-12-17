@@ -77,6 +77,10 @@ async fn run_branch_protection(
       guard body is Object(_) else {
         raise Invalid("--rules-file must contain a JSON object")
       }
+      // Keep unknown keys for the server's strict field validation.
+      let _ : @v1.SetBranchProtection = @json.from_json(body) catch {
+        _ => raise Invalid("--rules-file must contain a branch protection rule")
+      }
       request(server, token, path, Some(body), allow_http~)
     } else {
       guard exchange_api(
@@ -94,40 +98,33 @@ async fn run_branch_protection(
       result
     }
   }
-  if options.flags.get("json").unwrap_or(false) {
-    println(result.stringify())
-  } else if action == "list" {
-    guard result is { "items": Array(items), .. } else { raise InvalidResponse }
-    for item in items {
-      guard item
-        is {
-          "branch": String(branch),
-          "required_approvals": String(approvals),
-          "allow_self_approval": True
-          | False as self_approval,
-          "required_checks": Array(checks),
-          ..
-        } else {
-        raise InvalidResponse
-      }
+  let json = options.flags.get("json").unwrap_or(false)
+  if action == "list" {
+    let list : @v1.ListResponse[@v1.BranchProtection] = decode_response(result)
+    if json {
+      println(result.stringify())
+      return
+    }
+    for item in list.items {
       println(
-        "\{terminal_text(branch)}\tapprovals: \{terminal_text(approvals)}\tallow self-approval: \{self_approval is True}",
+        "\{terminal_text(item.branch)}\tapprovals: \{item.required_approvals.0}\tallow self-approval: \{item.allow_self_approval}",
       )
-      for check in checks {
-        guard check is String(selector) else { raise InvalidResponse }
+      for check in item.required_checks {
+        let selector = check.selector()
         println("  \{terminal_text(selector)}")
       }
     }
   } else {
-    guard result
-      is { "branch": String(branch), "protected": True | False as enabled, .. } else {
-      raise InvalidResponse
+    let protection : @v1.ProtectionResult = decode_response(result)
+    if json {
+      println(result.stringify())
+      return
     }
-    let status = if enabled is True {
+    let status = if protection.enabled {
       "Protected"
     } else {
       "Removed protection from"
     }
-    println("\{status} \{terminal_text(branch)}.")
+    println("\{status} \{terminal_text(protection.branch)}.")
   }
 }

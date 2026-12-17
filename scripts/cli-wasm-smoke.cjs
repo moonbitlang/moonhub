@@ -32,9 +32,12 @@ const requests = [];
 let repositoryReads = 0;
 let revokedAt = null;
 const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB';
+const author = { id: '1', display_name: 'Fixture' };
+const issue = { number: '1', title: 'Wasm CLI', status: 'open', description: '', author, assignee: null, edit_version: '1', updated_at: '2026-11-27T00:00:00Z' };
 const sshKey = { id: '12', title: 'Fixture', fingerprint: 'SHA256:fixture' };
 const repository = (name, state) => ({
   owner: 'fixture',
+  future_field: { preserved: true },
   name,
   full_name: 'fixture/' + name,
   visibility: 'private',
@@ -43,41 +46,50 @@ const repository = (name, state) => ({
   clone_url: 'ssh://git@[::1]:2222/fixture/' + name + '.git',
 });
 const checksReads = new Map();
+const sha = 'a'.repeat(40);
+const run = (number, status, conclusion = null) => ({
+  number, run_id: '1', run_attempt: '1', workflow: 'ci.yml', name: 'demo', branch: 'main',
+  commit_sha: sha, created_at: 'a', status, conclusion, context: null,
+});
+const runDetail = (number, conclusion = null, deployments = []) => ({
+  run: run(number, conclusion ? 'completed' : 'running', conclusion), attempts: [], jobs: [], deployments,
+});
 const watchPayloads = new Map([
-  ['/runs/1', [
-    { run: { number: '1', status: 'running', conclusion: '' } },
-    { run: { number: '1', status: 'completed', conclusion: 'success' } },
-  ]],
-  ['/runs/2', [{ run: { number: '2', status: 'completed', conclusion: 'failure' } }]],
-  ['/runs/3', [{ run: { number: '3', status: 'completed', conclusion: 'cancelled' } }]],
-  ['/runs/4', [{
-    run: { number: '4', status: 'running', conclusion: '' },
-    deployments: [{ job_key: 'deploy', state: 'pending', can_review: false }],
-  }]],
+  ['/runs/1', [runDetail('1'), runDetail('1', 'success')]],
+  ['/runs/2', [runDetail('2', 'failure')]],
+  ['/runs/3', [runDetail('3', 'cancelled')]],
+  ['/runs/4', [runDetail('4', null, [{
+    job_id: '1', job_key: 'deploy', environment_id: '1', name: 'prod', url: '', policy_version: '1',
+    state: 'pending', can_review: false, reviews: [],
+  }])]],
   ['/mrs/1/checks', [
-    { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending' } },
+    { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending', message: 'Checks pending' } },
     { version: '1', checks: [], merge_readiness: { status: 'ready' } },
   ]],
   ['/mrs/2/checks', [
-    { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending' } },
+    { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending', message: 'Checks pending' } },
     { version: '2', checks: [], merge_readiness: { status: 'ready' } },
   ]],
   ['/mrs/3/checks', [{ version: '1', checks: [], merge_readiness: {
     status: 'blocked', code: 'review_required', message: 'Waiting for a review.',
   } }]],
   ['/mrs/4/checks', [{ version: '1', checks: [], merge_readiness: {
-    status: 'waiting', code: 'checks_pending',
+    status: 'waiting', code: 'checks_pending', message: 'Checks pending',
   } }]],
 ]);
+const unapproved = 'sensitive-' + randomBytes(16).toString('hex');
+const secretMetadata = { name: 'TOKEN', branch: 'main', workflow: 'ci.yml', version: '1', created_at: 'a', updated_at: 'b' };
 const delegatedValue = 'mhr_' + randomBytes(32).toString('hex');
 const repositoryPrefix = '/-/api/v1/repos/fixture/demo';
 const mirror = {
   id: '6', version: '4', url: 'git@github.com:fixture/demo.git', branch: 'main',
+  active: false, attempts: '0', host_check: null, last_success_at: null, next_attempt_at: '2026-12-08T00:00:00Z',
   public_key: publicKey, status: 'disabled', error: '', force_push: false, prune: false, fingerprints: [],
 };
 const mirrors = repositoryPrefix + '/mirrors';
 const mirrorPath = mirrors + '/6';
 let scannedKeys = ['SHA256:fixture'];
+let nextResponse;
 const server = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -90,6 +102,10 @@ const server = http.createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (request.headers.authorization !== 'Bearer ' + token) {
     response.writeHead(401).end(JSON.stringify({ error: { message: 'unauthorized' } }));
+  } else if (nextResponse !== undefined) {
+    assert.ok(request.url.startsWith(repositoryPrefix));
+    response.end(nextResponse);
+    nextResponse = undefined;
   } else if (request.url === '/-/api/v1/fixture?value=a%20b&value=c%26d') {
     assert.equal(request.method, 'GET');
     assert.equal(request.headers.accept, 'application/json');
@@ -104,29 +120,45 @@ const server = http.createServer(async (request, response) => {
   } else if (request.url === '/-/api/v1/fixture/denied') {
     response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied' } }));
   } else if (request.url === '/-/api/v1/user') {
-    response.end(JSON.stringify({ id: '1', username: 'fixture' }));
-  } else if (request.url === '/-/api/v1/inbox?filter=unread&page=1' ||
-             request.url === repositoryPrefix + '/mrs/12/discussions?filter=all&page=1') {
+    response.end(JSON.stringify({ id: '1', username: 'fixture', display_name: 'Fixture' }));
+  } else if (request.url === '/-/api/v1/inbox?filter=unread&page=1') {
     assert.equal(request.method, 'GET');
-    response.end(JSON.stringify({ items: [] }));
+    response.end(JSON.stringify({ items: [], has_more: false, unread: '0' }));
+  } else if (request.url === repositoryPrefix + '/mrs/12/discussions?filter=all&page=1') {
+    assert.equal(request.method, 'GET');
+    response.end(JSON.stringify({ items: [], has_more: false, unresolved_count: '0' }));
   } else if (request.url === repositoryPrefix + '/mrs/12/merge' && request.method === 'POST') {
-    response.end(JSON.stringify({ number: '12' }));
+    response.end(JSON.stringify({ number: '12', title: 'MR', description: '', author, status: 'open', draft: false, source: 'work', target: 'main', version: '1', edit_version: '1', linked_issue_number: null, closing_issue_numbers: [], merged_sha: null, merge_status: 'pending', merge_error: null }));
   } else if (request.url === '/-/api/v1/repos' && request.method === 'POST') {
     const { name } = JSON.parse(requests.at(-1).body);
     response.end(JSON.stringify(repository(name, 'pending')));
+  } else if (request.url === '/-/api/v1/repos/fixture/incomplete') {
+    const incomplete = repository('incomplete', 'ready');
+    delete incomplete.default_branch;
+    response.end(JSON.stringify(incomplete));
   } else if (request.url === '/-/api/v1/repos/fixture/demo') {
     response.end(JSON.stringify(repository('demo', repositoryReads++ === 0 ? 'running' : 'ready')));
   } else if (request.url === repositoryPrefix + '/branches?page=2') {
-    response.end(JSON.stringify({ items: [{ name: 'release/stable', sha: 'a'.repeat(40) }], has_more: false }));
+    response.end(JSON.stringify({ default_branch: null, items: [{ name: 'release/stable', sha: 'a'.repeat(40) }], has_more: false }));
   } else if (request.url === repositoryPrefix + '/tree?ref=release%2Fstable&page=1&path=src') {
-    response.end(JSON.stringify({ items: [{ name: 'a & b.mbt', type: 'blob', sha: 'b'.repeat(40) }], has_more: false }));
+    response.end(JSON.stringify({ sha: 'a'.repeat(40), path: 'src', items: [{ name: 'a & b.mbt', type: 'blob', sha: 'b'.repeat(40) }], has_more: false }));
   } else if (request.url === repositoryPrefix + '/file?ref=release%2Fstable&path=src%2Fa%20%26%20b.mbt') {
-    response.end(JSON.stringify({ content: 'fixture\n', encoding: 'utf-8' }));
+    response.end(JSON.stringify({ size: '8', sha: 'a'.repeat(40), path: 'src/a & b.mbt', content: 'fixture\n', encoding: 'utf-8' }));
   } else if (request.url === repositoryPrefix + '/commits?page=1') {
-    response.end(JSON.stringify({ items: [{ sha: 'a'.repeat(40), subject: 'Initial commit' }], has_more: false }));
+    response.end(JSON.stringify({ sha: 'a'.repeat(40), items: [{ sha: 'a'.repeat(40), author: 'Fixture', date: '2026-11-27T00:00:00Z', subject: 'Initial commit' }], has_more: false }));
+  } else if (request.url === repositoryPrefix + '/secrets') {
+    response.end(JSON.stringify({ items: [{ ...secretMetadata, value: unapproved }], extra: unapproved }));
+  } else if (request.url === repositoryPrefix + '/secrets/TOKEN') {
+    response.end(JSON.stringify({ ...secretMetadata, secret: unapproved }));
+  } else if (request.url === repositoryPrefix + '/secrets/TOKEN/delete') {
+    response.end(JSON.stringify({ ok: true, token: unapproved }));
+  } else if (request.url === repositoryPrefix + '/variables') {
+    response.end(JSON.stringify({ future: 42, items: [{ name: 'REGION', value: 'east', version: '1', created_at: 'a', updated_at: 'b', future: 43 }] }));
+  } else if (request.url === repositoryPrefix + '/runs' && request.method === 'POST') {
+    response.end(JSON.stringify(run('1', 'queued')));
   } else if (request.url === repositoryPrefix + '/access-tokens' && request.method === 'POST') {
     const { permission } = JSON.parse(requests.at(-1).body);
-    response.end(JSON.stringify({ id: '9', repository: 'fixture/demo', permission, expires_at: '2026-12-08 05:00:00', token: delegatedValue }));
+    response.end(JSON.stringify({ id: '9', repository: 'fixture/demo', permission, expires_at: '2026-12-08 05:00:00', token: delegatedValue, extra: unapproved }));
   } else if (request.url === mirrors) {
     response.end(JSON.stringify(request.method === 'GET' ? { items: [mirror], can_write: true } : mirror));
   } else if (request.url === mirrorPath || request.url === mirrorPath + '/sync') {
@@ -139,7 +171,7 @@ const server = http.createServer(async (request, response) => {
     response.end(JSON.stringify({ ...mirror, version: '5', fingerprints: scannedKeys }));
   } else if (request.url === mirrorPath + '/history') {
     assert.equal(request.method, 'GET');
-    response.end(JSON.stringify({ items: [{ status: 'failed', started_at: '2026-12-08', error: 'failure' }] }));
+    response.end(JSON.stringify({ items: [{ status: 'failed', started_at: '2026-12-08T00:00:00Z', completed_at: null, error: 'failure' }] }));
   } else if (request.url === mirrorPath + '/delete') {
     assert.equal(request.method, 'POST');
     response.end(JSON.stringify({ ok: true }));
@@ -151,10 +183,15 @@ const server = http.createServer(async (request, response) => {
     response.end(JSON.stringify({ branch: 'release/stable', protected: request.method === 'POST' }));
   } else if (request.url === '/-/api/v1/repos/fixture/failed') {
     response.end(JSON.stringify(repository('failed', 'failed')));
+  } else if (request.url.startsWith(repositoryPrefix + '/attachments?') ||
+             request.url === '/-/api/v1/user/ssh-keys/13/revoke' ||
+             (request.url === '/-/api/v1/user/ssh-keys' && request.method === 'POST' &&
+              JSON.parse(requests.at(-1).body).title === 'Malformed')) {
+    response.end(JSON.stringify({ id: '13', markdown: 'incomplete', revoked: false, extra: unapproved }));
   } else if (request.url === '/-/api/v1/user/ssh-keys' && request.method === 'POST') {
     response.end(JSON.stringify(sshKey));
   } else if (request.url === '/-/api/v1/user/ssh-keys') {
-    response.end(JSON.stringify({ items: [{ ...sshKey, revoked_at: revokedAt }] }));
+    response.end(JSON.stringify({ items: [{ ...sshKey, created_at: '2026-11-26T00:00:00Z', last_used_at: null, revoked_at: revokedAt }] }));
   } else if (request.url === '/-/api/v1/user/ssh-keys/12/revoke' && request.method === 'POST') {
     revokedAt = '2026-11-27 00:00:00';
     response.end(JSON.stringify({ id: '12', revoked: true }));
@@ -162,9 +199,9 @@ const server = http.createServer(async (request, response) => {
     '/-/api/v1/repos/fixture/demo/issues',
     '/-/api/v1/repos/fixture/docs.git/issues',
   ].includes(request.url)) {
-    response.end(JSON.stringify({ number: '1' }));
+    response.end(JSON.stringify(issue));
   } else if (request.url.startsWith('/-/api/v1/repos/fixture/demo/issues?')) {
-    response.end(JSON.stringify({ items: [{ number: '1', title: 'Wasm CLI', status: 'open' }] }));
+    response.end(JSON.stringify({ items: [issue], has_more: false }));
   } else if (request.url.startsWith(repositoryPrefix) &&
              watchPayloads.has(request.url.slice(repositoryPrefix.length))) {
     assert.equal(request.method, 'GET');
@@ -212,6 +249,9 @@ async function cli(args, expected = 0, extraEnv = {}) {
     clearTimeout(timeout);
   }
   assert.ok(!stdout.includes(token) && !stderr.includes(token), 'CLI exposed a token');
+  for (const hidden of [unapproved, delegatedValue]) {
+    assert.ok(!stdout.includes(hidden) && !stderr.includes(hidden), 'CLI exposed credential data');
+  }
   assert.equal(code, expected, stdout + stderr);
   return { stdout, stderr };
 }
@@ -397,6 +437,8 @@ async function main() {
   assert.doesNotMatch(failedText.stdout, /Created|git push/);
   const viewed = await cli(['repo', 'view', ...connection]);
   assert.deepEqual(JSON.parse(viewed.stdout), repository('demo', 'ready'));
+  const incomplete = await cli(['repo', 'view', 'fixture/incomplete', ...connection], 1);
+  assert.equal(JSON.parse(incomplete.stderr).error.code, 'invalid_response');
   const branches = await cli(['repo', 'branches', '-R', 'fixture/demo', '--page', '2', ...connection], 0, { MOONHUB_REPOSITORY: 'fixture/other' });
   assert.equal(JSON.parse(branches.stdout).items[0].name, 'release/stable');
   const tree = await cli(['repo', 'tree', '--ref', 'release/stable', '--path', 'src', ...connection]);
@@ -450,8 +492,146 @@ async function main() {
     assert.deepEqual(JSON.parse(requests.at(-1).body), toggle
       ? { version: '4', active: action === 'enable' } : { version: '4' });
   }
+  const repoArgs = ['--repo', 'fixture/demo', ...connection];
+  async function respond(args, payload, json = true, expected = 0) {
+    nextResponse = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    const result = await cli([...args, ...(json ? repoArgs : repoArgs.slice(0, -1))], expected);
+    assert.equal(nextResponse, undefined);
+    return result;
+  }
+  async function rejectResponse(args, payload) {
+    for (const json of [true, false]) {
+      const result = await respond(args, payload, json, 1);
+      assert.equal(result.stdout, '');
+      if (json) assert.equal(JSON.parse(result.stderr).error.code, 'invalid_response');
+    }
+  }
+  const mr = {
+    number: '1', title: 'Review', description: '', author, source: 'topic', target: 'main',
+    draft: false, status: 'open', version: '1', edit_version: '1', merged_sha: null,
+    merge_status: null, merge_error: null, linked_issue_number: null, closing_issue_numbers: [],
+  };
+  for (const [changes, fields] of [
+    [['--title', 'new'], { title: 'new' }],
+    [['--assignee', '0'], { assignee: null }],
+    [['--assignee', '42'], { assignee: '42' }],
+  ]) {
+    await respond(['issue', 'edit', '1', '--edit-version', '3', ...changes], issue);
+    assert.deepEqual(JSON.parse(requests.at(-1).body), { edit_version: '3', ...fields });
+  }
+  await respond(['mr', 'comment', '1', '--version', '2', '--body-file', bodyFile], mr);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '2', body: fs.readFileSync(bodyFile, 'utf8') });
+  await respond(['mr', 'review', '1', '--version', '2', '--decision', 'approved'], mr);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '2', body: '', decision: 'approved' });
+  const detail = {
+    mr, activity: [], checks: [], has_more: false, source_sha: sha, reviewers: [],
+    review_candidates: [], unresolved_discussions: '0',
+  };
+  const view = ['mr', 'view', '1'];
+  for (const actor_id of ['1', null, []]) {
+    const comment = {
+      id: '1', actor_id, actor: 'alice', kind: 'comment', body: 'ok', body_truncated: false,
+      version: '1', created_at: 'a', discussion_id: null, extension: { value: 'large-number' },
+    };
+    const payload = { ...detail, activity: [comment] };
+    if (Array.isArray(actor_id)) await rejectResponse(view, payload);
+    else {
+      const wire = JSON.stringify(payload).replace('"large-number"', '9007199254740993');
+      const result = await respond(view, wire);
+      assert.match(result.stdout, /"value":9007199254740993/);
+      assert.equal(JSON.parse(result.stdout).activity[0].actor_id, actor_id);
+    }
+  }
+  for (const key of ['activity', 'has_more']) {
+    await rejectResponse(view, { ...detail, [key]: undefined });
+    await rejectResponse(['issue', 'view', '1'], { issue, activity: [], has_more: false, [key]: undefined });
+  }
+  await rejectResponse(['issue', 'list'], { items: [issue, {}], has_more: false });
+  await rejectResponse(['mr', 'discussions', '1'], { items: [], has_more: false });
+  const branchArgs = ['repo', 'branches'];
+  const page = { items: [], has_more: false };
+  await respond(branchArgs, { ...page, default_branch: null });
+  await rejectResponse(branchArgs, page);
+  const job = {
+    key: 'build', status: 'running', conclusion: null, actual_conclusion: null, attempt_id: null,
+    reused_from: null, environment: null, scheduling_error: null,
+  };
+  const ci = { ...runDetail('5'), jobs: [job] };
+  await respond(['ci', 'view', '5'], ci);
+  for (const invalid of [
+    { ...ci, deployments: undefined },
+    { ...ci, run: { ...ci.run, context: undefined } },
+    { ...ci, jobs: [{ ...job, scheduling_error: undefined }] },
+  ]) {
+    await rejectResponse(['ci', 'view', '5'], invalid);
+    await rejectResponse(['ci', 'watch', '5'], invalid);
+  }
+  const diff = ['mr', 'diff', '1', '--version', '1'];
+  const metadata = {
+    version: '1', source_sha: sha, target_sha: sha, target: 'main', comparison: 'all',
+    base_sha: sha, head_sha: sha, commit_sha: null, parent_count: 1,
+  };
+  await rejectResponse(diff, metadata);
+  const structured = [...diff, '--format', 'structured'];
+  const manifest = {
+    ...metadata, protocol: 'moonhub-diff/1', engine: 'fixture', comparison_id: 'abc', page: 1,
+    has_more: false, files: [],
+  };
+  await respond(structured, manifest);
+  await rejectResponse(structured, { ...manifest, files: undefined });
+  const file = {
+    ...manifest, files: undefined, document_id: 'doc', document: null, error: 'unavailable',
+    options: { mode: 'line', ignore_comments: false, ignore_tests: false },
+    file: { id: 'f', status: 'M', old_path: 'a', new_path: 'a', old_mode: '1', new_mode: '1', old_blob: sha, new_blob: sha },
+  };
+  const diffFileArgs = [...structured, '--file-id', 'f'];
+  assert.equal((await respond(diffFileArgs, file, false)).stdout.trim(), 'unavailable');
+  await rejectResponse(diffFileArgs, { ...file, document_id: undefined });
+  await rejectResponse(diffFileArgs, { ...file, document: {}, error: null });
+  const beforeScan = requests.length;
+  await rejectResponse(['mirror', ...verifyHost], {
+    version: '4', host_check: { challenge: 'fixture', fingerprints: scannedKeys },
+  });
+  assert.deepEqual(requests.slice(beforeScan).map(r => r.url), Array(2).fill(mirrorPath + '/initialize-host'));
+
+  for (const [args, expected] of [
+    [['list'], { items: [secretMetadata] }],
+    [['set', 'TOKEN', '--branch', 'main', '--workflow', 'ci.yml', '--version', '1'], secretMetadata],
+    [['delete', 'TOKEN', '--version', '1'], { ok: true }],
+  ]) {
+    const command = ['secret', ...args, ...repoArgs];
+    assert.deepEqual(JSON.parse((await cli(command)).stdout), expected);
+    await cli(command.slice(0, -1));
+  }
+  const variables = JSON.parse((await cli(['variable', 'list', ...repoArgs])).stdout);
+  assert.equal(variables.future, 42);
+  assert.equal(variables.items[0].future, 43);
+  const variableText = await cli(['variable', 'list', ...repoArgs.slice(0, -1)]);
+  assert.deepEqual(JSON.parse(variableText.stdout), variables.items[0]);
+  const inputPath = path.join(temp, 'inputs.json');
+  const dispatch = ['ci', 'run', '--branch', 'main', '--workflow', 'ci.yml', '--inputs-file', inputPath, ...repoArgs];
+  fs.writeFileSync(inputPath, '{"version":"1.2.3","release":true,"count":2.5}');
+  await cli(dispatch);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { branch: 'main', workflow: 'ci.yml', inputs: { version: '1.2.3', release: true, count: 2.5 } });
+  fs.writeFileSync(inputPath, '{"count":0.1234567890123456789}');
+  await cli(dispatch);
+  assert.match(requests.at(-1).body, /"count":0\.1234567890123456789/);
+  const beforeInvalid = requests.length;
+  await cli([...dispatch, '--jobs', Array(17).fill('build').join(',')], 2);
+  fs.writeFileSync(inputPath, '{"count":[]}');
+  await cli(dispatch, 2);
+  assert.equal(requests.length, beforeInvalid);
   const delegatedFile = path.join(temp, 'delegated.token');
   const issueToken = ['auth', 'token', 'create', '--repo', 'fixture/demo', '--name', 'review', '--permission', 'read', '--minutes', '60', '--output', delegatedFile, ...connection];
+  // A personal access token must never be saved as a delegated credential.
+  nextResponse = JSON.stringify({
+    id: '9', repository: 'fixture/demo', permission: 'read', expires_at: '2026-12-08 05:00:00',
+    token: 'mh_' + randomBytes(32).toString('hex'),
+  });
+  const wrongToken = await cli(issueToken, 1);
+  assert.equal(wrongToken.stdout, '');
+  assert.equal(JSON.parse(wrongToken.stderr).error.code, 'invalid_response');
+  assert.equal(fs.existsSync(delegatedFile), false);
   const issued = await cli(issueToken);
   assert.ok(!issued.stdout.includes(delegatedValue));
   assert.ok(!issued.stderr.includes(delegatedValue));
@@ -459,6 +639,7 @@ async function main() {
   assert.deepEqual(JSON.parse(requests.at(-1).body), { name: 'review', permission: 'read', minutes: '60' });
   assert.equal(fs.readFileSync(delegatedFile, 'utf8'), delegatedValue + '\n');
   assert.equal(fs.statSync(delegatedFile).mode & 0o777, 0o600);
+  await cli(issueToken.slice(0, -1).map(arg => arg === delegatedFile ? delegatedFile + '.text' : arg));
   const beforeDuplicateToken = requests.length;
   await cli(issueToken, 2);
   assert.equal(requests.length, beforeDuplicateToken);
@@ -487,6 +668,15 @@ async function main() {
   fs.writeFileSync(keyFile, publicKey + ' local-comment\n');
   assert.deepEqual(JSON.parse((await cli(addKey)).stdout), sshKey);
   assert.deepEqual(JSON.parse(requests.at(-1).body), { title: 'Fixture', public_key: publicKey });
+  for (const command of [
+    addKey.map(arg => arg === 'Fixture' ? 'Malformed' : arg),
+    ['ssh-key', 'delete', '13', ...connection],
+    ['attachment', 'upload', '--file', keyFile, ...repoArgs],
+  ]) {
+    const invalid = await cli(command, 1);
+    assert.equal(invalid.stdout, '');
+    assert.equal(JSON.parse(invalid.stderr).error.code, 'invalid_response');
+  }
   const listedKeys = await cli(['ssh-key', 'list', ...connection.slice(0, -1)]);
   assert.match(listedKeys.stdout, /^12\tFixture\tSHA256:fixture\tactive$/m);
   const deleted = await cli(['ssh-key', 'delete', '12', ...connection]);

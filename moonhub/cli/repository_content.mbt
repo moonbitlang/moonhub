@@ -27,43 +27,55 @@ async fn run_repository_content(
     None,
     allow_http~,
   )
-  if options.flags.get("json").unwrap_or(false) {
-    println(result.stringify())
-  } else if action == "file" {
-    guard result
-      is {
-        "content": String(content),
-        "encoding": String("utf-8" | "base64" as encoding),
-        ..
-      } else {
-      raise InvalidResponse
-    }
-    if encoding == "utf-8" {
-      @stdio.stdout.write(terminal_text(content, multiline=true))
-    } else {
-      println(terminal_text(content))
-    }
-  } else {
-    guard result
-      is { "items": Array(items), "has_more": True | False as more, .. } else {
-      raise InvalidResponse
-    }
-    for item in items {
-      let columns = match (action, item) {
-        ("branches", { "name": String(name), "sha": String(sha), .. }) =>
-          [sha, name]
-        (
-          "tree",
-          { "name": String(name), "type": String(kind), "sha": String(sha), .. },
-        ) => [kind, sha, name]
-        ("log", { "sha": String(sha), "subject": String(subject), .. }) =>
-          [sha, subject]
-        _ => raise InvalidResponse
+  let json = options.flags.get("json").unwrap_or(false)
+  let more = match action {
+    "branches" => {
+      let page : @v1.BranchPage = decode_response(result)
+      if !json {
+        for item in page.items {
+          println("\{item.sha.0.0}\t\{terminal_text(item.name)}")
+        }
       }
-      println(columns.map(value => terminal_text(value)).join("\t"))
+      page.has_more
     }
-    if more is True {
-      println("More results available. Use --page to continue.")
+    "tree" => {
+      let page : @v1.RepositoryTree = decode_response(result)
+      if !json {
+        for item in page.items {
+          let kind = match item.kind {
+            Blob => "blob"
+            Tree => "tree"
+            Commit => "commit"
+          }
+          println("\{kind}\t\{item.sha.0}\t\{terminal_text(item.name)}")
+        }
+      }
+      page.has_more
     }
+    "log" => {
+      let page : @v1.CommitPage = decode_response(result)
+      if !json {
+        for item in page.items {
+          println("\{item.sha.0.0}\t\{terminal_text(item.subject)}")
+        }
+      }
+      page.has_more
+    }
+    _ => {
+      let file : @v1.RepositoryFile = decode_response(result)
+      if !json {
+        if file.encoding is Utf8 {
+          @stdio.stdout.write(terminal_text(file.content, multiline=true))
+        } else {
+          println(terminal_text(file.content))
+        }
+      }
+      false
+    }
+  }
+  if json {
+    println(result.stringify())
+  } else if more {
+    println("More results available. Use --page to continue.")
   }
 }

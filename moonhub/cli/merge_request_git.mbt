@@ -24,7 +24,7 @@ async fn local_git(
 async fn require_matching_git_origin(
   repo : String,
   server : String,
-  details : Json,
+  details : @v1.RepositoryResponse,
   push~ : Bool,
 ) -> Unit {
   let args = if push {
@@ -35,7 +35,7 @@ async fn require_matching_git_origin(
   let message = "Git origin must point to the selected MoonHub repository"
   let remote_url = local_git(args, message)
   guard !remote_url.contains("\n") else { raise Invalid(message) }
-  if details is { "clone_url": String(ssh_url), .. } &&
+  if details.clone_url.0 is Some(ssh_url) &&
     ssh_url.has_prefix("ssh://git@") &&
     remote_url == ssh_url {
     return
@@ -74,14 +74,18 @@ async fn create_cli_merge_request(
   let explicit_target = option(options, "target")
   let push = options.flags.get("push").unwrap_or(false)
   let details = if push || explicit_target is None {
-    request(server, token, base, None, allow_http~)
+    Some(
+      (
+        decode_response(request(server, token, base, None, allow_http~)) :
+        @v1.RepositoryResponse),
+    )
   } else {
-    Json::null()
+    None
   }
   let target = match explicit_target {
     Some(branch) => branch
     None => {
-      guard details is { "default_branch": String(branch), .. } else {
+      guard details is Some(info) && info.default_branch.0 is Some(branch) else {
         raise Invalid("repository has no default branch; pass --target")
       }
       branch
@@ -90,7 +94,7 @@ async fn create_cli_merge_request(
   guard source != target else {
     raise Invalid("source and target branches must differ")
   }
-  if push {
+  if push && details is Some(details) {
     require_matching_git_origin(repo, server, details, push=true)
     let current = local_git(
       ["symbolic-ref", "--quiet", "--short", "HEAD"],
@@ -118,25 +122,27 @@ async fn create_cli_merge_request(
     server,
     token,
     base + "/mrs",
-    Some({
-      "title": required(options, "title"),
-      "description": description,
-      "source": source,
-      "target": target,
-      "draft": options.flags.get("draft").unwrap_or(false).to_string(),
-    }),
+    Some(
+      ToJson::to_json(@v1.CreateMergeRequest::{
+        title: required(options, "title"),
+        description: Some(description),
+        source,
+        target,
+        draft: options.flags.get("draft"),
+        issue: None,
+      }),
+    ),
     allow_http~,
   )
-  guard result is Object(fields) && fields.get("number") is Some(String(number)) else {
-    raise InvalidResponse
-  }
-  let id = decimal(number) catch { _ => raise InvalidResponse }
+  let (result, mr) : (Json, @v1.MergeRequestResponse) = checked_output(result)
+  guard result is Object(fields) else { raise InvalidResponse }
+  let id = mr.number.0.to_string()
   let url = server + "/" + repo + "/merge-requests/" + id
   fields["url"] = Json(url)
   if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else {
-    render(result)
+    render_mr(mr)
     println(url)
   }
 }
@@ -173,18 +179,19 @@ async fn checkout_merge_request(
     None,
     allow_http~,
   )
-  if result is { "source_sha": Null, .. } {
+  let detail : @v1.MergeRequestDetail = decode_response(result)
+  guard detail.source_sha.0 is Some(commit) else {
     raise Invalid("this MR has no recorded comparison to check out")
   }
-  guard result
-    is { "mr": { "source": String(source), .. }, "source_sha": String(sha), .. } &&
-    (sha.length() == 40 || sha.length() == 64) &&
+  let source = detail.mr.source
+  let sha = commit.0.0
+  guard (sha.length() == 40 || sha.length() == 64) &&
     sha.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
     raise InvalidResponse
   }
   let reference = "refs/heads/" + source
   ignore(local_git(["check-ref-format", reference], "invalid MR source branch"))
-  let details = request(server, token, base, None, allow_http~)
+  let details = decode_response(request(server, token, base, None, allow_http~))
   require_matching_git_origin(repo, server, details, push=false)
   ignore(
     local_git(

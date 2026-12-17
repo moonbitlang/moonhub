@@ -116,3 +116,14 @@ async fn read_body(matches : @argparse.Matches) -> String {
     ""
   }
 }
+
+///|
+fn[T : @json.FromJson] contract_option(
+  options : @argparse.Matches,
+  key : String,
+) -> T raise CliError {
+  let value = required(options, key)
+  @json.from_json(Json::string(value)) catch {
+    _ => raise Invalid("invalid --\{key}")
+  }
+}

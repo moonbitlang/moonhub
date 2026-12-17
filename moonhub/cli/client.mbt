@@ -149,7 +149,7 @@ async fn exchange_api(
       }
       let json = @json.parse(
         @utf8.decode(Bytes::from_array(bytes)),
-        preserve_number_repr=passthrough,
+        preserve_number_repr=true,
       ) catch {
         _ if !success => raise rejected_response(status, Json::null())
         _ => raise InvalidHttpResponse(status)
@@ -172,9 +172,13 @@ fn rejected_response(status : Int32, body : Json) -> CliError {
     429 => "rate_limited"
     _ => "http_error"
   }
+  let standard : @v1.ErrorResponse? = Some(decode_response(body)) catch {
+    _ => None
+  }
+  if standard is Some(response) {
+    return Rejected(status, response.error.code, response.error.message)
+  }
   let (code, message) = match body {
-    { "error": { "code": String(code), "message": String(message), .. }, .. } =>
-      (code, message)
     { "error": { "message": String(message), .. }, .. } =>
       (fallback_code, message)
     { "message": String(message), .. } => (fallback_code, message)
@@ -237,18 +241,8 @@ pub fn terminal_text(value : String, multiline~ : Bool = false) -> String {
 }
 
 ///|
-async fn request_and_render(
-  server : String,
-  token : String,
-  path : String,
-  body : Json?,
-  allow_http~ : Bool,
-  json~ : Bool,
-) -> Unit {
-  let result = request(server, token, path, body, allow_http~)
-  if json {
-    println(result.stringify())
-  } else {
-    render(result)
+fn[T : @json.FromJson] decode_response(value : Json) -> T raise CliError {
+  @json.from_json(value) catch {
+    _ => raise InvalidResponse
   }
 }

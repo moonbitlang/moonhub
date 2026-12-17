@@ -96,39 +96,44 @@ async fn run_ssh_key(
     _ => raise Invalid("unknown ssh-key command")
   }
   let result = request(server, token, path, body, allow_http~)
-  if options.flags.get("json").unwrap_or(false) {
-    println(result.stringify())
-  } else {
-    match (action, result) {
-      ("add", { "id": String(id), "fingerprint": String(fingerprint), .. }) =>
+  let json = options.flags.get("json").unwrap_or(false)
+  match action {
+    "add" => {
+      let key : @v1.KeyCreated = decode_response(result)
+      if !json {
         println(
-          "Added SSH key \{terminal_text(id)} (\{terminal_text(fingerprint)}).",
+          "Added SSH key \{key.id.0} (\{terminal_text(key.fingerprint)}).",
         )
-      ("delete", { "id": String(id), "revoked": True, .. }) =>
-        println("Revoked SSH key \{terminal_text(id)}.")
-      ("list", { "items": Array(keys), .. }) => {
-        if keys.is_empty() {
+      }
+    }
+    "delete" => {
+      let key : @v1.KeyRevoked = decode_response(result)
+      guard key.revoked else { raise InvalidResponse }
+      if !json {
+        println("Revoked SSH key \{key.id.0}.")
+      }
+    }
+    _ => {
+      let keys : @v1.ListResponse[@v1.SshKeyResponse] = decode_response(result)
+      if !json {
+        if keys.items.is_empty() {
           println("No SSH keys.")
         }
-        for key in keys {
-          guard key
-            is {
-              "id": String(id),
-              "title": String(title),
-              "fingerprint": String(fingerprint),
-              "revoked_at": revoked,
-              ..
-            } else {
-            raise InvalidResponse
+        for key in keys.items {
+          let state = if key.revoked_at.0 is None {
+            "active"
+          } else {
+            "revoked"
           }
-          let state = if revoked is Null { "active" } else { "revoked" }
           println(
-            "\{terminal_text(id)}\t\{terminal_text(title)}\t\{terminal_text(fingerprint)}\t\{state}",
+            "\{key.id.0}\t\{terminal_text(key.title)}\t\{terminal_text(key.fingerprint)}\t\{state}",
           )
         }
       }
-      _ => raise InvalidResponse
     }
+  }
+  if json {
+    println(result.stringify())
   }
   0
 }

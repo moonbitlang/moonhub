@@ -154,17 +154,16 @@ async fn run_release(
     }
     _ => raise Invalid("unsupported release command")
   }
-  guard result is Object(fields) && fields.get("id") is Some(String(id)) else {
-    raise InvalidResponse
+  let message = if action == "upload" {
+    let asset : @v1.ReleaseAsset = decode_response(result)
+    "Uploaded \{terminal_text(asset.name)} (asset ID \{asset.id.0})."
+  } else {
+    let release : @v1.Release = decode_response(result)
+    "Release \{release.id.0}: \{terminal_text(server + release.web_url)}"
   }
-  let id = decimal(id) catch { _ => raise InvalidResponse }
   if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
-  } else if action == "upload" && fields.get("name") is Some(String(name)) {
-    println("Uploaded \{terminal_text(name)} (asset ID \{id}).")
-  } else if fields.get("web_url") is Some(String(url)) {
-    println("Release \{id}: \{terminal_text(server + url)}")
   } else {
-    raise InvalidResponse
+    println(message)
   }
 }

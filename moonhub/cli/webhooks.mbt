@@ -151,12 +151,19 @@ async fn run_webhook(
       )
     _ => raise Invalid("unsupported command")
   }
-  request_and_render(
-    server,
-    token,
-    path,
-    body,
-    allow_http~,
-    json=options.flags.get("json").unwrap_or(false),
-  )
+  let result = request(server, token, path, body, allow_http~)
+  let json = options.flags.get("json").unwrap_or(false)
+  match action {
+    "list" => ignore((decode_response(result) : @v1.ListResponse[@v1.Hook]))
+    "create" | "edit" => ignore((decode_response(result) : @v1.Hook))
+    "deliveries" =>
+      ignore((decode_response(result) : @v1.PageResponse[@v1.Delivery]))
+    "delivery" => ignore((decode_response(result) : @v1.DeliveryDetail))
+    _ => require_acknowledgement(result)
+  }
+  if action is ("list" | "deliveries") {
+    print_json_items(result, json)
+  } else {
+    println(result.stringify())
+  }
 }

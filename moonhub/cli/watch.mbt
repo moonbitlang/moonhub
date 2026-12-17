@@ -43,63 +43,46 @@ async fn watch(
       while true {
         let result = read()
         if merge_request {
-          guard result is { "version": String(version), .. } else {
-            raise InvalidResponse
-          }
-          if expected_version is Some(expected) && version != expected {
+          let (result, checks) : (Json, @v1.MergeChecksResponse) = checked_output(
+            result,
+          )
+          if expected_version is Some(expected) && checks.version != expected {
             raise StaleWatchVersion
           }
-          expected_version = Some(version)
-          match result {
-            { "merge_readiness": { "status": String("ready"), .. }, .. } =>
-              return (result, true, "Merge request is ready.")
-            { "merge_readiness": { "status": String("waiting"), .. }, .. } => ()
-            {
-              "merge_readiness": {
-                "status": String("blocked"),
-                "code": String(code),
-                "message": String(message),
-                ..
-              },
-              ..
-            } => {
+          expected_version = Some(checks.version)
+          match checks.merge_readiness {
+            Ready => return (result, true, "Merge request is ready.")
+            Waiting(code~, ..) =>
+              if code == "stale_version" {
+                raise StaleWatchVersion
+              }
+            Blocked(code~, message~) => {
               if code == "stale_version" {
                 raise StaleWatchVersion
               }
               return (result, false, code + ": " + message)
             }
-            _ => raise InvalidResponse
           }
         } else {
-          match result {
-            {
-              "run": { "status": String("queued" | "running"), .. },
-              "deployments": Array(deployments),
-              ..
-            } if deployments
-              .iter()
-              .any(deployment => {
-                deployment is { "state": String("pending"), .. }
-              }) =>
-              return (
-                result, false, "CI run is waiting for deployment approval.",
-              )
-            { "run": { "status": String("queued" | "running"), .. }, .. } => ()
-            {
-              "run": {
-                "status": String("completed"),
-                "number": String(number),
-                "conclusion": String(conclusion),
-                ..
-              },
-              ..
-            } if !conclusion.is_empty() =>
+          let (result, detail) : (Json, @v1.RunDetail) = checked_output(result)
+          match detail.run.state {
+            Queued | Running =>
+              if detail.deployments
+                .iter()
+                .any(deployment => deployment.state == "pending") {
+                return (
+                  result, false, "CI run is waiting for deployment approval.",
+                )
+              }
+            Completed(conclusion) => {
+              let number = detail.run.identity.number.0
+              let label = conclusion.to_string()
               return (
                 result,
-                conclusion == "success",
-                "CI run #\{number}: \{conclusion}",
+                conclusion is Success,
+                "CI run #\{number}: \{label}",
               )
-            _ => raise InvalidResponse
+            }
           }
         }
         @async.sleep(2000)

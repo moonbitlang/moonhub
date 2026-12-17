@@ -17,7 +17,7 @@ fn ci_command() -> @argparse.Command {
           #|List workflow runs.
           #|Example: moonhub ci list
         ),
-        options=[repo_option()],
+        options=[repo_option(), page_option()],
       ),
       @argparse.Command(
         "run",
@@ -39,7 +39,7 @@ fn ci_command() -> @argparse.Command {
           ),
           @argparse.OptionArg(
             "jobs",
-            about="Comma-separated job IDs or static matrix keys. Dependencies are included.",
+            about="Up to \{@dispatch.MaxJobs} comma-separated job IDs or static matrix keys. Dependencies are included.",
           ),
           @argparse.OptionArg(
             "runner-group",
@@ -47,7 +47,7 @@ fn ci_command() -> @argparse.Command {
           ),
           @argparse.OptionArg(
             "inputs-file",
-            about="UTF-8 JSON object of up to 25 string, boolean or number inputs.",
+            about="UTF-8 JSON object with up to \{@dispatch.MaxInputs} inputs (\{@dispatch.DispatchInputValue::json_types().join(", ")}), at most \{@dispatch.MaxBytes} bytes.",
           ),
         ],
       ),
@@ -126,27 +126,19 @@ fn ci_command() -> @argparse.Command {
 }
 
 ///|
-async fn read_dispatch_inputs(path : String) -> Map[String, Json] {
-  let text = read_text_input(path, 65535L, "--inputs-file")
-  let value = @json.parse(text) catch {
+async fn read_dispatch_inputs(path : String) -> @dispatch.DispatchInputs {
+  let text = read_text_input(
+    path,
+    @dispatch.MaxBytes.to_int64(),
+    "--inputs-file",
+  )
+  let value = @json.parse(text, preserve_number_repr=true) catch {
     (_ : @json.ParseError) =>
       raise Invalid("inputs file must contain valid UTF-8 JSON")
   }
-  guard value is Object(inputs) &&
-    inputs.length() <= 25 &&
-    inputs
-    .values()
-    .all(value => {
-      match value {
-        String(_) | True | False | Number(_, ..) => true
-        _ => false
-      }
-    }) else {
-    raise Invalid(
-      "inputs file must contain an object of at most 25 string, boolean or number values",
-    )
+  @dispatch.DispatchInputs::decode(value) catch {
+    @dispatch.InvalidDispatch(message) => raise Invalid(message)
   }
-  inputs
 }
 
 ///|
@@ -170,7 +162,7 @@ async fn run_ci(
     )
   }
   let (path, body) : (String, Json?) = match action {
-    "list" => ("\{base}/runs", None)
+    "list" => ("\{base}/runs?page=\{decimal(required(options,"page"))}", None)
     "view" => ("\{base}/runs/\{id}", None)
     "logs" =>
       (
@@ -178,22 +170,26 @@ async fn run_ci(
         None,
       )
     "run" => {
-      let fields : Map[String, Json] = {
-        "branch": Json(required(options, "branch")),
-        "workflow": Json(required(options, "workflow")),
+      let request : @dispatch.CreateRunRequest = {
+        branch: required(options, "branch"),
+        workflow: required(options, "workflow"),
+        inputs: if option(options, "inputs-file") is Some(path) {
+          Some(read_dispatch_inputs(path))
+        } else {
+          None
+        },
+        jobs: option(options, "jobs").map(value => {
+          @dispatch.SelectedJobs::decode(
+            ToJson::to_json(
+              value.split(",").map(id => id.trim().to_owned()).collect(),
+            ),
+          ) catch {
+            @dispatch.InvalidDispatch(message) => raise Invalid(message)
+          }
+        }),
+        runner_group: option(options, "runner-group"),
       }
-      if option(options, "inputs-file") is Some(path) {
-        fields["inputs"] = Json(read_dispatch_inputs(path))
-      }
-      if option(options, "jobs") is Some(value) {
-        fields["jobs"] = ToJson::to_json(
-          value.split(",").map(id => id.trim().to_owned()).collect(),
-        )
-      }
-      if option(options, "runner-group") is Some(value) {
-        fields["runner_group"] = Json(value)
-      }
-      ("\{base}/runs", Some(Json(fields)))
+      ("\{base}/runs", Some(ToJson::to_json(request)))
     }
     "rerun" =>
       (
@@ -203,13 +199,54 @@ async fn run_ci(
     "cancel" => ("\{base}/runs/\{id}/cancel", Some({}))
     _ => raise Invalid("unsupported command")
   }
-  request_and_render(
-    server,
-    token,
-    path,
-    body,
-    allow_http~,
-    json=options.flags.get("json").unwrap_or(false),
-  )
+  let result = request(server, token, path, body, allow_http~)
+  let json = options.flags.get("json").unwrap_or(false)
+  match action {
+    "list" => {
+      let page : @v1.PageResponse[@v1.RunResponse] = decode_response(result)
+      if !json {
+        for run in page.items {
+          render_run(run)
+        }
+      }
+    }
+    "view" => {
+      let detail : @v1.RunDetail = decode_response(result)
+      if !json {
+        render_run(detail.run)
+      }
+      println(result.stringify())
+      return 0
+    }
+    "logs" => {
+      let page : @v1.LogPage = decode_response(result)
+      if !json {
+        for chunk in page.chunks {
+          println(terminal_text(chunk.text, multiline=true))
+        }
+      }
+    }
+    _ => {
+      let run : @v1.RunResponse = decode_response(result)
+      if !json {
+        render_run(run)
+      }
+    }
+  }
+  if json {
+    println(result.stringify())
+  }
   0
+}
+
+///|
+fn render_run(run : @v1.RunResponse) -> Unit {
+  let status = match run.state {
+    Queued => "queued"
+    Running => "running"
+    Completed(_) => "completed"
+  }
+  println(
+    "\{run.identity.number.0}\t\{status}\t\{terminal_text(run.identity.name)}",
+  )
 }

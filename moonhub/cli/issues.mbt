@@ -114,6 +114,14 @@ async fn run_issue(
   allow_http~ : Bool,
 ) -> Unit {
   let id = option(options, "number").map(decimal).unwrap_or("")
+  let assignment : @v1.Nullable[@v1.ResourceId]? = option(options, "assignee").map(id => {
+      if id == "0" {
+        Nullable(None)
+      } else {
+        Nullable(Some(contract_option(options, "assignee")))
+      }
+    },
+  )
   let (path, body) : (String, Json?) = match action {
     "list" =>
       (
@@ -124,42 +132,65 @@ async fn run_issue(
     "create" =>
       (
         "\{base}/issues",
-        Some({
-          "title": required(options, "title"),
-          "description": read_body(options),
-          "assignee": option(options, "assignee").unwrap_or("0"),
-        }),
+        Some(
+          ToJson::to_json(@v1.CreateIssue::{
+            title: required(options, "title"),
+            description: Some(read_body(options)),
+            assignee: assignment,
+          }),
+        ),
       )
     "comment" =>
-      ("\{base}/issues/\{id}/comment", Some({ "body": read_body(options) }))
+      (
+        "\{base}/issues/\{id}/comment",
+        Some(ToJson::to_json(@v1.IssueComment::{ body: read_body(options), })),
+      )
     "close" | "reopen" =>
       (
         "\{base}/issues/\{id}/\{action}",
-        Some({ "edit_version": decimal(required(options, "edit-version")) }),
+        Some(
+          ToJson::to_json(@v1.ChangeStatus::{
+            edit_version: contract_option(options, "edit-version"),
+          }),
+        ),
       )
-    "edit" => {
-      let fields : Map[String, Json] = {
-        "edit_version": Json(decimal(required(options, "edit-version"))),
-      }
-      if option(options, "title") is Some(title) {
-        fields.set("title", Json(title))
-      }
-      if option(options, "body-file") is Some(_) {
-        fields.set("description", Json(read_body(options)))
-      }
-      if option(options, "assignee") is Some(assignee) {
-        fields.set("assignee", Json(assignee))
-      }
-      ("\{base}/issues/\{id}/edit", Some(Json(fields)))
-    }
+    "edit" =>
+      (
+        "\{base}/issues/\{id}/edit",
+        Some(
+          ToJson::to_json(@v1.EditIssue::{
+            edit_version: contract_option(options, "edit-version"),
+            title: option(options, "title"),
+            description: if option(options, "body-file") is Some(_) {
+              Some(read_body(options))
+            } else {
+              None
+            },
+            assignee: assignment,
+          }),
+        ),
+      )
     _ => raise Invalid("unsupported command")
   }
-  request_and_render(
-    server,
-    token,
-    path,
-    body,
-    allow_http~,
-    json=options.flags.get("json").unwrap_or(false),
-  )
+  let result = request(server, token, path, body, allow_http~)
+  let items : Array[@v1.IssueResponse] = match action {
+    "list" =>
+      (decode_response(result) : @v1.PageResponse[@v1.IssueResponse]).items
+    "view" => [(decode_response(result) : @v1.IssueDetail).issue]
+    _ => [decode_response(result)]
+  }
+  if options.flags.get("json").unwrap_or(false) {
+    println(result.stringify())
+  } else {
+    for issue in items {
+      let status = match issue.status {
+        Open => "open"
+        Closed => "closed"
+      }
+      println("\{issue.number.0}\t\{status}\t\{terminal_text(issue.title)}")
+    }
+    if action == "view" {
+      println(result.stringify())
+    }
+  }
 }

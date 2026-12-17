@@ -48,12 +48,10 @@ async fn upload_attachment(
     allow_http~,
     raw_body=@fs.read_file(path).binary(),
   )
+  let (result, attachment) : (Json, @v1.Attachment) = checked_output(result)
   if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else {
-    guard result is { "markdown": String(markdown), .. } else {
-      raise InvalidResponse
-    }
-    println(terminal_text(markdown))
+    println(terminal_text(attachment.markdown))
   }
 }

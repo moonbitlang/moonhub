@@ -1,5 +1,7 @@
 import {
+  "hackwaly/moonhub_shared/dispatch",
   "hackwaly/moonhub_shared/diff/protocol" @diff_protocol,
+  "hackwaly/moonhub_shared/api/v1",
   "hackwaly/moonhub_shared/domain",
   "moonbitlang/core/argparse",
   "moonbitlang/core/env",
