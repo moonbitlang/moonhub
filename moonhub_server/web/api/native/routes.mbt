@@ -1,4 +1,8 @@
 ///|
+/// Bound the entire JSON envelope before decoding any Markdown fields.
+let markdown_request_limit : Int32 = @domain.MAX_MARKDOWN_SOURCE_BYTES
+
+///|
 let routes_module : @moonback.Module = Module(ctx => {
   ctx.add_middleware(@common.rest_error_middleware(native_response_handler))
   let diff_executor = ctx.require(@web_context.diff_executor_key)
@@ -411,7 +415,8 @@ let routes_module : @moonback.Module = Module(ctx => {
       )
       @repository.authorize_repository(pool, actor, scope.repo, Write)
       let bytes = @web_context.read_bounded_body(
-        req, @attachments.maximum_attachment_bytes,
+        req,
+        @domain.MAX_ATTACHMENT_BYTES,
       )
       let image = @attachments.upload(
         pool,
@@ -470,7 +475,7 @@ let routes_module : @moonback.Module = Module(ctx => {
       )
       let body : @v1.CreateMergeRequest = read_request(
         req,
-        body_limit=@attachments.maximum_body_bytes,
+        body_limit=markdown_request_limit,
       )
       @dto.mr_response(
         @commands.create_mr(
@@ -683,7 +688,7 @@ let routes_module : @moonback.Module = Module(ctx => {
         actor,
         @web_context.repo_param(req),
       )
-      let body_limit = @attachments.maximum_body_bytes
+      let body_limit = markdown_request_limit
       let id = @common.number(@web_context.required_param(req, "number", "MR"))
       let op : @commands.MergeAction = match action {
         "inline-comment" => Inline(read_request(req, body_limit~))
@@ -758,11 +763,7 @@ let routes_module : @moonback.Module = Module(ctx => {
       let delegated_token = bound.map(_ => api_bearer_token(req))
       let body : @v1.CreateIssue = read_request(
         req,
-        body_limit=if bound is None {
-          @attachments.maximum_body_bytes
-        } else {
-          65536
-        },
+        body_limit=if bound is None { markdown_request_limit } else { 65536 },
       )
       @dto.issue_response(
         @commands.create_issue(pool, root, scope, actor, body, delegated_token?),
@@ -796,7 +797,7 @@ let routes_module : @moonback.Module = Module(ctx => {
       )
       let action = @web_context.required_param(req, "action", "action")
       let body_limit = if bound is None {
-        @attachments.maximum_body_bytes
+        markdown_request_limit
       } else {
         65536
       }

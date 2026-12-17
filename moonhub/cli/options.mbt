@@ -111,7 +111,11 @@ async fn read_text_input(
 ///|
 async fn read_body(matches : @argparse.Matches) -> String {
   if option(matches, "body-file") is Some(path) {
-    read_text_input(path, 16777216L, "--body-file")
+    read_text_input(
+      path,
+      @domain.MAX_MARKDOWN_SOURCE_BYTES.to_int64(),
+      "--body-file",
+    )
   } else {
     ""
   }

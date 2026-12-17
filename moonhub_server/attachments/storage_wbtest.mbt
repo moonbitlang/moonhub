@@ -312,3 +312,32 @@ async test "inline data is validated before writes and replaced with stable URLs
     )
   })
 }
+
+///|
+async test "inline MIME claims must match the image bytes" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(
+      pool,
+      alice,
+      @domain.parse_transport_repo("alice/demo.git"),
+    )
+    let file = upload(pool, root, scope, alice, "fake.png", b"plain text")
+    assert_eq(file.media_type, "application/octet-stream")
+    try {
+      ignore(
+        prepare_markdown(
+          pool,
+          root,
+          scope,
+          alice,
+          "![fake](data:image/jpeg;base64,\{test_png})",
+        ),
+      )
+      fail("accepted PNG bytes as JPEG")
+    } catch {
+      @domain.BadRequest(_) => ()
+      err => raise err
+    }
+  })
+}
