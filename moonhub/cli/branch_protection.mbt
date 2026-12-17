@@ -77,11 +77,10 @@ async fn run_branch_protection(
       guard body is Object(_) else {
         raise Invalid("--rules-file must contain a JSON object")
       }
-      // Keep unknown keys for the server's strict field validation.
-      let _ : @v1.SetBranchProtection = @json.from_json(body) catch {
+      let rules : @v1.SetBranchProtection = @v1.decode_request(body) catch {
         _ => raise Invalid("--rules-file must contain a branch protection rule")
       }
-      request(server, token, path, Some(body), allow_http~)
+      request(server, token, path, Some(ToJson::to_json(rules)), allow_http~)
     } else {
       guard exchange_api(
           server,

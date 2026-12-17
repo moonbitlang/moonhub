@@ -175,29 +175,32 @@ fn mirror_command() -> @argparse.Command {
 }
 
 ///|
-fn mirror_settings(
-  action : String,
+fn mirror_flag(
   options : @argparse.Matches,
-) -> Map[String, Json] raise CliError {
-  let fields : Map[String, Json] = Map([])
-  if action == "create" || options.sources.get("url") is Some(Argv) {
-    fields["url"] = Json(required(options, "url"))
-  }
-  if options.sources.get("branch") is Some(Argv) {
-    fields["branch"] = Json(required(options, "branch"))
-  } else if options.flags.get("all-branches").unwrap_or(false) {
-    fields["branch"] = Json::null()
-  }
-  for (name, field) in [("force-push", "force_push"), ("prune", "prune")] {
-    if options.sources.get(name) is Some(Argv) {
-      fields[field] = match required(options, name) {
-        "true" => Json(true)
-        "false" => Json(false)
-        _ => raise Invalid("--\{name} must be true or false")
-      }
+  name : String,
+) -> Bool? raise CliError {
+  if options.sources.get(name) is Some(Argv) {
+    match required(options, name) {
+      "true" => Some(true)
+      "false" => Some(false)
+      _ => raise Invalid("--\{name} must be true or false")
     }
+  } else {
+    None
   }
-  fields
+}
+
+///|
+fn mirror_branch(
+  options : @argparse.Matches,
+) -> @v1.Nullable[String]? raise CliError {
+  if options.sources.get("branch") is Some(Argv) {
+    Some(Nullable(Some(required(options, "branch"))))
+  } else if options.flags.get("all-branches").unwrap_or(false) {
+    Some(Nullable(None))
+  } else {
+    None
+  }
 }
 
 ///|
@@ -216,7 +219,10 @@ fn mirror_confirmation(
   guard check.fingerprints is [fingerprint] && fingerprint == expected else {
     raise Invalid("SSH host fingerprint mismatch. Host trust was not changed.")
   }
-  { "version": version, "challenge": check.challenge }
+  ToJson::to_json(@v1.ConfirmMirrorHost::{
+    version: mirror.version,
+    challenge: check.challenge,
+  })
 }
 
 ///|
@@ -242,24 +248,27 @@ async fn run_mirror(
         server,
         token,
         path,
-        Some(Json(mirror_settings(action, options))),
+        Some(
+          ToJson::to_json(@v1.CreateMirror::{
+            url: required(options, "url"),
+            branch: mirror_branch(options),
+            active: None,
+            force_push: mirror_flag(options, "force-push"),
+            prune: mirror_flag(options, "prune"),
+          }),
+        ),
         allow_http~,
       )
     _ => {
-      let fields = if action == "edit" {
-        mirror_settings(action, options)
-      } else {
-        Map([])
-      }
       let version = if options.sources.get("version") is Some(Argv) {
-        decimal(required(options, "version"))
+        contract_option(options, "version")
       } else {
         let current : @v1.Mirror = decode_response(
           request(server, token, path, None, allow_http~),
         )
-        current.version.0.to_string()
+        current.version
       }
-      fields["version"] = Json(version)
+      let body = ToJson::to_json(@v1.VersionRequest::{ version, })
       match action {
         "verify-host" => {
           let expected = required(options, "fingerprint")
@@ -267,12 +276,12 @@ async fn run_mirror(
             server,
             token,
             path + "/initialize-host",
-            Some(Json(fields)),
+            Some(body),
             allow_http~,
           )
           let confirmation = mirror_confirmation(
             decode_response(scan),
-            version,
+            version.0.to_string(),
             expected,
           )
           request(
@@ -284,18 +293,30 @@ async fn run_mirror(
           )
         }
         "sync" | "delete" =>
+          request(server, token, path + "/" + action, Some(body), allow_http~)
+        "edit" | "enable" | "disable" => {
+          let input : @v1.EditMirror = {
+            version,
+            url: option(options, "url"),
+            branch: mirror_branch(options),
+            active: if action == "edit" {
+              None
+            } else {
+              Some(action == "enable")
+            },
+            force_push: mirror_flag(options, "force-push"),
+            prune: mirror_flag(options, "prune"),
+          }
+          guard @v1.WriteRequest::validate(input) else {
+            raise Invalid("at least one mirror setting required")
+          }
           request(
             server,
             token,
-            path + "/" + action,
-            Some(Json(fields)),
+            path,
+            Some(ToJson::to_json(input)),
             allow_http~,
           )
-        "edit" | "enable" | "disable" => {
-          if action != "edit" {
-            fields["active"] = Json(action == "enable")
-          }
-          request(server, token, path, Some(Json(fields)), allow_http~)
         }
         _ => raise Invalid("unknown mirror command")
       }
@@ -363,6 +384,7 @@ async fn run_mirror(
     }
   }
   if json {
+    remove_credentials(result)
     println(result.stringify())
   }
 }

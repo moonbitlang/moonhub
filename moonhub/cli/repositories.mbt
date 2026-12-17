@@ -115,7 +115,7 @@ async fn run_repository(
   allow_http~ : Bool,
 ) -> Int32 {
   if action == "list" {
-    let mut path = "/repos?page=" + decimal(required(options, "page"))
+    let mut path = "/repos?page=" + page_number(options)
     if options.sources.get("namespace") is Some(Argv) {
       let owner = required(options, "namespace")
       guard @domain.valid_repo_owner(owner) else {

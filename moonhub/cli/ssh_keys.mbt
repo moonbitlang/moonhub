@@ -82,16 +82,18 @@ async fn run_ssh_key(
       // Submit the key fields only, without the local comment.
       (
         base,
-        Some({
-          "title": title,
-          "public_key": "ssh-ed25519 " + payload.to_owned(),
-        }),
+        Some(
+          ToJson::to_json(@v1.AddSshKey::{
+            title,
+            public_key: "ssh-ed25519 " + payload.to_owned(),
+          }),
+        ),
       )
     }
     "list" => (base, None)
     "delete" => {
       let id = decimal(required(options, "key-id"))
-      ("\{base}/\{id}/revoke", Some(Json::empty_object()))
+      ("\{base}/\{id}/revoke", Some(ToJson::to_json(@v1.EmptyRequest::{ })))
     }
     _ => raise Invalid("unknown ssh-key command")
   }

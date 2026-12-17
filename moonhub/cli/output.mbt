@@ -1,4 +1,21 @@
 ///|
+/// Preserve response extensions except credentials in mirror and webhook data.
+fn remove_credentials(value : Json) -> Unit {
+  match value {
+    Object(fields) => {
+      for key in ["secret", "private_key", "token"] {
+        fields.remove(key)
+      }
+      for _, child in fields {
+        remove_credentials(child)
+      }
+    }
+    Array(items) => items.each(remove_credentials)
+    _ => ()
+  }
+}
+
+///|
 priv enum OutputPolicy {
   SecretList(Json)
   Secret(Json)

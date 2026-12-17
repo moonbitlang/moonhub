@@ -32,7 +32,7 @@ fn webhook_command() -> @argparse.Command {
       @argparse.Command(
         "create",
         about=(
-          #|Create a signed webhook.
+          #|Create a signed webhook. Omit version from the JSON file.
           #|Example: moonhub webhook create --body-file hook.json
         ),
         options=[repo_option(), body],
@@ -120,8 +120,14 @@ async fn run_webhook(
       let body = @json.parse(text) catch {
         (_ : @json.ParseError) => raise Invalid("invalid webhook JSON file")
       }
-      guard body is Object(_) else {
-        raise Invalid("webhook JSON object required")
+      let body = try {
+        if action == "edit" {
+          ToJson::to_json((@v1.decode_request(body) : @v1.EditWebhook))
+        } else {
+          ToJson::to_json((@v1.decode_request(body) : @v1.CreateWebhook))
+        }
+      } catch {
+        _ => raise Invalid("invalid webhook JSON file")
       }
       (
         "\{base}/hooks" + (if action == "edit" { "/\{id}" } else { "" }),
@@ -129,10 +135,7 @@ async fn run_webhook(
       )
     }
     "deliveries" =>
-      (
-        "\{base}/hooks/\{id}/deliveries?page=\{decimal(required(options,"page"))}",
-        None,
-      )
+      ("\{base}/hooks/\{id}/deliveries?page=\{page_number(options)}", None)
     "delivery" =>
       (
         "\{base}/hooks/\{id}/deliveries/\{decimal(required(options,"delivery"))}",
@@ -141,13 +144,18 @@ async fn run_webhook(
     "redeliver" =>
       (
         "\{base}/hooks/\{id}/deliveries/\{decimal(required(options,"delivery"))}/redeliver",
-        Some({}),
+        Some(ToJson::to_json(@v1.EmptyRequest::{ })),
       )
-    "ping" => ("\{base}/hooks/\{id}/ping", Some({}))
+    "ping" =>
+      ("\{base}/hooks/\{id}/ping", Some(ToJson::to_json(@v1.EmptyRequest::{ })))
     "delete" =>
       (
         "\{base}/hooks/\{id}/delete",
-        Some({ "version": decimal(required(options, "version")) }),
+        Some(
+          ToJson::to_json(@v1.VersionRequest::{
+            version: contract_option(options, "version"),
+          }),
+        ),
       )
     _ => raise Invalid("unsupported command")
   }
@@ -161,6 +169,7 @@ async fn run_webhook(
     "delivery" => ignore((decode_response(result) : @v1.DeliveryDetail))
     _ => require_acknowledgement(result)
   }
+  remove_credentials(result)
   if action is ("list" | "deliveries") {
     print_json_items(result, json)
   } else {

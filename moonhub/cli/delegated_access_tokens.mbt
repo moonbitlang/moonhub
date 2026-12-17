@@ -48,12 +48,12 @@ async fn issue_repository_access_token(
 ) -> Unit {
   let repo = parse_cli_repo(required(options, "repo"))
   let name = required(options, "name")
-  let permission = required(options, "permission")
-  guard permission is ("read" | "write") else {
-    raise Invalid("--permission must be read or write")
+  let input : @v1.CreateRepositoryToken = {
+    name,
+    permission: contract_option(options, "permission"),
+    minutes: contract_option(options, "minutes"),
   }
-  let minutes = decimal(required(options, "minutes"))
-  guard minutes.length() <= 4 && @string.parse_int64(minutes) <= 1440L else {
+  guard @v1.WriteRequest::validate(input) else {
     raise Invalid("--minutes must be between 1 and 1440")
   }
   let path = required(options, "output")
@@ -76,14 +76,14 @@ async fn issue_repository_access_token(
     server,
     token,
     "/repos/" + repo.path() + "/access-tokens",
-    Some({ "name": name, "permission": permission, "minutes": minutes }),
+    Some(ToJson::to_json(input)),
     allow_http~,
   )
   let issued : @v1.IssuedRepositoryToken[RepositoryToken] = decode_response(
     result,
   )
   guard issued.repository == repo.path() &&
-    issued.permission == @v1.RepositoryTokenPermission::parse(permission) else {
+    issued.permission == input.permission else {
     raise InvalidResponse
   }
   check_token(issued.token.0)

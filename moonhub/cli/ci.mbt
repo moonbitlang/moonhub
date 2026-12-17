@@ -14,7 +14,7 @@ fn ci_command() -> @argparse.Command {
       @argparse.Command(
         "list",
         about=(
-          #|List workflow runs.
+          #|List up to 50 workflow runs. Use ci view NUMBER for the full context.
           #|Example: moonhub ci list
         ),
         options=[repo_option(), page_option()],
@@ -162,7 +162,7 @@ async fn run_ci(
     )
   }
   let (path, body) : (String, Json?) = match action {
-    "list" => ("\{base}/runs?page=\{decimal(required(options,"page"))}", None)
+    "list" => ("\{base}/runs?view=compact&page=\{page_number(options)}", None)
     "view" => ("\{base}/runs/\{id}", None)
     "logs" =>
       (
@@ -194,26 +194,34 @@ async fn run_ci(
     "rerun" =>
       (
         "\{base}/runs/\{id}/rerun",
-        Some({ "failed_only": options.flags.get("failed").unwrap_or(false) }),
+        Some(
+          ToJson::to_json(@v1.RerunRun::{
+            failed_only: Some(options.flags.get("failed").unwrap_or(false)),
+          }),
+        ),
       )
-    "cancel" => ("\{base}/runs/\{id}/cancel", Some({}))
+    "cancel" =>
+      (
+        "\{base}/runs/\{id}/cancel",
+        Some(ToJson::to_json(@v1.EmptyRequest::{ })),
+      )
     _ => raise Invalid("unsupported command")
   }
   let result = request(server, token, path, body, allow_http~)
   let json = options.flags.get("json").unwrap_or(false)
   match action {
     "list" => {
-      let page : @v1.PageResponse[@v1.RunResponse] = decode_response(result)
+      let page : @v1.PageResponse[@v1.CompactRun] = decode_response(result)
       if !json {
         for run in page.items {
-          render_run(run)
+          render_run(run.identity, run.state)
         }
       }
     }
     "view" => {
       let detail : @v1.RunDetail = decode_response(result)
       if !json {
-        render_run(detail.run)
+        render_run(detail.run.identity, detail.run.state)
       }
       println(result.stringify())
       return 0
@@ -229,7 +237,7 @@ async fn run_ci(
     _ => {
       let run : @v1.RunResponse = decode_response(result)
       if !json {
-        render_run(run)
+        render_run(run.identity, run.state)
       }
     }
   }
@@ -240,13 +248,11 @@ async fn run_ci(
 }
 
 ///|
-fn render_run(run : @v1.RunResponse) -> Unit {
-  let status = match run.state {
+fn render_run(identity : @v1.RunIdentity, state : @v1.RunState) -> Unit {
+  let status = match state {
     Queued => "queued"
     Running => "running"
     Completed(_) => "completed"
   }
-  println(
-    "\{run.identity.number.0}\t\{status}\t\{terminal_text(run.identity.name)}",
-  )
+  println("\{identity.number.0}\t\{status}\t\{terminal_text(identity.name)}")
 }

@@ -123,10 +123,10 @@ fn mr_command() -> @argparse.Command {
         "view",
         about=(
           #|Show version, edit_version, activity and closing_issue_numbers.
-          #|Example: moonhub mr view 12 --json
+          #|Example: moonhub mr view 12 --page 2 --json
         ),
         positionals=[number],
-        options=[repo_option()],
+        options=[repo_option(), page_option()],
       ),
       @argparse.Command(
         "diff",
@@ -481,10 +481,10 @@ async fn run_mr(
   let (path, body) : (String, Json?) = match action {
     "list" =>
       (
-        "\{base}/mrs?status=\{escape(required(options, "status"))}&page=\{decimal(required(options, "page"))}",
+        "\{base}/mrs?status=\{escape(required(options, "status"))}&page=\{page_number(options)}",
         None,
       )
-    "view" => ("\{base}/mrs/\{id}", None)
+    "view" => ("\{base}/mrs/\{id}?page=\{page_number(options)}", None)
     "diff" =>
       (
         "\{base}/mrs/\{id}/diff?version=\{decimal(required(options, "version"))}" +
@@ -503,7 +503,7 @@ async fn run_mr(
         .collect()
         .join("") +
         "&page=" +
-        decimal(required(options, "page")),
+        page_number(options),
         None,
       )
     "checks" => ("\{base}/mrs/\{id}/checks", None)
@@ -514,7 +514,7 @@ async fn run_mr(
         "filter=" + escape(required(options, "filter"))
       }
       (
-        "\{base}/mrs/\{id}/discussions?\{selection}&page=\{decimal(required(options, "page"))}",
+        "\{base}/mrs/\{id}/discussions?\{selection}&page=\{page_number(options)}",
         None,
       )
     }

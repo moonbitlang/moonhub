@@ -15,7 +15,7 @@ async fn run_repository_content(
   if action == "file" {
     query.push("path=" + escape(required(options, "file-path")))
   } else {
-    query.push("page=" + decimal(required(options, "page")))
+    query.push("page=" + page_number(options))
     if action == "tree" && option(options, "path") is Some(path) {
       query.push("path=" + escape(path))
     }

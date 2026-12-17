@@ -18,7 +18,7 @@ fn page_option() -> @argparse.OptionArg {
   @argparse.OptionArg(
     "page",
     default_values=["1"],
-    about="Page number starting at 1. Continue when has_more is true.",
+    about="Page number from 1 to 100000 (default 1). Continue when has_more is true.",
   )
 }
 
@@ -126,4 +126,10 @@ fn[T : @json.FromJson] contract_option(
   @json.from_json(Json::string(value)) catch {
     _ => raise Invalid("invalid --\{key}")
   }
+}
+
+///|
+fn page_number(options : @argparse.Matches) -> String raise CliError {
+  let page : @v1.Page = contract_option(options, "page")
+  page.0.to_string()
 }

@@ -50,10 +50,11 @@ async fn run_inbox(
   let (path, body) : (String, Json?) = match action {
     "list" =>
       (
-        "/inbox?filter=\{escape(required(options, "filter"))}&page=\{decimal(required(options, "page"))}",
+        "/inbox?filter=\{escape(required(options, "filter"))}&page=\{page_number(options)}",
         None,
       )
-    "read" => ("/inbox/\{id}/read", Some({}))
+    "read" =>
+      ("/inbox/\{id}/read", Some(ToJson::to_json(@v1.EmptyRequest::{ })))
     _ => raise Invalid("unsupported command")
   }
   let result = request(server, token, path, body, allow_http~)
