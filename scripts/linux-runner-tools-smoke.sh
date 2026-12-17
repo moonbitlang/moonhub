@@ -20,7 +20,7 @@ mkdir -p "$HOME"
 for tool in node npm npx bash curl wget git git-lfs gh ssh scp sftp ssh-agent ssh-add ssh-keygen ssh-keyscan openssl rsync jq \
   gcc g++ make clang clang++ clang-format clang-tidy ld.lld llvm-ar cmake ninja meson pkg-config \
   autoconf automake autoreconf libtool libtoolize bison flex ccache python python3 pip3 \
-  zip unzip tar gzip bzip2 xz zstd file patch diff find ps setsid rg; do
+  zip unzip tar gzip bzip2 xz zstd xxd file patch diff find ps setsid rg; do
   if ! command -v "$tool" >/dev/null; then
     printf 'Missing runner tool: %s\n' "$tool" >&2
     exit 1
@@ -114,6 +114,7 @@ done
 tar -cf data.tar data.json
 tar -xOf data.tar data.json > untarred.json
 cmp data.json untarred.json
+test "$(printf '4d6f6f6e487562' | xxd -r -p)" = MoonHub
 printf 'LINUX_RUNNER_TOOLS_OK\n'
 SH
   printf 'Linux runner tools passed: %s\n' "$image"

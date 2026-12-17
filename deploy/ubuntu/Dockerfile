@@ -30,7 +30,7 @@ RUN --mount=type=bind,from=action-dependencies,source=/tmp/moonhub-apt-ca.pem,ta
                 build-essential clang clang-format clang-tidy lld llvm cmake ninja-build meson \
                 pkg-config autoconf automake libtool libtool-bin bison flex ccache libssl-dev zlib1g-dev \
                 python3 python3-dev python3-pip python3-venv python-is-python3 \
-                zip unzip tar gzip bzip2 xz-utils zstd file patch diffutils findutils procps util-linux ripgrep; then \
+                zip unzip tar gzip bzip2 xz-utils zstd xxd file patch diffutils findutils procps util-linux ripgrep; then \
                 break; \
             fi; \
         fi; \

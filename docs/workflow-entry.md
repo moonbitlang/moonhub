@@ -87,7 +87,7 @@ The Debian and Ubuntu runner images include these baseline tools.
 | Native headers | C/C++ standard libraries, OpenSSL, zlib and Python development headers |
 | Python | Python 3, `python` alias, pip and venv; use a virtual environment for project dependencies |
 | Source and deployment | Git, Git LFS, GitHub CLI, OpenSSH client (`ssh`, `scp`, `sftp`, agent and key tools), OpenSSL, rsync, curl and wget |
-| Shell utilities | jq, ripgrep, file, patch, diff, find, process tools, zip/unzip, tar, gzip, bzip2, xz and zstd |
+| Shell utilities | jq, ripgrep, xxd, file, patch, diff, find, process tools, zip/unzip, tar, gzip, bzip2, xz and zstd |
 
 Compiler and Python packages follow each distribution's repositories. Workflows
 that require a particular version or another language SDK must install it
