@@ -56,27 +56,6 @@ pub async fn active_check_runs(
 }
 
 ///|
-pub async fn retire_check(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  tx.execute(
-    "UPDATE merge_check SET state = 'completed', conclusion = 'cancelled' WHERE id = ? AND state IN ('pending', 'awaiting_approval', 'error')",
-    params=[id],
-  )
-}
-
-///|
-pub async fn mark_check_queued(
-  client : @database.DbClient,
-  check_id : Int64,
-  id : @ids.RepositoryId,
-  target : String,
-) -> Int32 {
-  client.execute(
-    "UPDATE merge_check SET state = 'completed', conclusion = 'skipped', last_error = '' WHERE id = ? AND state = 'pending' AND run_number IS NULL AND EXISTS (SELECT 1 FROM branch_rule WHERE repository_id = ? AND branch = ? AND merge_queue = 1)",
-    params=[check_id, id, target],
-  )
-}
-
-///|
 pub async fn may_approve_check(
   client : @database.DbClient,
   check_id : Int64,
@@ -265,19 +244,6 @@ pub async fn queued_checks(
     params=[id],
   )
   .map(decode_pending_check)
-}
-
-///|
-pub async fn fail_check(
-  client : @database.DbClient,
-  message : String,
-  check_id : Int64,
-  requested_by_user_id : Int64,
-) -> Int32 {
-  client.execute(
-    "UPDATE merge_check SET state = 'error', last_error = ? WHERE id = ? AND state = 'pending' AND requested_by_user_id = ?",
-    params=[message, check_id, requested_by_user_id],
-  )
 }
 
 ///|

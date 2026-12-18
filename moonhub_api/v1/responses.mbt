@@ -165,7 +165,7 @@ pub(all) struct LogChunk {
 #derive(ToJson, FromJson)
 pub(all) struct DeploymentReview {
   actor_id : Nullable[UserId]
-  decision : String
+  decision : ReviewOutcome
   policy_version : Version
   created_at : String
 }
@@ -179,7 +179,7 @@ pub(all) struct JobDeployment {
   name : String
   url : String
   policy_version : Version
-  state : String
+  state : DeploymentState
   can_review : Bool
   reviews : Array[DeploymentReview]
 }

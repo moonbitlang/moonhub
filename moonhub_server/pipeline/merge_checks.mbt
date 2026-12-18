@@ -19,7 +19,7 @@ async fn cancel_obsolete_merge_checks(
         for run in @queries.active_check_runs(tx, id) {
           @runtime.cancel_run_in_transaction(tx, run.id)
         }
-        ignore(@queries.retire_check(tx, id))
+        ignore(@check_db.retire_check(tx, id))
       }
     })
   })
@@ -150,7 +150,7 @@ async fn try_create_merge_check_run(
       mr.version,
     )
     pool.with_client(client => {
-      ignore(@queries.mark_check_queued(client, check_id, scope.id, mr.target))
+      ignore(@check_db.skip_queue_check(client, check_id, scope.id, mr.target))
     })
     return true
   }
@@ -411,7 +411,7 @@ pub async fn run_next_merge_check(
         }
         pool.with_client(client => {
           ignore(
-            @queries.fail_check(
+            @check_db.fail_check(
               client,
               message,
               check_id,

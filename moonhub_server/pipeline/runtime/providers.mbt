@@ -85,38 +85,27 @@ async fn require_provider_admin(
 }
 
 ///|
-async fn provider_from_row(
-  query_all : async (String, Array[&@database.DbParam]) -> Array[
-    @database.DbRow,
-  ],
-  row : @database.DbRow,
+fn provider_from_record(
+  repositories : Array[String],
+  labels : Array[String],
+  row : @queries.ProviderRecord,
   now : Int64,
-) -> Provider {
-  let id : Int64 = row.get_name("id")
-  let seen : Int64? = row.get_name("last_seen_ms")
+) -> Provider raise {
+  let id : Int64 = row.id
+  let seen : Int64? = row.last_seen_ms
   {
     id,
-    name: row.get_name("name"),
-    mode: row.get_name("mode"),
-    paused: row.get_name("paused"),
-    revoked: row.get_name("revoked"),
-    scope: ProviderScope::parse(row.get_name("repository_scope")),
-    repositories: query_all(
-      "SELECT t.name_key AS owner, r.name FROM pipeline_provider_repository g JOIN repository r ON r.id = g.repository_id JOIN team t ON t.id = r.team_id WHERE g.provider_id = ? ORDER BY t.name_key, r.name",
-      [id],
-    ).map(repo => {
-      let owner : String = repo.get_name("owner")
-      let name : String = repo.get_name("name")
-      owner + "/" + name
-    }),
+    name: row.name,
+    mode: row.mode,
+    paused: row.paused,
+    revoked: row.revoked,
+    scope: ProviderScope::parse(row.repository_scope),
+    repositories,
     last_seen_ms: seen,
     online: seen is Some(seen) &&
     seen <= now &&
     now - seen < provider_contact_window_ms,
-    labels: query_all(
-      "SELECT label FROM pipeline_provider_label WHERE provider_id = ? ORDER BY label",
-      [id],
-    ).map(label => label.get_name("label")),
+    labels,
   }
 }
 
@@ -148,43 +137,29 @@ pub async fn Coordinator::create_provider(
   ]
   self.pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.query_opt(
-          "SELECT id FROM pipeline_provider WHERE name = ? OR token_hash = ? LIMIT 1",
-          params=[name, @identity.hash_token(token)],
-        )
+      guard @queries.provider_exists(tx, name, @identity.hash_token(token))
         is None &&
-        tx.query_opt(
-          "SELECT id FROM pipeline_job_attempt WHERE token_hash = ? UNION SELECT id FROM pipeline_worker WHERE token_hash = ? UNION SELECT id FROM pipeline_provider WHERE registration_hash = ?",
-          params=[
-            @identity.hash_token(token),
-            @identity.hash_token(token),
-            @identity.hash_token(token),
-          ],
-        )
+        @queries.provider_token_conflict(tx, @identity.hash_token(token))
         is None else {
         raise Conflict("provider name or credential already exists")
       }
-      let id : Int64 = tx
-        .query_one(
-          "INSERT INTO pipeline_provider (name, token_hash, repository_scope) VALUES (?, ?, ?) RETURNING id",
-          params=[name, @identity.hash_token(token), scope.value()],
-        )
-        .get_name("id")
+      let id : Int64 = @queries.insert_provider(
+        tx,
+        name,
+        @identity.hash_token(token),
+        scope.value(),
+      )
       for label in labels {
-        let _ = tx.execute(
-          "INSERT INTO pipeline_provider_label (provider_id, label) VALUES (?, ?) ON CONFLICT DO NOTHING",
-          params=[id, label],
-        )
+        let _ = @queries.add_label(tx, id, label)
       }
       for repository_id in repository_ids {
-        let _ = tx.execute(
-          "INSERT INTO pipeline_provider_repository (provider_id, repository_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-          params=[id, repository_id],
-        )
+        let _ = @queries.add_repository(tx, id, repository_id)
       }
-      provider_from_row(
-        (sql, params) => tx.query_all(sql, params~),
-        tx.query_one("SELECT * FROM pipeline_provider WHERE id = ?", params=[id]),
+      let provider = @queries.provider_by_id(tx, id)
+      provider_from_record(
+        @queries.provider_repositories_tx(tx, provider.id),
+        @queries.provider_labels_tx(tx, provider.id),
+        provider,
         (self.clock)(),
       )
     })
@@ -242,44 +217,20 @@ pub async fn Coordinator::set_provider_labels(
   let now = (self.clock)()
   self.pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.query_opt(
-          "SELECT config_json FROM pipeline_provider WHERE id = ? AND revoked = 0",
-          params=[id],
-        )
-        is Some(row) else {
+      guard @queries.configured_provider(tx, id) is Some(row) else {
         raise @domain.NotFound(message="provider not found")
       }
-      if disposable_provider_os(row) == Some("macos") {
+      if row.settings.execution_mode().bind(disposable_runner_os) ==
+        Some("macos") {
         validate_macos_asg_labels(labels)
       }
       validate_environment_provider_labels(tx, id, labels)
-      let _ = tx.execute(
-        "DELETE FROM pipeline_provider_label WHERE provider_id = ?",
-        params=[id],
-      )
+      let _ = @queries.clear_labels(tx, id)
       for label in labels {
-        let _ = tx.execute(
-          "INSERT INTO pipeline_provider_label (provider_id, label) VALUES (?, ?) ON CONFLICT DO NOTHING",
-          params=[id, label],
-        )
+        let _ = @queries.add_label(tx, id, label)
       }
       // Match claim's all-labels rule and cancel obsolete leases atomically.
-      let _ = tx.execute(
-        (
-          #|UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, ?)
-          #|WHERE provider_id = ? AND status <> 'completed'
-          #|AND EXISTS (SELECT 1 FROM pipeline_job_label required
-          #|  LEFT JOIN pipeline_job_environment pinned ON pinned.job_id=required.job_id
-          #|  WHERE required.job_id=pipeline_job_attempt.job_id
-          #|  AND NOT EXISTS (SELECT 1 FROM pipeline_provider_label current
-          #|    WHERE current.provider_id=pipeline_job_attempt.provider_id AND current.label=required.label
-          #|    AND (pinned.job_id IS NULL OR (current.label NOT LIKE 'ubuntu-%' AND current.label NOT LIKE 'debian-%' AND current.label NOT IN ('x64','arm64'))))
-          #|  AND (pinned.job_id IS NULL OR (required.label NOT IN (
-          #|    json_extract(pinned.environment_json,'$.name'),json_extract(pinned.environment_json,'$.selector'),json_extract(pinned.environment_json,'$.architecture'))
-          #|    AND NOT EXISTS (SELECT 1 FROM json_each(pinned.environment_json,'$.labels') own WHERE own.value=required.label))))
-        ),
-        params=[now, id],
-      )
+      let _ = @queries.expire_provider_attempts(tx, now, id)
     })
   })
 }
@@ -303,23 +254,24 @@ pub async fn Coordinator::ensure_provider(
   let hash = @identity.hash_token(token)
   self.pool.with_client(client => {
     client.with_transaction(tx => {
-      let existing = tx.query_opt(
-        "SELECT * FROM pipeline_provider WHERE name = ?",
-        params=[name],
-      )
+      let existing = @queries.provider_named(tx, name)
       if existing is Some(row) {
-        guard (row.get_name("token_hash") : String) == hash else {
+        guard (row.token_hash : String) == hash else {
           raise Conflict("provider name exists with a different credential")
         }
-        guard !(row.get_name("revoked") : Bool) else {
+        guard !(row.revoked : Bool) else {
           raise Conflict("provider is revoked")
         }
         if preserve_existing {
-          return provider_from_row(
-            (sql, params) => tx.query_all(sql, params~),
-            row,
-            (self.clock)(),
-          )
+          return {
+            let provider = row
+            provider_from_record(
+              @queries.provider_repositories_tx(tx, provider.id),
+              @queries.provider_labels_tx(tx, provider.id),
+              provider,
+              (self.clock)(),
+            )
+          }
         }
       }
       let labels = normalize_provider_labels(labels)
@@ -336,52 +288,31 @@ pub async fn Coordinator::ensure_provider(
       let row = if existing is Some(row) {
         row
       } else {
-        guard tx.query_opt(
-            "SELECT id FROM pipeline_provider WHERE token_hash = ? OR registration_hash=? UNION SELECT id FROM pipeline_job_attempt WHERE token_hash = ? UNION SELECT id FROM pipeline_worker WHERE token_hash=?",
-            params=[hash, hash, hash, hash],
-          )
-          is None else {
+        guard @queries.new_provider_conflict(tx, hash) is None else {
           raise Conflict("provider credential is already in use")
         }
-        tx.query_one(
-          "INSERT INTO pipeline_provider (name, token_hash) VALUES (?, ?) RETURNING *",
-          params=[name, hash],
-        )
+        @queries.ensure_provider(tx, name, hash)
       }
-      let id : Int64 = row.get_name("id")
+      let id : Int64 = row.id
       validate_environment_provider_labels(tx, id, labels)
       for label in labels {
-        let _ = tx.execute(
-          "INSERT INTO pipeline_provider_label (provider_id, label) VALUES (?, ?) ON CONFLICT DO NOTHING",
-          params=[id, label],
-        )
+        let _ = @queries.add_label(tx, id, label)
       }
       for repository_id in repository_ids {
-        let _ = tx.execute(
-          "INSERT INTO pipeline_provider_repository (provider_id, repository_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-          params=[id, repository_id],
-        )
+        let _ = @queries.add_repository(tx, id, repository_id)
       }
       if scope is Some(scope) {
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_provider SET repository_scope = ? WHERE id = ?",
-            params=[scope.value(), id],
-          ),
-        )
+        ignore(@queries.ensure_scope(tx, scope.value(), id))
         if scope == AllRepositories {
-          ignore(
-            tx.execute(
-              "DELETE FROM pipeline_provider_repository WHERE provider_id = ?",
-              params=[id],
-            ),
-          )
+          ignore(@queries.clear_provider_repositories(tx, id))
         }
         cancel_unscoped_attempts(tx, id, (self.clock)())
       }
-      provider_from_row(
-        (sql, params) => tx.query_all(sql, params~),
-        tx.query_one("SELECT * FROM pipeline_provider WHERE id = ?", params=[id]),
+      let provider = @queries.provider_by_id(tx, id)
+      provider_from_record(
+        @queries.provider_repositories_tx(tx, provider.id),
+        @queries.provider_labels_tx(tx, provider.id),
+        provider,
         (self.clock)(),
       )
     })
@@ -395,12 +326,14 @@ pub async fn Coordinator::list_providers(
 ) -> Array[Provider] {
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
-    let rows = client.query_all("SELECT * FROM pipeline_provider ORDER BY id")
+    let rows = @queries.all_providers(client)
     [
       for row in rows => {
-        provider_from_row(
-          (sql, params) => client.query_all(sql, params~),
-          row,
+        let provider = row
+        provider_from_record(
+          @queries.provider_repositories_client(client, provider.id),
+          @queries.provider_labels_client(client, provider.id),
+          provider,
           (self.clock)(),
         )
       }
@@ -412,12 +345,9 @@ pub async fn Coordinator::list_providers(
 async fn authenticate_provider(
   tx : @database.DbReadSnapshot,
   token : String,
-) -> @database.DbRow {
+) -> @queries.ProviderRecord {
   check_token(token)
-  let row = tx.query_opt(
-    "SELECT * FROM pipeline_provider WHERE token_hash = ? AND revoked = 0",
-    params=[@identity.hash_token(token)],
-  )
+  let row = @queries.provider_by_token(tx, @identity.hash_token(token))
   guard row is Some(row) else {
     raise @domain.Unauthorized(message="invalid runner credentials")
   }
@@ -433,11 +363,7 @@ pub async fn Coordinator::set_provider_paused(
 ) -> Unit {
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
-    guard client.execute(
-        "UPDATE pipeline_provider SET paused = ? WHERE id = ? AND revoked = 0",
-        params=[paused, id],
-      ) ==
-      1 else {
+    guard @queries.pause_provider(client, paused, id) == 1 else {
       raise @domain.NotFound(message="provider not found")
     }
   })
@@ -453,17 +379,10 @@ pub async fn Coordinator::revoke_provider(
   let now = (self.clock)()
   self.pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.execute(
-          "UPDATE pipeline_provider SET revoked = 1 WHERE id = ?",
-          params=[id],
-        ) ==
-        1 else {
+      guard @queries.revoke_provider(tx, id) == 1 else {
         raise @domain.NotFound(message="provider not found")
       }
-      let _ = tx.execute(
-        "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, ?) WHERE provider_id = ? AND status <> 'completed'",
-        params=[now, id],
-      )
+      let _ = @queries.cancel_revoked_attempts(tx, now, id)
     })
   })
 }
@@ -476,16 +395,14 @@ pub async fn Coordinator::require_active_provider(
 ) -> Provider {
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT * FROM pipeline_provider WHERE id = ? AND revoked = 0",
-        params=[id],
-      )
-      is Some(row) else {
+    guard @queries.active_provider(client, id) is Some(row) else {
       raise @domain.NotFound(message="provider not found")
     }
-    provider_from_row(
-      (sql, params) => client.query_all(sql, params~),
-      row,
+    let provider = row
+    provider_from_record(
+      @queries.provider_repositories_client(client, provider.id),
+      @queries.provider_labels_client(client, provider.id),
+      provider,
       (self.clock)(),
     )
   })

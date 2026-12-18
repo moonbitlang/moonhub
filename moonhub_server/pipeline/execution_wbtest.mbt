@@ -194,7 +194,7 @@ async test "claim advances a multi-job DAG after each successful attempt" {
         repo,
         run.number,
       ).state
-      is Completed,
+      is Completed(_),
     )
     let jobs = @runtime.list_jobs(
       pool,
@@ -276,8 +276,8 @@ async test "failed DAG dependencies skip all downstream jobs" {
         @identity.active_user_by_name(pool, "alice"),
         repo,
         run.number,
-      ).conclusion
-      is Some(Failure),
+      ).state
+      is Completed(Failure),
     )
   })
 }
@@ -662,8 +662,8 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
       _ => fail("overwrote completion")
     }
     assert_true(
-      @runtime.get_run(pool, reader, protocol_repo, run.number).conclusion
-      is Some(Success),
+      @runtime.get_run(pool, reader, protocol_repo, run.number).state
+      is Completed(Success),
     )
     try
       ignore(
@@ -704,8 +704,8 @@ async test "expired attempts become lost and never revive or overwrite a fresh a
     }
     let actor = @identity.active_user_by_name(pool, "alice")
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-      is Some(Lost),
+      @runtime.get_run(pool, actor, protocol_repo, run.number).state
+      is Completed(Lost),
     )
     assert_true(
       coordinator.runtime.claim(
@@ -788,8 +788,8 @@ async test "job deadline is fixed at first start and heartbeats cannot extend it
         @identity.active_user_by_name(pool, "alice"),
         protocol_repo,
         run.number,
-      ).conclusion
-      is Some(TimedOut),
+      ).state
+      is Completed(TimedOut),
     )
   })
 }
@@ -827,8 +827,8 @@ async test "cancellation is durable wins completion races and cannot renew forev
       "success",
     )
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, run.number).state
+      is Completed(Cancelled),
     )
   })
 }
@@ -842,8 +842,8 @@ async test "queued cancellation creates no attempt and cancellation before start
       coordinator.runtime.claim(provider_secret, claim_request()) is None,
     )
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, run.number).state
+      is Completed(Cancelled),
     )
     let next = create_run(
       pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
@@ -863,8 +863,8 @@ async test "queued cancellation creates no attempt and cancellation before start
       ),
     )
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, next.number).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, next.number).state
+      is Completed(Cancelled),
     )
   })
 }
@@ -944,8 +944,8 @@ async test "revoked repository grant and revoked actor both stop active attempts
           @identity.active_user_by_name(pool, "admin"),
           protocol_repo,
           run.number,
-        ).conclusion
-        is Some(Lost),
+        ).state
+        is Completed(Lost),
       )
     })
   }
@@ -1455,8 +1455,8 @@ async test "action assignments preserve templates and allow cleanup after failur
           @identity.active_user_by_name(pool, "alice"),
           protocol_repo,
           run.number,
-        ).conclusion
-        is Some(Failure),
+        ).state
+        is Completed(Failure),
       )
     },
     workflow=source,

@@ -34,9 +34,7 @@ pub async fn dispatch_repository_event(
       @queries.existing_event(c, scope.id, key)
     })
     if existing is Some(existing) {
-      let saved : @runtime.DispatchEvent = @json.from_json(
-        @json.parse((existing.payload_json : String)),
-      ) catch {
+      let saved = existing.dispatch() catch {
         _ =>
           raise @runtime.Conflict(
             "dispatch request ID already has another payload",
@@ -50,7 +48,7 @@ pub async fn dispatch_repository_event(
       return existing.id
     }
     let branch : String = pool.with_client(c => {
-      @queries.event_branch(c, scope.id)
+      @queries.default_branch(c, scope.id)
     })
     let sha = @gitops.branch_sha(dir, branch)
     let pin = "refs/moonhub/dispatch/" + @identity.hash_token(key)
@@ -66,22 +64,14 @@ pub async fn dispatch_repository_event(
       }
     })
     ignore(@runtime.require_run_author(pool, actor, repo))
-    let event = ToJson::to_json(@runtime.DispatchEvent::{
+    let event = @runtime.DispatchEvent::{
       action: event_type,
       client_payload: payload,
       repository: { full_name: repo.owner + "/" + repo.name, },
       reference: "refs/heads/" + branch,
-    })
+    }
     let id : Int64 = pool.with_client(c => {
-      @queries.insert_event(
-        c,
-        scope.id,
-        actor.id,
-        key,
-        branch,
-        sha,
-        event.stringify(),
-      )
+      @queries.insert_event(c, scope.id, actor.id, key, branch, sha, event)
     })
     committed = true
     id
@@ -112,7 +102,7 @@ pub async fn run_next_workflow_event(
         return
       }
       let branch : String = row.branch
-      let name : String = row.event_name
+
       let pin = "refs/moonhub/workflow-events/" + id.to_string()
       let sha = match (row.commit_sha : String?) {
         Some(sha) => sha
@@ -137,14 +127,11 @@ pub async fn run_next_workflow_event(
       }
       ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", pin, sha]))
       pool.with_client(c => ignore(@queries.pin_event(c, sha, id)))
-      let payload = @json.parse((row.payload_json : String))
       let event_id = @runtime.WorkflowEventId::new(id)
-      let run_trigger : @runtime.RunTrigger = match name {
-        "workflow_run" => WorkflowCompleted(event_id, @json.from_json(payload))
-        "pull_request" => PullRequest(event_id, @json.from_json(payload))
-        "repository_dispatch" =>
-          RepositoryDispatch(event_id, @json.from_json(payload))
-        _ => raise @domain.BadRequest(message="unknown workflow event")
+      let run_trigger : @runtime.RunTrigger = match row.payload() {
+        Completed(value) => WorkflowCompleted(event_id, value)
+        Pull(value) => PullRequest(event_id, value)
+        Dispatch(value) => RepositoryDispatch(event_id, value)
       }
       let context = run_trigger.context(repo.path(), sha)
       let output = @gitops.merge_git(dir, ["ls-tree", sha, ".github/workflows/"])

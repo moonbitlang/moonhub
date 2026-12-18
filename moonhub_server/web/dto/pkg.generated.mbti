@@ -3,8 +3,8 @@ package "hackwaly/moonhub_server/web/dto"
 
 import {
   "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_server/database/runtime",
   "hackwaly/moonhub_server/database/ssh",
-  "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_shared_types/environment",
   "hackwaly/moonhub_shared_types/ids",
 }
@@ -17,8 +17,6 @@ pub fn check_response(@hackwaly/moonhub_server/collaboration.MergeCheck) -> @v1.
 pub fn compact_mr(@hackwaly/moonhub_server/database/collaboration.MergeRequest, Array[@hackwaly/moonhub_server/collaboration.MergeActivity], Array[@hackwaly/moonhub_server/collaboration.MergeCheck]) -> @v1.CompactMergeRequest raise
 
 pub fn compact_run(@runtime.Run) -> @v1.CompactRun raise
-
-pub fn deployment(@runtime.JobDeployment) -> @v1.JobDeployment raise
 
 pub fn diff_metadata(Int64, source_sha~ : String, target_sha~ : String, target~ : String, base_sha~ : String, head_sha~ : String, commit~ : String?, parent_count~ : Int32) -> @v1.DiffMetadata raise
 
@@ -48,8 +46,6 @@ pub fn[A, B] page(Array[A], (A) -> B raise) -> @v1.PageResponse[B] raise
 
 pub fn run_response(@runtime.Run) -> @v1.RunResponse raise
 
-pub fn run_state(@runtime.RunSummary) -> @v1.RunState raise
-
 pub fn run_summary(@runtime.RunSummary) -> @v1.CompactRun raise
 
 pub fn secret_response(@runtime.RepositorySecret) -> @v1.SecretMetadata raise
@@ -58,7 +54,7 @@ pub fn ssh_key_response(@ssh.UserSshKey) -> @v1.SshKeyResponse raise
 
 pub fn timestamp(String) -> String
 
-pub fn variable_response(@runtime.RepositoryVariable) -> @v1.Variable raise
+pub fn variable_response(@v1.Variable) -> @v1.Variable
 
 // Errors
 

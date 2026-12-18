@@ -107,7 +107,7 @@ pub async fn run_next_ref_event(
       let mut changes_loaded = false
       for path in paths {
         let exists = pool.with_client(client => {
-          @queries.push_run(client, id, path) is Some(_)
+          @queries.triggered_run(client, id, path) is Some(_)
         })
         if exists {
           continue
@@ -116,10 +116,7 @@ pub async fn run_next_ref_event(
           @runtime.validate_workflow_path(path)
           let source = read_workflow_source(git_dir, sha, path)
           let trigger = @workflow.triggers(source)
-          let publication : @repository.ReleasePublication? = (
-            row.release_payload : String?).map(text => {
-            @json.from_json(@json.parse(text))
-          })
+          let publication = row.publication()
           let release = release_tag.map(tag => {
             publication
             .map(value => value.release)
@@ -212,7 +209,7 @@ pub async fn run_next_ref_event(
             break
           }
           let published = pool.with_client(client => {
-            @queries.release_run(client, id, path) is Some(_)
+            @queries.triggered_run(client, id, path) is Some(_)
           })
           if published {
             continue

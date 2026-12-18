@@ -191,8 +191,8 @@ async test "job conditions propagate ancestor failure but explicit cleanup may r
           @identity.active_user_by_name(pool, "alice"),
           protocol_repo,
           run.number,
-        ).conclusion
-        is Some(Failure),
+        ).state
+        is Completed(Failure),
       )
     },
     workflow~,
@@ -297,8 +297,8 @@ async test "invalid dynamic job conditions fail locally and root false condition
           @identity.active_user_by_name(pool, "alice"),
           protocol_repo,
           run.number,
-        ).conclusion
-        is Some(Failure),
+        ).state
+        is Completed(Failure),
       )
       assert_true(
         @runtime.list_jobs(
@@ -317,7 +317,7 @@ async test "invalid dynamic job conditions fail locally and root false condition
   )
   with_protocol_fixture(
     (c, _, _, run, _, _) => {
-      assert_true(run.state is Completed)
+      assert_true(run.state is Completed(_))
       assert_true(c.runtime.claim(provider_secret, claim_request()) is None)
     },
     workflow=@test_support.single_job_workflow.replace_all(
@@ -516,7 +516,7 @@ async test "run output quota is enforced transactionally across matrix jobs" {
           protocol_repo,
           run.number,
         ).state
-        is Completed,
+        is Completed(_),
       )
     },
     workflow=source.replace_all(
@@ -550,8 +550,8 @@ async test "failed job reruns retain public identity event outputs and immutable
         ),
       )
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Failure),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Failure),
       )
       let again = rerun_run(
         pool,
@@ -589,12 +589,12 @@ async test "failed job reruns retain public identity event outputs and immutable
       assert_eq(publish.job.id, "publish")
       ignore(complete_output_job(c, publish, "e".repeat(64), Map([])))
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, again.number).conclusion
-        is Some(Success),
+        @runtime.get_run(pool, actor, protocol_repo, again.number).state
+        is Completed(Success),
       )
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Failure),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Failure),
       )
       try
         ignore(

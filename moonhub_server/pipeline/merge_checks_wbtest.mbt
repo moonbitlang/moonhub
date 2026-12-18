@@ -785,8 +785,8 @@ async test "publishing an unavailable MR comparison stops claims and renewals be
               actor,
               protocol_repo,
               @runtime.RunNumber::new(2L),
-            ).conclusion
-            is Some(Cancelled),
+            ).state
+            is Completed(Cancelled),
           )
         }
       },
@@ -934,8 +934,8 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
               actor,
               protocol_repo,
               @runtime.RunNumber::new(3L),
-            ).conclusion
-            is Some(Cancelled),
+            ).state
+            is Completed(Cancelled),
           )
         }
         ignore(coordinator.runtime.complete(attempt, token, completion()))
@@ -945,8 +945,8 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
             actor,
             protocol_repo,
             @runtime.RunNumber::new(2L),
-          ).conclusion
-          is Some(Cancelled),
+          ).state
+          is Completed(Cancelled),
         )
         assert_true(
           @runtime.get_run(
@@ -954,8 +954,8 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
             actor,
             protocol_repo,
             @runtime.RunNumber::new(1L),
-          ).conclusion
-          is Some(Success),
+          ).state
+          is Completed(Success),
         )
 
         poll_merge_checks(pool, root)
@@ -1187,7 +1187,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
     let change = number => {
       c.runtime.rerun_environment_changes(actor, protocol_repo, [number])[number]
     }
-    assert_true(change(original.number) is @runtime.Unchanged)
+    assert_true(change(original.number) is Unchanged)
     let alternate = c.runtime.create_provider(
       admin,
       "alternate",
@@ -1195,9 +1195,9 @@ async test "MR rerun with current runner configuration adopts the new image and 
       ["self-hosted", "linux"],
       [protocol_repo],
     )
-    assert_true(change(original.number) is @runtime.MayChange)
+    assert_true(change(original.number) is MayChange)
     c.runtime.set_provider_paused(admin, alternate.id, true)
-    assert_true(change(original.number) is @runtime.Unchanged)
+    assert_true(change(original.number) is Unchanged)
     let new_image = fixture_environment("new-ubuntu", "ubuntu-24.04", "e")
     c.runtime.save_provider_environments(
       admin,
@@ -1208,7 +1208,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
     )
     let both = c.runtime.sync_provider("b".repeat(64), environment_sync(3L)).environments.unwrap()
     ignore(c.runtime.sync_worker(worker, environment_ready(3L, both)))
-    assert_true(change(original.number) is @runtime.Changed)
+    assert_true(change(original.number) is Changed)
     let replay = rerun_run(
       pool,
       root,
@@ -1244,7 +1244,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
     )
     let changed = c.runtime.sync_provider("b".repeat(64), environment_sync(4L)).environments.unwrap()
     ignore(c.runtime.sync_worker(worker, environment_ready(4L, changed)))
-    assert_true(change(replay.number) is @runtime.SavedUnavailable)
+    assert_true(change(replay.number) is SavedUnavailable)
     try
       rerun_run(
         pool,
@@ -1324,8 +1324,8 @@ async test "MR source changes cancel active checks and need explicit approval fo
     assert_true(coordinator.runtime.heartbeat(id, token, 1).cancel_requested)
     ignore(coordinator.runtime.complete(id, token, completion()))
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(1L)).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(1L)).state
+      is Completed(Cancelled),
     )
     assert_true(
       coordinator.runtime.claim(
@@ -1404,8 +1404,8 @@ async test "MR draft close and policy changes fence queued checks immediately" {
     )
     poll_merge_checks(pool, root)
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(1L)).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(1L)).state
+      is Completed(Cancelled),
     )
     let draft = @collaboration.require_merge_request(pool, scope, mr.number)
     ignore(
@@ -1479,8 +1479,8 @@ async test "MR draft close and policy changes fence queued checks immediately" {
     )
     poll_merge_checks(pool, root)
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(3L)).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(3L)).state
+      is Completed(Cancelled),
     )
   })
 }

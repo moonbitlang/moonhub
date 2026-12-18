@@ -49,15 +49,12 @@ async fn wait_for_tool(
             scope.repo,
             id,
           )
-          run_result = Some({
-            run: @dto.run_response(run),
-            deployments: deployments.map(@dto.deployment),
-          })
+          run_result = Some({ run: @dto.run_response(run), deployments, })
           match run.state {
-            Completed => "completed"
+            Completed(_) => "completed"
             _ if deployments
               .iter()
-              .any(deployment => deployment.state == "pending") => "blocked"
+              .any(deployment => deployment.state is Pending) => "blocked"
             _ => "waiting"
           }
         }

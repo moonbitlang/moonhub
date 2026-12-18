@@ -235,3 +235,52 @@ pub async fn incomplete_check(
   )
   .map(decode_incomplete)
 }
+
+///|
+pub async fn queue_merge_check(
+  tx : @database.DbTransaction,
+  number : @ids.RunNumber,
+  actor_id : @domain.UserId,
+  merge_check_id : @ids.MergeCheckId,
+) -> Unit {
+  ignore(
+    tx.execute(
+      "UPDATE merge_check SET run_number = ?, requested_by_user_id = ?, state = 'queued', conclusion = '', last_error = '' WHERE id = ?",
+      params=[number, actor_id, merge_check_id],
+    ),
+  )
+}
+
+///|
+pub async fn retire_check(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  tx.execute(
+    "UPDATE merge_check SET state = 'completed', conclusion = 'cancelled' WHERE id = ? AND state IN ('pending', 'awaiting_approval', 'error')",
+    params=[id],
+  )
+}
+
+///|
+pub async fn skip_queue_check(
+  client : @database.DbClient,
+  check_id : Int64,
+  id : @ids.RepositoryId,
+  target : String,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_check SET state = 'completed', conclusion = 'skipped', last_error = '' WHERE id = ? AND state = 'pending' AND run_number IS NULL AND EXISTS (SELECT 1 FROM branch_rule WHERE repository_id = ? AND branch = ? AND merge_queue = 1)",
+    params=[check_id, id, target],
+  )
+}
+
+///|
+pub async fn fail_check(
+  client : @database.DbClient,
+  message : String,
+  check_id : Int64,
+  requested_by_user_id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_check SET state = 'error', last_error = ? WHERE id = ? AND state = 'pending' AND requested_by_user_id = ?",
+    params=[message, check_id, requested_by_user_id],
+  )
+}

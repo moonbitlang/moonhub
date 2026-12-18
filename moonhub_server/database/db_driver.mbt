@@ -341,3 +341,14 @@ pub impl[T : DbParam] DbParam for T? with fn to_db_value(self) {
     Some(value) => DbParam::to_db_value(value)
   }
 }
+
+///|
+pub fn startup_error_message(error : Error) -> String? {
+  match error {
+    @moondb.ConnectError(message)
+    | @moondb.QueryError(message)
+    | @moondb.TypeError(message) => Some("database error: \{message}")
+    @moondb.Closed => Some("database connection is closed")
+    _ => None
+  }
+}

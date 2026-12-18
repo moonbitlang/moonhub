@@ -207,3 +207,9 @@ pub impl[Tag] Show for Version[Tag] with fn output(self, logger) {
 
 ///|
 pub extend Version with Show::{to_string}
+
+///|
+pub enum MergeCheckTag {}
+
+///|
+pub type MergeCheckId = Id[MergeCheckTag]

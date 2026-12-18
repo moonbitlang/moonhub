@@ -185,23 +185,33 @@ async test "job API grants are repository permission event and live attempt boun
       execution_id: "e".repeat(32),
     })
     assert_eq(
-      c.runtime.authenticate_job_api(
-        grant.token,
-        protocol_repo,
-        "contents:write",
-      ).id,
+      c.runtime.authenticate_job_api(grant.token, protocol_repo, ContentsWrite).id,
       actor.id,
     )
     assert_eq(
-      c.runtime.authenticate_job_api(grant.token, protocol_repo, "actions:read").id,
+      c.runtime.authenticate_job_api(grant.token, protocol_repo, ActionsRead).id,
       actor.id,
     )
+    assert_eq(
+      c.runtime.authenticate_job_api(grant.token, protocol_repo, GitWrite).id,
+      actor.id,
+    )
+    try
+      ignore(
+        c.runtime.authenticate_job_api(grant.token, protocol_repo, ChecksWrite),
+      )
+    catch {
+      @domain.Forbidden(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("job token without checks permission accepted")
+    }
     try
       ignore(
         c.runtime.authenticate_job_api(
           grant.token,
           { owner: "other", name: "repo", },
-          "contents:write",
+          ContentsWrite,
         ),
       )
     catch {
@@ -216,7 +226,7 @@ async test "job API grants are repository permission event and live attempt boun
         c.runtime.authenticate_job_api(
           grant.token,
           protocol_repo,
-          "contents:write",
+          ContentsWrite,
         ),
       )
     catch {
@@ -258,11 +268,7 @@ async test "explicit contents read grants release reads without publication or l
       execution_id: "e".repeat(32),
     })
     assert_eq(
-      c.runtime.authenticate_job_api(
-        grant.token,
-        protocol_repo,
-        "contents:read",
-      ).id,
+      c.runtime.authenticate_job_api(grant.token, protocol_repo, ContentsRead).id,
       actor.id,
     )
     try
@@ -270,7 +276,7 @@ async test "explicit contents read grants release reads without publication or l
         c.runtime.authenticate_job_api(
           grant.token,
           protocol_repo,
-          "contents:write",
+          ContentsWrite,
         ),
       )
     catch {

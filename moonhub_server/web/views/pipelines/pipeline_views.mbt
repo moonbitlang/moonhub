@@ -59,7 +59,7 @@ fn pipeline_run_state(state : @runtime.RunState) -> String {
   match state {
     Queued => "queued"
     Running => "running"
-    Completed => "completed"
+    Completed(_) => "completed"
   }
 }
 
@@ -69,15 +69,10 @@ fn pipeline_conclusion(value : @runtime.Conclusion?) -> String {
 }
 
 ///|
-fn pipeline_result(
-  state : @runtime.RunState,
-  conclusion : @runtime.Conclusion?,
-) -> String {
-  let conclusion = pipeline_conclusion(conclusion)
-  if conclusion.is_empty() {
-    pipeline_run_state(state)
-  } else {
-    conclusion
+fn pipeline_result(state : @runtime.RunState) -> String {
+  match state {
+    Completed(c) => c.to_string()
+    _ => pipeline_run_state(state)
   }
 }
 
@@ -155,7 +150,7 @@ fn render_pipeline_list(
           b <+ "</p>"
           b <+ "\{@web_ui.timestamp(event.created_at, relative=true)}"
           for run in event.runs {
-            let result = pipeline_result(run.state, run.conclusion)
+            let result = pipeline_result(run.state)
             b <+
               "<p><a href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a> <span class=\"mr-state\" data-state=\"\{result}\">\{pipeline_display_state(result)}</span></p>"
           }
@@ -201,7 +196,7 @@ fn render_pipeline_list(
           if i >= 50 {
             break
           }
-          let result = pipeline_result(run.state, run.conclusion)
+          let result = pipeline_result(run.state)
           b <+
             "<li><div class=\"run-identity\"><span class=\"mr-state\" data-state=\"\{result}\">\{pipeline_display_state(result)}</span><div><a class=\"record-title\" href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a><p class=\"record-meta\"><span>\{run.source_branch}</span><a class=\"path\" href=\"\{@web_ui.repo_link(scope.repo)}/commit/\{run.commit_sha}\">\{run.commit_sha[:12].to_owned()}</a></p></div></div>\{@web_ui.timestamp(run.created_at, relative=true)}</li>"
         }
@@ -589,7 +584,7 @@ fn render_pipeline_detail(
   } else {
     ""
   }
-  let result = pipeline_result(run.state, run.conclusion)
+  let result = pipeline_result(run.state)
   @web_ui.layout(
     presentation.title,
     assets,
@@ -610,7 +605,7 @@ fn render_pipeline_detail(
       if manager {
         b <+
           $|<form data-run-cancel method="post" action="\{base}/cancel"
-        if run.state is Completed {
+        if run.state is Completed(_) {
           b <+ " hidden"
         }
         b <+
@@ -620,7 +615,7 @@ fn render_pipeline_detail(
           .unwrap_or(false) {
           b <+
             $|<form data-run-rerun method="post" action="\{base}/rerun"
-          if !(run.state is Completed) {
+          if !(run.state is Completed(_)) {
             b <+ " hidden"
           }
           b <+
@@ -630,7 +625,7 @@ fn render_pipeline_detail(
             b <+
               $|<button class="secondary-button" type="submit" name="failed_only" value="true">Re-run failed jobs</button>
           }
-          if rerun_change is Some(@runtime.Changed | @runtime.MayChange) {
+          if rerun_change is Some(Changed | MayChange) {
             b <+
               $|<details class="run-menu"><summary aria-label="Re-run options">⋯</summary><div class="run-menu-panel"><button class="secondary-button" type="submit" name="use_saved_runner" value="true">Re-run with saved runner images</button></div></details>
           }
@@ -722,14 +717,14 @@ fn render_pipeline_detail(
         if deployments.iter().find_first(item => item.job_id == page.job.id)
           is Some(item) {
           b <+
-            "<p>Deployment environment: <strong>\{item.name}</strong> · \{item.state}</p>"
+            "<p>Deployment environment: <strong>\{item.name}</strong> · \{item.state.to_string()}</p>"
           if !item.url.is_empty() {
             b <+
               "<p><a href=\"\{item.url}\" rel=\"noreferrer\">View deployment</a></p>"
           }
           for review in item.reviews {
             b <+
-              "<p class=\"muted\">\{review.decision} · \{review.created_at}</p>"
+              "<p class=\"muted\">\{review.decision.to_string()} · \{review.created_at}</p>"
           }
           if item.can_review {
             b <+

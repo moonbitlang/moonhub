@@ -1,13 +1,5 @@
 ///|
-#derive(Debug)
-pub struct RepositorySecret {
-  name : String
-  branch : String
-  workflow_path : String
-  version : Int64
-  created_at : String
-  updated_at : String
-}
+pub using @queries {type RepositorySecret}
 
 ///|
 pub async fn list_secrets(
@@ -16,14 +8,7 @@ pub async fn list_secrets(
   repo : @domain.RepoId,
 ) -> Array[RepositorySecret] {
   let scope = require_run_author(pool, actor, repo)
-  pool.with_client(client => {
-    client
-    .query_all(
-      "SELECT name, branch, workflow_path, version, created_at, updated_at FROM repository_secret WHERE repository_id = ? ORDER BY name",
-      params=[scope.id],
-    )
-    .map(row => secret_metadata(row))
-  })
+  pool.with_client(client => @queries.list_secrets(client, scope.id))
 }
 
 ///|
@@ -68,12 +53,10 @@ pub async fn save_secret(
     ignore(require_run_author(pool, actor, scope.repo))
     pool.with_client(client => {
       client.with_transaction(tx => {
-        let existing = tx.query_opt(
-          "SELECT version, value FROM repository_secret WHERE repository_id = ? AND name = ?",
-          params=[scope.id, name],
-        )
+        let existing = @queries.find_secret(tx, scope.id, name)
+
         if existing is Some(existing) {
-          guard (existing.get_name("version") : Int64) == version else {
+          guard (existing.version : Int64) == version else {
             raise Conflict("Secret changed. Reload its settings before saving.")
           }
         } else {
@@ -87,33 +70,28 @@ pub async fn save_secret(
               message="Enter a value for the new secret.",
             )
           }
-          let count : Int64 = tx
-            .query_one(
-              "SELECT COUNT(*) AS total FROM repository_secret WHERE repository_id = ?",
-              params=[scope.id],
-            )
-            .get_name("total")
+          let count : Int64 = @queries.secret_count(tx, scope.id)
+
           guard count < 64L else {
             raise @domain.BadRequest(
               message="Each repository supports at most 64 secrets.",
             )
           }
         }
-        let saved_value = value.unwrap_or_else(() => {
-          existing.unwrap().get_name("value")
-        })
+        let saved_value = value.unwrap_or_else(() => existing.unwrap().value)
         // The AUTOINCREMENT revision survives deletion/recreation of a name.
-        let saved = tx.query_one(
-          "INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path) VALUES (?, ?, ?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, branch = excluded.branch, workflow_path = excluded.workflow_path, version = excluded.version, updated_at = datetime('now') RETURNING name, branch, workflow_path, version, created_at, updated_at",
-          params=[scope.id, name, saved_value, branch, workflow_path],
+        let saved = @queries.save_secret(
+          tx,
+          scope.id,
+          name,
+          saved_value,
+          branch,
+          workflow_path,
         )
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'secret_saved', ?)",
-            params=[scope.id, actor.id, name],
-          ),
-        )
-        secret_metadata(saved)
+
+        @audit.record_audit(tx, scope.id, actor.id, "secret_saved", name)
+
+        saved
       })
     })
   })
@@ -130,20 +108,17 @@ pub async fn delete_secret(
   let scope = require_run_author(pool, actor, repo)
   pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.execute(
-          "DELETE FROM repository_secret WHERE repository_id = ? AND name = ? AND version = ?",
-          params=[scope.id, name.to_upper(), version],
-        ) ==
-        1 else {
+      guard @queries.delete_secret(tx, scope.id, name.to_upper(), version) == 1 else {
         raise Conflict(
           "Secret changed or was deleted. Reload its settings before deleting.",
         )
       }
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'secret_deleted', ?)",
-          params=[scope.id, actor.id, name.to_upper()],
-        ),
+      @audit.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "secret_deleted",
+        name.to_upper(),
       )
     })
   })
@@ -159,11 +134,9 @@ async fn require_secret_policy(
   context : @workflow.RunContext?,
 ) -> Unit {
   require_secret_event(context)
-  guard tx.query_opt(
-      "SELECT name FROM repository_secret WHERE repository_id = ? AND name = ? AND branch = ? AND workflow_path = ?",
-      params=[repository_id, name, branch, workflow_path],
-    )
-    is Some(_) else {
+  guard @queries.secret_policy_matches(
+    tx, repository_id, name, branch, workflow_path,
+  ) else {
     raise @domain.Forbidden(
       message="Secret \{name} is missing or is not allowed for this branch and workflow.",
     )
@@ -213,17 +186,13 @@ pub async fn Coordinator::step_secrets(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = load_live_attempt(tx, id, token, (self.clock)())
-      guard (row.get_name("status") : String) == "running" &&
-        (row.get_name("cancel_at_ms") : Int64?) is None &&
-        (row.get_name("execution_id") : String?) == Some(request.execution_id) &&
+      guard (row.status : String) == "running" &&
+        (row.cancel_at_ms : Int64?) is None &&
+        (row.execution_id : String?) == Some(request.execution_id) &&
         !request.execution_id.is_empty() else {
         raise Conflict("Secrets require the active execution instance.")
       }
-      guard tx.query_opt(
-          "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND step_id = ? AND state = 'running'",
-          params=[id, request.step_id],
-        )
-        is Some(_) else {
+      guard @queries.secret_step_running(tx, id, request.step_id) else {
         raise Conflict("Secrets require a running step.")
       }
       let job = attempt_job(row)
@@ -231,13 +200,11 @@ pub async fn Coordinator::step_secrets(
       guard step is Some(step) else {
         raise @domain.BadRequest(message="Unknown secret step.")
       }
-      let run = tx.query_one(
-        "SELECT * FROM pipeline_current_run WHERE id = ?",
-        params=[(row.get_name("run_id") : RunId)],
-      )
-      let context : @workflow.RunContext? = (
-        run.get_name("context_json") : String?).map(@workflow.parse_run_context)
-      guard (run.get_name("merge_check_id") : Int64?) is None else {
+      let run = @queries.secret_run(tx, (row.run_id : RunId))
+
+      let context = run.context
+
+      guard (run.merge_check_id : Int64?) is None else {
         raise @domain.Forbidden(
           message="MR checks cannot access repository secrets.",
         )
@@ -245,61 +212,60 @@ pub async fn Coordinator::step_secrets(
       let env : Map[String, String] = Map([])
       for variable, name in step.kind.secret_bindings(step.settings) {
         require_secret_event(context)
-        let environment_secret = tx.query_opt(
-          "SELECT s.value,d.environment_id FROM pipeline_job_deployment d JOIN pipeline_deployment_admission allowed ON allowed.job_id=d.job_id JOIN deployment_environment_secret s ON s.environment_id=d.environment_id WHERE d.job_id=? AND s.name=?",
-          params=[(row.get_name("job_id") : JobId), name],
+        let environment_secret = @queries.environment_secret(
+          tx,
+          (row.job_id : JobId),
+          name,
         )
+
         if environment_secret is None {
           require_secret_policy(
             tx,
-            row.get_name("repository_id"),
+            row.repository_id,
             name,
-            run.get_name("source_branch"),
-            run.get_name("workflow_path"),
+            run.source_branch,
+            run.workflow_path,
             context,
           )
         }
         let source_environment_id = environment_secret
-          .map(secret => (secret.get_name("environment_id") : Int64))
+          .map(secret => (secret.environment_id : Int64))
           .unwrap_or(0L)
-        let existing = tx.query_opt(
-          "SELECT value,source_environment_id FROM pipeline_secret_delivery WHERE attempt_id = ? AND step_id = ? AND env_name = ?",
-          params=[id, step.id, variable],
-        )
+        let existing = @queries.delivered_secret(tx, id, step.id, variable)
+
         let value : String = if existing is Some(delivery) {
-          guard (delivery.get_name("source_environment_id") : Int64) ==
+          guard (delivery.source_environment_id : Int64) ==
             source_environment_id else {
             raise @domain.Forbidden(
               message="Secret scope changed during execution.",
             )
           }
-          delivery.get_name("value")
+          delivery.value
         } else {
           let value : String = if environment_secret is Some(secret) {
-            secret.get_name("value")
+            secret.value
           } else {
-            tx
-            .query_one(
-              "SELECT value FROM repository_secret WHERE repository_id=? AND name=?",
-              params=[(row.get_name("repository_id") : Int64), name],
+            @queries.repository_secret(
+              tx,
+              (row.repository_id : @domain.RepositoryId),
+              name,
             )
-            .get_name("value")
           }
-          let bytes : Int64 = tx
-            .query_one(
-              "SELECT COALESCE(SUM(octet_length(value)), 0) AS total FROM pipeline_secret_delivery WHERE attempt_id = ?",
-              params=[id],
-            )
-            .get_name("total")
+          let bytes : Int64 = @queries.secret_delivery_bytes(tx, id)
+
           guard bytes + @utf8.encode(value).length().to_int64() <= 262144L else {
             raise @domain.BadRequest(
               message="Job secret values exceed 256 KiB.",
             )
           }
           ignore(
-            tx.execute(
-              "INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value, source_environment_id) VALUES (?, ?, ?, ?, ?)",
-              params=[id, step.id, variable, value, source_environment_id],
+            @queries.record_delivery(
+              tx,
+              id,
+              step.id,
+              variable,
+              value,
+              source_environment_id,
             ),
           )
           value
@@ -327,17 +293,5 @@ fn require_secret_event(context : @workflow.RunContext?) -> Unit raise {
     raise @domain.Forbidden(
       message="Repository secrets are available only to authorized branch, dispatch, completion, schedule and release workflows, never MR checks, merge groups or tag pushes.",
     )
-  }
-}
-
-///|
-fn secret_metadata(row : @database.DbRow) -> RepositorySecret raise {
-  {
-    name: row.get_name("name"),
-    branch: row.get_name("branch"),
-    workflow_path: row.get_name("workflow_path"),
-    version: row.get_name("version"),
-    created_at: row.get_name("created_at"),
-    updated_at: row.get_name("updated_at"),
   }
 }

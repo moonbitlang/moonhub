@@ -355,12 +355,12 @@ pub async fn rerun_run(
         }
         if selection is AllJobsOnSavedRunner {
           match @runtime.rerun_environment_change(tx.reader(), previous.id) {
-            @runtime.Changed | @runtime.MayChange => ()
-            @runtime.SavedUnavailable =>
+            Changed | MayChange => ()
+            SavedUnavailable =>
               raise @domain.BadRequest(
                 message="A saved runner image is no longer available. Rerun this check with the current runner configuration.",
               )
-            @runtime.Unchanged =>
+            Unchanged =>
               raise @domain.BadRequest(
                 message="There is no different saved runner environment to replay. Rerun this check with the current runner configuration.",
               )

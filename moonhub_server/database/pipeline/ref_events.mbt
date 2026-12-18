@@ -46,7 +46,7 @@ pub struct RefEvent {
   new_sha : String
   reference : String
   old_sha : String
-  release_payload : String?
+  priv release_payload : String?
 }
 
 ///|
@@ -74,21 +74,7 @@ pub async fn ref_event(client : @database.DbClient, id : Int64) -> RefEvent {
 }
 
 ///|
-pub async fn push_run(
-  client : @database.DbClient,
-  id : Int64,
-  path : String,
-) -> Unit? {
-  client
-  .query_opt(
-    "SELECT id FROM pipeline_run WHERE trigger_event_id = ? AND workflow_path = ?",
-    params=[id, path],
-  )
-  .map(_ => ())
-}
-
-///|
-pub async fn release_run(
+pub async fn triggered_run(
   client : @database.DbClient,
   id : Int64,
   path : String,
@@ -133,4 +119,11 @@ pub async fn current_ref(
     params=[id, repository_id],
   )
   .map(_ => ())
+}
+
+///|
+pub fn RefEvent::publication(
+  self : RefEvent,
+) -> @release_model.ReleasePublication? raise {
+  self.release_payload.map(text => @json.from_json(@json.parse(text)))
 }

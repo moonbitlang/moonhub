@@ -566,7 +566,9 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     }
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
     let merge = @runtime.merge_check_context(pool, actor, scope.repo, number)
-    let rerun_change = if manager && merge is Some(_) && run.state is Completed {
+    let rerun_change = if manager &&
+      merge is Some(_) &&
+      run.state is Completed(_) {
       coordinator
       .rerun_environment_changes(actor, scope.repo, [number])
       .get(number)

@@ -65,7 +65,7 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
             csrf,
             variable.name,
             variable.value,
-            variable.version,
+            variable.version.0,
             None,
           )
         } else {
@@ -140,7 +140,7 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
               } else {
                 value
               },
-              current.version,
+              current.version.0,
             )
           } else {
             (name, value, version.unwrap_or(0L))

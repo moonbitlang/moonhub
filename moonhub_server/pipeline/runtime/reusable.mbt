@@ -7,12 +7,8 @@ async fn resolve_call_inputs(
 ) -> Map[String, Json] {
   // Reused children must keep the resolved inputs of the source expansion.
   // A full rerun has no reuse source and evaluates caller expressions again.
-  if tx.query_opt(
-      "SELECT e.inputs_json FROM pipeline_run_reuse_source r JOIN pipeline_job previous ON previous.run_id=r.source_run_id JOIN pipeline_call_expansion e ON e.job_id=previous.id WHERE r.run_id=? AND previous.job_key=?",
-      params=[run_id, job.id],
-    )
-    is Some(row) {
-    return @json.from_json(@json.parse((row.get_name("inputs_json") : String)))
+  if @queries.saved_call_inputs(tx, run_id, job.id) is Some(row) {
+    return row
   }
   @workflow.reusable_inputs(job, context)
 }
@@ -44,12 +40,7 @@ async fn expand_reusable_call(
     )
   }
   persist_expanded_jobs(tx, run, job, children)
-  ignore(
-    tx.execute(
-      "INSERT INTO pipeline_call_expansion(job_id,inputs_json) VALUES(?,?)",
-      params=[job_id, ToJson::to_json(inputs).stringify()],
-    ),
-  )
+  ignore(@queries.insert_call(tx, job_id, inputs))
   reuse_expanded_jobs(tx, run.id)
 }
 
@@ -60,29 +51,26 @@ async fn complete_call_barrier(
   job_id : JobId,
   job : @workflow.Job,
 ) -> Unit {
-  let expansion = tx.query_one(
-    "SELECT inputs_json,cancel_requested FROM pipeline_call_expansion WHERE job_id=?",
-    params=[job_id],
-  )
+  let expansion = @queries.call_expansion(tx, job_id)
+
   let child_context = job_needs_context(
     tx,
     run.id,
     @workflow.call_output_dependencies(job),
   )
-  let mut conclusion = if (expansion.get_name("cancel_requested") : Bool) {
-    "cancelled"
+  let mut conclusion : Conclusion = if (expansion.cancel_requested : Bool) {
+    Cancelled
   } else if child_context.values().any(value => value.result == "failure") {
-    "failure"
+    Failure
   } else if child_context.values().any(value => value.result == "cancelled") {
-    "cancelled"
+    Cancelled
   } else {
-    "success"
+    Success
   }
-  if conclusion != "cancelled" {
+  if conclusion != Cancelled {
     try {
-      let inputs : Map[String, Json] = @json.from_json(
-        @json.parse((expansion.get_name("inputs_json") : String)),
-      )
+      let inputs = expansion.inputs
+
       let values = @workflow.reusable_outputs(
         job,
         child_context,
@@ -92,36 +80,22 @@ async fn complete_call_barrier(
       let outputs = filter_aggregate_outputs(tx, run.public_id, values)
       if !outputs.is_empty() {
         let text = ToJson::to_json(outputs).stringify()
-        guard stored_output_bytes(tx, run.id) +
+        guard @queries.output_bytes(tx, run.id) +
           @utf8.encode(text).length().to_int64() <=
           262144L else {
           raise @domain.BadRequest(message="run job outputs exceed 256 KiB")
         }
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_call_output(job_id,outputs_json) VALUES(?,?)",
-            params=[job_id, text],
-          ),
-        )
+        ignore(@queries.insert_call_output(tx, job_id, outputs))
       }
     } catch {
       @workflow.InvalidWorkflow(message) | @domain.BadRequest(message~) => {
-        conclusion = "failure"
-        ignore(
-          tx.execute("UPDATE pipeline_job SET scheduling_error=? WHERE id=?", params=[
-            message, job_id,
-          ]),
-        )
+        conclusion = Failure
+        ignore(@queries.record_scheduling_error(tx, message, job_id))
       }
       err => raise err
     }
   }
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_job SET status='completed',conclusion=? WHERE id=? AND status='waiting'",
-      params=[conclusion, job_id],
-    ),
-  )
+  ignore(@queries.complete_barrier(tx, conclusion, job_id))
 }
 
 ///|
@@ -133,22 +107,7 @@ async fn cancel_reusable_call(
   now : Int64,
 ) -> Unit {
   let prefix = key + "/"
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_call_expansion SET cancel_requested=1 WHERE job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
-      params=[run_id, job_id, prefix, prefix],
-    ),
-  )
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_job SET status='completed',conclusion='cancelled' WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?) AND status IN ('waiting','queued') AND NOT EXISTS (SELECT 1 FROM pipeline_call_expansion e WHERE e.job_id=pipeline_job.id)",
-      params=[run_id, job_id, prefix, prefix],
-    ),
-  )
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
-      params=[now, run_id, job_id, prefix, prefix],
-    ),
-  )
+  ignore(@queries.cancel_call_tree(tx, run_id, job_id, prefix))
+  ignore(@queries.cancel_call_jobs(tx, run_id, job_id, prefix))
+  ignore(@queries.fence_call_attempts(tx, now, run_id, job_id, prefix))
 }

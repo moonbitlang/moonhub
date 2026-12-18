@@ -23,6 +23,8 @@ pub let event_kinds : Array[Event]
 
 pub async fn finish_delivery(@database.DbTransaction, Assignment, Bool, Int32, String) -> Unit
 
+pub async fn group_timestamp(@database.DbClient) -> String
+
 pub async fn hook_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
 
 pub async fn insert_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Array[Event], Bool) -> Int64
@@ -34,6 +36,8 @@ pub async fn is_current(@database.DbClient, Assignment) -> Bool
 pub async fn list_hooks(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[Hook]
 
 pub fn parse_events(Array[String]) -> Array[Event] raise
+
+pub async fn publish_group_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, @database.MergeGroupEvent) -> Int32
 
 pub async fn recovery_page(@database.DbClient, Int64) -> Array[Recovery]
 

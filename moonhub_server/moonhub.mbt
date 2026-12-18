@@ -123,14 +123,11 @@ async fn run_web(options : @argparse.Matches) -> Unit {
     @domain.BadRequest(message~) => report_startup_error(message)
     @domain.Unauthorized(message~) => report_startup_error(message)
     @domain.NotFound(message~) => report_startup_error(message)
-    @moondb.ConnectError(message) =>
-      report_startup_error("database error: \{message}")
-    @moondb.QueryError(message) =>
-      report_startup_error("database error: \{message}")
-    @moondb.TypeError(message) =>
-      report_startup_error("database error: \{message}")
-    @moondb.Closed => report_startup_error("database connection is closed")
-    err => raise err
+    err =>
+      match @database.startup_error_message(err) {
+        Some(message) => report_startup_error(message)
+        None => raise err
+      }
   }
 }
 

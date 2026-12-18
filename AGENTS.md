@@ -195,4 +195,4 @@ production read-only deploy key intact.
 - Keep authorization, validation and transaction scope in services. Pass the
   same transaction to every participating domain. See docs/architecture.md.
 - Run `node scripts/check-package-boundaries.cjs` after changing database access.
-  Remove migrated sites from the temporary inventory. Never add new exceptions.
+  Production references to driver methods outside database fail this check.

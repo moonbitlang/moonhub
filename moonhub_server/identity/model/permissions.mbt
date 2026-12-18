@@ -69,3 +69,9 @@ pub fn TokenPermissions::allows(
     _ => self.values.any(value => value.key() == required)
   }
 }
+
+///|
+/// Explicit choices in canonical order, excluding implied permissions.
+pub fn TokenPermissions::selected(self : TokenPermissions) -> Iter[Permission] {
+  self.values.iter()
+}

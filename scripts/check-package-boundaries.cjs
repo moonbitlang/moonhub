@@ -49,6 +49,9 @@ const packageRules = {
       'database/collaboration',
       'gitops/model',
       'database/pipeline',
+      'database/oidc',
+      'database/results',
+      'database/runtime',
       '', 'attachments', 'cmd/moonhub-diff-worker', 'collaboration', 'config', 'database',
       'diff/compute', 'git_transport', 'gitops', 'identity', 'mail', 'pipeline',
       'pipeline/oidc', 'pipeline/results', 'pipeline/runtime', 'pipeline/workflow',
@@ -77,7 +80,10 @@ const packageRules = {
       'database/releases': ['database'],
       'database/collaboration': ['gitops/model', 'database'],
       'gitops/model': [],
-      'database/pipeline': ['database'],
+      'database/pipeline': ['repository/model', 'database'],
+      'database/oidc': ['database', 'pipeline/workflow'],
+      'database/results': ['database'],
+      'database/runtime': ['database', 'pipeline/workflow'],
       database: ['domain', 'mail', 'repository'],
       'database/webhooks': ['database'],
       'database/repository': ['repository/model', 'database'],
@@ -87,18 +93,18 @@ const packageRules = {
       gitops: ['gitops/model', 'filelock', 'domain', 'diff/protocol'],
       identity: ['database/mail', 'database/identity', 'identity/model', 'domain', 'database'],
       mail: ['database/mail', 'domain', 'database', 'identity', 'repository'],
-      pipeline: ['database/pipeline',
+      pipeline: ['database/collaboration', 'database/webhooks', 'database/pipeline',
         'domain', 'database', 'identity', 'gitops', 'repository', 'collaboration',
         'pipeline/workflow', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc',
         'pipeline/environment', 'pipeline/protocol', 'storage',
       ],
-      'pipeline/oidc': [
+      'pipeline/oidc': ['database/oidc', 'database/runtime',
         'domain', 'database', 'identity', 'pipeline/runtime', 'pipeline/protocol', 'pipeline/workflow', 'repository',
       ],
-      'pipeline/results': [
+      'pipeline/results': ['database/results', 'database/runtime', 'database/oidc',
         'domain', 'database', 'identity', 'repository', 'storage', 'pipeline/runtime', 'pipeline/protocol',
       ],
-      'pipeline/runtime': [
+      'pipeline/runtime': ['database/collaboration', 'database/runtime', 'database/repository',
         'pipeline/actions', 'domain', 'database', 'identity', 'gitops', 'repository', 'pipeline/workflow',
         'pipeline/protocol', 'pipeline/environment',
       ],
@@ -216,7 +222,7 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     const rel = graph.nodes[id].rel;
     if (moduleKey === 'server' && rel !== 'database' && rel !== 'web/client') {
       const api = read(path.join('moonhub_server', rel, 'pkg.generated.mbti'));
-      if (!db.checkInterface(rel === 'pipeline/runtime' ? api.replace('pub let running_attempt_sql : String', '') : api)) {
+      if (!db.checkInterface(api)) {
         failures.push(rel + ' exposes a database implementation type');
       }
     }
@@ -316,12 +322,7 @@ for (const moduleKey of Object.keys(modules)) {
 }
 
 assert.deepEqual(failures, [], failures.join('\n'));
-const inventory = db.inventory();
-const expected = read('scripts/database-sites.txt');
-if (inventory !== expected) {
-  const old = new Set(expected.split('\n'));
-  throw new Error('Database call sites changed. Review new calls and remove migrated entries.\n' +
-    inventory.split('\n').filter(site => !old.has(site)).slice(0,20).join('\n'));
-}
+const violations = db.inventory();
+assert.deepEqual(violations, [], violations.join('\n'));
 const count = Object.values(packages).reduce((total, local) => total + local.size, 0);
 console.log(`Package boundaries verified for ${count} packages across ${Object.keys(modules).length} modules.`);

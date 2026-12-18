@@ -273,8 +273,8 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       "failed",
     )
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, build.number).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, build.number).state
+      is Completed(Cancelled),
     )
     poll_queue_fixture(pool, root)
     let rebuilt = @collaboration.merge_queue_items(
@@ -654,8 +654,8 @@ async test "a changed queued source drops its old checks before rebuild" {
     assert_eq(invalidated.job_status, "failed")
     assert_true(invalidated.job_error.contains("source branch changed"))
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, before[1].run_numbers[0]).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, before[1].run_numbers[0]).state
+      is Completed(Cancelled),
     )
     poll_queue_fixture(pool, root)
     let after = @collaboration.merge_queue_items(

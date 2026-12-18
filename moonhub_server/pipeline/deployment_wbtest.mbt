@@ -137,7 +137,7 @@ async test "deployment waits after dependencies without capacity or credentials 
         protocol_repo,
         run.number,
       )[0]
-    assert_eq(pending.state, "pending")
+    assert_eq(pending.state, Pending)
     assert_true(
       c.runtime.queue_reasons(actor, protocol_repo, run.number).get("deploy")
       is Some(WaitingApproval),
@@ -185,8 +185,8 @@ async test "deployment waits after dependencies without capacity or credentials 
         protocol_repo,
         run.number,
         pending.job_id,
-        pending.environment_id,
-        pending.policy_version,
+        pending.environment_id.0,
+        pending.policy_version.0,
         "approved",
       )
     catch {
@@ -200,8 +200,8 @@ async test "deployment waits after dependencies without capacity or credentials 
       protocol_repo,
       run.number,
       pending.job_id,
-      pending.environment_id,
-      pending.policy_version,
+      pending.environment_id.0,
+      pending.policy_version.0,
       "approved",
     )
     restarted.runtime.review_deployment(
@@ -209,8 +209,8 @@ async test "deployment waits after dependencies without capacity or credentials 
       protocol_repo,
       run.number,
       pending.job_id,
-      pending.environment_id,
-      pending.policy_version,
+      pending.environment_id.0,
+      pending.policy_version.0,
       "approved",
     )
     let deploy = restarted.runtime
@@ -307,8 +307,8 @@ async test "deployment policy revisions invalidate approvals and live credential
         protocol_repo,
         run.number,
         old.job_id,
-        old.environment_id,
-        old.policy_version,
+        old.environment_id.0,
+        old.policy_version.0,
         "approved",
       )
     catch {
@@ -323,14 +323,14 @@ async test "deployment policy revisions invalidate approvals and live credential
         protocol_repo,
         run.number,
       )[0]
-    assert_eq(current.policy_version, 2L)
+    assert_eq(current.policy_version.0, 2L)
     c.runtime.review_deployment(
       actor,
       protocol_repo,
       run.number,
       current.job_id,
-      current.environment_id,
-      current.policy_version,
+      current.environment_id.0,
+      current.policy_version.0,
       "approved",
     )
     let deploy = c.runtime
@@ -384,13 +384,13 @@ async test "environment rejection and cancellation are durable and reruns retain
       protocol_repo,
       run.number,
       pending.job_id,
-      pending.environment_id,
-      pending.policy_version,
+      pending.environment_id.0,
+      pending.policy_version.0,
       "rejected",
     )
     assert_eq(
       @runtime.job_deployments(pool, actor, protocol_repo, run.number)[0].state,
-      "rejected",
+      Rejected,
     )
     let stage = c.runtime
       .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
@@ -433,15 +433,15 @@ async test "environment rejection and cancellation are durable and reruns retain
         protocol_repo,
         retry.number,
       )[0]
-    assert_eq(gate.state, "pending")
+    assert_eq(gate.state, Pending)
     assert_false(gate.job_id == pending.job_id)
     c.runtime.review_deployment(
       actor,
       protocol_repo,
       retry.number,
       gate.job_id,
-      gate.environment_id,
-      gate.policy_version,
+      gate.environment_id.0,
+      gate.policy_version.0,
       "approved",
     )
     let deploy = c.runtime
@@ -468,8 +468,8 @@ async test "environment rejection and cancellation are durable and reruns retain
         protocol_repo,
         full.number,
       )[0]
-    assert_eq(cancelled.state, "cancelled")
-    assert_eq(cancelled.reviews[0].decision, "cancelled")
+    assert_eq(cancelled.state, Cancelled)
+    assert_eq(cancelled.reviews[0].decision, Cancelled)
   })
 }
 
@@ -534,8 +534,8 @@ async test "queued approval rechecks reviewer membership before consuming capaci
       protocol_repo,
       run.number,
       pending.job_id,
-      pending.environment_id,
-      pending.policy_version,
+      pending.environment_id.0,
+      pending.policy_version.0,
       "approved",
     )
     pool.with_client(client => {
@@ -551,7 +551,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
     assert_eq(claimed.job.id, "stage")
     assert_eq(
       @runtime.job_deployments(pool, actor, protocol_repo, run.number)[0].state,
-      "pending",
+      Pending,
     )
     pool.with_client(client => {
       assert_eq(
@@ -576,8 +576,8 @@ async test "queued approval rechecks reviewer membership before consuming capaci
         protocol_repo,
         run.number,
         pending.job_id,
-        pending.environment_id,
-        pending.policy_version,
+        pending.environment_id.0,
+        pending.policy_version.0,
         "approved",
       )
     }
@@ -587,7 +587,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
         protocol_repo,
         run.number,
       )[0]
-    assert_eq(approved.state, "approved")
+    assert_eq(approved.state, Approved)
     assert_eq(approved.reviews.length(), 2)
   })
 }

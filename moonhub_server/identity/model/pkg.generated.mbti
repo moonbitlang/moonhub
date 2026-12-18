@@ -26,6 +26,7 @@ pub fn TokenPermissions::can_delegate(Self) -> Bool
 pub fn TokenPermissions::encode(Self) -> String
 pub fn TokenPermissions::parse(String) -> Self?
 pub fn TokenPermissions::primary(Self) -> String
+pub fn TokenPermissions::selected(Self) -> Iter[Permission]
 
 // Type aliases
 

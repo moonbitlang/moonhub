@@ -33,7 +33,9 @@ pub async fn job_git_hook(
   let updates = @utf8.decode(Bytes::from_array(data))
   let repo = @domain.parse_repo_name(repository)
   let actor = @runtime.Coordinator::new(pool).authenticate_job_api(
-    token, repo, "git:write",
+    token,
+    repo,
+    GitWrite,
   )
   let scope = @repository.repository_scope(pool, actor, repo)
   @repository.authorize_repository(pool, actor, repo, @repository.Write)
@@ -67,7 +69,7 @@ pub async fn job_git_exchange(
   guard body.length() <= 67108864 else {
     raise @domain.BadRequest(message="Git push exceeds 64 MiB")
   }
-  let actor = coordinator.authenticate_job_api(token, repo, "git:write")
+  let actor = coordinator.authenticate_job_api(token, repo, GitWrite)
   let scope = @repository.repository_scope(pool, actor, repo)
   @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
     let temporary = @fs.tmpdir(prefix="moonhub-job-git-")
@@ -109,7 +111,7 @@ pub async fn job_git_exchange(
         })
         let (reader, output) = @process.read_from_process()
         defer reader.close()
-        ignore(coordinator.authenticate_job_api(token, repo, "git:write"))
+        ignore(coordinator.authenticate_job_api(token, repo, GitWrite))
         @repository.require_current_scope(pool, scope)
         let child = @process.spawn(
           group,
@@ -142,7 +144,7 @@ pub async fn job_git_exchange(
         )
         group.spawn_bg(no_wait=true, () => {
           for ;; {
-            ignore(coordinator.authenticate_job_api(token, repo, "git:write"))
+            ignore(coordinator.authenticate_job_api(token, repo, GitWrite))
             @async.sleep(250)
           }
         })

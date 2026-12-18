@@ -92,26 +92,6 @@ pub async fn group_current(
 }
 
 ///|
-pub async fn group_timestamp(client : @database.DbClient) -> String {
-  client
-  .query_one("SELECT datetime('now') AS occurred_at")
-  .get_name("occurred_at")
-}
-
-///|
-pub async fn publish_group_event(
-  client : @database.DbClient,
-  id : @ids.RepositoryId,
-  event_key : String,
-  payload : String,
-) -> Int32 {
-  client.execute(
-    "INSERT INTO webhook_event(repository_id, event_key, kind, payload) VALUES (?, ?, 'merge_group', ?) ON CONFLICT DO NOTHING",
-    params=[id, event_key, payload],
-  )
-}
-
-///|
 pub async fn mark_group_started(
   tx : @database.DbTransaction,
   diagnostic : String,

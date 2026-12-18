@@ -1,0 +1,13 @@
+import {
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "hackwaly/moonhub_runner_protocol/pipeline/environment",
+  "moonbitlang/core/encoding/utf8",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/pipeline/workflow",
+  "hackwaly/moonhub_domain" @domain,
+  "hackwaly/moonhub_shared_types/ids",
+  "hackwaly/moonhub_api/v1",
+  "moonbitlang/core/json",
+}
+
+supported_targets = "native"

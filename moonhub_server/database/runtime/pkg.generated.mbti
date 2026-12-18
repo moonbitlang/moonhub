@@ -1,0 +1,1355 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/runtime"
+
+import {
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_domain",
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/pipeline/workflow",
+  "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub async fn active_attempt(@database.DbTransaction, Int64) -> Unit?
+
+pub async fn active_attempt_count(@database.DbTransaction, Int64) -> Int64
+
+pub async fn active_dependency(@database.DbTransaction, String, Int64) -> DependencyCredential?
+
+pub async fn active_provider(@database.DbClient, Int64) -> ProviderRecord?
+
+pub async fn active_runs(@database.DbTransaction, Int64, Int64) -> Array[@ids.Id[@ids.RunTag]]
+
+pub async fn actor_name(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> String
+
+pub async fn add_group_provider(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn add_group_repository(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn add_label(@database.DbTransaction, Int64, String) -> Int32
+
+pub async fn add_repository(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn admit_group(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn admit_runs(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn admit_successors(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[@ids.Id[@ids.RunTag]]
+
+pub async fn advance_cursor(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn advance_group(@database.DbTransaction, Int64) -> Int32
+
+pub async fn advance_log(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.AttemptTag]) -> Int32
+
+pub async fn all_providers(@database.DbClient) -> Array[ProviderRecord]
+
+pub async fn allows_failure(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn ancestor_conclusions(@database.DbTransaction, @ids.Id[@ids.RunTag], String, String) -> Array[@v1.JobConclusion?]
+
+pub async fn api_actor(@database.DbReadSnapshot, @ids.Id[@ids.UserTag]) -> String
+
+pub async fn api_grant(@database.DbReadSnapshot, String, Int64) -> ApiGrant?
+
+pub async fn api_grant_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn api_run(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> ApiRun
+
+pub async fn append_log(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64, String, String, String, String) -> Int32
+
+pub async fn apply_decision(@database.DbTransaction, @v1.DeploymentDecision, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn apply_policy(@database.DbTransaction, @ids.Version[@ids.ResourceTag], @v1.DeploymentState, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn archive_access(@database.DbClient, @ids.Id[@ids.AttemptTag], String, Int64, ArchiveSource?) -> ArchiveAccess?
+
+pub async fn archive_profile(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn artifact_access(@database.DbReadSnapshot, String, Int64) -> ArtifactAccess
+
+pub async fn assign_worker(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64, Bool) -> Unit
+
+pub async fn assigned_provider(@database.DbClient, @ids.Id[@ids.JobTag]) -> Unit?
+
+pub async fn attempt_allowed_now(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Bool
+
+pub async fn attempt_in_run(@database.DbClient, @ids.Id[@ids.AttemptTag], @ids.Id[@ids.RunTag]) -> Unit?
+
+pub async fn attempt_report(@database.DbClient, @ids.Id[@ids.AttemptTag]) -> @protocol.JobReport?
+
+pub async fn attempt_steps(@database.DbClient, @ids.Id[@ids.AttemptTag]) -> Array[StepRecord]
+
+pub async fn authenticate_attempt(@database.DbClient, @ids.Id[@ids.AttemptTag], String) -> Unit
+
+pub async fn authenticated_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Attempt
+
+pub async fn available_provider(@database.DbTransaction, Int64) -> Unit?
+
+pub async fn bind_execution(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Unit
+
+pub async fn blob_grant(@database.DbReadSnapshot, Int64, String, String, Int64, String) -> BlobGrant
+
+pub async fn blocked_job(@database.DbClient, Int64) -> Unit?
+
+pub async fn busy_worker(@database.DbTransaction, Int64, Int64?) -> Bool
+
+pub async fn call_expanded(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn call_expansion(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> CallExpansion
+
+pub async fn call_masks(@database.DbTransaction, @ids.Id[@ids.PublicRunTag]) -> Array[MaskDigest]
+
+pub async fn caller_holds_group(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.Id[@ids.RepositoryTag], String) -> Bool
+
+pub async fn cancel_call_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.JobTag], String) -> Int32
+
+pub async fn cancel_call_tree(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.JobTag], String) -> Int32
+
+pub async fn cancel_environment_attempts(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn cancel_environment_jobs(@database.DbTransaction, Int64) -> Int32
+
+pub async fn cancel_group_attempts(@database.DbTransaction, Int64, String) -> Int32
+
+pub async fn cancel_matrix_waiters(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Int32
+
+pub async fn cancel_provider_jobs(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn cancel_queued_job(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn cancel_revoked_attempts(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn cancel_run_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64) -> Unit
+
+pub async fn cancel_steps(@database.DbTransaction, String, Int64, @ids.Id[@ids.AttemptTag]) -> Int32
+
+pub async fn change_scope(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn check_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn check_masks(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Array[String]
+
+pub async fn check_runs(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, Int64, Int64) -> CheckRunPage
+
+pub async fn claim_context(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> ClaimContext
+
+pub async fn claim_job(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn clear_deliveries(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int32
+
+pub async fn clear_group_providers(@database.DbTransaction, Int64) -> Int32
+
+pub async fn clear_group_repositories(@database.DbTransaction, Int64) -> Int32
+
+pub async fn clear_labels(@database.DbTransaction, Int64) -> Int32
+
+pub async fn clear_oidc(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int32
+
+pub async fn clear_profile_defaults(@database.DbTransaction, Int64) -> Int32
+
+pub async fn clear_provider_repositories(@database.DbTransaction, Int64) -> Int32
+
+pub async fn clear_tails(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int32
+
+pub async fn commit_workflow_runs(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, String) -> Array[CommitWorkflowRun]
+
+pub async fn complete_barrier(@database.DbTransaction, @v1.JobConclusion, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn complete_job(@database.DbTransaction, @ids.Id[@ids.JobTag], String, String) -> Unit
+
+pub async fn concurrency_wait(@database.DbClient, @ids.Id[@ids.RunTag], Int64) -> Unit?
+
+pub async fn config_revision(@database.DbTransaction, Int64) -> Int64
+
+pub async fn configured_provider(@database.DbTransaction, Int64) -> ProviderRecord?
+
+pub async fn control_provider(@database.DbReadSnapshot, Int64) -> ProviderRecord?
+
+pub async fn copy_saved_environments(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Unit
+
+pub async fn count_dependency_request(@database.DbTransaction, String) -> Int32
+
+pub async fn count_other_values(@database.DbTransaction, Int64, String, Bool) -> Int64
+
+pub async fn creates_group_cycle(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn credential_conflict(@database.DbTransaction, String) -> Unit?
+
+pub async fn current_run(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Run
+
+pub async fn current_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> StepRecord?
+
+pub async fn delete_environment(@database.DbTransaction, Int64) -> Int32
+
+pub async fn delete_environment_profile(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn delete_environment_value(@database.DbTransaction, Int64, String, Bool) -> Int32
+
+pub async fn delete_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String) -> Int32
+
+pub async fn delete_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int32
+
+pub async fn delete_variable(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @ids.Version[@ids.ResourceTag]) -> Int32
+
+pub async fn deliver_api_token(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
+
+pub async fn delivered_masks(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Array[SecretValue]
+
+pub async fn delivered_secret(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String) -> DeliveredSecret?
+
+pub async fn dependency_context(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> DependencyContext
+
+pub async fn dependency_requests(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn dependency_run(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> @ids.Id[@ids.PublicRunTag]
+
+pub async fn dependency_runtime_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn dependency_sha(@database.DbTransaction, @ids.Id[@ids.PublicRunTag], String, String, String) -> String
+
+pub async fn dependency_snapshot_count(@database.DbTransaction, @ids.Id[@ids.PublicRunTag]) -> Int64
+
+pub async fn dependency_statuses(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Array[@v1.JobStatus]
+
+pub async fn deployment_admitted(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn deployment_for_review(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.Id[@ids.RunTag], @ids.Id[@ids.RepositoryTag]) -> PendingReview?
+
+pub async fn deployment_gates(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], @ids.Id[@ids.RunTag]) -> Array[DeploymentGate]
+
+pub async fn deployment_policy(@database.DbTransaction, @ids.Id[@ids.ResourceTag], @ids.Id[@ids.RepositoryTag]) -> DeploymentPolicy?
+
+pub async fn deployment_reviews(@database.DbClient, @ids.Id[@ids.JobTag]) -> Array[@v1.DeploymentReview]
+
+pub async fn deployment_snapshot(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Map[String, DeploymentSnapshot]
+
+pub async fn deployment_state(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> @v1.DeploymentState
+
+pub async fn deployment_variables(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Map[String, String]?
+
+pub async fn drain_stale_workers(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn drain_worker(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn earlier_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Unit?
+
+pub async fn ensure_provider(@database.DbTransaction, String, String) -> ProviderRecord
+
+pub async fn ensure_scope(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn environment_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn environment_secret(@database.DbTransaction, @ids.Id[@ids.JobTag], String) -> EnvironmentSecret?
+
+pub async fn environment_value_version(@database.DbTransaction, Int64, String, Bool) -> Int64?
+
+pub async fn environment_variables(@database.DbTransaction, Int64) -> Array[EnvironmentValue]
+
+pub async fn environment_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> EnvironmentVersion?
+
+pub async fn environments(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[DeploymentEnvironment]
+
+pub async fn existing_chunk(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> ChunkHash?
+
+pub async fn expanded_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[ExpandedJob]
+
+pub async fn expire_provider_attempts(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn expired_attempts(@database.DbTransaction, Int64, Int64) -> Array[ExpiredAttempt]
+
+pub async fn failed_job_keys(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[String]
+
+pub async fn fence_call_attempts(@database.DbTransaction, Int64, @ids.Id[@ids.RunTag], @ids.Id[@ids.JobTag], String) -> Int32
+
+pub async fn fence_job(@database.DbTransaction, Int64, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn fence_matrix_attempts(@database.DbTransaction, Int64, @ids.Id[@ids.RunTag], String, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn find_check(@database.DbTransaction, Int64) -> CheckRun
+
+pub async fn find_dependency_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String) -> DependencyGrant?
+
+pub async fn find_environment(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int64?
+
+pub async fn find_environment_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int64?
+
+pub async fn find_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> StoredSecret?
+
+pub async fn finish_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, Int64) -> Unit
+
+pub async fn finish_run(@database.DbTransaction, @ids.Id[@ids.RunTag], String, Int64) -> Unit
+
+pub async fn flush_tail(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
+
+pub async fn get_run(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunNumberTag]) -> Run
+
+pub async fn git_context(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> GitContext
+
+pub async fn git_execution(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], String) -> GitExecution?
+
+pub async fn git_token(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> SecretValue?
+
+pub async fn grant_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn grant_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String) -> Int64?
+
+pub async fn grants(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[@v1.DependencyGrant]
+
+pub async fn group_active(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Bool
+
+pub async fn group_count(@database.DbTransaction) -> Int64
+
+pub async fn group_holders(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Array[GroupHolder]
+
+pub async fn group_labels(@database.DbTransaction, Int64) -> Array[ProviderLabel]
+
+pub async fn group_named(@database.DbTransaction, String) -> GroupVersion?
+
+pub async fn group_providers(@database.DbClient, Int64) -> Array[GroupProvider]
+
+pub async fn group_repositories(@database.DbClient, Int64) -> Array[GroupRepository]
+
+pub async fn has_active_runs(@database.DbClient) -> Bool
+
+pub async fn has_environment(@database.DbTransaction, Int64, Int64) -> Unit?
+
+pub async fn has_expired_attempt(@database.DbClient, Int64, Int64) -> Bool
+
+pub async fn has_matching_provider(@database.DbClient, @ids.Id[@ids.JobTag]) -> Unit?
+
+pub async fn has_overflow(@database.DbTransaction, @ids.Id[@ids.PublicRunTag]) -> Unit?
+
+pub async fn has_provider(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Unit?
+
+pub async fn has_provider_label(@database.DbTransaction, Int64, String) -> Bool
+
+pub async fn has_routing(@database.DbClient, @ids.Id[@ids.JobTag]) -> Unit?
+
+pub async fn has_slot(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn has_source_ref(@database.DbClient, String) -> Bool
+
+pub async fn has_waiting_job(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Bool
+
+pub async fn historical_environment(@database.DbTransaction, Int64) -> Bool
+
+pub async fn insert_api_grant(@database.DbTransaction, String, @ids.Id[@ids.AttemptTag], String, Int64) -> Int32
+
+pub async fn insert_call(@database.DbTransaction, @ids.Id[@ids.JobTag], Map[String, @json.Json]) -> Int32
+
+pub async fn insert_call_output(@database.DbTransaction, @ids.Id[@ids.JobTag], Map[String, String]) -> Int32
+
+pub async fn insert_check(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunTag], @ids.Id[@ids.AttemptTag], @ids.Id[@ids.UserTag], String, String, String, String, CheckOutput?) -> Int64
+
+pub async fn insert_dependency_runtime(@database.DbTransaction, String, @ids.Id[@ids.AttemptTag], String, Int64) -> Int32
+
+pub async fn insert_deployment(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.Id[@ids.ResourceTag], String, String, Map[String, String]) -> Int32
+
+pub async fn insert_environment(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Array[Int64]) -> Int32
+
+pub async fn insert_expanded_job(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64, @workflow.Job) -> @ids.Id[@ids.JobTag]
+
+pub async fn insert_git_token(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Int32
+
+pub async fn insert_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, @ids.Id[@ids.RepositoryTag]?, String?) -> Int64
+
+pub async fn insert_group(@database.DbTransaction, String) -> Int64
+
+pub async fn insert_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag], @workflow.Workflow) -> Unit
+
+pub async fn insert_lease(@database.DbTransaction, @ids.Id[@ids.JobTag], Int64, String, String, Int64) -> @ids.Id[@ids.AttemptTag]
+
+pub async fn insert_mask(@database.DbTransaction, @ids.Id[@ids.PublicRunTag], String, Int64) -> Int32
+
+pub async fn insert_matrix(@database.DbTransaction, @ids.Id[@ids.JobTag], @json.Json) -> Int32
+
+pub async fn insert_need(@database.DbTransaction, @ids.Id[@ids.RunTag], String, String) -> Int32
+
+pub async fn insert_outputs(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.Id[@ids.AttemptTag], Map[String, String]) -> Int32
+
+pub async fn insert_overflow(@database.DbTransaction, @ids.Id[@ids.PublicRunTag]) -> Int32
+
+pub async fn insert_profile(@database.DbTransaction, Int64, @hackwaly/moonhub_shared_types/environment.Definition, Bool, Int64) -> Int32
+
+pub async fn insert_provider(@database.DbTransaction, String, String, String) -> Int64
+
+pub async fn insert_run(@database.DbTransaction, SnapshotData, @ids.Id[@ids.RunNumberTag], String, @ids.Id[RefEventTag]?, @ids.Id[@ids.MergeCheckTag]?, @v1.RunContext, @ids.Id[@ids.PublicRunTag]?, @ids.Id[@ids.RunAttemptTag], @ids.Id[WorkflowEventTag]?, Int64?, @ids.Id[MergeGroupTag]?) -> Run
+
+pub async fn insert_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, Int64) -> Unit
+
+pub async fn isolate_worker(@database.DbTransaction, Int64, Int64, Int64) -> Int32
+
+pub async fn job_edges(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[JobEdge]
+
+pub async fn job_environment_id(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> @ids.Id[@ids.ResourceTag]?
+
+pub async fn job_environments(@database.DbClient, @ids.Id[@ids.RunTag]) -> Map[String, @hackwaly/moonhub_shared_types/environment.Definition]
+
+pub async fn job_key(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> String
+
+pub async fn job_needs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[JobNeed]
+
+pub async fn job_waiting(@database.DbClient, Int64) -> Unit?
+
+pub async fn last_active_run(@database.DbTransaction) -> Int64
+
+pub async fn linux_provider(@database.DbReadSnapshot, Int64) -> Bool
+
+pub async fn list_jobs(@database.DbClient, @ids.Id[@ids.RunTag]) -> Array[JobRun]
+
+pub async fn list_runs(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, String, String, String) -> Array[Run]
+
+pub async fn list_secrets(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[RepositorySecret]
+
+pub async fn list_trigger_events(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[TriggerEvent]
+
+pub async fn list_variables(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[@v1.Variable]
+
+pub async fn live_attempt(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], String, Int64) -> RunningJob
+
+pub async fn load_display_rows(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunNumberTag], calls? : @ref.Ref[Int32]) -> (DisplayRun, Array[DisplayJob], Array[DisplayStep], Array[DisplayEdge])
+
+pub async fn log_attempt(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], @ids.Id[@ids.RunTag]) -> LogAttempt?
+
+pub async fn log_chunks(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], Int64) -> Array[LogChunk]
+
+pub async fn log_secrets(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Array[SecretValue]
+
+pub async fn log_tail(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String) -> TailContent?
+
+pub async fn log_tails(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Array[LogTail]
+
+pub async fn mark_run_running(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Unit
+
+pub async fn mask_api_download(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String) -> Unit
+
+pub async fn mask_count(@database.DbTransaction, @ids.Id[@ids.PublicRunTag]) -> Int64
+
+pub async fn mask_dependency(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
+
+pub async fn mask_oidc_credential(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String) -> Unit
+
+pub async fn mask_oidc_token(@database.DbClient, @ids.Id[@ids.AttemptTag], String, String) -> Unit
+
+pub async fn mask_owner(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> MaskOwner
+
+pub async fn matrix_conclusions(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Array[@v1.JobConclusion?]
+
+pub async fn matrix_expanded(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn matrix_group(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> MatrixGroup
+
+pub async fn merge_check_context(@database.DbClient, @ids.Id[@ids.RunTag]) -> MergeCheckContext?
+
+pub async fn merge_event(@database.DbTransaction, @ids.Id[@ids.MergeCheckTag]) -> MergeEvent
+
+pub async fn new_provider_conflict(@database.DbTransaction, String) -> Unit?
+
+pub async fn next_candidate(@database.DbTransaction, Int64, Array[String], Int64) -> Candidate?
+
+pub async fn next_ordinal(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64
+
+pub async fn next_run_number(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> @ids.Id[@ids.RunNumberTag]
+
+pub async fn online_provider(@database.DbClient, @ids.Id[@ids.JobTag], @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
+
+pub async fn output_bytes(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64
+
+pub async fn output_merge_number(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64?
+
+pub async fn output_secrets(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Array[SecretValue]
+
+pub async fn owned_check(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.AttemptTag]) -> CheckRun?
+
+pub async fn pause_provider(@database.DbClient, Bool, Int64) -> Int32
+
+pub async fn pin_dependency(@database.DbTransaction, @ids.Id[@ids.PublicRunTag], String, String, String, String) -> Int32
+
+pub async fn pin_environment(@database.DbTransaction, Int64, @ids.Id[@ids.JobTag], Array[String]) -> Unit
+
+pub async fn pinned_dependency(@database.DbTransaction, @ids.Id[@ids.PublicRunTag], String, String, String) -> String?
+
+pub async fn previous_claim(@database.DbTransaction, Int64, String, Int64?) -> PreviousClaim?
+
+pub async fn previous_report(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> ReportRecord?
+
+pub async fn private_dependency(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Unit?
+
+pub async fn provider_by_id(@database.DbTransaction, Int64) -> ProviderRecord
+
+pub async fn provider_by_token(@database.DbReadSnapshot, String) -> ProviderRecord?
+
+pub async fn provider_candidates(@database.DbClient, @ids.Id[@ids.JobTag], @ids.Id[@ids.RepositoryTag]) -> Array[ProviderCandidate]
+
+pub async fn provider_environments(@database.DbReadSnapshot, Int64) -> Array[@hackwaly/moonhub_runner_protocol/pipeline/environment.Profile]
+
+pub async fn provider_exists(@database.DbTransaction, String, String) -> Unit?
+
+pub async fn provider_label(@database.DbTransaction, Int64, String) -> Bool
+
+pub async fn provider_labels(@database.DbTransaction, Int64) -> Array[ProviderLabel]
+
+pub async fn provider_labels_client(@database.DbClient, Int64) -> Array[String]
+
+pub async fn provider_labels_tx(@database.DbTransaction, Int64) -> Array[String]
+
+pub async fn provider_named(@database.DbTransaction, String) -> ProviderRecord?
+
+pub async fn provider_repositories_client(@database.DbClient, Int64) -> Array[String]
+
+pub async fn provider_repositories_tx(@database.DbTransaction, Int64) -> Array[String]
+
+pub async fn provider_seen(@database.DbTransaction, Int64, Int64) -> Unit
+
+pub async fn provider_token_conflict(@database.DbTransaction, String) -> Unit?
+
+pub async fn publish_configuration(@database.DbTransaction, Array[@protocol.ConfigField], Map[String, String], Int64) -> Int32
+
+pub async fn publish_profiles(@database.DbTransaction, Int64) -> Int32
+
+pub async fn queue_eligible(@database.DbClient, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag]) -> Unit?
+
+pub async fn queue_jobs(@database.DbClient, @ids.Id[@ids.RunTag]) -> Array[QueueJob]
+
+pub async fn queued_environment(@database.DbTransaction, Int64, Int64, Int64) -> HistoricalEnvironment?
+
+pub async fn queued_job_count(@database.DbReadSnapshot, Int64, Int64) -> Int64
+
+pub async fn recheck_queued_deployments(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn reconciliation_cursor(@database.DbTransaction) -> ReconciliationCursor
+
+pub async fn record_delivery(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String, Int64) -> Int32
+
+pub async fn record_job_reuse(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn record_result(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String) -> Unit
+
+pub async fn record_review(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.Id[@ids.ResourceTag], @ids.Version[@ids.ResourceTag], @ids.Id[@ids.UserTag], @v1.DeploymentDecision) -> Int32
+
+pub async fn record_scheduling_error(@database.DbTransaction, String, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn register_controller(@database.DbTransaction, String, String, String, Array[@protocol.ConfigField], Map[String, String], Int64) -> Int32
+
+pub async fn register_worker(@database.DbTransaction, Int64, String, String, Int64) -> Int32
+
+pub async fn registration_provider(@database.DbTransaction, String, String) -> ProviderRecord?
+
+pub async fn release_environment_slots(@database.DbTransaction, Int64) -> Int32
+
+pub async fn release_stale_deployment_slots(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn renew_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Unit
+
+pub async fn report_size(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn reported_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Unit?
+
+pub async fn repository_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> String
+
+pub async fn request_attempt_cancel(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Unit
+
+pub async fn rerun_environment_change(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> RerunEnvironmentChange
+
+pub async fn rerun_environment_changes(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], Array[@ids.Id[@ids.RunNumberTag]]) -> Map[@ids.Id[@ids.RunNumberTag], RerunEnvironmentChange]
+
+pub async fn reserve_slot(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.JobTag]?, @ids.Id[@ids.RepositoryTag], String, Bool) -> Int32
+
+pub async fn reset_deployment(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn reset_environment_jobs(@database.DbTransaction, Int64) -> Int32
+
+pub async fn resolve_waiting_job(@database.DbTransaction, @ids.Id[@ids.JobTag], Bool?) -> Int32
+
+pub async fn reuse_candidates(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Array[ReuseCandidate]
+
+pub async fn reuse_job_conclusion(@database.DbTransaction, @v1.JobConclusion, @v1.JobConclusion, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn reuse_source(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> @ids.Id[@ids.RunTag]?
+
+pub async fn review_exists(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.Version[@ids.ResourceTag], @ids.Id[@ids.UserTag], @v1.DeploymentDecision) -> Bool
+
+pub async fn reviewer_access(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Bool
+
+pub async fn revoke_provider(@database.DbTransaction, Int64) -> Int32
+
+pub async fn run_attempts(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> Array[Run]
+
+pub async fn run_outcomes(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> (Bool, Array[String])
+
+pub async fn run_sequence(@database.DbTransaction, @ids.Id[@ids.RunTag]?, @ids.Id[@ids.RepositoryTag], String, String) -> (@ids.Id[@ids.PublicRunTag]?, @ids.Id[@ids.RunAttemptTag], Int64?)
+
+pub async fn run_summaries(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64) -> Array[RunSummary]
+
+pub async fn runner_groups(@database.DbClient) -> Array[GroupRecord]
+
+pub async fn running_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Unit?
+
+pub async fn save_environment_value(@database.DbTransaction, Int64, String, String, Bool) -> Int32
+
+pub async fn save_report(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64, String, @protocol.JobReport) -> Int32
+
+pub async fn save_reuse_source(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Unit
+
+pub async fn save_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, String) -> RepositorySecret
+
+pub async fn save_tail(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
+
+pub async fn save_variable(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String) -> @v1.Variable
+
+pub async fn saved_call_inputs(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Map[String, @json.Json]?
+
+pub async fn saved_job(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> @workflow.Job?
+
+pub async fn saved_matrix(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> @json.Json?
+
+pub async fn scheduling_status(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> @v1.JobStatus
+
+pub async fn secret_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn secret_delivery_bytes(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn secret_policy_matches(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String) -> Bool
+
+pub async fn secret_run(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> SecretRun
+
+pub async fn secret_step_running(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Bool
+
+pub async fn set_allow_failure(@database.DbTransaction, Bool, @ids.Id[@ids.JobTag]) -> Int32
+
+pub async fn set_grant_revision(@database.DbTransaction, Int64) -> Int32
+
+pub async fn snapshot_deployments(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]?) -> Unit
+
+pub async fn snapshot_variables(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Map[String, String]
+
+pub async fn source_repo_matches(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String) -> Bool
+
+pub async fn source_revision(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> SourceRevision?
+
+pub async fn start_job(@database.DbTransaction, @ids.Id[@ids.AttemptTag], @ids.Id[@ids.JobTag], Int64, Int64) -> Unit
+
+pub async fn steps_succeeded(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Bool
+
+pub async fn still_waiting(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn sync_controller(@database.DbTransaction, String, Int64, Int64, Int64, Int64, String, Int64, Int64) -> Int32
+
+pub async fn sync_worker(@database.DbTransaction, String, Int64, Int64, Int64, Int64, Array[String], Int64) -> Int32
+
+pub async fn unfinished_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Bool
+
+pub async fn unused_credentials(@database.DbTransaction, String) -> Bool
+
+pub async fn update_check(@database.DbTransaction, String, String, CheckOutput?, Int64) -> Int32
+
+pub async fn update_configuration(@database.DbTransaction, Map[String, String], Int64) -> Int32
+
+pub async fn update_profile(@database.DbTransaction, @hackwaly/moonhub_shared_types/environment.Definition, Bool, Int64, Bool, Int64) -> Int32
+
+pub async fn update_reviewers(@database.DbTransaction, Array[Int64], Int64) -> Int32
+
+pub async fn update_step(@database.DbTransaction, String, Int64, Int64, Int64, @ids.Id[@ids.AttemptTag], String) -> Int32
+
+pub async fn valid_reviewer(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Bool
+
+pub async fn variable_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> @ids.Version[@ids.ResourceTag]?
+
+pub async fn waiting_for_admission(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Bool
+
+pub async fn waiting_for_slot(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
+
+pub async fn waiting_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[WaitingJob]
+
+pub async fn worker_busy(@database.DbTransaction, Int64) -> Unit?
+
+pub async fn worker_by_token(@database.DbTransaction, String) -> WorkerRecord?
+
+pub async fn worker_id(@database.DbTransaction, String) -> Int64?
+
+pub async fn worker_key(@database.DbTransaction, Int64, String) -> WorkerKey?
+
+pub async fn worker_view(@database.DbTransaction, Int64, String) -> WorkerViewRecord
+
+pub async fn workers(@database.DbReadSnapshot, Int64) -> Array[WorkerViewRecord]
+
+pub async fn workflow_run_history(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, Int64, Int64, String, String) -> (Int64, Array[Run])
+
+pub async fn workflow_run_jobs(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag], Int32, Int32) -> (Int64, Array[WorkflowRunJob])
+
+// Errors
+
+// Types and methods
+pub struct ApiGrant {
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  execution_id : String
+}
+
+pub struct ApiRun {
+  context : @v1.RunContext
+  merge_check_id : Int64?
+}
+
+pub(all) enum ArchiveAccess {
+  Denied
+  Pinned(ArchiveSource)
+  Initial(ArchiveSource, JobDefinition)
+}
+
+pub struct ArchiveSource {
+  repo : @moonhub_domain.RepoId
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  run_id : @ids.Id[@ids.RunTag]
+  job_id : @ids.Id[@ids.JobTag]
+  sha : String
+  pin : String
+}
+
+pub struct ArtifactAccess {
+  runtime_hash : String
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  run_id : @ids.Id[@ids.RunTag]
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  origin : String
+}
+
+pub struct Attempt {
+  id : @ids.Id[@ids.AttemptTag]
+  job_id : @ids.Id[@ids.JobTag]
+  run_id : @ids.Id[@ids.RunTag]
+  status : String
+  lease_until_ms : Int64?
+  deadline_ms : Int64?
+  cancel_at_ms : Int64?
+  execution_id : String?
+  provider_id : Int64?
+  cancel_requested : Bool
+  log_sequence : Int64
+  log_bytes : Int64
+  conclusion : String?
+  result_hash : String?
+  owner_name : String
+  repo_name : String
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  commit_sha : String
+  job : JobDefinition
+  environment : @hackwaly/moonhub_shared_types/environment.Definition?
+}
+
+pub struct BlobGrant {
+  id : Int64
+  kind : String
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  run_id : @ids.Id[@ids.RunTag]
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  live_attempt_id : @ids.Id[@ids.AttemptTag]
+  live_run_id : @ids.Id[@ids.RunTag]
+  cache_scope : String?
+  scope : String?
+  base_scope : String?
+  default_scope : String?
+  old_file : String?
+  old_digest : String?
+  old_size : Int64
+  storage_key : String
+  storage_location : String
+  state : String
+  generation : String
+  size : Int64
+  digest : String
+  block_order : String
+}
+
+pub struct CallExpansion {
+  inputs : Map[String, @json.Json]
+  cancel_requested : Bool
+}
+
+pub struct Candidate {
+  id : @ids.Id[@ids.JobTag]
+  run_id : @ids.Id[@ids.RunTag]
+  job : JobDefinition
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CheckOutput {
+  title : String
+  summary : String
+  text : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CheckRun {
+  id : Int64
+  name : String
+  head_sha : String
+  status : String
+  conclusion : String?
+  output : CheckOutput?
+  writer_id : Int64
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  run_id : @ids.Id[@ids.RunTag]
+  created_at : String
+  updated_at : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CheckRunPage {
+  total_count : Int64
+  check_runs : Array[CheckRun]
+}
+
+pub struct ChunkHash {
+  payload_hash : String
+}
+
+pub struct ClaimContext {
+  public_id : Int64
+  run_attempt : Int64
+  workflow_run_number : Int64?
+  source_branch : String
+  workflow_name : String
+  context : @v1.RunContext?
+  actor_name : String
+  mr_number : Int64?
+}
+
+pub struct CommitWorkflowRun {
+  number : Int64
+  workflow_name : String
+  state : @v1.RunState
+}
+
+pub struct DeliveredSecret {
+  value : String
+  source_environment_id : Int64
+}
+
+pub struct DependencyContext {
+  context : @v1.RunContext
+  merge_check_id : Int64?
+}
+
+pub struct DependencyCredential {
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  execution_id : String
+}
+
+pub struct DependencyGrant {
+  id : Int64
+  source_repository_id : @ids.Id[@ids.RepositoryTag]?
+  credential : String?
+}
+
+#derive(@debug.Debug, @json.ToJson)
+pub(all) struct DeploymentEnvironment {
+  id : Int64
+  name : String
+  version : Int64
+  reviewers : Array[Int64]
+  reviewer_names : Array[String]
+  reviewer_users : Array[(Int64, String)]
+  variables : Map[String, String]
+  variable_versions : Map[String, Int64]
+  secrets : Map[String, Int64]
+}
+
+pub struct DeploymentGate {
+  job_id : @ids.Id[@ids.JobTag]
+  current_job_id : @ids.Id[@ids.JobTag]
+  job_key : String
+  environment_id : @ids.Id[@ids.ResourceTag]
+  name : String
+  url : String
+  policy_version : @ids.Version[@ids.ResourceTag]
+  state : @v1.DeploymentState
+  job_status : @v1.JobStatus
+  reviewer_access : Bool
+  current_version : @ids.Version[@ids.ResourceTag]?
+  reviewers : Array[@ids.Id[@ids.UserTag]]
+}
+
+pub struct DeploymentPolicy {
+  version : @ids.Version[@ids.ResourceTag]
+  reviewers : Array[@ids.Id[@ids.UserTag]]
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub struct DeploymentSnapshot {
+  id : Int64
+  name : String
+  variables : Map[String, String]
+}
+
+pub struct DisplayEdge {
+  job_key : String
+  needs_id : @ids.Id[@ids.JobTag]
+}
+
+pub struct DisplayJob {
+  id : @ids.Id[@ids.JobTag]
+  job_key : String
+  job_status : @v1.JobStatus
+  attempt_id : @ids.Id[@ids.AttemptTag]?
+  started_at_ms : Int64?
+  finished_at_ms : Int64?
+  definition : @workflow.Job?
+}
+
+pub struct DisplayRun {
+  run : Run
+  actor_name : String
+  started_at_ms : Int64?
+  finished_at_ms : Int64?
+}
+
+pub struct DisplayStep {
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  step_id : String
+  state : String
+  exit_code : Int64
+  started_at_ms : Int64?
+  finished_at_ms : Int64?
+}
+
+pub struct EnvironmentSecret {
+  value : String
+  environment_id : Int64
+}
+
+pub struct EnvironmentValue {
+  name : String
+  value : String
+}
+
+pub struct EnvironmentVersion {
+  id : Int64
+  version : Int64
+}
+
+pub struct ExpandedJob {
+  job : @workflow.Job
+  bytes : Int32
+}
+
+pub struct ExpiredAttempt {
+  id : @ids.Id[@ids.AttemptTag]
+  job_id : @ids.Id[@ids.JobTag]
+  run_id : @ids.Id[@ids.RunTag]
+  status : String
+  lease_until_ms : Int64?
+  deadline_ms : Int64?
+  cancel_at_ms : Int64?
+}
+
+pub struct GitContext {
+  context : @v1.RunContext?
+}
+
+pub struct GitExecution {
+  execution_id : String
+}
+
+pub struct GroupHolder {
+  run_id : @ids.Id[@ids.RunTag]
+  job_id : @ids.Id[@ids.JobTag]?
+  admitted : Bool
+}
+
+pub struct GroupProvider {
+  provider_id : Int64
+}
+
+pub struct GroupRecord {
+  id : Int64
+  name : String
+  revision : Int64
+}
+
+pub struct GroupRepository {
+  name : String
+}
+
+pub struct GroupVersion {
+  revision : Int64
+  id : Int64
+}
+
+pub struct HistoricalEnvironment {
+  id : Int64
+  environment : @hackwaly/moonhub_shared_types/environment.Definition
+}
+
+pub struct JobDefinition {
+  key : String
+  version : Int64
+  // private fields
+}
+pub fn JobDefinition::decode(Self) -> @workflow.Job? raise
+
+pub struct JobEdge {
+  job_key : String
+  needs_job_key : String
+}
+
+pub struct JobNeed {
+  job_key : String
+  matrix_group : String
+  conclusion : String?
+  // private fields
+}
+pub fn JobNeed::outputs(Self) -> Map[String, String]? raise
+
+#derive(@debug.Debug)
+pub struct JobRun {
+  id : @ids.Id[@ids.JobTag]
+  run_id : @ids.Id[@ids.RunTag]
+  job_key : String
+  state : @v1.JobStatus
+  conclusion : @v1.JobConclusion?
+  attempt_id : @ids.Id[@ids.AttemptTag]?
+  report_revision : Int64
+  actual_conclusion : @v1.JobConclusion?
+  scheduling_error : String
+  reused_from : @ids.Id[@ids.RunNumberTag]?
+}
+
+pub struct LogAttempt {
+  status : String
+}
+
+pub struct LogChunk {
+  id : Int64
+  step_id : String
+  stream : String
+  content : String
+}
+
+pub struct LogTail {
+  step_id : String
+  stream : String
+  content : String
+}
+
+pub struct MaskDigest {
+  units : Int64
+  digest : String
+}
+
+pub struct MaskOwner {
+  has_calls : Bool
+  public_id : @ids.Id[@ids.PublicRunTag]
+}
+
+pub struct MatrixGroup {
+  run_id : @ids.Id[@ids.RunTag]
+  matrix_group : String
+  matrix_fail_fast : Bool
+}
+
+pub struct MergeCheckContext {
+  number : Int64
+  version : Int64
+  source_sha : String
+  target_sha : String
+}
+
+pub struct MergeEvent {
+  number : Int64
+  workflow_event : String
+  title : String
+  description : String
+  draft : Bool
+  status : String
+  source_sha : String
+  source_branch : String
+  target_sha : String
+  target_branch : String
+}
+
+pub enum MergeGroupTag {
+}
+
+pub struct PendingReview {
+  environment_id : @ids.Id[@ids.ResourceTag]
+  policy_version : @ids.Version[@ids.ResourceTag]
+  current_version : @ids.Version[@ids.ResourceTag]
+  reviewers : Array[@ids.Id[@ids.UserTag]]
+  state : @v1.DeploymentState
+  status : @v1.JobStatus
+}
+
+pub struct PreviousClaim {
+  id : @ids.Id[@ids.AttemptTag]
+  token_hash : String?
+}
+
+pub struct ProviderCandidate {
+  matches_labels : Bool
+  paused : Bool
+  busy : Bool
+  last_seen_ms : Int64?
+}
+
+pub struct ProviderLabel {
+  label : String
+}
+
+pub struct ProviderRecord {
+  id : Int64
+  name : String
+  last_seen_ms : Int64?
+  mode : String
+  paused : Bool
+  revoked : Bool
+  repository_scope : String
+  config_revision : Int64
+  settings : ProviderSettings
+  token_hash : String
+  environment_protocol : Int64
+  observed_revision : Int64
+  applied_revision : Int64
+  control_status : String
+  controller_id : String?
+  controller_until_ms : Int64
+  // private fields
+}
+pub fn ProviderRecord::matches_schema(Self, Array[@protocol.ConfigField]) -> Bool
+pub fn ProviderRecord::schema(Self) -> Array[@protocol.ConfigField] raise
+
+pub struct ProviderSettings {
+  // private fields
+}
+pub fn ProviderSettings::execution_mode(Self) -> String? raise
+pub fn ProviderSettings::max_workers(Self) -> String? raise
+pub fn ProviderSettings::values(Self) -> Map[String, String] raise
+
+pub struct QueueJob {
+  job_key : String
+  id : @ids.Id[@ids.JobTag]
+  status : String
+  requires_containers : Bool
+}
+
+pub struct ReconciliationCursor {
+  after_id : Int64
+  upper_id : Int64
+}
+
+pub enum RefEventTag {
+}
+
+pub struct ReportRecord {
+  revision : Int64
+  payload_hash : String
+  // private fields
+}
+pub fn ReportRecord::report(Self) -> @protocol.JobReport raise
+
+#derive(@debug.Debug)
+pub(all) struct RepositorySecret {
+  name : String
+  branch : String
+  workflow_path : String
+  version : Int64
+  created_at : String
+  updated_at : String
+}
+
+pub(all) enum RerunEnvironmentChange {
+  Unchanged
+  Changed
+  MayChange
+  SavedUnavailable
+}
+
+pub struct ReuseCandidate {
+  job_key : String
+  id : @ids.Id[@ids.JobTag]
+  source : @ids.Id[@ids.JobTag]
+  conclusion : @v1.JobConclusion
+  actual_conclusion : @v1.JobConclusion
+}
+
+#derive(@debug.Debug)
+pub struct Run {
+  id : @ids.Id[@ids.RunTag]
+  public_id : @ids.Id[@ids.PublicRunTag]
+  run_attempt : @ids.Id[@ids.RunAttemptTag]
+  workflow_run_number : Int64?
+  merge_check_id : Int64?
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  number : @ids.Id[@ids.RunNumberTag]
+  requested_by_user_id : @ids.Id[@ids.UserTag]
+  workflow_path : String
+  workflow_name : String
+  display_title : String
+  source_branch : String
+  commit_sha : String
+  source_ref : String
+  definition_version : Int32
+  workflow_source : String
+  definition : @workflow.Workflow
+  context : @v1.RunContext?
+  state : @v1.RunState
+  created_at : String
+}
+pub fn Run::summary(Self) -> RunSummary
+
+pub struct RunSummary {
+  public_id : @ids.Id[@ids.PublicRunTag]
+  run_attempt : @ids.Id[@ids.RunAttemptTag]
+  number : @ids.Id[@ids.RunNumberTag]
+  workflow_path : String
+  workflow_name : String
+  source_branch : String
+  commit_sha : String
+  state : @v1.RunState
+  created_at : String
+}
+
+pub struct RunningJob {
+  id : @ids.Id[@ids.AttemptTag]
+  run_id : @ids.Id[@ids.RunTag]
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  requested_by_user_id : @ids.Id[@ids.UserTag]
+  deadline_ms : Int64
+  owner_name : String
+  repo_name : String
+  commit_sha : String
+  definition : JobDefinition
+}
+
+pub struct SecretRun {
+  context : @v1.RunContext?
+  merge_check_id : Int64?
+  source_branch : String
+  workflow_path : String
+}
+
+pub struct SecretValue {
+  value : String
+}
+
+pub(all) struct SnapshotData {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  actor_id : @ids.Id[@ids.UserTag]
+  workflow_path : String
+  workflow_name : String
+  branch : String
+  sha : String
+  pin : String
+  source : String
+  definition : @workflow.Workflow
+  repository : String
+}
+
+pub struct SourceRevision {
+  source_sha : String
+}
+
+pub struct StepRecord {
+  state : String
+  exit_code : Int64
+  ordinal : Int64
+  step_id : String
+}
+
+pub struct StoredSecret {
+  version : Int64
+  value : String
+}
+
+pub struct TailContent {
+  content : String
+}
+
+pub struct TriggerEvent {
+  id : Int64
+  reference : String
+  commit_sha : String
+  state : String
+  error : String
+  created_at : String
+  runs : Array[Run]
+}
+
+pub struct WaitingJob {
+  id : @ids.Id[@ids.JobTag]
+  job_key : String
+}
+
+pub struct WorkerKey {
+  token_hash : String
+}
+
+pub struct WorkerRecord {
+  id : Int64
+  provider_id : Int64
+  config_revision : Int64
+  state : String
+  draining : Bool
+  provider_mode : String
+  windows_provider : Bool
+  idle_since_ms : Int64
+  paused : Bool
+  isolation_revision : Int64
+  settings : ProviderSettings
+  environment_protocol : Int64
+  applied_revision : Int64
+  // private fields
+}
+pub fn WorkerRecord::prepared_environments(Self) -> Array[String] raise
+
+pub struct WorkerViewRecord {
+  id : Int64
+  worker_key : String
+  state : String
+  draining : Bool
+  applied_revision : Int64
+  last_seen_ms : Int64
+  idle_since_ms : Int64
+  active : Int64
+}
+
+pub enum WorkflowEventTag {
+}
+
+pub(all) struct WorkflowRunJob {
+  id : @ids.Id[@ids.JobTag]
+  name : String
+  status : String
+  conclusion : String?
+}
+
+// Type aliases
+pub type AttemptId = @ids.Id[@ids.AttemptTag]
+
+pub using @v1 {type JobConclusion as Conclusion}
+
+pub type JobId = @ids.Id[@ids.JobTag]
+
+pub using @v1 {type JobStatus as JobState}
+
+pub type MergeCheckId = @ids.Id[@ids.MergeCheckTag]
+
+pub using @ids {type MergeCheckTag}
+
+pub type MergeGroupId = @ids.Id[MergeGroupTag]
+
+pub type RefEventId = @ids.Id[RefEventTag]
+
+pub type RunId = @ids.Id[@ids.RunTag]
+
+pub type RunNumber = @ids.Id[@ids.RunNumberTag]
+
+pub using @v1 {type RunState}
+
+pub type WorkflowEventId = @ids.Id[WorkflowEventTag]
+
+// Traits

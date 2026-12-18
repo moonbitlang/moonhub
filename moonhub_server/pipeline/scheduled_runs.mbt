@@ -1,28 +1,5 @@
 ///|
-#derive(Eq, ToJson, FromJson)
-priv struct ScheduleRule {
-  path : String
-  cron : String
-  timezone : String
-}
-
-///|
-#derive(ToJson, FromJson)
-priv struct ScheduleSnapshot {
-  branch : String
-  rules : Array[ScheduleRule]
-}
-
-///|
-fn schedule_snapshot(raw : String?, branch : String) -> ScheduleSnapshot? raise {
-  guard raw is Some(raw) else { return None }
-  let saved : ScheduleSnapshot = @json.from_json(@json.parse(raw))
-  if saved.branch == branch {
-    Some(saved)
-  } else {
-    None
-  }
-}
+using @queries {type ScheduleSnapshot, type ScheduleRule}
 
 ///|
 async fn read_schedule_rules(
@@ -92,7 +69,7 @@ pub async fn set_scheduled_runs(
   let baseline = if enabled {
     try {
       let branch : String = pool.with_client(c => {
-        @queries.schedule_branch(c, scope.id)
+        @queries.default_branch(c, scope.id)
       })
       let (snapshot, _, _) = read_schedule_rules(
         pool,
@@ -102,13 +79,13 @@ pub async fn set_scheduled_runs(
         branch,
         None,
       )
-      ToJson::to_json(snapshot).stringify()
+      Some(snapshot)
     } catch {
       err if @async.is_being_cancelled() => raise err
-      _ => ""
+      _ => None
     }
   } else {
-    ""
+    None
   }
   pool.with_client(c => {
     c.with_transaction(tx => {
@@ -174,7 +151,7 @@ pub async fn run_due_schedules(
     // A retry can predate this process, but minutes between that failure
     // and startup were never scanned. Keep the set sparse.
     let branch : String = row.default_branch
-    let previous = schedule_snapshot(row.saved_rules, branch)
+    let previous = row.snapshot(branch)
     let mut latest = previous
     let allowed : Map[Int64, ScheduleSnapshot?] = Map([])
     let minutes : Array[Int64] = []
@@ -184,7 +161,7 @@ pub async fn run_due_schedules(
     for retry in retries {
       let due : Int64 = retry.minute
       minutes.push(due)
-      allowed[due] = schedule_snapshot(retry.rules, branch)
+      allowed[due] = retry.snapshot(branch)
     }
     let first = if polled < 0L {
       minute
@@ -272,7 +249,7 @@ pub async fn run_due_schedules(
             minute,
             now_ms,
             error,
-            latest.map(s => ToJson::to_json(s).stringify()).unwrap_or(""),
+            latest,
             id,
             actor_id,
             revision,
@@ -284,16 +261,7 @@ pub async fn run_due_schedules(
         }
         ignore(@queries.expire_retries(tx, id, minute))
         for due in retry {
-          ignore(
-            @queries.save_retry(
-              tx,
-              id,
-              due,
-              allowed[due]
-              .map(s => ToJson::to_json(s).stringify())
-              .unwrap_or(""),
-            ),
-          )
+          ignore(@queries.save_retry(tx, id, due, allowed[due]))
         }
       })
     })

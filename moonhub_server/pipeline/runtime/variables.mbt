@@ -1,12 +1,5 @@
 ///|
-#derive(Debug)
-pub struct RepositoryVariable {
-  name : String
-  value : String
-  version : Int64
-  created_at : String
-  updated_at : String
-}
+pub type RepositoryVariable = @v1.Variable
 
 ///|
 // Variables are nonsecret repository data and are visible to repository readers.
@@ -16,31 +9,7 @@ pub async fn list_variables(
   repo : @domain.RepoId,
 ) -> Array[RepositoryVariable] {
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(client => {
-    client
-    .query_all(
-      "SELECT name, value, version, created_at, updated_at FROM repository_variable WHERE repository_id = ? ORDER BY name",
-      params=[scope.id],
-    )
-    .map(row => variable_from_row(row))
-  })
-}
-
-///|
-// Call within the same transaction that publishes the immutable run snapshot.
-async fn snapshot_variables(
-  tx : @database.DbTransaction,
-  repository_id : @domain.RepositoryId,
-) -> Map[String, String] {
-  let values : Map[String, String] = Map([])
-  for
-    row in tx.query_all(
-      "SELECT name, value FROM repository_variable WHERE repository_id = ? ORDER BY name",
-      params=[repository_id],
-    ) {
-    values[row.get_name("name")] = row.get_name("value")
-  }
-  values
+  pool.with_client(client => @queries.list_variables(client, scope.id))
 }
 
 ///|
@@ -68,12 +37,10 @@ pub async fn save_variable(
   let name = name.to_upper()
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let existing = tx.query_opt(
-        "SELECT version FROM repository_variable WHERE repository_id = ? AND name = ?",
-        params=[scope.id, name],
-      )
+      let existing = @queries.variable_version(tx, scope.id, name)
+
       if existing is Some(existing) {
-        guard (existing.get_name("version") : Int64) == version else {
+        guard existing.0 == version else {
           raise Conflict("Variable changed. Reload its settings before saving.")
         }
       } else {
@@ -83,7 +50,7 @@ pub async fn save_variable(
           )
         }
       }
-      let values = snapshot_variables(tx, scope.id)
+      let values = @queries.snapshot_variables(tx, scope.id)
       values[name] = value
       guard values.length() <= 500 else {
         raise @domain.BadRequest(
@@ -96,17 +63,11 @@ pub async fn save_variable(
         )
       }
       // AUTOINCREMENT revisions remain unique after deleting/recreating a name.
-      let saved = tx.query_one(
-        "INSERT INTO repository_variable (repository_id, name, value) VALUES (?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = datetime('now') RETURNING name, value, version, created_at, updated_at",
-        params=[scope.id, name, value],
-      )
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'variable_saved', ?)",
-          params=[scope.id, actor.id, name],
-        ),
-      )
-      variable_from_row(saved)
+      let saved = @queries.save_variable(tx, scope.id, name, value)
+
+      @audit.record_audit(tx, scope.id, actor.id, "variable_saved", name)
+
+      saved
     })
   })
 }
@@ -122,35 +83,25 @@ pub async fn delete_variable(
   let scope = require_run_author(pool, actor, repo)
   pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.execute(
-          "DELETE FROM repository_variable WHERE repository_id = ? AND name = ? AND version = ?",
-          params=[scope.id, name.to_upper(), version],
+      guard version > 0L &&
+        @queries.delete_variable(
+          tx,
+          scope.id,
+          name.to_upper(),
+          @v1.Version::new(version),
         ) ==
         1 else {
         raise Conflict(
           "Variable changed or was deleted. Reload its settings before deleting.",
         )
       }
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'variable_deleted', ?)",
-          params=[scope.id, actor.id, name.to_upper()],
-        ),
+      @audit.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "variable_deleted",
+        name.to_upper(),
       )
     })
   })
-}
-
-///|
-pub extend RepositoryVariable with @debug.Debug::{to_repr}
-
-///|
-fn variable_from_row(row : @database.DbRow) -> RepositoryVariable raise {
-  {
-    name: row.get_name("name"),
-    value: row.get_name("value"),
-    version: row.get_name("version"),
-    created_at: row.get_name("created_at"),
-    updated_at: row.get_name("updated_at"),
-  }
 }

@@ -102,8 +102,8 @@ async test "dynamic matrices persist expansion and effective failures across res
       assert_true(edge.conclusion is Some(Success))
       assert_true(edge.actual_conclusion is Some(Failure))
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Success),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Success),
       )
       assert_eq(
         ToJson::to_json(
@@ -193,8 +193,8 @@ async test "dynamic failed-only reruns reuse successful children and their outpu
       )
       ignore(complete_output_job(c, after, "f".repeat(64), Map([])))
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, again.number).conclusion
-        is Some(Success),
+        @runtime.get_run(pool, actor, protocol_repo, again.number).state
+        is Completed(Success),
       )
     },
     workflow=dynamic_schedule_workflow,
@@ -222,8 +222,8 @@ async test "invalid dynamic matrix data fails the consumer without rolling back 
         assert_true(jobs[1].conclusion is Some(Failure))
         assert_true(jobs[2].conclusion is Some(Skipped))
         assert_true(
-          @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-          is Some(Failure),
+          @runtime.get_run(pool, actor, protocol_repo, run.number).state
+          is Completed(Failure),
         )
       },
       workflow=dynamic_schedule_workflow,
@@ -253,8 +253,8 @@ async test "workflow queue max persists FIFO and cancels the 101st waiter" {
         )
       }
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, pending[100].number).conclusion
-        is Some(Cancelled),
+        @runtime.get_run(pool, actor, protocol_repo, pending[100].number).state
+        is Completed(Cancelled),
       )
       for item in pending[:100] {
         assert_true(
@@ -280,8 +280,8 @@ async test "workflow queue max persists FIFO and cancels the 101st waiter" {
         .unwrap()
       assert_eq(second.run_id, pending[1].id.to_string())
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Success),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Success),
       )
     },
     workflow="concurrency: {group: fifo, queue: max}\n" +
@@ -369,8 +369,8 @@ async test "allowed matrix failures neither fail fast nor fail dependencies" {
       )
       ignore(complete_output_job(c, after, "d".repeat(64), Map([])))
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Success),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Success),
       )
       let again = rerun_run(
         pool,

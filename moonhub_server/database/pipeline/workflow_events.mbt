@@ -1,6 +1,6 @@
 ///|
 pub struct ExistingEvent {
-  payload_json : String
+  priv payload_json : String
   id : Int64
 }
 
@@ -24,16 +24,6 @@ pub async fn existing_event(
 }
 
 ///|
-pub async fn event_branch(
-  c : @database.DbClient,
-  id : @ids.RepositoryId,
-) -> String {
-  c
-  .query_one("SELECT default_branch FROM repository WHERE id=?", params=[id])
-  .get_name("default_branch")
-}
-
-///|
 pub async fn insert_event(
   c : @database.DbClient,
   id : @ids.RepositoryId,
@@ -41,12 +31,19 @@ pub async fn insert_event(
   key : String,
   branch : String,
   sha : String,
-  payload : String,
+  payload : @database.DispatchEvent,
 ) -> Int64 {
   c
   .query_one(
     "INSERT INTO pipeline_workflow_event(repository_id,actor_id,source_key,event_name,branch,commit_sha,payload_json) VALUES(?,?,?,'repository_dispatch',?,?,?) RETURNING id",
-    params=[id, source_id, key, branch, sha, payload],
+    params=[
+      id,
+      source_id,
+      key,
+      branch,
+      sha,
+      ToJson::to_json(payload).stringify(),
+    ],
   )
   .get_name("id")
 }
@@ -90,9 +87,9 @@ pub async fn defer_event(c : @database.DbClient, id : Int64) -> Int32 {
 pub struct WorkflowEvent {
   state : String
   branch : String
-  event_name : String
+  priv event_name : String
   commit_sha : String?
-  payload_json : String
+  priv payload_json : String
 }
 
 ///|
@@ -149,4 +146,29 @@ pub async fn finish_event(
     "UPDATE pipeline_workflow_event SET state='processed',last_error=? WHERE id=?",
     params=[diagnostic, id],
   )
+}
+
+///|
+pub fn ExistingEvent::dispatch(
+  self : ExistingEvent,
+) -> @database.DispatchEvent raise {
+  @json.from_json(@json.parse(self.payload_json))
+}
+
+///|
+pub(all) enum WorkflowPayload {
+  Completed(@database.CompletedEvent)
+  Pull(@database.PullEvent)
+  Dispatch(@database.DispatchEvent)
+}
+
+///|
+pub fn WorkflowEvent::payload(self : WorkflowEvent) -> WorkflowPayload raise {
+  let payload = @json.parse(self.payload_json)
+  match self.event_name {
+    "workflow_run" => Completed(@json.from_json(payload))
+    "pull_request" => Pull(@json.from_json(payload))
+    "repository_dispatch" => Dispatch(@json.from_json(payload))
+    _ => raise @domain.BadRequest(message="unknown workflow event")
+  }
 }

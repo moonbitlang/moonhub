@@ -173,14 +173,14 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
               }
             }
             let current = @runtime.get_run(pool, actor, repo, run.number)
-            if current.state is Completed {
+            if current.state is Completed(_) {
               assert_true(
                 if attempt == 1 {
-                  current.conclusion is Some(Success)
+                  current.state is Completed(Success)
                 } else if attempt == 2 {
-                  current.conclusion is Some(Failure)
+                  current.state is Completed(Failure)
                 } else {
-                  current.conclusion is Some(Cancelled)
+                  current.state is Completed(Cancelled)
                 },
               )
               break

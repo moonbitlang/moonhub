@@ -3,13 +3,15 @@ package "hackwaly/moonhub_server/database/pipeline"
 
 import {
   "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/repository/model",
   "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/core/json",
 }
 
 // Values
 pub async fn active_check_runs(@database.DbTransaction, Int64) -> Array[CheckRunId]
 
-pub async fn advance_schedule(@database.DbTransaction, Int64, Int64, String, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String) -> Int32
+pub async fn advance_schedule(@database.DbTransaction, Int64, Int64, String, ScheduleSnapshot?, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String) -> Int32
 
 pub async fn available_runner_group(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
@@ -21,13 +23,15 @@ pub async fn clear_retries(@database.DbTransaction, @ids.Id[@ids.RepositoryTag])
 
 pub async fn complete_ref(@database.DbClient, Int64) -> Int32
 
-pub async fn configure_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Bool, Int64, String) -> Int32
+pub async fn configure_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Bool, Int64, ScheduleSnapshot?) -> Int32
 
 pub async fn copy_environments(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Int32
 
 pub async fn current_ref(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
 pub async fn current_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, Int64, Int64) -> Unit?
+
+pub async fn default_branch(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> String
 
 pub async fn defer_check(@database.DbClient, Int64, Int64, Int64, Int64, Int64) -> Int32
 
@@ -39,15 +43,11 @@ pub async fn defer_ref(@database.DbClient, Int64) -> Int32
 
 pub async fn due_schedules(@database.DbClient, Int64, Int64) -> Array[DueSchedule]
 
-pub async fn event_branch(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> String
-
 pub async fn event_run(@database.DbClient, Int64, String) -> Unit?
 
 pub async fn existing_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> ExistingEvent?
 
 pub async fn expire_retries(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
-
-pub async fn fail_check(@database.DbClient, String, Int64, Int64) -> Int32
 
 pub async fn fail_group(@database.DbClient, String, Int64) -> Int32
 
@@ -59,17 +59,13 @@ pub async fn group_current(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag
 
 pub async fn group_run(@database.DbClient, Int64, String) -> Unit?
 
-pub async fn group_timestamp(@database.DbClient) -> String
-
 pub async fn has_cancellations(@database.DbClient, Int64) -> Unit?
 
-pub async fn insert_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, String) -> Int64
+pub async fn insert_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, @database.DispatchEvent) -> Int64
 
 pub async fn load_event(@database.DbClient, Int64) -> WorkflowEvent
 
 pub async fn lock_check_approval(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Unit?
-
-pub async fn mark_check_queued(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
 pub async fn mark_group_started(@database.DbTransaction, String, Int64) -> Int32
 
@@ -93,35 +89,27 @@ pub async fn pending_cancellations(@database.DbTransaction, Int64) -> Array[Chec
 
 pub async fn pin_event(@database.DbClient, String, Int64) -> Int32
 
-pub async fn publish_group_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, String) -> Int32
-
-pub async fn push_run(@database.DbClient, Int64, String) -> Unit?
-
 pub async fn queued_checks(@database.DbClient, Int64) -> Array[PendingCheck]
 
 pub async fn record_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, @ids.Id[@ids.RunTag]) -> Int32
 
 pub async fn ref_event(@database.DbClient, Int64) -> RefEvent
 
-pub async fn release_run(@database.DbClient, Int64, String) -> Unit?
-
 pub async fn rerun_check(@database.DbReadSnapshot, Int64, @ids.Id[@ids.RepositoryTag]) -> CheckRerun?
 
 pub async fn reset_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
 
-pub async fn retire_check(@database.DbTransaction, Int64) -> Int32
-
-pub async fn save_retry(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, String) -> Int32
+pub async fn save_retry(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, ScheduleSnapshot?) -> Int32
 
 pub async fn schedule_actor(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> ScheduleActor?
-
-pub async fn schedule_branch(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> String
 
 pub async fn schedule_retries(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Int64) -> Array[RetryMinute]
 
 pub async fn schedule_status(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> ScheduleStatus?
 
 pub async fn scheduled_run(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, Int64) -> ScheduledRun?
+
+pub async fn triggered_run(@database.DbClient, Int64, String) -> Unit?
 
 pub async fn wake_queue_entry(@database.DbTransaction, Int64) -> Int32
 
@@ -172,10 +160,11 @@ pub struct DueSchedule {
   polled_minute : Int64
   scan_revision : Int64
   default_branch : String
-  saved_rules : String?
   actor : String
   last_error : String
+  // private fields
 }
+pub fn DueSchedule::snapshot(Self, String) -> ScheduleSnapshot? raise
 
 pub struct EventCandidate {
   id : Int64
@@ -185,9 +174,10 @@ pub struct EventCandidate {
 }
 
 pub struct ExistingEvent {
-  payload_json : String
   id : Int64
+  // private fields
 }
+pub fn ExistingEvent::dispatch(Self) -> @database.DispatchEvent raise
 
 pub struct GroupCandidate {
   id : Int64
@@ -225,16 +215,31 @@ pub struct RefEvent {
   new_sha : String
   reference : String
   old_sha : String
-  release_payload : String?
+  // private fields
 }
+pub fn RefEvent::publication(Self) -> @model.ReleasePublication? raise
 
 pub struct RetryMinute {
   minute : Int64
-  rules : String?
+  // private fields
 }
+pub fn RetryMinute::snapshot(Self, String) -> ScheduleSnapshot? raise
 
 pub struct ScheduleActor {
   actor_id : @ids.Id[@ids.UserTag]
+}
+
+#derive(Eq, @json.FromJson, @json.ToJson)
+pub(all) struct ScheduleRule {
+  path : String
+  cron : String
+  timezone : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ScheduleSnapshot {
+  branch : String
+  rules : Array[ScheduleRule]
 }
 
 pub struct ScheduleStatus {
@@ -249,9 +254,15 @@ pub struct ScheduledRun {
 pub struct WorkflowEvent {
   state : String
   branch : String
-  event_name : String
   commit_sha : String?
-  payload_json : String
+  // private fields
+}
+pub fn WorkflowEvent::payload(Self) -> WorkflowPayload raise
+
+pub(all) enum WorkflowPayload {
+  Completed(@database.CompletedEvent)
+  Pull(@database.PullEvent)
+  Dispatch(@database.DispatchEvent)
 }
 
 // Type aliases

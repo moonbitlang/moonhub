@@ -1,4 +1,6 @@
 import {
+  "hackwaly/moonhub_server/database/runtime" @runtime_db,
+  "hackwaly/moonhub_server/database/oidc" @queries,
   "moonbitlang/async",
   "moonbitlang/x/codec/base64",
   "hackwaly/moonhub_server/database",
@@ -11,11 +13,11 @@ import {
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "hackwaly/moonhub_server/pipeline/runtime",
   "moonbitlang/core/encoding/utf8",
-  "hackwaly/moonhub_server/pipeline/workflow",
 }
 
 import {
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/test_support",
 } for "wbtest"
 

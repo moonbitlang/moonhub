@@ -171,14 +171,14 @@ pub async fn run_next_merge_group_workflow(
           ..group,
           schema_version: Some(1),
           event: Some("merge_group"),
-          occurred_at: Some(@queries.group_timestamp(client)),
+          occurred_at: Some(@webhook_db.group_timestamp(client)),
         }
         ignore(
-          @queries.publish_group_event(
+          @webhook_db.publish_group_event(
             client,
             scope.id,
             "merge-group:" + id.to_string(),
-            ToJson::to_json(webhook).stringify(),
+            webhook,
           ),
         )
       })

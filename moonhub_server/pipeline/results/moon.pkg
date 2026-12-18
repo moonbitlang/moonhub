@@ -1,4 +1,7 @@
 import {
+  "hackwaly/moonhub_server/database/oidc" @oidc_db,
+  "hackwaly/moonhub_server/database/runtime" @runtime_db,
+  "hackwaly/moonhub_server/database/results" @queries,
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/core/json",
   "moonbitlang/async",

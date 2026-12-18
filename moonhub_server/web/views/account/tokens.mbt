@@ -24,7 +24,7 @@ fn token_page(
       b <+ "<ul class=\"mr-list\">"
       for token in tokens {
         b <+
-          "<li><strong>\{token.name}</strong><p class=\"muted\">\{token_permission_summary(token.permission.encode())} · expires \{@web_ui.timestamp(token.expires_at)} · \{if token.revoked_at is Some(_) { "Revoked" } else { "Not revoked" }}</p>"
+          "<li><strong>\{token.name}</strong><p class=\"muted\">\{token_permission_summary(token.permission)} · expires \{@web_ui.timestamp(token.expires_at)} · \{if token.revoked_at is Some(_) { "Revoked" } else { "Not revoked" }}</p>"
         if token.revoked_at is None {
           b <+
             "<form method=\"post\" action=\"/-/settings/tokens/\{token.id.to_string()}/revoke\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button class=\"danger-button secondary-button\" type=\"submit\">Revoke \{token.name}</button></form>"
@@ -40,17 +40,21 @@ fn token_page(
         b,
         "Repository",
         [
+          (Read, "Read access", "Browse repositories, discussions and CI runs."),
           (
-            "read", "Read access", "Browse repositories, discussions and CI runs.",
+            Write,
+            "Collaboration writes",
+            "Create and update issues, pull requests and discussions.",
           ),
           (
-            "write", "Collaboration writes", "Create and update issues, pull requests and discussions.",
+            Execute,
+            "Run CI",
+            "Start, rerun and cancel CI runs. Includes read and collaboration access.",
           ),
           (
-            "execute", "Run CI", "Start, rerun and cancel CI runs. Includes read and collaboration access.",
-          ),
-          (
-            "merge", "Merge pull requests", "Merge pull requests. Includes read and collaboration access.",
+            Merge,
+            "Merge pull requests",
+            "Merge pull requests. Includes read and collaboration access.",
           ),
         ],
         submitted,
@@ -58,13 +62,13 @@ fn token_page(
       render_token_permission_group(
         b,
         "Account",
-        [("ssh", "SSH keys", "Read account data and manage SSH keys.")],
+        [(Ssh, "SSH keys", "Read account data and manage SSH keys.")],
         submitted,
       )
       render_token_permission_group(
         b,
         "Git over HTTPS",
-        [("git:write", "Push over HTTPS", "Read and push repository contents.")],
+        [(GitWrite, "Push over HTTPS", "Read and push repository contents.")],
         submitted,
       )
       b <+
@@ -79,15 +83,15 @@ fn token_page(
 async fn render_token_permission_group(
   b : @moonback.HtmlBuilder,
   title : String,
-  permissions : Array[(String, String, String)],
+  permissions : Array[(@identity.Permission, String, String)],
   submitted : Map[String, String],
 ) -> Unit {
   b <+ "<section class=\"token-permission-group\"><h3>\{title}</h3>"
   for (permission, label, detail) in permissions {
-    let field = "permission_" + permission.replace_all(old=":", new="_")
+    let field = "permission_" + permission.key().replace_all(old=":", new="_")
     b <+
       "<label class=\"token-permission-option\"><input type=\"checkbox\" name=\"\{field}\" value=\"on\""
-    if (submitted.is_empty() && permission == "read") ||
+    if (submitted.is_empty() && permission is Read) ||
       submitted.get(field) is Some("on") {
       b <+ " checked"
     }
@@ -98,18 +102,17 @@ async fn render_token_permission_group(
 }
 
 ///|
-fn token_permission_summary(permission : String) -> String {
+fn token_permission_summary(permission : @identity.TokenPermissions) -> String {
   permission
-  .split(",")
+  .selected()
   .map(value => {
     match value {
-      "read" => "Repository read access"
-      "write" => "Collaboration writes"
-      "execute" => "CI execution"
-      "merge" => "Merge pull requests"
-      "ssh" => "SSH keys"
-      "git:write" => "Git HTTPS push"
-      _ => value.to_owned()
+      Read => "Repository read access"
+      Write => "Collaboration writes"
+      Execute => "CI execution"
+      Merge => "Merge pull requests"
+      Ssh => "SSH keys"
+      GitWrite => "Git HTTPS push"
     }
   })
   .join(", ")

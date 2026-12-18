@@ -46,8 +46,8 @@ async test "pipeline pages list runs, show jobs, and cancel with CSRF" {
             @identity.active_user_by_name(pool, "alice"),
             repo,
             run.number,
-          ).conclusion
-        assert_true(conclusion is Some(Cancelled))
+          ).state
+        assert_true(conclusion is Completed(Cancelled))
       },
       repo_root=root,
     )

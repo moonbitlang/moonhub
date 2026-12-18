@@ -27,60 +27,6 @@ fn CompletionIdentity::new(
 }
 
 ///|
-// Refreshes can be pending while the last published comparison stays valid.
-let merge_check_execution_allowed : String =
-  #|(r.merge_check_id IS NULL OR EXISTS (
-  #|  SELECT 1 FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id
-  #|  WHERE c.id = r.merge_check_id AND m.status = 'open' AND m.draft = 0 AND m.comparison_state = 'current'
-  #|    AND c.version = m.current_version AND c.generation = m.check_generation AND c.run_number = r.number
-  #|    AND (c.automatic = 1 OR EXISTS (
-  #|      SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path
-  #|    ))
-  #|)) AND (r.merge_group_id IS NULL OR EXISTS (
-  #|  SELECT 1 FROM merge_queue_group g WHERE g.id = r.merge_group_id
-  #|    AND g.state IN ('pending', 'checking', 'merged') AND g.head_sha = r.commit_sha
-  #|))
-
-///|
-let provider_job_candidates : String =
-  $|SELECT j.id, j.run_id FROM pipeline_job j JOIN pipeline_current_run r ON r.id = j.run_id
-  $|JOIN pipeline_provider provider ON provider.id = ?
-  $|JOIN repository repo ON repo.id = r.repository_id JOIN "user" u ON u.id = r.requested_by_user_id
-  $|LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = repo.team_id
-  $|WHERE j.status = 'queued' AND r.status IN ('queued', 'running') AND r.cancel_requested = 0 AND repo.ready = 1
-  $|AND (NOT EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=j.id) OR EXISTS (SELECT 1 FROM pipeline_deployment_admission d WHERE d.job_id=j.id))
-  $|AND (j.requires_containers=0 OR (provider.mode='asg' AND json_extract(provider.config_json,'$.execution_mode')='linux-ci'))
-  $|AND r.definition_version = ?
-  $|AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_slot s WHERE s.run_id=r.id AND (s.job_id IS NULL OR s.job_id=j.id) AND s.admitted=0)
-  $|AND (j.matrix_group='' OR (SELECT COUNT(*) FROM pipeline_job siblings WHERE siblings.run_id=j.run_id AND siblings.matrix_group=j.matrix_group AND siblings.status IN ('leased','running')) < j.max_parallel)
-  $|AND \{merge_check_execution_allowed}
-  $|AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin'))
-  $|AND (provider.repository_scope = 'all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id = provider.id AND g.repository_id = r.repository_id))
-  $|AND ((EXISTS (SELECT 1 FROM pipeline_job_runner_group g WHERE g.job_id=j.id)
-  $|  AND NOT EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label IN ('linux','windows','macos')))
-  $|OR EXISTS (SELECT 1 FROM pipeline_provider_label os WHERE os.provider_id=provider.id AND os.label=
-  $|  CASE WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='windows') THEN 'windows'
-  $|  WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='macos') THEN 'macos' ELSE 'linux' END))
-
-///|
-// Apply routing to each queued candidate. OFFSET 0 prevents PostgreSQL from
-// pulling up EXISTS and expanding the routing view across historical jobs.
-let provider_job_route_select : String =
-  #|SELECT 1 FROM pipeline_provider_job_routing candidate
-  #|WHERE candidate.job_id=j.id AND candidate.provider_id=provider.id
-
-///|
-let attempt_select : String =
-  #|SELECT a.*, j.run_id, j.job_key, r.repository_id, r.requested_by_user_id,
-  #|  r.cancel_requested, r.definition_json, r.definition_version, r.commit_sha,
-  #|  repo.name AS repo_name, t.name_key AS owner_name, pinned.environment_json, expanded.definition_json AS job_definition_json
-  #|FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id
-  #|JOIN pipeline_current_run r ON r.id = j.run_id
-  #|JOIN repository repo ON repo.id = r.repository_id JOIN team t ON t.id = repo.team_id
-  #|LEFT JOIN pipeline_job_environment pinned ON pinned.job_id=j.id
-  #|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
-
-///|
 fn check_version(version : Int32) -> Unit raise {
   guard version == @protocol.version else {
     raise @domain.BadRequest(message="unsupported runner protocol version")
@@ -100,16 +46,9 @@ async fn attempt_row(
   tx : @database.DbTransaction,
   id : AttemptId,
   token : String,
-) -> @database.DbRow {
+) -> @queries.Attempt {
   check_token(token)
-  let row = tx.query_opt(
-    "\{attempt_select} WHERE a.id = ? AND a.token_hash = ?",
-    params=[id, @identity.hash_token(token)],
-  )
-  guard row is Some(row) else {
-    raise @domain.Unauthorized(message="invalid runner credentials")
-  }
-  row
+  @queries.authenticated_attempt(tx, id, @identity.hash_token(token))
 }
 
 ///|
@@ -120,66 +59,15 @@ pub async fn Coordinator::authenticate_attempt(
 ) -> Unit {
   check_token(token)
   self.pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT a.id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id JOIN pipeline_current_run r ON r.id=j.run_id WHERE a.id = ? AND a.token_hash = ?",
-        params=[id, @identity.hash_token(token)],
-      )
-      is Some(_) else {
-      raise @domain.Unauthorized(message="invalid runner credentials")
-    }
+    @queries.authenticate_attempt(client, id, @identity.hash_token(token))
   })
 }
 
 ///|
-fn attempt_job(row : @database.DbRow) -> @workflow.Job raise {
-  guard (row.get_name("definition_version") : Int64) ==
-    @workflow.format_version.to_int64() else {
-    raise InvalidRecord
-  }
-  if (row.get_name("job_definition_json") : String?) is Some(text) {
-    return @json.from_json(@json.parse(text))
-  }
-  let text : String = row.get_name("definition_json")
-  let definition : @workflow.Workflow = @json.from_json(@json.parse(text))
-  let key : String = row.get_name("job_key")
-  guard definition.jobs.iter().find_first(job => job.id == key) is Some(job) else {
-    raise InvalidRecord
-  }
+fn attempt_job(row : @queries.Attempt) -> @workflow.Job raise {
+  guard row.job.decode() is Some(job) else { raise InvalidRecord }
   job
 }
-
-///|
-// Correlate authorization with one attempt. Keep the deployment and group
-// views inside EXISTS so that membership never multiplies result rows.
-let attempt_allowed : String =
-  $|(NOT EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=j.id)
-  $| OR EXISTS (SELECT 1 FROM pipeline_deployment_admission d WHERE d.job_id=j.id))
-  $|AND EXISTS (
-  $| SELECT 1 FROM pipeline_provider p JOIN "user" u ON u.id=r.requested_by_user_id
-  $| LEFT JOIN team_member tm ON tm.user_id=u.id AND tm.team_id=repo.team_id
-  $| WHERE p.id=a.provider_id AND p.revoked=0 AND repo.ready=1 AND u.status='active'
-  $| AND (u.is_site_admin=1 OR tm.role IN ('owner','admin'))
-  $| AND (p.repository_scope='all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id=p.id AND g.repository_id=repo.id))
-  $| AND (j.requires_containers=0 OR (p.mode='asg' AND json_extract(p.config_json,'$.execution_mode')='linux-ci'))
-  $|)
-  $|AND EXISTS (SELECT 1 FROM pipeline_provider_job_group g WHERE g.job_id=j.id AND g.provider_id=a.provider_id)
-  $|AND \{merge_check_execution_allowed}
-
-///|
-let attempt_from : String =
-  #|FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id
-  #|JOIN pipeline_current_run r ON r.id=j.run_id JOIN repository repo ON repo.id=r.repository_id
-
-///|
-/// Embed as a derived table with ?1 bound to the current time in milliseconds.
-/// Check authorized separately so a source reader can persist a revocation.
-pub let running_attempt_sql : String =
-  $|SELECT a.id, a.job_id, a.token_hash, a.execution_id, r.id AS run_id,
-  $| r.repository_id, r.commit_sha, repo.team_id, repo.name AS repo_name,
-  $| (r.cancel_requested=0 AND \{attempt_allowed}) AS authorized
-  $|\{attempt_from}
-  $|WHERE a.status='running' AND j.status='running' AND r.status='running'
-  $| AND a.cancel_at_ms IS NULL AND a.lease_until_ms>?1 AND a.deadline_ms>?1
 
 ///|
 async fn load_live_attempt(
@@ -187,12 +75,12 @@ async fn load_live_attempt(
   id : AttemptId,
   token : String,
   now : Int64,
-) -> @database.DbRow {
+) -> @queries.Attempt {
   let row = attempt_row(tx, id, token)
-  let status : String = row.get_name("status")
-  let lease : Int64? = row.get_name("lease_until_ms")
-  let deadline : Int64? = row.get_name("deadline_ms")
-  let cancel_at : Int64? = row.get_name("cancel_at_ms")
+  let status : String = row.status
+  let lease : Int64? = row.lease_until_ms
+  let deadline : Int64? = row.deadline_ms
+  let cancel_at : Int64? = row.cancel_at_ms
   guard status != "completed" &&
     lease is Some(lease) &&
     lease > now &&
@@ -200,70 +88,47 @@ async fn load_live_attempt(
     !(cancel_at is Some(value) && value + @protocol.cancel_grace_ms <= now) else {
     raise Conflict("attempt is completed or its lease expired")
   }
-  let cancelled : Bool = row.get_name("cancel_requested")
-  if cancelled ||
-    tx.query_opt(
-      "SELECT a.id \{attempt_from} WHERE a.id=? AND \{attempt_allowed}",
-      params=[id],
-    )
-    is None {
-    let _ = tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, ?) WHERE id = ?",
-      params=[now, id],
-    )
+  let cancelled : Bool = row.cancel_requested
+  if cancelled || !@queries.attempt_allowed_now(tx, id) {
+    @queries.request_attempt_cancel(tx, id, now)
   }
   attempt_row(tx, id, token)
 }
 
 ///|
-fn lease_state(
-  row : @database.DbRow,
-  now : Int64,
-) -> @protocol.LeaseState raise {
+fn lease_state(row : @queries.Attempt, now : Int64) -> @protocol.LeaseState {
   {
     version: @protocol.version,
-    execution_id: (row.get_name("execution_id") : String?).unwrap_or(""),
-    attempt_id: (row.get_name("id") : AttemptId).to_string(),
-    state: row.get_name("status"),
-    lease_until_ms: (row.get_name("lease_until_ms") : Int64?)
-    .unwrap_or(0L)
-    .to_string(),
+    execution_id: row.execution_id.unwrap_or(""),
+    attempt_id: row.id.to_string(),
+    state: row.status,
+    lease_until_ms: row.lease_until_ms.unwrap_or(0L).to_string(),
     server_time_ms: now.to_string(),
-    deadline_ms: (row.get_name("deadline_ms") : Int64?)
-    .unwrap_or(0L)
-    .to_string(),
-    cancel_requested: (row.get_name("cancel_at_ms") : Int64?) is Some(_),
-    log_sequence: (row.get_name("log_sequence") : Int64).to_string(),
-    conclusion: (row.get_name("conclusion") : String?).unwrap_or(""),
+    deadline_ms: row.deadline_ms.unwrap_or(0L).to_string(),
+    cancel_requested: row.cancel_at_ms is Some(_),
+    log_sequence: row.log_sequence.to_string(),
+    conclusion: row.conclusion.unwrap_or(""),
   }
 }
 
 ///|
 async fn renew_lease(
   tx : @database.DbTransaction,
-  row : @database.DbRow,
+  row : @queries.Attempt,
   now : Int64,
 ) -> Unit {
   let mut until = now + @protocol.lease_ms
-  if (row.get_name("deadline_ms") : Int64?) is Some(deadline) &&
-    deadline < until {
+  if row.deadline_ms is Some(deadline) && deadline < until {
     until = deadline
   }
-  if (row.get_name("cancel_at_ms") : Int64?) is Some(cancel_at) &&
+  if row.cancel_at_ms is Some(cancel_at) &&
     cancel_at + @protocol.cancel_grace_ms < until {
     until = cancel_at + @protocol.cancel_grace_ms
   }
-  let id : AttemptId = row.get_name("id")
-  ignore(
-    tx.execute("UPDATE pipeline_provider SET last_seen_ms = ? WHERE id = ?", params=[
-      now,
-      (row.get_name("provider_id") : Int64),
-    ]),
-  )
-  let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET lease_until_ms = ? WHERE id = ?",
-    params=[until, id],
-  )
+  let id : AttemptId = row.id
+  guard row.provider_id is Some(provider_id) else { raise InvalidRecord }
+  @queries.provider_seen(tx, provider_id, now)
+  @queries.renew_attempt(tx, id, until)
 }
 
 ///|
@@ -272,23 +137,8 @@ async fn finalize_run(
   run_id : RunId,
   now : Int64,
 ) -> Unit {
-  guard tx.query_opt(
-      "SELECT id FROM pipeline_job WHERE run_id = ? AND status <> 'completed' LIMIT 1",
-      params=[run_id],
-    )
-    is None else {
-    return
-  }
-  let row = tx.query_one(
-    "SELECT cancel_requested FROM pipeline_current_run WHERE id = ?",
-    params=[run_id],
-  )
-  let cancelled : Bool = row.get_name("cancel_requested")
-  let conclusions : Array[String] = tx
-    .query_all("SELECT conclusion FROM pipeline_job WHERE run_id = ?", params=[
-      run_id,
-    ])
-    .map(row => row.get_name("conclusion"))
+  guard !@queries.unfinished_jobs(tx, run_id) else { return }
+  let (cancelled, conclusions) = @queries.run_outcomes(tx, run_id)
   let conclusion = if conclusions.contains("lost") {
     "lost"
   } else if cancelled {
@@ -302,51 +152,32 @@ async fn finalize_run(
   } else {
     "success"
   }
-  let _ = tx.execute(
-    "UPDATE pipeline_current_run SET status = 'completed', conclusion = ?, finished_at_ms = ?, updated_at = datetime('now') WHERE id = ? AND status <> 'completed'",
-    params=[conclusion, now, run_id],
-  )
+  @queries.finish_run(tx, run_id, conclusion, now)
 }
 
 ///|
 async fn finish_attempt(
   tx : @database.DbTransaction,
-  row : @database.DbRow,
+  id : AttemptId,
+  job_id : JobId,
+  run_id : RunId,
   conclusion : String,
   now : Int64,
 ) -> Unit {
-  let id : AttemptId = row.get_name("id")
-  let job_id : JobId = row.get_name("job_id")
-  let run_id : RunId = row.get_name("run_id")
   capture_call_masks(tx, run_id, id)
   flush_log_tails(tx, id)
   finish_interrupted_steps(tx, id, conclusion, now)
-  let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = ?, finished_at = datetime('now'), finished_at_ms = ? WHERE id = ? AND status <> 'completed'",
-    params=[conclusion, now, id],
-  )
-  let allowed : Bool = tx
-    .query_one("SELECT allow_failure FROM pipeline_job WHERE id=?", params=[
-      job_id,
-    ])
-    .get_name("allow_failure")
+  @queries.finish_attempt(tx, id, conclusion, now)
+  let allowed : Bool = @queries.allows_failure(tx, job_id)
   let effective = if allowed && conclusion == "failure" {
     "success"
   } else {
     conclusion
   }
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_job SET status='completed',conclusion=?,actual_conclusion=? WHERE id=? AND status<>'completed'",
-      params=[effective, conclusion, job_id],
-    ),
-  )
+  @queries.complete_job(tx, job_id, effective, conclusion)
   cancel_matrix_siblings(tx, job_id, effective, now)
   advance_run_and_successors(tx, run_id, now)
 }
-
-///|
-let expired_attempt_condition : String = "a.status <> 'completed' AND (a.lease_until_ms IS NULL OR a.lease_until_ms <= ? OR a.deadline_ms <= ? OR a.cancel_at_ms + ? <= ?)"
 
 ///|
 pub async fn Coordinator::expire_attempts(self : Coordinator) -> Int32 {
@@ -354,32 +185,25 @@ pub async fn Coordinator::expire_attempts(self : Coordinator) -> Int32 {
     let now = (self.clock)()
     // Most lease polls have nothing to expire. Check without taking the write
     // lock, then recheck in the transaction before changing any attempt.
-    guard client.query_opt(
-        "SELECT a.id FROM pipeline_job_attempt a WHERE \{expired_attempt_condition} LIMIT 1",
-        params=[now, now, @protocol.cancel_grace_ms, now],
-      )
-      is Some(_) else {
+    guard @queries.has_expired_attempt(client, now, @protocol.cancel_grace_ms) else {
       return 0
     }
     client.with_transaction(tx => {
       let now = (self.clock)()
-      let rows = tx.query_all(
-        "SELECT a.*, j.run_id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE \{expired_attempt_condition} ORDER BY a.lease_until_ms, a.id LIMIT 100",
-        params=[now, now, @protocol.cancel_grace_ms, now],
-      )
+      let rows = @queries.expired_attempts(tx, now, @protocol.cancel_grace_ms)
       for row in rows {
-        let deadline : Int64? = row.get_name("deadline_ms")
-        let cancel_at : Int64? = row.get_name("cancel_at_ms")
-        let lease : Int64 = (row.get_name("lease_until_ms") : Int64?).unwrap_or(
-          0L,
-        )
+        let deadline : Int64? = row.deadline_ms
+        let cancel_at : Int64? = row.cancel_at_ms
+        let lease : Int64 = row.lease_until_ms.unwrap_or(0L)
         let timed_out = deadline is Some(deadline) &&
           deadline <= now &&
           deadline <= lease &&
           cancel_at is None
         finish_attempt(
           tx,
-          row,
+          row.id,
+          row.job_id,
+          row.run_id,
           if timed_out {
             "timed_out"
           } else {
@@ -424,29 +248,24 @@ pub async fn Coordinator::claim(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let now = (self.clock)()
-      let worker = tx.query_opt(
-        "SELECT id FROM pipeline_worker WHERE token_hash=?",
-        params=[@identity.hash_token(token)],
-      )
-      let worker_id : Int64? = worker.map(row => row.get_name("id"))
+      let worker_id = @queries.worker_id(tx, @identity.hash_token(token))
       let provider = if worker_id is Some(_) {
         let w = authenticate_worker(tx, token)
-        tx.query_one("SELECT * FROM pipeline_provider WHERE id=?", params=[
-          (w.get_name("provider_id") : Int64),
-        ])
+        @queries.provider_by_id(tx, w.provider_id)
       } else {
         let p = authenticate_provider(tx.reader(), token)
-        guard (p.get_name("mode") : String).is_empty() else {
+        guard p.mode.is_empty() else {
           raise @domain.Forbidden(
             message="Managed controllers cannot claim tasks.",
           )
         }
         p
       }
-      let provider_id : Int64 = provider.get_name("id")
-      let execution_os = disposable_provider_os(provider)
-      let single_use = (provider.get_name("mode") : String) == "asg" &&
-        execution_os is Some(_)
+      let provider_id : Int64 = provider.id
+      let execution_os = provider.settings
+        .execution_mode()
+        .bind(disposable_runner_os)
+      let single_use = provider.mode == "asg" && execution_os is Some(_)
       let runner_os = request.runner_os.unwrap_or("linux")
       guard ["linux", "windows", "macos"].contains(runner_os) else {
         raise @domain.BadRequest(message="Unsupported runner operating system.")
@@ -457,44 +276,35 @@ pub async fn Coordinator::claim(
           message="Runner operating system does not match the disposable ASG profile.",
         )
       }
-      guard tx.query_opt(
-          "SELECT label FROM pipeline_provider_label WHERE provider_id=? AND label=?",
-          params=[provider_id, runner_os],
-        )
-        is Some(_) else {
+      guard @queries.provider_label(tx, provider_id, runner_os) else {
         raise @domain.Forbidden(
           message="Runner operating system does not match provider labels.",
         )
       }
-      ignore(
-        tx.execute(
-          "UPDATE pipeline_provider SET last_seen_ms = ? WHERE id = ?",
-          params=[now, provider_id],
-        ),
-      )
+      @queries.provider_seen(tx, provider_id, now)
       advance_all_runs(tx, now)
       let hash = @identity.hash_token(request.attempt_token)
-      let previous = tx.query_opt(
-        "SELECT a.id, CASE WHEN r.id IS NOT NULL THEN a.token_hash END AS token_hash FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id LEFT JOIN pipeline_current_run r ON r.id=j.run_id WHERE a.provider_id = ? AND a.request_id = ? AND COALESCE(a.worker_id,0) = ?",
-        params=[provider_id, request.request_id, worker_id.unwrap_or(0L)],
+      let previous = @queries.previous_claim(
+        tx,
+        provider_id,
+        request.request_id,
+        worker_id,
       )
       let row = if previous is Some(previous) {
-        guard (previous.get_name("token_hash") : String?) == Some(hash) else {
+        guard previous.token_hash == Some(hash) else {
           raise Conflict("claim request was reused with different credentials")
         }
-        let id : AttemptId = previous.get_name("id")
+        let id : AttemptId = previous.id
         let row = load_live_attempt(tx, id, request.attempt_token, now)
-        guard (row.get_name("cancel_at_ms") : Int64?) is None else {
+        guard row.cancel_at_ms is None else {
           raise Conflict("claim has been cancelled")
         }
         row
       } else {
         if worker_id is Some(_) {
           let w = authenticate_worker(tx, token)
-          if (w.get_name("environment_protocol") : Int64) >= 2L {
-            let acknowledged : Array[String] = @json.from_json(
-              @json.parse((w.get_name("prepared_environments_json") : String)),
-            )
+          if w.environment_protocol >= 2L {
+            let acknowledged : Array[String] = w.prepared_environments()
             guard prepared.all(id => acknowledged.contains(id)) else {
               raise Conflict(
                 "Claim environments have not been prepared and acknowledged.",
@@ -504,13 +314,10 @@ pub async fn Coordinator::claim(
             let mut includes_history = false
             if prepared.length() <= 8 {
               for id in prepared {
-                if tx.query_opt(
-                    "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND current_environment_id IS NOT NULL",
-                    params=[
-                      parse_protocol_int64(id, "Invalid environment identity."),
-                    ],
-                  )
-                  is Some(_) {
+                if @queries.historical_environment(
+                    tx,
+                    parse_protocol_int64(id, "Invalid environment identity."),
+                  ) {
                   includes_history = true
                   break
                 }
@@ -522,177 +329,85 @@ pub async fn Coordinator::claim(
               )
             }
           }
-          guard !(w.get_name("draining") : Bool) &&
-            (
-              !single_use ||
-              (w.get_name("isolation_revision") : Int64) ==
-              (w.get_name("config_revision") : Int64)
-            ) &&
-            (w.get_name("state") : String) == "ready" &&
-            (w.get_name("applied_revision") : Int64) ==
-            (w.get_name("config_revision") : Int64) &&
-            (provider.get_name("applied_revision") : Int64) ==
-            (provider.get_name("config_revision") : Int64) else {
+          guard !w.draining &&
+            (!single_use || w.isolation_revision == w.config_revision) &&
+            w.state == "ready" &&
+            w.applied_revision == w.config_revision &&
+            provider.applied_revision == provider.config_revision else {
             return None
           }
         }
-        guard tx.query_opt(
-            "SELECT id FROM pipeline_provider WHERE token_hash = ? OR registration_hash = ?",
-            params=[hash, hash],
-          )
-          is None &&
-          tx.query_opt(
-            "SELECT id FROM pipeline_job_attempt WHERE token_hash = ?",
-            params=[hash],
-          )
-          is None &&
-          tx.query_opt("SELECT id FROM pipeline_worker WHERE token_hash=?", params=[
-            hash,
-          ])
-          is None else {
+        guard @queries.unused_credentials(tx, hash) else {
           raise Conflict(
             "attempt credentials must be unique and distinct from provider and worker credentials",
           )
         }
-        if (provider.get_name("paused") : Bool) ||
-          tx.query_opt(
-            "SELECT id FROM pipeline_job_attempt WHERE provider_id = ? AND COALESCE(worker_id,0) = ? AND status <> 'completed' LIMIT 1",
-            params=[provider_id, worker_id.unwrap_or(0L)],
-          )
-          is Some(_) {
+        if provider.paused || @queries.busy_worker(tx, provider_id, worker_id) {
           return None
         }
         // Workers prepared at the prior limit can outlive a scale-down.
         // Check active attempts in the same transaction that leases the job.
         if single_use &&
-          @json.parse((provider.get_name("config_json") : String))
-          is { "max_workers": String(value), .. } &&
+          provider.settings.max_workers() is Some(value) &&
           @protocol.parse_decimal(value) is Some(limit) &&
           limit > 0L {
-          let active : Int64 = tx
-            .query_one(
-              "SELECT count(*) AS active FROM pipeline_job_attempt WHERE provider_id = ? AND status <> 'completed'",
-              params=[provider_id],
-            )
-            .get_name("active")
+          let active : Int64 = @queries.active_attempt_count(tx, provider_id)
           guard active < limit else { return None }
         }
         let job = for cursor = 0L {
-          let candidate = tx.query_opt(
-            (
-              $|SELECT queued.id,queued.run_id,j.job_key,r.definition_version,r.definition_json,expanded.definition_json AS job_definition_json
-              $|FROM (
-              $|  \{provider_job_candidates}
-              $|  AND EXISTS (
-              $|    \{provider_job_route_select}
-              $|    AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))
-              $|    LIMIT 1 OFFSET 0
-              $|  )
-              $|  AND j.id > ? ORDER BY j.id LIMIT 1
-              $|) queued
-              $|JOIN pipeline_job j ON j.id=queued.id
-              $|JOIN pipeline_current_run r ON r.id=queued.run_id
-              $|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
-            ),
-            params=[
-              provider_id,
-              @workflow.format_version.to_int64(),
-              ToJson::to_json(prepared).stringify(),
-              cursor,
-            ],
+          let candidate = @queries.next_candidate(
+            tx, provider_id, prepared, cursor,
           )
           guard candidate is Some(candidate) else { return None }
-          if supports_job(request, attempt_job(candidate)) {
+          guard candidate.job.decode() is Some(job) else { raise InvalidRecord }
+          if supports_job(request, job) {
             break candidate
           }
-          continue candidate.get_name("id")
+          continue candidate.id.0
         }
-        let job_id : JobId = job.get_name("id")
-        let run_id : RunId = job.get_name("run_id")
-        let selected = tx.query_one(
-          "SELECT environment_json FROM pipeline_provider_job_routing WHERE provider_id=? AND job_id=? AND (environment_id IS NULL OR environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?))) ORDER BY is_default DESC,environment_id LIMIT 1",
-          params=[provider_id, job_id, ToJson::to_json(prepared).stringify()],
-        )
-        if (selected.get_name("environment_json") : String?)
-          is Some(environment) {
-          ignore(
-            tx.execute(
-              "INSERT INTO pipeline_job_environment(job_id,environment_json) VALUES(?,?) ON CONFLICT DO NOTHING",
-              params=[job_id, environment],
-            ),
-          )
-        }
-        guard tx.execute(
-            "UPDATE pipeline_job SET status = 'leased' WHERE id = ? AND status = 'queued'",
-            params=[job_id],
-          ) ==
-          1 else {
+        let job_id : JobId = job.id
+        let run_id : RunId = job.run_id
+        @queries.pin_environment(tx, provider_id, job_id, prepared)
+        guard @queries.claim_job(tx, job_id) else {
           raise Conflict("job was already claimed")
         }
-        let id : AttemptId = tx
-          .query_one(
-            "INSERT INTO pipeline_job_attempt (job_id, number, status, provider_id, request_id, token_hash, lease_until_ms) SELECT ?, COALESCE(MAX(number), 0) + 1, 'leased', ?, ?, ?, ? FROM pipeline_job_attempt WHERE job_id = ? RETURNING id",
-            params=[
-              job_id,
-              provider_id,
-              request.request_id,
-              hash,
-              now + @protocol.lease_ms,
-              job_id,
-            ],
-          )
-          .get_name("id")
-        if worker_id is Some(worker_id) {
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_job_attempt SET worker_id=? WHERE id=?",
-              params=[worker_id, id],
-            ),
-          )
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_worker SET state='busy',draining=CASE WHEN ? THEN 1 ELSE draining END WHERE id=?",
-              params=[single_use, worker_id],
-            ),
-          )
-        }
-        let _ = tx.execute(
-          "UPDATE pipeline_current_run SET status = 'running', updated_at = datetime('now') WHERE id = ?",
-          params=[run_id],
+        let id : AttemptId = @queries.insert_lease(
+          tx,
+          job_id,
+          provider_id,
+          request.request_id,
+          hash,
+          now + @protocol.lease_ms,
         )
+        if worker_id is Some(worker_id) {
+          @queries.assign_worker(tx, id, worker_id, single_use)
+        }
+        @queries.mark_run_running(tx, run_id)
         attempt_row(tx, id, request.attempt_token)
       }
-      let owner : String = row.get_name("owner_name")
-      let name : String = row.get_name("repo_name")
+      let owner : String = row.owner_name
+      let name : String = row.repo_name
       let job = attempt_job(row)
       guard supports_job(request, job) else {
         raise Conflict("Claim capabilities no longer cover the leased job.")
       }
       let reports = job.reports
-      let captured = tx.query_one(
-        "SELECT COALESCE(r.public_run_id,r.id) AS public_id,r.run_attempt,r.workflow_run_number,r.source_branch,r.workflow_name,r.context_json,(SELECT name_key FROM \"user\" WHERE id=r.requested_by_user_id) AS actor_name,m.number AS mr_number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id = ?",
-        params=[(row.get_name("run_id") : RunId)],
-      )
-      let saved : @workflow.RunContext? = (
-        captured.get_name("context_json") : String?).map(
-        @workflow.parse_run_context,
-      )
-      let run_attempt : Int64 = captured.get_name("run_attempt")
+      let captured = @queries.claim_context(tx, row.run_id)
+      let saved = captured.context
+      let run_attempt : Int64 = captured.run_attempt
       let reference = run_event_ref(
         saved,
-        captured.get_name("source_branch"),
-        mr_number=captured.get_name("mr_number"),
+        captured.source_branch,
+        mr_number=captured.mr_number,
       )
       let context : @protocol.ExecutionContext = {
         reference: Some(reference),
-        workflow: Some(captured.get_name("workflow_name")),
-        run_number: (captured.get_name("workflow_run_number") : Int64?).map(n => {
-          n.to_string()
-        }),
-        actor: Some(captured.get_name("actor_name")),
+        workflow: Some(captured.workflow_name),
+        run_number: captured.workflow_run_number.map(n => n.to_string()),
+        actor: Some(captured.actor_name),
         dispatch_context: Some("true"),
         variables_context: Some("true"),
-        run_id: Some((captured.get_name("public_id") : Int64).to_string()),
+        run_id: Some(captured.public_id.to_string()),
         run_attempt: Some(run_attempt.to_string()),
         container_plan: job.containers,
         extensions: Map([]),
@@ -702,35 +417,32 @@ pub async fn Coordinator::claim(
       }
       let (variables, dispatch_inputs, event) = if saved is Some(saved) {
         (
-          deployment_variables(tx, row.get_name("job_id"), saved.variables),
+          deployment_variables(tx, row.job_id, saved.variables),
           job.call_inputs.unwrap_or(saved.inputs),
           run_event_context(saved, event_ref=reference),
         )
       } else {
         (Map([]), Map([]), Map([]))
       }
-      let environment : @environment.Definition? = (
-        row.get_name("environment_json") : String?).map(text => {
-        @json.from_json(@json.parse(text))
-      })
+      let environment = row.environment
       Some({
         environment,
         version: @protocol.assignment_version,
-        attempt_id: (row.get_name("id") : AttemptId).to_string(),
-        run_id: (row.get_name("run_id") : RunId).to_string(),
-        job_id: (row.get_name("job_id") : JobId).to_string(),
+        attempt_id: row.id.to_string(),
+        run_id: row.run_id.to_string(),
+        job_id: row.job_id.to_string(),
         repository: "\{owner}/\{name}",
-        commit_sha: row.get_name("commit_sha"),
-        lease_until_ms: (row.get_name("lease_until_ms") : Int64).to_string(),
+        commit_sha: row.commit_sha,
+        lease_until_ms: row.lease_until_ms.unwrap().to_string(),
         server_time_ms: now.to_string(),
-        state: row.get_name("status"),
+        state: row.status,
         job: {
           reports,
           variables,
           dispatch_inputs,
           event,
           outputs: job.outputs,
-          needs: job_needs_context(tx, (row.get_name("run_id") : RunId), job),
+          needs: job_needs_context(tx, row.run_id, job),
           context,
           dependencies: job.dependency_access(),
           permissions: job.permissions,
@@ -775,34 +487,26 @@ pub async fn Coordinator::start(
     client.with_transaction(tx => {
       let now = (self.clock)()
       let row = load_live_attempt(tx, id, token, now)
-      let bound : String? = row.get_name("execution_id")
-      if (row.get_name("status") : String) == "running" || bound is Some(_) {
+      let bound : String? = row.execution_id
+      if row.status == "running" || bound is Some(_) {
         guard bound == execution_id else {
           raise Conflict("attempt belongs to a different execution instance")
         }
       } else if execution_id is Some(execution_id) {
-        let _ = tx.execute(
-          "UPDATE pipeline_job_attempt SET execution_id = ? WHERE id = ?",
-          params=[execution_id, id],
-        )
+        @queries.bind_execution(tx, id, execution_id)
         for ordinal, step in attempt_job(row).steps {
-          let _ = tx.execute(
-            "INSERT INTO pipeline_step (attempt_id, step_id, ordinal) VALUES (?, ?, ?)",
-            params=[id, step.id, ordinal.to_int64()],
-          )
+          @queries.insert_step(tx, id, step.id, ordinal.to_int64())
         }
       }
-      if (row.get_name("status") : String) == "leased" &&
-        (row.get_name("cancel_at_ms") : Int64?) is None {
+      if row.status == "leased" && row.cancel_at_ms is None {
         let job = attempt_job(row)
-        let job_id : JobId = row.get_name("job_id")
-        let _ = tx.execute(
-          "UPDATE pipeline_job_attempt SET status = 'running', started_at_ms = ?, deadline_ms = ? WHERE id = ?",
-          params=[now, now + job.timeout_minutes.to_int64() * 60000L, id],
-        )
-        let _ = tx.execute(
-          "UPDATE pipeline_job SET status = 'running' WHERE id = ?",
-          params=[job_id],
+        let job_id : JobId = row.job_id
+        @queries.start_job(
+          tx,
+          id,
+          job_id,
+          now,
+          now + job.timeout_minutes.to_int64() * 60000L,
         )
       }
       renew_lease(tx, attempt_row(tx, id, token), now)
@@ -826,8 +530,7 @@ pub async fn Coordinator::heartbeat(
       let now = (self.clock)()
       let row = load_live_attempt(tx, id, token, now)
       // A provider cannot indefinitely reserve work without starting its runner.
-      if (row.get_name("status") : String) == "running" ||
-        (row.get_name("cancel_at_ms") : Int64?) is Some(_) {
+      if row.status == "running" || row.cancel_at_ms is Some(_) {
         renew_lease(tx, row, now)
       }
       lease_state(attempt_row(tx, id, token), now)
@@ -859,42 +562,41 @@ pub async fn Coordinator::complete(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = attempt_row(tx, id, token)
-      if (row.get_name("status") : String) == "completed" {
-        guard (row.get_name("result_hash") : String?) == Some(hash) else {
+      if row.status == "completed" {
+        guard row.result_hash == Some(hash) else {
           raise Conflict("attempt already completed with a different result")
         }
         return lease_state(row, (self.clock)())
       }
       let row = load_live_attempt(tx, id, token, (self.clock)())
-      guard (row.get_name("log_sequence") : Int64) == last_log_sequence else {
+      guard row.log_sequence == last_log_sequence else {
         raise Conflict("completion does not match acknowledged log sequence")
       }
-      guard (row.get_name("status") : String) == "running" ||
+      guard row.status == "running" ||
         request.conclusion == "failure" ||
         request.conclusion == "cancelled" else {
         raise Conflict("attempt has not started")
       }
-      if request.conclusion == "success" &&
-        (row.get_name("execution_id") : String?) is Some(_) {
-        guard tx.query_opt(
-            "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND state NOT IN ('success', 'skipped') LIMIT 1",
-            params=[id],
-          )
-          is None else {
+      if request.conclusion == "success" && row.execution_id is Some(_) {
+        guard @queries.steps_succeeded(tx, id) else {
           raise Conflict("not all steps succeeded")
         }
       }
-      let _ = tx.execute(
-        "UPDATE pipeline_job_attempt SET result_hash = ?, reported_conclusion = ? WHERE id = ?",
-        params=[hash, request.conclusion, id],
-      )
-      let conclusion = if (row.get_name("cancel_at_ms") : Int64?) is Some(_) {
+      @queries.record_result(tx, id, hash, request.conclusion)
+      let conclusion = if row.cancel_at_ms is Some(_) {
         "cancelled"
       } else {
         request.conclusion
       }
       publish_job_outputs(tx, row, request.outputs, conclusion)
-      finish_attempt(tx, row, conclusion, (self.clock)())
+      finish_attempt(
+        tx,
+        row.id,
+        row.job_id,
+        row.run_id,
+        conclusion,
+        (self.clock)(),
+      )
       lease_state(attempt_row(tx, id, token), (self.clock)())
     })
   })
@@ -933,12 +635,7 @@ pub fn Coordinator::start_lease_worker(
   group.spawn_bg(no_wait=true, () => {
     for ;; {
       self.pool.with_client(client => {
-        guard client.query_opt(
-            "SELECT id FROM pipeline_current_run WHERE status IN ('queued','running') LIMIT 1",
-          )
-          is Some(_) else {
-          return
-        }
+        guard @queries.has_active_runs(client) else { return }
         client.with_transaction(tx => advance_all_runs(tx, (self.clock)()))
       }) catch {
         _ => println("pipeline run reconciliation failed")

@@ -1,5 +1,52 @@
 ///|
-pub async fn schedule_branch(
+#derive(Eq, ToJson, FromJson)
+pub(all) struct ScheduleRule {
+  path : String
+  cron : String
+  timezone : String
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct ScheduleSnapshot {
+  branch : String
+  rules : Array[ScheduleRule]
+}
+
+///|
+fn schedule_snapshot(raw : String?, branch : String) -> ScheduleSnapshot? raise {
+  guard raw is Some(raw) else { return None }
+  let saved : ScheduleSnapshot = @json.from_json(@json.parse(raw))
+  if saved.branch == branch {
+    Some(saved)
+  } else {
+    None
+  }
+}
+
+///|
+fn encode_snapshot(snapshot : ScheduleSnapshot?) -> String {
+  snapshot.map(s => ToJson::to_json(s).stringify()).unwrap_or("")
+}
+
+///|
+pub fn DueSchedule::snapshot(
+  self : DueSchedule,
+  branch : String,
+) -> ScheduleSnapshot? raise {
+  schedule_snapshot(self.saved_rules, branch)
+}
+
+///|
+pub fn RetryMinute::snapshot(
+  self : RetryMinute,
+  branch : String,
+) -> ScheduleSnapshot? raise {
+  schedule_snapshot(self.rules, branch)
+}
+
+///|
+pub async fn default_branch(
   c : @database.DbClient,
   id : @ids.RepositoryId,
 ) -> String {
@@ -15,7 +62,7 @@ pub async fn configure_schedule(
   source_id : @ids.UserId,
   enabled : Bool,
   previous_minute : Int64,
-  baseline : String,
+  baseline : ScheduleSnapshot?,
 ) -> Int32 {
   tx.execute(
     (
@@ -27,7 +74,7 @@ pub async fn configure_schedule(
       #|WHERE pipeline_schedule_config.enabled<>excluded.enabled
       #|  OR pipeline_schedule_config.actor_id<>excluded.actor_id
     ),
-    params=[id, source_id, enabled, previous_minute, baseline],
+    params=[id, source_id, enabled, previous_minute, encode_snapshot(baseline)],
   )
 }
 
@@ -89,7 +136,7 @@ pub struct DueSchedule {
   polled_minute : Int64
   scan_revision : Int64
   default_branch : String
-  saved_rules : String?
+  priv saved_rules : String?
   actor : String
   last_error : String
 }
@@ -135,7 +182,7 @@ pub async fn due_schedules(
 ///|
 pub struct RetryMinute {
   minute : Int64
-  rules : String?
+  priv rules : String?
 }
 
 ///|
@@ -164,7 +211,7 @@ pub async fn advance_schedule(
   minute : Int64,
   now_ms : Int64,
   error : String,
-  rules : String,
+  rules : ScheduleSnapshot?,
   id : @ids.RepositoryId,
   actor_id : @ids.UserId,
   revision : Int64,
@@ -179,7 +226,17 @@ pub async fn advance_schedule(
       #|AND EXISTS (SELECT 1 FROM repository r JOIN team t ON t.id=r.team_id
       #|  WHERE r.id=pipeline_schedule_config.repository_id AND r.ready=1 AND t.name_key=? AND r.name=?)
     ),
-    params=[minute, now_ms, error, rules, id, actor_id, revision, owner, name],
+    params=[
+      minute,
+      now_ms,
+      error,
+      encode_snapshot(rules),
+      id,
+      actor_id,
+      revision,
+      owner,
+      name,
+    ],
   )
 }
 
@@ -200,10 +257,10 @@ pub async fn save_retry(
   tx : @database.DbTransaction,
   id : @ids.RepositoryId,
   due : Int64,
-  rules : String,
+  rules : ScheduleSnapshot?,
 ) -> Int32 {
   tx.execute(
     "INSERT INTO pipeline_schedule_retry(repository_id,minute,allowed_rules) VALUES(?,?,NULLIF(?,'')::jsonb)",
-    params=[id, due, rules],
+    params=[id, due, encode_snapshot(rules)],
   )
 }

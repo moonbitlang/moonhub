@@ -129,6 +129,8 @@ pub async fn enqueue_merge(@database.DbTransaction, Int64, Int64) -> Int32
 
 pub async fn existing_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String) -> Unit?
 
+pub async fn fail_check(@database.DbClient, String, Int64, Int64) -> Int32
+
 pub async fn fail_checks(@database.DbTransaction, Int64) -> Int32
 
 pub async fn fail_group(@database.DbTransaction, String, Int64) -> Int32
@@ -257,6 +259,8 @@ pub async fn queue_group(@database.DbClient, Int64) -> QueueGroup?
 
 pub async fn queue_items(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.QueueItem]
 
+pub async fn queue_merge_check(@database.DbTransaction, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.UserTag], @ids.Id[@ids.MergeCheckTag]) -> Unit
+
 pub async fn queued(@database.DbClient, Int64) -> Identifier?
 
 pub async fn read_notification(@database.DbTransaction, Int64) -> Int32
@@ -305,6 +309,8 @@ pub async fn resolve(@database.DbTransaction, Bool, @ids.Id[@ids.UserTag], Int64
 
 pub async fn retarget(@database.DbTransaction, String, String, String, Int64, Bool, Int64, @ids.Version[@ids.MergeEditTag], Int64) -> Int32
 
+pub async fn retire_check(@database.DbTransaction, Int64) -> Int32
+
 pub async fn retry_comparison(@database.DbTransaction, Int64, Int64) -> Int32
 
 pub async fn review_access(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Unit?
@@ -334,6 +340,8 @@ pub async fn set_issue_status(@database.DbTransaction, String, @ids.Id[@ids.Issu
 pub async fn set_merge_status(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn set_revision(@database.DbTransaction, Int64, Bool, Int64) -> Int32
+
+pub async fn skip_queue_check(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
 pub async fn start_batch(@database.DbTransaction, String, Int64, Int64, Bool, Int64) -> Int32
 

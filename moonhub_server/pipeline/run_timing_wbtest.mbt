@@ -119,7 +119,7 @@ async test "deployment rejection records the run terminal clock after approval w
         run.number,
       )
       .iter()
-      .find_first(d => d.state == "pending")
+      .find_first(d => d.state == Pending)
       .unwrap()
     clock.val += 3600000L
     services.runtime.review_deployment(
@@ -127,8 +127,8 @@ async test "deployment rejection records the run terminal clock after approval w
       protocol_repo,
       run.number,
       pending.job_id,
-      pending.environment_id,
-      pending.policy_version,
+      pending.environment_id.0,
+      pending.policy_version.0,
       "rejected",
     )
     let finished = clock.val
@@ -145,8 +145,8 @@ async test "deployment rejection records the run terminal clock after approval w
       protocol_repo,
       run.number,
       pending.job_id,
-      pending.environment_id,
-      pending.policy_version,
+      pending.environment_id.0,
+      pending.policy_version.0,
       "rejected",
     )
     assert_eq(

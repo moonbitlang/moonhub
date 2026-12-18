@@ -142,12 +142,7 @@ fn RunEvent::new(
 
 ///|
 async fn run_job_github(tx : @database.DbTransaction, run : Run) -> JobGithub {
-  let mr_number : Int64? = tx
-    .query_one(
-      "SELECT m.number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
-      params=[run.id],
-    )
-    .get_name("number")
+  let mr_number : Int64? = @queries.output_merge_number(tx, run.id)
   let event_ref = run_event_ref(run.context, run.source_branch, mr_number~)
   {
     reference: event_ref,
@@ -174,13 +169,10 @@ async fn job_needs_context(
 ) -> Map[String, @protocol.JobNeed] {
   let result : Map[String, @protocol.JobNeed] = Map([])
   // Matrix output collisions follow completion order, not matrix ordinal.
-  let rows = tx.query_all(
-    "SELECT j.job_key,j.matrix_group,j.conclusion,COALESCE(o.outputs_json,call_output.outputs_json) AS outputs_json FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output call_output ON call_output.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=? AND j.status='completed' ORDER BY COALESCE(o.id,0),j.ordinal",
-    params=[run_id],
-  )
+  let rows = @queries.job_needs(tx, run_id)
   for row in rows {
-    let key : String = row.get_name("job_key")
-    let group : String = row.get_name("matrix_group")
+    let key : String = row.job_key
+    let group : String = row.matrix_group
     if !job.needs.contains(key) &&
       (group.is_empty() || !job.needs.contains(group)) {
       continue
@@ -193,15 +185,12 @@ async fn job_needs_context(
       Some(value) => value.outputs
       _ => Map([])
     }
-    if (row.get_name("outputs_json") : String?) is Some(text) {
-      let saved : Map[String, String] = @json.from_json(@json.parse(text))
+    if row.outputs() is Some(saved) {
       for name, value in saved {
         outputs[name] = value
       }
     }
-    let current : String = (row.get_name("conclusion") : String?).unwrap_or(
-      "skipped",
-    )
+    let current : String = (row.conclusion : String?).unwrap_or("skipped")
     let current = if ["timed_out", "lost"].contains(current) {
       "failure"
     } else {
@@ -228,7 +217,7 @@ async fn job_needs_context(
 ///|
 async fn publish_job_outputs(
   tx : @database.DbTransaction,
-  row : @database.DbRow,
+  row : @queries.Attempt,
   values : Map[String, String],
   conclusion : String,
 ) -> Unit {
@@ -247,19 +236,15 @@ async fn publish_job_outputs(
   if values.is_empty() || !["success", "failure"].contains(conclusion) {
     return
   }
-  guard (row.get_name("execution_id") : String?) is Some(_) else {
+  guard (row.execution_id : String?) is Some(_) else {
     raise @domain.BadRequest(
       message="job outputs require an execution-bound dataflow assignment",
     )
   }
-  let id : Int64 = row.get_name("id")
+  let id = row.id
   let masks : Array[String] = []
-  for
-    delivery in tx.query_all(
-      "SELECT value FROM pipeline_secret_delivery WHERE attempt_id=?",
-      params=[id],
-    ) {
-    masks.push_iter(secret_masks(delivery.get_name("value")).iter())
+  for delivery in @queries.output_secrets(tx, id) {
+    masks.push_iter(secret_masks(delivery.value).iter())
   }
   let outputs : Map[String, String] = Map([])
   for key, value in values {
@@ -272,29 +257,11 @@ async fn publish_job_outputs(
     return
   }
   let encoded = ToJson::to_json(outputs).stringify()
-  let stored = stored_output_bytes(tx, row.get_name("run_id"))
+  let stored = @queries.output_bytes(tx, row.run_id)
   guard stored + @utf8.encode(encoded).length().to_int64() <= 262144L else {
     raise @domain.BadRequest(message="run job outputs exceed 256 KiB")
   }
-  ignore(
-    tx.execute(
-      "INSERT INTO pipeline_job_output(job_id,attempt_id,outputs_json) VALUES(?,?,?)",
-      params=[(row.get_name("job_id") : JobId), id, encoded],
-    ),
-  )
-}
-
-///|
-async fn stored_output_bytes(
-  tx : @database.DbTransaction,
-  run_id : RunId,
-) -> Int64 {
-  tx
-  .query_one(
-    "SELECT COALESCE(SUM(octet_length(COALESCE(o.outputs_json,c.outputs_json))),0) AS bytes FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output c ON c.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=?",
-    params=[run_id],
-  )
-  .get_name("bytes")
+  ignore(@queries.insert_outputs(tx, (row.job_id : JobId), id, outputs))
 }
 
 ///|

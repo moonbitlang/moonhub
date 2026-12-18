@@ -12,25 +12,12 @@ pub struct LiveAttempt {
   commit_sha : String
   job_key : String
   definition_version : Int32
-  priv job_definition_json : String?
-  priv definition_json : String
+  priv definition : @queries.JobDefinition
 }
 
 ///|
 pub fn LiveAttempt::job(self : LiveAttempt) -> @workflow.Job raise {
-  guard self.definition_version == @workflow.format_version else {
-    raise InvalidRecord
-  }
-  if self.job_definition_json is Some(text) {
-    return @json.from_json(@json.parse(text))
-  }
-  let definition : @workflow.Workflow = @json.from_json(
-    @json.parse(self.definition_json),
-  )
-  guard definition.jobs.iter().find_first(job => job.id == self.job_key)
-    is Some(job) else {
-    raise InvalidRecord
-  }
+  guard self.definition.decode() is Some(job) else { raise InvalidRecord }
   job
 }
 
@@ -41,26 +28,19 @@ pub async fn live_attempt(
   execution : String,
   now : Int64,
 ) -> LiveAttempt {
-  let row = tx.query_opt(
-    "\{attempt_select} WHERE a.id=? AND a.execution_id=? AND a.status='running' AND a.lease_until_ms>?3 AND a.deadline_ms>?3 AND a.cancel_at_ms IS NULL AND r.cancel_requested=0 AND \{attempt_allowed}",
-    params=[attempt, execution, now],
-  )
-  guard row is Some(row) else {
-    raise @domain.Unauthorized(message="artifact runtime is no longer live")
-  }
+  let row = @queries.live_attempt(tx, attempt, execution, now)
   {
     id: attempt,
-    run_id: row.get_name("run_id"),
-    repository_id: row.get_name("repository_id"),
-    requested_by_user_id: row.get_name("requested_by_user_id"),
-    deadline_ms: row.get_name("deadline_ms"),
-    owner_name: row.get_name("owner_name"),
-    repo_name: row.get_name("repo_name"),
-    commit_sha: row.get_name("commit_sha"),
-    job_key: row.get_name("job_key"),
-    definition_version: (row.get_name("definition_version") : Int64).to_int(),
-    definition_json: row.get_name("definition_json"),
-    job_definition_json: row.get_name("job_definition_json"),
+    run_id: row.run_id,
+    repository_id: row.repository_id,
+    requested_by_user_id: row.requested_by_user_id,
+    deadline_ms: row.deadline_ms,
+    owner_name: row.owner_name,
+    repo_name: row.repo_name,
+    commit_sha: row.commit_sha,
+    job_key: row.definition.key,
+    definition_version: row.definition.version.to_int(),
+    definition: row.definition,
   }
 }
 

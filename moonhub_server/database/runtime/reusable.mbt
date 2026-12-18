@@ -1,0 +1,100 @@
+///|
+pub async fn saved_call_inputs(
+  tx : @database.DbTransaction,
+  run_id : RunId,
+  key : String,
+) -> Map[String, Json]? {
+  tx
+  .query_opt(
+    "SELECT e.inputs_json FROM pipeline_run_reuse_source r JOIN pipeline_job previous ON previous.run_id=r.source_run_id JOIN pipeline_call_expansion e ON e.job_id=previous.id WHERE r.run_id=? AND previous.job_key=?",
+    params=[run_id, key],
+  )
+  .map(row => {
+    @json.from_json(@json.parse((row.get_name("inputs_json") : String)))
+  })
+}
+
+///|
+pub async fn insert_call(
+  tx : @database.DbTransaction,
+  job_id : JobId,
+  inputs : Map[String, Json],
+) -> Int32 {
+  tx.execute(
+    "INSERT INTO pipeline_call_expansion(job_id,inputs_json) VALUES(?,?)",
+    params=[job_id, ToJson::to_json(inputs).stringify()],
+  )
+}
+
+///|
+pub struct CallExpansion {
+  inputs : Map[String, Json]
+  cancel_requested : Bool
+}
+
+///|
+pub async fn call_expansion(
+  tx : @database.DbTransaction,
+  job_id : JobId,
+) -> CallExpansion {
+  let row = tx.query_one(
+    "SELECT inputs_json,cancel_requested FROM pipeline_call_expansion WHERE job_id=?",
+    params=[job_id],
+  )
+  {
+    inputs: @json.from_json(@json.parse((row.get_name("inputs_json") : String))),
+    cancel_requested: row.get_name("cancel_requested"),
+  }
+}
+
+///|
+pub async fn insert_call_output(
+  tx : @database.DbTransaction,
+  job_id : JobId,
+  outputs : Map[String, String],
+) -> Int32 {
+  tx.execute(
+    "INSERT INTO pipeline_call_output(job_id,outputs_json) VALUES(?,?)",
+    params=[job_id, ToJson::to_json(outputs).stringify()],
+  )
+}
+
+///|
+pub async fn cancel_call_tree(
+  tx : @database.DbTransaction,
+  run_id : RunId,
+  job_id : JobId,
+  prefix : String,
+) -> Int32 {
+  tx.execute(
+    "UPDATE pipeline_call_expansion SET cancel_requested=1 WHERE job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
+    params=[run_id, job_id, prefix, prefix],
+  )
+}
+
+///|
+pub async fn cancel_call_jobs(
+  tx : @database.DbTransaction,
+  run_id : RunId,
+  job_id : JobId,
+  prefix : String,
+) -> Int32 {
+  tx.execute(
+    "UPDATE pipeline_job SET status='completed',conclusion='cancelled' WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?) AND status IN ('waiting','queued') AND NOT EXISTS (SELECT 1 FROM pipeline_call_expansion e WHERE e.job_id=pipeline_job.id)",
+    params=[run_id, job_id, prefix, prefix],
+  )
+}
+
+///|
+pub async fn fence_call_attempts(
+  tx : @database.DbTransaction,
+  now : Int64,
+  run_id : RunId,
+  job_id : JobId,
+  prefix : String,
+) -> Int32 {
+  tx.execute(
+    "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
+    params=[now, run_id, job_id, prefix, prefix],
+  )
+}

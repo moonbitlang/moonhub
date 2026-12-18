@@ -28,7 +28,7 @@ let routes_module : @moonback.Module = Module(ctx => {
           coordinator.authenticate_job_api(
             token,
             @web_context.repo_param(req),
-            "git:write",
+            GitWrite,
           ),
         )
         if advertise {
@@ -783,9 +783,7 @@ let routes_module : @moonback.Module = Module(ctx => {
       let environments = coordinator.job_environments(actor, repo, id)
       @v1.RunDetail::{
         run: @dto.run_response(@runtime.get_run(pool, actor, repo, id)),
-        deployments: @runtime.job_deployments(pool, actor, repo, id).map(
-          @dto.deployment,
-        ),
+        deployments: @runtime.job_deployments(pool, actor, repo, id),
         attempts: @runtime.run_attempts(pool, actor, repo, id).map(
           @dto.run_response,
         ),
