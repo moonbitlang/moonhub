@@ -149,6 +149,8 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
                 '--cgroupns private --pids-limit 512 --memory 4096m --cpus 2 '
                 '--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g --volume /workspace '
                 f'--volume /var/lib/docker {image} --linux-ci --probe-environment',
+                f'docker run --rm --network none --user 10001:10001 --entrypoint bash {image} '
+                "-e -o pipefail -c 'test \"$(printf 4d6f6f6e487562 | xxd -r -p)\" = MoonHub'",
                 f'docker run --rm --network none --entrypoint node {image} --check /usr/local/lib/moonhub/actions/runtime.mjs']
     else:
         archive = r'C:\Windows\Temp\moonhub-release-runtime.zip'

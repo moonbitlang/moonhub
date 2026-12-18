@@ -9,6 +9,7 @@ checksum-verified Windows bundle to EC2 Image Builder. Each declared ASG pool
 gets a private, encrypted AMI that passes a test on a fresh EC2 instance.
 The Linux test starts the task image through its configured entrypoint and
 requires its Docker daemon and runner probe to start within the job lease.
+It also runs `xxd` as the task user in the assembled image.
 
 The production deploy checks the AMI manifest checksum before updating Web/SSH.
 The existing deployment pause holds release-managed ASGs across that switch.
@@ -56,8 +57,8 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    Pull the exact ECR reference on the Linux AMD64 base AMI before running
    `docker image inspect --format '{{.Id}}' IMAGE` to record `base_task_id`.
    Docker's containerd image store can report the registry image digest as
-   the image ID. The release overlays the runner, step launcher and Actions runtime
-   onto this image and leaves its distribution and toolchain intact. Use a
+   the image ID. The release overlays the runner, step launcher, Actions runtime,
+   and `xxd` from the selected Ubuntu image onto this base. Use a
    runtime `selector` no newer than either the host or the container distribution.
    A Windows base needs Windows Server 2025 x64, EC2Launch v2 and SSM Agent,
    with any required auxiliary job tools preinstalled. The release bundle's

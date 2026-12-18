@@ -93,6 +93,9 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertIn('--volume /var/lib/docker', task_probe)
                 self.assertIn(f'moonhub-linux-ci:release-{REVISION} --linux-ci --probe-environment', task_probe)
                 self.assertNotIn('--entrypoint', task_probe)
+                xxd_probe = next(command for command in test['steps'][0]['inputs']['commands']
+                                 if 'xxd -r -p' in command)
+                self.assertIn(f'--user 10001:10001 --entrypoint bash moonhub-linux-ci:release-{REVISION}', xxd_probe)
             else:
                 self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
                 self.assertIn('aws.exe --version', json.dumps(test))

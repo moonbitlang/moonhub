@@ -22,6 +22,7 @@ for version in 22.04 24.04; do
   container=$(docker create "$image")
   docker cp "$container:/usr/local/bin/moonhub-runner" "$root/bin/"
   docker cp "$container:/usr/local/bin/moonhub-runner-step" "$root/bin/"
+  docker cp "$container:/usr/bin/xxd" "$root/bin/"
   docker cp "$container:/usr/local/lib/moonhub/actions/." "$root/actions/"
   docker rm "$container" >/dev/null
   container=''
