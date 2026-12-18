@@ -173,6 +173,14 @@ pub fn ConfigField::from_json(@json.Json, @json.DecodeContext) -> Self raise @js
 pub fn ConfigField::to_json(Self) -> @json.Json
 pub fn ConfigField::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ContentsPermission {
+  Denied
+  SourceOnly
+  Read
+  Write
+}
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ErrorResponse {
   version : Int32
@@ -214,6 +222,30 @@ pub(all) struct JobNeed {
   result : String
   outputs : Map[String, String]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JobPermission {
+  Source
+  ContentsRead
+  ContentsWrite
+  ActionsRead
+  PullRequestsWrite
+  ChecksWrite
+  IdTokenWrite
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct JobPermissions {
+  contents : ContentsPermission
+  actions_read : Bool
+  pull_requests_write : Bool
+  checks_write : Bool
+  id_token_write : Bool
+}
+pub fn JobPermissions::allows(Self, JobPermission) -> Bool
+pub fn JobPermissions::api_mask(Self) -> Int32
+pub fn JobPermissions::decode(contents_read~ : Bool, id_token_write~ : Bool, api_permissions~ : Int32) -> Self?
+pub fn JobPermissions::intersect(Self, Self) -> Self
 
 #derive(@debug.Debug, @json.ToJson)
 pub(all) struct JobPlan {
@@ -282,6 +314,12 @@ pub(all) struct MatrixStrategy {
   max_parallel : Int32?
 }
 pub fn MatrixStrategy::is_empty(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub struct MoonBitVersion(String)
+pub fn MoonBitVersion::parse(String) -> Self?
+pub impl @json.FromJson for MoonBitVersion
+pub impl @json.ToJson for MoonBitVersion
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct OidcRuntime {

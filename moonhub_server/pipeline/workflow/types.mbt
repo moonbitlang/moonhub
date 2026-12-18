@@ -140,6 +140,23 @@ pub impl @json.FromJson for Job with fn from_json(json, path) {
   guard json is Object(fields) else {
     raise @json.JsonDecodeError((path, "invalid job"))
   }
+  guard @protocol.JobPermissions::decode(
+      api_permissions=@json.from_json(
+        fields.get("api_permissions").unwrap_or(Json::number(0)),
+        path=path.add_key("api_permissions"),
+      ),
+      id_token_write=@json.from_json(
+        fields.get("id_token_write").unwrap_or(Json::boolean(false)),
+        path=path.add_key("id_token_write"),
+      ),
+      contents_read=@json.from_json(
+        fields.get("contents_read").unwrap_or(Json::boolean(true)),
+        path=path.add_key("contents_read"),
+      ),
+    )
+    is Some(permissions) else {
+    raise path.error("invalid job permissions")
+  }
   {
     continue_on_error: @json.from_json(
       fields.get("continue_on_error").unwrap_or(Json::string("false")),
@@ -250,18 +267,9 @@ pub impl @json.FromJson for Job with fn from_json(json, path) {
       fields.get("max_parallel").unwrap_or(ToJson::to_json(256)),
       path=path.add_key("max_parallel"),
     ),
-    api_permissions: @json.from_json(
-      fields.get("api_permissions").unwrap_or(Json::number(0)),
-      path=path.add_key("api_permissions"),
-    ),
-    id_token_write: @json.from_json(
-      fields.get("id_token_write").unwrap_or(Json::boolean(false)),
-      path=path.add_key("id_token_write"),
-    ),
-    contents_read: @json.from_json(
-      fields.get("contents_read").unwrap_or(Json::boolean(true)),
-      path=path.add_key("contents_read"),
-    ),
+    api_permissions: permissions.api_mask(),
+    id_token_write: permissions.allows(IdTokenWrite),
+    contents_read: permissions.allows(Source),
   }
 }
 

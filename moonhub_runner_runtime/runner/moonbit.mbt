@@ -1,27 +1,4 @@
 ///|
-// Validate untrusted assignments independently of the workflow parser.
-fn valid_moonbit_version(version : String) -> Bool {
-  ["latest", "nightly", "pre-release"].contains(version) ||
-  (
-    version.length() <= 128 &&
-    version.get_char(0) is Some(first) &&
-    first.is_ascii_digit() &&
-    !version.contains("..") &&
-    version
-    .iter()
-    .all(ch => {
-      ch.is_ascii_alphabetic() ||
-      ch.is_ascii_digit() ||
-      ch == '.' ||
-      ch == '+' ||
-      ch == '-'
-    }) &&
-    version.get_char(version.length() - 1) is Some(last) &&
-    (last.is_ascii_alphabetic() || last.is_ascii_digit())
-  )
-}
-
-///|
 async fn fetch_moonbit_installer() -> Bytes {
   let client = @http.Client("https://cli.moonbitlang.com")
   defer client.close()

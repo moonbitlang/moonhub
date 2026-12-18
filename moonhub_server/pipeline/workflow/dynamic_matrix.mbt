@@ -56,28 +56,33 @@ pub fn expand_dynamic_matrix(
   let fields = yaml_as_obj(snapshot_yaml(template.source), "dynamic job")
   let strategy = yaml_as_obj(fields.get("strategy").unwrap(), "strategy")
   strategy["matrix"] = snapshot_yaml(value)
+  guard @protocol.JobPermissions::decode(
+      contents_read=template.contents_read,
+      id_token_write=template.id_token_write,
+      api_permissions=template.api_permissions,
+    )
+    is Some(permissions) else {
+    raise InvalidWorkflow("invalid matrix template permissions")
+  }
   let jobs = expand_job(
     job.id.strip_prefix(job.context_prefix).unwrap_or(job.id).to_owned(),
     @yaml.Map(fields),
     template.env,
     { shell: template.shell, working_directory: template.directory, },
-    (template.contents_read, template.id_token_write, template.api_permissions),
+    permissions,
     remaining_jobs~,
     remaining_steps~,
     remaining_bytes~,
     base_context=context,
   )
   let jobs = jobs.map(child => {
-    ..child,
+    ..child.limit_permissions(job),
     id: job.context_prefix + child.id,
     matrix_group: job.context_prefix + child.matrix_group,
     context_prefix: job.context_prefix,
     call_inputs: job.call_inputs,
     reports: job.reports,
     source_access: job.source_access,
-    contents_read: child.contents_read && job.contents_read,
-    id_token_write: child.id_token_write && job.id_token_write,
-    api_permissions: child.api_permissions & job.api_permissions,
     needs: job.needs,
     condition: "always()",
     // These fields were resolved against the pinned event when the template

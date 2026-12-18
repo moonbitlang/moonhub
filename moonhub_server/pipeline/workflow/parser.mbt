@@ -251,7 +251,7 @@ fn parse_job(
   value : @yaml.Yaml,
   workflow_env : Map[String, String],
   defaults : RunDefaults,
-  permissions : (Bool, Bool, Int32),
+  permissions : @protocol.JobPermissions,
 ) -> Job raise InvalidWorkflow {
   guard valid_identifier(id) else {
     raise InvalidWorkflow("invalid job id: \{id}")
@@ -444,7 +444,7 @@ fn parse_job(
         "bleeding" => "nightly"
         value => value
       }
-      guard valid_moonbit_version(version) else {
+      guard @protocol.MoonBitVersion::parse(version) is Some(_) else {
         raise InvalidWorkflow(
           "\{ctx}.with.version must be latest, stable, nightly, bleeding, pre-release or a literal MoonBit version",
         )
@@ -562,7 +562,7 @@ fn parse_job(
       ),
     })
   }
-  let (contents_read, id_token_write, api_permissions) = read_permissions(
+  let permissions = read_permissions(
     fields.get("permissions"),
     permissions,
     "\{ctx}.permissions",
@@ -584,7 +584,9 @@ fn parse_job(
     source_access: steps.any(step => {
       step.remote && !step.uses.unwrap_or("").has_prefix("docker://")
     }) ||
-    api_permissions.land(26) != 0,
+    permissions.allows(ContentsWrite) ||
+    permissions.allows(PullRequestsWrite) ||
+    permissions.allows(ChecksWrite),
     containers: if containers is None &&
       (
         runs_on.contains("linux-ci") ||
@@ -633,9 +635,9 @@ fn parse_job(
     matrix_group: "",
     fail_fast: false,
     max_parallel: 256,
-    contents_read,
-    id_token_write,
-    api_permissions,
+    contents_read: permissions.allows(Source),
+    id_token_write: permissions.allows(IdTokenWrite),
+    api_permissions: permissions.api_mask(),
     timeout_minutes: parse_timeout(
       fields.get("timeout-minutes"),
       "\{ctx}.timeout-minutes",
@@ -674,7 +676,13 @@ fn parse_definition(
   let defaults = parse_run_defaults(fields.get("defaults"), "defaults")
   let permissions = read_permissions(
     fields.get("permissions"),
-    (true, false, 0),
+    {
+      contents: SourceOnly,
+      actions_read: false,
+      pull_requests_write: false,
+      checks_write: false,
+      id_token_write: false,
+    },
     "permissions",
   )
   guard fields.get("jobs") is Some(value) else {
@@ -786,27 +794,4 @@ fn parse_definition(
     raise InvalidWorkflow("normalized workflow exceeds 1 MiB")
   }
   workflow
-}
-
-///|
-// Keep literal versions safe as both an installer argument and a download path.
-fn valid_moonbit_version(version : String) -> Bool {
-  ["latest", "nightly", "pre-release"].contains(version) ||
-  (
-    version.length() <= 128 &&
-    version.get_char(0) is Some(first) &&
-    first.is_ascii_digit() &&
-    !version.contains("..") &&
-    version
-    .iter()
-    .all(ch => {
-      ch.is_ascii_alphabetic() ||
-      ch.is_ascii_digit() ||
-      ch == '.' ||
-      ch == '+' ||
-      ch == '-'
-    }) &&
-    version.get_char(version.length() - 1) is Some(last) &&
-    (last.is_ascii_alphabetic() || last.is_ascii_digit())
-  )
 }

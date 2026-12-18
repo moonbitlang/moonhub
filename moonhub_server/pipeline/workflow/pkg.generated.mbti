@@ -136,6 +136,7 @@ pub struct Job {
   steps : Array[Step]
 }
 pub fn Job::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Job::permissions(Self) -> @protocol.JobPermissions
 pub fn Job::to_json(Self) -> @json.Json
 pub fn Job::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for Job

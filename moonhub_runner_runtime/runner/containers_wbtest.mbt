@@ -22,8 +22,10 @@ async test "container assignments cannot opt ordinary or unsafe-local runners in
         try
           ignore(
             execute_assignment(
-              assignment,
-              { ..test_options(launcher, workspace), mode, },
+              validate_assignment(assignment, {
+                ..test_options(launcher, workspace),
+                mode,
+              }),
               (operation, body, until) => server.post(operation, body, until),
             ),
           )

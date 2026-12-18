@@ -4,10 +4,27 @@ pub suberror InvalidAction {
 }
 
 ///|
-pub struct Reference {
-  repository : String
-  path : String
-  ref_ : String
+#derive(Eq)
+pub struct RepositoryPath(String)
+
+///|
+#derive(Eq)
+pub struct ActionPath(String)
+
+///|
+#derive(Eq)
+pub struct GitRevision(String)
+
+///|
+#derive(Eq)
+pub struct ContainerImage(String)
+
+///|
+#derive(Eq)
+pub enum ActionReference {
+  GitHub(RepositoryPath, ActionPath?, GitRevision)
+  Local(ActionPath)
+  Docker(ContainerImage)
 }
 
 ///|
@@ -36,18 +53,18 @@ fn valid_path(path : String) -> Bool {
 ///|
 // Only public GitHub repositories and explicit refs. No URL, credentials,
 // shell fragment, ambiguous refspec or implicit default branch is accepted.
-pub fn parse_reference(value : String) -> Reference raise InvalidAction {
+pub fn parse_reference(value : String) -> ActionReference raise InvalidAction {
   if value.strip_prefix("docker://") is Some(image) {
     guard valid_container_image(image.to_owned()) else {
       raise InvalidAction("invalid Docker action image")
     }
-    return { repository: "", path: "", ref_: image.to_owned(), }
+    return Docker(ContainerImage(image.to_owned()))
   }
   if value.strip_prefix("./") is Some(path) {
     guard valid_path(path.to_owned()) else {
       raise InvalidAction("invalid local action path")
     }
-    return { repository: "", path: path.to_owned(), ref_: "", }
+    return Local(ActionPath(path.to_owned()))
   }
   guard value.length() <= 1024 &&
     value.split_once("@") is Some((location, ref_)) &&
@@ -77,11 +94,15 @@ pub fn parse_reference(value : String) -> Reference raise InvalidAction {
     !parts[1].has_prefix("-") else {
     raise InvalidAction("uses requires a public GitHub action reference")
   }
-  {
-    repository: parts[0] + "/" + parts[1],
-    path: parts[2:].join("/"),
-    ref_: ref_.to_owned(),
-  }
+  GitHub(
+    RepositoryPath(parts[0] + "/" + parts[1]),
+    if parts.length() > 2 {
+      Some(ActionPath(parts[2:].join("/")))
+    } else {
+      None
+    },
+    GitRevision(ref_.to_owned()),
+  )
 }
 
 ///|

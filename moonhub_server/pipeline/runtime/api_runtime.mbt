@@ -94,13 +94,13 @@ pub async fn Coordinator::job_api_access_hash(
       guard row.owner_name == repo.owner && row.repo_name == repo.name else {
         raise @domain.Forbidden(message="job API repository mismatch")
       }
-      let job = row.job()
+      let permissions = row.job().permissions()
       let allowed = match permission {
-        "contents:read" => job.contents_read
-        "contents:write" | "git:write" => job.api_permissions.land(2) != 0
-        "actions:read" => job.api_permissions.land(4) != 0
-        "pull-requests:write" => job.api_permissions.land(8) != 0
-        "checks:write" => job.api_permissions.land(16) != 0
+        "contents:read" => permissions.allows(ContentsRead)
+        "contents:write" | "git:write" => permissions.allows(ContentsWrite)
+        "actions:read" => permissions.allows(ActionsRead)
+        "pull-requests:write" => permissions.allows(PullRequestsWrite)
+        "checks:write" => permissions.allows(ChecksWrite)
         _ => false
       }
       guard allowed else {

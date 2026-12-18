@@ -19,8 +19,8 @@ pub async fn save_dependency_grant(
   ) catch {
     _ => raise @domain.BadRequest(message="invalid dependency repository/ref")
   }
-  guard parsed.path.is_empty() &&
-    parsed.repository == target &&
+  guard parsed is GitHub(repository, None, _) &&
+    repository.0 == target &&
     ["github", "moonhub"].contains(kind) &&
     version >= 0L else {
     raise @domain.BadRequest(message="invalid dependency scope")
@@ -297,7 +297,7 @@ async fn Coordinator::dependency_scope(
   let parsed = @actions.parse_reference(target + "@" + reference) catch {
     _ => raise @domain.BadRequest(message="invalid dependency reference")
   }
-  guard parsed.repository == target && parsed.path.is_empty() else {
+  guard parsed is GitHub(repository, None, _) && repository.0 == target else {
     raise @domain.BadRequest(message="invalid dependency repository")
   }
   self.pool.with_client(c => {

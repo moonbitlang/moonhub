@@ -74,11 +74,10 @@ async test "native action execution preserves environment secrets output state a
     assert_eq(code, 0)
     let runtime = @fs.realpath("runner/actions/runtime.mjs")
     let report = execute_assignment(
-      assignment,
-      {
+      validate_assignment(assignment, {
         ..test_options(launcher, workspace),
         server: "https://moonhub.example",
-      },
+      }),
       (operation, body, until) => server.post(operation, body, until),
       source=() => bytes,
       action_node=node.text().trim().to_owned(),
@@ -143,8 +142,7 @@ async test "native runtime continues status cleanup after failure and reports sk
     ])
     assert_eq(code, 0)
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       action_node=node.text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
@@ -178,8 +176,7 @@ async test "native cancellation stops action runtime child process groups" {
     ])
     assert_eq(code, 0)
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       action_node=node.text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
@@ -226,8 +223,7 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
     ])
     assert_eq(code, 0)
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       source=() => bytes,
       moonbit_installer=() => @utf8.encode(fixture_installer),
@@ -270,8 +266,7 @@ async test "a source grant rejection does not fail skipped checkout or an unrela
     ])
     assert_eq(code, 0)
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       source=() => fail("unexpected archive"),
       source_runtime=request => {
@@ -322,8 +317,7 @@ async test "contents none jobs do not fetch source or expose a source token" {
     ])
     assert_eq(code, 0)
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       source=() => fail("unexpected source"),
       source_runtime=_ => fail("unexpected source credential"),
@@ -414,8 +408,7 @@ async test "version six passes typed matrix and strategy through the native runt
     ])
     assert_eq(code, 0)
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (op, body, until) => server.post(op, body, until),
       action_node=node.text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
@@ -435,7 +428,7 @@ async test "typed scheduling plans cannot be smuggled through assignment version
       job: { ..base.job, matrix: { "os": Json::string("linux") }, },
     }
     try
-      ignore(validate_options(assignment, test_options(launcher, workspace)))
+      ignore(validate_assignment(assignment, test_options(launcher, workspace)))
     catch {
       InvalidConfiguration(_) => ()
       err => raise err
@@ -468,8 +461,7 @@ async test "rejected dataflow outputs report failure without replaying execution
       let server = fake_server()
       let completions : Array[@protocol.CompleteRequest] = []
       let report = execute_assignment(
-        assignment,
-        test_options(launcher, workspace),
+        validate_assignment(assignment, test_options(launcher, workspace)),
         (operation, body, until) => {
           if operation == "complete" {
             let request : @protocol.CompleteRequest = @json.from_json(body)
@@ -591,8 +583,7 @@ async test "implicit checkout uses the server archive and preserves source tags"
     ])
     assert_eq(code, 0)
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       source=() => raise Rejected(400),
       implicit_source=path => {

@@ -268,7 +268,12 @@ fn validate_assignment(
     assignment.has_valid_numbers() &&
     assignment.state == "leased" &&
     @platform.job_os(assignment.job.runs_on) == runner_os &&
-    assignment.job.api_permissions >= 0 &&
+    @protocol.JobPermissions::decode(
+      contents_read=assignment.job.contents_read,
+      id_token_write=assignment.job.id_token_write,
+      api_permissions=assignment.job.api_permissions,
+    )
+    is Some(_) &&
     assignment.job.api_permissions <=
     (if assignment.version >= @protocol.job_api_assignment_version {
       31

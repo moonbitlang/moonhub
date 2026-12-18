@@ -64,8 +64,7 @@ async test "setup selects job-local toolchain for subsequent steps and supports 
     }
     let mut downloads = 0
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       moonbit_installer=() => {
         downloads += 1
@@ -126,11 +125,13 @@ async test "setup works on either side of checkout and preserves automatic sourc
       )
       let mut fetched = 0
       let report = execute_assignment(
-        {
-          ..test_assignment(steps),
-          version: @protocol.toolchain_assignment_version,
-        },
-        test_options(launcher, workspace),
+        validate_assignment(
+          {
+            ..test_assignment(steps),
+            version: @protocol.toolchain_assignment_version,
+          },
+          test_options(launcher, workspace),
+        ),
         (operation, body, until) => server.post(operation, body, until),
         source=() => {
           fetched += 1
@@ -152,14 +153,16 @@ async test "failed download install or incomplete toolchain stops later steps an
       @fs.mkdir(workspace)
       let server = fake_server()
       let report = execute_assignment(
-        {
-          ..test_assignment([
-            setup_step("setup", "latest"),
-            test_step("after", "touch executed"),
-          ]),
-          version: @protocol.toolchain_assignment_version,
-        },
-        test_options(launcher, workspace),
+        validate_assignment(
+          {
+            ..test_assignment([
+              setup_step("setup", "latest"),
+              test_step("after", "touch executed"),
+            ]),
+            version: @protocol.toolchain_assignment_version,
+          },
+          test_options(launcher, workspace),
+        ),
         (operation, body, until) => server.post(operation, body, until),
         moonbit_installer=() => {
           if mode == "download" {
@@ -194,14 +197,16 @@ async test "cancellation and fixed job deadlines interrupt setup downloads and i
           fake_server(job_ms=1250L)
         }
         let report = execute_assignment(
-          {
-            ..test_assignment([
-              setup_step("setup", "latest"),
-              test_step("after", "touch executed"),
-            ]),
-            version: @protocol.toolchain_assignment_version,
-          },
-          test_options(launcher, workspace),
+          validate_assignment(
+            {
+              ..test_assignment([
+                setup_step("setup", "latest"),
+                test_step("after", "touch executed"),
+              ]),
+              version: @protocol.toolchain_assignment_version,
+            },
+            test_options(launcher, workspace),
+          ),
           (operation, body, until) => server.post(operation, body, until),
           moonbit_installer=() => {
             if phase == "download" {
@@ -241,11 +246,13 @@ async test "setup rejects malformed versions legacy assignments and unrelated ve
       try
         ignore(
           execute_assignment(
-            {
-              ..test_assignment([step]),
-              version: @protocol.toolchain_assignment_version,
-            },
-            test_options(launcher, workspace),
+            validate_assignment(
+              {
+                ..test_assignment([step]),
+                version: @protocol.toolchain_assignment_version,
+              },
+              test_options(launcher, workspace),
+            ),
             (operation, body, until) => server.post(operation, body, until),
           ),
         )
@@ -262,8 +269,10 @@ async test "setup rejects malformed versions legacy assignments and unrelated ve
       try
         ignore(
           execute_assignment(
-            { ..test_assignment([base]), version, },
-            test_options(launcher, workspace),
+            validate_assignment(
+              { ..test_assignment([base]), version, },
+              test_options(launcher, workspace),
+            ),
             (operation, body, until) => server.post(operation, body, until),
           ),
         )
