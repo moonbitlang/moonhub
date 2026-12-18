@@ -10,7 +10,7 @@ async test "deferred browse requests keep their commit, recheck visibility and r
       root,
       actor,
       repo,
-      scope.id,
+      scope.id.0,
       "private",
       "public",
     )
@@ -62,7 +62,7 @@ async test "deferred browse requests keep their commit, recheck visibility and r
       root,
       actor,
       repo,
-      scope.id,
+      scope.id.0,
       "public",
       "private",
     )
@@ -80,7 +80,7 @@ async test "deferred browse requests keep their commit, recheck visibility and r
       root,
       actor,
       repo,
-      scope.id,
+      scope.id.0,
       "private",
       "public",
     )
@@ -90,7 +90,7 @@ async test "deferred browse requests keep their commit, recheck visibility and r
         root,
         actor,
         repo,
-        scope.id,
+        scope.id.0,
         3L,
         repo.path(),
       ),

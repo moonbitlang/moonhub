@@ -15,7 +15,7 @@ pub async fn with_repository_test_app(
           [
             for id in [1L, 2L] => {
               @web_context.session_cookie(
-                @identity.create_session_token(tx, id),
+                @identity.create_session_token(tx, @domain.UserId::new(id)),
               )
             }
           ]

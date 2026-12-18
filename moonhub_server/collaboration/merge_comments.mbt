@@ -38,7 +38,7 @@ pub async fn set_merge_comment_deleted(
           message="only plain comments can be deleted or restored",
         )
       }
-      guard (row.get_name("actor_id") : Int64?) == Some(actor.id) ||
+      guard (row.get_name("actor_id") : @domain.UserId?) == Some(actor.id) ||
         @identity.can_manage_team(pool, actor, scope.team_id) else {
         raise @domain.Forbidden(
           message="only the comment author or a team administrator may delete or restore this comment",

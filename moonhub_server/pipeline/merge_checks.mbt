@@ -517,7 +517,7 @@ pub async fn run_next_merge_check(
 ///|
 async fn require_rerunnable_merge_check(
   tx : @database.DbReadSnapshot,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   check_id : Int64,
   previous_number : Int64,
   failed_only : Bool,

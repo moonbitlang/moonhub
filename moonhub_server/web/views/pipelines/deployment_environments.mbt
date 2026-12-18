@@ -157,7 +157,7 @@ pub let deployment_environments_module : @moonback.Module = Module(ctx => {
                     message="Reviewer '\{value.trim()}' was not found. Enter an active repository member's username.",
                   )
                 err => raise err
-              }).id,
+              }).id.0,
             )
           }
         }

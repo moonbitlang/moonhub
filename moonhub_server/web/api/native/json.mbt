@@ -28,7 +28,7 @@ async fn repository_api_token(
   pool : @database.Database,
   req : @moonback.Request,
   required : String,
-) -> (@domain.CurrentUser, @domain.RepoId, Int64?) {
+) -> (@domain.CurrentUser, @domain.RepoId, @domain.RepositoryId?) {
   let repo = @web_context.repo_param(req)
   let (actor, bound) = @identity.authenticate_repository_token(
     pool,
@@ -44,7 +44,7 @@ async fn repository_api_actor(
   pool : @database.Database,
   req : @moonback.Request,
   required : String,
-) -> (@domain.CurrentUser, @repository.RepositoryScope, Int64?) {
+) -> (@domain.CurrentUser, @repository.RepositoryScope, @domain.RepositoryId?) {
   let (actor, repo, bound) = repository_api_token(pool, req, required)
   let scope = @repository.repository_scope(pool, actor, repo)
   guard bound is None || bound == Some(scope.id) else {

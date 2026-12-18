@@ -387,7 +387,7 @@ pub async fn refresh_next_merge_request(
         return true
       }
     }
-    continue scopes[scopes.length() - 1].id
+    continue scopes[scopes.length() - 1].id.0
   }
 }
 

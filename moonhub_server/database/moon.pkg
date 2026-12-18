@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_shared_types/ids",
   "hackwaly/moonhub_api/v1",
   "moonbitlang/async",
   "hackwaly/moonhub_domain" @domain,

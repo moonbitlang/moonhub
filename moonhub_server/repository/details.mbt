@@ -43,7 +43,7 @@ pub async fn repository_details(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   addresses : SshAddressConfig,
-  expected_id? : Int64,
+  expected_id? : @domain.RepositoryId,
 ) -> @v1.RepositoryResponse {
   let row = pool.with_client(client => {
     client.query_opt(

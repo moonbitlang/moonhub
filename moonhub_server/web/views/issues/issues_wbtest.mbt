@@ -174,7 +174,7 @@ async test "issue edit forms save changes and preserve validation and stale edit
     assert_eq(issue.title, "Edited issue")
     assert_eq(issue.description, "Edited description")
     assert_eq(issue.assignee_id, 1L)
-    assert_eq(issue.edit_version, 2L)
+    assert_eq(issue.edit_version.0, 2L)
     let (_, reopened) = @web_testkit.http_get_path_with_cookie(
       port, action, alice,
     )
@@ -213,7 +213,7 @@ async test "issue edit forms save changes and preserve validation and stale edit
     assert_eq(issue.title, "Edited issue")
     assert_eq(issue.description, "Edited description")
     assert_eq(issue.assignee_id, 1L)
-    assert_eq(issue.edit_version, 2L)
+    assert_eq(issue.edit_version.0, 2L)
   })
 }
 

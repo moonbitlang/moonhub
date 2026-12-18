@@ -11,7 +11,7 @@ async test "issue queries keep repository scope literal search and page boundari
       name: "public",
     })
     for i = 1; i <= 52; i = i + 1 {
-      ignore(create_issue(pool, scope, alice, "Issue \{i}", "", alice.id))
+      ignore(create_issue(pool, scope, alice, "Issue \{i}", "", alice.id.0))
     }
     ignore(create_issue(pool, other, alice, "Other repository", "", 0L))
     let first = list_issues(pool, scope, "open", 1L, false, alice.id, "")

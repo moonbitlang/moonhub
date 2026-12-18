@@ -338,7 +338,7 @@ async fn defer_busy_ref_event(pool : @database.Database, id : Int64) -> Unit {
 ///|
 async fn ref_event_eligible(
   pool : @database.Database,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   id : Int64,
 ) -> Bool {
   pool.with_client(client => {

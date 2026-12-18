@@ -45,7 +45,7 @@ async test "transferred issue and pull request attachments keep their bytes and 
       root,
       alice,
       source,
-      scope.id,
+      scope.id.0,
       3L,
       source.path(),
     )
@@ -93,7 +93,7 @@ async test "attachment uploads reject a captured scope after transfer and source
         root,
         alice,
         source,
-        scope.id,
+        scope.id.0,
         3L,
         source.path(),
       ),

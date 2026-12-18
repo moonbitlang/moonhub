@@ -1,7 +1,7 @@
 ///|
 async fn request_comparisons_for_ref(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   reference : String,
 ) -> Unit {
   guard reference.strip_prefix("refs/heads/") is Some(branch) else { return }
@@ -17,7 +17,7 @@ async fn request_comparisons_for_ref(
 ///|
 async fn record_comparison_refs(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   key : String,
   phase : String,
   updates : Array[RefUpdate],

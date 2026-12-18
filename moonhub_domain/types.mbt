@@ -16,9 +16,15 @@ pub fn RepoId::git_dir(self : RepoId, root : String) -> String {
 
 ///|
 pub(all) struct CurrentUser {
-  id : Int64
+  id : UserId
   name_key : String
   display_name : String
   is_site_admin : Bool
   time_zone : String?
 }
+
+///|
+pub type UserId = @ids.UserId
+
+///|
+pub type RepositoryId = @ids.RepositoryId

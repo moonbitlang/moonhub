@@ -194,9 +194,9 @@ pub async fn change_mr(
           mr,
           x.discussion.0,
           if action is Resolve(_) {
-            Resolve(x.state_version.0)
+            Resolve(x.state_version)
           } else {
-            Reopen(x.state_version.0)
+            Reopen(x.state_version)
           },
         )
         return Changed(
@@ -227,7 +227,7 @@ pub async fn change_mr(
           x.title.unwrap_or(mr.title),
           text.unwrap_or(mr.description),
           x.target.unwrap_or(mr.target),
-          x.edit_version.0,
+          x.edit_version,
         )
       }
       DeleteComment(x) | RestoreComment(x) =>
@@ -267,7 +267,7 @@ pub async fn change_mr(
           actor,
           scope,
           mr,
-          x.reviewer.0,
+          x.reviewer,
           x.version.0,
         )
       Dequeue(x) =>
@@ -287,7 +287,7 @@ pub async fn change_mr(
           mr,
           x.version.0,
           jump_queue=action is Jump(_),
-          edit_version=x.edit_version.map(v => v.0),
+          edit_version=x.edit_version,
         )
       ApproveChecks(x) =>
         @collaboration.approve_merge_checks(pool, scope, actor, mr, x.version.0)
@@ -299,7 +299,7 @@ pub async fn change_mr(
             dir,
             actor,
             mr,
-            x.edit_version.0,
+            x.edit_version,
             true,
           ),
         )
@@ -318,7 +318,7 @@ pub async fn change_mr(
           },
           "",
           "",
-          expected=x.edit_version.0,
+          expected=x.edit_version,
         )
     }
     Updated(@collaboration.require_merge_request(pool, scope, id))

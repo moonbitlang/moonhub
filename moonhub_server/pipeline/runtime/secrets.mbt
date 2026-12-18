@@ -152,7 +152,7 @@ pub async fn delete_secret(
 ///|
 async fn require_secret_policy(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   name : String,
   branch : String,
   workflow_path : String,
@@ -173,7 +173,7 @@ async fn require_secret_policy(
 ///|
 async fn validate_secret_policy(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   branch : String,
   workflow_path : String,
   context : @workflow.RunContext?,
@@ -233,7 +233,7 @@ pub async fn Coordinator::step_secrets(
       }
       let run = tx.query_one(
         "SELECT * FROM pipeline_current_run WHERE id = ?",
-        params=[(row.get_name("run_id") : Int64)],
+        params=[(row.get_name("run_id") : RunId)],
       )
       let context : @workflow.RunContext? = (
         run.get_name("context_json") : String?).map(@workflow.parse_run_context)
@@ -247,7 +247,7 @@ pub async fn Coordinator::step_secrets(
         require_secret_event(context)
         let environment_secret = tx.query_opt(
           "SELECT s.value,d.environment_id FROM pipeline_job_deployment d JOIN pipeline_deployment_admission allowed ON allowed.job_id=d.job_id JOIN deployment_environment_secret s ON s.environment_id=d.environment_id WHERE d.job_id=? AND s.name=?",
-          params=[(row.get_name("job_id") : Int64), name],
+          params=[(row.get_name("job_id") : JobId), name],
         )
         if environment_secret is None {
           require_secret_policy(

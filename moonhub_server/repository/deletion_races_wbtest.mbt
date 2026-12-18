@@ -17,7 +17,9 @@ async test "repository control handles remain exclusive across deletion cleanup 
     current.close()
     assert_true(retained.try_lock(Exclusive))
     assert_true(@gitops.try_file_lock(repository_lock_path(root, repo)) is None)
-    assert_true(repository_scope(pool, actor, repo).id != 1L)
+    assert_true(
+      repository_scope(pool, actor, repo).id != @domain.RepositoryId::new(1L),
+    )
   })
 }
 

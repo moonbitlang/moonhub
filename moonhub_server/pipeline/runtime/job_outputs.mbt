@@ -169,7 +169,7 @@ async fn run_job_github(tx : @database.DbTransaction, run : Run) -> JobGithub {
 ///|
 async fn job_needs_context(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
   job : @workflow.Job,
 ) -> Map[String, @protocol.JobNeed] {
   let result : Map[String, @protocol.JobNeed] = Map([])
@@ -279,7 +279,7 @@ async fn publish_job_outputs(
   ignore(
     tx.execute(
       "INSERT INTO pipeline_job_output(job_id,attempt_id,outputs_json) VALUES(?,?,?)",
-      params=[(row.get_name("job_id") : Int64), id, encoded],
+      params=[(row.get_name("job_id") : JobId), id, encoded],
     ),
   )
 }
@@ -287,7 +287,7 @@ async fn publish_job_outputs(
 ///|
 async fn stored_output_bytes(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
 ) -> Int64 {
   tx
   .query_one(

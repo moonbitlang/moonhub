@@ -26,12 +26,12 @@ pub async fn cleanup_deleted_repositories(
       let owner : String = row.get_name("owner")
       let name : String = row.get_name("name")
       let repo = @domain.parse_transport_repo("\{owner}/\{name}.git")
-      let repository_id : Int64 = row.get_name("repository_id")
+      let repository_id : @domain.RepositoryId = row.get_name("repository_id")
       let resource_id : Int64 = row.get_name("resource_id")
       let kind : String = row.get_name("kind")
       let relative : String = row.get_name("path")
       let expected = match kind {
-        "git" if resource_id == repository_id => "\{repo.path()}.git"
+        "git" if resource_id == repository_id.0 => "\{repo.path()}.git"
         "mirror" if resource_id > 0L => ".mirrors/\{resource_id}"
         _ => raise @domain.BadRequest(message="invalid repository cleanup kind")
       }

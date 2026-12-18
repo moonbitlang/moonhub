@@ -1,7 +1,7 @@
 ///|
 pub async fn cancel_run_in_transaction(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
   now~ : Int64? = None,
 ) -> Unit {
   let now = now.unwrap_or_else(() => @env.now().reinterpret_as_int64())
@@ -12,7 +12,7 @@ pub async fn cancel_run_in_transaction(
 ///|
 async fn cancel_run_jobs(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
   now : Int64,
 ) -> Unit {
   ignore(

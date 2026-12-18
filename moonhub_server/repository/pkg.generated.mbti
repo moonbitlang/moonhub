@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub_io/filelock",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -75,7 +76,7 @@ pub async fn readable_repository_scope(@database.Database, @moonhub_domain.Curre
 
 pub async fn record_deploy_key_webhook_transaction(@database.Database, RepositoryScope, Int64, String, String, String) -> Unit
 
-pub async fn record_merged_ref(@database.DbTransaction, Int64, Int64, Int64, String, String, previous? : String) -> Unit
+pub async fn record_merged_ref(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String, previous? : String) -> Unit
 
 pub async fn record_received_transaction(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String, workflow_events? : Bool) -> Unit
 
@@ -89,13 +90,13 @@ pub async fn recover_webhook_refs_locked(@database.Database, RepositoryScope, St
 
 pub fn repo_import_config_from_env() -> RepoImportConfig? raise
 
-pub async fn repository_details(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, SshAddressConfig, expected_id? : Int64) -> @v1.RepositoryResponse
+pub async fn repository_details(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, SshAddressConfig, expected_id? : @ids.Id[@ids.RepositoryTag]) -> @v1.RepositoryResponse
 
 pub async fn repository_job_source(@database.Database, @moonhub_domain.CurrentUser, RepositoryJob, SshAddressConfig) -> SshImportSource?
 
 pub async fn repository_read_lock(String, @moonhub_domain.RepoId) -> @filelock.FileLock
 
-pub async fn repository_reader_lock(String, Int64) -> @filelock.FileLock
+pub async fn repository_reader_lock(String, @ids.Id[@ids.RepositoryTag]) -> @filelock.FileLock
 
 pub async fn repository_scope(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> RepositoryScope
 
@@ -151,9 +152,9 @@ pub async fn team_repositories(@database.Database, @identity.TeamSummary) -> Arr
 
 pub async fn transfer_repository(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, String) -> @moonhub_domain.RepoId
 
-pub async fn try_repository_reader_lock(String, Int64) -> @filelock.FileLock?
+pub async fn try_repository_reader_lock(String, @ids.Id[@ids.RepositoryTag]) -> @filelock.FileLock?
 
-pub async fn try_repository_work_lock(String, Int64) -> @filelock.FileLock?
+pub async fn try_repository_work_lock(String, @ids.Id[@ids.RepositoryTag]) -> @filelock.FileLock?
 
 pub async fn try_repository_write_lock(String, @moonhub_domain.RepoId) -> @filelock.FileLock?
 
@@ -254,7 +255,7 @@ pub struct RepositoryJob {
 }
 
 pub(all) struct RepositoryScope {
-  id : Int64
+  id : @ids.Id[@ids.RepositoryTag]
   repo : @moonhub_domain.RepoId
   team_id : Int64
 }

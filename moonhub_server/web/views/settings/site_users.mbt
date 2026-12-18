@@ -2,7 +2,7 @@
 const SITE_USERS_PATH : String = "/-/admin/settings/users"
 
 ///|
-fn site_user_promotion_path(user_id : Int64) -> String {
+fn site_user_promotion_path(user_id : @domain.UserId) -> String {
   "\{SITE_USERS_PATH}/\{user_id}/promote"
 }
 
@@ -59,6 +59,7 @@ let site_users_module : @moonback.Module = Module(ctx => {
     guard user_id > 0L else {
       raise @domain.NotFound(message="active user not found")
     }
+    let user_id : @domain.UserId = @domain.UserId::new(user_id)
     let _ = @web_context.protected_form(req, site_user_promotion_path(user_id))
     let username = @identity.grant_site_admin(pool, actor, user_id)
     res.send_void(

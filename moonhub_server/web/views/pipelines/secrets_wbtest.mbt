@@ -142,7 +142,7 @@ async test "secret forms retain their original scope while an incomplete body ou
               root,
               actor,
               repo,
-              scope.id,
+              scope.id.0,
               repo.path(),
             )
             @repository.cleanup_deleted_repositories(pool, root)

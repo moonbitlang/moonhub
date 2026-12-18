@@ -21,8 +21,8 @@ async fn schedule_run(
 // completed by acknowledgement or lease expiry. Both scopes share one namespace.
 async fn cancel_concurrency_holder(
   tx : @database.DbTransaction,
-  run_id : Int64,
-  job_id : Int64?,
+  run_id : RunId,
+  job_id : JobId?,
   now : Int64,
 ) -> Unit {
   guard job_id is Some(job_id) else {
@@ -61,7 +61,7 @@ async fn cancel_concurrency_holder(
 async fn reserve_concurrency(
   tx : @database.DbTransaction,
   run : Run,
-  job_id : Int64?,
+  job_id : JobId?,
   key : String,
   cancel : Bool,
   queue_max : Bool,
@@ -81,7 +81,7 @@ async fn reserve_concurrency(
   // A job cannot wait for the workflow or reusable call that contains it.
   guard !existing.any(row => {
     job_id is Some(_) &&
-    (row.get_name("run_id") : Int64) == run.id &&
+    (row.get_name("run_id") : RunId) == run.id &&
     (row.get_name("job_id") : Int64?) is None
   }) else {
     raise @domain.BadRequest(
@@ -151,7 +151,13 @@ async fn reserve_concurrency(
   ignore(
     tx.execute(
       "INSERT INTO pipeline_concurrency_slot(run_id,job_id,repository_id,group_key,admitted) VALUES(?,NULLIF(CAST(? AS BIGINT),0),?,?,?)",
-      params=[run.id, job_id.unwrap_or(0L), run.repository_id, key, !active],
+      params=[
+        run.id,
+        job_id.map(id => id.0).unwrap_or(0L),
+        run.repository_id,
+        key,
+        !active,
+      ],
     ),
   )
 }
@@ -171,8 +177,8 @@ let admit_concurrency : String =
 ///|
 async fn admit_successors(
   tx : @database.DbTransaction,
-  run_id : Int64,
-) -> Array[Int64] {
+  run_id : RunId,
+) -> Array[RunId] {
   tx
   .query_all(
     (
@@ -194,7 +200,7 @@ async fn admit_successors(
 // reserve them. Finalizing the workflow can release another slot.
 async fn advance_run_and_successors(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
   now : Int64,
 ) -> Unit {
   let successors = admit_successors(tx, run_id)

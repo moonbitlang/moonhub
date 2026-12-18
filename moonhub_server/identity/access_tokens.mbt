@@ -34,7 +34,7 @@ fn valid_access_permission(permission : String) -> Bool {
 ///|
 async fn require_token_capacity(
   tx : @database.DbTransaction,
-  user_id : Int64,
+  user_id : @domain.UserId,
 ) -> Unit {
   let count : Int64 = tx
     .query_one(
@@ -229,7 +229,7 @@ priv struct AuthenticatedToken {
   permission : String
   expires_at : String
   delegation : Int64?
-  repository_id : Int64?
+  repository_id : @domain.RepositoryId?
 }
 
 ///|

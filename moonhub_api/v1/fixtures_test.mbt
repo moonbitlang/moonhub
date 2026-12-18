@@ -464,7 +464,7 @@ test "wire example for ReviewRequest" {
 test "wire example for RunIdentity" {
   check_fixture(
     (
-      #|{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z"}
+      #|{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z"}
     ),
     value => (decode(value) : @v1.RunIdentity?) is Some(_),
   )

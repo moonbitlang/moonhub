@@ -72,7 +72,7 @@ pub async fn issue_repository_token(
         is Some(row) else {
         raise @domain.NotFound(message="repository not found or access denied")
       }
-      let repository_id : Int64 = row.get_name("id")
+      let repository_id : @domain.RepositoryId = row.get_name("id")
       require_token_capacity(tx, actor.id)
       let requested : String = tx
         .query_one("SELECT datetime('now', ?) AS expiry", params=[
@@ -113,7 +113,7 @@ pub async fn authenticate_repository_token(
   token : String,
   required : String,
   repo : @domain.RepoId,
-) -> (@domain.CurrentUser, Int64?) {
+) -> (@domain.CurrentUser, @domain.RepositoryId?) {
   pool.with_client(client => {
     client.with_read_snapshot(reader => {
       authenticate_repository(reader, token, required, repo)
@@ -127,7 +127,7 @@ pub async fn authenticate_repository_token_tx(
   token : String,
   required : String,
   repo : @domain.RepoId,
-) -> (@domain.CurrentUser, Int64?) {
+) -> (@domain.CurrentUser, @domain.RepositoryId?) {
   authenticate_repository(tx.reader(), token, required, repo)
 }
 
@@ -137,7 +137,7 @@ async fn authenticate_repository(
   token : String,
   required : String,
   repo : @domain.RepoId,
-) -> (@domain.CurrentUser, Int64?) {
+) -> (@domain.CurrentUser, @domain.RepositoryId?) {
   let delegated = valid_repository_token(token)
   guard delegated || valid_access_token(token) else {
     raise @domain.Unauthorized(message="valid access token required")

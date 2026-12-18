@@ -56,8 +56,8 @@ async fn authorize_issue_write(
 ///|
 async fn can_change_issue_tx(
   tx : @database.DbTransaction,
-  actor_id : Int64,
-  author_id : Int64,
+  actor_id : @domain.UserId,
+  author_id : @domain.UserId,
   team_id : Int64,
 ) -> Bool {
   tx.query_opt(
@@ -122,7 +122,7 @@ pub async fn create_issue(
 }
 
 ///|
-pub(all) struct EditVersion(Int64)
+pub type EditVersion = @ids.IssueEditVersion
 
 ///|
 pub(all) struct CommentBody(String)
@@ -214,7 +214,7 @@ pub async fn mutate_issue(
               message="only the author or a team administrator may change this issue",
             )
           }
-          guard expected.0 == issue.edit_version else {
+          guard expected == issue.edit_version else {
             raise @domain.StaleVersion(
               message="this issue changed; reload before saving",
             )
@@ -235,7 +235,7 @@ pub async fn mutate_issue(
               tx,
               scope.id,
               actor.id,
-              Issue(issue.id),
+              Issue(issue.id.0),
               description,
             )
             if assignee != issue.assignee_id && assignee != 0L {

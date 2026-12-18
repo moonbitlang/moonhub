@@ -104,7 +104,9 @@ async test "real runner obtains step secrets through HTTP and stores only masked
             actor,
             repo,
             run.number,
-            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+            @runtime.AttemptId::new(
+              @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+            ),
           ).chunks
           .map(chunk => chunk.text)
           .join("")

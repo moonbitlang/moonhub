@@ -14,7 +14,7 @@ pub async fn request_password_reset(
         is Some(user) else {
         return
       }
-      let user_id : Int64 = user.get_name("id")
+      let user_id : @domain.UserId = user.get_name("id")
       // Keep throttling history even after a code is consumed. Requesting a new
       // code does not invalidate an earlier one that is still in transit.
       let recent = tx.query_one(
@@ -100,7 +100,7 @@ pub async fn reset_password(
         is Some(reset) else {
         return false
       }
-      let user_id : Int64 = reset.get_name("user_id")
+      let user_id : @domain.UserId = reset.get_name("user_id")
       let _ = tx.execute(
         "UPDATE \"user\" SET password_hash = ?, updated_at = datetime('now') WHERE id = ?",
         params=[hash_password(password), user_id],

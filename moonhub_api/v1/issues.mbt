@@ -32,13 +32,13 @@ pub impl @json.FromJson for IssueStatus with fn from_json(json, path) {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct IssueResponse {
-  number : ResourceNumber
+  number : IssueNumber
   title : String
   description : String
   status : IssueStatus
   author : UserSummary
   assignee : Nullable[UserSummary]
-  edit_version : EditVersion
+  edit_version : IssueEditVersion
   updated_at : String
 }
 
@@ -47,16 +47,16 @@ pub(all) struct IssueResponse {
 pub(all) struct CreateIssue {
   title : String
   description : String?
-  assignee : Nullable[ResourceId]?
+  assignee : Nullable[UserId]?
 }
 
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct EditIssue {
-  edit_version : EditVersion
+  edit_version : IssueEditVersion
   title : String?
   description : String?
-  assignee : Nullable[ResourceId]?
+  assignee : Nullable[UserId]?
 }
 
 ///|

@@ -71,7 +71,7 @@ pub async fn Coordinator::queue_reasons(
         result[key] = RequesterUnavailable
         continue
       }
-      let job_id : Int64 = job.get_name("id")
+      let job_id : JobId = job.get_name("id")
       if (job.get_name("requires_containers") : Bool) &&
         client.query_opt(
           "SELECT p.id FROM pipeline_provider p WHERE p.revoked=0 AND p.mode='asg' AND json_extract(p.config_json,'$.execution_mode')='linux-ci' AND (p.repository_scope='all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id=p.id AND g.repository_id=?))",

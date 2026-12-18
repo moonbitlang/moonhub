@@ -1,7 +1,7 @@
 ///|
 async fn record_mirror_refs(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   source_key : String,
   phase : String,
   updates : Array[RefUpdate],

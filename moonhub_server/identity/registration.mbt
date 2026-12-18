@@ -188,7 +188,7 @@ let unavailable_registration_code = "Enter a valid, unused registration invitati
 async fn redeem_registration_code(
   tx : @database.DbTransaction,
   code_id : Int64,
-  user_id : Int64,
+  user_id : @domain.UserId,
 ) -> Unit {
   guard tx.execute(
       (
@@ -373,7 +373,7 @@ pub async fn register_user(
           message="This username or email is already in use.",
         )
       }
-      let user_id : Int64 = row.get_name("id")
+      let user_id : @domain.UserId = row.get_name("id")
       ensure_personal_namespace(tx, {
         id: user_id,
         name_key,

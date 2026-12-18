@@ -33,9 +33,9 @@ async test "reader lifetimes permit writes and logical deletion but retain data 
     let actor = @identity.active_user_by_name(pool, "alice")
     let admission = repository_read_lock(root, repo)
     defer admission.close()
-    let first = repository_reader_lock(root, 1L)
+    let first = repository_reader_lock(root, @domain.RepositoryId::new(1L))
     defer first.close()
-    let second = repository_reader_lock(root, 1L)
+    let second = repository_reader_lock(root, @domain.RepositoryId::new(1L))
     defer second.close()
     admission.close()
     let writer = repository_write_lock(root, repo)
@@ -88,7 +88,7 @@ async test "reader lifetimes permit writes and logical deletion but retain data 
     }
     // Keep an unlocked handle to the inode across cleanup and the next reader.
     let retained = @fs.open(
-      repository_reader_lock_path(root, 1L),
+      repository_reader_lock_path(root, @domain.RepositoryId::new(1L)),
       mode=ReadWrite,
     )
     defer retained.close()
@@ -102,13 +102,16 @@ async test "reader lifetimes permit writes and logical deletion but retain data 
     })
     cleanup_deleted_repositories(pool, root)
     assert_false(@fs.exists(repo.git_dir(root)))
-    let same_id = repository_reader_lock(root, 1L)
+    let same_id = repository_reader_lock(root, @domain.RepositoryId::new(1L))
     defer same_id.close()
     assert_false(retained.try_lock(Exclusive))
     same_id.close()
     assert_true(retained.try_lock(Exclusive))
     create_managed_repository(pool, root, repo, "private", false)
-    assert_true(repository_settings(pool, actor, repo).scope.id != 1L)
+    assert_true(
+      repository_settings(pool, actor, repo).scope.id !=
+      @domain.RepositoryId::new(1L),
+    )
   })
 }
 
@@ -116,16 +119,20 @@ async test "reader lifetimes permit writes and logical deletion but retain data 
 async test "reader controls reject invalid identities and symlinks" {
   @test_support.with_git_test_repo((root, _) => {
     for id in [0L, -1L] {
-      try ignore(repository_reader_lock(root, id)) catch {
-        @domain.BadRequest(_) => ()
+      try
+        ignore(repository_reader_lock(root, @domain.RepositoryId::new(id)))
+      catch {
+        Failure::Failure(_) => ()
         err => raise err
       } noraise {
         _ => fail("accepted invalid reader identity")
       }
     }
-    let path = repository_reader_lock_path(root, 8L)
+    let path = repository_reader_lock_path(root, @domain.RepositoryId::new(8L))
     @fs.symlink(target="\{root}/missing", path)
-    try ignore(repository_reader_lock(root, 8L)) catch {
+    try
+      ignore(repository_reader_lock(root, @domain.RepositoryId::new(8L)))
+    catch {
       @gitops.Failure(_) => ()
       err => raise err
     } noraise {
@@ -135,7 +142,9 @@ async test "reader controls reject invalid identities and symlinks" {
     @fs.rmdir("\{root}/.locks/repository-readers")
     @fs.mkdir("\{root}/other")
     @fs.symlink(target="\{root}/other", "\{root}/.locks/repository-readers")
-    try ignore(repository_reader_lock(root, 8L)) catch {
+    try
+      ignore(repository_reader_lock(root, @domain.RepositoryId::new(8L)))
+    catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {

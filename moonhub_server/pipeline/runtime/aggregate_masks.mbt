@@ -1,15 +1,15 @@
 ///|
 async fn capture_call_masks(
   tx : @database.DbTransaction,
-  run_id : Int64,
-  attempt_id : Int64,
+  run_id : RunId,
+  attempt_id : AttemptId,
 ) -> Unit {
   let run = tx.query_one(
     "SELECT COALESCE(public_run_id,id) AS public_id,EXISTS (SELECT 1 FROM json_each(definition_json,'$.jobs') j WHERE json_type(j.value,'$.reusable_call')='object') AS has_calls FROM pipeline_current_run WHERE id=?",
     params=[run_id],
   )
   guard (run.get_name("has_calls") : Bool) else { return }
-  let public_id : Int64 = run.get_name("public_id")
+  let public_id : @ids.PublicRunId = run.get_name("public_id")
   if tx.query_opt(
       "SELECT digest FROM pipeline_call_secret_hash WHERE public_run_id=? AND units=0",
       params=[public_id],
@@ -60,7 +60,7 @@ async fn capture_call_masks(
 // it never weakens masking or keeps credentials after attempt cleanup.
 async fn filter_aggregate_outputs(
   tx : @database.DbTransaction,
-  public_id : Int64,
+  public_id : @ids.PublicRunId,
   values : Map[String, String],
 ) -> Map[String, String] {
   let masks : Map[Int32, Set[String]] = Map([])

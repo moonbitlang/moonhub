@@ -24,7 +24,7 @@ pub async fn repository_transfer_targets(
 ///|
 async fn require_transfer_namespace(
   client : @database.DbClient,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   team_id : Int64,
 ) -> String {
   guard client.query_opt("\{managed_transfer_namespaces} AND t.id=?", params=[
@@ -132,7 +132,9 @@ pub async fn transfer_repository(
   defer first_lock.close()
   let second_lock = repository_write_lock(root, second)
   defer second_lock.close()
-  guard @gitops.try_file_lock(repository_reader_lock_path(root, id))
+  guard @gitops.try_file_lock(
+      repository_reader_lock_path(root, @domain.RepositoryId::new(id)),
+    )
     is Some(readers) else {
     raise @domain.BadRequest(
       message="A Git read is in progress. Wait for it to finish, then retry.",
@@ -212,7 +214,12 @@ pub async fn transfer_repository(
             message="Repository has changed during transfer",
           )
         }
-        retarget_attachment_links(tx, id, repo, target)
+        retarget_attachment_links(
+          tx,
+          @domain.RepositoryId::new(id),
+          repo,
+          target,
+        )
         ignore(
           tx.execute(
             "UPDATE email_outbox SET body=replace(replace(body,'/'||?||'/issues/','/'||?||'/issues/'),'/'||?||'/merge-requests/','/'||?||'/merge-requests/') WHERE template='collaboration_notification' AND status='pending' AND notification_id IN (SELECT n.id FROM collaboration_notification n JOIN collaboration_event e ON e.id=n.event_id JOIN collaboration_thread t ON t.id=e.thread_id WHERE t.repository_id=?)",
@@ -317,7 +324,7 @@ async fn recover_repository_transfers(
       let repo = @domain.parse_transport_repo("\{source}/\{name}.git")
       let target = @domain.parse_transport_repo("\{target}/\{name}.git")
       let scope : RepositoryScope = {
-        id,
+        id: @domain.RepositoryId::new(id),
         team_id: row.get_name("team_id"),
         repo,
       }
@@ -332,7 +339,9 @@ async fn recover_repository_transfers(
         continue
       }
       defer second_lock.close()
-      guard @gitops.try_file_lock(repository_reader_lock_path(root, id))
+      guard @gitops.try_file_lock(
+          repository_reader_lock_path(root, @domain.RepositoryId::new(id)),
+        )
         is Some(readers) else {
         continue
       }

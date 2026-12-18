@@ -19,7 +19,7 @@ async test "repository visibility changes enforce managers and current state" {
       root,
       admin,
       repo,
-      settings.scope.id,
+      settings.scope.id.0,
       "private",
       "public",
     )
@@ -30,7 +30,7 @@ async test "repository visibility changes enforce managers and current state" {
         root,
         alice,
         repo,
-        settings.scope.id,
+        settings.scope.id.0,
         "private",
         "public",
       )
@@ -66,7 +66,7 @@ async test "repository visibility changes enforce managers and current state" {
       root,
       alice,
       repo,
-      settings.scope.id,
+      settings.scope.id.0,
       "public",
       "private",
     )
@@ -78,7 +78,7 @@ async test "repository visibility changes enforce managers and current state" {
           root,
           alice,
           repo,
-          settings.scope.id,
+          settings.scope.id.0,
           previous,
           target,
         )
@@ -110,7 +110,7 @@ async test "waiting settings writes recheck identity and authorization" {
                   root,
                   alice,
                   repo,
-                  settings.scope.id,
+                  settings.scope.id.0,
                   "private",
                   "public",
                 )
@@ -120,7 +120,7 @@ async test "waiting settings writes recheck identity and authorization" {
                   root,
                   alice,
                   repo,
-                  settings.scope.id,
+                  settings.scope.id.0,
                   repo.path(),
                 )
               }

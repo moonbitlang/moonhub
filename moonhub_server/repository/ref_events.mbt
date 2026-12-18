@@ -76,7 +76,7 @@ pub async fn record_received_transaction(
       let updates = parse_ref_updates(tx, scope.id, phase, updates)
       record_comparison_refs(tx, scope.id, source_key, phase, updates)
       record_mirror_refs(tx, scope.id, source_key, phase, updates)
-      record_webhook_refs(tx, scope, actor.id, source_key, phase, updates)
+      record_webhook_refs(tx, scope, actor.id.0, source_key, phase, updates)
       let enabled : Bool = tx
         .query_one(
           "SELECT (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) AS pipeline_push_enabled FROM repository WHERE id = ?",
@@ -128,8 +128,8 @@ pub async fn record_received_transaction(
 // The merge receipt already pins the result, including after a server crash.
 pub async fn record_merged_ref(
   tx : @database.DbTransaction,
-  repository_id : Int64,
-  actor_id : Int64,
+  repository_id : @domain.RepositoryId,
+  actor_id : @domain.UserId,
   merge_id : Int64,
   branch : String,
   sha : String,

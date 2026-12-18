@@ -51,7 +51,7 @@ fn StepProgress::storage_state(self : StepProgress) -> String {
 // Only the coordinator may record a lost execution.
 async fn finish_interrupted_steps(
   tx : @database.DbTransaction,
-  id : Int64,
+  id : AttemptId,
   conclusion : String,
   now : Int64,
 ) -> Unit {

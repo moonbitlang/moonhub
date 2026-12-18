@@ -16,7 +16,7 @@ pub struct CommitDetail {
 /// failure to enumerate labels cannot change the comparison.
 pub async fn TreeHistory::commit_detail(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   dir : String,
   rev : String,
 ) -> CommitDetail {
@@ -175,7 +175,7 @@ async fn parse_branch_tips(raw : Bytes, expires_at : Int64) -> BranchSnapshot {
 ///|
 async fn TreeHistory::branch_labels(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   dir : String,
   sha : String,
 ) -> Array[String] {

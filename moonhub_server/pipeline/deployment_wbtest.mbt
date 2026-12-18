@@ -45,7 +45,7 @@ async fn with_deployment_fixture(
       protocol_repo,
       "production",
       0L,
-      [actor.id],
+      [actor.id.0],
     )
     c.runtime.save_deployment_environment(actor, protocol_repo, "staging", 0L, [])
     let _ = @runtime.save_variable(
@@ -271,7 +271,7 @@ async test "deployment waits after dependencies without capacity or credentials 
       actor,
       protocol_repo,
       run.number,
-      id,
+      @runtime.AttemptId::new(id),
     )
     assert_false(
       ToJson::to_json(log.chunks).stringify().contains("production-secret"),
@@ -301,7 +301,7 @@ async test "deployment policy revisions invalidate approvals and live credential
       protocol_repo,
       "production",
       1L,
-      [actor.id],
+      [actor.id.0],
     )
     try
       c.runtime.review_deployment(
@@ -344,7 +344,7 @@ async test "deployment policy revisions invalidate approvals and live credential
       protocol_repo,
       "production",
       2L,
-      [actor.id],
+      [actor.id.0],
     )
     try
       ignore(
@@ -523,7 +523,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
       protocol_repo,
       "production",
       1L,
-      [reviewer.id],
+      [reviewer.id.0],
     )
     let pending = @runtime.job_deployments(
         pool,

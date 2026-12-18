@@ -220,7 +220,7 @@ async fn validate_queue_entry(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   version : Int64,
   source : String?,
 ) -> (@domain.CurrentUser, MergeRevision) {
@@ -260,7 +260,7 @@ async fn validate_queue_entry(
 ///|
 priv struct QueueMerge {
   mr : MergeRequest
-  actor : Int64
+  actor : @domain.UserId
   group : Int64
   entry : Int64
   sha : String
@@ -270,7 +270,7 @@ priv struct QueueMerge {
 ///|
 async fn finish_queue_batch(
   pool : @database.Database,
-  completed : Array[(MergeRequest, Int64, String)],
+  completed : Array[(MergeRequest, @domain.UserId, String)],
   base : String,
 ) -> Unit {
   pool.with_client(client => {
@@ -308,7 +308,7 @@ async fn recover_queue_batch(
     )
   })
   guard !recovery.is_empty() else { return false }
-  let completed : Array[(MergeRequest, Int64, String)] = []
+  let completed : Array[(MergeRequest, @domain.UserId, String)] = []
   let base : String = recovery[0].get_name("batch_base_sha")
   for row in recovery {
     let mr = require_merge_request(pool, scope, row.get_name("number"))
@@ -468,11 +468,11 @@ async fn process_merge_queue(
   let mut batch_open = true
   let mut building = 0L
   let mut following_pending = false
-  let mut leader_failure : (MergeRequest, Int64, Int64, String)? = None
+  let mut leader_failure : (MergeRequest, Int64, @domain.UserId, String)? = None
   for position, entry in entries {
     let id : Int64 = entry.get_name("id")
     let mr = requests[position]
-    let actor_id : Int64 = entry.get_name("actor_id")
+    let actor_id : @domain.UserId = entry.get_name("actor_id")
     try {
       guard policy is Some(policy) else {
         raise @domain.BadRequest(
@@ -662,7 +662,7 @@ async fn clean_merge_queue_ref(
   })
   guard row is Some(row) else { return false }
   let id : Int64 = row.get_name("id")
-  let repository : Int64 = row.get_name("repository_id")
+  let repository : @domain.RepositoryId = row.get_name("repository_id")
   let repo : @domain.RepoId = {
     owner: row.get_name("owner"),
     name: row.get_name("name"),

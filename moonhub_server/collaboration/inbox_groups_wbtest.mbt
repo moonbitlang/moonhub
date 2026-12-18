@@ -13,8 +13,8 @@ async test "inbox groups before pagination and marks only the submitted visible 
         ),
       )
     })
-    let first = create_issue(pool, scope, alice, "First", "", admin.id)
-    let second = create_issue(pool, scope, alice, "Second", "", admin.id)
+    let first = create_issue(pool, scope, alice, "First", "", admin.id.0)
+    let second = create_issue(pool, scope, alice, "Second", "", admin.id.0)
     for _ in 0..<60 {
       let issue = require_issue(pool, scope, first)
       ignore(
@@ -36,13 +36,7 @@ async test "inbox groups before pagination and marks only the submitted visible 
     let watermark = groups[0].item.id
     let issue = require_issue(pool, scope, first)
     ignore(
-      mutate_issue(
-        pool,
-        scope,
-        alice,
-        issue.number,
-        Close(EditVersion(issue.edit_version)),
-      ),
+      mutate_issue(pool, scope, alice, issue.number, Close(issue.edit_version)),
     )
     mark_thread_notifications_read(
       pool,

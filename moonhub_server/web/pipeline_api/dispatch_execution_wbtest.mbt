@@ -131,7 +131,9 @@ async test "real runner carries typed dispatch inputs event files and outputs ac
                 actor,
                 repo,
                 @protocol.parse_decimal(first.run_id).unwrap(),
-                @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+                @runtime.AttemptId::new(
+                  @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+                ),
               ).chunks
               .map(chunk => chunk.text)
               .join("")

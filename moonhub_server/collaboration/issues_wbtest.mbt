@@ -14,12 +14,12 @@ async test "issues preserve authors assignees and reject stale edits" {
       alice,
       "A real issue",
       "Description",
-      alice.id,
+      alice.id.0,
     )
     assert_eq(number, 1L)
     let issue = require_issue(pool, scope, number)
     assert_eq(issue.author_id, alice.id)
-    assert_eq(issue.assignee_id, alice.id)
+    assert_eq(issue.assignee_id, alice.id.0)
     try
       ignore(
         mutate_issue(
@@ -27,7 +27,7 @@ async test "issues preserve authors assignees and reject stale edits" {
           scope,
           bob,
           issue.number,
-          Edit(EditVersion(1L), {
+          Edit(EditVersion::new(1L), {
             title: Some("Hijack"),
             description: Some(""),
             assignee: Clear,
@@ -46,7 +46,7 @@ async test "issues preserve authors assignees and reject stale edits" {
         scope,
         admin,
         issue.number,
-        Edit(EditVersion(1L), {
+        Edit(EditVersion::new(1L), {
           title: Some("Updated"),
           description: Some("New description"),
           assignee: Clear,
@@ -54,7 +54,7 @@ async test "issues preserve authors assignees and reject stale edits" {
       ),
     )
     let latest = require_issue(pool, scope, number)
-    assert_eq(latest.edit_version, 2L)
+    assert_eq(latest.edit_version.0, 2L)
     assert_eq(latest.title, "Updated")
     assert_eq(latest.author_id, alice.id)
     assert_eq(latest.assignee_id, 0L)
@@ -65,7 +65,7 @@ async test "issues preserve authors assignees and reject stale edits" {
           scope,
           alice,
           latest.number,
-          Edit(EditVersion(1L), {
+          Edit(EditVersion::new(1L), {
             title: Some("Stale"),
             description: Some(""),
             assignee: Clear,
@@ -80,7 +80,13 @@ async test "issues preserve authors assignees and reject stale edits" {
     }
     assert_eq(require_issue(pool, scope, number).title, "Updated")
     ignore(
-      mutate_issue(pool, scope, alice, latest.number, Close(EditVersion(2L))),
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        latest.number,
+        Close(EditVersion::new(2L)),
+      ),
     )
     let closed = require_issue(pool, scope, number)
     assert_eq(closed.status, "closed")
@@ -90,11 +96,11 @@ async test "issues preserve authors assignees and reject stale edits" {
         scope,
         alice,
         closed.number,
-        Reopen(EditVersion(closed.edit_version)),
+        Reopen(closed.edit_version),
       ),
     )
     assert_eq(require_issue(pool, scope, number).status, "open")
-    try create_issue(pool, scope, alice, "Wrong assignee", "", bob.id) catch {
+    try create_issue(pool, scope, alice, "Wrong assignee", "", bob.id.0) catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {
@@ -148,7 +154,7 @@ async test "issues link only to merge requests in the same repository" {
       ])
       .get_name("issue_id")
     })
-    assert_eq(relation, require_issue(pool, scope, issue).id)
+    assert_eq(relation, require_issue(pool, scope, issue).id.0)
     enqueue_merge(pool, scope, alice, mr, mr.version)
     assert_true(run_next_merge_job(pool, root))
     assert_eq(require_issue(pool, scope, issue).status, "open")

@@ -21,9 +21,9 @@ async test "password reset consumes all codes sessions and tokens but preserves 
       )
       client.with_transaction(tx => {
         (
-          create_session_token(tx, 1L),
-          create_session_token(tx, 1L),
-          create_session_token(tx, 2L),
+          create_session_token(tx, @domain.UserId::new(1L)),
+          create_session_token(tx, @domain.UserId::new(1L)),
+          create_session_token(tx, @domain.UserId::new(2L)),
         )
       })
     })
@@ -87,7 +87,10 @@ async test "password reset consumes all codes sessions and tokens but preserves 
     assert_eq(authenticate_access_token(pool, bob_token, "read").id, bob.id)
     assert_true(authenticate_user(pool, "alice", "OriginalPassword123") is None)
     let login = authenticate_user(pool, "alice", "NewPassword123").unwrap()
-    assert_eq(lookup_session_user(pool, login.token).unwrap().id, 1L)
+    assert_eq(
+      lookup_session_user(pool, login.token).unwrap().id,
+      @domain.UserId::new(1L),
+    )
     pool.with_client(client => {
       assert_true(
         client
@@ -241,7 +244,9 @@ async test "password reset and outbox insertion failures roll back atomically" {
       client.batch_execute(
         "ALTER TABLE email_outbox DROP CONSTRAINT reject_reset_mail",
       )
-      client.with_transaction(tx => create_session_token(tx, 1L))
+      client.with_transaction(tx => {
+        create_session_token(tx, @domain.UserId::new(1L))
+      })
     })
     let access_token = create_access_token(
       pool,
@@ -285,7 +290,10 @@ async test "password reset and outbox insertion failures roll back atomically" {
       )
     })
     assert_true(lookup_session_user(pool, session) is Some(_))
-    assert_eq(authenticate_access_token(pool, access_token, "read").id, 1L)
+    assert_eq(
+      authenticate_access_token(pool, access_token, "read").id,
+      @domain.UserId::new(1L),
+    )
     assert_eq(latest_reset_code(pool), code)
     assert_true(
       reset_password(pool, "alice@example.com", code, "NewPassword123"),

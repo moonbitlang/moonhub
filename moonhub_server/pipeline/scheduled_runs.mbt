@@ -202,8 +202,8 @@ pub async fn run_due_schedules(
       owner: row.get_name("owner"),
       name: row.get_name("name"),
     }
-    let id : Int64 = row.get_name("repository_id")
-    let actor_id : Int64 = row.get_name("actor_id")
+    let id : @domain.RepositoryId = row.get_name("repository_id")
+    let actor_id : @domain.UserId = row.get_name("actor_id")
     let polled : Int64 = row.get_name("polled_minute")
     let revision : Int64 = row.get_name("scan_revision")
     // A retry can predate this process, but minutes between that failure

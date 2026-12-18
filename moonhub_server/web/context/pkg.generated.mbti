@@ -132,7 +132,7 @@ pub fn session_cookie(String) -> @http.Cookie
 
 pub let session_cookie_name : String
 
-pub async fn stream_artifact(async () -> Bytes?, &@io.Writer, async () -> Unit, timeout_ms? : Int32) -> Unit
+pub async fn stream_artifact(async () -> Bytes?, &@io.Writer, async () -> Unit, read_timeout_ms? : Int32, timeout_ms? : Int32) -> Unit
 
 pub fn structured_diff_options(@moonback.Request) -> @moonhub_diff_protocol.Options raise
 

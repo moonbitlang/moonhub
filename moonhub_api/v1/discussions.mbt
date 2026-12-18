@@ -5,7 +5,7 @@ pub type CommentPreview = CommentDetail
 #derive(ToJson, FromJson)
 pub(all) struct CommentDetail {
   id : ResourceId
-  actor_id : Nullable[ResourceId]
+  actor_id : Nullable[UserId]
   actor : String
   kind : String
   body : String

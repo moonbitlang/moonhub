@@ -16,13 +16,13 @@ pub fn mr_response(
     closing_issue_numbers: @collaboration.closing_issue_numbers(mr.description).map(
       @v1.ResourceNumber::new,
     ),
-    author: { id: @v1.ResourceId::new(mr.author_id), display_name: mr.author, },
+    author: { id: mr.author_id, display_name: mr.author, },
     source: mr.source,
     target: mr.target,
     draft: mr.draft,
     status: @v1.MergeRequestStatus::parse(mr.status),
     version: @v1.RevisionVersion::new(mr.version),
-    edit_version: @v1.EditVersion::new(mr.edit_version),
+    edit_version: mr.edit_version,
     merged_sha: Nullable(nonempty(mr.merged_sha).map(@v1.CommitId::parse)),
     merge_status: Nullable(
       nonempty(mr.job_status).map(@v1.MergeJobStatus::parse),
@@ -39,10 +39,7 @@ pub fn issue_response(issue : @collaboration.Issue) -> @v1.IssueResponse raise {
     number: @v1.ResourceNumber::new(issue.number),
     title: issue.title,
     description: issue.description,
-    author: {
-      id: @v1.ResourceId::new(issue.author_id),
-      display_name: issue.author,
-    },
+    author: { id: issue.author_id, display_name: issue.author, },
     assignee: Nullable(
       if issue.assignee_id == 0L {
         None
@@ -54,7 +51,7 @@ pub fn issue_response(issue : @collaboration.Issue) -> @v1.IssueResponse raise {
       },
     ),
     status: @v1.IssueStatus::parse(issue.status),
-    edit_version: @v1.EditVersion::new(issue.edit_version),
+    edit_version: issue.edit_version,
     updated_at: timestamp(issue.updated_at),
   }
 }
@@ -106,7 +103,7 @@ fn activity_response(
   let excerpt = excerpt(body, preview)
   {
     id: @v1.ResourceId::new(a.id),
-    actor_id: optional_id(a.actor_id),
+    actor_id: Nullable(a.actor_id),
     actor: a.actor,
     kind: a.kind,
     body: excerpt,
@@ -126,7 +123,7 @@ pub fn discussion_response(
     id: @v1.ResourceId::new(d.id),
     version: @v1.RevisionVersion::new(d.version),
     resolved: d.resolved,
-    state_version: @v1.DiscussionStateVersion::new(d.state_version),
+    state_version: d.state_version,
     state_actor: d.state_actor,
     state_changed_at: timestamp(d.state_changed_at),
     can_resolve: d.can_resolve,

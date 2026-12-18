@@ -460,7 +460,7 @@ async test "step secret delivery binds execution and step masks issued values ac
         actor,
         protocol_repo,
         run.number,
-        id,
+        @runtime.AttemptId::new(id),
       ).chunks
       .map(chunk => chunk.text)
       .join("")

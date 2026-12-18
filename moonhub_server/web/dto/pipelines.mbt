@@ -5,8 +5,8 @@ pub fn job_response(job : @runtime.JobRun) -> @v1.JobResponse raise {
     status: job.state,
     conclusion: Nullable(job.conclusion),
     actual_conclusion: Nullable(job.actual_conclusion),
-    reused_from: Nullable(job.reused_from.map(@v1.ResourceNumber::new)),
-    attempt_id: optional_id(job.attempt_id),
+    reused_from: Nullable(job.reused_from.map(@v1.RunNumber::new)),
+    attempt_id: Nullable(job.attempt_id),
   }
 }
 
@@ -61,9 +61,9 @@ pub fn run_summary(run : @runtime.RunSummary) -> @v1.CompactRun raise {
   {
     state: run_state(run),
     identity: {
-      number: @v1.ResourceNumber::new(run.number),
-      run_id: @v1.ResourceId::new(run.public_id),
-      run_attempt: @v1.Count::new(run.run_attempt),
+      number: @v1.RunNumber::new(run.number),
+      run_id: run.public_id,
+      run_attempt: run.run_attempt,
       workflow: run.workflow_path,
       name: run.workflow_name,
       branch: run.source_branch,
@@ -86,7 +86,7 @@ pub fn run_response(run : @runtime.Run) -> @v1.RunResponse raise {
 ///|
 pub fn deployment(d : @runtime.JobDeployment) -> @v1.JobDeployment raise {
   {
-    job_id: @v1.ResourceId::new(d.job_id),
+    job_id: d.job_id,
     job_key: d.job_key,
     environment_id: @v1.ResourceId::new(d.environment_id),
     name: d.name,
@@ -95,7 +95,7 @@ pub fn deployment(d : @runtime.JobDeployment) -> @v1.JobDeployment raise {
     state: d.state,
     can_review: d.can_review,
     reviews: d.reviews.map(r => @v1.DeploymentReview::{
-      actor_id: optional_id(r.actor_id),
+      actor_id: Nullable(r.actor_id),
       decision: r.decision,
       policy_version: @v1.Version::new(r.policy_version),
       created_at: r.created_at,

@@ -3,7 +3,7 @@ pub struct MergeDiscussion {
   id : Int64
   version : Int64
   resolved : Bool
-  state_version : Int64
+  state_version : @ids.DiscussionStateVersion
   state_actor : String
   state_changed_at : String
   can_resolve : Bool
@@ -169,7 +169,7 @@ async fn load_merge_discussions(
         (
           manager ||
           actor.id == mr.author_id ||
-          Some(actor.id) == (row.get_name("author_id") : Int64?)
+          Some(actor.id) == (row.get_name("author_id") : @domain.UserId?)
         ),
         root: root_map.get(id).unwrap(),
         replies: reply_map.get(id).unwrap_or([]),
@@ -374,8 +374,8 @@ pub async fn reply_merge_discussion(
 
 ///|
 pub(all) enum DiscussionMutation {
-  Resolve(Int64)
-  Reopen(Int64)
+  Resolve(@ids.DiscussionStateVersion)
+  Reopen(@ids.DiscussionStateVersion)
 }
 
 ///|
@@ -412,12 +412,13 @@ pub async fn set_merge_discussion_resolved(
       }
       guard manager ||
         actor.id == mr.author_id ||
-        Some(actor.id) == (row.get_name("author_id") : Int64?) else {
+        Some(actor.id) == (row.get_name("author_id") : @domain.UserId?) else {
         raise @domain.Forbidden(
           message="only the discussion author, MR author or a team administrator may resolve or reopen this discussion",
         )
       }
-      guard (row.get_name("state_version") : Int64) == state_version else {
+      guard (row.get_name("state_version") : @ids.DiscussionStateVersion) ==
+        state_version else {
         raise @domain.StaleVersion(
           message="discussion state changed; reload before saving",
         )
@@ -507,8 +508,8 @@ pub async fn prepare_anchored_merge_discussion(
 
 ///|
 pub struct PreparedDiscussion {
-  priv actor_id : Int64
-  priv scope_id : Int64
+  priv actor_id : @domain.UserId
+  priv scope_id : @domain.RepositoryId
   priv mr_id : Int64
   priv version : Int64
   priv revision : MergeRevision

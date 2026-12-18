@@ -8,7 +8,12 @@ async test "log polling stops only after completion and draining the final redac
     let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     assert_false(
-      coordinator.runtime.read_log_page(actor, protocol_repo, run.number, id).complete,
+      coordinator.runtime.read_log_page(
+        actor,
+        protocol_repo,
+        run.number,
+        @runtime.AttemptId::new(id),
+      ).complete,
     )
     for n = 1; n <= 100; n = n + 1 {
       ignore(
@@ -31,7 +36,7 @@ async test "log polling stops only after completion and draining the final redac
       actor,
       protocol_repo,
       run.number,
-      id,
+      @runtime.AttemptId::new(id),
     )
     assert_eq(first.chunks.length(), 100)
     assert_true(first.has_more)
@@ -40,7 +45,7 @@ async test "log polling stops only after completion and draining the final redac
       actor,
       protocol_repo,
       run.number,
-      id,
+      @runtime.AttemptId::new(id),
       after=first.next_cursor.0,
     )
     assert_eq(second.chunks.length(), 1)
@@ -59,7 +64,7 @@ async test "log polling stops only after completion and draining the final redac
       actor,
       protocol_repo,
       run.number,
-      id,
+      @runtime.AttemptId::new(id),
     )
     assert_true(backlog.has_more)
     assert_false(backlog.complete)
@@ -67,7 +72,7 @@ async test "log polling stops only after completion and draining the final redac
       actor,
       protocol_repo,
       run.number,
-      id,
+      @runtime.AttemptId::new(id),
       after=second.next_cursor.0,
     )
     assert_eq(last_page.chunks.length(), 1)
@@ -78,7 +83,7 @@ async test "log polling stops only after completion and draining the final redac
       actor,
       protocol_repo,
       run.number,
-      id,
+      @runtime.AttemptId::new(id),
       after=last_page.next_cursor.0,
     )
     assert_true(empty.chunks.is_empty())

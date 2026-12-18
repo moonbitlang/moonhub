@@ -346,8 +346,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       status,
       page,
       query~,
-      author=if mine == "author" { actor.id } else { 0L },
-      reviewer=if mine == "reviews" { actor.id } else { 0L },
+      author=if mine == "author" { actor.id.0 } else { 0L },
+      reviewer=if mine == "reviews" { actor.id.0 } else { 0L },
     )
     let clone = @repository.effective_ssh_endpoint(pool, addresses).map(endpoint => {
       endpoint.clone_url(scope.repo)
@@ -1107,8 +1107,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           reply_page = (thread.reply_count - 1L) / 50L + 1L
         } else if action == "resolve-discussion" ||
           action == "reopen-discussion" {
-          let state_version = @web_context.positive_resource_number(
-            form.get("state_version").unwrap_or(""),
+          let state_version = @ids.DiscussionStateVersion::new(
+            @web_context.positive_resource_number(
+              form.get("state_version").unwrap_or(""),
+            ),
           )
           @collaboration.set_merge_discussion_resolved(
             pool,
@@ -1170,8 +1172,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             },
             mr.description,
             target,
-            @web_context.positive_resource_number(
-              form.get("edit_version").unwrap_or(""),
+            @ids.MergeEditVersion::new(
+              @web_context.positive_resource_number(
+                form.get("edit_version").unwrap_or(""),
+              ),
             ),
             authorize_checks=true,
           )
@@ -1184,8 +1188,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             "edit",
             mr.title,
             form.get("description").unwrap_or(""),
-            expected=@web_context.positive_resource_number(
-              form.get("edit_version").unwrap_or(""),
+            expected=@ids.MergeEditVersion::new(
+              @web_context.positive_resource_number(
+                form.get("edit_version").unwrap_or(""),
+              ),
             ),
           )
         } else if action == "request-review" {
@@ -1194,8 +1200,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             actor,
             scope,
             mr,
-            @web_context.positive_resource_number(
-              form.get("reviewer").unwrap_or(""),
+            @domain.UserId::new(
+              @web_context.positive_resource_number(
+                form.get("reviewer").unwrap_or(""),
+              ),
             ),
             @web_context.positive_resource_number(
               form.get("version").unwrap_or(""),
@@ -1236,7 +1244,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               authorize_queue_checks=true,
               edit_version=form
                 .get("edit_version")
-                .map(@web_context.positive_resource_number),
+                .map(@web_context.positive_resource_number)
+                .map(@ids.MergeEditVersion::new),
             )
           } else if action == "approve-checks" {
             @collaboration.approve_merge_checks(pool, scope, actor, mr, version)
@@ -1257,8 +1266,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             )
           }
         } else {
-          let expected = @web_context.positive_resource_number(
-            form.get("edit_version").unwrap_or(""),
+          let expected = @ids.MergeEditVersion::new(
+            @web_context.positive_resource_number(
+              form.get("edit_version").unwrap_or(""),
+            ),
           )
           if action == "ready" || action == "reopen" {
             let updated = @collaboration.activate_merge_request(

@@ -7,7 +7,7 @@ async test "busy cleanup beyond a full batch cannot starve later Git and mirror 
     })
     for i in 0..<105 {
       let id = i.to_int64() + 100L
-      readers.push(repository_reader_lock(root, id))
+      readers.push(repository_reader_lock(root, @domain.RepositoryId::new(id)))
       pool.with_client(client => {
         ignore(
           client.execute(
@@ -137,7 +137,7 @@ async test "deletion cleanup retries safely and blocks creation and import until
     assert_false(@fs.exists(repo.git_dir(root)))
     create_managed_repository(pool, root, repo, "private", false)
     let rebuilt = repository_settings(pool, alice, repo)
-    assert_true(rebuilt.scope.id != 1L)
+    assert_true(rebuilt.scope.id != @domain.RepositoryId::new(1L))
     // An old confirmation cannot delete or change the new repository.
     try delete_repository(pool, root, alice, repo, 1L, repo.path()) catch {
       @domain.BadRequest(_) => ()

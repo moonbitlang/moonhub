@@ -11,7 +11,7 @@ async fn insert_run_snapshot(
         tx,
         run,
         rerun.check.unwrap_or(0L),
-        source=rerun.source_run,
+        source=rerun.source_run.0,
       )
     Initial(trigger) =>
       @results.snapshot_cache_scope(

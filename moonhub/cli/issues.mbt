@@ -114,14 +114,13 @@ async fn run_issue(
   allow_http~ : Bool,
 ) -> Unit {
   let id = option(options, "number").map(decimal).unwrap_or("")
-  let assignment : @v1.Nullable[@v1.ResourceId]? = option(options, "assignee").map(id => {
-      if id == "0" {
-        Nullable(None)
-      } else {
-        Nullable(Some(contract_option(options, "assignee")))
-      }
-    },
-  )
+  let assignment : @v1.Nullable[@v1.UserId]? = option(options, "assignee").map(id => {
+    if id == "0" {
+      Nullable(None)
+    } else {
+      Nullable(Some(contract_option(options, "assignee")))
+    }
+  })
   let (path, body) : (String, Json?) = match action {
     "list" =>
       (
@@ -149,7 +148,7 @@ async fn run_issue(
       (
         "\{base}/issues/\{id}/\{action}",
         Some(
-          ToJson::to_json(@v1.ChangeStatus::{
+          ToJson::to_json(@v1.ChangeIssueStatus::{
             edit_version: contract_option(options, "edit-version"),
           }),
         ),

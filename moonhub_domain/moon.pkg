@@ -1,3 +1,4 @@
 import {
+  "hackwaly/moonhub_shared_types/ids",
   "moonbit-community/email/core",
 }

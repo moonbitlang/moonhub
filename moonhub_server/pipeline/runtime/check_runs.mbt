@@ -1,7 +1,7 @@
 ///|
 async fn report_text(
   tx : @database.DbTransaction,
-  attempt : Int64,
+  attempt : AttemptId,
   text : String,
   extra~ : Array[String] = [],
 ) -> String {
@@ -55,8 +55,8 @@ pub struct CheckRun {
   conclusion : String?
   output : CheckOutput?
   writer_id : Int64
-  attempt_id : Int64
-  run_id : Int64
+  attempt_id : AttemptId
+  run_id : RunId
   created_at : String
   updated_at : String
 }

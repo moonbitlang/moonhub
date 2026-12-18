@@ -1,0 +1,134 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_shared_types/ids"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn decimal(@json.Json, @json.DecodeContext) -> Int64 raise @json.JsonDecodeError
+
+// Errors
+
+// Types and methods
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum AttemptTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum DiscussionStateTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum EditTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct Id[Tag](Int64)
+pub fn[Tag] Id::new(Int64) -> Self[Tag] raise Failure
+pub fn[Tag] Id::to_string(Self[Tag]) -> String
+pub impl[Tag] Show for Id[Tag]
+pub impl[Tag] @json.FromJson for Id[Tag]
+pub impl[Tag] @json.ToJson for Id[Tag]
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum IssueEditTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum IssueNumberTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum IssueTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum JobTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum MergeEditTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum PublicRunTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum RepositoryTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum ResourceNumberTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum ResourceTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum RunAttemptTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum RunNumberTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum RunTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum UserTag {
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct Version[Tag](Int64)
+pub fn[Tag] Version::new(Int64) -> Self[Tag] raise Failure
+pub fn[Tag] Version::to_string(Self[Tag]) -> String
+pub impl[Tag] Show for Version[Tag]
+pub impl[Tag] @json.FromJson for Version[Tag]
+pub impl[Tag] @json.ToJson for Version[Tag]
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub enum WorkflowNumberTag {
+}
+
+// Type aliases
+pub type AttemptId = Id[AttemptTag]
+
+pub type DiscussionStateVersion = Version[DiscussionStateTag]
+
+pub type EditVersion = Version[EditTag]
+
+pub type IssueEditVersion = Version[IssueEditTag]
+
+pub type IssueId = Id[IssueTag]
+
+pub type IssueNumber = Id[IssueNumberTag]
+
+pub type JobId = Id[JobTag]
+
+pub type MergeEditVersion = Version[MergeEditTag]
+
+pub type PublicRunId = Id[PublicRunTag]
+
+pub type RepositoryId = Id[RepositoryTag]
+
+pub type ResourceId = Id[ResourceTag]
+
+pub type ResourceNumber = Id[ResourceNumberTag]
+
+pub type RunAttempt = Id[RunAttemptTag]
+
+pub type RunId = Id[RunTag]
+
+pub type RunNumber = Id[RunNumberTag]
+
+pub type UserId = Id[UserTag]
+
+pub type WorkflowNumber = Id[WorkflowNumberTag]
+
+// Traits

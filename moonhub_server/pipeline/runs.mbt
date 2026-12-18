@@ -105,7 +105,7 @@ async fn create_run_event(
           params=[scope.id],
         )
         guard config is Some(config) &&
-          (config.get_name("actor_id") : Int64) == actor.id else {
+          (config.get_name("actor_id") : @domain.UserId) == actor.id else {
           raise @domain.Forbidden(message="scheduled execution is disabled")
         }
         c.query_opt(

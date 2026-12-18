@@ -23,14 +23,14 @@ async test "accepting an invitation cannot mark another invitation accepted for 
       registration_code=@test_support.seed_registration_code(pool),
     ).unwrap()
     let guest = lookup_session_user(pool, login.token).unwrap()
-    assert_eq(guest.id, 4L)
+    assert_eq(guest.id, @domain.UserId::new(4L))
     assert_eq(guest.name_key, "guest")
     pool.with_client(client => {
       let accepted = client.query_one(
         "SELECT status, accepted_user_id FROM invitation WHERE id = 1",
       )
       assert_eq((accepted.get_name("status") : String), "accepted")
-      assert_eq((accepted.get_name("accepted_user_id") : Int64), guest.id)
+      assert_eq((accepted.get_name("accepted_user_id") : Int64), guest.id.0)
       let pending = client.query_one(
         "SELECT status, accepted_user_id, accepted_at FROM invitation WHERE id = 4",
       )

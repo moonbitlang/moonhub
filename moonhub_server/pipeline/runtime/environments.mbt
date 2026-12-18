@@ -9,7 +9,7 @@ pub enum RerunEnvironmentChange {
 ///|
 pub async fn rerun_environment_change(
   tx : @database.DbReadSnapshot,
-  run_id : Int64,
+  run_id : RunId,
 ) -> RerunEnvironmentChange {
   let query =
     #|WITH pinned_jobs AS (

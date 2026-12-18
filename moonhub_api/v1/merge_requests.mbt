@@ -144,7 +144,7 @@ pub(all) struct MergeRequestEdit {
 #derive(ToJson, FromJson)
 pub(all) struct RequestReviewer {
   version : Version
-  reviewer : ResourceId
+  reviewer : UserId
 }
 
 ///|

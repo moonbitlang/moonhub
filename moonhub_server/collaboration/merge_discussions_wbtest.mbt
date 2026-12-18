@@ -23,7 +23,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
     submit_merge_review(pool, admin, mr, 1L, RequestChanges("Please fix this"))
     let discussion = list_merge_discussions(pool, scope, alice, mr, 1L)[0]
     assert_eq(discussion.id, discussion.root.id)
-    assert_eq(discussion.state_version, 1L)
+    assert_eq(discussion.state_version.0, 1L)
     assert_false(discussion.resolved)
     assert_true(discussion.can_resolve)
     assert_false(
@@ -36,7 +36,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
         bob,
         mr,
         discussion.id,
-        Resolve(1L),
+        Resolve(@ids.DiscussionStateVersion::new(1L)),
       )
     catch {
       @domain.Forbidden(_) => ()
@@ -83,11 +83,11 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       admin,
       mr,
       discussion.id,
-      Resolve(1L),
+      Resolve(@ids.DiscussionStateVersion::new(1L)),
     )
     let resolved = merge_discussion(pool, scope, alice, mr, discussion.id)
     assert_true(resolved.resolved)
-    assert_eq(resolved.state_version, 2L)
+    assert_eq(resolved.state_version.0, 2L)
     assert_true(!resolved.state_actor.is_empty())
     assert_true(!resolved.state_changed_at.is_empty())
     assert_eq(unresolved_merge_discussions(pool, scope, alice, mr), 0L)
@@ -104,7 +104,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
         alice,
         mr,
         discussion.id,
-        Reopen(1L),
+        Reopen(@ids.DiscussionStateVersion::new(1L)),
       )
     catch {
       @domain.StaleVersion(_) => ()
@@ -118,10 +118,10 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       alice,
       mr,
       discussion.id,
-      Resolve(2L),
+      Resolve(@ids.DiscussionStateVersion::new(2L)),
     )
     assert_eq(
-      merge_discussion(pool, scope, alice, mr, discussion.id).state_version,
+      merge_discussion(pool, scope, alice, mr, discussion.id).state_version.0,
       2L,
     )
     ignore(
@@ -143,10 +143,10 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       alice,
       mr,
       discussion.id,
-      Reopen(2L),
+      Reopen(@ids.DiscussionStateVersion::new(2L)),
     )
     assert_eq(
-      merge_discussion(pool, scope, alice, mr, discussion.id).state_version,
+      merge_discussion(pool, scope, alice, mr, discussion.id).state_version.0,
       3L,
     )
     assert_eq(unresolved_merge_discussions(pool, scope, alice, mr), 1L)
@@ -222,7 +222,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       alice,
       closed,
       discussion.id,
-      Resolve(3L),
+      Resolve(@ids.DiscussionStateVersion::new(3L)),
     )
     assert_true(
       merge_discussion(pool, scope, alice, closed, discussion.id).resolved,
@@ -276,7 +276,14 @@ async test "discussions reject cross MR access invalid bodies and bound paginati
       _ => fail("cross MR reply accepted")
     }
     try
-      set_merge_discussion_resolved(pool, scope, alice, two, id, Resolve(1L))
+      set_merge_discussion_resolved(
+        pool,
+        scope,
+        alice,
+        two,
+        id,
+        Resolve(@ids.DiscussionStateVersion::new(1L)),
+      )
     catch {
       @domain.NotFound(_) => ()
       err => raise err
@@ -364,7 +371,14 @@ async test "discussion notifications preserve exact targets across paging and de
       2L,
     )
     set_merge_comment_deleted(pool, scope, admin, mr, comment, 1L, false)
-    set_merge_discussion_resolved(pool, scope, admin, mr, id, Resolve(1L))
+    set_merge_discussion_resolved(
+      pool,
+      scope,
+      admin,
+      mr,
+      id,
+      Resolve(@ids.DiscussionStateVersion::new(1L)),
+    )
     let state = inbox_items(pool, alice, "all", 1L)[0]
     assert_eq(state.kind, "discussion_resolved")
     assert_eq(state.discussion_id, Some(id))

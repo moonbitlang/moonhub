@@ -508,9 +508,9 @@ pub async fn[A] with_source_archive(
 // snapshot and compares the attempt, repository, run and commit to that pin.
 priv struct ArchiveSource {
   repo : @domain.RepoId
-  repository_id : Int64
-  run_id : Int64
-  job_id : Int64
+  repository_id : @domain.RepositoryId
+  run_id : RunId
+  job_id : JobId
   sha : String
   pin : String
 }

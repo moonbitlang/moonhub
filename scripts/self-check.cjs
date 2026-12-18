@@ -161,7 +161,7 @@ async function main() {
   await run('Wasm CLI smoke', process.execPath, ['scripts/cli-wasm-smoke.cjs']);
   await run('Native CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub']);
   await run('Script tests', process.execPath, ['--test',
-    'scripts/self-check-test.cjs', 'scripts/pre-commit-hook-test.cjs',
+    'scripts/self-check-test.cjs', 'scripts/pre-commit-hook-test.cjs', 'scripts/id-types-test.cjs',
     'scripts/resolve-dependencies-test.cjs', 'scripts/github-ci-test.cjs', 'scripts/setup-github-mirror-test.cjs',
     'scripts/development-ci-changes-test.cjs', 'scripts/linux-ci-smoke-test.cjs',
     'scripts/macos-guest-test.mjs', 'scripts/ssh-entrypoint-test.cjs']);

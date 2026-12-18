@@ -48,7 +48,7 @@ async fn repository_lock_path(root : String, repo : @domain.RepoId) -> String {
 // Physical removal and transfer require this lock exclusively.
 pub async fn repository_reader_lock(
   root : String,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
 ) -> @filelock.FileLock {
   @gitops.file_lock(
     repository_reader_lock_path(root, repository_id),
@@ -57,10 +57,10 @@ pub async fn repository_reader_lock(
 }
 
 ///|
-async fn repository_reader_lock_path(root : String, id : Int64) -> String {
-  guard id > 0L else {
-    raise @domain.BadRequest(message="invalid repository identity")
-  }
+async fn repository_reader_lock_path(
+  root : String,
+  id : @domain.RepositoryId,
+) -> String {
   control_lock_path(root, "repository-readers", id.to_string())
 }
 
@@ -88,11 +88,8 @@ pub async fn try_repository_write_lock(
 ///|
 pub async fn try_repository_work_lock(
   root : String,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
 ) -> @filelock.FileLock? {
-  guard repository_id > 0L else {
-    raise @domain.BadRequest(message="invalid repository identity")
-  }
   let path = control_lock_path(
     root,
     "repository-work",
@@ -104,7 +101,7 @@ pub async fn try_repository_work_lock(
 ///|
 pub async fn try_repository_reader_lock(
   root : String,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
 ) -> @filelock.FileLock? {
   @gitops.try_file_lock(
     repository_reader_lock_path(root, repository_id),

@@ -160,7 +160,7 @@ async fn Service::oidc_claims(
       let context : @workflow.RunContext = @workflow.parse_run_context(
         (run.get_name("context_json") : String?).unwrap_or("{}"),
       )
-      let repository_id : Int64 = row.repository_id
+      let repository_id : @domain.RepositoryId = row.repository_id
       let repo = context.repository
       let mr_number : Int64? = run.get_name("mr_number")
       let event_ref = @runtime.run_event_ref(
@@ -195,7 +195,7 @@ async fn Service::oidc_claims(
         reference: event_ref,
         sha: row.commit_sha,
         run_id: (run.get_name("public_run_id") : Int64?)
-        .unwrap_or(row.run_id)
+        .unwrap_or(row.run_id.0)
         .to_string(),
         run_attempt: (run.get_name("run_attempt") : Int64).to_string(),
         job_id: row.job_key,

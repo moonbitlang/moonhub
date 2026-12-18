@@ -108,7 +108,7 @@ async test "workflow completion events deduplicate persist upstream context and 
           ..
         },
       ) &&
-      id == run.public_id.to_double() &&
+      id == run.public_id.0.to_double() &&
       head == sha,
     )
     // Retrying after snapshot publication cannot duplicate the run.

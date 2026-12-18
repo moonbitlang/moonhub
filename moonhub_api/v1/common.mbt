@@ -33,87 +33,13 @@ pub(all) struct ApiError {
 }
 
 ///|
-#derive(Eq, Debug)
-pub struct ResourceId(Int64)
+pub type ResourceId = @ids.ResourceId
 
 ///|
-pub impl ToJson for ResourceId with fn to_json(self) {
-  Json::string(self.0.to_string())
-}
+pub type ResourceNumber = @ids.ResourceNumber
 
 ///|
-pub fn ResourceId::new(n : Int64) -> ResourceId raise Failure {
-  guard n >= 1L else { raise Failure::Failure("invalid ResourceId") }
-  ResourceId(n)
-}
-
-///|
-pub impl @json.FromJson for ResourceId with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid ResourceId")
-  }
-  guard n.to_string() == value else { raise path.error("invalid ResourceId") }
-  ResourceId::new(n) catch {
-    _ => raise path.error("invalid ResourceId")
-  }
-}
-
-///|
-#derive(Eq, Debug)
-pub struct ResourceNumber(Int64)
-
-///|
-pub impl ToJson for ResourceNumber with fn to_json(self) {
-  Json::string(self.0.to_string())
-}
-
-///|
-pub fn ResourceNumber::new(n : Int64) -> ResourceNumber raise Failure {
-  guard n >= 1L else { raise Failure::Failure("invalid ResourceNumber") }
-  ResourceNumber(n)
-}
-
-///|
-pub impl @json.FromJson for ResourceNumber with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid ResourceNumber")
-  }
-  guard n.to_string() == value else {
-    raise path.error("invalid ResourceNumber")
-  }
-  ResourceNumber::new(n) catch {
-    _ => raise path.error("invalid ResourceNumber")
-  }
-}
-
-///|
-#derive(Eq, Debug)
-pub struct Version(Int64)
-
-///|
-pub impl ToJson for Version with fn to_json(self) {
-  Json::string(self.0.to_string())
-}
-
-///|
-pub fn Version::new(n : Int64) -> Version raise Failure {
-  guard n >= 1L else { raise Failure::Failure("invalid Version") }
-  Version(n)
-}
-
-///|
-pub impl @json.FromJson for Version with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid Version")
-  }
-  guard n.to_string() == value else { raise path.error("invalid Version") }
-  Version::new(n) catch {
-    _ => raise path.error("invalid Version")
-  }
-}
+pub type Version = @ids.Version[@ids.ResourceTag]
 
 ///|
 #derive(Eq, Debug)
@@ -132,11 +58,7 @@ pub fn WriteVersion::new(n : Int64) -> WriteVersion raise Failure {
 
 ///|
 pub impl @json.FromJson for WriteVersion with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid WriteVersion")
-  }
-  guard n.to_string() == value else { raise path.error("invalid WriteVersion") }
+  let n = @ids.decimal(json, path)
   WriteVersion::new(n) catch {
     _ => raise path.error("invalid WriteVersion")
   }
@@ -159,11 +81,7 @@ pub fn Cursor::new(n : Int64) -> Cursor raise Failure {
 
 ///|
 pub impl @json.FromJson for Cursor with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid Cursor")
-  }
-  guard n.to_string() == value else { raise path.error("invalid Cursor") }
+  let n = @ids.decimal(json, path)
   Cursor::new(n) catch {
     _ => raise path.error("invalid Cursor")
   }
@@ -186,11 +104,7 @@ pub fn Count::new(n : Int64) -> Count raise Failure {
 
 ///|
 pub impl @json.FromJson for Count with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid Count")
-  }
-  guard n.to_string() == value else { raise path.error("invalid Count") }
+  let n = @ids.decimal(json, path)
   Count::new(n) catch {
     _ => raise path.error("invalid Count")
   }
@@ -213,11 +127,7 @@ pub fn Page::new(n : Int64) -> Page raise Failure {
 
 ///|
 pub impl @json.FromJson for Page with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid Page")
-  }
-  guard n.to_string() == value else { raise path.error("invalid Page") }
+  let n = @ids.decimal(json, path)
   Page::new(n) catch {
     _ => raise path.error("invalid Page")
   }
@@ -240,76 +150,27 @@ pub fn RevisionVersion::new(n : Int64) -> RevisionVersion raise Failure {
 
 ///|
 pub impl @json.FromJson for RevisionVersion with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid RevisionVersion")
-  }
-  guard n.to_string() == value else {
-    raise path.error("invalid RevisionVersion")
-  }
+  let n = @ids.decimal(json, path)
   RevisionVersion::new(n) catch {
     _ => raise path.error("invalid RevisionVersion")
   }
 }
 
 ///|
-#derive(Eq, Debug)
-pub struct EditVersion(Int64)
+pub type EditVersion = @ids.MergeEditVersion
 
 ///|
-pub impl ToJson for EditVersion with fn to_json(self) {
-  Json::string(self.0.to_string())
+pub type DiscussionStateVersion = @ids.DiscussionStateVersion
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct ChangeIssueStatus {
+  edit_version : IssueEditVersion
 }
 
 ///|
-pub fn EditVersion::new(n : Int64) -> EditVersion raise Failure {
-  guard n >= 1L else { raise Failure::Failure("invalid EditVersion") }
-  EditVersion(n)
-}
-
-///|
-pub impl @json.FromJson for EditVersion with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid EditVersion")
-  }
-  guard n.to_string() == value else { raise path.error("invalid EditVersion") }
-  EditVersion::new(n) catch {
-    _ => raise path.error("invalid EditVersion")
-  }
-}
-
-///|
-#derive(Eq, Debug)
-pub struct DiscussionStateVersion(Int64)
-
-///|
-pub impl ToJson for DiscussionStateVersion with fn to_json(self) {
-  Json::string(self.0.to_string())
-}
-
-///|
-pub fn DiscussionStateVersion::new(
-  n : Int64,
-) -> DiscussionStateVersion raise Failure {
-  guard n >= 1L else {
-    raise Failure::Failure("invalid DiscussionStateVersion")
-  }
-  DiscussionStateVersion(n)
-}
-
-///|
-pub impl @json.FromJson for DiscussionStateVersion with fn from_json(json, path) {
-  let value : String = @json.FromJson::from_json(json, path)
-  let n = @string.parse_int64(value) catch {
-    _ => raise path.error("invalid DiscussionStateVersion")
-  }
-  guard n.to_string() == value else {
-    raise path.error("invalid DiscussionStateVersion")
-  }
-  DiscussionStateVersion::new(n) catch {
-    _ => raise path.error("invalid DiscussionStateVersion")
-  }
+pub impl WriteRequest for ChangeIssueStatus with fn fields() {
+  ["edit_version"]
 }
 
 ///|
@@ -332,3 +193,30 @@ pub fn[T, U] patch(field : Nullable[T]?, convert : (T) -> U) -> @core.Patch[U] {
     Some(Nullable(Some(value))) => Set(convert(value))
   }
 }
+
+///|
+pub type RunId = @ids.RunId
+
+///|
+pub type PublicRunId = @ids.PublicRunId
+
+///|
+pub type AttemptId = @ids.AttemptId
+
+///|
+pub type JobId = @ids.JobId
+
+///|
+pub type UserId = @ids.UserId
+
+///|
+pub type RunNumber = @ids.RunNumber
+
+///|
+pub type RunAttempt = @ids.RunAttempt
+
+///|
+pub type IssueNumber = @ids.IssueNumber
+
+///|
+pub type IssueEditVersion = @ids.IssueEditVersion

@@ -90,7 +90,7 @@ pub async fn authenticate_user(
         let token = create_invitation_session_token(tx, id)
         Some({ token, invitation: Some({ id, }), })
       } else {
-        let token = create_session_token(tx, id)
+        let token = create_session_token(tx, @domain.UserId::new(id))
         Some({ token, invitation: None, })
       }
     })
@@ -662,7 +662,7 @@ pub async fn invite_team_member(
           message="No active account matches this email address or username.",
         )
       }
-      let user_id : Int64 = user.get_name("id")
+      let user_id : @domain.UserId = user.get_name("id")
       let name_key : String = user.get_name("name_key")
       guard tx.query_opt(
           "SELECT 1 FROM team_member WHERE team_id = ? AND user_id = ?",
@@ -875,7 +875,7 @@ pub async fn resend_invitation_email(
 ///|
 pub async fn create_session_token(
   tx : @database.DbTransaction,
-  user_id : Int64,
+  user_id : @domain.UserId,
 ) -> String raise @moondb.DbError {
   let token = random_hex(32)
   let _ = tx.execute(

@@ -74,7 +74,7 @@ async fn capture_run_event(
 ///|
 async fn reuse_successful_jobs(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
   source : Int64,
 ) -> Unit {
   let failed = tx.query_all(

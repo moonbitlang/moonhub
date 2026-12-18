@@ -5,6 +5,7 @@ import {
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_io/filelock",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async/fs",
   "moonbitlang/async/semaphore",
   "moonbitlang/core/json",
@@ -249,17 +250,17 @@ pub struct TreeEntry {
 pub struct TreeHistory {
   // private fields
 }
-pub fn TreeHistory::cached_count(Self, Int64, String) -> Int64?
-pub fn TreeHistory::cached_history(Self, Int64, String, String) -> PathHistory
-pub async fn TreeHistory::commit_detail(Self, Int64, String, String) -> CommitDetail
-pub async fn TreeHistory::count(Self, Int64, String, String) -> Int64
-pub async fn TreeHistory::directory(Self, Int64, String, String, String, deferred? : Bool) -> Array[TreeEntry]
-pub async fn TreeHistory::files(Self, Int64, String, String) -> (Array[String], Bool)
-pub async fn TreeHistory::history(Self, Int64, String, String, String, Array[TreeEntry]) -> Array[PathHistory]
+pub fn TreeHistory::cached_count(Self, @ids.Id[@ids.RepositoryTag], String) -> Int64?
+pub fn TreeHistory::cached_history(Self, @ids.Id[@ids.RepositoryTag], String, String) -> PathHistory
+pub async fn TreeHistory::commit_detail(Self, @ids.Id[@ids.RepositoryTag], String, String) -> CommitDetail
+pub async fn TreeHistory::count(Self, @ids.Id[@ids.RepositoryTag], String, String) -> Int64
+pub async fn TreeHistory::directory(Self, @ids.Id[@ids.RepositoryTag], String, String, String, deferred? : Bool) -> Array[TreeEntry]
+pub async fn TreeHistory::files(Self, @ids.Id[@ids.RepositoryTag], String, String) -> (Array[String], Bool)
+pub async fn TreeHistory::history(Self, @ids.Id[@ids.RepositoryTag], String, String, String, Array[TreeEntry]) -> Array[PathHistory]
 pub fn TreeHistory::new() -> Self
-pub async fn TreeHistory::preview(Self, Int64, String, String, Int32, line_limit? : Int32?) -> String?
+pub async fn TreeHistory::preview(Self, @ids.Id[@ids.RepositoryTag], String, String, Int32, line_limit? : Int32?) -> String?
 pub async fn TreeHistory::revision(Self, String, String?, path? : String) -> BrowseRevision
-pub async fn TreeHistory::summary(Self, Int64, String, String, deferred? : Bool) -> BrowseCommit
+pub async fn TreeHistory::summary(Self, @ids.Id[@ids.RepositoryTag], String, String, deferred? : Bool) -> BrowseCommit
 
 // Type aliases
 pub using @moonhub_diff_protocol {type DiffFile}

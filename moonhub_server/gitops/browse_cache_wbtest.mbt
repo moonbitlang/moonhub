@@ -3,7 +3,7 @@ async test "browse query shares results and one cancelled caller leaves the work
   let browser = TreeHistory::new()
   let started = @async.Semaphore(1, initial_value=0)
   let finish = @async.Semaphore(1, initial_value=0)
-  let key = Count(1L, "commit")
+  let key = Count(@domain.RepositoryId::new(1L), "commit")
   @async.with_task_group(group => {
     let first = group.spawn(() => {
       browser.browse_query(key, deferred=true, () => {
@@ -28,12 +28,19 @@ async test "browse query shares results and one cancelled caller leaves the work
       @async.WaitedTaskAlreadyCancelled => ()
       err => raise err
     }
-    assert_true(browser.cached_count(1L, "commit") is None)
+    assert_true(
+      browser.cached_count(@domain.RepositoryId::new(1L), "commit") is None,
+    )
     finish.release()
     assert_true(second.wait() is CommitCount(12L))
   })
-  assert_eq(browser.cached_count(1L, "commit"), Some(12L))
-  assert_true(browser.cached_count(2L, "commit") is None)
+  assert_eq(
+    browser.cached_count(@domain.RepositoryId::new(1L), "commit"),
+    Some(12L),
+  )
+  assert_true(
+    browser.cached_count(@domain.RepositoryId::new(2L), "commit") is None,
+  )
   assert_true(browser.inflight.is_empty())
 }
 
@@ -47,7 +54,7 @@ async test "last browse waiter cancels and reaps the subprocess before returning
     let script = root + "/wait"
     write_cpu_worker_fixture(script, pid_path)
     let browser = TreeHistory::new()
-    let key = Count(1L, "retry")
+    let key = Count(@domain.RepositoryId::new(1L), "retry")
     @async.with_task_group(group => {
       let waiter = group.spawn(() => {
         browser.browse_query(key, deferred=true, () => {
@@ -90,7 +97,9 @@ async test "last browse waiter cancels and reaps the subprocess before returning
         browser.slots.release()
       }
       assert_true(browser.inflight.is_empty())
-      assert_true(browser.cached_count(1L, "retry") is None)
+      assert_true(
+        browser.cached_count(@domain.RepositoryId::new(1L), "retry") is None,
+      )
       let value = browser.browse_query(key, deferred=true, () => CommitCount(2L))
       assert_true(value is CommitCount(2L))
     })
@@ -100,15 +109,28 @@ async test "last browse waiter cancels and reaps the subprocess before returning
 ///|
 async test "browse cache evicts across query kinds within one 32 MiB budget" {
   let browser = TreeHistory::new()
-  browser.remember(Count(1L, "old"), CommitCount(1L))
-  browser.remember(FileIndex(1L, "old"), Files(["old.txt"], false))
+  browser.remember(Count(@domain.RepositoryId::new(1L), "old"), CommitCount(1L))
+  browser.remember(
+    FileIndex(@domain.RepositoryId::new(1L), "old"),
+    Files(["old.txt"], false),
+  )
   let preview = Text(Some("x".repeat(131072)))
   for index in 0..<140 {
-    browser.remember(Preview(1L, index.to_string(), 262144, None), preview)
+    browser.remember(
+      Preview(@domain.RepositoryId::new(1L), index.to_string(), 262144, None),
+      preview,
+    )
     assert_true(browser.cache_bytes <= browse_cache_limit)
   }
   assert_true(browser.cache_bytes > 30 * 1024 * 1024)
-  assert_true(browser.cached(Count(1L, "old")) is None)
-  assert_true(browser.cached(FileIndex(1L, "old")) is None)
-  assert_true(browser.cached(Preview(1L, "139", 262144, None)) is Some(_))
+  assert_true(
+    browser.cached(Count(@domain.RepositoryId::new(1L), "old")) is None,
+  )
+  assert_true(
+    browser.cached(FileIndex(@domain.RepositoryId::new(1L), "old")) is None,
+  )
+  assert_true(
+    browser.cached(Preview(@domain.RepositoryId::new(1L), "139", 262144, None))
+    is Some(_),
+  )
 }

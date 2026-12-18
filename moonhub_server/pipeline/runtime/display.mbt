@@ -57,7 +57,7 @@ fn stored_job_definition(
 // the caller releases the snapshot.
 async fn load_display_rows(
   query : async (String, Array[&@database.DbParam]) -> Array[@database.DbRow],
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   number : Int64,
 ) -> (
   @database.DbRow,
@@ -73,7 +73,7 @@ async fn load_display_rows(
     raise @domain.NotFound(message="pipeline run not found")
   }
   let run = runs[0]
-  let run_id : Int64 = run.get_name("id")
+  let run_id : RunId = run.get_name("id")
   let jobs = query(
     "SELECT j.id,j.job_key,j.status AS job_status,a.id AS attempt_id,a.started_at_ms,a.finished_at_ms,d.definition_json AS job_definition_json FROM pipeline_job j LEFT JOIN pipeline_job_attempt a ON a.id=(SELECT latest.id FROM pipeline_job_attempt latest WHERE latest.job_id=j.id ORDER BY latest.number DESC LIMIT 1) LEFT JOIN pipeline_job_definition d ON d.job_id=j.id WHERE j.run_id=? ORDER BY j.ordinal",
     [run_id],

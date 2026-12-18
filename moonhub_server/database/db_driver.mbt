@@ -307,3 +307,29 @@ pub async fn DbReadSnapshot::query_opt(
 ) -> DbRow? raise @moondb.DbError {
   self.transaction.query_opt(sql, params~)
 }
+
+///|
+pub impl[Tag] DbParam for @ids.Id[Tag] with fn to_db_value(self) {
+  @moondb.Int64(self.0)
+}
+
+///|
+pub impl[Tag] DbFromValue for @ids.Id[Tag] with fn from_db_value(value) {
+  let n : Int64 = DbFromValue::from_db_value(value)
+  @ids.Id::new(n) catch {
+    _ => raise @moondb.TypeError("expected positive Id")
+  }
+}
+
+///|
+pub impl[Tag] DbParam for @ids.Version[Tag] with fn to_db_value(self) {
+  @moondb.Int64(self.0)
+}
+
+///|
+pub impl[Tag] DbFromValue for @ids.Version[Tag] with fn from_db_value(value) {
+  let n : Int64 = DbFromValue::from_db_value(value)
+  @ids.Version::new(n) catch {
+    _ => raise @moondb.TypeError("expected positive Version")
+  }
+}

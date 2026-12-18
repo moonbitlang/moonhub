@@ -18,7 +18,7 @@ async fn recover_refs(
       repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
     }
     // Advance even when this repository needs operator intervention.
-    cursor = scope.id
+    cursor = scope.id.0
     try {
       let lock = @repository.repository_write_lock(root, scope.repo)
       defer lock.close()

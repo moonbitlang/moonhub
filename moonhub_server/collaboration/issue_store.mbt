@@ -1,15 +1,15 @@
 ///|
 pub struct Issue {
-  id : Int64
+  id : @ids.IssueId
   number : Int64
-  author_id : Int64
+  author_id : @domain.UserId
   author : String
   assignee_id : Int64
   assignee : String
   title : String
   description : String
   status : String
-  edit_version : Int64
+  edit_version : @ids.IssueEditVersion
   created_at : String
   updated_at : String
 }
@@ -93,7 +93,7 @@ pub async fn list_issues(
   status : String,
   page : Int64,
   mine : Bool,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   query : String,
 ) -> Array[Issue] {
   pool.with_client(client => {

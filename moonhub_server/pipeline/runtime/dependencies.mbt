@@ -99,7 +99,7 @@ pub async fn save_dependency_grant(
               kind,
               target,
               reference,
-              source.unwrap_or(0L),
+              source.map(id => id.0).unwrap_or(0L),
               credential.unwrap_or(""),
             ],
           )
@@ -244,18 +244,18 @@ async fn Coordinator::dependency_attempt(
 
 ///|
 priv struct DependencyScope {
-  run_id : Int64
+  run_id : @ids.PublicRunId
   grant_id : Int64
   sha : String
   credential : String?
-  repository_id : Int64?
+  repository_id : @domain.RepositoryId?
 }
 
 ///|
 async fn dependency_run(
   tx : @database.DbTransaction,
   row : LiveAttempt,
-) -> Int64 {
+) -> @ids.PublicRunId {
   tx
   .query_one(
     "SELECT COALESCE(public_run_id,id) id FROM pipeline_current_run WHERE id=?",
@@ -347,7 +347,7 @@ async fn Coordinator::dependency_scope(
       }
       let repository_id = if kind == "moonhub" {
         let repo = @domain.parse_transport_repo(target)
-        let id : Int64 = grant.get_name("source_repository_id")
+        let id : @domain.RepositoryId = grant.get_name("source_repository_id")
         guard tx.query_opt(
             "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=? AND r.ready=1 AND r.name=? AND t.name_key=?",
             params=[id, repo.name, repo.owner],
