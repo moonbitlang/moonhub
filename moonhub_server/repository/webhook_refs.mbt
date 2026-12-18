@@ -6,25 +6,12 @@ async fn record_webhook_refs(
   actor_id : Int64,
   source_key : String,
   phase : String,
-  updates : String,
+  updates : Array[RefUpdate],
   deploy_key_id~ : Int64 = 0L,
 ) -> Unit {
-  for line in @domain.split_lines(updates) {
-    let fields = line.split(" ").map(part => part.to_owned()).collect()
-    guard fields.length() == 3 else {
-      raise @domain.BadRequest(message="invalid ref update")
-    }
-    if !fields[2].has_prefix("refs/heads/") &&
-      !fields[2].has_prefix("refs/tags/") {
-      continue
-    }
-    guard @gitops.valid_commit_sha(fields[0]) &&
-      @gitops.valid_commit_sha(fields[1]) else {
-      raise @domain.BadRequest(message="invalid ref object IDs")
-    }
-    if fields[0] == fields[1] {
-      continue
-    }
+  for update in updates {
+    let reference = update.reference.full_name()
+    let (old_sha, new_sha) = update.change.object_ids()
     if phase == "prepared" {
       ignore(
         tx.execute(
@@ -34,9 +21,9 @@ async fn record_webhook_refs(
             actor_id,
             deploy_key_id,
             source_key,
-            fields[2],
-            fields[0],
-            fields[1],
+            reference,
+            old_sha,
+            new_sha,
             scope.id,
           ],
         ),
@@ -53,9 +40,9 @@ async fn record_webhook_refs(
             },
             scope.id,
             source_key,
-            fields[2],
-            fields[0],
-            fields[1],
+            reference,
+            old_sha,
+            new_sha,
           ],
         ),
       )
@@ -135,7 +122,7 @@ pub async fn record_deploy_key_webhook_transaction(
           message="deploy key cannot write this repository",
         )
       }
-      check_release_tag_updates(tx, scope.id, phase, updates)
+      let updates = parse_ref_updates(tx, scope.id, phase, updates)
       record_comparison_refs(tx, scope.id, source_key, phase, updates)
       record_mirror_refs(tx, scope.id, source_key, phase, updates)
       record_webhook_refs(
