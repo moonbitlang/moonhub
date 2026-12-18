@@ -191,13 +191,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     let id = @web_context.positive_resource_number(
       @web_context.required_param(req, "id", "provider"),
     )
-    let provider = coordinator
-      .list_providers(actor)
-      .iter()
-      .find_first(provider => provider.id == id && !provider.revoked)
-    guard provider is Some(provider) else {
-      raise @domain.NotFound(message="provider not found")
-    }
+    let provider = coordinator.require_active_provider(actor, id)
     res.send_html(
       render_provider_labels(
         assets,
@@ -215,13 +209,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     let id = @web_context.positive_resource_number(
       @web_context.required_param(req, "id", "provider"),
     )
-    let provider = coordinator
-      .list_providers(actor)
-      .iter()
-      .find_first(p => p.id == id && !p.revoked)
-    guard provider is Some(provider) else {
-      raise @domain.NotFound(message="provider not found")
-    }
+    let provider = coordinator.require_active_provider(actor, id)
     res.send_html(
       render_provider_access(
         assets,
@@ -244,13 +232,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     let id = @web_context.positive_resource_number(
       @web_context.required_param(req, "id", "provider"),
     )
-    let provider = coordinator
-      .list_providers(actor)
-      .iter()
-      .find_first(p => p.id == id && !p.revoked)
-    guard provider is Some(provider) else {
-      raise @domain.NotFound(message="provider not found")
-    }
+    let provider = coordinator.require_active_provider(actor, id)
     let scope_value = form.get("scope").unwrap_or("")
     let repositories_value = form.get("repositories").unwrap_or("")
     try {
@@ -293,13 +275,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     let id = @web_context.positive_resource_number(
       @web_context.required_param(req, "id", "provider"),
     )
-    let provider = coordinator
-      .list_providers(actor)
-      .iter()
-      .find_first(provider => provider.id == id && !provider.revoked)
-    guard provider is Some(provider) else {
-      raise @domain.NotFound(message="provider not found")
-    }
+    let provider = coordinator.require_active_provider(actor, id)
     let value = form.get("labels").unwrap_or("")
     let labels = value
       .split(",")

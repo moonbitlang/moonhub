@@ -69,9 +69,9 @@ pub async fn save_dependency_grant(@database.Database, @moonhub_domain.CurrentUs
 
 pub async fn save_deployment_value(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit
 
-pub async fn save_secret(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> Unit
+pub async fn save_secret(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> RepositorySecret
 
-pub async fn save_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, Int64) -> Unit
+pub async fn save_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, Int64) -> RepositoryVariable
 
 pub async fn source_archive_needs_freeze(String, String, @workflow.Workflow) -> Bool
 
@@ -169,6 +169,7 @@ pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
 pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> Array[@protocol.StepState]
 pub async fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView
+pub async fn Coordinator::require_active_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Provider
 pub async fn Coordinator::rerun_environment_changes(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Array[Int64]) -> Map[Int64, RerunEnvironmentChange]
 pub async fn Coordinator::resolve_private_action(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> String?
 pub async fn Coordinator::review_deployment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, Int64, Int64, String) -> Unit

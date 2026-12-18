@@ -19,26 +19,15 @@ pub fn validate_server(
   allow_http : Bool,
 ) -> String raise CliError {
   let server = value.trim_end(chars="/").to_owned()
-  let prefix = if server.has_prefix("https://") {
-    8
-  } else if allow_http && server.has_prefix("http://") {
-    7
-  } else {
-    raise Invalid(
-      "HTTPS server required; --allow-http is for trusted local development",
-    )
-  }
-  let authority = server[prefix:]
-  guard !authority.is_empty() &&
-    authority.length() <= 300 &&
-    !authority.contains("/") &&
-    !authority.contains("@") &&
-    !authority.contains("?") &&
-    !authority.contains("#") &&
-    authority.iter().all(ch => ch.to_int() > 32 && ch.to_int() < 127) else {
-    raise Invalid(
-      "server must be an origin without credentials, path, query or fragment",
-    )
+  @client_io.validate_origin(server, allow_http) catch {
+    @client_io.InvalidScheme =>
+      raise Invalid(
+        "HTTPS server required; --allow-http is for trusted local development",
+      )
+    @client_io.InvalidAuthority =>
+      raise Invalid(
+        "server must be an origin without credentials, path, query or fragment",
+      )
   }
   server
 }
@@ -151,26 +140,17 @@ async fn exchange_api(
       let response = client.end_request()
       let status = response.code
       let success = status >= 200 && status < 300
-      let bytes : Array[Byte] = []
-      while client.read_some(max_len=8192) is Some(chunk) {
-        guard bytes.length() + chunk.length() <=
-          RESPONSE_LIMIT_MIB * 1024 * 1024 else {
-          if !success {
-            raise rejected_response(status, Json::null())
-          }
-          raise ResponseTooLarge(status)
+      guard @client_io.read_limited(client, RESPONSE_LIMIT_MIB * 1024 * 1024)
+        is Some(bytes) else {
+        if !success {
+          raise rejected_response(status, Json::null())
         }
-        for byte in chunk {
-          bytes.push(byte)
-        }
+        raise ResponseTooLarge(status)
       }
       if passthrough && success && bytes.is_empty() {
         return None
       }
-      let json = @json.parse(
-        @utf8.decode(Bytes::from_array(bytes)),
-        preserve_number_repr=true,
-      ) catch {
+      let json = @json.parse(@utf8.decode(bytes), preserve_number_repr=true) catch {
         _ if !success => raise rejected_response(status, Json::null())
         _ => raise InvalidHttpResponse(status)
       }

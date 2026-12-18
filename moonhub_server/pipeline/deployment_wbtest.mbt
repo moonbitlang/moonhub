@@ -48,7 +48,7 @@ async fn with_deployment_fixture(
       [actor.id],
     )
     c.runtime.save_deployment_environment(actor, protocol_repo, "staging", 0L, [])
-    @runtime.save_variable(
+    let _ = @runtime.save_variable(
       pool, actor, protocol_repo, "REGION", "repository", 0L,
     )
     for name in ["production", "staging"] {
@@ -79,7 +79,7 @@ async fn with_deployment_fixture(
         deployment_workflow,
       ),
     )
-    @runtime.save_secret(
+    let _ = @runtime.save_secret(
       pool,
       root,
       actor,

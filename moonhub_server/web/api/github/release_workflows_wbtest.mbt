@@ -40,7 +40,7 @@ async test "release and manual workflow choices coexist and the release run snap
     assert_false(html.contains("Unavailable workflows"))
 
     let scope = @repository.repository_scope(pool, actor, repo)
-    @runtime.save_secret(
+    let _ = @runtime.save_secret(
       pool,
       root,
       actor,

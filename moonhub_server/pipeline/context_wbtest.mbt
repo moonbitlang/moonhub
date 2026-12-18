@@ -80,7 +80,9 @@ async test "push context is taken from durable event and retained on rerun" {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo = protocol_repo
     let dir = repo.git_dir(root)
-    @runtime.save_variable(pool, actor, repo, "PUSH_CONFIG", "captured", 0L)
+    let _ = @runtime.save_variable(
+      pool, actor, repo, "PUSH_CONFIG", "captured", 0L,
+    )
     let sha = @test_support.workflow_commit(dir, context_workflow)
     @repository.set_pipeline_push_enabled(pool, root, actor, repo, true)
     @repository.record_received_transaction(

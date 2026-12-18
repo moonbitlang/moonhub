@@ -13,7 +13,7 @@ async test "real runner obtains step secrets through HTTP and stores only masked
         new="env: {CREDENTIAL: '${{ secrets.TOKEN }}'}\n        run: printf '%s' \"$CREDENTIAL\"",
       )
       ignore(@test_support.workflow_commit(repo.git_dir(root), workflow))
-      @runtime.save_secret(
+      let _ = @runtime.save_secret(
         pool,
         root,
         actor,

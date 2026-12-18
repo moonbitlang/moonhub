@@ -65,7 +65,7 @@ async test "secret policy diagnostics do not suppress other push workflows" {
         ignore(
           @gitops.merge_git(dir, ["update-ref", "refs/heads/publish", sha]),
         )
-        @runtime.save_secret(
+        let _ = @runtime.save_secret(
           pool,
           root,
           actor,

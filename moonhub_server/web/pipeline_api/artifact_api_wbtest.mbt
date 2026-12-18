@@ -60,7 +60,7 @@ async fn with_artifact_http(
       ),
     )
     for name, value in variables {
-      @runtime.save_variable(
+      let _ = @runtime.save_variable(
         pool,
         @identity.active_user_by_name(pool, "alice"),
         repo,

@@ -15,6 +15,7 @@ import {
   "hackwaly/moonhub_server/webhooks",
   "moonbitlang/async/http",
   "moonbitlang/async/io",
+  "moonbitlang/async/semaphore",
   "moonbitlang/moonback",
 }
 
@@ -64,6 +65,8 @@ pub let diff_executor_key : @moonback.TypedKey[@gitops.DiffExecutor]
 pub fn diff_page(@moonback.Request) -> Int32 raise
 
 pub fn diff_selection(Map[String, String]) -> @gitops.DiffSelection? raise
+
+pub async fn download_release_asset(@moonback.Responder, @releases.Service, @releases.Access, Int64, @semaphore.Semaphore, cache_control~ : String) -> Unit
 
 pub fn form_csrf_token(String, String) -> String
 

@@ -5,8 +5,10 @@ async test "repository variables expose nonsecret values to readers and restrict
     let bob = @identity.active_user_by_name(pool, "bob")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let public_repo : @domain.RepoId = { owner: "alice", name: "public", }
-    save_variable(pool, alice, repo, "openseek_s3_region", "us-east-1", 0L)
-    save_variable(
+    let _ = save_variable(
+      pool, alice, repo, "openseek_s3_region", "us-east-1", 0L,
+    )
+    let _ = save_variable(
       pool, alice, public_repo, "NOTICE", "visible-configuration", 0L,
     )
     let variable = list_variables(pool, alice, repo)[0]
@@ -63,7 +65,7 @@ async test "repository variables expose nonsecret values to readers and restrict
       _ => fail("ordinary team member deleted repository variables")
     }
     let admin = @identity.active_user_by_name(pool, "admin")
-    save_variable(
+    let _ = save_variable(
       pool,
       admin,
       repo,
@@ -94,8 +96,8 @@ async test "repository variables normalize names preserve exact strings and reje
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let value = "  first\n${{ vars.OTHER }}\nlast  "
-    save_variable(pool, alice, repo, "message", value, 0L)
-    let first = list_variables(pool, alice, repo)[0]
+    let first = save_variable(pool, alice, repo, "message", value, 0L)
+    assert_eq(first.version, list_variables(pool, alice, repo)[0].version)
     assert_eq(first.value, value)
     try save_variable(pool, alice, repo, "MESSAGE", "stale", 0L) catch {
       Conflict(_) => ()
@@ -103,8 +105,8 @@ async test "repository variables normalize names preserve exact strings and reje
     } noraise {
       _ => fail("case variant or stale create overwrote an existing variable")
     }
-    save_variable(pool, alice, repo, "mEsSaGe", "", first.version)
-    let updated = list_variables(pool, alice, repo)[0]
+    let updated = save_variable(pool, alice, repo, "mEsSaGe", "", first.version)
+    assert_eq(updated.version, list_variables(pool, alice, repo)[0].version)
     assert_eq(updated.name, "MESSAGE")
     assert_eq(updated.value, "")
     assert_true(updated.version > first.version)
@@ -123,8 +125,8 @@ async test "repository variables normalize names preserve exact strings and reje
     } noraise {
       _ => fail("stale update recreated a deleted variable")
     }
-    save_variable(pool, alice, repo, "message", "recreated", 0L)
-    let recreated = list_variables(pool, alice, repo)[0]
+    let recreated = save_variable(pool, alice, repo, "message", "recreated", 0L)
+    assert_eq(recreated.version, list_variables(pool, alice, repo)[0].version)
     assert_true(recreated.version > updated.version)
     try delete_variable(pool, alice, repo, "MESSAGE", updated.version) catch {
       Conflict(_) => ()
@@ -194,7 +196,7 @@ async test "repository variable names and per-value UTF8 limits are enforced" {
         _ => fail("oversized or NUL variable accepted")
       }
     }
-    save_variable(pool, alice, repo, "VALUE", "文".repeat(16384), 0L)
+    let _ = save_variable(pool, alice, repo, "VALUE", "文".repeat(16384), 0L)
     assert_eq(
       @utf8.encode(list_variables(pool, alice, repo)[0].value).length(),
       49152,
@@ -208,7 +210,7 @@ async test "repository variable count and escaped JSON snapshot limits are atomi
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     for i in 0..<500 {
-      save_variable(pool, alice, repo, "VALUE_" + i.to_string(), "", 0L)
+      let _ = save_variable(pool, alice, repo, "VALUE_" + i.to_string(), "", 0L)
     }
     assert_eq(list_variables(pool, alice, repo).length(), 500)
     try save_variable(pool, alice, repo, "EXTRA", "", 0L) catch {
@@ -218,7 +220,14 @@ async test "repository variable count and escaped JSON snapshot limits are atomi
       _ => fail("501st repository variable accepted")
     }
     let current = list_variables(pool, alice, repo)[0]
-    save_variable(pool, alice, repo, current.name, "updated", current.version)
+    let _ = save_variable(
+      pool,
+      alice,
+      repo,
+      current.name,
+      "updated",
+      current.version,
+    )
     assert_eq(list_variables(pool, alice, repo).length(), 500)
     pool.with_client(client => {
       ignore(
@@ -227,7 +236,7 @@ async test "repository variable count and escaped JSON snapshot limits are atomi
     })
     // JSON escapes this control character into six bytes, so payload size cannot use raw size.
     let first = "\u{0001}".repeat(40000)
-    save_variable(pool, alice, repo, "FIRST", first, 0L)
+    let _ = save_variable(pool, alice, repo, "FIRST", first, 0L)
     try
       save_variable(pool, alice, repo, "SECOND", "\u{0001}".repeat(4000), 0L)
     catch {

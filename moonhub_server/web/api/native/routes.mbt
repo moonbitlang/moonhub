@@ -260,7 +260,7 @@ let routes_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       let name = @web_context.required_param(req, "variable", "variable").to_upper()
       let body : @v1.SetVariable = read_request(req, body_limit=327680)
-      @runtime.save_variable(
+      let variable = @runtime.save_variable(
         pool,
         actor,
         repo,
@@ -268,12 +268,6 @@ let routes_module : @moonback.Module = Module(ctx => {
         body.value,
         body.version.0,
       )
-      let variable = @runtime.list_variables(pool, actor, repo)
-        .iter()
-        .find_first(variable => variable.name == name)
-      guard variable is Some(variable) else {
-        raise @domain.NotFound(message="Variable changed. Reload its value.")
-      }
       @dto.variable_response(variable)
     }),
   )
@@ -311,7 +305,7 @@ let routes_module : @moonback.Module = Module(ctx => {
       let name = @web_context.required_param(req, "secret", "secret").to_upper()
       let scope = @repository.repository_scope(pool, actor, repo)
       let body : @v1.SetSecret = read_request(req, body_limit=128 * 1024)
-      @runtime.save_secret(
+      let secret = @runtime.save_secret(
         pool,
         root,
         actor,
@@ -322,12 +316,6 @@ let routes_module : @moonback.Module = Module(ctx => {
         body.workflow,
         body.version.0,
       )
-      let secret = @runtime.list_secrets(pool, actor, repo)
-        .iter()
-        .find_first(secret => secret.name == name)
-      guard secret is Some(secret) else {
-        raise @domain.NotFound(message="Secret changed. Reload its metadata.")
-      }
       @dto.secret_response(secret)
     }),
   )

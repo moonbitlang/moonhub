@@ -201,7 +201,7 @@ async test "a tag sharing a branch name cannot borrow that branch's secrets" {
         new="env: {TOKEN: '${{ secrets.TOKEN }}'}\n        run: 'true'",
       )
     let sha = @test_support.workflow_commit(dir, source)
-    @runtime.save_secret(
+    let _ = @runtime.save_secret(
       pool,
       root,
       actor,

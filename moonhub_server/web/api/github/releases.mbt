@@ -491,28 +491,14 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
         .get("accept")
         .unwrap_or("")
         .contains("application/octet-stream") {
-        @async.with_timeout(30000, () => transfers.acquire())
-        defer transfers.release()
-        service.download(access, @common.resource_id(req, "release asset"), (
-          a,
-          reader,
-          authorize,
-        ) => {
-          let writer = res.respond(headers={
-            "Content-Type": "application/octet-stream",
-            "Content-Length": a.size.to_string(),
-            "Content-Disposition": @web_context.attachment_disposition(
-              a.name,
-              inline=false,
-            ),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-          })
-          while @async.with_timeout(30000, () => reader.read()) is Some(bytes) {
-            authorize()
-            @async.with_timeout(30000, () => writer.write(bytes))
-          }
-        })
+        @web_context.download_release_asset(
+          res,
+          service,
+          access,
+          @common.resource_id(req, "release asset"),
+          transfers,
+          cache_control="no-store",
+        )
       } else {
         res.send_json(
           ToJson::to_json(
@@ -536,28 +522,14 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       ignore(release_base(origin, repo))
       let access = release_access(pool, coordinator, req, repo)
-      @async.with_timeout(30000, () => transfers.acquire())
-      defer transfers.release()
-      service.download(access, @common.resource_id(req, "release asset"), (
-        a,
-        reader,
-        authorize,
-      ) => {
-        let writer = res.respond(headers={
-          "Content-Type": "application/octet-stream",
-          "Content-Length": a.size.to_string(),
-          "Content-Disposition": @web_context.attachment_disposition(
-            a.name,
-            inline=false,
-          ),
-          "Cache-Control": "no-store",
-          "X-Content-Type-Options": "nosniff",
-        })
-        while @async.with_timeout(30000, () => reader.read()) is Some(bytes) {
-          authorize()
-          @async.with_timeout(30000, () => writer.write(bytes))
-        }
-      })
+      @web_context.download_release_asset(
+        res,
+        service,
+        access,
+        @common.resource_id(req, "release asset"),
+        transfers,
+        cache_control="no-store",
+      )
     }),
   )
   ctx.add_route(
