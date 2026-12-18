@@ -13,14 +13,19 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 
 
 SHA = r'[0-9a-f]{40}'
 DIGEST = r'[0-9a-f]{64}'
+VERSION = r'[1-9][0-9]*'
 POOL = r'[a-z][a-z0-9-]{0,31}'
 BUCKET = r'[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]'
 IMAGE = r'ami-[0-9a-f]{17}'
 ROOT = Path(__file__).resolve().parent
+MANAGED_TAG = 'MoonHubRunnerManaged'
+AMI_RETENTION_DAYS = 90
+ARTIFACT_RETENTION_DAYS = 90
 
 
 def match(pattern, value, label):
@@ -78,6 +83,225 @@ def put_object(bucket, key, path, expected):
         saved = aws('s3api', 'head-object', '--bucket', bucket, '--key', key, '--checksum-mode', 'ENABLED')
         if saved.get('ChecksumSHA256') != encoded:
             raise RuntimeError(f'An existing release object differs: {key}')
+
+
+def runner_references(images):
+    owned = {image['ImageId'] for image in images}
+    references = {}
+    groups = aws('autoscaling', 'describe-auto-scaling-groups').get('AutoScalingGroups', [])
+    for group in groups:
+        mixed = group.get('MixedInstancesPolicy', {}).get('LaunchTemplate', {})
+        specs = [mixed.get('LaunchTemplateSpecification') or group.get('LaunchTemplate', {})]
+        specs.extend(override['LaunchTemplateSpecification'] for override in mixed.get('Overrides', [])
+                     if override.get('LaunchTemplateSpecification'))
+        for spec in specs:
+            template_id = spec.get('LaunchTemplateId')
+            if template_id:
+                references.setdefault(template_id, set()).add(str(spec.get('Version', '$Default')))
+
+    for template in aws('ec2', 'describe-launch-templates').get('LaunchTemplates', []):
+        references.setdefault(template['LaunchTemplateId'], set())
+
+    reservations = aws('ec2', 'describe-instances', '--filters',
+                       'Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped').get('Reservations', [])
+    protected = {instance['ImageId'] for reservation in reservations
+                 for instance in reservation.get('Instances', []) if instance['ImageId'] in owned}
+    for reservation in reservations:
+        for instance in reservation.get('Instances', []):
+            spec = instance.get('LaunchTemplate', {})
+            if spec.get('LaunchTemplateId') in references and spec.get('Version'):
+                references[spec['LaunchTemplateId']].add(str(spec['Version']))
+
+    deletable = []
+    for template_id, referenced in references.items():
+        rows = aws('ec2', 'describe-launch-template-versions', '--launch-template-id', template_id).get(
+            'LaunchTemplateVersions', [])
+        by_number = {str(row['VersionNumber']): row for row in rows}
+        latest = max((int(number) for number in by_number), default=0)
+        defaults = {str(row['VersionNumber']) for row in rows if row.get('DefaultVersion')}
+        protected_versions = set(defaults) | {str(latest)}
+        for version in referenced:
+            if version == '$Latest':
+                protected_versions.add(str(latest))
+            elif version == '$Default':
+                protected_versions.update(defaults)
+            else:
+                protected_versions.add(version)
+
+        release_versions = [row for row in rows if re.fullmatch(
+            rf'MoonHub {SHA} from {VERSION}', row.get('VersionDescription', ''))]
+        release_versions.sort(key=lambda row: int(row['VersionNumber']), reverse=True)
+        protected_versions.update(str(row['VersionNumber']) for row in release_versions[:2])
+
+        for version in protected_versions:
+            image_id = by_number.get(version, {}).get('LaunchTemplateData', {}).get('ImageId')
+            if image_id in owned:
+                protected.add(image_id)
+        for row in rows:
+            version = str(row['VersionNumber'])
+            image_id = row.get('LaunchTemplateData', {}).get('ImageId')
+            if (image_id in owned and version not in protected_versions and
+                    re.fullmatch(rf'MoonHub {SHA} from {VERSION}', row.get('VersionDescription', ''))):
+                deletable.append((template_id, version, image_id))
+    return protected, deletable
+
+
+def clean_runner_resources(bucket, pools, manifest, account, region):
+    if manifest is not None and set(manifest.get('pools', {})) != set(pools):
+        raise RuntimeError('Cleanup policy does not match the verified runner manifest')
+    cutoff = datetime.now(timezone.utc) - timedelta(days=AMI_RETENTION_DAYS)
+    images = aws('ec2', 'describe-images', '--owners', 'self', '--filters',
+                 'Name=tag:MoonHubRunnerPool,Values=' + ','.join(sorted(pools))).get('Images', [])
+    by_pool = {name: [] for name in pools}
+    for image in images:
+        tags = {tag['Key']: tag['Value'] for tag in image.get('Tags', [])}
+        pool = tags.get('MoonHubRunnerPool')
+        if (pool in by_pool and re.fullmatch(SHA, tags.get('MoonHubRelease', '')) and
+                re.fullmatch(DIGEST, tags.get('MoonHubRuntimeSHA256', ''))):
+            by_pool[pool].append(image)
+    managed_images = [image for rows in by_pool.values() for image in rows]
+    protected, template_versions = runner_references(managed_images)
+    if manifest is not None:
+        protected.update(entry['ami'] for entry in manifest['pools'].values())
+    for rows in by_pool.values():
+        rows.sort(key=lambda image: image.get('CreationDate', ''), reverse=True)
+        protected.update(image['ImageId'] for image in rows[:2])
+
+    cutoff_images = {image['ImageId'] for image in managed_images if image['ImageId'] not in protected and
+                     image.get('State') == 'available' and
+                     datetime.fromisoformat(image['CreationDate'].replace('Z', '+00:00')) < cutoff}
+    versions_by_template = {}
+    for template_id, version, image_id in template_versions:
+        if image_id in cutoff_images:
+            versions_by_template.setdefault(template_id, []).append(version)
+    for template_id, versions in versions_by_template.items():
+        for offset in range(0, len(versions), 200):
+            result = aws('ec2', 'delete-launch-template-versions', '--launch-template-id', template_id,
+                         '--versions', *versions[offset:offset + 200])
+            if result.get('UnsuccessfullyDeletedLaunchTemplateVersions'):
+                raise RuntimeError(f'Could not remove obsolete runner versions from {template_id}')
+
+    resources = {}
+    for item in aws('imagebuilder', 'list-images', '--owner', 'Self').get('imageVersionList', []):
+        resource = item.get('name', '')
+        pool = next((name for name in pools if re.fullmatch(
+            rf'moonhub-{re.escape(name)}-[0-9a-f]{{20}}', resource)), None)
+        expected = f'arn:aws:imagebuilder:{region}:{account}:image/{resource}/1.0.0'
+        if pool is not None and item.get('arn') == expected:
+            resources[resource] = expected
+
+    deleted_amis = set()
+    known_build_amis = set()
+    for resource, image_arn in resources.items():
+        builds = aws('imagebuilder', 'list-image-build-versions', '--image-version-arn', image_arn).get(
+            'imageSummaryList', [])
+        for build in builds:
+            build_arn = build['arn']
+            result = aws('imagebuilder', 'get-image', '--image-build-version-arn', build_arn).get('image', {})
+            created = result.get('dateCreated')
+            status = result.get('state', {}).get('status')
+            if not created:
+                continue
+            expired = datetime.fromisoformat(created.replace('Z', '+00:00')) < cutoff
+            if expired and status not in ('AVAILABLE', 'FAILED', 'CANCELLED', 'DELETED', 'DEPRECATED', 'DISABLED'):
+                aws('imagebuilder', 'cancel-image-creation', '--image-build-version-arn', build_arn,
+                    missing=('ResourceNotFoundException',))
+                continue
+            output_ids = {output['image'] for output in result.get('outputResources', {}).get('amis', [])
+                          if output.get('region') == region and output.get('accountId') == account}
+            known_build_amis.update(output_ids)
+            if (not expired or status not in ('AVAILABLE', 'FAILED', 'CANCELLED', 'DELETED', 'DEPRECATED', 'DISABLED') or
+                    (manifest is not None and build_arn in {
+                        entry.get('image_build') for entry in manifest['pools'].values()})):
+                continue
+            if status == 'AVAILABLE' and not output_ids:
+                continue
+            existing_output_ids = output_ids & {image['ImageId'] for image in images}
+            if existing_output_ids and not existing_output_ids.issubset(cutoff_images):
+                continue
+            if not re.fullmatch(
+                    rf'arn:aws:imagebuilder:{re.escape(region)}:{account}:image/{re.escape(resource)}/1\.0\.0/[1-9][0-9]*',
+                    build_arn):
+                continue
+            aws('imagebuilder', 'delete-image', '--image-build-version-arn', build_arn,
+                missing=('ResourceNotFoundException',))
+            for ami_id in output_ids:
+                if ami_id in cutoff_images:
+                    deregister_runner_ami(next(image for image in managed_images if image['ImageId'] == ami_id))
+            deleted_amis.update(output_ids & cutoff_images)
+
+    for resource in resources:
+        remaining = aws('imagebuilder', 'list-image-build-versions', '--image-version-arn',
+                        f'arn:aws:imagebuilder:{region}:{account}:image/{resource}/1.0.0').get(
+                            'imageSummaryList', [])
+        if remaining:
+            continue
+        aws('imagebuilder', 'delete-image-recipe', '--image-recipe-arn',
+            f'arn:aws:imagebuilder:{region}:{account}:image-recipe/{resource}/1.0.0',
+            missing=('ResourceNotFoundException',))
+        aws('imagebuilder', 'delete-component', '--component-build-version-arn',
+            f'arn:aws:imagebuilder:{region}:{account}:component/{resource}/1.0.0/1',
+            missing=('ResourceNotFoundException',))
+
+    for ami_id in cutoff_images - deleted_amis:
+        if ami_id in known_build_amis:
+            continue
+        image = next(image for image in managed_images if image['ImageId'] == ami_id)
+        deregister_runner_ami(image)
+        deleted_amis.add(ami_id)
+
+    all_snapshots = aws('ec2', 'describe-snapshots', '--owner-ids', account, '--filters',
+                        f'Name=tag:{MANAGED_TAG},Values=true').get('Snapshots', [])
+    remaining_images = aws('ec2', 'describe-images', '--owners', 'self').get('Images', [])
+    referenced_snapshots = {entry['Ebs']['SnapshotId'] for image in remaining_images
+                            for entry in image.get('BlockDeviceMappings', [])
+                            if entry.get('Ebs', {}).get('SnapshotId')}
+    deleted_snapshots = 0
+    for snapshot in all_snapshots:
+        snapshot_tags = {tag['Key']: tag['Value'] for tag in snapshot.get('Tags', [])}
+        if (snapshot_tags.get('MoonHubRunnerSnapshot') == 'true' and
+                snapshot['SnapshotId'] not in referenced_snapshots and
+                datetime.fromisoformat(snapshot['StartTime'].replace('Z', '+00:00')) < cutoff):
+            aws('ec2', 'delete-snapshot', '--snapshot-id', snapshot['SnapshotId'])
+            deleted_snapshots += 1
+
+    retained_revisions = {tag['Value'] for image in managed_images if image['ImageId'] not in deleted_amis
+                          for tag in image.get('Tags', []) if tag.get('Key') == 'MoonHubRelease'}
+    if manifest is not None:
+        retained_revisions.add(manifest['revision'])
+    expired = datetime.now(timezone.utc) - timedelta(days=ARTIFACT_RETENTION_DAYS)
+    listing = aws('s3api', 'list-object-versions', '--bucket', bucket,
+                  '--prefix', 'moonhub-runner-releases/')
+    deleted_objects = 0
+    for collection in ('Versions', 'DeleteMarkers'):
+        for item in listing.get(collection, []):
+            parts = item['Key'].removeprefix('moonhub-runner-releases/').split('/', 1)
+            if len(parts) != 2 or parts[0] in retained_revisions:
+                continue
+            if datetime.fromisoformat(item['LastModified'].replace('Z', '+00:00')) < expired:
+                aws('s3api', 'delete-object', '--bucket', bucket, '--key', item['Key'],
+                    '--version-id', item['VersionId'])
+                deleted_objects += 1
+    print(f'Runner cleanup removed {len(deleted_amis)} AMIs, {deleted_snapshots} snapshots and '
+          f'{deleted_objects} expired release objects', flush=True)
+
+
+def deregister_runner_ami(image):
+    snapshots = [entry.get('Ebs', {}).get('SnapshotId') for entry in image.get('BlockDeviceMappings', [])]
+    snapshots = [snapshot for snapshot in snapshots if snapshot]
+    if snapshots:
+        tags = {tag['Key']: tag['Value'] for tag in image.get('Tags', [])}
+        ownership = [dict(Key=key, Value=value) for key, value in tags.items()
+                     if key in ('MoonHubRelease', 'MoonHubRunnerPool', 'MoonHubRuntimeSHA256')]
+        ownership.extend((dict(Key=MANAGED_TAG, Value='true'),
+                          dict(Key='MoonHubRunnerSnapshot', Value='true')))
+        aws('ec2', 'create-tags', request=dict(Resources=snapshots, Tags=ownership))
+    result = aws('ec2', 'deregister-image', '--image-id', image['ImageId'],
+                 missing=('InvalidAMIID.NotFound',))
+    failures = [entry for entry in result.get('DeleteSnapshotResults', [])
+                if entry.get('ReturnCode') not in ('success', 'skipped')]
+    if failures:
+        raise RuntimeError(f'Could not delete all snapshots for {image["ImageId"]}')
 
 
 def build_policy(raw, account, region):
@@ -159,6 +383,8 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
             "$ErrorActionPreference = 'Stop'",
             f"if ((Get-FileHash '{archive}' -Algorithm SHA256).Hash.ToLowerInvariant() -ne '{bundle_sha}') {{ throw 'Release bundle checksum mismatch' }}",
             "$ProgressPreference = 'SilentlyContinue'",
+            "$awsVersion = (& aws.exe --version 2>&1 | Out-String).Trim()",
+            "if ($LASTEXITCODE -ne 0 -or $awsVersion -notmatch '^aws-cli/2\\.38\\.6(?:\\s|$)') {",
             "$awsCliMsi = Join-Path $env:SystemRoot 'Temp\\moonhub-aws-cli.msi'",
             "$awsCliLog = [IO.Path]::ChangeExtension($awsCliMsi, '.log')",
             "try {",
@@ -171,6 +397,7 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
             "    throw \"AWS CLI MSI installation failed ($($installer.ExitCode))\"",
             "  }",
             "} finally { Remove-Item $awsCliMsi, $awsCliLog -Force -ErrorAction SilentlyContinue }",
+            "}",
             "$env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')",
             "$stage = 'C:/moonhub-build'",
             'New-Item -ItemType Directory $stage | Out-Null',
@@ -205,7 +432,8 @@ def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha,
         instance_config['additionalInstanceConfiguration'] = {'systemsManagerAgent': {'uninstallAfterBuild': False}}
     fingerprint = digest(canonical([name, pool, data, instance_config]))
     resource = f'moonhub-{name}-{fingerprint[:20]}'
-    tags = {'MoonHubRelease': revision, 'MoonHubRunnerPool': name, 'MoonHubRuntimeSHA256': bundle_sha}
+    tags = {'MoonHubRelease': revision, 'MoonHubRunnerPool': name, 'MoonHubRuntimeSHA256': bundle_sha,
+            MANAGED_TAG: 'true', 'MoonHubImageBuilderResource': resource}
     component_arn = f'arn:aws:imagebuilder:{region}:{account}:component/{resource}/1.0.0/1'
     recipe_arn = f'arn:aws:imagebuilder:{region}:{account}:image-recipe/{resource}/1.0.0'
     versions_arn = f'arn:aws:imagebuilder:{region}:{account}:image/{resource}/1.0.0'
@@ -226,20 +454,33 @@ def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha,
               if image['state']['status'] not in ('FAILED', 'CANCELLED', 'DELETED', 'DEPRECATED', 'DISABLED')]
     if len(active) > 1:
         raise RuntimeError(f'Multiple reusable Image Builder builds for {name}')
+    started = time.monotonic()
     image_arn = active[0]['arn'] if active else aws('imagebuilder', 'create-image', request=dict(
         imageRecipeArn=recipe_arn, infrastructureConfigurationArn=pool['infrastructure'],
         imageTestsConfiguration={'imageTestsEnabled': True}, tags=tags,
         clientToken=digest(canonical([fingerprint, attempt]))))['imageBuildVersionArn']
     print(f'{name}: {image_arn}', flush=True)
     deadline = time.monotonic() + 90 * 60
+    previous_state = None
     while time.monotonic() < deadline:
         result = aws('imagebuilder', 'get-image', '--image-build-version-arn', image_arn)['image']
         state = result['state']['status']
+        if state != previous_state:
+            created = result.get('dateCreated')
+            if created:
+                elapsed = int((datetime.now(timezone.utc) -
+                               datetime.fromisoformat(created.replace('Z', '+00:00'))).total_seconds())
+            else:
+                elapsed = int(time.monotonic() - started)
+            print(f'{name}: Image Builder state {state} after {elapsed // 60}m {elapsed % 60}s', flush=True)
+            previous_state = state
         if state == 'AVAILABLE':
             available = [item['image'] for item in result['outputResources']['amis']
                          if item['region'] == region and item['accountId'] == account]
             if len(available) != 1:
                 raise RuntimeError(f'Expected one private AMI for {name} in {region}')
+            aws('ec2', 'create-tags', request=dict(Resources=available, Tags=[
+                dict(Key='MoonHubImageBuilderBuildArn', Value=image_arn)]))
             return dict(ami=match(IMAGE, available[0], 'built AMI'), base_ami=pool['base_ami'],
                         platform=pool['platform'], bundle_sha256=bundle_sha, image_build=image_arn)
         if state in ('FAILED', 'CANCELLED', 'DELETED', 'DEPRECATED', 'DISABLED'):
@@ -250,10 +491,11 @@ def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['find', 'build'])
+    parser.add_argument('mode', choices=['find', 'build', 'cleanup'])
     parser.add_argument('--windows', type=Path)
     parser.add_argument('--linux', type=Path)
     parser.add_argument('--checksum')
+    parser.add_argument('--manifest')
     args = parser.parse_args()
     if args.mode == 'build' and (args.windows is None or args.linux is None or args.checksum is None):
         parser.error('build needs --windows, --linux and --checksum')
@@ -263,6 +505,22 @@ def main():
     policy = json.loads(os.environ['RUNNER_RELEASE_POLICY'])
     bucket, pools = build_policy(policy, account, region)
     prefix = object_path(revision, '')
+    if args.mode == 'cleanup':
+        manifest = None
+        if args.manifest:
+            manifest_sha = match(DIGEST, args.manifest, 'runner manifest checksum')
+            with tempfile.TemporaryDirectory() as stage:
+                path = Path(stage) / 'manifest.json'
+                get_object(bucket, manifest_path(revision, manifest_sha), path)
+                manifest = json.loads(path.read_bytes())
+                if (checksum(path) != manifest_sha or manifest.get('format') != 1 or
+                        manifest.get('revision') != revision or
+                        manifest.get('policy_sha256') != digest(canonical(policy)) or
+                        set(manifest.get('pools', {})) != set(pools)):
+                    raise RuntimeError('The runner cleanup manifest does not match this release policy')
+        clean_runner_resources(bucket, pools, manifest, account, region)
+        return
+
     objects = aws('s3api', 'list-objects-v2', '--bucket', bucket, '--prefix', prefix)
     saved_manifests = [item['Key'] for item in objects.get('Contents', [])
                        if re.fullmatch(re.escape(prefix) + DIGEST + r'\.json', item['Key'])]

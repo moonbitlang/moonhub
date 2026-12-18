@@ -211,6 +211,29 @@ jobs:
         env:
           DEPLOYED: ${{ steps.deploy.outputs.deployed }}
         run: test "$DEPLOYED" = true
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.release.outputs.completed != 'true' && steps.deploy.outputs.deployed == 'true'
+        with:
+          unset-current-credentials: true
+          role-to-assume: ${{ vars.AWS_RUNNER_IMAGE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: moonhub-runner-cleanup-${{ github.run_id }}
+          role-duration-seconds: 7200
+      - name: Clean retained runner release resources
+        if: steps.release.outputs.completed != 'true' && steps.deploy.outputs.deployed == 'true'
+        env:
+          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
+          RUNNER_MANIFEST_SHA: ${{ needs.candidate.outputs.update-runners == 'true' && (steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest) || '' }}
+        run: |
+          if [[ -n "$RUNNER_MANIFEST_SHA" && ! "$RUNNER_MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            printf 'Invalid verified runner AMI manifest checksum.\n' >&2
+            exit 1
+          fi
+          if [[ -n "$RUNNER_MANIFEST_SHA" ]]; then
+            python3 deploy/runner_release.py cleanup --manifest "$RUNNER_MANIFEST_SHA"
+          else
+            python3 deploy/runner_release.py cleanup
+          fi
       - name: Publish Mooncakes modules and skill
         if: steps.release.outputs.completed != 'true' && steps.release.outputs.refresh-only != 'true'
         env:

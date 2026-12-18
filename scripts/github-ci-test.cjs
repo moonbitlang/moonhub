@@ -394,6 +394,7 @@ test('one approved job publishes tested images, verifies deployment and publishe
   assert.match(releaseWorkflow, /needs: candidate[\s\S]*update-runners: \$\{\{ needs\.candidate\.outputs\.update-runners == 'true' \}\}/);
   assert.match(releaseWorkflow, /AWS_RUNNER_IMAGE_ROLE_ARN[\s\S]*needs\.candidate\.outputs\.update-runners == 'true'/);
   assert.match(releaseWorkflow, /environment: production[\s\S]*artifact-ids: \$\{\{ needs\.checks\.outputs\.windows-artifact \}\}[\s\S]*windows-vm-runner\.zip[\s\S]*release-images\.tar\.gz[\s\S]*runner_release\.py build[\s\S]*RUNNER_MANIFEST_SHA:[\s\S]*github-deploy\.cjs/);
+  assert.match(releaseWorkflow, /name: Require verified production health[\s\S]*test "\$DEPLOYED" = true[\s\S]*role-session-name: moonhub-runner-cleanup-[\s\S]*name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.deployed == 'true'[\s\S]*runner_release\.py cleanup/);
   assert.match(ci, /name: tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}[\s\S]*?windows-vm-runner\.zip[\s\S]*windows-vm-runner\.sha256/);
   assert.match(ci, /windows-runner-bundle:[\s\S]*if: inputs\.update-runners[\s\S]*tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}/);
   assert.match(ci, /inputs\.update-runners && \(github\.event_name != 'pull_request'/);

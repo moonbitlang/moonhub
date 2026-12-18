@@ -38,8 +38,8 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    Linux and Windows ASG providers missing from the release policy.
 2. Set up a private S3 bucket in the AWS release region with public access
    blocked. Use the `moonhub-runner-releases/` prefix. The release builder
-   uploads by SHA and checksum using conditional writes. Keep the current and
-   prior verified builds and manifests available for recovery. Create dedicated
+   uploads by SHA and checksum using conditional writes. The workflow retains
+   runner release objects for 90 days. Create dedicated
    EC2 Image Builder infrastructure configurations in isolated subnets with no
    inbound access and automatic termination on failure. Use Image Builder's
    service role and instance profiles with managed-image build and SSM access,
@@ -60,10 +60,11 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    the image ID. The release overlays the runner, step launcher, Actions runtime,
    and `xxd` from the selected Ubuntu image onto this base. Use a
    runtime `selector` no newer than either the host or the container distribution.
-   A Windows base needs Windows Server 2025 x64, EC2Launch v2 and SSM Agent,
-   with any required auxiliary job tools preinstalled. The release bundle's
-   installer adds the runner and pinned Visual Studio tools. Image Builder
-   installs and verifies the pinned AWS CLI for runner bootstrap. Size each image's
+   A Windows base needs Windows Server 2025 x64, EC2Launch v2, SSM Agent,
+   AWS CLI 2.38.6 and Visual Studio Build Tools 17.14.37906.3 with SDK 26100.
+   The release build verifies those pinned versions and reuses them when present.
+   It installs AWS CLI or Build Tools only when the base does not have the pinned
+   version. Size each image's
    root disk for its base snapshot and installation. Leave the production launch
    template's root snapshot ID unset so the root comes from the new AMI. Set the
    disk size to at least the resulting snapshot size if overriding it.
@@ -74,8 +75,19 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    lookup. Manifests are stored under a key derived from their checksum so a
    refreshed external policy can publish a new immutable manifest for the same
    source SHA. Grant Image Builder `CreateComponent`, `CreateImageRecipe`,
-   `CreateImage`, `TagResource`, `GetComponent`, `GetImageRecipe`, `GetImage`
-   and `ListImageBuildVersions` on the applicable `moonhub-*` resources.
+   `CreateImage`, `TagResource`, `GetComponent`, `GetImageRecipe`, `GetImage`,
+   `ListImages`, `ListImageBuildVersions`, `CancelImageCreation`, `DeleteImage`,
+   `DeleteImageRecipe` and `DeleteComponent` on the applicable `moonhub-*`
+   resources. Grant the runner image role EC2 `DescribeImages`,
+   `DescribeInstances`, `DescribeLaunchTemplates`,
+   `DescribeLaunchTemplateVersions`, `DescribeSnapshots`,
+   `DeleteLaunchTemplateVersions`, `CreateTags`, `DeregisterImage` and
+   `DeleteSnapshot` on the release account's resources. Keep image and snapshot
+   deletion scoped to AMIs tagged with a configured `MoonHubRunnerPool` and
+   snapshots tagged `MoonHubRunnerManaged=true`. Grant `s3:DeleteObject` on the
+   runner release prefix for expiry cleanup. If the bucket uses versioning,
+   include `s3:ListBucketVersions` on the bucket and `s3:DeleteObjectVersion`
+   on the prefix so expired object versions and delete markers can be removed.
    Grant `GetInfrastructureConfiguration` only on the infrastructure ARNs
    in the release policy. Provision the Image Builder service-linked role
    separately. The Web instance role needs `s3:GetObject` on release
@@ -241,7 +253,15 @@ matching Web/controller deployment from the production backup before resuming
 old runners. Use the original approved release run to resume interrupted work.
 
 The controller owns live ASG bindings. CloudFormation continues to own pool
-infrastructure. Keep launch template versions and AMIs referenced by current
-and recovery receipts when maintaining Image Builder lifecycle rules. Treat a
-pool base AMI change as an operator provisioning change. The release canary and
-host settings are separate from workflows in application repositories.
+infrastructure. After the production health check passes, Release removes runner
+AMIs and Image Builder build records older than 90 days while retaining the two
+newest AMIs per pool, the just-deployed manifest AMIs, active/default/latest
+launch template references, and AMIs used by live instances. It removes only
+MoonHub-created launch template versions after their AMIs become eligible for
+retention cleanup. Runner release objects expire after 90 days once no retained
+AMI refers to their source revision. Failed or interrupted releases skip cleanup.
+The cleanup uses the runner image role, so add the permissions described above
+to `AWS_RUNNER_IMAGE_ROLE_ARN` before enabling this workflow change.
+
+Treat a pool base AMI change as an operator provisioning change. The release
+canary and host settings are separate from workflows in application repositories.

@@ -29,7 +29,21 @@ Copy-Item $Bundle C:/moonhub -Recurse
 & 'C:/moonhub/install-vc-runtime.ps1'
 Remove-Item 'C:/moonhub/vc_redist.x64.exe'
 Copy-Item 'C:/Windows/System32/tar.exe' 'C:/moonhub/bin/tar.exe'
-if (!$BuildToolsInstalled) {
+$pins = Get-Content 'C:/moonhub/build-tools.json' -Raw | ConvertFrom-Json
+$vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+$installed = @()
+if (Test-Path $vswhere) {
+  $installed = @(& $vswhere -products Microsoft.VisualStudio.Product.BuildTools -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json)
+  $vswhereExitCode = $LASTEXITCODE
+} else {
+  $vswhereExitCode = 1
+}
+$sdk = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/Lib" -Directory -ErrorAction SilentlyContinue |
+  Where-Object Name -Like '10.0.26100.*'
+$buildToolsReady = ($vswhereExitCode -eq 0 -and $installed.Count -eq 1 -and
+  $installed[0].installationVersion -eq $pins.visual_studio_version -and
+  (Test-Path 'C:/BuildTools/Common7/Tools/VsDevCmd.bat') -and $sdk)
+if (!$buildToolsReady) {
   & 'C:/moonhub/install-build-tools.ps1'
 }
 $Probe = & 'C:/moonhub/bin/moonhub-runner.exe' execute --probe-environment | ConvertFrom-Json
