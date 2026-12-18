@@ -179,6 +179,7 @@ This is a bounded compatibility subset, not the full GitHub API.
 | PATCH | `R/check-runs/ID`, `R/pulls/NUMBER` (title/body only) |
 | GET | `R/commits/SHA/check-runs` |
 | GET | `R/actions/workflows/FILE/runs` |
+| GET | `R/actions/runs/ID/jobs` |
 | GET | `R/actions/runs/ID/artifacts` |
 | GET | `R/actions/artifacts/ID/zip`, `R/actions/artifacts/ID/archive?sig=CAPABILITY` |
 
@@ -199,6 +200,16 @@ is bounded and redacted by Runtime. Check list and artifact list responses
 retain numeric `total_count` and numeric IDs. Artifact filtering and pagination
 count only ready, unexpired artifacts; download capabilities remain bound to a
 live authorized job credential.
+
+The jobs endpoint takes the public run `ID` (`GITHUB_RUN_ID` inside a job).
+It accepts an account token with `read` and repository access, or a live job
+credential for that repository with `actions: read`. `filter` defaults to
+`latest`, the only supported value. The response contains `total_count` and a
+`jobs` array with `id`, `run_id`, `name`, `status` and `conclusion`. Names
+include expanded matrix values. Failed jobs retain their actual `failure`
+conclusion even when `continue-on-error` lets the workflow proceed. Unfinished
+jobs have a null conclusion. `page` starts at 1, `per_page` defaults to 30 and
+accepts 1–100, and the `Link` header supplies `rel="next"` when more jobs remain.
 
 The runner sets `GITHUB_API_URL` and `github.api_url` to `/api/v3`. Its job Git
 push URL remains `/-/api/v1/repos/OWNER/REPO/git`. `gh` uses the enterprise v3
