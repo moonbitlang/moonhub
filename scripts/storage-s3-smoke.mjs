@@ -11,6 +11,8 @@ const credentials = { accessKeyId: 'moonhub-test', secretAccessKey: 'moonhub-sto
 let started = false, client;
 try {
   docker(['run', '--detach', '--rm', '--name', name, '--publish', '127.0.0.1::9090',
+    // The 600 MiB archive test can outlast Tomcat's default async response timeout.
+    '--env', 'SPRING_MVC_ASYNC_REQUESTTIMEOUT=240000',
     'adobe/s3mock:5.1.0@sha256:65cf60155a2e235fe7d5bf6c633747d6fc7ed93f9f5a6727d86470026b83c2a2']);
   started = true;
   const port = docker(['port', name, '9090/tcp']).split(':').at(-1);
@@ -36,7 +38,7 @@ try {
     assert.equal(code, 0, output.slice(-4000));
     assert.match(output, new RegExp(`Total tests: ${expected}, passed: ${expected}, failed: 0`), 'Native test process did not report complete results');
   }
-  await tests(['storage'], 5);
+  await tests(['storage'], 7);
   await tests(['pipeline', '--filter', 'S3 live*'], 1);
   await tests(['releases/s3_wbtest.mbt'], 1);
   await tests(['web/pipeline_api/artifact_api_wbtest.mbt'], 10);
