@@ -4,36 +4,18 @@ async fn record_mirror_refs(
   repository_id : Int64,
   source_key : String,
   phase : String,
-  updates : String,
+  updates : Array[RefUpdate],
 ) -> Unit {
-  for line in @domain.split_lines(updates) {
-    let fields = line.split(" ").map(part => part.to_owned()).collect()
-    guard fields.length() == 3 else {
-      raise @domain.BadRequest(message="invalid ref update")
-    }
-    if !fields[2].has_prefix("refs/heads/") &&
-      !fields[2].has_prefix("refs/tags/") {
-      continue
-    }
-    guard @gitops.valid_commit_sha(fields[0]) &&
-      @gitops.valid_commit_sha(fields[1]) else {
-      raise @domain.BadRequest(message="invalid ref object IDs")
-    }
-    if fields[0] == fields[1] {
-      continue
-    }
+  for update in updates {
+    let reference = update.reference.full_name()
+    let (old_sha, new_sha) = update.change.object_ids()
     if phase == "prepared" {
       ignore(
         tx.execute(
           "INSERT INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=? AND active=1 AND (branch IS NULL OR 'refs/heads/' || branch=?)) ON CONFLICT DO NOTHING",
           params=[
-            repository_id,
-            source_key,
-            fields[2],
-            fields[0],
-            fields[1],
-            repository_id,
-            fields[2],
+            repository_id, source_key, reference, old_sha, new_sha, repository_id,
+            reference,
           ],
         ),
       )
@@ -49,9 +31,9 @@ async fn record_mirror_refs(
             },
             repository_id,
             source_key,
-            fields[2],
-            fields[0],
-            fields[1],
+            reference,
+            old_sha,
+            new_sha,
           ],
         ),
       )

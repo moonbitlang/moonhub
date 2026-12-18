@@ -73,7 +73,7 @@ pub async fn record_received_transaction(
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
-      check_release_tag_updates(tx, scope.id, phase, updates)
+      let updates = parse_ref_updates(tx, scope.id, phase, updates)
       record_comparison_refs(tx, scope.id, source_key, phase, updates)
       record_mirror_refs(tx, scope.id, source_key, phase, updates)
       record_webhook_refs(tx, scope, actor.id, source_key, phase, updates)
@@ -83,23 +83,13 @@ pub async fn record_received_transaction(
           params=[scope.id],
         )
         .get_name("pipeline_push_enabled")
-      for line in @domain.split_lines(updates) {
-        let fields = line.split(" ").map(part => part.to_owned()).collect()
-        guard fields.length() == 3 else {
-          raise @domain.BadRequest(message="invalid ref update")
+      for update in updates {
+        match update.change {
+          Delete(_) => continue
+          Create(_) | Update(_, _) => ()
         }
-        let reference = fields[2]
-        if !reference.has_prefix("refs/heads/") &&
-          !reference.has_prefix("refs/tags/") {
-          continue
-        }
-        guard @gitops.valid_commit_sha(fields[0]) &&
-          @gitops.valid_commit_sha(fields[1]) else {
-          raise @domain.BadRequest(message="invalid ref update")
-        }
-        if fields[1].iter().all(ch => ch == '0') || fields[0] == fields[1] {
-          continue
-        }
+        let reference = update.reference.full_name()
+        let (old_sha, new_sha) = update.change.object_ids()
         if phase == "prepared" {
           if !enabled || !workflow_events {
             continue
@@ -116,8 +106,8 @@ pub async fn record_received_transaction(
                 actor.id,
                 source_key,
                 reference,
-                fields[0],
-                fields[1],
+                old_sha,
+                new_sha,
               ],
             ),
           )
@@ -125,14 +115,7 @@ pub async fn record_received_transaction(
           ignore(
             tx.execute(
               "UPDATE repository_ref_event SET state = ? WHERE repository_id = ? AND source_key = ? AND reference = ? AND old_sha = ? AND new_sha = ? AND state = 'prepared'",
-              params=[
-                phase,
-                scope.id,
-                source_key,
-                reference,
-                fields[0],
-                fields[1],
-              ],
+              params=[phase, scope.id, source_key, reference, old_sha, new_sha],
             ),
           )
         }

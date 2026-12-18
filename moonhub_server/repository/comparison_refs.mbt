@@ -20,24 +20,11 @@ async fn record_comparison_refs(
   repository_id : Int64,
   key : String,
   phase : String,
-  updates : String,
+  updates : Array[RefUpdate],
 ) -> Unit {
-  for line in @domain.split_lines(updates) {
-    let fields = line.split(" ").map(part => part.to_owned()).collect()
-    guard fields.length() == 3 else {
-      raise @domain.BadRequest(message="invalid ref update")
-    }
-    guard fields is [old_sha, new_sha, reference] else { continue }
-    if old_sha == new_sha ||
-      (
-        !reference.has_prefix("refs/heads/") &&
-        !reference.has_prefix("refs/tags/")
-      ) {
-      continue
-    }
-    guard @gitops.valid_commit_sha(old_sha) && @gitops.valid_commit_sha(new_sha) else {
-      raise @domain.BadRequest(message="invalid ref update")
-    }
+  for update in updates {
+    let reference = update.reference.full_name()
+    let (old_sha, new_sha) = update.change.object_ids()
     if phase == "prepared" {
       ignore(
         tx.execute(
