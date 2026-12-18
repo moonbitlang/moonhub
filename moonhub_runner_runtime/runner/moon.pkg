@@ -3,7 +3,6 @@ import {
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_runner_runtime/runner/platform",
   "hackwaly/moonhub_runner_protocol/pipeline/actions",
-  "moonbitlang/core/debug",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "moonbitlang/async",
   "moonbitlang/async/fs",

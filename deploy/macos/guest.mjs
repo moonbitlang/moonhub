@@ -110,6 +110,11 @@ export async function collectExecution(child, token, timeoutMs) {
   }
 }
 
+export function macGuestHealth(administrator, product_version) {
+  return { version: 1, os: 'macos', arch: 'arm64', clean: true,
+    runtime: 1, administrator, product_version };
+}
+
 async function main() {
   const { uid, gid, administrator } = await identity();
   if (process.argv[2] === 'health') {
@@ -127,8 +132,7 @@ async function main() {
         '0',
       );
     }
-    console.log(JSON.stringify({ version: 1, os: 'macos', arch: 'arm64', clean: true,
-      runtime: 1, administrator, product_version }));
+    console.log(JSON.stringify(macGuestHealth(administrator, product_version)));
     return;
   }
   assert.equal(process.argv[2], 'execute');

@@ -30,12 +30,7 @@ fn parse_runner_int64(value : String) -> Int64 raise RunnerError {
 }
 
 ///|
-#derive(Debug, ToJson)
-pub struct Report {
-  conclusion : String
-  reported : Bool
-  steps : Array[@protocol.StepState]
-}
+pub type Report = @protocol.RunnerCompletion
 
 ///|
 priv struct Runtime {

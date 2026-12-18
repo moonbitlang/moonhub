@@ -85,7 +85,7 @@ state.calls.push(args); save();
     if (state.mode === 'cancel') { setInterval(() => {}, 1000); return; }
     if (state.mode === 'run-failure') { process.exitCode = 125; return; }
     delete state.containers.cafebeef; save();
-    console.log(JSON.stringify({ reported: true, conclusion: 'success' })); return;
+    console.log(JSON.stringify({ reported: true, conclusion: 'success', steps: [] })); return;
   }
   throw new Error('unexpected Docker command ' + args.join(' '));
 })().catch(error => { console.error(error); process.exitCode = 1; });

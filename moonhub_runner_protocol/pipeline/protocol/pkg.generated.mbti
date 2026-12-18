@@ -353,6 +353,16 @@ pub(all) struct ReportRequest {
   report : JobReport
 }
 
+#derive(@debug.Debug, @json.ToJson)
+pub(all) struct RunnerCompletion {
+  conclusion : String
+  reported : Bool
+  steps : Array[StepState]
+}
+pub fn RunnerCompletion::to_json(Self) -> @json.Json
+pub fn RunnerCompletion::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for RunnerCompletion
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct RunnerError {
   code : String

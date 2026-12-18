@@ -1135,7 +1135,11 @@ async fn execute_assignment(
       }
     }
     if outcome == "lost" {
-      return { conclusion: outcome, reported: false, steps: runtime.steps, }
+      return @protocol.RunnerCompletion::{
+        conclusion: outcome,
+        reported: false,
+        steps: runtime.steps,
+      }
     }
     // Metadata/completion are safe to replay; scripts never are. Allow a short
     // final reporting window without keeping any execution processes alive.
@@ -1208,8 +1212,17 @@ async fn execute_assignment(
     }
     match state {
       Some(state) if state.state == "completed" =>
-        { conclusion: state.conclusion, reported: true, steps: runtime.steps, }
-      _ => { conclusion: outcome, reported: false, steps: runtime.steps, }
+        @protocol.RunnerCompletion::{
+          conclusion: state.conclusion,
+          reported: true,
+          steps: runtime.steps,
+        }
+      _ =>
+        @protocol.RunnerCompletion::{
+          conclusion: outcome,
+          reported: false,
+          steps: runtime.steps,
+        }
     }
   })
   if completed is None {

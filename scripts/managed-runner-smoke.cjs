@@ -93,7 +93,7 @@ else if (args[0] === 'ec2') {
   const assignment=JSON.parse(fs.readFileSync(manifestPath));
   if(assignment.environment) assert.ok(args.includes(assignment.environment.image),'task used another environment image');
   process.stdin.resume(); state.containerArgs = args; state.manifestPath = manifestPath; state.runs = (state.runs || 0) + 1;
-  result = JSON.stringify({reported:true,conclusion:'success'});
+  result = JSON.stringify({reported:true,conclusion:'success',steps:[]});
 } else if (args[0] === 'rm') {
   if (args.some(arg=>/^moonhub-pipeline-[0-9]+$/.test(arg)) && state.manifestPath && !fs.existsSync(state.manifestPath)) state.manifestRemovedBeforeContainer = true;
 } else if (args[0] === 'ps') result = '';

@@ -39,7 +39,7 @@ test(
         `
     const {spawn}=require('node:child_process');
     const descendant=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:['ignore',1,2]});
-    descendant.unref();console.log(JSON.stringify({reported:true,pid:descendant.pid}));
+    descendant.unref();console.log(JSON.stringify({reported:true,conclusion:'success',steps:[],pid:descendant.pid}));
   `,
       ],
       { stdio: ['pipe', 'pipe', 'pipe'] },

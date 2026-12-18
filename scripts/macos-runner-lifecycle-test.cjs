@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process');
 const { test } = require('node:test');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function scenario(failCleanup = false, remoteImage = false, stopIdle = false, asg = false) {
+    const { macGuestHealth } = await import('../deploy/macos/guest.mjs');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-tart-state-')),
       file = path.join(root, 'state.json');
     fs.writeFileSync(file, JSON.stringify({ vms: {}, prepared: 0, executions: 0, deleted: 0 }));
@@ -26,8 +27,8 @@ else if(args[0]==='set'){}
 else if(args[0]==='run'){if(asg&&(!args.includes('--net-softnet')||!args.includes('@host,169.254.0.0/16')))process.exit(2);state.vms[args[1]].running=true;state.vms[args[1]].pid=process.pid;save();setInterval(()=>{},1000);}
 else if(args[0]==='stop'){try{process.kill(state.vms[args[1]].pid,'SIGKILL')}catch{} state.vms[args[1]].running=false;save();}
 else if(args[0]==='delete'){if(${JSON.stringify(failCleanup)})process.exit(1);delete state.vms[args[1]];state.deleted++;save();}
-else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.prepared++;save();console.log(JSON.stringify({version:1,os:'macos',arch:'arm64',clean:true,runtime:1,administrator:asg,product_version:'15.7.7'}));}
-else if(args[0]==='exec'){let input='';process.stdin.on('data',b=>input+=b);process.stdin.on('end',()=>{const body=JSON.parse(input);if(!/^[a-f0-9]{64}$/.test(body.token)||body.administrator!==asg||Object.keys(body).some(key=>!['token','version','server','allow_http','administrator','assignment'].includes(key)))process.exit(2);const name=args[2];state.vms[name].used=true;state.executions++;save();console.log(JSON.stringify({reported:true,conclusion:'success'}));});}
+else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.prepared++;save();console.log(JSON.stringify(${JSON.stringify(macGuestHealth(asg, '15.7.7'))}));}
+else if(args[0]==='exec'){let input='';process.stdin.on('data',b=>input+=b);process.stdin.on('end',()=>{const body=JSON.parse(input);if(!/^[a-f0-9]{64}$/.test(body.token)||body.administrator!==asg||Object.keys(body).some(key=>!['token','version','server','allow_http','administrator','assignment'].includes(key)))process.exit(2);const name=args[2];state.vms[name].used=true;state.executions++;save();console.log(JSON.stringify({reported:true,conclusion:'success',steps:[]}));});}
 else process.exit(2);
 `,
       { mode: 0o700 },

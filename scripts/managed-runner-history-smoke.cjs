@@ -46,7 +46,7 @@ if (${JSON.stringify(mode)} === 'cleanup') {
 if (args[0] === 'volume' && args[1] === 'create') console.log(args.at(-1));
 if (args.includes('--probe-environment')) console.log(JSON.stringify({environment_protocol:1,
   architecture:'x64', os_release:'ID=debian\\nVERSION_ID=12'}));
-else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify({reported:true,conclusion:'success'}));}
+else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify({reported:true,conclusion:'success',steps:[]}));}
 `, {mode:0o755});
   const calls = () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
   const attempts = () => calls().filter(({args}) => args[0] === 'image' && history.some(p => p.environment.image === args.at(-1)));

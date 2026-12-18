@@ -184,11 +184,12 @@ async fn run_container(
             "pipeline provider: docker: \{diagnostic_text.replace_all(old=attempt_token, new="[REDACTED]").trim()}",
           )
         }
-        let report = @json.parse(output.trim()) catch {
-          (_ : @json.ParseError) => raise DockerFailure(code)
+        let report : @protocol.RunnerCompletion = @json.from_json(
+          @json.parse(output.trim()),
+        ) catch {
+          _ => raise DockerFailure(code)
         }
-        guard report is Object(fields) else { raise DockerFailure(code) }
-        let reported = fields.get("reported") is Some(True)
+        let reported = report.reported
         if !reported {
           // Keep provider logs generic: Docker diagnostics can contain user output.
           println("pipeline provider: runner returned an unconfirmed result")
