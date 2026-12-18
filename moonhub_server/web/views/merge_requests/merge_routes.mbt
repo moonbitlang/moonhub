@@ -1,4 +1,65 @@
 ///|
+priv struct MergeComparison {
+  actor : @domain.CurrentUser
+  scope : @repository.RepositoryScope
+  mr : @collaboration.MergeRequest
+  version : Int64
+  dir : String
+  comparison : @gitops.RevisionComparison
+}
+
+///|
+async fn[T] with_merge_comparison(
+  pool : @database.Database,
+  root : String,
+  req : @moonback.Request,
+  read : async (MergeComparison) -> T,
+) -> T {
+  let actor = @web_context.require_current_user(req)
+  let scope = @repository.repository_scope(
+    pool,
+    actor,
+    @web_context.repo_param(req),
+  )
+  let mr = @collaboration.require_merge_request(
+    pool,
+    scope,
+    @web_context.positive_resource_number(
+      @web_context.required_param(req, "number", "MR"),
+    ),
+  )
+  let revision = @collaboration.merge_revision(
+    pool,
+    mr,
+    version=@web_context.positive_resource_number(
+      req.query().get("version").unwrap_or(mr.version.to_string()),
+    ),
+  )
+  let (reader, dir) = @repository.open_repository_read(
+    pool,
+    root,
+    Some(actor),
+    scope,
+  )
+  defer reader.close()
+  let comparison = @gitops.revision_comparison(
+    dir,
+    revision,
+    req.query().get("commit").filter(s => !s.is_empty()),
+  )
+  let result = read({
+    actor,
+    scope,
+    mr,
+    version: revision.version,
+    dir,
+    comparison,
+  })
+  @repository.require_repository_read(pool, Some(actor), scope)
+  result
+}
+
+///|
 #derive(ToJson)
 priv struct MergeManifest {
   manifest : @gitops.DiffManifest
@@ -22,55 +83,25 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
   let diff_executor = ctx.require(@web_context.diff_executor_key)
   let diff_enabled = ctx.require(@web_context.diff_enabled_key)
   let workspace_comparison = async fn(req : @moonback.Request) {
-    let actor = @web_context.require_current_user(req)
-    let scope = @repository.repository_scope(
-      pool,
-      actor,
-      @web_context.repo_param(req),
-    )
-    let mr = @collaboration.require_merge_request(
-      pool,
-      scope,
-      @web_context.positive_resource_number(
-        @web_context.required_param(req, "number", "MR"),
-      ),
-    )
-    let revision = @collaboration.merge_revision(
-      pool,
-      mr,
-      version=@web_context.positive_resource_number(
-        req.query().get("version").unwrap_or(mr.version.to_string()),
-      ),
-    )
-    let (reader, dir) = @repository.open_repository_read(
-      pool,
-      root,
-      Some(actor),
-      scope,
-    )
-    defer reader.close()
-    let comparison = @gitops.revision_comparison(
-      dir,
-      revision,
-      req.query().get("commit").filter(s => !s.is_empty()),
-    )
-    if req.query().get("retry_stats") == Some("true") {
-      ignore(
-        diff_executor.retry_unavailable_statistics(
-          dir,
-          comparison.base_sha,
-          comparison.head_sha,
-        ),
+    with_merge_comparison(pool, root, req, ctx => {
+      let { actor, scope, mr, version, dir, comparison, } = ctx
+      if req.query().get("retry_stats") == Some("true") {
+        ignore(
+          diff_executor.retry_unavailable_statistics(
+            dir,
+            comparison.base_sha,
+            comparison.head_sha,
+          ),
+        )
+      }
+      let manifest = diff_executor.manifest(
+        dir,
+        comparison.base_sha,
+        comparison.head_sha,
+        page=@web_context.diff_page(req),
       )
-    }
-    let manifest = diff_executor.manifest(
-      dir,
-      comparison.base_sha,
-      comparison.head_sha,
-      page=@web_context.diff_page(req),
-    )
-    @repository.require_repository_read(pool, Some(actor), scope)
-    (actor, scope, mr, revision.version, manifest)
+      (actor, scope, mr, version, manifest)
+    })
   }
   ctx.get("/:owner/:repo/merge-requests/:number/diff/files", async fn(
     req,
@@ -273,48 +304,17 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     }
   })
   ctx.get("/:owner/:repo/merge-requests/:number/diff", async fn(req, res) {
-    let actor = @web_context.require_current_user(req)
-    let scope = @repository.repository_scope(
-      pool,
-      actor,
-      @web_context.repo_param(req),
-    )
-    let mr = @collaboration.require_merge_request(
-      pool,
-      scope,
-      @web_context.positive_resource_number(
-        @web_context.required_param(req, "number", "MR"),
-      ),
-    )
-    let revision = @collaboration.merge_revision(
-      pool,
-      mr,
-      version=@web_context.positive_resource_number(
-        req.query().get("version").unwrap_or(mr.version.to_string()),
-      ),
-    )
-    let (reader, dir) = @repository.open_repository_read(
-      pool,
-      root,
-      Some(actor),
-      scope,
-    )
-    defer reader.close()
-    let comparison = @gitops.revision_comparison(
-      dir,
-      revision,
-      req.query().get("commit").filter(s => !s.is_empty()),
-    )
-    let result = diff_executor.structured(
-      dir,
-      comparison.base_sha,
-      comparison.head_sha,
-      @web_context.structured_diff_options(req),
-      page=@web_context.diff_page(req),
-      file_id=req.query().get("file_id").unwrap_or(""),
-    )
-    @repository.require_repository_read(pool, Some(actor), scope)
-    reader.close()
+    let result = with_merge_comparison(pool, root, req, ctx => {
+      let { dir, comparison, .. } = ctx
+      diff_executor.structured(
+        dir,
+        comparison.base_sha,
+        comparison.head_sha,
+        @web_context.structured_diff_options(req),
+        page=@web_context.diff_page(req),
+        file_id=req.query().get("file_id").unwrap_or(""),
+      )
+    })
     res.send_json(result, headers={ "Cache-Control": "no-store" })
   })
   ctx.get("/:owner/:repo/merge-requests", async fn(req, res) {

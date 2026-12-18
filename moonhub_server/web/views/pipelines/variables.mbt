@@ -97,32 +97,57 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
       guard version is Some(version) else {
         raise @domain.BadRequest(message="Invalid variable version.")
       }
-      let _ = @runtime.save_variable(
-        pool,
-        actor,
-        scope.repo,
-        name,
-        value,
-        version,
-      ) catch {
-        @domain.BadRequest(message~) | @runtime.Conflict(message) => {
-          res.send_html(
-            render_variable_form(
-              assets,
-              actor,
-              scope.repo,
-              @web_context.request_form_token(req, csrf_scope),
-              name,
-              value,
-              version,
-              Some(message),
-            ),
-            status=400,
-            headers=@web_context.private_page_headers(),
-          )
-          return
-        }
+      let failure = try {
+        let _ = @runtime.save_variable(
+          pool,
+          actor,
+          scope.repo,
+          name,
+          value,
+          version,
+        )
+        None
+      } catch {
+        @domain.BadRequest(message~) => Some(FormFailure::Invalid(message))
+        @runtime.Conflict(message) => Some(FormFailure::Stale(message))
         err => raise err
+      }
+      if failure is Some(failure) {
+        respond_form_error(req, res, csrf_scope, failure, (
+          csrf,
+          message,
+          reload,
+        ) => {
+          let (name, value, version) = if reload {
+            let rows = @runtime.list_variables(pool, actor, scope.repo)
+            guard rows.iter().find_first(row => row.name == name.to_upper())
+              is Some(current) else {
+              return render_variables(
+                assets,
+                actor,
+                scope.repo,
+                rows,
+                true,
+                false,
+                error=Some(message),
+              )
+            }
+            (current.name, current.value, current.version)
+          } else {
+            (name, value, version)
+          }
+          render_variable_form(
+            assets,
+            actor,
+            scope.repo,
+            csrf,
+            name,
+            value,
+            version,
+            Some(message),
+          )
+        })
+        return
       }
       res.send_void(
         status=303,

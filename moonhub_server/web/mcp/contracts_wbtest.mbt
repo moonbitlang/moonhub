@@ -2,7 +2,10 @@
 test "all tools publish argument and success schemas" {
   let catalog = tool_catalog()
   assert_eq(catalog.length(), 50)
+  let seen : Map[String, Bool] = Map([])
   for tool in catalog {
+    assert_false(seen.contains(tool.call.name()))
+    seen[tool.call.name()] = true
     guard ToJson::to_json(tool.definition())
       is {
         "inputSchema": {
@@ -13,7 +16,7 @@ test "all tools publish argument and success schemas" {
         },
         ..
       } else {
-      fail(tool.name)
+      fail(tool.call.name())
     }
     assert_eq(
       required.length(),
@@ -26,7 +29,7 @@ test "all tools publish argument and success schemas" {
     }
     guard ToJson::to_json(tool.output_schema())
       is { "anyOf": Array(variants), .. } else {
-      fail(tool.name)
+      fail(tool.call.name())
     }
     assert_true(variants.length() >= 2)
   }
@@ -163,17 +166,19 @@ test "all 50 output schemas accept encoded responses, alternative branches and t
   })
   for tool in tool_catalog() {
     let schema = ToJson::to_json(tool.output_schema())
-    guard schema is { "anyOf": Array(variants), .. } else { fail(tool.name) }
+    guard schema is { "anyOf": Array(variants), .. } else {
+      fail(tool.call.name())
+    }
     assert_eq(variants.length(), tool.outputs.length() + 1)
     for i, output in tool.outputs {
       let example = output.encoded_example()
-      guard conforms(variants[i], example) else { fail(tool.name) }
-      guard example is Object(fields) else { fail(tool.name) }
+      guard conforms(variants[i], example) else { fail(tool.call.name()) }
+      guard example is Object(fields) else { fail(tool.call.name()) }
       for key, _ in fields {
         let missing = fields.copy()
         missing.remove(key)
         guard !conforms(variants[i], Json::object(missing)) else {
-          fail(tool.name + " missing " + key)
+          fail(tool.call.name() + " missing " + key)
         }
       }
     }
@@ -182,8 +187,8 @@ test "all 50 output schemas accept encoded responses, alternative branches and t
       conforms(schema, { "error": { "message": "missing status and code" } }),
     )
     assert_false(conforms(schema, { "items": [false], "has_more": false }))
-    if tool.name == "moonhub_watch_run" ||
-      tool.name == "moonhub_wait_merge_request_checks" {
+    if tool.call.name() == "moonhub_watch_run" ||
+      tool.call.name() == "moonhub_wait_merge_request_checks" {
       assert_false(conforms(schema, { "status": "blocked", "result": null }))
       assert_true(conforms(schema, { "status": "timed_out", "result": null }))
     }
@@ -232,7 +237,7 @@ test "numeric discovery constraints survive descriptions and match operation-spe
     ] {
     let tool = tool_catalog()
       .iter()
-      .find_first(t => t.name == "moonhub_" + name)
+      .find_first(t => t.call.name() == "moonhub_" + name)
       .unwrap()
     guard ToJson::to_json(tool.definition())
       is { "inputSchema": { "properties": Object(props), .. }, .. } &&
@@ -264,7 +269,7 @@ test "numeric discovery constraints survive descriptions and match operation-spe
 test "branch policy selectors and queue options have closed shapes" {
   let tool = tool_catalog()
     .iter()
-    .find_first(t => t.name == "moonhub_set_branch_protection")
+    .find_first(t => t.call.name() == "moonhub_set_branch_protection")
     .unwrap()
   let args : Map[String, Json] = {
     "repository": "alice/demo",
@@ -332,7 +337,7 @@ test "operation specific enums reject invalid values without echoing them" {
     ] {
     let tool = tool_catalog()
       .iter()
-      .find_first(t => t.name == "moonhub_" + name)
+      .find_first(t => t.call.name() == "moonhub_" + name)
       .unwrap()
     guard ToJson::to_json(tool.definition())
       is { "inputSchema": { "properties": Object(props), .. }, .. } &&

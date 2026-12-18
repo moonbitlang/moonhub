@@ -97,38 +97,67 @@ pub let repository_secrets_module : @moonback.Module = Module(ctx => {
       guard version is Some(version) else {
         raise @domain.BadRequest(message="Invalid secret version.")
       }
-      let _ = @runtime.save_secret(
-        pool,
-        root,
-        actor,
-        scope,
-        name,
-        form.get("value").filter(value => !value.is_empty()),
-        branch,
-        workflow,
-        version,
-      ) catch {
-        @domain.BadRequest(message~) | @runtime.Conflict(message) => {
-          res.send_html(
-            render_secret_form(
-              assets,
-              actor,
-              scope.repo,
-              @web_context.request_form_token(req, csrf_scope),
-              name,
-              branch,
-              workflow,
-              version,
-              Some(
-                message + " Re-enter the secret value if you were replacing it.",
-              ),
-            ),
-            status=400,
-            headers=@web_context.private_page_headers(),
-          )
-          return
-        }
+      let failure = try {
+        let _ = @runtime.save_secret(
+          pool,
+          root,
+          actor,
+          scope,
+          name,
+          form.get("value").filter(value => !value.is_empty()),
+          branch,
+          workflow,
+          version,
+        )
+        None
+      } catch {
+        @domain.BadRequest(message~) => Some(FormFailure::Invalid(message))
+        @runtime.Conflict(message) => Some(FormFailure::Stale(message))
         err => raise err
+      }
+      if failure is Some(failure) {
+        respond_form_error(req, res, csrf_scope, failure, (
+          csrf,
+          message,
+          reload,
+        ) => {
+          let (name, branch, workflow, version) = if reload {
+            let rows = @runtime.list_secrets(pool, actor, scope.repo)
+            guard rows.iter().find_first(row => row.name == name.to_upper())
+              is Some(current) else {
+              return render_secrets(
+                assets,
+                actor,
+                scope.repo,
+                rows,
+                false,
+                error=Some(message),
+              )
+            }
+            (
+              current.name,
+              current.branch,
+              current.workflow_path,
+              current.version,
+            )
+          } else {
+            (name, branch, workflow, version)
+          }
+          render_secret_form(
+            assets,
+            actor,
+            scope.repo,
+            csrf,
+            name,
+            branch,
+            workflow,
+            version,
+            Some(
+              message + " Re-enter the secret value if you were replacing it.",
+            ),
+          )
+        })
+        return
       }
       res.send_void(
         status=303,

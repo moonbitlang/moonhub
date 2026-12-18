@@ -453,7 +453,8 @@ fn decode_request(
           None,
         )
       }
-      guard catalog.iter().find_first(tool => tool.name == name) is Some(tool) else {
+      guard catalog.iter().find_first(tool => tool.call.name() == name)
+        is Some(tool) else {
         raise ProtocolError(400, -32602, "Unknown tool", None)
       }
       let args = match params.get("arguments") {
@@ -638,7 +639,6 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                   cache_scope: "private",
                 })
               Call(tool, args) => {
-                let name = tool.name
                 // Authentication/scope is deliberately outside the tool-error catch.
                 let actor = @identity.authenticate_access_token(
                   pool,
@@ -654,7 +654,7 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                     diff_executor,
                     addresses,
                     actor,
-                    name,
+                    tool.call,
                     decoded,
                     token~,
                   )

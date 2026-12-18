@@ -151,26 +151,11 @@ let provider_config_module : @moonback.Module = Module(ctx => {
     let form = @web_context.protected_form(req, "pipeline-providers")
     let target = form.get("profile_id").unwrap_or("new")
     let revision = @protocol.parse_decimal(form.get("revision").unwrap_or(""))
-    if revision is Some(_) &&
-      revision != @protocol.parse_decimal(control.snapshot.config_revision) {
-      res.send_html(
-        render_provider_config(
-          assets,
-          actor,
-          control,
-          @web_context.request_form_token(req, "pipeline-providers"),
-          control.snapshot.config,
-          None,
-          environment_values=form,
-          environment_target=target,
-          environment_error=Some("Configuration changed. Reload before saving."),
-        ),
-        status=409,
-        headers=@web_context.private_page_headers(),
-      )
-      return
-    }
-    try {
+    let failure = try {
+      if revision is Some(_) &&
+        revision != @protocol.parse_decimal(control.snapshot.config_revision) {
+        raise @runtime.Conflict("Configuration changed. Reload before saving.")
+      }
       guard revision is Some(revision) else {
         raise @domain.BadRequest(
           message="Missing configuration revision. Reload before saving.",
@@ -200,44 +185,36 @@ let provider_config_module : @moonback.Module = Module(ctx => {
           .map(profile => Some(profile.id))
         },
       )
+      None
     } catch {
-      @runtime.Conflict(message) => {
-        res.send_html(
-          render_provider_config(
-            assets,
-            actor,
-            control,
-            @web_context.request_form_token(req, "pipeline-providers"),
-            control.snapshot.config,
-            None,
-            environment_values=form,
-            environment_target=target,
-            environment_error=Some(message),
-          ),
-          status=409,
-          headers=@web_context.private_page_headers(),
+      @runtime.Conflict(message) => Some(FormFailure::Stale(message))
+      @domain.BadRequest(message~) => Some(FormFailure::Invalid(message))
+      err => raise err
+    }
+    if failure is Some(failure) {
+      respond_form_error(req, res, "pipeline-providers", failure, (
+        csrf,
+        message,
+        reload,
+      ) => {
+        let current = if reload {
+          coordinator.provider_control(actor, id)
+        } else {
+          control
+        }
+        render_provider_config(
+          assets,
+          actor,
+          current,
+          csrf,
+          current.snapshot.config,
+          None,
+          environment_values=if reload { Map([]) } else { form },
+          environment_target=target,
+          environment_error=Some(message),
         )
-        return
-      }
-      @domain.BadRequest(message~) => {
-        res.send_html(
-          render_provider_config(
-            assets,
-            actor,
-            control,
-            @web_context.request_form_token(req, "pipeline-providers"),
-            control.snapshot.config,
-            None,
-            environment_values=form,
-            environment_target=target,
-            environment_error=Some(message),
-          ),
-          status=400,
-          headers=@web_context.private_page_headers(),
-        )
-        return
-      }
-      error => raise error
+      })
+      return
     }
     res.send_void(
       status=303,
@@ -263,45 +240,44 @@ let provider_config_module : @moonback.Module = Module(ctx => {
     for field in control.snapshot.schema {
       values[field.name] = form.get("config_" + field.name).unwrap_or("")
     }
-    try {
+    let failure = try {
       guard revision is Some(revision) else {
         raise @domain.BadRequest(
           message="Missing configuration revision. Reload before saving.",
         )
       }
       coordinator.save_provider_config(actor, id, revision, values)
+      None
     } catch {
-      @runtime.Conflict(message) => {
-        res.send_html(
-          render_provider_config(
-            assets,
-            actor,
-            control,
-            @web_context.request_form_token(req, "pipeline-providers"),
-            control.snapshot.config,
-            Some(message),
-          ),
-          status=409,
-          headers=@web_context.private_page_headers(),
-        )
-        return
-      }
-      @domain.BadRequest(message~) => {
-        res.send_html(
-          render_provider_config(
-            assets,
-            actor,
-            control,
-            @web_context.request_form_token(req, "pipeline-providers"),
-            values,
-            Some(message),
-          ),
-          status=400,
-          headers=@web_context.private_page_headers(),
-        )
-        return
-      }
+      @runtime.Conflict(message) => Some(FormFailure::Stale(message))
+      @domain.BadRequest(message~) => Some(FormFailure::Invalid(message))
       err => raise err
+    }
+    if failure is Some(failure) {
+      respond_form_error(req, res, "pipeline-providers", failure, (
+        csrf,
+        message,
+        reload,
+      ) => {
+        let current = if reload {
+          coordinator.provider_control(actor, id)
+        } else {
+          control
+        }
+        render_provider_config(
+          assets,
+          actor,
+          current,
+          csrf,
+          if reload {
+            current.snapshot.config
+          } else {
+            values
+          },
+          Some(message),
+        )
+      })
+      return
     }
     res.send_void(
       status=303,

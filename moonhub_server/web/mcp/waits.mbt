@@ -4,7 +4,7 @@ async fn wait_for_tool(
   token : String,
   scope : @repository.RepositoryScope,
   id : Int64,
-  name : String,
+  action : RepositoryCall,
   numbers : Map[String, Int64],
 ) -> &ToJson {
   let seconds = numbers.get("timeout").unwrap_or(25L)
@@ -15,7 +15,7 @@ async fn wait_for_tool(
     while true {
       let actor = @identity.authenticate_access_token(pool, token, "read")
       @repository.require_repository_read(pool, Some(actor), scope)
-      let status = if name == "moonhub_wait_merge_request_checks" {
+      let status = if action is WaitMergeRequestChecks {
         let (version, checks, readiness) = @collaboration.observe_merge_checks(
           pool, actor, scope, id,
         )
@@ -60,7 +60,7 @@ async fn wait_for_tool(
   let actor = @identity.authenticate_access_token(pool, token, "read")
   @repository.require_repository_read(pool, Some(actor), scope)
   let status = completed.unwrap_or("timed_out")
-  if name == "moonhub_wait_merge_request_checks" {
+  if action is WaitMergeRequestChecks {
     return @v1.WaitResult::{ status, result: Nullable(checks_result), }
   }
   @v1.WaitResult::{ status, result: Nullable(run_result), }
