@@ -1,4 +1,34 @@
 ///|
+/// Positional encodings are persisted as hashes. Keep their order stable.
+priv enum DiffIdentity {
+  File(String, String, String, String, String, String)
+  RawFile(String, String, String, String, String, String)
+  Comparison(String, String, String, GitObjectMode)
+  ManifestKey(String)
+  DocumentKey(String, String, @diff_protocol.Options)
+}
+
+///|
+impl ToJson for DiffIdentity with fn to_json(self) {
+  match self {
+    File(old, new, om, nm, ob, nb) => [old, new, om, nm, ob, nb]
+    RawFile(old, new, om, nm, ob, nb) =>
+      ["raw-path-bytes", old, new, om, nm, ob, nb]
+    Comparison(dir, base, head, RespectReplacements) => [dir, base, head]
+    Comparison(dir, base, head, RawObjects) => [dir, base, head, "raw-objects"]
+    ManifestKey(comparison) => [@diff_protocol.protocol_version, comparison]
+    DocumentKey(comparison, file, options) =>
+      [
+        @diff_protocol.protocol_version,
+        @diff_protocol.engine_version,
+        comparison,
+        file,
+        options.to_json(),
+      ]
+  }
+}
+
+///|
 pub type DiffFile = @diff_protocol.DiffFile
 
 ///|
@@ -11,8 +41,10 @@ pub type DiffManifest = @diff_protocol.DiffManifest
 pub type FileDiff = @diff_protocol.FileDiff
 
 ///|
-fn diff_identity(value : Json) -> String {
-  @crypto.bytes_to_hex_string(@crypto.sha256(@utf8.encode(value.stringify())))
+fn diff_identity(value : DiffIdentity) -> String {
+  @crypto.bytes_to_hex_string(
+    @crypto.sha256(@utf8.encode(ToJson::to_json(value).stringify())),
+  )
 }
 
 ///|
@@ -96,13 +128,9 @@ pub async fn DiffExecutor::file(
   } else {
     options
   }
-  let document_id = diff_identity([
-    @diff_protocol.protocol_version,
-    @diff_protocol.engine_version,
-    manifest.comparison_id,
-    file.id,
-    options.to_json(),
-  ])
+  let document_id = diff_identity(
+    DocumentKey(manifest.comparison_id, file.id, options),
+  )
   let (document, error) = if file.path_error is Some(message) {
     (None, Some(message))
   } else {

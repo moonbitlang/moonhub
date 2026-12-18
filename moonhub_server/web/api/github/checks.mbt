@@ -1,4 +1,37 @@
 ///|
+#derive(ToJson)
+priv struct CheckWriter {
+  user_id : Double
+  attempt_id : Double
+  run_record_id : Double
+}
+
+///|
+priv struct CheckDetails(@runtime.CheckOutput?)
+
+///|
+impl ToJson for CheckDetails with fn to_json(self) {
+  match self.0 {
+    Some(output) => ToJson::to_json(output)
+    None => {}
+  }
+}
+
+///|
+#derive(ToJson)
+priv struct CheckResponse {
+  id : Double
+  name : String
+  head_sha : String
+  status : String
+  conclusion : @v1.Nullable[String]
+  output : CheckDetails
+  writer : CheckWriter
+  created_at : String
+  updated_at : String
+}
+
+///|
 fn check_write(fields : Map[String, Json]) -> @runtime.CheckRunWrite raise {
   let optional_string : (Map[String, Json], String) -> String? raise = (
     values,
@@ -37,28 +70,20 @@ fn check_write(fields : Map[String, Json]) -> @runtime.CheckRunWrite raise {
 }
 
 ///|
-fn check_json(check : @runtime.CheckRun) -> Json {
-  let output : Map[String, Json] = Map([])
-  if check.output is Some(value) {
-    output["title"] = Json::string(value.title)
-    output["summary"] = Json::string(value.summary)
-    if value.text is Some(text) {
-      output["text"] = Json::string(text)
-    }
-  }
-  {
-    "id": check.id.to_double(),
-    "name": check.name,
-    "head_sha": check.head_sha,
-    "status": check.status,
-    "conclusion": check.conclusion.map(Json::string).unwrap_or(Json::null()),
-    "output": Json::object(output),
-    "writer": {
-      "user_id": check.writer_id.to_double(),
-      "attempt_id": check.attempt_id.to_double(),
-      "run_record_id": check.run_id.to_double(),
+fn check_json(check : @runtime.CheckRun) -> CheckResponse {
+  CheckResponse::{
+    id: check.id.to_double(),
+    name: check.name,
+    head_sha: check.head_sha,
+    status: check.status,
+    conclusion: @v1.Nullable(check.conclusion),
+    output: CheckDetails(check.output),
+    writer: CheckWriter::{
+      user_id: check.writer_id.to_double(),
+      attempt_id: check.attempt_id.to_double(),
+      run_record_id: check.run_id.to_double(),
     },
-    "created_at": check.created_at,
-    "updated_at": check.updated_at,
+    created_at: check.created_at,
+    updated_at: check.updated_at,
   }
 }

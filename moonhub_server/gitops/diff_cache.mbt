@@ -1,4 +1,25 @@
 ///|
+#derive(ToJson)
+priv struct DiffObservation {
+  event : String
+  phase : String
+  cache : String?
+  coalesced : Bool?
+  queue_ms : String?
+  execution_ms : String?
+  input_bytes_total : String?
+  output_bytes_total : String?
+  termination : String?
+  cache_entries : Int32
+  cache_bytes : String
+  cache_limit_bytes : String
+  cache_evictions_total : String
+  cache_skips_total : String
+  cache_hits_total : Int32
+  coalesced_requests_total : String
+}
+
+///|
 priv enum DiffCacheValue {
   Manifest(FullManifest)
   Summary(DiffSummary)
@@ -90,16 +111,33 @@ fn DiffExecutor::shrink_cache(self : DiffExecutor) -> Unit {
 ///|
 fn DiffExecutor::observe_diff(
   self : DiffExecutor,
-  fields : Map[String, Json],
+  phase : String,
+  cache? : String,
+  coalesced? : Bool,
+  queue_ms? : String,
+  execution_ms? : String,
+  termination? : String,
 ) -> Unit {
-  fields["cache_entries"] = Json(self.cache.length())
-  fields["cache_bytes"] = Json(self.cache_bytes.to_string())
-  fields["cache_limit_bytes"] = Json(self.cache_limit_bytes.to_string())
-  fields["cache_evictions_total"] = Json(self.cache_evictions.to_string())
-  fields["cache_skips_total"] = Json(self.cache_skips.to_string())
-  fields["cache_hits_total"] = Json(self.cache_hits)
-  fields["coalesced_requests_total"] = Json(self.coalesced_requests.to_string())
-  (self.observe)(Json(fields))
+  (self.observe)(
+    ToJson::to_json(DiffObservation::{
+      event: "diff",
+      phase,
+      cache,
+      coalesced,
+      queue_ms,
+      execution_ms,
+      termination,
+      input_bytes_total: termination.map(_ => self.input_bytes.to_string()),
+      output_bytes_total: termination.map(_ => self.output_bytes.to_string()),
+      cache_entries: self.cache.length(),
+      cache_bytes: self.cache_bytes.to_string(),
+      cache_limit_bytes: self.cache_limit_bytes.to_string(),
+      cache_evictions_total: self.cache_evictions.to_string(),
+      cache_skips_total: self.cache_skips.to_string(),
+      cache_hits_total: self.cache_hits,
+      coalesced_requests_total: self.coalesced_requests.to_string(),
+    }),
+  )
 }
 
 ///|
@@ -113,7 +151,7 @@ fn DiffExecutor::cached(
   guard self.cache.remove_and_get(key) is Some(entry) else { return None }
   self.cache[key] = entry
   self.cache_hits += 1
-  self.observe_diff({ "event": "diff", "phase": phase, "cache": "hit" })
+  self.observe_diff(phase, cache="hit")
   Some(entry.0)
 }
 

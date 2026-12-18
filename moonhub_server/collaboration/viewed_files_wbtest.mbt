@@ -45,17 +45,9 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
     set(alice, false)
     set(alice, false)
     let progress = merge_file_progress(pool, scope, bob, mr, manifest)
-    assert_true(
-      progress is Object(entries) &&
-      entries[file.id] is Object(fields) &&
-      fields["viewed"] == Json::boolean(true),
-    )
+    assert_true(progress[file.id].viewed == true)
     let alice_progress = merge_file_progress(pool, scope, alice, mr, manifest)
-    assert_true(
-      alice_progress is Object(entries) &&
-      entries[file.id] is Object(fields) &&
-      fields["viewed"] == Json::boolean(false),
-    )
+    assert_true(alice_progress[file.id].viewed == false)
     set(alice, true)
     ignore(
       @test_support.merge_test_commit(
@@ -73,11 +65,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
     assert_eq(unchanged.old_blob, file.old_blob)
     assert_eq(unchanged.new_blob, file.new_blob)
     let next_progress = merge_file_progress(pool, scope, alice, latest, next)
-    assert_true(
-      next_progress is Object(entries) &&
-      entries[file.id] is Object(fields) &&
-      fields["viewed"] == Json::boolean(true),
-    )
+    assert_true(next_progress[file.id].viewed == true)
     // A changed content identity has no inherited progress, even at the same path.
     let readme = next.files
       .iter()
@@ -108,11 +96,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
     let changed_progress = merge_file_progress(
       pool, scope, alice, changed, changed_manifest,
     )
-    assert_true(
-      changed_progress is Object(entries) &&
-      entries[changed_readme.id] is Object(fields) &&
-      fields["viewed"] == Json::boolean(false),
-    )
+    assert_true(changed_progress[changed_readme.id].viewed == false)
     pool.with_client(client => {
       ignore(
         client.execute("DELETE FROM merge_request WHERE id=?", params=[mr.id]),

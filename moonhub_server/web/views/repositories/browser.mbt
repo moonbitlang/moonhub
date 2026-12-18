@@ -1,4 +1,10 @@
 ///|
+#derive(ToJson)
+priv struct BrowseManifest {
+  manifest : @gitops.DiffManifest
+}
+
+///|
 pub let index_module : @moonback.Module = Module(ctx => {
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let access = ctx.require(@web_context.browser_access_key)
@@ -160,7 +166,9 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
           )
         } else {
           res.send_json(
-            { "error": { "code": code, "message": message } },
+            ToJson::to_json(@v1.ErrorResponse::{
+              error: @v1.ApiError::{ code, message, },
+            }),
             status~,
             headers~,
           )
@@ -282,7 +290,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       object_mode=RawObjects,
     )
     check_scope(req, scope)
-    res.send_json({ "manifest": manifest.to_json() }, headers={
+    res.send_json(ToJson::to_json(BrowseManifest::{ manifest, }), headers={
       "Cache-Control": "no-store",
     })
   })

@@ -88,7 +88,7 @@ pub async fn merge_discussion_replies_after(@database.Database, @repository.Repo
 
 pub async fn merge_file_discussions(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @protocol.DiffManifest, @protocol.DiffFile, after? : Int64) -> Array[MergeDiscussion]
 
-pub async fn merge_file_progress(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @protocol.DiffManifest) -> @json.Json
+pub async fn merge_file_progress(@database.Database, @repository.RepositoryScope, @domain.CurrentUser, MergeRequest, @protocol.DiffManifest) -> Map[String, FileProgress]
 
 pub async fn merge_list_metadata(@database.Database, @repository.RepositoryScope, Array[MergeRequest]) -> Map[Int64, MergeListMeta]
 
@@ -179,6 +179,12 @@ pub struct BranchRule {
   allow_self_approval : Bool
   checks : Array[String]
   merge_queue : MergeQueuePolicy?
+}
+
+#derive(@json.ToJson)
+pub(all) struct FileProgress {
+  viewed : Bool
+  discussions : Int64
 }
 
 pub struct InboxGroup {

@@ -1,4 +1,53 @@
 ///|
+#derive(ToJson(fields(reference(rename="ref"))))
+priv struct PullBranch {
+  reference : String
+}
+
+///|
+#derive(ToJson)
+priv struct PullResponse {
+  number : Double
+  title : String
+  body : String
+  state : String
+  draft : Bool
+  head : PullBranch
+  base : PullBranch
+}
+
+///|
+#derive(ToJson)
+priv struct CheckPage {
+  total_count : Double
+  check_runs : Array[CheckResponse]
+}
+
+///|
+#derive(ToJson)
+priv struct JobResponse {
+  id : Double
+  run_id : Double
+  name : String
+  status : String
+  conclusion : @v1.Nullable[String]
+}
+
+///|
+#derive(ToJson)
+priv struct JobPage {
+  total_count : Double
+  jobs : Array[JobResponse]
+}
+
+///|
+#derive(ToJson)
+priv struct ArtifactPage {
+  total_count : Double
+  artifacts : Array[ArtifactResponse]
+}
+
+///|
 let job_actions_api_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
@@ -41,15 +90,15 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
         expected=mr.edit_version,
       )
       let current = @collaboration.require_merge_request(pool, scope, mr.number)
-      {
-        "number": current.number.to_double(),
-        "title": current.title,
-        "body": current.description,
-        "state": current.status,
-        "draft": current.draft,
-        "head": { "ref": current.source },
-        "base": { "ref": current.target },
-      }
+      ToJson::to_json(PullResponse::{
+        number: current.number.to_double(),
+        title: current.title,
+        body: current.description,
+        state: current.status,
+        draft: current.draft,
+        head: PullBranch::{ reference: current.source, },
+        base: PullBranch::{ reference: current.target, },
+      })
     }),
   )
   for update in [false, true] {
@@ -72,9 +121,11 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
           None
         },
       )
-      res.send_json(check_json(result), status=if update { 200 } else { 201 }, headers={
-        "Cache-Control": "no-store",
-      })
+      res.send_json(
+        ToJson::to_json(check_json(result)),
+        status=if update { 200 } else { 201 },
+        headers={ "Cache-Control": "no-store" },
+      )
     })
     if update {
       ctx.add_route(Patch, "/repos/:owner/:repo/check-runs/:id", handler)
@@ -100,10 +151,10 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
         page=@common.page(req),
         per_page=@common.number(req.query().get("per_page").unwrap_or("30")),
       )
-      {
-        "total_count": result.total_count.to_double(),
-        "check_runs": result.check_runs.map(check_json),
-      }
+      ToJson::to_json(CheckPage::{
+        total_count: result.total_count.to_double(),
+        check_runs: result.check_runs.map(check_json),
+      })
     }),
   )
   ctx.get(
@@ -137,21 +188,16 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
         headers["Link"] = "<\{base}/actions/runs/\{id}/jobs?page=\{page + 1}&per_page=\{per_page}>; rel=\"next\""
       }
       res.send_json(
-        {
-          "total_count": count.to_double(),
-          "jobs": jobs.map(job => {
-            (
-              {
-                "id": job.id.to_double(),
-                "run_id": id.to_double(),
-                "name": job.name,
-                "status": job.status,
-                "conclusion": job.conclusion
-                .map(Json::string)
-                .unwrap_or(Json::null()),
-              } : Json)
+        ToJson::to_json(JobPage::{
+          total_count: count.to_double(),
+          jobs: jobs.map(job => JobResponse::{
+            id: job.id.to_double(),
+            run_id: id.to_double(),
+            name: job.name,
+            status: job.status,
+            conclusion: @v1.Nullable(job.conclusion),
           }),
-        },
+        }),
         headers~,
       )
     }),
@@ -172,10 +218,10 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
         page=@common.page(req),
         per_page=@common.number(req.query().get("per_page").unwrap_or("30")),
       )
-      {
-        "total_count": result.total_count.to_double(),
-        "artifacts": result.artifacts.map(item => artifact_json(item, base)),
-      }
+      ToJson::to_json(ArtifactPage::{
+        total_count: result.total_count.to_double(),
+        artifacts: result.artifacts.map(item => artifact_json(item, base)),
+      })
     }),
   )
   ctx.get(

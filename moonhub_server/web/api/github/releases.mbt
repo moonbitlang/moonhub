@@ -1,4 +1,35 @@
 ///|
+#derive(ToJson)
+priv struct GithubError {
+  message : String
+}
+
+///|
+#derive(ToJson(fields(database_id(rename="databaseId"), is_draft(rename="isDraft"))))
+priv struct ReleaseNode {
+  database_id : Double
+  is_draft : Bool
+}
+
+///|
+#derive(ToJson)
+priv struct RepositoryNode {
+  release : @v1.Nullable[ReleaseNode]
+}
+
+///|
+#derive(ToJson)
+priv struct QueryData {
+  repository : RepositoryNode
+}
+
+///|
+#derive(ToJson)
+priv struct QueryResponse {
+  data : QueryData
+}
+
+///|
 fn release_token(req : @moonback.Request) -> String? raise {
   @common.authorization_token(
     req,
@@ -206,7 +237,7 @@ fn release_handler(
       @releases.Conflict(message) | @runtime.Conflict(message) => (409, message)
       _ => (500, @domain.internal_error_message)
     }
-    (status, { "message": message })
+    (status, ToJson::to_json(GithubError::{ message, }))
   })
 }
 
@@ -584,14 +615,19 @@ pub let release_graphql_module : @moonback.Module = Module(ctx => {
       let access = release_access(pool, coordinator, req, repo)
       let result = try {
         let r = service.by_tag(access, @common.field(variables, "tagName"))
-        ({ "databaseId": r.id.to_double(), "isDraft": r.draft } : Json)
+        Some(ReleaseNode::{ database_id: r.id.to_double(), is_draft: r.draft, })
       } catch {
-        @domain.NotFound(_) => Json::null()
+        @domain.NotFound(_) => None
         err => raise err
       }
-      res.send_json({ "data": { "repository": { "release": result } } }, headers={
-        "Cache-Control": "no-store",
-      })
+      res.send_json(
+        ToJson::to_json(QueryResponse::{
+          data: QueryData::{
+            repository: RepositoryNode::{ release: @v1.Nullable(result), },
+          },
+        }),
+        headers={ "Cache-Control": "no-store" },
+      )
     }),
   )
 })

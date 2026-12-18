@@ -1,4 +1,13 @@
 ///|
+#derive(ToJson)
+priv struct CommentAudit {
+  mr : String
+  comment : String
+  version : String
+  body : String
+}
+
+///|
 // Only plain comments can be hidden. Review decisions and lifecycle events
 // remain audit history; hiding a comment must never change merge readiness.
 pub async fn set_merge_comment_deleted(
@@ -74,16 +83,16 @@ pub async fn set_merge_comment_deleted(
               "mr_comment_restored"
             },
             (
-              {
-                "mr": mr.id.to_string(),
-                "comment": comment_id.to_string(),
-                "version": version.to_string(),
-                "body": if deleted {
+              ToJson::to_json(CommentAudit::{
+                mr: mr.id.to_string(),
+                comment: comment_id.to_string(),
+                version: version.to_string(),
+                body: if deleted {
                   body
                 } else {
                   ""
                 },
-              } : Json).stringify(),
+              }) : Json).stringify(),
           ],
         ),
       )

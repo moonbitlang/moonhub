@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_shared/api/v1",
   "hackwaly/moonhub_server/pipeline/runtime",
 }
 

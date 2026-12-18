@@ -1,4 +1,11 @@
 ///|
+#derive(ToJson, FromJson)
+priv struct AuthConfig {
+  server : String
+  token : String
+}
+
+///|
 fn auth_command() -> @argparse.Command {
   @argparse.Command(
     "auth",
@@ -88,20 +95,15 @@ async fn read_credentials() -> (String, String)? {
       "invalid credential file; run auth login --server SERVER --token-file FILE to replace it, or auth logout to clear it",
     )
   }
-  let json = @json.parse(@fs.read_file(path).text()) catch {
+  let config : AuthConfig = @json.from_json(
+    @json.parse(@fs.read_file(path).text()),
+  ) catch {
     _ =>
       raise Invalid(
         "invalid credential file; run auth login --server SERVER --token-file FILE to replace it, or auth logout to clear it",
       )
   }
-  match json {
-    { "server": String(server), "token": String(token), .. } =>
-      Some((server, token))
-    _ =>
-      raise Invalid(
-        "invalid credential file; run auth login --server SERVER --token-file FILE to replace it, or auth logout to clear it",
-      )
-  }
+  Some((config.server, config.token))
 }
 
 ///|
@@ -202,7 +204,10 @@ async fn run_auth(
     errdefer (@fs.remove(temporary) catch { _ => () })
     @fs.write_file(
       temporary,
-      ({ "server": validate_server(server, allow_http), "token": token } : Json).stringify(),
+      ToJson::to_json(AuthConfig::{
+        server: validate_server(server, allow_http),
+        token,
+      }).stringify(),
       create_mode=CreateNew,
       permission=0o600,
     )

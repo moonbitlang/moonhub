@@ -145,17 +145,20 @@ async fn parse_diff_files(
       raise DiffFailure("invalid Git object identity")
     }
     let id = if path_error is Some(_) {
-      diff_identity([
-        "raw-path-bytes",
-        @crypto.bytes_to_hex_string(old_bytes.to_owned()),
-        @crypto.bytes_to_hex_string(new_bytes.to_owned()),
-        old_mode,
-        new_mode,
-        meta[2],
-        meta[3],
-      ])
+      diff_identity(
+        RawFile(
+          @crypto.bytes_to_hex_string(old_bytes.to_owned()),
+          @crypto.bytes_to_hex_string(new_bytes.to_owned()),
+          old_mode,
+          new_mode,
+          meta[2],
+          meta[3],
+        ),
+      )
     } else {
-      diff_identity([old_path, new_path, old_mode, new_mode, meta[2], meta[3]])
+      diff_identity(
+        File(old_path, new_path, old_mode, new_mode, meta[2], meta[3]),
+      )
     }
     files.push({
       id,
@@ -198,10 +201,7 @@ fn diff_comparison_id(
   head_sha : String,
   object_mode : GitObjectMode,
 ) -> String {
-  match object_mode {
-    RespectReplacements => diff_identity([git_dir, base_sha, head_sha])
-    RawObjects => diff_identity([git_dir, base_sha, head_sha, "raw-objects"])
-  }
+  diff_identity(Comparison(git_dir, base_sha, head_sha, object_mode))
 }
 
 ///|
@@ -537,10 +537,9 @@ fn manifest_cache_key(
   object_mode : GitObjectMode,
 ) -> String {
   "manifest:" +
-  diff_identity([
-    @diff_protocol.protocol_version,
-    diff_comparison_id(git_dir, base_sha, head_sha, object_mode),
-  ])
+  diff_identity(
+    ManifestKey(diff_comparison_id(git_dir, base_sha, head_sha, object_mode)),
+  )
 }
 
 ///|

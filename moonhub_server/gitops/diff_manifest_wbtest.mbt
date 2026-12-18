@@ -226,7 +226,13 @@ async test "valid path identities retain the existing algorithm and either inval
     ).files[0]
   assert_eq(
     normal.id,
-    diff_identity(["normal.mbt", "normal.mbt", "100644", "100644", sha, sha]),
+    @crypto.bytes_to_hex_string(
+      @crypto.sha256(
+        @utf8.encode(
+          (["normal.mbt", "normal.mbt", "100644", "100644", sha, sha] : Json).stringify(),
+        ),
+      ),
+    ),
   )
 }
 
@@ -277,4 +283,42 @@ async test "concurrent manifests do not share work across Git object modes" {
     assert_eq(executor.completed, 2)
     assert_eq(executor.coalesced_requests, 0L)
   })
+}
+
+///|
+test "diff identities hash byte-compatible positional arrays" {
+  let options = diff_options()
+  let examples : Array[(DiffIdentity, Json)] = [
+    (
+      RawFile("ff", "ef", "a", "b", "c", "d"),
+      ["raw-path-bytes", "ff", "ef", "a", "b", "c", "d"],
+    ),
+    (
+      Comparison("/repo", "base", "head", RespectReplacements),
+      ["/repo", "base", "head"],
+    ),
+    (
+      Comparison("/repo", "base", "head", RawObjects),
+      ["/repo", "base", "head", "raw-objects"],
+    ),
+    (ManifestKey("key"), [@diff_protocol.protocol_version, "key"]),
+    (
+      DocumentKey("key", "file", options),
+      [
+        @diff_protocol.protocol_version,
+        @diff_protocol.engine_version,
+        "key",
+        "file",
+        options.to_json(),
+      ],
+    ),
+  ]
+  for (input, legacy) in examples {
+    assert_eq(
+      diff_identity(input),
+      @crypto.bytes_to_hex_string(
+        @crypto.sha256(@utf8.encode(legacy.stringify())),
+      ),
+    )
+  }
 }

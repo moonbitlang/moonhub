@@ -217,7 +217,7 @@ async fn DiffExecutor::compute_cached(
     self.waiting += 1
     state.waiters += 1
     self.coalesced_requests += 1L
-    self.observe_diff({ "event": "diff", "phase": phase, "coalesced": true })
+    self.observe_diff(phase, coalesced=true)
     (state, result)
   } else {
     let queued_at = @async.now()
@@ -330,16 +330,13 @@ async fn DiffExecutor::compute(
   defer {
     self.execution_ms += @async.now() - started
     self.last_termination = termination
-    self.observe_diff({
-      "event": "diff",
-      "phase": phase,
-      "cache": "miss",
-      "queue_ms": (started - queued_at).to_string(),
-      "execution_ms": (@async.now() - started).to_string(),
-      "input_bytes_total": self.input_bytes.to_string(),
-      "output_bytes_total": self.output_bytes.to_string(),
-      "termination": termination,
-    })
+    self.observe_diff(
+      phase,
+      cache="miss",
+      queue_ms=(started - queued_at).to_string(),
+      execution_ms=(@async.now() - started).to_string(),
+      termination~,
+    )
   }
   errdefer {
     self.failures += 1

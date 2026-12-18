@@ -1,4 +1,10 @@
 ///|
+#derive(ToJson)
+priv struct MirrorPublicKey {
+  public_key : String
+}
+
+///|
 /// Preserve response extensions except credentials in mirror and webhook data.
 fn remove_credentials(value : Json) -> Unit {
   match value {
@@ -35,7 +41,7 @@ fn OutputPolicy::prepare(self : OutputPolicy) -> Json raise CliError {
       ToJson::to_json((decode_response(response) : @v1.SecretMetadata))
     SecretDeleted(response) => {
       require_acknowledgement(response)
-      { "ok": true }
+      ToJson::to_json(@v1.Acknowledgement::{ ok: true, })
     }
     TokenMetadata(metadata) => ToJson::to_json(metadata)
     PublicKey(response) => {
@@ -45,7 +51,7 @@ fn OutputPolicy::prepare(self : OutputPolicy) -> Json raise CliError {
           "This mirror has no SSH key. Save its settings to generate one.",
         )
       }
-      { "public_key": key }
+      ToJson::to_json(MirrorPublicKey::{ public_key: key, })
     }
   }
 }

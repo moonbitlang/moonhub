@@ -1,4 +1,19 @@
 ///|
+#derive(ToJson)
+priv struct MergeManifest {
+  manifest : @gitops.DiffManifest
+  version : Int64
+  progress : Map[String, @collaboration.FileProgress]
+}
+
+///|
+#derive(ToJson)
+priv struct ViewedResponse {
+  file_id : String
+  viewed : Bool
+}
+
+///|
 pub let merge_requests_module : @moonback.Module = Module(ctx => {
   let assets = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
@@ -67,11 +82,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     )
     @repository.require_repository_read(pool, Some(actor), scope)
     res.send_json(
-      {
-        "manifest": manifest.to_json(),
-        "version": Json(version),
-        "progress": progress,
-      },
+      ToJson::to_json(MergeManifest::{ manifest, version, progress, }),
       headers={ "Cache-Control": "no-store" },
     )
   })
@@ -248,9 +259,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     )
     @repository.require_repository_read(pool, Some(actor), scope)
     if form.get("format") == Some("json") {
-      res.send_json({ "file_id": file_id, "viewed": state == "true" }, headers={
-        "Cache-Control": "no-store",
-      })
+      res.send_json(
+        ToJson::to_json(ViewedResponse::{ file_id, viewed: state == "true", }),
+        headers={ "Cache-Control": "no-store" },
+      )
     } else {
       res.send_void(
         status=303,

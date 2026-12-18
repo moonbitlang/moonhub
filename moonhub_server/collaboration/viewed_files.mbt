@@ -1,4 +1,11 @@
 ///|
+#derive(ToJson)
+pub(all) struct FileProgress {
+  viewed : Bool
+  discussions : Int64
+}
+
+///|
 // Personal progress is deliberately read-authorized. The file is resolved from
 // an authorized immutable comparison before this service receives its identity.
 pub async fn set_merge_file_viewed(
@@ -36,7 +43,7 @@ pub async fn merge_file_progress(
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   manifest : @gitops.DiffManifest,
-) -> Json {
+) -> Map[String, FileProgress] {
   require_discussion_access(pool, scope, actor, mr, false)
   if manifest.files.is_empty() {
     return {}
@@ -57,7 +64,7 @@ pub async fn merge_file_progress(
       "SELECT json_extract(anchor,'$.old_path') AS old_path,json_extract(anchor,'$.new_path') AS new_path,COUNT(*) AS n FROM merge_discussion WHERE merge_request_id=? AND json_extract(anchor,'$.base_sha')=? AND json_extract(anchor,'$.head_sha')=? GROUP BY 1,2",
       params=[mr.id, manifest.base_sha, manifest.head_sha],
     )
-    let progress : Map[String, Json] = Map([])
+    let progress : Map[String, FileProgress] = Map([])
     for file in manifest.files {
       let count = if file.path_error is Some(_) {
         0L
@@ -72,11 +79,11 @@ pub async fn merge_file_progress(
         .unwrap_or(0L)
       }
       progress[file.id] = {
-        "viewed": viewed.contains(file.id),
-        "discussions": Json(count),
+        viewed: viewed.contains(file.id),
+        discussions: count,
       }
     }
-    Json(progress)
+    progress
   })
 }
 

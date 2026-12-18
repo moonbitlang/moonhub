@@ -1,4 +1,42 @@
 ///|
+#derive(ToJson)
+priv struct CommitCount {
+  count : String
+}
+
+///|
+#derive(ToJson)
+priv struct CommitRow {
+  row : Int32
+  status : String
+  title : String?
+  url : String?
+  date : String?
+}
+
+///|
+#derive(ToJson)
+priv struct CommitHistory {
+  rows : Array[CommitRow]
+}
+
+///|
+#derive(ToJson)
+priv struct FileMatch {
+  path : String
+  url : String
+}
+
+///|
+#derive(ToJson)
+priv struct FileSearch {
+  files : Array[FileMatch]
+  total : Int32
+  truncated : Bool
+  has_next : Bool
+}
+
+///|
 priv enum BrowseResponse {
   BrowseJson(Json)
   BrowsePage(@moonback.Html)
@@ -114,7 +152,7 @@ async fn browse_response(
   match query {
     "count" => {
       let count = browser.count(scope.id, git_dir, sha)
-      BrowseJson({ "count": count.to_string() })
+      BrowseJson(ToJson::to_json(CommitCount::{ count: count.to_string(), }))
     }
     "history" => {
       let dir = req.query().get("dir").unwrap_or("")
@@ -176,21 +214,20 @@ async fn browse_response(
         )
       } else {
         let items = rows.mapi((i, index) => {
-          let row : Json = match history[i] {
-            Found(commit) =>
-              {
-                "row": index,
-                "status": "found",
-                "title": path_commit_title(commit),
-                "url": "\{base}/commit/\{commit.hash}",
-                "date": commit.date,
-              }
-            NoHistory => { "row": index, "status": "empty" }
-            Pending => { "row": index, "status": "retry" }
+          let (status, found) = match history[i] {
+            Found(commit) => ("found", Some(commit))
+            NoHistory => ("empty", None)
+            Pending => ("retry", None)
           }
-          row
+          CommitRow::{
+            row: index,
+            status,
+            title: found.map(path_commit_title),
+            url: found.map(commit => "\{base}/commit/\{commit.hash}"),
+            date: found.map(commit => commit.date),
+          }
         })
-        BrowseJson({ "rows": items })
+        BrowseJson(ToJson::to_json(CommitHistory::{ rows: items, }))
       }
     }
     "files" => {
@@ -229,16 +266,18 @@ async fn browse_response(
           ),
         )
       } else {
-        let items : Array[Json] = files.map(item => {
-          "path": item.0,
-          "url": item.1,
+        let items : Array[FileMatch] = files.map(item => FileMatch::{
+          path: item.0,
+          url: item.1,
         })
-        BrowseJson({
-          "files": items,
-          "total": matches.length(),
-          "truncated": truncated,
-          "has_next": has_next,
-        })
+        BrowseJson(
+          ToJson::to_json(FileSearch::{
+            files: items,
+            total: matches.length(),
+            truncated,
+            has_next,
+          }),
+        )
       }
     }
     _ => raise @domain.NotFound(message="browse query not found")

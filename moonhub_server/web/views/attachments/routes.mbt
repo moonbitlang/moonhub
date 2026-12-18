@@ -1,4 +1,16 @@
 ///|
+#derive(ToJson)
+priv struct UploadMessage {
+  message : String
+}
+
+///|
+#derive(ToJson)
+priv struct UploadError {
+  error : UploadMessage
+}
+
+///|
 pub let attachments_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
@@ -26,14 +38,14 @@ pub let attachments_module : @moonback.Module = Module(ctx => {
         bytes,
       )
       res.send_json(
-        {
-          "id": image.id,
-          "url": image.url,
-          "filename": image.filename,
-          "markdown": @image_store.markdown(image),
-          "media_type": image.media_type,
-          "byte_size": image.byte_size.to_string(),
-        },
+        ToJson::to_json(@v1.Attachment::{
+          id: image.id,
+          url: image.url,
+          filename: image.filename,
+          markdown: @image_store.markdown(image),
+          media_type: image.media_type,
+          byte_size: @v1.Count::new(image.byte_size),
+        }),
         headers={ "Cache-Control": "no-store" },
       )
     }),
@@ -97,20 +109,23 @@ fn image_request(handler : @moonback.Handler) -> @moonback.Handler {
   (req, res) => {
     handler(req, res) catch {
       @domain.BadRequest(message~) =>
-        res.send_json({ "error": { "message": message } }, status=400, headers={
-          "Cache-Control": "no-store",
-          "Connection": "close",
-        })
+        res.send_json(
+          ToJson::to_json(UploadError::{ error: UploadMessage::{ message, }, }),
+          status=400,
+          headers={ "Cache-Control": "no-store", "Connection": "close" },
+        )
       @domain.Forbidden(message~) =>
-        res.send_json({ "error": { "message": message } }, status=403, headers={
-          "Cache-Control": "no-store",
-          "Connection": "close",
-        })
+        res.send_json(
+          ToJson::to_json(UploadError::{ error: UploadMessage::{ message, }, }),
+          status=403,
+          headers={ "Cache-Control": "no-store", "Connection": "close" },
+        )
       @domain.NotFound(message~) =>
-        res.send_json({ "error": { "message": message } }, status=404, headers={
-          "Cache-Control": "no-store",
-          "Connection": "close",
-        })
+        res.send_json(
+          ToJson::to_json(UploadError::{ error: UploadMessage::{ message, }, }),
+          status=404,
+          headers={ "Cache-Control": "no-store", "Connection": "close" },
+        )
       err => raise err
     }
   }
