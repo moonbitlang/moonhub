@@ -106,6 +106,15 @@ deployment data, not a MoonBit package. Run commands from the module root so
 schema and fixture paths resolve. See [database
 initialization](../db/README.md).
 
+Workflow reads persisted run contexts into the Core-only shared v1
+`RunContext` and applies snapshot defaults at the read boundary. It imports
+the runner protocol for matrix strategy and job dependencies. The coordinator
+builds a typed execution context, and the runner protocol owns its legacy
+string encoding. The runtime and providers exchange the same completion
+record. The server tests the environment projection across both published
+modules without introducing a dependency between them.
+See [JSON contracts](typed-json.md) for compatibility rules.
+
 ## Dependency Direction
 
 Shared's `domain`, `api/v1`, `dispatch` and `diff/protocol` packages support native,

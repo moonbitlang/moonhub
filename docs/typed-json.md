@@ -48,9 +48,9 @@ intentionally separate.
   use an explicit nullable codec. An idle claim writes an explicit null and
   accepts both null and an omitted assignment. An absent check output encodes
   as an empty object.
-- Assignment context keeps the original string dictionary for historical
-  versions and extensions. The runtime reads known fields through
-  `JobPlan::execution_context`. Workflow snapshots keep event extensions,
+- `JobPlan.context` uses `ExecutionContext`. Its wire format remains a string
+  dictionary. Unknown keys survive in `extensions`, and `container_plan` is a
+  JSON string limited to 64 KiB that decodes to `ContainerPlan`. Workflow snapshots keep event extensions,
   dispatch number literals, user inputs, variables, outputs and matrix axes.
   Expressions use dynamic lookups at evaluation time.
 - JSON-RPC request IDs retain validated numeric spelling or a string. Generic
@@ -76,44 +76,55 @@ event decoders, release publication and Git HTTP context records.
 `CheckOutput` supports JSON encoding and decoding. No database migration or
 wire version change is required.
 
-## Follow-up checklist
+## Compatibility review
 
-These readers still inspect individual fields. Each item needs compatibility
-fixtures before changing its decoder or sharing a stricter type.
+- [x] **Runner completion** uses `RunnerCompletion` in the runtime, Docker and
+  Tart. The runtime retains the `Report` alias. Missing steps default to an
+  empty list. Unconfirmed results still fail. Tart handles guest errors
+  separately and only logs recognized reasons.
+- [x] **Action results** use one `ActionResult` read per file. Steps honor
+  `skipped`. Post uses the exit code even for older files reporting failure
+  after successful cleanup. Only post consumes outputs, and only versions
+  supporting reports publish them, including reports from failed actions.
+- [x] **EC2 templates** decode AWS fields into `WorkerDisk` and
+  `WorkerPlacement`. Missing or null market means on-demand. Every EBS
+  mapping must specify encryption and deletion. Mac placement must identify
+  a Dedicated Host resource group in the configured region.
+- [x] **Guest health** uses `MacGuestHealth` and the guest script's
+  `macGuestHealth` producer. A standalone guest can omit the administrator
+  flag. A managed guest must be an administrator running macOS 15.
+- [x] **Errors** use v1 `ErrorResponse` and `ToolErrorResponse` for CLI
+  output. GitHub uses a top-level message, uploads nest it under error, and
+  runner errors carry a protocol version. Each adapter owns its envelope.
+- [x] **GitHub writes** use `ReleaseCreate`, `ReleaseEdit`, `PullEdit`,
+  `ReleaseQuery`, `CheckRunWrite` and `CheckOutput`. Create and edit have
+  separate defaults. Editing checks the persisted tag before applying fields.
+- [x] **OIDC** decodes `IssuerConfig` with disk and public-key allowlists.
+  Only the coordinator supplies the HTTP policy and signing input to the
+  encode-only `SigningRequest`. Private keys travel to Node through stdin.
+- [x] **MCP** validates `RpcId` separately so errors can echo the original
+  ID even when `RpcEnvelope` is invalid. Notifications cannot execute tools.
+  `RpcRequest` selects discovery, listing or a catalog entry and arguments.
+- [x] **Run context** uses v1 `RunContext` throughout. Workflow's
+  `parse_run_context` replaces `RunContext::parse` and handles historical
+  defaults, nullable event and tag, release validation and numeric spelling.
 
-- [ ] **Runner completion** in `moonhub_runner/provider/{docker,tart}.mbt`.
-  Compare the full runtime `Report` with smoke-test replies that omit steps and
-  the macOS guest failure reply. Verify that only approved failure reasons
-  reach logs and that an unreported job still fails.
-- [ ] **Action results** in `moonhub_runner_runtime/runner/{actions,executor}.mbt`.
-  Record ordinary, post and legacy replies from `actions/runtime.mjs`. Check
-  phase-specific size limits, missing outputs and malformed unused fields
-  before combining the readers.
-- [ ] **EC2 launch templates** in `moonhub_runner/provider/asg.mbt`.
-  AWS projections can contain explicit nulls and partial disks. Cover missing
-  encryption and deletion flags, null market options and Dedicated Host
-  placement. Unsafe disks and invalid Mac placement must still fail validation.
-- [ ] **Guest health** in `moonhub_runner/provider/tart.mbt`. Check an omitted
-  admin flag, explicit false, malformed flags and the product version policy
-  for both standalone and ASG guests before requiring common fields.
-- [ ] **Error bodies** in `moonhub/cli/client.mbt`, `web/views/attachments`
-  and `web/api/github/releases.mbt` in the server. Compare nested
-  and top-level messages, HTTP statuses and credential redaction before
-  reusing a common error record.
-- [ ] **GitHub writes** in `moonhub_server/web/api/github/{releases,checks}.mbt`.
-  POST and PATCH use different defaults for `make_latest` and different tag
-  rules. Check omitted, null and invalid fields and the exact errors for
-  unsupported check output fields before replacing per-field validation.
-- [ ] **OIDC configuration** in `moonhub_server/pipeline/oidc/oidc_issuer.mbt`.
-  Before removing checks ahead of `SigningConfig` decoding, cover audience
-  errors, extra JWK properties and attempts to set process-only fields
-  such as `allow_http` and `input` from disk.
-- [ ] **MCP requests** in `moonhub_server/web/mcp/protocol.mbt`.
-  Preserve validation order when decoding the envelope. Check the ID echoed
-  on errors, the original numeric token, notification rejection before tool
-  execution and distinct error codes for bad requests and bad parameters.
-- [ ] **Run context** in `moonhub_server/pipeline/workflow/context.mbt` and
-  `moonhub_shared/api/v1/responses.mbt`. The Web DTO copies matching fields,
-  but the persisted snapshot accepts historical omissions, preserves numeric
-  literals and checks the release tag against the event name. Test those
-  distinctions against v1 input before sharing a single decoder.
+## Shared types and independent projections
+
+The runner protocol owns `ExecutionRequest` (also exported as `StartRequest`
+and `OidcRuntimeRequest`) and `VersionRequest` (also `VersionResponse`).
+The v1 API uses its own version type for `VersionRequest` and the
+`ApproveChecks` alias. Repository mirrors reuse v1 `HostCheck`.
+
+`JobPlan.needs` carries `JobNeed` records with string outputs. Matrix jobs
+merge overlapping keys in completion order. `MatrixStrategy` retains optional
+hyphenated fields for partial snapshots. Workflow and runtime pass these
+types through to action configuration. Matrix axis values, expression inputs,
+user data and extensions remain dynamic.
+
+The [environment contract test](../moonhub_server/web/dto/environment_wbtest.mbt)
+checks both directions between v1 `JobEnvironment` and runner `Definition`.
+The published modules remain independent. Issue activity still converts
+database timestamps for the API. The S3 read acknowledgement, cache miss and
+v1 acknowledgement belong to separate services with different meanings for
+`ok`. Matching field names alone do not make them interchangeable.

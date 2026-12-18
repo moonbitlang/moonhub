@@ -11,6 +11,26 @@ priv struct MacGuestHealth {
 }
 
 ///|
+fn MacGuestHealth::validate(result : Json, managed~ : Bool) -> Unit raise {
+  let health : MacGuestHealth = @json.from_json(result) catch {
+    _ => raise InvalidConfiguration("Invalid Mac guest health response")
+  }
+  guard health.version == 1 &&
+    health.os == "macos" &&
+    health.arch == "arm64" &&
+    health.clean &&
+    health.administrator.unwrap_or(false) == managed &&
+    health.runtime == 1 else {
+    raise InvalidConfiguration("Mac guest is not a clean execution environment")
+  }
+  if managed {
+    guard health.product_version is Some(version) && version.has_prefix("15.") else {
+      raise InvalidConfiguration("The macOS ASG guest must run macOS 15.")
+    }
+  }
+}
+
+///|
 #derive(ToJson)
 priv struct MacGuestRequest {
   version : Int32
@@ -259,25 +279,7 @@ async fn run_tart_worker(
           "health",
         ]),
       )
-      let health : MacGuestHealth = @json.from_json(result) catch {
-        _ => raise InvalidConfiguration("Invalid Mac guest health response")
-      }
-      guard health.version == 1 &&
-        health.os == "macos" &&
-        health.arch == "arm64" &&
-        health.clean &&
-        health.administrator.unwrap_or(false) == base.macos_vm &&
-        health.runtime == 1 else {
-        raise InvalidConfiguration(
-          "Mac guest is not a clean execution environment",
-        )
-      }
-      if base.macos_vm {
-        guard health.product_version is Some(version) &&
-          version.has_prefix("15.") else {
-          raise InvalidConfiguration("The macOS ASG guest must run macOS 15.")
-        }
-      }
+      MacGuestHealth::validate(result, managed=base.macos_vm)
     }
     run_backend_worker(base, token, {
       os: "macos",

@@ -169,13 +169,12 @@ async test "invalid dispatch inputs leave no run or source pin" {
 
 ///|
 test "legacy run context defaults omitted dispatch inputs" {
-  let context : @workflow.RunContext = @json.from_json(
-    @json.parse(
-      (
-        #|{"repository":"alice/demo","sha":"abc","event_name":"push","head_ref":"","base_ref":""}
-      ),
+  let context = @workflow.parse_run_context(
+    (
+      #|{"repository":"alice/demo","sha":"abc","event_name":"push","head_ref":"","base_ref":""}
     ),
   )
+  assert_true(context.variables.is_empty())
   assert_true(context.inputs.is_empty())
 }
 
