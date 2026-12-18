@@ -84,12 +84,7 @@ pub struct IssueAssignee {
 }
 
 ///|
-pub struct IssueActivity {
-  actor : String
-  kind : String
-  body : String
-  created_at : String
-}
+pub type IssueActivity = @v1.IssueActivity
 
 ///|
 pub async fn list_issues(

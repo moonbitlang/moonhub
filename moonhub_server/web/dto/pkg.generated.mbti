@@ -28,7 +28,7 @@ pub fn discussion_response(@collaboration.MergeDiscussion, preview? : Bool) -> @
 
 pub fn inbox_page(Array[@collaboration.InboxItem], Int64) -> @v1.InboxPage raise
 
-pub fn issue_detail(@collaboration.Issue, Array[@collaboration.IssueActivity]) -> @v1.IssueDetail raise
+pub fn issue_detail(@collaboration.Issue, Array[@v1.IssueActivity]) -> @v1.IssueDetail raise
 
 pub fn issue_response(@collaboration.Issue) -> @v1.IssueResponse raise
 

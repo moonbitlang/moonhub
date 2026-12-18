@@ -205,12 +205,7 @@ pub fn issue_detail(
   issue : @collaboration.Issue,
   rows : Array[@collaboration.IssueActivity],
 ) -> @v1.IssueDetail raise {
-  let result = page(rows, a => @v1.IssueActivity::{
-    actor: a.actor,
-    kind: a.kind,
-    body: a.body,
-    created_at: timestamp(a.created_at),
-  })
+  let result = page(rows, a => { ..a, created_at: timestamp(a.created_at), })
   {
     issue: issue_response(issue),
     activity: result.items,

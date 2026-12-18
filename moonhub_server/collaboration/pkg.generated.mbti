@@ -5,6 +5,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_shared/api/v1",
   "hackwaly/moonhub_shared/diff/protocol",
   "hackwaly/moonhub_shared/domain",
   "moonbitlang/async",
@@ -50,7 +51,7 @@ pub async fn issue_assignees(@database.Database, @repository.RepositoryScope) ->
 
 pub async fn issue_merge_requests(@database.Database, @repository.RepositoryScope, Issue) -> Array[MergeRequest]
 
-pub async fn list_issue_activity(@database.Database, Issue, Int64, include_opened? : Bool) -> Array[IssueActivity]
+pub async fn list_issue_activity(@database.Database, Issue, Int64, include_opened? : Bool) -> Array[@v1.IssueActivity]
 
 pub async fn list_issues(@database.Database, @repository.RepositoryScope, String, Int64, Bool, Int64, String) -> Array[Issue]
 
@@ -227,13 +228,6 @@ pub struct Issue {
   updated_at : String
 }
 
-pub struct IssueActivity {
-  actor : String
-  kind : String
-  body : String
-  created_at : String
-}
-
 pub struct IssueAssignee {
   id : Int64
   display_name : String
@@ -370,6 +364,8 @@ pub struct ThreadSubscription {
 }
 
 // Type aliases
+pub using @v1 {type IssueActivity}
+
 pub using @gitops {type Revision as MergeRevision}
 
 // Traits
