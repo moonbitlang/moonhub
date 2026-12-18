@@ -1038,7 +1038,7 @@ async test "MR full reruns can use older attempts without reusing their results"
         actor,
         protocol_repo,
         previous.number,
-        failed_only=true,
+        selection=FailedJobs,
       )
     catch {
       @domain.BadRequest(message~) =>
@@ -1148,7 +1148,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
       protocol_repo,
       original.number,
       expected_mr=Some(mr.number),
-      use_saved_runner=true,
+      selection=AllJobsOnSavedRunner,
     )
     let replay_token = "7".repeat(64)
     let replay_claim = c.runtime
@@ -1184,7 +1184,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
         actor,
         protocol_repo,
         replay.number,
-        use_saved_runner=true,
+        selection=AllJobsOnSavedRunner,
       )
     catch {
       @domain.BadRequest(message~) =>
@@ -2193,19 +2193,21 @@ async test "legacy MR run reruns preserve saved target workflow despite differen
               params=[mr.id],
             )
             .get_name("id")
-          insert_run_snapshot(tx, {
-            repository_id: scope.id,
-            actor_id: actor.id,
-            workflow_path: ".github/workflows/build.yml",
-            workflow_name: "Legacy",
-            branch: "feature",
-            sha,
-            pin: "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate",
-            source: @test_support.single_job_workflow,
-            definition: @workflow.parse(@test_support.single_job_workflow),
-            context: None,
-            origin: Initial(MergeCheck(check_id)),
-          })
+          insert_run_snapshot(
+            tx,
+            Initial(MergeCheck(check_id), {
+              repository_id: scope.id,
+              actor_id: actor.id,
+              workflow_path: ".github/workflows/build.yml",
+              workflow_name: "Legacy",
+              branch: "feature",
+              sha,
+              pin: "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate",
+              source: @test_support.single_job_workflow,
+              definition: @workflow.parse(@test_support.single_job_workflow),
+              context: None,
+            }),
+          )
         })
       })
       let coordinator = merge_check_provider(pool)

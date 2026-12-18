@@ -256,25 +256,21 @@ async fn create_run_event(
                 )
               }
             }
-            let run = insert_run_snapshot(tx, {
-              repository_id: scope.id,
-              actor_id: actor.id,
-              workflow_path,
-              workflow_name: name,
-              branch,
-              sha,
-              pin,
-              source,
-              definition,
-              context: Some(context),
-              origin: Initial(
-                if scheduled_minute >= 0L {
-                  Schedule
-                } else {
-                  Manual
-                },
-              ),
-            })
+            let run = insert_run_snapshot(
+              tx,
+              Initial(if scheduled_minute >= 0L { Schedule } else { Manual }, {
+                repository_id: scope.id,
+                actor_id: actor.id,
+                workflow_path,
+                workflow_name: name,
+                branch,
+                sha,
+                pin,
+                source,
+                definition,
+                context: Some(context),
+              }),
+            )
             if scheduled_minute >= 0L {
               ignore(
                 tx.execute(
@@ -301,47 +297,39 @@ pub async fn rerun_run(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-  failed_only~ : Bool = false,
+  selection~ : @runtime.RerunSelection = AllJobs,
   expected_mr~ : Int64? = None,
-  use_saved_runner~ : Bool = false,
 ) -> @runtime.Run {
   let scope = @runtime.require_run_author(pool, actor, repo)
   let previous = @runtime.get_run(pool, actor, repo, number)
-  guard !previous.context
-    .map(context => context.event_name == "merge_group")
-    .unwrap_or(false) else {
-    raise @domain.BadRequest(
-      message="Requeue the pull request to check a new merge group.",
-    )
+  guard previous.repository_id == scope.id else {
+    raise @domain.NotFound(message="repository has changed")
   }
-  guard previous.state is Completed else {
-    raise @domain.BadRequest(
-      message="This run is still in progress. Wait for it to finish, then retry.",
-    )
-  }
+  let pin = "refs/moonhub/pipelines/" + @identity.random_hex(16)
+  let rerun_request = @runtime.RerunRequest::new(
+    actor.id,
+    pin,
+    previous,
+    selection,
+  )
   @repository.with_repository_write(pool, root, actor, scope, (scope, git_dir) => {
     ignore(@runtime.require_run_author(pool, actor, repo))
     let (merge_check_id, mr_number) = pool.with_client(client => {
       client.with_read_snapshot(tx => {
-        let merge_check_id : Int64 = tx
-          .query_one(
-            "SELECT COALESCE(merge_check_id, 0) AS check_id FROM pipeline_current_run WHERE id = ?",
-            params=[previous.id],
-          )
-          .get_name("check_id")
-        let mr_number = if merge_check_id == 0L {
-          None
-        } else {
+        let merge_check_id = previous.merge_check_id
+        let mr_number = if merge_check_id is Some(merge_check_id) {
           Some(
             require_rerunnable_merge_check(
               tx,
               scope.id,
               merge_check_id,
               previous.number,
-              failed_only,
+              selection,
               from_merge_request=expected_mr is Some(_),
             ),
           )
+        } else {
+          None
         }
         if expected_mr is Some(number) && mr_number != Some(number) {
           raise @domain.BadRequest(
@@ -351,15 +339,9 @@ pub async fn rerun_run(
         (merge_check_id, mr_number)
       })
     })
-    guard !use_saved_runner || (merge_check_id != 0L && !failed_only) else {
-      raise @domain.BadRequest(
-        message="Using a saved runner image requires a full merge request check rerun.",
-      )
-    }
     if mr_number is Some(number) {
       validate_merge_check_rerun_refs(pool, scope, git_dir, number)
     }
-    let pin = "refs/moonhub/pipelines/" + @identity.random_hex(16)
     let mut committed = false
     ignore(
       @gitops.merge_git(
@@ -386,7 +368,7 @@ pub async fn rerun_run(
     ignore(@runtime.require_run_author(pool, actor, repo))
     let run = pool.with_client(client => {
       client.with_transaction(tx => {
-        if merge_check_id != 0L {
+        if merge_check_id is Some(merge_check_id) {
           // The pull request may have changed while the Git commands ran.
           ignore(
             require_rerunnable_merge_check(
@@ -394,12 +376,12 @@ pub async fn rerun_run(
               scope.id,
               merge_check_id,
               previous.number,
-              failed_only,
+              selection,
               from_merge_request=expected_mr is Some(_),
             ),
           )
         }
-        if use_saved_runner {
+        if selection is AllJobsOnSavedRunner {
           match @runtime.rerun_environment_change(tx.reader(), previous.id) {
             @runtime.Changed | @runtime.MayChange => ()
             @runtime.SavedUnavailable =>
@@ -412,37 +394,8 @@ pub async fn rerun_run(
               )
           }
         }
-        let rerun = insert_run_snapshot(tx, {
-          repository_id: scope.id,
-          actor_id: actor.id,
-          workflow_path: previous.workflow_path,
-          workflow_name: previous.workflow_name,
-          branch: previous.source_branch,
-          sha: previous.commit_sha,
-          pin,
-          source: previous.workflow_source,
-          definition: previous.definition,
-          context: previous.context,
-          origin: Rerun({
-            source_run: previous.id,
-            check: if merge_check_id == 0L {
-              None
-            } else {
-              Some(merge_check_id)
-            },
-            jobs: if failed_only {
-              FailedJobs
-            } else {
-              AllJobs
-            },
-            runner: if use_saved_runner {
-              SavedRunner
-            } else {
-              CurrentRunner
-            },
-          }),
-        })
-        if merge_check_id == 0L {
+        let rerun = insert_run_snapshot(tx, Rerun(rerun_request))
+        if merge_check_id is None {
           ignore(
             tx.execute(
               "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT current.id,pinned.environment_json FROM pipeline_job current JOIN pipeline_job old ON old.job_key=current.job_key JOIN pipeline_job_environment pinned ON pinned.job_id=old.id WHERE current.run_id=? AND old.run_id=?",

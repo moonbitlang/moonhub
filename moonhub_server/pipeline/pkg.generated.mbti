@@ -24,7 +24,7 @@ pub async fn job_git_hook(@database.Database, String, String) -> Unit
 
 pub async fn request_merge_check_run_cancellation(@database.DbTransaction, Int64) -> Unit
 
-pub async fn rerun_run(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, failed_only? : Bool, expected_mr? : Int64?, use_saved_runner? : Bool) -> @runtime.Run
+pub async fn rerun_run(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, selection? : @runtime.RerunSelection, expected_mr? : Int64?) -> @runtime.Run
 
 pub async fn run_due_schedules(@database.Database, String, started_minute? : Int64, now_ms? : Int64) -> Unit
 

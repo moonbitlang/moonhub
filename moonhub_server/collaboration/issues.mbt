@@ -32,24 +32,30 @@ async fn authorize_issue_write(
   tx : @database.DbTransaction,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
-  token : String,
+  token : String?,
 ) -> Unit {
-  let (current, bound) = @identity.authenticate_repository_token_tx(
-    tx,
-    token,
-    "write",
-    scope.repo,
-  )
+  let current = if token is Some(token) {
+    let (current, bound) = @identity.authenticate_repository_token_tx(
+      tx,
+      token,
+      "write",
+      scope.repo,
+    )
+    guard current.id == actor.id && bound == Some(scope.id) else {
+      raise @domain.NotFound(message="repository not found or access denied")
+    }
+    current
+  } else {
+    actor
+  }
   let target = @repository.repository_scope_tx(
     tx,
     current,
     scope.repo,
     operation=Write,
   )
-  guard current.id == actor.id &&
-    bound == Some(scope.id) &&
-    target.id == scope.id else {
-    raise @domain.NotFound(message="repository not found or access denied")
+  guard target.id == scope.id && target.team_id == scope.team_id else {
+    raise @domain.NotFound(message="repository has changed")
   }
 }
 
@@ -83,15 +89,11 @@ pub async fn create_issue(
   assignee : Int64,
   delegated_token? : String,
 ) -> Int64 {
-  @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   let title = title.trim().to_owned()
-  validate_issue_content(title, description)
   pool.with_client(client => {
     client.with_transaction(tx => {
-      @repository.require_current_scope_tx(tx, scope)
-      if delegated_token is Some(token) {
-        authorize_issue_write(tx, scope, actor, token)
-      }
+      authorize_issue_write(tx, scope, actor, delegated_token)
+      validate_issue_content(title, description)
       validate_issue_assignee(tx, scope, assignee)
       let row = tx.query_one(
         "SELECT COALESCE(MAX(number), 0) + 1 AS number FROM issue WHERE repository_id = ?",
@@ -153,19 +155,7 @@ pub async fn mutate_issue(
 ) -> Issue {
   pool.with_client(client => {
     client.with_transaction(tx => {
-      @repository.require_current_scope_tx(tx, scope)
-      if delegated_token is Some(token) {
-        authorize_issue_write(tx, scope, actor, token)
-      }
-      let current = @repository.repository_scope_tx(
-        tx,
-        actor,
-        scope.repo,
-        operation=Write,
-      )
-      guard current.id == scope.id else {
-        raise @domain.NotFound(message="repository not found or access denied")
-      }
+      authorize_issue_write(tx, scope, actor, delegated_token)
       let query = "\{issue_select} WHERE i.repository_id = ? AND i.number = ?"
       guard tx.query_opt(query + " FOR UPDATE OF i", params=[scope.id, number])
         is Some(row) else {

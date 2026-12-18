@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/storage",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
@@ -18,7 +19,7 @@ pub let maximum_artifact_blocks : Int32
 
 pub let maximum_artifact_bytes : Int64
 
-pub async fn snapshot_cache_scope(@database.DbTransaction, @runtime.Run, Int64, source? : Int64) -> Unit
+pub async fn snapshot_cache_scope(@database.DbTransaction, @runtime.Run, source~ : @ids.Id[@ids.RunTag]?) -> Unit
 
 // Errors
 

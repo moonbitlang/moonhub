@@ -31,7 +31,7 @@ async test "repository home summarizes only stable releases using the service la
       "master",
       "Preview only",
       "",
-      publication=Publish(false),
+      publication=Publish(Unpinned),
       prerelease=true,
     )
     let (response, body) = @web_testkit.http_get_path_with_cookie(
@@ -47,7 +47,7 @@ async test "repository home summarizes only stable releases using the service la
       "master",
       "Stable <one>",
       "",
-      publication=Publish(true),
+      publication=Publish(Latest),
     )
     let _ = service.create(
       access,
@@ -55,7 +55,7 @@ async test "repository home summarizes only stable releases using the service la
       "master",
       "Unpinned stable",
       "",
-      publication=Publish(false),
+      publication=Publish(Unpinned),
     )
     let sha = @gitops.branch_sha(repo.git_dir(root), "master")
     ignore(

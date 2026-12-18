@@ -686,8 +686,6 @@ pub async fn submit_merge_review(
             message="authors may only approve when self approval is enabled for the target branch",
           )
         }
-      }
-      if !(review is Comment(_)) {
         let _ = tx.execute(
           "INSERT INTO merge_review (merge_request_id, user_id, version, decision) VALUES (?, ?, ?, ?) ON CONFLICT (merge_request_id, user_id) DO UPDATE SET version = excluded.version, decision = excluded.decision",
           params=[mr.id, actor.id, version, decision],

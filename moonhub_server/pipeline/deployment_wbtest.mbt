@@ -427,7 +427,7 @@ async test "environment rejection and cancellation are durable and reruns retain
       actor,
       protocol_repo,
       run.number,
-      failed_only=true,
+      selection=FailedJobs,
     )
     let gate = @runtime.job_deployments(
         pool,

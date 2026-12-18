@@ -52,13 +52,18 @@ pub(all) struct Release {
 
 pub(all) enum ReleaseCreation {
   Draft
-  Publish(Bool)
+  Publish(ReleasePlacement)
 }
 
 pub(all) enum ReleaseEdit {
   Preserve
   RequireDraft
-  Publish(Bool)
+  Publish(ReleasePlacement)
+}
+
+pub(all) enum ReleasePlacement {
+  Latest
+  Unpinned
 }
 
 pub struct Service {
@@ -79,7 +84,7 @@ pub async fn Service::get_asset(Self, Access, Int64) -> Asset
 pub async fn Service::latest(Self, Access) -> Release
 pub async fn Service::list(Self, Access, page? : Int32, per_page? : Int32, lookahead? : Bool) -> Array[Release]
 pub fn Service::new(@database.Database, String, storage? : @storage.Config, clock? : () -> Int64) -> Self
-pub async fn Service::publish(Self, Access, Int64, latest? : Bool) -> Release
+pub async fn Service::publish(Self, Access, Int64, placement? : ReleasePlacement) -> Release
 pub async fn Service::upload(Self, Access, Int64, String, String, String, async () -> Bytes?) -> Asset
 
 // Type aliases

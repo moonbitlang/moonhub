@@ -80,8 +80,16 @@ async fn parse_ref_updates(
       continue
     }
     let reference : GitRef = if name.strip_prefix("refs/heads/") is Some(branch) {
+      guard !branch.is_empty() else {
+        invalid = true
+        continue
+      }
       Branch(BranchName(branch.to_owned()))
     } else if name.strip_prefix("refs/tags/") is Some(tag) {
+      guard !tag.is_empty() else {
+        invalid = true
+        continue
+      }
       Tag(TagName(tag.to_owned()))
     } else {
       continue

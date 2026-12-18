@@ -246,29 +246,31 @@ async test "secret policy rejects different branches workflows and MR contexts b
         pool.with_client(client => {
           client.with_transaction(tx => {
             ignore(
-              @runtime.insert_run_snapshot(tx, {
-                repository_id: repo_id,
-                actor_id: actor.id,
-                workflow_path: run.workflow_path,
-                workflow_name: run.workflow_name,
-                branch: "pipeline",
-                sha: run.commit_sha,
-                pin: "refs/moonhub/pipelines/rejected",
-                source: run.workflow_source,
-                definition: run.definition,
-                context: Some({
-                  repository: "alice/demo",
+              @runtime.insert_run_snapshot(
+                tx,
+                Initial(Manual, {
+                  repository_id: repo_id,
+                  actor_id: actor.id,
+                  workflow_path: run.workflow_path,
+                  workflow_name: run.workflow_name,
+                  branch: "pipeline",
                   sha: run.commit_sha,
-                  event_name: event,
-                  head_ref: "",
-                  base_ref: "",
-                  inputs: Map([]),
-                  variables: Map([]),
-                  release_tag: None,
-                  event: None,
+                  pin: "refs/moonhub/pipelines/rejected",
+                  source: run.workflow_source,
+                  definition: run.definition,
+                  context: Some({
+                    repository: "alice/demo",
+                    sha: run.commit_sha,
+                    event_name: event,
+                    head_ref: "",
+                    base_ref: "",
+                    inputs: Map([]),
+                    variables: Map([]),
+                    release_tag: None,
+                    event: None,
+                  }),
                 }),
-                origin: Initial(Manual),
-              }),
+              ),
             )
           })
         })

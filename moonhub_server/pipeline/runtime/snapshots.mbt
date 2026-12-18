@@ -30,33 +30,64 @@ pub(all) enum RunTrigger {
 }
 
 ///|
-pub(all) enum JobSelection {
+pub(all) enum RerunSelection {
   AllJobs
   FailedJobs
+  AllJobsOnSavedRunner
 }
 
 ///|
-pub(all) enum RunnerSelection {
-  CurrentRunner
-  SavedRunner
+pub struct RerunRequest {
+  actor_id : @domain.UserId
+  pin : String
+  previous : Run
+  selection : RerunSelection
 }
 
 ///|
-pub(all) struct RerunRequest {
-  source_run : RunId
-  check : Int64?
-  jobs : JobSelection
-  runner : RunnerSelection
+pub fn RerunRequest::new(
+  actor_id : @domain.UserId,
+  pin : String,
+  previous : Run,
+  selection : RerunSelection,
+) -> RerunRequest raise {
+  guard !previous.context
+    .map(context => context.event_name == "merge_group")
+    .unwrap_or(false) else {
+    raise @domain.BadRequest(
+      message="Requeue the pull request to check a new merge group.",
+    )
+  }
+  guard previous.state is Completed else {
+    raise @domain.BadRequest(
+      message="This run is still in progress. Wait for it to finish, then retry.",
+    )
+  }
+  guard !(selection is AllJobsOnSavedRunner) ||
+    previous.merge_check_id is Some(_) else {
+    raise @domain.BadRequest(
+      message="Using a saved runner image requires a full merge request check rerun.",
+    )
+  }
+  { actor_id, pin, previous, selection, }
 }
 
 ///|
-pub(all) enum RunOrigin {
-  Initial(RunTrigger)
+pub(all) enum RunSnapshotRequest {
+  Initial(RunTrigger, SnapshotData)
   Rerun(RerunRequest)
 }
 
 ///|
-pub(all) struct RunSnapshotRequest {
+pub fn RunSnapshotRequest::source_run(self : RunSnapshotRequest) -> RunId? {
+  match self {
+    Rerun(rerun) => Some(rerun.previous.id)
+    Initial(_, _) => None
+  }
+}
+
+///|
+pub(all) struct SnapshotData {
   repository_id : @domain.RepositoryId
   actor_id : @domain.UserId
   workflow_path : String
@@ -67,7 +98,6 @@ pub(all) struct RunSnapshotRequest {
   source : String
   definition : @workflow.Workflow
   context : @workflow.RunContext?
-  origin : RunOrigin
 }
 
 ///|
@@ -87,44 +117,50 @@ pub async fn insert_run_snapshot(
     source,
     definition,
     context,
-    origin,
-  } = request
+  } = match request {
+    Initial(_, data) => data
+    Rerun({ actor_id, pin, previous, .. }) =>
+      SnapshotData::{
+        repository_id: previous.repository_id,
+        actor_id,
+        pin,
+        workflow_path: previous.workflow_path,
+        workflow_name: previous.workflow_name,
+        branch: previous.source_branch,
+        sha: previous.commit_sha,
+        source: previous.workflow_source,
+        definition: previous.definition,
+        context: previous.context,
+      }
+  }
   let now = now.unwrap_or_else(() => @env.now().reinterpret_as_int64())
-  let event_id = match origin {
-    Initial(Push(id)) | Initial(Release(id)) => id
+  let event_id = match request {
+    Initial(Push(id), _) | Initial(Release(id), _) => id
     _ => 0L
   }
-  let workflow_event_id = if origin is Initial(WorkflowEvent(id)) {
+  let workflow_event_id = if request is Initial(WorkflowEvent(id), _) {
     id
   } else {
     0L
   }
-  let merge_group_id = if origin is Initial(MergeGroup(id)) { id } else { 0L }
-  let merge_check_id = match origin {
-    Initial(MergeCheck(id)) => id
-    Rerun(rerun) => rerun.check.unwrap_or(0L)
-    _ => 0L
-  }
-  let rerun_source = if origin is Rerun(rerun) {
-    rerun.source_run.0
+  let merge_group_id = if request is Initial(MergeGroup(id), _) {
+    id
   } else {
     0L
   }
-  let context = if origin is Initial(_) && context is Some(saved) {
+  let merge_check_id = match request {
+    Initial(MergeCheck(id), _) => id
+    Rerun(rerun) => rerun.previous.merge_check_id.unwrap_or(0L)
+    _ => 0L
+  }
+  let context = if request is Initial(_, _) && context is Some(saved) {
     let saved = { ..saved, variables: snapshot_variables(tx, repository_id), }
     Some(capture_run_event(tx, saved, branch, event_id, merge_check_id))
   } else {
     context
   }
-  let (public_id, run_attempt, workflow_run_number) = if origin is Initial(_) {
-    let workflow_run_number : Int64 = tx
-      .query_one(
-        "INSERT INTO pipeline_workflow_run_sequence(repository_id,workflow_path,last_number) VALUES(?,?,1) ON CONFLICT(repository_id,workflow_path) DO UPDATE SET last_number=pipeline_workflow_run_sequence.last_number+1 RETURNING last_number",
-        params=[repository_id, workflow_path],
-      )
-      .get_name("last_number")
-    (0L, 1L, Some(workflow_run_number))
-  } else {
+  let (public_id, run_attempt, workflow_run_number) = if request.source_run()
+    is Some(rerun_source) {
     let prior = tx.query_one(
       "SELECT COALESCE(public_run_id,id) AS public_id,workflow_run_number FROM pipeline_current_run WHERE id=? AND repository_id=? AND commit_sha=? AND status='completed'",
       params=[rerun_source, repository_id, sha],
@@ -137,6 +173,14 @@ pub async fn insert_run_snapshot(
       )
       .get_name("attempt")
     (public_id, attempt, (prior.get_name("workflow_run_number") : Int64?))
+  } else {
+    let workflow_run_number : Int64 = tx
+      .query_one(
+        "INSERT INTO pipeline_workflow_run_sequence(repository_id,workflow_path,last_number) VALUES(?,?,1) ON CONFLICT(repository_id,workflow_path) DO UPDATE SET last_number=pipeline_workflow_run_sequence.last_number+1 RETURNING last_number",
+        params=[repository_id, workflow_path],
+      )
+      .get_name("last_number")
+    (0L, 1L, Some(workflow_run_number))
   }
   validate_secret_policy(
     tx,
@@ -211,7 +255,7 @@ pub async fn insert_run_snapshot(
     ],
   )
   let run = Run::from_row(row)
-  if origin is Rerun({ runner: SavedRunner, .. }) {
+  if request is Rerun({ selection: AllJobsOnSavedRunner, previous, .. }) {
     ignore(
       tx.execute(
         (
@@ -222,11 +266,11 @@ pub async fn insert_run_snapshot(
           #|LEFT JOIN pipeline_expanded_job_runner_identity expanded ON expanded.job_id=j.id
           #|WHERE j.run_id=?
         ),
-        params=[run.id, rerun_source],
+        params=[run.id, previous.id],
       ),
     )
   }
-  snapshot_deployments(tx, repository_id, run.id, rerun_source)
+  snapshot_deployments(tx, repository_id, run.id, request.source_run())
   if merge_check_id != 0L {
     ignore(
       tx.execute(
@@ -278,14 +322,14 @@ pub async fn insert_run_snapshot(
       )
     }
   }
-  if origin is Rerun({ jobs: FailedJobs, .. }) {
+  if request is Rerun({ selection: FailedJobs, previous, .. }) {
     ignore(
       tx.execute(
         "INSERT INTO pipeline_run_reuse_source(run_id,source_run_id) VALUES(?,?)",
-        params=[run.id, rerun_source],
+        params=[run.id, previous.id],
       ),
     )
-    reuse_successful_jobs(tx, run.id, rerun_source)
+    reuse_successful_jobs(tx, run.id, previous.id)
   }
   schedule_run(tx, run, now)
   advance_run_and_successors(tx, run.id, now)

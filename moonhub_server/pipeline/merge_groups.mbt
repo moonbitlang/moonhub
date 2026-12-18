@@ -96,23 +96,25 @@ async fn publish_merge_group_workflows(
         pool.with_client(client => {
           client.with_transaction(tx => {
             ignore(
-              insert_run_snapshot(tx, {
-                repository_id: scope.id,
-                actor_id: actor.id,
-                workflow_path: path,
-                workflow_name: if definition.name.is_empty() {
-                  path
-                } else {
-                  definition.name
-                },
-                branch,
-                sha,
-                pin,
-                source,
-                definition,
-                context: Some(context),
-                origin: Initial(MergeGroup(id)),
-              }),
+              insert_run_snapshot(
+                tx,
+                Initial(MergeGroup(id), {
+                  repository_id: scope.id,
+                  actor_id: actor.id,
+                  workflow_path: path,
+                  workflow_name: if definition.name.is_empty() {
+                    path
+                  } else {
+                    definition.name
+                  },
+                  branch,
+                  sha,
+                  pin,
+                  source,
+                  definition,
+                  context: Some(context),
+                }),
+              ),
             )
           })
         })

@@ -844,7 +844,14 @@ let routes_module : @moonback.Module = Module(ctx => {
       match @web_context.required_param(req, "action", "action") {
         "rerun" =>
           @dto.run_response(
-            @pipeline.rerun_run(pool, root, actor, repo, id, failed_only~),
+            @pipeline.rerun_run(
+              pool,
+              root,
+              actor,
+              repo,
+              id,
+              selection=if failed_only { FailedJobs } else { AllJobs },
+            ),
           )
         "cancel" => {
           coordinator.cancel_run(actor, repo, id)

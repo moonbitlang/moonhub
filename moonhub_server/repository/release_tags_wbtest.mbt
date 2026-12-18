@@ -20,7 +20,7 @@ async test "published release tags reject managed writer mutation and preserve n
           repo,
           "1".repeat(32),
           "prepared",
-          sha + " " + next + " refs/tags/v1\n",
+          "malformed\n" + sha + " " + next + " refs/tags/v1\n",
         )
       catch {
         @domain.Forbidden(_) => ()
@@ -45,5 +45,42 @@ async test "published release tags reject managed writer mutation and preserve n
       "prepared",
       "0".repeat(40) + " " + sha + " refs/tags/v2\n",
     )
+  })
+}
+
+///|
+async test "a malformed member rejects the complete reference batch" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let sha = @gitops.branch_sha(repo.git_dir(root), "master")
+    let zero = "0".repeat(40)
+    let key = "c".repeat(32)
+    for invalid in ["refs/heads/", "refs/tags/"] {
+      try
+        record_received_transaction(
+          pool,
+          actor,
+          repo,
+          key,
+          "prepared",
+          "\{zero} \{sha} refs/heads/main\n\{sha} \{zero} \{invalid}",
+        )
+      catch {
+        @domain.BadRequest(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("empty ref accepted")
+      }
+    }
+    pool.with_client(c => {
+      assert_true(
+        c.query_opt(
+          "SELECT 1 FROM merge_comparison_ref_intent WHERE source_key=?",
+          params=[key],
+        )
+        is None,
+      )
+    })
   })
 }

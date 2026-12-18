@@ -167,7 +167,7 @@ async test "dynamic failed-only reruns reuse successful children and their outpu
         actor,
         protocol_repo,
         run.number,
-        failed_only=true,
+        selection=FailedJobs,
       )
       let retry = c.runtime
         .claim(provider_secret, claim_request(id="4", secret="e".repeat(64)))
@@ -378,7 +378,7 @@ async test "allowed matrix failures neither fail fast nor fail dependencies" {
         actor,
         protocol_repo,
         run.number,
-        failed_only=true,
+        selection=FailedJobs,
       )
       assert_eq(
         @runtime.list_jobs(pool, actor, protocol_repo, again.number)[1].reused_from,
@@ -592,7 +592,7 @@ async test "failed-only reruns freeze expanded matrices while full reruns reeval
         actor,
         protocol_repo,
         run.number,
-        failed_only=true,
+        selection=FailedJobs,
       )
       let retry = c.runtime
         .claim(provider_secret, claim_request(id="3", secret="d".repeat(64)))

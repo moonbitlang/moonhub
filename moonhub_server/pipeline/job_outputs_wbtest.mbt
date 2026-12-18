@@ -565,7 +565,7 @@ async test "failed job reruns retain public identity event outputs and immutable
         actor,
         protocol_repo,
         run.number,
-        failed_only=true,
+        selection=FailedJobs,
       )
       assert_eq(again.public_id, run.public_id)
       assert_eq(again.run_attempt.0, 2L)
@@ -610,7 +610,7 @@ async test "failed job reruns retain public identity event outputs and immutable
             actor,
             protocol_repo,
             again.number,
-            failed_only=true,
+            selection=FailedJobs,
           ),
         )
       catch {

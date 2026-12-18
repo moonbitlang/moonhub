@@ -75,7 +75,7 @@ async fn capture_run_event(
 async fn reuse_successful_jobs(
   tx : @database.DbTransaction,
   run_id : RunId,
-  source : Int64,
+  source : RunId,
 ) -> Unit {
   let failed = tx.query_all(
     "SELECT job_key FROM pipeline_job WHERE run_id=? AND COALESCE(actual_conclusion,conclusion) IN ('failure','timed_out','lost','cancelled')",
