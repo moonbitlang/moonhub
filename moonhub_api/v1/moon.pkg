@@ -1,6 +1,6 @@
 import {
-  "hackwaly/moonhub_core" @core,
-  "hackwaly/moonhub_core/environment",
+  "hackwaly/moonhub_shared_types" @core,
+  "hackwaly/moonhub_shared_types/environment",
   "moonbitlang/core/string",
   "moonbitlang/core/json",
 }

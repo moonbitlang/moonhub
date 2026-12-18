@@ -2,8 +2,8 @@
 package "hackwaly/moonhub_api/v1"
 
 import {
-  "hackwaly/moonhub_core",
-  "hackwaly/moonhub_core/environment",
+  "hackwaly/moonhub_shared_types",
+  "hackwaly/moonhub_shared_types/environment",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
@@ -11,7 +11,7 @@ import {
 // Values
 pub fn[T : WriteRequest] decode_request(@json.Json) -> T raise Failure
 
-pub fn[T, U] patch(Nullable[T]?, (T) -> U) -> @moonhub_core.Patch[U]
+pub fn[T, U] patch(Nullable[T]?, (T) -> U) -> @moonhub_shared_types.Patch[U]
 
 // Errors
 

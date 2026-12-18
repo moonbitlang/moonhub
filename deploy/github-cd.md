@@ -87,7 +87,7 @@ the logs. That marker confirms the manifest checksum, applied ASG versions and
 checkout canaries on the intended AMIs and DinD digests. Check that `isDraft` is
 false and `isImmutable` is true. A published Release records
 that deployment and the Mooncakes stage completed. The module publication order
-is core, domain, API, diff protocol, I/O, runner protocol, runner runtime, runner/provider, then CLI. The skill
+is shared types, domain, API, diff protocol, I/O, runner protocol, runner runtime, runner/provider, then CLI. The skill
 has its own version and registry validation. See the
 [CI and version checks](../docs/github-ci.md#full-release-ci).
 

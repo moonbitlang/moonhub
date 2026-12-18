@@ -817,7 +817,7 @@ hooks require matching executables. Rollback restores the matching backup.
 
 ```sh
 node scripts/test-module.cjs moonhub_server
-node scripts/test-module.cjs moonhub_core
+node scripts/test-module.cjs moonhub_shared_types
 node scripts/test-module.cjs moonhub_domain
 node scripts/test-module.cjs moonhub_api
 node scripts/test-module.cjs moonhub_diff_protocol

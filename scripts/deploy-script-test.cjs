@@ -17,7 +17,7 @@ try {
   fs.copyFileSync(path.join(__dirname, '../deploy/upgrade-identity.cjs'), path.join(root, 'deploy/upgrade-identity.cjs'));
   for (const file of ['package.json', 'package-lock.json', 'recovery.sh', 'recovery.jq', 'base-image.sh', 'base.Dockerfile', 'configure-apt.sh', 'install-moonbit.sh', 'shared-build.sh', 'active-attempts.cjs', 'buildkitd.toml', 'compose.oidc.yaml', 'compose.storage.yaml', 'compose.storage-aws.yaml']) fs.copyFileSync(path.join(__dirname, '../deploy', file), path.join(root, 'deploy', file));
   for (const file of ['moon.work', '.dockerignore']) fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
-  for (const moduleDirectory of ['moonhub', 'moonhub_server', 'moonhub_core', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']) {
+  for (const moduleDirectory of ['moonhub', 'moonhub_server', 'moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']) {
     fs.mkdirSync(path.join(root, moduleDirectory), { recursive: true });
     fs.copyFileSync(path.join(__dirname, '..', moduleDirectory, 'moon.mod'), path.join(root, moduleDirectory, 'moon.mod'));
   }

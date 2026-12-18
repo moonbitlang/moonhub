@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "hackwaly/moonhub_core/dispatch"
+package "hackwaly/moonhub_shared_types/dispatch"
 
 import {
   "moonbitlang/core/json",

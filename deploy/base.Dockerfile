@@ -32,7 +32,7 @@ WORKDIR /src
 COPY moon.work ./
 COPY moonhub_server/moon.mod moonhub_server/moon.mod
 COPY moonhub/moon.mod moonhub/moon.mod
-COPY moonhub_core/moon.mod moonhub_core/moon.mod
+COPY moonhub_shared_types/moon.mod moonhub_shared_types/moon.mod
 COPY moonhub_domain/moon.mod moonhub_domain/moon.mod
 COPY moonhub_api/moon.mod moonhub_api/moon.mod
 COPY moonhub_diff_protocol/moon.mod moonhub_diff_protocol/moon.mod

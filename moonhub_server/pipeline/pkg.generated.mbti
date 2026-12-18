@@ -2,11 +2,11 @@
 package "hackwaly/moonhub_server/pipeline"
 
 import {
-  "hackwaly/moonhub_core/dispatch",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/pipeline/workflow",
+  "hackwaly/moonhub_shared_types/dispatch",
   "moonbitlang/async",
   "moonbitlang/core/json",
 }

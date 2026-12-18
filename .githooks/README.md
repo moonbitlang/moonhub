@@ -6,11 +6,11 @@ The tracked pre-commit hook checks every workspace module, formats the workspace
 then updates each module's interface files. It stops on the first command failure.
 
 ```sh
-for module in moonhub_server moonhub moonhub_core moonhub_domain moonhub_api moonhub_diff_protocol moonhub_io moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
+for module in moonhub_server moonhub moonhub_shared_types moonhub_domain moonhub_api moonhub_diff_protocol moonhub_io moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
   moon -C "$module" check --deny-warn
 done
 moon fmt
-for module in moonhub_server moonhub moonhub_core moonhub_domain moonhub_api moonhub_diff_protocol moonhub_io moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
+for module in moonhub_server moonhub moonhub_shared_types moonhub_domain moonhub_api moonhub_diff_protocol moonhub_io moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
   moon -C "$module" info
 done
 ```

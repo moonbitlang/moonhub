@@ -1,6 +1,6 @@
 import {
   "hackwaly/moonhub_diff_protocol" @diff_protocol,
-  "hackwaly/moonhub_core/dispatch",
+  "hackwaly/moonhub_shared_types/dispatch",
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/database",

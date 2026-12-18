@@ -71,7 +71,7 @@ try {
   assert.ok(mainDockerfile.includes('RUN --network=none npm run build'));
   assert.ok(mainDockerfile.includes('COPY moonhub_server/web/client/ moonhub_server/web/client/'));
   const assetsStage = mainDockerfile.split('FROM base AS assets')[1].split('RUN --network=none npm run build')[0];
-  for (const pkg of ['core', 'domain', 'diff_protocol']) {
+  for (const pkg of ['shared_types', 'domain', 'diff_protocol']) {
     assert.ok(assetsStage.includes(`COPY moonhub_${pkg}/ moonhub_${pkg}/`));
   }
   assert.ok(mainDockerfile.includes('COPY moonhub_server/storage/s3/*.mjs /app/moonhub_server/storage/s3/'));

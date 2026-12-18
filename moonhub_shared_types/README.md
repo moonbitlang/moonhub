@@ -1,4 +1,4 @@
-# hackwaly/moonhub_core
+# hackwaly/moonhub_shared_types
 
 MoonHub dispatch inputs and environment definitions.
 
