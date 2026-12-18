@@ -8,6 +8,15 @@ pub struct Config {
 }
 
 ///|
+#derive(FromJson)
+priv struct StorageConfig {
+  artifacts : String
+  caches : String
+  releases : String?
+  backends : Map[String, Location]
+}
+
+///|
 pub fn Config::parse(
   value : Json,
   node~ : String = "node",
@@ -20,28 +29,28 @@ pub fn Config::parse(
     fields.get("backends") is Some(Object(backends)) &&
     !backends.is_empty() &&
     backends.length() <= 16 &&
-    fields.get("artifacts") is Some(String(artifacts)) &&
-    fields.get("caches") is Some(String(caches)) &&
     !node.is_empty() &&
     !helper.is_empty() else {
     raise InvalidConfiguration
   }
+  let config : StorageConfig = @json.from_json(value) catch {
+    _ => raise InvalidConfiguration
+  }
   let locations : Map[String, String] = Map([])
-  for name, descriptor in backends {
+  for name, descriptor in config.backends {
     guard valid_key(name) && !name.contains("/") else {
       raise InvalidConfiguration
     }
-    locations[name] = parse_store(descriptor, node, helper).location()
+    locations[name] = descriptor.store(node, helper).location()
   }
-  guard locations.get(artifacts) is Some(artifacts) &&
-    locations.get(caches) is Some(caches) else {
+  guard locations.get(config.artifacts) is Some(artifacts) &&
+    locations.get(config.caches) is Some(caches) else {
     raise InvalidConfiguration
   }
-  let releases = match fields.get("releases") {
+  let releases = match config.releases {
     None => artifacts
-    Some(String(name)) =>
+    Some(name) =>
       locations.get(name).unwrap_or_else(() => raise InvalidConfiguration)
-    _ => raise InvalidConfiguration
   }
   { artifacts, caches, releases, node, helper, }
 }
@@ -101,45 +110,61 @@ pub fn resolve(location : String, legacy_root~ : String) -> Store raise {
 
 ///|
 fn parse_store(value : Json, node : String, helper : String) -> Store raise {
-  guard value is Object(fields) else { raise InvalidConfiguration }
+  let descriptor : Location = @json.from_json(value) catch {
+    _ => raise InvalidConfiguration
+  }
+  descriptor.store(node, helper)
+}
+
+///|
+impl @json.FromJson for Location with fn from_json(value, path) {
+  guard value is Object(fields) else {
+    raise path.error("expected storage location")
+  }
   match fields.get("type") {
-    Some(String("fs")) => {
-      guard fields.length() == 2 &&
-        fields.get("root") is Some(String(root)) &&
-        root.has_prefix("/") else {
-        raise InvalidConfiguration
-      }
-      filesystem(root)
+    Some(String("fs")) if fields.length() == 2 =>
+      Local(@json.FromJson::from_json(value, path))
+    Some(String("s3")) if fields
+      .keys()
+      .all(k => {
+        ["type", "bucket", "region", "prefix", "endpoint", "force_path_style"].contains(
+          k,
+        )
+      }) => Remote(@json.FromJson::from_json(value, path))
+    _ => raise path.error("invalid storage location")
+  }
+}
+
+///|
+fn Location::store(
+  self : Location,
+  node : String,
+  helper : String,
+) -> Store raise {
+  match self {
+    Local(fs) => {
+      guard fs.root.has_prefix("/") else { raise InvalidConfiguration }
+      filesystem(fs.root)
     }
-    Some(String("s3")) => {
-      guard fields
-        .keys()
-        .all(k => {
-          ["type", "bucket", "region", "prefix", "endpoint", "force_path_style"].contains(
-            k,
-          )
-        }) &&
-        fields.get("bucket") is Some(String(bucket)) &&
-        bucket.length() >= 3 &&
+    Remote(s3) => {
+      let { bucket, region, prefix, .. } = s3
+      guard bucket.length() >= 3 &&
         bucket.length() <= 63 &&
         bucket
         .iter()
         .all(c => {
           c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-'
         }) &&
-        fields.get("region") is Some(String(region)) &&
         !region.is_empty() &&
         region.length() <= 64 &&
         region
         .iter()
         .all(c => c.is_ascii_alphabetic() || c.is_ascii_digit() || c == '-') &&
-        fields.get("prefix") is Some(String(prefix)) &&
         valid_key(prefix) else {
         raise InvalidConfiguration
       }
-      if fields.get("endpoint") is Some(endpoint) {
-        guard endpoint is String(endpoint) &&
-          endpoint.length() <= 512 &&
+      if s3.endpoint is Some(endpoint) {
+        guard endpoint.length() <= 512 &&
           (
             endpoint.has_prefix("https://") ||
             endpoint.has_prefix("http://127.0.0.1:")
@@ -150,13 +175,7 @@ fn parse_store(value : Json, node : String, helper : String) -> Store raise {
           raise InvalidConfiguration
         }
       }
-      if fields.get("force_path_style") is Some(style) {
-        guard style is True || style is False else {
-          raise InvalidConfiguration
-        }
-      }
-      { backend: S3, descriptor: Remote(@json.from_json(value)), node, helper, }
+      { backend: S3, descriptor: self, node, helper, }
     }
-    _ => raise InvalidConfiguration
   }
 }

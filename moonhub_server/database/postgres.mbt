@@ -125,6 +125,19 @@ async fn[G] open_postgres(
 }
 
 ///|
+#derive(FromJson)
+priv struct PostgresConfig {
+  host : String
+  user : String
+  database : String
+  port : Int32?
+  tls : Bool?
+  password : @v1.Nullable[String]?
+  root_certificate : @v1.Nullable[String]?
+  schema : String?
+}
+
+///|
 pub async fn[G] open_configured_database(
   group : @async.TaskGroup[G],
   connections~ : Int32 = 8,
@@ -136,60 +149,34 @@ pub async fn[G] open_configured_database(
     raise @domain.BadRequest(message="MOONHUB_POSTGRES_CONFIG is required")
   }
   let path = @fs.realpath(postgres_config)
-  guard @json.parse(@fs.read_file(path).text()) is Object(config) else {
+  let value = @json.parse(@fs.read_file(path).text())
+  guard value is Object(_) else {
     raise @domain.BadRequest(
       message="expected a PostgreSQL configuration object",
     )
   }
-  let host : String = @json.from_json(
-    config.get("host").unwrap_or(Json::null()),
-  )
-  let user : String = @json.from_json(
-    config.get("user").unwrap_or(Json::null()),
-  )
-  let database : String = @json.from_json(
-    config.get("database").unwrap_or(Json::null()),
-  )
-  let port : Int32 = @json.from_json(
-    config.get("port").unwrap_or(Json::number(5432)),
-  )
-  let password : String? = match config.get("password") {
-    None | Some(Null) => None
-    Some(value) => Some(@json.from_json(value))
-  }
-  let root_certificate : String? = match config.get("root_certificate") {
-    None | Some(Null) => None
-    Some(value) => Some(@json.from_json(value))
-  }
-  let use_tls : Bool = @json.from_json(
-    config.get("tls").unwrap_or(Json::boolean(true)),
-  )
-  let schema : String? = match config.get("schema") {
-    Some(value) => {
-      let name : String = @json.from_json(value)
-      guard name.length() > 0 &&
-        !name.iter().next().unwrap().is_ascii_digit() &&
-        name.length() <= 63 &&
-        name
-        .iter()
-        .all(c => c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') else {
-        raise @domain.BadRequest(message="invalid PostgreSQL schema name")
-      }
-      Some(name)
+  let config : PostgresConfig = @json.from_json(value)
+  if config.schema is Some(name) {
+    guard name.length() > 0 &&
+      !name.iter().next().unwrap().is_ascii_digit() &&
+      name.length() <= 63 &&
+      name
+      .iter()
+      .all(c => c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') else {
+      raise @domain.BadRequest(message="invalid PostgreSQL schema name")
     }
-    None => None
   }
   let pool = open_postgres(
     group,
-    host~,
-    port~,
-    user~,
-    database~,
-    password?,
-    root_certificate?,
-    use_tls~,
+    host=config.host,
+    port=config.port.unwrap_or(5432),
+    user=config.user,
+    database=config.database,
+    password?=config.password.unwrap_or(@v1.Nullable(None)).0,
+    root_certificate?=config.root_certificate.unwrap_or(@v1.Nullable(None)).0,
+    use_tls=config.tls.unwrap_or(true),
     connections~,
-    schema?,
+    schema?=config.schema,
   )
   { pool, config_path: path, }
 }

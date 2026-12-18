@@ -24,7 +24,7 @@ impl ToJson for Location with fn to_json(self) {
 }
 
 ///|
-#derive(ToJson(fields(kind(rename="type"))))
+#derive(ToJson(fields(kind(rename="type"))), FromJson(fields(kind(rename="type"))))
 priv struct FilesystemLocation {
   kind : String
   root : String

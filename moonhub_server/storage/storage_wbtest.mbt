@@ -213,3 +213,38 @@ async test "S3 live large archive streams beyond the old artifact limit without 
   )
   store.remove_namespace("large")
 }
+
+///|
+test "persisted S3 locations reject null optional settings and unknown fields" {
+  let fields : Map[String, Json] = {
+    "type": "s3",
+    "bucket": "moonhub-blobs",
+    "region": "us-west-2",
+    "prefix": "cache",
+  }
+  for key in ["endpoint", "force_path_style", "secret_key"] {
+    fields[key] = Json::null()
+    try ignore(resolve(Json(fields).stringify(), legacy_root="")) catch {
+      InvalidConfiguration => ()
+      err => raise err
+    } noraise {
+      _ => fail("unexpected storage field accepted")
+    }
+    fields.remove(key)
+  }
+  try
+    ignore(
+      Config::parse({
+        "artifacts": "x",
+        "caches": "x",
+        "releases": Json::null(),
+        "backends": { "x": Json(fields) },
+      }),
+    )
+  catch {
+    InvalidConfiguration => ()
+    err => raise err
+  } noraise {
+    _ => fail("null releases backend accepted")
+  }
+}
