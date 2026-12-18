@@ -3,12 +3,12 @@ package "hackwaly/moonhub_server/pipeline/runtime"
 
 import {
   "hackwaly/moonhub_api/v1",
-  "hackwaly/moonhub_core/environment",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_shared_types/environment",
   "moonbitlang/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",

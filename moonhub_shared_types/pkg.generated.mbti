@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "hackwaly/moonhub_core"
+package "hackwaly/moonhub_shared_types"
 
 import {
   "moonbitlang/core/debug",

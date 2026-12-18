@@ -1,7 +1,7 @@
 import {
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_server/web/dto",
-  "hackwaly/moonhub_core/dispatch",
+  "hackwaly/moonhub_shared_types/dispatch",
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/database",

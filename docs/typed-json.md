@@ -124,7 +124,7 @@ user data and extensions remain dynamic.
 
 The [environment contract test](../moonhub_server/web/dto/environment_wbtest.mbt)
 checks direct assignment and JSON round trips between v1 `JobEnvironment` and
-runner `Definition`. Both alias `moonhub_core/environment.Definition`.
+runner `Definition`. Both alias `moonhub_shared_types/environment.Definition`.
 
 Runner protocol module 0.2.0 removes its `LogChunk`. Import
 `hackwaly/moonhub_api/v1`, use `@v1.LogChunk` and change

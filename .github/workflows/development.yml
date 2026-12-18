@@ -72,19 +72,19 @@ jobs:
       - name: Test Shared across targets
         run: |
           moon -C moonhub_io test --target wasm --strip --deny-warn client
-          moon -C moonhub_core test --target wasm --strip --deny-warn -p hackwaly/moonhub_core/
+          moon -C moonhub_shared_types test --target wasm --strip --deny-warn -p hackwaly/moonhub_shared_types/
           moon -C moonhub_domain test --target wasm --strip --deny-warn -p hackwaly/moonhub_domain
           moon -C moonhub_api test --target wasm --strip --deny-warn -p hackwaly/moonhub_api/
           moon -C moonhub_diff_protocol test --target wasm --strip --deny-warn -p hackwaly/moonhub_diff_protocol
-          moon -C moonhub_core test --target wasm-gc --strip --deny-warn -p hackwaly/moonhub_core/
+          moon -C moonhub_shared_types test --target wasm-gc --strip --deny-warn -p hackwaly/moonhub_shared_types/
           moon -C moonhub_domain test --target wasm-gc --strip --deny-warn -p hackwaly/moonhub_domain
           moon -C moonhub_api test --target wasm-gc --strip --deny-warn -p hackwaly/moonhub_api/
           moon -C moonhub_diff_protocol test --target wasm-gc --strip --deny-warn -p hackwaly/moonhub_diff_protocol
-          moon -C moonhub_core test --target js --strip --deny-warn -p hackwaly/moonhub_core/
+          moon -C moonhub_shared_types test --target js --strip --deny-warn -p hackwaly/moonhub_shared_types/
           moon -C moonhub_domain test --target js --strip --deny-warn -p hackwaly/moonhub_domain
           moon -C moonhub_api test --target js --strip --deny-warn -p hackwaly/moonhub_api/
           moon -C moonhub_diff_protocol test --target js --strip --deny-warn -p hackwaly/moonhub_diff_protocol
-          moon -C moonhub_core test --target native --strip --deny-warn -p hackwaly/moonhub_core/
+          moon -C moonhub_shared_types test --target native --strip --deny-warn -p hackwaly/moonhub_shared_types/
           moon -C moonhub_domain test --target native --strip --deny-warn -p hackwaly/moonhub_domain
           moon -C moonhub_api test --target native --strip --deny-warn -p hackwaly/moonhub_api/
           moon -C moonhub_diff_protocol test --target native --strip --deny-warn -p hackwaly/moonhub_diff_protocol

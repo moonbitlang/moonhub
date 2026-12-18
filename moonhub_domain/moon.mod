@@ -13,7 +13,7 @@ keywords = [ "moonhub", "domain" ]
 description = "MoonHub domain models, attachment limits and diagnostics"
 
 import {
-  "hackwaly/moonhub_core@0.1.0",
+  "hackwaly/moonhub_shared_types@0.1.0",
   "moonbit-community/email@0.0.1",
 }
 

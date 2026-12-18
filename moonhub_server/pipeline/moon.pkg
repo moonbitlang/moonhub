@@ -1,5 +1,5 @@
 import {
-  "hackwaly/moonhub_core/dispatch",
+  "hackwaly/moonhub_shared_types/dispatch",
   "moonbitlang/async/stdio",
   "moonbitlang/core/json",
   "moonbitlang/x/time",

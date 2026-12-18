@@ -15,9 +15,9 @@ pub let selectors : Array[String]
 
 pub let slim_selectors : Array[String]
 
-pub fn validate_definition(@hackwaly/moonhub_core/environment.Definition) -> String?
+pub fn validate_definition(@hackwaly/moonhub_shared_types/environment.Definition) -> String?
 
-pub fn validate_set(Array[@hackwaly/moonhub_core/environment.Definition], String) -> String?
+pub fn validate_set(Array[@hackwaly/moonhub_shared_types/environment.Definition], String) -> String?
 
 // Errors
 
@@ -36,7 +36,7 @@ pub fn Probe::to_json(Self) -> @json.Json
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Profile {
   id : String
-  environment : @hackwaly/moonhub_core/environment.Definition
+  environment : @hackwaly/moonhub_shared_types/environment.Definition
   is_default : Bool
 }
 pub fn Profile::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -44,6 +44,6 @@ pub fn Profile::to_json(Self) -> @json.Json
 pub fn Profile::to_repr(Self) -> @debug.Repr
 
 // Type aliases
-pub using @hackwaly/moonhub_core/environment {type Definition}
+pub using @hackwaly/moonhub_shared_types/environment {type Definition}
 
 // Traits

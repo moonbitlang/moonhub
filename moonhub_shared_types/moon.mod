@@ -1,4 +1,4 @@
-name = "hackwaly/moonhub_core"
+name = "hackwaly/moonhub_shared_types"
 
 version = "0.1.0"
 
@@ -8,7 +8,7 @@ repository = "https://github.com/moonbitlang/moonhub"
 
 license = "Apache-2.0"
 
-keywords = [ "moonhub", "core" ]
+keywords = [ "moonhub", "shared-types" ]
 
 description = "MoonHub dispatch inputs and environment definitions"
 

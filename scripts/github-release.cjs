@@ -20,7 +20,7 @@ const runnerReleasePaths = [
   /^moonhub_runner(?:_runtime|_protocol)?\/moon\.mod$/,
   /^moon\.work$/,
   /^\.dockerignore$/,
-  /^moonhub_(?:runner|runner_runtime|runner_protocol|core|domain|api|diff_protocol|io)\//,
+  /^moonhub_(?:runner|runner_runtime|runner_protocol|shared_types|domain|api|diff_protocol|io)\//,
   /^moonhub_runner_runtime\/runner\/actions\/(?:package(?:-lock)?\.json|.*\.mjs)$/,
   /^scripts\/managed-images-ci\.sh$/,
   /^scripts\/(?:resolve-dependencies|workspace-modules)\.cjs$/,

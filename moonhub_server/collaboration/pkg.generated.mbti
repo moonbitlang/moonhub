@@ -3,12 +3,12 @@ package "hackwaly/moonhub_server/collaboration"
 
 import {
   "hackwaly/moonhub_api/v1",
-  "hackwaly/moonhub_core",
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_shared_types",
   "moonbitlang/async",
   "moonbitlang/core/json",
 }
@@ -179,7 +179,7 @@ pub(all) struct BranchProtection {
   approvals : Int64
   checks : Array[String]
   allow_self_approval : Bool
-  merge_queue : @moonhub_core.Patch[MergeQueuePolicy]
+  merge_queue : @moonhub_shared_types.Patch[MergeQueuePolicy]
 }
 
 pub struct BranchRule {
@@ -259,7 +259,7 @@ pub struct IssueAssignee {
 pub(all) struct IssueChanges {
   title : String?
   description : String?
-  assignee : @moonhub_core.Patch[Int64]
+  assignee : @moonhub_shared_types.Patch[Int64]
 }
 
 pub(all) enum IssueMutation {

@@ -30,7 +30,7 @@ case "$1" in
     case "$*" in
       'tree --package') test -f "$TEST_LOG.registry" || exit 99 ;;
       'check --deny-warn')
-        test "$module" = moonhub_core || exit 99
+        test "$module" = moonhub_shared_types || exit 99
         test -f "$TEST_LOG.registry" || exit 99
         exit 7
         ;;
@@ -48,12 +48,12 @@ esac
     assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), [
       'version --all', 'update',
       ...require('./workspace-modules.cjs').directories.map(name => `-C ${name} tree --package`),
-      '-C moonhub_core check --deny-warn',
+      '-C moonhub_shared_types check --deny-warn',
     ]);
-    assert.match(result.stderr, /MoonBit check moonhub_core: exit 7/);
+    assert.match(result.stderr, /MoonBit check moonhub_shared_types: exit 7/);
     assert.match(result.stdout, /START Mooncakes index/);
     assert.match(result.stdout, /PASS Mooncakes index \(\d+\.\ds\)/);
-    assert.match(result.stdout, /FAIL MoonBit check moonhub_core/);
+    assert.match(result.stdout, /FAIL MoonBit check moonhub_shared_types/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

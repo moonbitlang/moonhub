@@ -9,7 +9,7 @@ WORKDIR /src
 COPY moon.work ./
 COPY moonhub_server/moon.mod moonhub_server/moon.mod
 COPY moonhub/moon.mod moonhub/moon.mod
-COPY moonhub_core/moon.mod moonhub_core/moon.mod
+COPY moonhub_shared_types/moon.mod moonhub_shared_types/moon.mod
 COPY moonhub_domain/moon.mod moonhub_domain/moon.mod
 COPY moonhub_api/moon.mod moonhub_api/moon.mod
 COPY moonhub_diff_protocol/moon.mod moonhub_diff_protocol/moon.mod
@@ -18,7 +18,7 @@ COPY moonhub_runner/moon.mod moonhub_runner/moon.mod
 COPY moonhub_runner_runtime/moon.mod moonhub_runner_runtime/moon.mod
 COPY moonhub_runner_protocol/moon.mod moonhub_runner_protocol/moon.mod
 COPY moonhub_server/web/spa/ moonhub_server/web/spa/
-COPY moonhub_core/ moonhub_core/
+COPY moonhub_shared_types/ moonhub_shared_types/
 COPY moonhub_domain/ moonhub_domain/
 COPY moonhub_diff_protocol/ moonhub_diff_protocol/
 COPY moonhub_server/web/client/ moonhub_server/web/client/

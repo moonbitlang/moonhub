@@ -1,5 +1,5 @@
 import {
-  "hackwaly/moonhub_core/dispatch",
+  "hackwaly/moonhub_shared_types/dispatch",
   "hackwaly/moonhub_server/web/api/common",
   "hackwaly/moonhub_server/releases",
   "hackwaly/moonhub_api/v1",

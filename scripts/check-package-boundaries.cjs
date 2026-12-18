@@ -175,7 +175,7 @@ const packageRules = {
     },
   },
   cli: { allowed: ['cli', 'cmd/moonhub'], edges: { cli: ['dispatch', 'api/v1', 'domain', 'diff/protocol'], 'cmd/moonhub': ['cli'] } },
-  core: { allowed: ['dispatch', 'environment', 'ids', ''], edges: {} },
+  shared_types: { allowed: ['dispatch', 'environment', 'ids', ''], edges: {} },
   domain: { allowed: [''], edges: {} },
   api: { allowed: ['v1'], edges: {} },
   diff_protocol: { allowed: [''], edges: {} },
@@ -203,7 +203,7 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
       failures.push(`${moduleName}/${from || '(root)'} must not import test fixtures in production`);
     }
     const external = {
-      core: [], api: [], runner_protocol: [], domain: ['moonbit-community/email'],
+      shared_types: [], api: [], runner_protocol: [], domain: ['moonbit-community/email'],
       diff_protocol: ['moonbit-community/moondiff'], io: ['moonbitlang/async'],
     };
     if (external[moduleKey] && target.module !== 'moonbitlang/core' && target.module !== moduleName &&

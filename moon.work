@@ -1,5 +1,5 @@
 members = [
-  "./moonhub_core",
+  "./moonhub_shared_types",
   "./moonhub_domain",
   "./moonhub_api",
   "./moonhub_diff_protocol",

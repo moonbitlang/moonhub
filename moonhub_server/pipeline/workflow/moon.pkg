@@ -1,7 +1,7 @@
 import {
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
-  "hackwaly/moonhub_core/dispatch",
+  "hackwaly/moonhub_shared_types/dispatch",
   "moonbitlang/x/time",
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_runner_protocol/pipeline/actions",

@@ -762,14 +762,14 @@ backups; see [database compatibility](../db/README.md).
 
 ```sh
 moon -C moonhub check --deny-warn
-moon -C moonhub_core check --deny-warn
+moon -C moonhub_shared_types check --deny-warn
 moon -C moonhub_domain check --deny-warn
 moon -C moonhub_api check --deny-warn
 moon -C moonhub_diff_protocol check --deny-warn
 moon -C moonhub_io check --deny-warn
 moon fmt
 moon -C moonhub info
-moon -C moonhub_core info
+moon -C moonhub_shared_types info
 moon -C moonhub_domain info
 moon -C moonhub_api info
 moon -C moonhub_diff_protocol info
