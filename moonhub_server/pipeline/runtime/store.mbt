@@ -15,13 +15,13 @@ pub type Conclusion = @v1.JobConclusion
 ///|
 #derive(Debug)
 pub struct Run {
-  id : Int64
-  public_id : Int64
-  run_attempt : Int64
+  id : @ids.RunId
+  public_id : @ids.PublicRunId
+  run_attempt : @ids.RunAttempt
   priv workflow_run_number : Int64?
-  repository_id : Int64
+  repository_id : @domain.RepositoryId
   number : Int64
-  requested_by_user_id : Int64
+  requested_by_user_id : @domain.UserId
   workflow_path : String
   workflow_name : String
   display_title : String
@@ -48,12 +48,12 @@ pub struct CommitWorkflowRun {
 ///|
 #derive(Debug)
 pub struct JobRun {
-  id : Int64
-  run_id : Int64
+  id : @ids.JobId
+  run_id : @ids.RunId
   job_key : String
   state : JobState
   conclusion : Conclusion?
-  attempt_id : Int64?
+  attempt_id : @ids.AttemptId?
   report_revision : Int64
   actual_conclusion : Conclusion?
   scheduling_error : String
@@ -123,7 +123,7 @@ fn Run::from_row(row : @database.DbRow) -> Run raise {
   let definition : @workflow.Workflow = @json.from_json(@json.parse(text))
   {
     id: row.get_name("id"),
-    public_id: (row.get_name("public_run_id") : Int64?).unwrap_or(
+    public_id: (row.get_name("public_run_id") : @ids.PublicRunId?).unwrap_or(
       row.get_name("id"),
     ),
     run_attempt: row.get_name("run_attempt"),
@@ -171,8 +171,8 @@ pub async fn get_run(
 
 ///|
 pub struct RunSummary {
-  public_id : Int64
-  run_attempt : Int64
+  public_id : @ids.PublicRunId
+  run_attempt : @ids.RunAttempt
   number : Int64
   workflow_path : String
   workflow_name : String
@@ -417,3 +417,12 @@ pub async fn run_attempts(
     .map(row => Run::from_row(row))
   })
 }
+
+///|
+pub type RunId = @ids.RunId
+
+///|
+pub type JobId = @ids.JobId
+
+///|
+pub type AttemptId = @ids.AttemptId

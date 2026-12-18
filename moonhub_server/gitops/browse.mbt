@@ -225,7 +225,7 @@ pub async fn TreeHistory::revision(
 ///|
 pub async fn TreeHistory::summary(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   dir : String,
   sha : String,
   deferred~ : Bool = false,
@@ -262,7 +262,7 @@ pub async fn TreeHistory::summary(
 ///|
 pub fn TreeHistory::cached_count(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   sha : String,
 ) -> Int64? {
   match self.cached(Count(repo_id, sha)) {
@@ -274,7 +274,7 @@ pub fn TreeHistory::cached_count(
 ///|
 pub async fn TreeHistory::count(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   dir : String,
   sha : String,
 ) -> Int64 {
@@ -291,7 +291,7 @@ pub async fn TreeHistory::count(
 ///|
 pub async fn TreeHistory::directory(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   dir : String,
   tree : String,
   path : String,
@@ -316,7 +316,7 @@ pub async fn TreeHistory::directory(
 ///|
 async fn TreeHistory::tree_entries(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   dir : String,
   oid : String,
   deferred~ : Bool,
@@ -338,7 +338,7 @@ async fn TreeHistory::tree_entries(
 ///|
 pub async fn TreeHistory::files(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   dir : String,
   tree : String,
 ) -> (Array[String], Bool) {
@@ -356,7 +356,7 @@ pub async fn TreeHistory::files(
 ///|
 pub async fn TreeHistory::preview(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   dir : String,
   blob : String,
   byte_limit : Int32,

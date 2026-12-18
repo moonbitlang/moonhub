@@ -1,14 +1,14 @@
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct UserSummary {
-  id : ResourceId
+  id : UserId
   display_name : String
 }
 
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct CurrentUserResponse {
-  id : ResourceId
+  id : UserId
   username : String
   display_name : String
 }

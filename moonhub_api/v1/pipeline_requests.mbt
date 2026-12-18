@@ -38,7 +38,9 @@ pub impl @json.FromJson for SetEnvironment with fn from_json(json, path) {
     reviewers: values.map(value => {
       match value {
         Number(n, ..) if n > 0 && n <= 9007199254740991.0 && n.floor() == n =>
-          ResourceId(n.to_int64())
+          ResourceId::new(n.to_int64()) catch {
+            _ => raise path.error("invalid reviewer ID")
+          }
         _ => @json.FromJson::from_json(value, path)
       }
     }),

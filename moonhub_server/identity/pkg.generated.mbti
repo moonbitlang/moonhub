@@ -4,6 +4,7 @@ package "hackwaly/moonhub_server/identity"
 import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitstack/moondb",
 }
 
@@ -24,9 +25,9 @@ pub async fn authenticate_account_reader(@database.Database, String) -> (@moonhu
 
 pub async fn authenticate_git_token(@database.Database, String, write~ : Bool) -> @moonhub_domain.CurrentUser
 
-pub async fn authenticate_repository_token(@database.Database, String, String, @moonhub_domain.RepoId) -> (@moonhub_domain.CurrentUser, Int64?)
+pub async fn authenticate_repository_token(@database.Database, String, String, @moonhub_domain.RepoId) -> (@moonhub_domain.CurrentUser, @ids.Id[@ids.RepositoryTag]?)
 
-pub async fn authenticate_repository_token_tx(@database.DbTransaction, String, String, @moonhub_domain.RepoId) -> (@moonhub_domain.CurrentUser, Int64?)
+pub async fn authenticate_repository_token_tx(@database.DbTransaction, String, String, @moonhub_domain.RepoId) -> (@moonhub_domain.CurrentUser, @ids.Id[@ids.RepositoryTag]?)
 
 pub async fn authenticate_user(@database.Database, String, String) -> LoginResult?
 
@@ -38,7 +39,7 @@ pub async fn create_access_token(@database.Database, @moonhub_domain.CurrentUser
 
 pub async fn create_invitation_session_token(@database.DbTransaction, Int64) -> String raise @moondb.DbError
 
-pub async fn create_session_token(@database.DbTransaction, Int64) -> String raise @moondb.DbError
+pub async fn create_session_token(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> String raise @moondb.DbError
 
 pub async fn create_team(@database.Database, @moonhub_domain.CurrentUser, String, String) -> Bool
 
@@ -52,7 +53,7 @@ pub async fn get_registration_code(@database.Database, @moonhub_domain.CurrentUs
 
 pub async fn get_team_by_name_key(@database.Database, String) -> TeamSummary?
 
-pub async fn grant_site_admin(@database.Database, @moonhub_domain.CurrentUser, Int64) -> String
+pub async fn grant_site_admin(@database.Database, @moonhub_domain.CurrentUser, @ids.Id[@ids.UserTag]) -> String
 
 pub fn hash_password(String) -> String
 

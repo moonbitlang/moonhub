@@ -54,9 +54,9 @@ async fn record_merge_revision(
     tx,
     { ..mr, version, },
     if mr.version == 0L {
-      mr.author_id
+      Some(mr.author_id)
     } else {
-      0L
+      None
     },
     if mr.version == 0L {
       "opened"
@@ -172,7 +172,7 @@ pub async fn create_merge_request(
   let issue_id = if issue == 0L {
     0L
   } else {
-    require_issue(pool, scope, issue).id
+    require_issue(pool, scope, issue).id.0
   }
   guard comparison.source_sha != comparison.base_sha else {
     raise @domain.BadRequest(message="source branch has no new commits")
@@ -261,7 +261,7 @@ async fn require_merge_editor(
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  expected : Int64,
+  expected : @ids.MergeEditVersion,
   closing_queued~ : Bool = false,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
@@ -296,7 +296,7 @@ pub async fn update_merge_request(
   title : String,
   description : String,
   target : String,
-  expected : Int64,
+  expected : @ids.MergeEditVersion,
   authorize_checks~ : Bool = false,
 ) -> Unit {
   let current = require_merge_request(pool, scope, mr.number)
@@ -391,7 +391,7 @@ pub async fn update_merge_request(
       merge_activity(
         tx,
         { ..current, target, version, },
-        actor.id,
+        Some(actor.id),
         "retargeted",
         body="Changed target branch from `\{current.target}` to `\{target}`.",
       )
@@ -414,7 +414,7 @@ pub async fn edit_merge_request(
   action : String,
   title : String,
   description : String,
-  expected? : Int64,
+  expected? : @ids.MergeEditVersion,
 ) -> Unit {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
@@ -468,7 +468,7 @@ pub async fn activate_merge_request(
   git_dir : String,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  expected : Int64,
+  expected : @ids.MergeEditVersion,
   reopen : Bool,
 ) -> MergeRequest {
   require_merge_editor(pool, scope, actor, mr, expected)
@@ -611,7 +611,7 @@ async fn write_merge_request_edit(
       ),
     )
   }
-  merge_activity(tx, mr, actor.id, action)
+  merge_activity(tx, mr, Some(actor.id), action)
 }
 
 ///|
@@ -693,7 +693,7 @@ pub async fn submit_merge_review(
           params=[mr.id, actor.id, version, decision],
         )
       }
-      merge_activity(tx, mr, actor.id, decision, body~)
+      merge_activity(tx, mr, Some(actor.id), decision, body~)
     })
   })
 }
@@ -888,7 +888,7 @@ pub async fn enqueue_merge(
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   version : Int64,
-  edit_version~ : Int64? = None,
+  edit_version~ : @ids.MergeEditVersion? = None,
   jump_queue~ : Bool = false,
   authorize_queue_checks~ : Bool = false,
 ) -> Unit {
@@ -980,7 +980,7 @@ pub async fn enqueue_merge(
           ),
         )
       }
-      merge_activity(tx, mr, actor.id, "merge_queued")
+      merge_activity(tx, mr, Some(actor.id), "merge_queued")
     })
   })
 }

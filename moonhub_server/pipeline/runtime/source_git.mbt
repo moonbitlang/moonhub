@@ -40,7 +40,7 @@ pub async fn Coordinator::source_runtime(
 ///|
 async fn source_pull_request_head(
   tx : @database.DbReadSnapshot,
-  run_id : Int64,
+  run_id : RunId,
 ) -> String? {
   tx
   .query_opt(
@@ -57,7 +57,7 @@ async fn Coordinator::source_git_snapshot(
   token : String,
   repo : @domain.RepoId,
   requested_commit : String?,
-) -> (Int64, String, String, String?) {
+) -> (@domain.RepositoryId, String, String, String?) {
   check_token(token)
   self.pool.with_client(client => {
     client.with_read_snapshot(tx => {

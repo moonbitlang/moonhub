@@ -90,7 +90,7 @@ async test "issue mutations reject a captured scope after transfer and source-na
       root,
       alice,
       repo,
-      scope.id,
+      scope.id.0,
       3L,
       repo.path(),
     )
@@ -211,13 +211,7 @@ async test "successful merge closes declared issues with activity versions and n
     let foreign = create_issue(pool, other, alice, "Other repository", "", 0L)
     let issue = require_issue(pool, scope, closed)
     ignore(
-      mutate_issue(
-        pool,
-        scope,
-        alice,
-        issue.number,
-        Close(EditVersion(issue.edit_version)),
-      ),
+      mutate_issue(pool, scope, alice, issue.number, Close(issue.edit_version)),
     )
     let dir = repo.git_dir(root)
     ignore(
@@ -256,7 +250,7 @@ async test "successful merge closes declared issues with activity versions and n
     for number in [first, second] {
       let issue = require_issue(pool, scope, number)
       assert_eq(issue.status, "closed")
-      assert_eq(issue.edit_version, 2L)
+      assert_eq(issue.edit_version.0, 2L)
       let activity = list_issue_activity(pool, issue, 1L).filter(item => {
         item.kind == "close"
       })
@@ -264,7 +258,7 @@ async test "successful merge closes declared issues with activity versions and n
       assert_eq(activity[0].actor, admin.display_name)
       assert_eq(activity[0].body, "Closed by merge request !\{mr.number}.")
     }
-    assert_eq(require_issue(pool, scope, closed).edit_version, 2L)
+    assert_eq(require_issue(pool, scope, closed).edit_version.0, 2L)
     assert_eq(require_issue(pool, scope, linked).status, "open")
     assert_eq(require_issue(pool, other, foreign).status, "open")
     assert_eq(
@@ -276,17 +270,11 @@ async test "successful merge closes declared issues with activity versions and n
     // A repeated completion, even after reopening, must not close or notify twice.
     let issue = require_issue(pool, scope, first)
     ignore(
-      mutate_issue(
-        pool,
-        scope,
-        alice,
-        issue.number,
-        Reopen(EditVersion(issue.edit_version)),
-      ),
+      mutate_issue(pool, scope, alice, issue.number, Reopen(issue.edit_version)),
     )
     finish_merge(pool, merged, admin.id, merged.merged_sha)
     assert_eq(require_issue(pool, scope, first).status, "open")
-    assert_eq(require_issue(pool, scope, second).edit_version, 2L)
+    assert_eq(require_issue(pool, scope, second).edit_version.0, 2L)
     assert_false(run_next_merge_job(pool, root))
   })
 }
@@ -412,14 +400,14 @@ async test "issue closure rolls back with merge finalization and recovery comple
     }
     assert_eq(require_merge_request(pool, scope, mr.number).status, "open")
     assert_eq(require_issue(pool, scope, number).status, "open")
-    assert_eq(require_issue(pool, scope, number).edit_version, 1L)
+    assert_eq(require_issue(pool, scope, number).edit_version.0, 1L)
     assert_true(@gitops.branch_sha(dir, "master") != base)
     pool.with_client(client => client.batch_execute(remove_rejection))
     assert_true(run_next_merge_job(pool, root))
     assert_eq(require_merge_request(pool, scope, mr.number).status, "merged")
     let issue = require_issue(pool, scope, number)
     assert_eq(issue.status, "closed")
-    assert_eq(issue.edit_version, 2L)
+    assert_eq(issue.edit_version.0, 2L)
     assert_eq(
       list_issue_activity(pool, issue, 1L)
       .filter(item => item.kind == "close")

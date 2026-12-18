@@ -3,7 +3,7 @@
 pub async fn grant_site_admin(
   pool : @database.Database,
   actor : @domain.CurrentUser,
-  user_id : Int64,
+  user_id : @domain.UserId,
 ) -> String {
   pool.with_client(client => {
     client.with_transaction(tx => {

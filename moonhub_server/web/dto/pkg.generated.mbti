@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/ssh",
   "hackwaly/moonhub_shared_types/environment",
+  "hackwaly/moonhub_shared_types/ids",
 }
 
 // Values
@@ -44,7 +45,7 @@ pub fn mr_response(@collaboration.MergeRequest) -> @v1.MergeRequestResponse rais
 
 pub fn nonempty(String) -> String?
 
-pub fn optional_id(Int64?) -> @v1.Nullable[@v1.ResourceId] raise
+pub fn optional_id(Int64?) -> @v1.Nullable[@ids.Id[@ids.ResourceTag]] raise
 
 pub fn[A, B] page(Array[A], (A) -> B raise) -> @v1.PageResponse[B] raise
 

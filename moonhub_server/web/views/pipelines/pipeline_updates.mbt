@@ -72,7 +72,13 @@ let pipeline_updates_module : @moonback.Module = Module(ctx => {
       is Some(after) else {
       raise @domain.BadRequest(message="invalid log cursor")
     }
-    let page = coordinator.read_log_page(actor, repo, number, attempt, after~)
+    let page = coordinator.read_log_page(
+      actor,
+      repo,
+      number,
+      @runtime.AttemptId::new(attempt),
+      after~,
+    )
     res.send_json(
       ToJson::to_json(page),
       headers=@web_context.private_page_headers(),

@@ -1,9 +1,9 @@
 ///|
 pub struct MergeRequest {
   id : Int64
-  repository_id : Int64
+  repository_id : @domain.RepositoryId
   number : Int64
-  author_id : Int64
+  author_id : @domain.UserId
   author : String
   title : String
   description : String
@@ -17,7 +17,7 @@ pub struct MergeRequest {
   job_status : String
   job_error : String
   issue_number : Int64
-  edit_version : Int64
+  edit_version : @ids.MergeEditVersion
   check_generation : Int64
   comparison_requested : Int64
   comparison_processed : Int64
@@ -111,17 +111,23 @@ pub async fn merge_revision(
 async fn merge_activity(
   tx : @database.DbTransaction,
   mr : MergeRequest,
-  actor : Int64,
+  actor : @domain.UserId?,
   kind : String,
   body~ : String = "",
 ) -> Unit {
   let id : Int64 = tx
     .query_one(
       "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version) VALUES (?, NULLIF(CAST(? AS BIGINT), 0), ?, ?, ?) RETURNING id",
-      params=[mr.id, actor, kind, body, mr.version],
+      params=[
+        mr.id,
+        actor.map(id => id.0).unwrap_or(0L),
+        kind,
+        body,
+        mr.version,
+      ],
     )
     .get_name("id")
-  if !body.is_empty() {
+  if !body.is_empty() && actor is Some(actor) {
     @attachments.replace_references(
       tx,
       mr.repository_id,
@@ -135,7 +141,7 @@ async fn merge_activity(
 ///|
 pub struct MergeActivity {
   id : Int64
-  actor_id : Int64?
+  actor_id : @domain.UserId?
   actor : String
   kind : String
   body : String

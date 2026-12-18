@@ -43,7 +43,7 @@ pub(all) enum RunnerSelection {
 
 ///|
 pub(all) struct RerunRequest {
-  source_run : Int64
+  source_run : RunId
   check : Int64?
   jobs : JobSelection
   runner : RunnerSelection
@@ -57,8 +57,8 @@ pub(all) enum RunOrigin {
 
 ///|
 pub(all) struct RunSnapshotRequest {
-  repository_id : Int64
-  actor_id : Int64
+  repository_id : @domain.RepositoryId
+  actor_id : @domain.UserId
   workflow_path : String
   workflow_name : String
   branch : String
@@ -105,7 +105,11 @@ pub async fn insert_run_snapshot(
     Rerun(rerun) => rerun.check.unwrap_or(0L)
     _ => 0L
   }
-  let rerun_source = if origin is Rerun(rerun) { rerun.source_run } else { 0L }
+  let rerun_source = if origin is Rerun(rerun) {
+    rerun.source_run.0
+  } else {
+    0L
+  }
   let context = if origin is Initial(_) && context is Some(saved) {
     let saved = { ..saved, variables: snapshot_variables(tx, repository_id), }
     Some(capture_run_event(tx, saved, branch, event_id, merge_check_id))
@@ -247,7 +251,7 @@ pub async fn insert_run_snapshot(
     )
   }
   for job in definition.jobs {
-    let job_id : Int64 = tx
+    let job_id : JobId = tx
       .query_one(
         "SELECT id FROM pipeline_job WHERE run_id = ? AND job_key = ?",
         params=[run.id, job.id],

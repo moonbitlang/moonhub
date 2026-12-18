@@ -793,17 +793,17 @@ async test "MCP malformed tool calls and notifications cannot mutate repository 
 test "MCP rate limiter bounds per-account requests and expires buckets" {
   let limit : RateLimit = { buckets: Map([]), }
   for i in 0..<120 {
-    assert_true(limit.admit(1L, i.to_int64()))
+    assert_true(limit.admit(@domain.UserId::new(1L), i.to_int64()))
   }
-  assert_false(limit.admit(1L, 120L))
-  assert_true(limit.admit(2L, 120L))
-  assert_true(limit.admit(1L, 60000L))
+  assert_false(limit.admit(@domain.UserId::new(1L), 120L))
+  assert_true(limit.admit(@domain.UserId::new(2L), 120L))
+  assert_true(limit.admit(@domain.UserId::new(1L), 60000L))
   let full : RateLimit = { buckets: Map([]), }
-  for i in 0..<4096 {
-    assert_true(full.admit(i.to_int64(), 0L))
+  for i in 1..<=4096 {
+    assert_true(full.admit(@domain.UserId::new(i.to_int64()), 0L))
   }
-  assert_false(full.admit(4096L, 1L))
-  assert_true(full.admit(4096L, 60000L))
+  assert_false(full.admit(@domain.UserId::new(4097L), 1L))
+  assert_true(full.admit(@domain.UserId::new(4097L), 60000L))
   assert_eq(full.buckets.length(), 1)
 }
 

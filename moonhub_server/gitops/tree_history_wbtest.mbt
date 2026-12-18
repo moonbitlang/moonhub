@@ -52,7 +52,13 @@ async test "tree history uses literal paths in the pinned commit" {
     // Move the branch after the tree is loaded.
     ignore(run_git(git_dir, ["update-ref", "refs/heads/master", base]))
     let history = TreeHistory::new()
-    let commits = history.history(1L, git_dir, pinned, "", entries)
+    let commits = history.history(
+      @domain.RepositoryId::new(1L),
+      git_dir,
+      pinned,
+      "",
+      entries,
+    )
     assert_eq(entries.map(entry => entry.name), [
       "dir *", ":(glob)*", "说明 1.txt", "说明 [1].txt",
     ])
@@ -66,10 +72,22 @@ async test "tree history uses literal paths in the pinned commit" {
     assert_eq(found_path_commit(commits[2]).subject, "")
     let children = list_tree(git_dir, pinned, "dir *")
     assert_eq(children[0].name, "child *.txt")
-    let child_history = history.history(1L, git_dir, pinned, "dir *", children)
+    let child_history = history.history(
+      @domain.RepositoryId::new(1L),
+      git_dir,
+      pinned,
+      "dir *",
+      children,
+    )
     assert_eq(found_path_commit(child_history[0]).hash, nested)
     let current = commit_at_ref(git_dir, "master").unwrap()
-    let current_history = history.history(1L, git_dir, current, "", entries)
+    let current_history = history.history(
+      @domain.RepositoryId::new(1L),
+      git_dir,
+      current,
+      "",
+      entries,
+    )
     assert_eq(current_history.map(commit => found_path_commit(commit).hash), [
       base, base, base, base,
     ])
@@ -80,7 +98,13 @@ async test "tree history uses literal paths in the pinned commit" {
       ])
       .trim()
       .to_owned()
-    let merged_history = history.history(1L, git_dir, merge, "", entries)
+    let merged_history = history.history(
+      @domain.RepositoryId::new(1L),
+      git_dir,
+      merge,
+      "",
+      entries,
+    )
     assert_eq(merged_history.map(commit => found_path_commit(commit).hash), [
       base, base, side, base,
     ])
@@ -94,12 +118,22 @@ async test "tree history uses literal paths in the pinned commit" {
     assert_eq(linear[0].parent, merge)
     for i, entry in entries {
       assert_true(
-        history.history_from_linear(1L, entry.name, entry.name, linear)
+        history.history_from_linear(
+          @domain.RepositoryId::new(1L),
+          entry.name,
+          entry.name,
+          linear,
+        )
         is Found(commit) &&
         commit.hash == found_path_commit(merged_history[i]).hash,
       )
       assert_true(
-        history.history_from_linear(2L, entry.name, entry.name, linear)
+        history.history_from_linear(
+          @domain.RepositoryId::new(2L),
+          entry.name,
+          entry.name,
+          linear,
+        )
         is Pending,
       )
     }
@@ -116,7 +150,13 @@ async test "tree history uses literal paths in the pinned commit" {
       odd_tree, child, "Names that resemble diff headers",
     )
     let odd_entries = list_tree(git_dir, odd_head, "")
-    let odd_history = history.history(1L, git_dir, odd_head, "", odd_entries)
+    let odd_history = history.history(
+      @domain.RepositoryId::new(1L),
+      git_dir,
+      odd_head,
+      "",
+      odd_entries,
+    )
     for i, entry in odd_entries {
       assert_eq(
         found_path_commit(odd_history[i]).hash,
@@ -125,9 +165,19 @@ async test "tree history uses literal paths in the pinned commit" {
     }
     let absent = TreeEntry::{ ..odd_entries[0], name: "absent.txt", }
     assert_true(
-      history.history(1L, git_dir, odd_head, "", [absent])[0] is NoHistory,
+      history.history(@domain.RepositoryId::new(1L), git_dir, odd_head, "", [
+        absent,
+      ])[0]
+      is NoHistory,
     )
-    assert_true(history.cached_history(1L, odd_head, "absent.txt") is NoHistory)
+    assert_true(
+      history.cached_history(
+        @domain.RepositoryId::new(1L),
+        odd_head,
+        "absent.txt",
+      )
+      is NoHistory,
+    )
   })
 }
 
@@ -142,20 +192,26 @@ async test "tree history times out while waiting for application slots" {
     }
     assert_false(history.slots.try_acquire())
     let missing = @async.with_timeout_opt(25, () => {
-      history.history(1L, git_dir, sha, "", entries)
+      history.history(@domain.RepositoryId::new(1L), git_dir, sha, "", entries)
     })
     assert_true(missing is None)
     for _ in 0..<4 {
       history.slots.release()
     }
-    let commits = history.history(1L, git_dir, sha, "", entries)
+    let commits = history.history(
+      @domain.RepositoryId::new(1L),
+      git_dir,
+      sha,
+      "",
+      entries,
+    )
     assert_eq(commits.map(commit => found_path_commit(commit).hash), [sha, sha])
     for _ in 0..<4 {
       assert_true(history.slots.try_acquire())
     }
     assert_eq(
       history
-      .history(1L, git_dir, sha, "", entries)
+      .history(@domain.RepositoryId::new(1L), git_dir, sha, "", entries)
       .map(commit => found_path_commit(commit).hash),
       [sha, sha],
     )
@@ -196,7 +252,13 @@ async test "tree history batches a wide directory across recent commits" {
       .to_owned()
     let entries = list_tree(git_dir, sha, "")
     let history = TreeHistory::new()
-    let commits = history.history(1L, git_dir, sha, "", entries)
+    let commits = history.history(
+      @domain.RepositoryId::new(1L),
+      git_dir,
+      sha,
+      "",
+      entries,
+    )
     assert_eq(commits.length(), 3000)
     assert_true(
       commits.all(item => item is Found(commit) && commit.hash == introduced),

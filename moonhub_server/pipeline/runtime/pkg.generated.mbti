@@ -9,13 +9,14 @@ import {
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_shared_types/environment",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
 // Values
-pub async fn cancel_run_in_transaction(@database.DbTransaction, Int64, now? : Int64?) -> Unit
+pub async fn cancel_run_in_transaction(@database.DbTransaction, @ids.Id[@ids.RunTag], now? : Int64?) -> Unit
 
 pub async fn check_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64) -> CheckRunPage
 
@@ -57,7 +58,7 @@ pub fn release_event(String, String, @repository.PublishedRelease, published~ : 
 
 pub async fn require_run_author(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
-pub async fn rerun_environment_change(@database.DbReadSnapshot, Int64) -> RerunEnvironmentChange
+pub async fn rerun_environment_change(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> RerunEnvironmentChange
 
 pub async fn run_attempts(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[Run]
 
@@ -106,8 +107,8 @@ pub struct CheckRun {
   conclusion : String?
   output : CheckOutput?
   writer_id : Int64
-  attempt_id : Int64
-  run_id : Int64
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  run_id : @ids.Id[@ids.RunTag]
   created_at : String
   updated_at : String
 }
@@ -163,7 +164,7 @@ pub async fn Coordinator::private_action_archive(Self, String, String, String, d
 pub async fn Coordinator::provider_control(Self, @moonhub_domain.CurrentUser, Int64) -> ProviderControl
 pub async fn Coordinator::queue_reasons(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Map[String, QueueReason]
 pub async fn Coordinator::read_display(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> RunDisplay
-pub async fn Coordinator::read_log_page(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, after? : Int64) -> @v1.LogPage
+pub async fn Coordinator::read_log_page(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, @ids.Id[@ids.AttemptTag], after? : Int64) -> @v1.LogPage
 pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> @protocol.JobReport
 pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
 pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> Array[@protocol.StepState]
@@ -172,7 +173,7 @@ pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistra
 pub async fn Coordinator::require_active_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Provider
 pub async fn Coordinator::rerun_environment_changes(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Array[Int64]) -> Map[Int64, RerunEnvironmentChange]
 pub async fn Coordinator::resolve_private_action(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> String?
-pub async fn Coordinator::review_deployment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, Int64, Int64, String) -> Unit
+pub async fn Coordinator::review_deployment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, @ids.Id[@ids.JobTag], Int64, Int64, String) -> Unit
 pub async fn Coordinator::revoke_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Unit
 pub async fn Coordinator::runner_groups(Self, @moonhub_domain.CurrentUser) -> Array[RunnerGroup]
 pub async fn Coordinator::save_deployment_environment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64, Array[Int64], expected_environment_id? : Int64) -> Unit
@@ -210,7 +211,7 @@ pub struct DeploymentEnvironment {
 
 #derive(@debug.Debug, @json.ToJson)
 pub struct DeploymentReview {
-  actor_id : Int64?
+  actor_id : @ids.Id[@ids.UserTag]?
   decision : String
   policy_version : Int64
   created_at : String
@@ -218,7 +219,7 @@ pub struct DeploymentReview {
 
 #derive(@debug.Debug, @json.ToJson)
 pub struct JobDeployment {
-  job_id : Int64
+  job_id : @ids.Id[@ids.JobTag]
   job_key : String
   environment_id : Int64
   name : String
@@ -243,12 +244,12 @@ pub struct JobDisplay {
 
 #derive(@debug.Debug)
 pub struct JobRun {
-  id : Int64
-  run_id : Int64
+  id : @ids.Id[@ids.JobTag]
+  run_id : @ids.Id[@ids.RunTag]
   job_key : String
   state : @v1.JobStatus
   conclusion : @v1.JobConclusion?
-  attempt_id : Int64?
+  attempt_id : @ids.Id[@ids.AttemptTag]?
   report_revision : Int64
   actual_conclusion : @v1.JobConclusion?
   scheduling_error : String
@@ -262,10 +263,10 @@ pub(all) enum JobSelection {
 }
 
 pub struct LiveAttempt {
-  id : Int64
-  run_id : Int64
-  repository_id : Int64
-  requested_by_user_id : Int64
+  id : @ids.Id[@ids.AttemptTag]
+  run_id : @ids.Id[@ids.RunTag]
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  requested_by_user_id : @ids.Id[@ids.UserTag]
   deadline_ms : Int64
   owner_name : String
   repo_name : String
@@ -368,7 +369,7 @@ pub enum RerunEnvironmentChange {
 }
 
 pub(all) struct RerunRequest {
-  source_run : Int64
+  source_run : @ids.Id[@ids.RunTag]
   check : Int64?
   jobs : JobSelection
   runner : RunnerSelection
@@ -376,12 +377,12 @@ pub(all) struct RerunRequest {
 
 #derive(@debug.Debug)
 pub struct Run {
-  id : Int64
-  public_id : Int64
-  run_attempt : Int64
-  repository_id : Int64
+  id : @ids.Id[@ids.RunTag]
+  public_id : @ids.Id[@ids.PublicRunTag]
+  run_attempt : @ids.Id[@ids.RunAttemptTag]
+  repository_id : @ids.Id[@ids.RepositoryTag]
   number : Int64
-  requested_by_user_id : Int64
+  requested_by_user_id : @ids.Id[@ids.UserTag]
   workflow_path : String
   workflow_name : String
   display_title : String
@@ -419,8 +420,8 @@ pub(all) enum RunOrigin {
 }
 
 pub(all) struct RunSnapshotRequest {
-  repository_id : Int64
-  actor_id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  actor_id : @ids.Id[@ids.UserTag]
   workflow_path : String
   workflow_name : String
   branch : String
@@ -443,8 +444,8 @@ pub fn RunState::not_equal(Self, Self) -> Bool
 pub fn RunState::to_repr(Self) -> @debug.Repr
 
 pub struct RunSummary {
-  public_id : Int64
-  run_attempt : Int64
+  public_id : @ids.Id[@ids.PublicRunTag]
+  run_attempt : @ids.Id[@ids.RunAttemptTag]
   number : Int64
   workflow_path : String
   workflow_name : String
@@ -507,8 +508,14 @@ pub struct WorkflowRunJob {
 }
 
 // Type aliases
+pub type AttemptId = @ids.Id[@ids.AttemptTag]
+
 pub using @v1 {type JobConclusion as Conclusion}
 
+pub type JobId = @ids.Id[@ids.JobTag]
+
 pub using @v1 {type JobStatus as JobState}
+
+pub type RunId = @ids.Id[@ids.RunTag]
 
 // Traits

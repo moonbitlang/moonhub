@@ -568,7 +568,7 @@ async test "failed job reruns retain public identity event outputs and immutable
         failed_only=true,
       )
       assert_eq(again.public_id, run.public_id)
-      assert_eq(again.run_attempt, 2L)
+      assert_eq(again.run_attempt.0, 2L)
       assert_eq(again.context.unwrap().event, run.context.unwrap().event)
       let jobs = @runtime.list_jobs(pool, actor, protocol_repo, again.number)
       assert_eq(jobs[0].reused_from, Some(run.number))
@@ -621,7 +621,7 @@ async test "failed job reruns retain public identity event outputs and immutable
       }
       let third = rerun_run(pool, root, actor, protocol_repo, again.number)
       assert_eq(third.public_id, run.public_id)
-      assert_eq(third.run_attempt, 3L)
+      assert_eq(third.run_attempt.0, 3L)
       assert_eq(third.commit_sha, run.commit_sha)
       let assignments = c.runtime
         .claim(provider_secret, claim_request(id="5", secret="f".repeat(64)))
@@ -630,7 +630,7 @@ async test "failed job reruns retain public identity event outputs and immutable
       assert_eq(assignments.job.context.run_attempt, Some("3"))
       assert_eq(
         @runtime.run_attempts(pool, actor, protocol_repo, third.number).map(r => {
-          r.run_attempt
+          r.run_attempt.0
         }),
         [3L, 2L, 1L],
       )

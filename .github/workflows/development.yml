@@ -104,7 +104,7 @@ jobs:
         run: moon -C moonhub_io test --target native --strip --deny-warn filelock
       - name: Test CI and tooling scripts
         run: |
-          node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
+          node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs scripts/id-types-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
             scripts/development-ci-changes-test.cjs \
             scripts/github-deploy-test.cjs scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \

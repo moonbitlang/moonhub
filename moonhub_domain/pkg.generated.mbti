@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "hackwaly/moonhub_domain"
 
+import {
+  "hackwaly/moonhub_shared_types/ids",
+}
+
 // Values
 pub const MAX_ATTACHMENT_BYTES : Int32 = 26_214_400
 
@@ -69,7 +73,7 @@ pub(all) suberror AppError {
 
 // Types and methods
 pub(all) struct CurrentUser {
-  id : Int64
+  id : @ids.Id[@ids.UserTag]
   name_key : String
   display_name : String
   is_site_admin : Bool
@@ -84,5 +88,8 @@ pub fn RepoId::git_dir(Self, String) -> String
 pub fn RepoId::path(Self) -> String
 
 // Type aliases
+pub type RepositoryId = @ids.Id[@ids.RepositoryTag]
+
+pub type UserId = @ids.Id[@ids.UserTag]
 
 // Traits

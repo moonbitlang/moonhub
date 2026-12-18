@@ -14,8 +14,8 @@ async test "display loader uses four data queries for one and 256 jobs" {
           insert_run_snapshot(
             tx,
             {
-              repository_id: 1L,
-              actor_id: 1L,
+              repository_id: @domain.RepositoryId::new(1L),
+              actor_id: @domain.UserId::new(1L),
               workflow_path: ".github/workflows/build.yml",
               workflow_name: "Budget",
               branch: "main",
@@ -66,8 +66,8 @@ async test "snapshot creation records immediate completion and concurrency cance
         let run = insert_run_snapshot(
           tx,
           {
-            repository_id: 1L,
-            actor_id: 1L,
+            repository_id: @domain.RepositoryId::new(1L),
+            actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
             workflow_name: "Skip",
             branch: "main",
@@ -99,8 +99,8 @@ async test "snapshot creation records immediate completion and concurrency cance
         let prior = insert_run_snapshot(
           tx,
           {
-            repository_id: 1L,
-            actor_id: 1L,
+            repository_id: @domain.RepositoryId::new(1L),
+            actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
             workflow_name: "Cancel",
             branch: "main",
@@ -117,8 +117,8 @@ async test "snapshot creation records immediate completion and concurrency cance
           insert_run_snapshot(
             tx,
             {
-              repository_id: 1L,
-              actor_id: 1L,
+              repository_id: @domain.RepositoryId::new(1L),
+              actor_id: @domain.UserId::new(1L),
               workflow_path: ".github/workflows/build.yml",
               workflow_name: "Cancel",
               branch: "main",
@@ -166,8 +166,8 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
         let legacy = insert_run_snapshot(
           tx,
           {
-            repository_id: 1L,
-            actor_id: 1L,
+            repository_id: @domain.RepositoryId::new(1L),
+            actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
             workflow_name: "Legacy",
             branch: "main",
@@ -184,8 +184,8 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
         let active = insert_run_snapshot(
           tx,
           {
-            repository_id: 1L,
-            actor_id: 1L,
+            repository_id: @domain.RepositoryId::new(1L),
+            actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
             workflow_name: "Active",
             branch: "main",

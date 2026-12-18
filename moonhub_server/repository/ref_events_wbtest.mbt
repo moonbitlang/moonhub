@@ -42,7 +42,7 @@ async test "PostgreSQL reference transactions preserve execution permissions wit
               assert_true(rows.is_empty())
             } else {
               assert_eq(rows.length(), 1)
-              assert_eq((rows[0].get_name("actor_id") : Int64), actor.id)
+              assert_eq((rows[0].get_name("actor_id") : Int64), actor.id.0)
               assert_eq((rows[0].get_name("new_sha") : String), sha)
               assert_eq((rows[0].get_name("state") : String), phase)
             }

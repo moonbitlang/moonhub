@@ -134,7 +134,9 @@ async test "real runner carries version outputs through conditional matrix build
                 actor,
                 repo,
                 @protocol.parse_decimal(first.run_id).unwrap(),
-                @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+                @runtime.AttemptId::new(
+                  @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+                ),
               ).chunks
               .map(chunk => chunk.text)
               .join("")
@@ -291,7 +293,9 @@ async test "real runner terminates a job after the shared output budget rejects 
           actor,
           repo,
           runs[0].number,
-          @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          @runtime.AttemptId::new(
+            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          ),
         ).chunks
         .map(chunk => chunk.text)
         .join("")

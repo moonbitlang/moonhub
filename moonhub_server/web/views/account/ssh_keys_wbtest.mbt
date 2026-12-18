@@ -168,7 +168,9 @@ async test "SSH key mutation rejects missing forged and different-session CSRF t
   @web_testkit.with_ssh_settings_app((port, pool, alice, bob, _) => {
     let other_session = pool.with_client(client => {
       client.with_transaction(tx => {
-        @web_context.session_cookie(@identity.create_session_token(tx, 1L))
+        @web_context.session_cookie(
+          @identity.create_session_token(tx, @domain.UserId::new(1L)),
+        )
       })
     })
     let foreign = @web_testkit.settings_form_token(port, bob)

@@ -19,7 +19,7 @@ fn required_result_selector(value : String) -> (String, String, String) raise {
 ///|
 async fn required_result_strings(
   tx : @database.DbReadSnapshot,
-  repository : Int64,
+  repository : @domain.RepositoryId,
   branch : String,
 ) -> Array[String] {
   tx
@@ -33,7 +33,7 @@ async fn required_result_strings(
 ///|
 async fn merge_result_rows(
   client : @database.DbClient,
-  repository : Int64,
+  repository : @domain.RepositoryId,
   run_id : Int64,
   candidate : String,
   kind : String,
@@ -103,7 +103,7 @@ async fn named_results_readiness(
 ///|
 async fn named_result_readiness(
   client : @database.DbClient,
-  repository : Int64,
+  repository : @domain.RepositoryId,
   run : @database.DbRow?,
   kind : String,
   name : String,

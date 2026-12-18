@@ -456,7 +456,7 @@ fn render_merge_detail(
         action,
         label,
         version,
-        edit_version=mr.edit_version,
+        edit_version=mr.edit_version.0,
       ),
     )
   } else {
@@ -761,7 +761,7 @@ fn render_merge_detail(
           !mr.draft &&
           version == mr.version {
           b <+
-            "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", version, edit_version=mr.edit_version)}</div>"
+            "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", version, edit_version=mr.edit_version.0)}</div>"
         }
         b <+
           "</section><section class=\"mr-sidebar-section\" aria-labelledby=\"mr-notifications-heading\"><h2 id=\"mr-notifications-heading\">Notifications</h2>\{@web_ui.render_thread_subscription(subscription, notification_csrf)}</section>"

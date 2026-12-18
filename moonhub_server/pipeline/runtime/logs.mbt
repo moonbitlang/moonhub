@@ -1,7 +1,7 @@
 ///|
 async fn flush_log_tails(
   tx : @database.DbTransaction,
-  attempt_id : Int64,
+  attempt_id : AttemptId,
 ) -> Unit {
   for
     row in tx.query_all(
@@ -133,7 +133,7 @@ pub async fn Coordinator::read_log_page(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   run_number : Int64,
-  attempt_id : Int64,
+  attempt_id : AttemptId,
   after~ : Int64 = 0L,
 ) -> @v1.LogPage {
   let run = get_run(self.pool, actor, repo, run_number)

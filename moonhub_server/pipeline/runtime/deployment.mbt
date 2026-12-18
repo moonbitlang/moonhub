@@ -9,8 +9,8 @@ priv struct DeploymentSnapshot {
 ///|
 async fn snapshot_deployments(
   tx : @database.DbTransaction,
-  repository_id : Int64,
-  run_id : Int64,
+  repository_id : @domain.RepositoryId,
+  run_id : RunId,
   rerun_source : Int64,
 ) -> Unit {
   let snapshots : Map[String, DeploymentSnapshot] = Map([])
@@ -65,7 +65,7 @@ async fn snapshot_deployments(
 async fn admit_deployment(
   tx : @database.DbTransaction,
   run : Run,
-  job_id : Int64,
+  job_id : JobId,
   job : @workflow.Job,
   context : Map[String, Json],
 ) -> Bool {
@@ -190,7 +190,7 @@ async fn admit_deployment(
 ///|
 async fn deployment_variables(
   tx : @database.DbTransaction,
-  job_id : Int64,
+  job_id : JobId,
   base : Map[String, String],
 ) -> Map[String, String] {
   let values = base.copy()
@@ -218,7 +218,7 @@ async fn deployment_variables(
 ///|
 #derive(Debug, ToJson)
 pub struct DeploymentReview {
-  actor_id : Int64?
+  actor_id : @domain.UserId?
   decision : String
   policy_version : Int64
   created_at : String
@@ -227,7 +227,7 @@ pub struct DeploymentReview {
 ///|
 #derive(Debug, ToJson)
 pub struct JobDeployment {
-  job_id : Int64
+  job_id : JobId
   job_key : String
   environment_id : Int64
   name : String
@@ -253,7 +253,7 @@ pub async fn job_deployments(
     )
     [
       for row in rows => {
-        let job_id : Int64 = row.get_name("job_id")
+        let job_id : JobId = row.get_name("job_id")
         let reviewers : Array[Int64] = @json.from_json(
           @json.parse(
             (row.get_name("reviewers_json") : String?).unwrap_or("[]"),
@@ -286,7 +286,7 @@ pub async fn job_deployments(
           can_review: state == "pending" &&
           (row.get_name("job_status") : String) == "waiting" &&
           (row.get_name("reviewer_access") : Bool) &&
-          reviewers.contains(actor.id) &&
+          reviewers.contains(actor.id.0) &&
           (row.get_name("current_version") : Int64?) == Some(version),
           reviews,
         }
@@ -301,7 +301,7 @@ pub async fn Coordinator::review_deployment(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : Int64,
-  job_id : Int64,
+  job_id : JobId,
   environment_id : Int64,
   policy_version : Int64,
   decision : String,
@@ -325,7 +325,7 @@ pub async fn Coordinator::review_deployment(
       let reviewers : Array[Int64] = @json.from_json(
         @json.parse((row.get_name("reviewers_json") : String)),
       )
-      guard reviewers.contains(actor.id) &&
+      guard reviewers.contains(actor.id.0) &&
         tx.query_opt(
           "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
           params=[run.repository_id, actor.id],

@@ -103,7 +103,7 @@ pub(all) struct IssueDetail {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct Reviewer {
-  id : ResourceId
+  id : UserId
   display_name : String
   pending : Bool
   version : RevisionVersion
@@ -164,7 +164,7 @@ pub(all) struct LogChunk {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct DeploymentReview {
-  actor_id : Nullable[ResourceId]
+  actor_id : Nullable[UserId]
   decision : String
   policy_version : Version
   created_at : String
@@ -173,7 +173,7 @@ pub(all) struct DeploymentReview {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct JobDeployment {
-  job_id : ResourceId
+  job_id : JobId
   job_key : String
   environment_id : ResourceId
   name : String
@@ -194,8 +194,8 @@ pub(all) struct JobDetail {
   status : JobStatus
   conclusion : Nullable[JobConclusion]
   actual_conclusion : Nullable[JobConclusion]
-  attempt_id : Nullable[ResourceId]
-  reused_from : Nullable[ResourceNumber]
+  attempt_id : Nullable[AttemptId]
+  reused_from : Nullable[RunNumber]
   environment : Nullable[JobEnvironment]
   scheduling_error : Nullable[String]
 }

@@ -2,7 +2,7 @@
 async fn finish_merge(
   pool : @database.Database,
   mr : MergeRequest,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   sha : String,
 ) -> Unit {
   pool.with_client(client => {
@@ -16,7 +16,7 @@ async fn finish_merge(
 async fn finish_merge_in_transaction(
   tx : @database.DbTransaction,
   mr : MergeRequest,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   sha : String,
   batch_base~ : String? = None,
   from_queue~ : Bool = false,
@@ -59,7 +59,7 @@ async fn finish_merge_in_transaction(
         previous=batch_base.unwrap_or(""),
       )
     }
-    merge_activity(tx, mr, actor_id, "merged", body=sha)
+    merge_activity(tx, mr, Some(actor_id), "merged", body=sha)
     for number in closing_issue_numbers(mr.description) {
       let issue = tx.query_opt(
         "SELECT id FROM issue WHERE repository_id = ? AND number = ? AND status = 'open'",
@@ -89,7 +89,7 @@ async fn recover_merge(
   pool : @database.Database,
   git_dir : String,
   mr : MergeRequest,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   result : String,
 ) -> Bool {
   let (code, output) = @gitops.merge_git_command(git_dir, [
@@ -118,7 +118,7 @@ async fn recover_merge(
 async fn validate_merging_actor(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
 ) -> @domain.CurrentUser {
   let actor_name : String = pool.with_client(client => {
     let row = client.query_opt(
@@ -144,7 +144,7 @@ async fn validate_merge_job(
   scope : @repository.RepositoryScope,
   git_dir : String,
   mr : MergeRequest,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   version : Int64,
 ) -> (@domain.CurrentUser, MergeRevision) {
   let actor = validate_merging_actor(pool, scope, actor_id)
@@ -185,7 +185,7 @@ async fn publish_merge_commit(
   pool : @database.Database,
   git_dir : String,
   mr : MergeRequest,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   revision : MergeRevision,
   result : String,
 ) -> Unit {
@@ -254,7 +254,7 @@ pub async fn run_next_merge_job(
       )
       .unwrap()
     })
-    let actor_id : Int64 = job.get_name("actor_id")
+    let actor_id : @domain.UserId = job.get_name("actor_id")
     let version : Int64 = job.get_name("version")
     let previous : String = job.get_name("result_sha")
     if recover_merge(pool, git_dir, mr, actor_id, previous) {
@@ -338,7 +338,7 @@ pub async fn run_next_merge_job(
 async fn fail_merge(
   pool : @database.Database,
   mr : MergeRequest,
-  actor_id : Int64,
+  actor_id : @domain.UserId,
   message : String,
 ) -> Unit {
   pool.with_client(client => {
@@ -348,7 +348,7 @@ async fn fail_merge(
         params=[message, mr.id],
       )
       if changed == 1 {
-        merge_activity(tx, mr, actor_id, "merge_failed", body=message)
+        merge_activity(tx, mr, Some(actor_id), "merge_failed", body=message)
       }
     })
   })

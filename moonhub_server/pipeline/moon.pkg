@@ -20,6 +20,7 @@ import {
 }
 
 import {
+  "hackwaly/moonhub_shared_types/ids",
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_server/storage",
   "moonbitlang/x/codec/base64",

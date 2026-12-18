@@ -39,7 +39,7 @@ fn check_settings_identity(
   settings : RepositorySettings,
   id : Int64,
 ) -> Unit raise {
-  guard settings.scope.id == id else {
+  guard settings.scope.id.0 == id else {
     raise @domain.BadRequest(
       message="repository has changed; reload its settings",
     )

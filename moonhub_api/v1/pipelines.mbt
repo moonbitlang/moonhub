@@ -184,16 +184,16 @@ pub(all) struct JobResponse {
   status : JobStatus
   conclusion : Nullable[JobConclusion]
   actual_conclusion : Nullable[JobConclusion]
-  attempt_id : Nullable[ResourceId]
-  reused_from : Nullable[ResourceNumber]
+  attempt_id : Nullable[AttemptId]
+  reused_from : Nullable[RunNumber]
 }
 
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct RunIdentity {
-  number : ResourceNumber
-  run_id : ResourceId
-  run_attempt : Count
+  number : RunNumber
+  run_id : PublicRunId
+  run_attempt : RunAttempt
   workflow : String
   name : String
   branch : String

@@ -173,11 +173,15 @@ pub let allowed_origins_key : @moonback.TypedKey[Array[String]] = TypedKey(
 ///|
 // Bounded, app-scoped admission control. Account keys are never token secrets.
 priv struct RateLimit {
-  buckets : Map[Int64, (Int64, Int32)]
+  buckets : Map[@domain.UserId, (Int64, Int32)]
 }
 
 ///|
-fn RateLimit::admit(self : RateLimit, actor : Int64, now : Int64) -> Bool {
+fn RateLimit::admit(
+  self : RateLimit,
+  actor : @domain.UserId,
+  now : Int64,
+) -> Bool {
   let (start, count) = self.buckets.get(actor).unwrap_or((now, 0))
   if now - start >= 60000L {
     self.buckets[actor] = (now, 1)

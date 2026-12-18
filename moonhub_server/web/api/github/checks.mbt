@@ -80,8 +80,8 @@ fn check_json(check : @runtime.CheckRun) -> CheckResponse {
     output: CheckDetails(check.output),
     writer: CheckWriter::{
       user_id: check.writer_id.to_double(),
-      attempt_id: check.attempt_id.to_double(),
-      run_record_id: check.run_id.to_double(),
+      attempt_id: check.attempt_id.0.to_double(),
+      run_record_id: check.run_id.0.to_double(),
     },
     created_at: check.created_at,
     updated_at: check.updated_at,

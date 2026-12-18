@@ -2,8 +2,8 @@
 pub(all) enum IssueAction {
   Edit(@v1.EditIssue)
   Comment(@v1.IssueComment)
-  Close(@v1.ChangeStatus)
-  Reopen(@v1.ChangeStatus)
+  Close(@v1.ChangeIssueStatus)
+  Reopen(@v1.ChangeIssueStatus)
 }
 
 ///|
@@ -63,7 +63,7 @@ pub async fn change_issue(
 ) -> @collaboration.Issue {
   let mutation : @collaboration.IssueMutation = match action {
     Edit(input) =>
-      Edit(EditVersion(input.edit_version.0), {
+      Edit(input.edit_version, {
         title: input.title,
         description: if input.description is Some(text) {
           Some(issue_markdown(pool, root, scope, actor, delegated_token, text))
@@ -78,8 +78,8 @@ pub async fn change_issue(
           issue_markdown(pool, root, scope, actor, delegated_token, input.body),
         ),
       )
-    Close(input) => Close(EditVersion(input.edit_version.0))
-    Reopen(input) => Reopen(EditVersion(input.edit_version.0))
+    Close(input) => Close(input.edit_version)
+    Reopen(input) => Reopen(input.edit_version)
   }
   @collaboration.mutate_issue(
     pool,

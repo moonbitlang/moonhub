@@ -565,8 +565,8 @@ async test "PostgreSQL rotates past 99, 100 and 101 older runs across repositori
       )
       pool.with_client(client => {
         let cursor = client.query_one("SELECT * FROM pipeline_reconciliation")
-        assert_eq((cursor.get_name("after_id") : Int64), targets[0].id)
-        assert_eq((cursor.get_name("upper_id") : Int64), targets[2].id)
+        assert_eq((cursor.get_name("after_id") : Int64), targets[0].id.0)
+        assert_eq((cursor.get_name("upper_id") : Int64), targets[2].id.0)
         ignore(
           client.execute(
             "UPDATE pipeline_job SET status='waiting' WHERE run_id IN (?,?)",

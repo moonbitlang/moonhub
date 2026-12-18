@@ -13,7 +13,7 @@ async test "repository transfer excludes admitted Web readers and rejects scopes
         root,
         alice,
         source,
-        scope.id,
+        scope.id.0,
         3L,
         source.path(),
       )
@@ -70,7 +70,7 @@ async test "repository transfer preserves the Git history ID and data and switch
       root,
       admin,
       source,
-      scope.id,
+      scope.id.0,
       2L,
       source.path(),
     )
@@ -88,12 +88,12 @@ async test "repository transfer preserves the Git history ID and data and switch
           "issue", "merge_request", "repository_release", "pipeline_run",
         ] {
         let row = client.query_one("SELECT repository_id FROM \{table}")
-        assert_eq((row.get_name("repository_id") : Int64), scope.id)
+        assert_eq((row.get_name("repository_id") : Int64), scope.id.0)
       }
       let audit = client.query_one(
         "SELECT actor_id,detail FROM repository_audit WHERE repository_id=1 AND kind='repository_transferred'",
       )
-      assert_eq((audit.get_name("actor_id") : Int64), admin.id)
+      assert_eq((audit.get_name("actor_id") : Int64), admin.id.0)
       assert_eq((audit.get_name("detail") : String), "alice/demo -> bob/demo")
       assert_true(
         client.query_all("SELECT * FROM repository_transfer").is_empty(),
@@ -117,7 +117,7 @@ async test "repository transfer refuses busy resources or a conflicting destinat
     let attempt = () => {
       transfer_repository(pool, root, alice, source, 1L, 3L, source.path())
     }
-    let reader = repository_reader_lock(root, 1L)
+    let reader = repository_reader_lock(root, @domain.RepositoryId::new(1L))
     try attempt() catch {
       @domain.BadRequest(message~) => assert_true(message.contains("Git read"))
       err => raise err
@@ -175,7 +175,10 @@ async test "repository transfer refuses busy resources or a conflicting destinat
       _ => fail("transfer overwrote an unregistered directory")
     }
     assert_eq(@fs.read_file(marker).text(), "existing data")
-    assert_eq(repository_scope(pool, alice, source).id, 1L)
+    assert_eq(
+      repository_scope(pool, alice, source).id,
+      @domain.RepositoryId::new(1L),
+    )
     assert_true(@fs.exists(source.git_dir(root)))
   })
 }
@@ -215,7 +218,10 @@ async test "repository transfer rechecks destination authorization after waiting
       pending.wait()
     })
     assert_false(@fs.exists(target.git_dir(root)))
-    assert_eq(repository_scope(pool, alice, source).id, 1L)
+    assert_eq(
+      repository_scope(pool, alice, source).id,
+      @domain.RepositoryId::new(1L),
+    )
   })
 }
 
@@ -238,7 +244,10 @@ async test "repository transfer rolls back a Git move when the final database up
     } noraise {
       _ => fail("transfer ignored database update failure")
     }
-    assert_eq(repository_scope(pool, alice, source).id, 1L)
+    assert_eq(
+      repository_scope(pool, alice, source).id,
+      @domain.RepositoryId::new(1L),
+    )
     assert_false(@fs.exists(target.git_dir(root)))
     assert_eq(@gitops.branch_sha(source.git_dir(root), "master"), sha)
     pool.with_client(client => {
@@ -299,11 +308,16 @@ async test "transfer recovery waits for the name lock and restores the source af
       let restored = repository_details(pool, root, alice, source, addresses)
       assert_eq(restored.state, Ready)
       assert_true(restored.clone_url.0 is Some(_))
-      assert_eq(repository_scope(pool, alice, source).id, 1L)
+      assert_eq(
+        repository_scope(pool, alice, source).id,
+        @domain.RepositoryId::new(1L),
+      )
       assert_false(@fs.exists(target.git_dir(root)))
       assert_eq(@gitops.branch_sha(source.git_dir(root), "master"), sha)
     }
     create_managed_repository(pool, root, target, "private", false)
-    assert_true(repository_scope(pool, alice, target).id != 1L)
+    assert_true(
+      repository_scope(pool, alice, target).id != @domain.RepositoryId::new(1L),
+    )
   })
 }

@@ -1,6 +1,6 @@
 ///|
 pub struct ReviewRequest {
-  user_id : Int64
+  user_id : @domain.UserId
   display_name : String
   version : Int64
   pending : Bool
@@ -64,7 +64,7 @@ pub async fn request_merge_review(
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-  reviewer : Int64,
+  reviewer : @domain.UserId,
   version : Int64,
 ) -> Unit {
   guard mr.repository_id == scope.id else {

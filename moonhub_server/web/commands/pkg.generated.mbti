@@ -32,8 +32,8 @@ pub async fn protect_branch(@database.Database, String, @moonhub_domain.CurrentU
 pub(all) enum IssueAction {
   Edit(@v1.EditIssue)
   Comment(@v1.IssueComment)
-  Close(@v1.ChangeStatus)
-  Reopen(@v1.ChangeStatus)
+  Close(@v1.ChangeIssueStatus)
+  Reopen(@v1.ChangeIssueStatus)
 }
 
 pub(all) enum MergeAction {

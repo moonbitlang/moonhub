@@ -262,7 +262,7 @@ test "response contract for JobDetail" {
 test "response contract for CompactRun" {
   check_response(
     (
-      #|{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null}
+      #|{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null}
     ),
     value => (decode(value) : @v1.CompactRun?),
   )
@@ -282,7 +282,7 @@ test "response contract for RunContext" {
 test "response contract for RunResponse" {
   check_response(
     (
-      #|{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":null}
+      #|{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":null}
     ),
     value => (decode(value) : @v1.RunResponse?),
   )
@@ -292,7 +292,7 @@ test "response contract for RunResponse" {
 test "response contract for RunDetail" {
   check_response(
     (
-      #|{"run":{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":null},"attempts":[],"deployments":[],"jobs":[]}
+      #|{"run":{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":null},"attempts":[],"deployments":[],"jobs":[]}
     ),
     value => (decode(value) : @v1.RunDetail?),
   )
@@ -302,7 +302,7 @@ test "response contract for RunDetail" {
 test "response contract for CompactRunDetail" {
   check_response(
     (
-      #|{"run":{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null},"jobs":[{"key":"test","status":"queued","conclusion":null,"actual_conclusion":null,"attempt_id":null,"reused_from":null}]}
+      #|{"run":{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null},"jobs":[{"key":"test","status":"queued","conclusion":null,"actual_conclusion":null,"attempt_id":null,"reused_from":null}]}
     ),
     value => (decode(value) : @v1.CompactRunDetail?),
   )
@@ -312,7 +312,7 @@ test "response contract for CompactRunDetail" {
 test "response contract for RunObservation" {
   check_response(
     (
-      #|{"run":{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":null},"deployments":[]}
+      #|{"run":{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":null},"deployments":[]}
     ),
     value => (decode(value) : @v1.RunObservation?),
   )

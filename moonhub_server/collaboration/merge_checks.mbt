@@ -66,7 +66,7 @@ pub async fn prepare_merge_checks(
   if actor is Some(actor) &&
     @identity.can_manage_team(pool, actor, scope.team_id) &&
     @repository.can_access_repository(pool, actor, scope.repo, Write) {
-    approved_by = actor.id
+    approved_by = actor.id.0
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
@@ -201,7 +201,7 @@ pub async fn approve_merge_checks(
           params=[mr.id],
         ),
       )
-      merge_activity(tx, mr, actor.id, "checks_approved")
+      merge_activity(tx, mr, Some(actor.id), "checks_approved")
     })
   })
 }

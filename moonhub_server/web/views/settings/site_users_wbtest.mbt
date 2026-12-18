@@ -111,7 +111,9 @@ async test "site administrator grants require the correct session and an active 
     )
     let other_session = pool.with_client(client => {
       client.with_transaction(tx => {
-        @web_context.session_cookie(@identity.create_session_token(tx, 3L))
+        @web_context.session_cookie(
+          @identity.create_session_token(tx, @domain.UserId::new(3L)),
+        )
       })
     })
     for

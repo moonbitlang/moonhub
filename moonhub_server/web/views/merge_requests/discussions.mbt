@@ -16,7 +16,7 @@ fn render_discussion_comment(
   manager : Bool,
   conversation : String?,
   latest : Int64,
-  author_id~ : Int64,
+  author_id~ : @domain.UserId,
   presentation~ : DiscussionPresentation = Standard,
 ) -> @moonback.Html {
   let inline = presentation is Inline
@@ -81,7 +81,7 @@ fn render_merge_discussion(
   reply_body~ : String? = None,
   conversation~ : String? = None,
   latest~ : Int64 = 0L,
-  author_id~ : Int64,
+  author_id~ : @domain.UserId,
   presentation~ : DiscussionPresentation = Standard,
 ) -> @moonback.Html {
   let inline = presentation is Inline

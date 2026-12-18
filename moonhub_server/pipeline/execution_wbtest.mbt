@@ -435,7 +435,7 @@ async test "claim allocation is idempotent across coordinator restarts and does 
     let restarted = test_services(pool, clock=() => clock.val)
     let replay = restarted.runtime.claim(provider_secret, request).unwrap()
     assert_eq(ToJson::to_json(first), ToJson::to_json(replay))
-    assert_eq(@protocol.parse_decimal(first.run_id).unwrap(), run.id)
+    assert_eq(@protocol.parse_decimal(first.run_id).unwrap(), run.id.0)
     assert_eq(first.commit_sha, run.commit_sha)
     assert_eq(first.repository, "alice/demo")
     assert_true(!ToJson::to_json(first).stringify().contains(attempt_secret))
@@ -584,7 +584,12 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
     ignore(coordinator.runtime.append_log(id, attempt_secret, first))
     let reader = @identity.active_user_by_name(pool, "alice")
     assert_eq(
-      coordinator.runtime.read_log_page(reader, protocol_repo, run.number, id).chunks
+      coordinator.runtime.read_log_page(
+        reader,
+        protocol_repo,
+        run.number,
+        @runtime.AttemptId::new(id),
+      ).chunks
       .map(chunk => chunk.text)
       .join(""),
       "token=",
@@ -628,7 +633,7 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
         reader,
         protocol_repo,
         run.number,
-        id,
+        @runtime.AttemptId::new(id),
       ).chunks
     assert_eq(chunks.map(chunk => chunk.text).join(""), "token=***\n")
     assert_true(
@@ -636,7 +641,7 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
         reader,
         protocol_repo,
         run.number,
-        id,
+        @runtime.AttemptId::new(id),
         after=@protocol.parse_decimal(chunks.last().unwrap().id).unwrap(),
       ).chunks.is_empty(),
     )
@@ -686,7 +691,7 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
           @identity.active_user_by_name(pool, "bob"),
           protocol_repo,
           run.number,
-          id,
+          @runtime.AttemptId::new(id),
         ).chunks,
       )
     catch {
@@ -743,7 +748,7 @@ async test "expired attempts become lost and never revive or overwrite a fresh a
     let fresh = coordinator.runtime
       .claim(provider_secret, claim_request(id="2", secret="d".repeat(64)))
       .unwrap()
-    assert_eq(@protocol.parse_decimal(fresh.run_id).unwrap(), next.id)
+    assert_eq(@protocol.parse_decimal(fresh.run_id).unwrap(), next.id.0)
     try
       ignore(
         coordinator.runtime.complete(
@@ -1121,7 +1126,9 @@ async test "claim logs and cancellation survive closing and reopening the durabl
           actor,
           protocol_repo,
           run.number,
-          @protocol.parse_decimal(retry.attempt_id).unwrap(),
+          @runtime.AttemptId::new(
+            @protocol.parse_decimal(retry.attempt_id).unwrap(),
+          ),
         ).chunks
         .map(chunk => chunk.text)
         .join(""),
@@ -1308,7 +1315,7 @@ async test "claim credentials cannot be promoted or reused and foreign attempts 
           actor,
           protocol_repo,
           other.number,
-          id,
+          @runtime.AttemptId::new(id),
         ).chunks,
       )
     catch {
@@ -1326,14 +1333,24 @@ async test "claim credentials cannot be promoted or reused and foreign attempts 
       ),
     )
     assert_eq(
-      coordinator.runtime.read_log_page(actor, protocol_repo, run.number, id).chunks[0].text,
+      coordinator.runtime.read_log_page(
+        actor,
+        protocol_repo,
+        run.number,
+        @runtime.AttemptId::new(id),
+      ).chunks[0].text,
       "",
     )
     ignore(
       coordinator.runtime.complete(id, attempt_secret, completion(last=1L)),
     )
     assert_eq(
-      coordinator.runtime.read_log_page(actor, protocol_repo, run.number, id).chunks
+      coordinator.runtime.read_log_page(
+        actor,
+        protocol_repo,
+        run.number,
+        @runtime.AttemptId::new(id),
+      ).chunks
       .map(chunk => chunk.text)
       .join(""),
       "***",

@@ -31,7 +31,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
           pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
         )
         if i == 0 {
-          producer_run = run.public_id
+          producer_run = run.public_id.0
         }
         let lease = ("b" + i.to_string()).repeat(32)
         let a = c

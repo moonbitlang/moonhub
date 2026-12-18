@@ -448,7 +448,7 @@ fn render_merge_box(
     if !historical && mr.status == "open" && !busy {
       if mr.draft && editable {
         b <+
-          "<div class=\"mr-merge-action\">\{merge_action(base, csrf, "ready", "Ready for review", version, edit_version=mr.edit_version)}</div>"
+          "<div class=\"mr-merge-action\">\{merge_action(base, csrf, "ready", "Ready for review", version, edit_version=mr.edit_version.0)}</div>"
       } else if !mr.draft && can_merge {
         b <+ "<div class=\"mr-merge-action\">"
         let label = if queue_enabled {
@@ -458,10 +458,10 @@ fn render_merge_box(
         }
         if blocker.is_empty() {
           b <+
-            "\{merge_action(base, csrf, "merge", label, version, edit_version=mr.edit_version)}"
+            "\{merge_action(base, csrf, "merge", label, version, edit_version=mr.edit_version.0)}"
           if queue_enabled && !queue_items.is_empty() {
             b <+
-              "\{merge_action(base, csrf, "jump-queue", "Add to front of queue", version, edit_version=mr.edit_version)}"
+              "\{merge_action(base, csrf, "jump-queue", "Add to front of queue", version, edit_version=mr.edit_version.0)}"
           }
         } else {
           b <+

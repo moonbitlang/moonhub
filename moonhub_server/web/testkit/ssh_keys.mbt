@@ -17,7 +17,9 @@ pub async fn with_ssh_settings_app(
       client.with_transaction(tx => {
         [
           for id in [1L, 2L, 3L] => {
-            @web_context.session_cookie(@identity.create_session_token(tx, id))
+            @web_context.session_cookie(
+              @identity.create_session_token(tx, @domain.UserId::new(id)),
+            )
           }
         ]
       })

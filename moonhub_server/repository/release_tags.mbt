@@ -66,7 +66,7 @@ fn parse_ref_change(old : String, next : String) -> Result[RefChange?, Unit] {
 // Preserve tag authorization precedence over malformed lines in the batch.
 async fn parse_ref_updates(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   phase : String,
   updates : String,
 ) -> Array[RefUpdate] {

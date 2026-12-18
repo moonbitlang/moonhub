@@ -694,7 +694,7 @@ async fn invoke_tool(
   let action = match call {
     GetUser =>
       return @v1.CurrentUserResponse::{
-        id: @v1.ResourceId::new(actor.id),
+        id: actor.id,
         username: actor.name_key,
         display_name: actor.display_name,
       }
@@ -1045,7 +1045,7 @@ async fn invoke_tool(
         discussion_id: @v1.ResourceId::new(discussion.id),
         reply_id: @dto.optional_id(reply_id),
         resolved: discussion.resolved,
-        state_version: @v1.DiscussionStateVersion::new(discussion.state_version),
+        state_version: discussion.state_version,
       }
     }
     ListVariables =>
@@ -1086,7 +1086,7 @@ async fn invoke_tool(
         actor,
         repo,
         id,
-        numbers["attempt"],
+        @runtime.AttemptId::new(numbers["attempt"]),
         after=numbers.get("after").unwrap_or(0L),
       )
     CreateRun =>

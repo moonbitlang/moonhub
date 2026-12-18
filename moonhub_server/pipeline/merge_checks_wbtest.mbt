@@ -379,7 +379,7 @@ async test "retargeting cancels old execution and rebuilds required checks with 
       mr.title,
       mr.description,
       "release",
-      1L,
+      @ids.MergeEditVersion::new(1L),
     )
     let current = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(current.version, 2L)
@@ -478,7 +478,7 @@ async test "retargeting selects the new target required workflows and reports mi
       mr.title,
       mr.description,
       "release",
-      1L,
+      @ids.MergeEditVersion::new(1L),
       authorize_checks=true,
     )
     let current = @collaboration.require_merge_request(pool, scope, mr.number)
@@ -1055,7 +1055,7 @@ async test "MR full reruns can use older attempts without reusing their results"
     )
     let third = rerun_run(pool, root, actor, protocol_repo, previous.number)
     assert_eq(third.public_id, previous.public_id)
-    assert_eq(third.run_attempt, next.run_attempt + 1L)
+    assert_eq(third.run_attempt.0, next.run_attempt.0 + 1L)
     assert_eq(
       @collaboration.merge_checks(pool, mr)[0].run_number,
       Some(third.number),

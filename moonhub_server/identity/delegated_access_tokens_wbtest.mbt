@@ -153,7 +153,7 @@ async test "PostgreSQL schema 78 preserves credentials and authenticates under t
           )
           assert_eq(
             authenticate_repository_token(pool, child.token, "read", repo).1,
-            Some(1L),
+            Some(@domain.RepositoryId::new(1L)),
           )
           try authenticate_access_token(pool, revoked, "read") catch {
             @domain.Unauthorized(_) => ()

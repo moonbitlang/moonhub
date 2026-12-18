@@ -38,7 +38,7 @@ async test "team invitations accepted out of order reference the correct users" 
     assert_eq(accepted.code, 303, msg=body)
     assert_true(accepted.headers.get("location") is Some("/"))
     let second = @identity.lookup_session_user(pool, accepted.cookies[0].value).unwrap()
-    assert_eq(second.id, 4L)
+    assert_eq(second.id, @domain.UserId::new(4L))
     assert_eq(second.name_key, "second")
     assert_true(!second.is_site_admin)
     assert_true(
@@ -79,7 +79,7 @@ async test "team invitations accepted out of order reference the correct users" 
     assert_true(second_login.invitation is None)
     assert_eq(
       @identity.lookup_session_user(pool, second_login.token).unwrap().id,
-      4L,
+      @domain.UserId::new(4L),
     )
     let code = @test_support.seed_registration_code(pool)
     let (accepted, body) = @web_testkit.http_post_path_with_cookie(
@@ -90,7 +90,7 @@ async test "team invitations accepted out of order reference the correct users" 
     )
     assert_eq(accepted.code, 303, msg=body)
     let first = @identity.lookup_session_user(pool, accepted.cookies[0].value).unwrap()
-    assert_eq(first.id, 5L)
+    assert_eq(first.id, @domain.UserId::new(5L))
     assert_eq(first.name_key, "first")
     pool.with_client(client => {
       let first = client.query_one(
@@ -134,15 +134,15 @@ async test "root activation records acceptance when user and invitation sequence
     assert_eq(accepted.code, 303, msg=body)
     let user = @identity.lookup_session_user(pool, accepted.cookies[0].value).unwrap()
     assert_true(user.is_site_admin)
-    assert_eq(user.id, 4L)
-    assert_true(user.id != invitation.id)
+    assert_eq(user.id, @domain.UserId::new(4L))
+    assert_true(user.id.0 != invitation.id)
     pool.with_client(client => {
       let row = client.query_one(
         "SELECT status, accepted_user_id FROM invitation WHERE id = ?",
         params=[invitation.id],
       )
       assert_eq((row.get_name("status") : String), "accepted")
-      assert_eq((row.get_name("accepted_user_id") : Int64), user.id)
+      assert_eq((row.get_name("accepted_user_id") : Int64), user.id.0)
       let membership = client.query_one(
         "SELECT t.name_key, t.kind, m.role FROM team_member AS m JOIN team AS t ON t.id = m.team_id WHERE m.user_id = ?",
         params=[user.id],

@@ -1,4 +1,6 @@
 import {
+  "moonbitlang/async/socket",
+  "moonbitlang/core/string",
   "moonbitlang/async/io",
   "moonbitlang/core/buffer",
 }

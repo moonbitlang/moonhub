@@ -113,7 +113,7 @@ async test "a scheduled tick cannot dispatch to a replacement repository after t
       root,
       alice,
       protocol_repo,
-      stale.id,
+      stale.id.0,
       3L,
       protocol_repo.path(),
     )

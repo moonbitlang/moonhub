@@ -1,7 +1,7 @@
 ///|
 async fn resolve_call_inputs(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
   job : @workflow.Job,
   context : Map[String, Json],
 ) -> Map[String, Json] {
@@ -21,7 +21,7 @@ async fn resolve_call_inputs(
 async fn expand_reusable_call(
   tx : @database.DbTransaction,
   run : Run,
-  job_id : Int64,
+  job_id : JobId,
   job : @workflow.Job,
   context : Map[String, Json],
 ) -> Unit {
@@ -57,7 +57,7 @@ async fn expand_reusable_call(
 async fn complete_call_barrier(
   tx : @database.DbTransaction,
   run : Run,
-  job_id : Int64,
+  job_id : JobId,
   job : @workflow.Job,
 ) -> Unit {
   let expansion = tx.query_one(
@@ -127,8 +127,8 @@ async fn complete_call_barrier(
 ///|
 async fn cancel_reusable_call(
   tx : @database.DbTransaction,
-  run_id : Int64,
-  job_id : Int64,
+  run_id : RunId,
+  job_id : JobId,
   key : String,
   now : Int64,
 ) -> Unit {

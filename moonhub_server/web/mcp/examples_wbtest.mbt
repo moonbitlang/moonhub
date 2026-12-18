@@ -208,21 +208,21 @@ fn Output::encoded_example(self : Output) -> Json raise {
     Runs =>
       encode_fixture(
         (
-          #|{"items":[{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":{"repository":"alice/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event_name":"push","head_ref":"main","base_ref":"","inputs":{},"variables":{}}}],"has_more":false}
+          #|{"items":[{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":{"repository":"alice/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event_name":"push","head_ref":"main","base_ref":"","inputs":{},"variables":{}}}],"has_more":false}
         ),
         value => (@json.from_json(value) : @v1.PageResponse[@v1.RunResponse]),
       )
     CompactRunDetail =>
       encode_fixture(
         (
-          #|{"run":{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null},"jobs":[{"key":"test","status":"queued","conclusion":null,"actual_conclusion":null,"attempt_id":null,"reused_from":null}]}
+          #|{"run":{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null},"jobs":[{"key":"test","status":"queued","conclusion":null,"actual_conclusion":null,"attempt_id":null,"reused_from":null}]}
         ),
         value => (@json.from_json(value) : @v1.CompactRunDetail),
       )
     WatchRun =>
       encode_fixture(
         (
-          #|{"status":"blocked","result":{"run":{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":{"repository":"alice/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event_name":"push","head_ref":"main","base_ref":"","inputs":{},"variables":{}}},"deployments":[{"job_id":"1","job_key":"publish","environment_id":"1","name":"prod","url":"","policy_version":"2","state":"cancelled","can_review":false,"reviews":[{"actor_id":null,"decision":"cancelled","policy_version":"2","created_at":"today"}]}]}}
+          #|{"status":"blocked","result":{"run":{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":{"repository":"alice/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event_name":"push","head_ref":"main","base_ref":"","inputs":{},"variables":{}}},"deployments":[{"job_id":"1","job_key":"publish","environment_id":"1","name":"prod","url":"","policy_version":"2","state":"cancelled","can_review":false,"reviews":[{"actor_id":null,"decision":"cancelled","policy_version":"2","created_at":"today"}]}]}}
         ),
         value => (@json.from_json(value) : @v1.WaitResult[@v1.RunObservation]),
       )
@@ -285,7 +285,7 @@ fn Output::encoded_example(self : Output) -> Json raise {
     RunResponse =>
       encode_fixture(
         (
-          #|{"number":"1","run_id":"1","run_attempt":"0","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":{"repository":"alice/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event_name":"push","head_ref":"main","base_ref":"","inputs":{},"variables":{}}}
+          #|{"number":"1","run_id":"1","run_attempt":"1","workflow":"ci.yml","name":"demo","branch":"main","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-16T08:00:00Z","status":"queued","conclusion":null,"context":{"repository":"alice/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event_name":"push","head_ref":"main","base_ref":"","inputs":{},"variables":{}}}
         ),
         value => (@json.from_json(value) : @v1.RunResponse),
       )

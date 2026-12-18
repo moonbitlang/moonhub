@@ -88,7 +88,7 @@ pub async fn Coordinator::write_report(
           raise @domain.BadRequest(message="summary exceeds limits")
         }
         let summary = bounded(
-          report_text(tx, id, entry.summary, extra=[token]),
+          report_text(tx, live.id, entry.summary, extra=[token]),
           1048576 - stored_summary_bytes,
         )
         stored_summary_bytes += @utf8.encode(summary).length()
@@ -124,11 +124,14 @@ pub async fn Coordinator::write_report(
           let value = {
             ..a,
             message: bounded(
-              report_text(tx, id, a.message, extra=[token]),
+              report_text(tx, live.id, a.message, extra=[token]),
               16384,
             ),
-            title: bounded(report_text(tx, id, a.title, extra=[token]), 200),
-            file: bounded(report_text(tx, id, a.file, extra=[token]), 1024),
+            title: bounded(
+              report_text(tx, live.id, a.title, extra=[token]),
+              200,
+            ),
+            file: bounded(report_text(tx, live.id, a.file, extra=[token]), 1024),
           }
           let bytes = @utf8.encode(ToJson::to_json(value).stringify()).length()
           if stored_annotation_bytes + bytes > 262144 {

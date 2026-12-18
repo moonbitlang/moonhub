@@ -47,14 +47,22 @@ async test "retargeting identical commits versions reviews and merges only the n
       pool, scope, reviewer, mr, prepared,
     )
     update_merge_request(
-      pool, scope, dir, actor, mr, "Retargeted", "New body", "release", 1L,
+      pool,
+      scope,
+      dir,
+      actor,
+      mr,
+      "Retargeted",
+      "New body",
+      "release",
+      @ids.MergeEditVersion::new(1L),
     )
     let current = require_merge_request(pool, scope, mr.number)
     assert_eq(current.target, "release")
     assert_eq(current.title, "Retargeted")
     assert_eq(current.description, "New body")
     assert_eq(current.version, 2L)
-    assert_eq(current.edit_version, 2L)
+    assert_eq(current.edit_version.0, 2L)
     assert_eq(merge_revision(pool, current).target_branch, "release")
     assert_eq(merge_revision(pool, current, version=1L).target_branch, "master")
     assert_eq(merge_revision(pool, current).target_sha, base)
@@ -71,7 +79,7 @@ async test "retargeting identical commits versions reviews and merges only the n
         "SELECT * FROM merge_activity WHERE merge_request_id = ? AND kind = 'retargeted'",
         params=[mr.id],
       )
-      assert_eq((event.get_name("actor_id") : Int64), actor.id)
+      assert_eq((event.get_name("actor_id") : Int64), actor.id.0)
       assert_eq((event.get_name("version") : Int64), 2L)
       assert_eq(
         (event.get_name("body") : String),
@@ -93,12 +101,20 @@ async test "retargeting identical commits versions reviews and merges only the n
       current.title,
       current.description,
       "release",
-      2L,
+      @ids.MergeEditVersion::new(2L),
     )
-    assert_eq(require_merge_request(pool, scope, mr.number).edit_version, 2L)
+    assert_eq(require_merge_request(pool, scope, mr.number).edit_version.0, 2L)
     try
       update_merge_request(
-        pool, scope, dir, actor, mr, "Stale", "", "master", 1L,
+        pool,
+        scope,
+        dir,
+        actor,
+        mr,
+        "Stale",
+        "",
+        "master",
+        @ids.MergeEditVersion::new(1L),
       )
     catch {
       @domain.StaleVersion(_) => ()
@@ -128,7 +144,15 @@ async test "retargeting identical commits versions reviews and merges only the n
     enqueue_merge(pool, scope, actor, current, 2L)
     try
       update_merge_request(
-        pool, scope, dir, actor, current, "Busy", "", "master", 2L,
+        pool,
+        scope,
+        dir,
+        actor,
+        current,
+        "Busy",
+        "",
+        "master",
+        @ids.MergeEditVersion::new(2L),
       )
     catch {
       @domain.BadRequest(_) => ()
@@ -143,7 +167,15 @@ async test "retargeting identical commits versions reviews and merges only the n
     assert_eq(@gitops.branch_sha(dir, "release"), merged.merged_sha)
     try
       update_merge_request(
-        pool, scope, dir, actor, merged, "Merged", "", "master", 2L,
+        pool,
+        scope,
+        dir,
+        actor,
+        merged,
+        "Merged",
+        "",
+        "master",
+        @ids.MergeEditVersion::new(2L),
       )
     catch {
       @domain.BadRequest(_) => ()
@@ -179,7 +211,15 @@ async test "retarget failures preserve metadata and draft and conflict compariso
     for target in ["feature", "missing", "--bad", "included", "release"] {
       try
         update_merge_request(
-          pool, scope, dir, actor, mr, "Must roll back", "Changed", target, 1L,
+          pool,
+          scope,
+          dir,
+          actor,
+          mr,
+          "Must roll back",
+          "Changed",
+          target,
+          @ids.MergeEditVersion::new(1L),
         )
       catch {
         @domain.BadRequest(_) | @gitops.Failure(_) => ()
@@ -192,7 +232,7 @@ async test "retarget failures preserve metadata and draft and conflict compariso
       assert_eq(current.title, "Original")
       assert_eq(current.description, "Body")
       assert_eq(current.version, 1L)
-      assert_eq(current.edit_version, 1L)
+      assert_eq(current.edit_version.0, 1L)
     }
     pool.with_client(client => {
       ignore(
@@ -204,7 +244,15 @@ async test "retarget failures preserve metadata and draft and conflict compariso
     })
     try
       update_merge_request(
-        pool, scope, dir, bob, mr, "Denied", "", "release", 1L,
+        pool,
+        scope,
+        dir,
+        bob,
+        mr,
+        "Denied",
+        "",
+        "release",
+        @ids.MergeEditVersion::new(1L),
       )
     catch {
       @domain.Forbidden(_) => ()
@@ -222,7 +270,7 @@ async test "retarget failures preserve metadata and draft and conflict compariso
       mr.title,
       mr.description,
       "release",
-      1L,
+      @ids.MergeEditVersion::new(1L),
     )
     let draft = require_merge_request(pool, scope, mr.number)
     assert_true(draft.draft)
@@ -242,7 +290,7 @@ async test "retarget failures preserve metadata and draft and conflict compariso
       draft.title,
       draft.description,
       "conflict",
-      2L,
+      @ids.MergeEditVersion::new(2L),
     )
     let conflicted = require_merge_request(pool, scope, mr.number)
     assert_eq(conflicted.target, "conflict")

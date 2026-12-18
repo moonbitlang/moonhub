@@ -18,12 +18,15 @@ async test "login accepts usernames and normalized full emails without changing 
       let login = authenticate_user(pool, identifier, password).unwrap()
       assert_true(login.invitation is None)
       let user = lookup_session_user(pool, login.token).unwrap()
-      assert_eq(user.id, 1L)
+      assert_eq(user.id, @domain.UserId::new(1L))
       assert_eq(user.name_key, "alice")
       revoke_session(pool, login.token)
     }
     let bob = authenticate_user(pool, "bob", password).unwrap()
-    assert_eq(lookup_session_user(pool, bob.token).unwrap().id, 2L)
+    assert_eq(
+      lookup_session_user(pool, bob.token).unwrap().id,
+      @domain.UserId::new(2L),
+    )
     for
       identifier in [
         "", "   ", "Alice", "alice+work", "alice@example.com", "alice+work@other.example",

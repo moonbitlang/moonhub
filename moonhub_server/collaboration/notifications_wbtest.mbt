@@ -97,11 +97,11 @@ async test "subscriptions mute ordinary activity but direct assignments still no
       owner: "alice",
       name: "demo",
     })
-    let number = create_issue(pool, scope, alice, "Assigned", "", bob.id)
+    let number = create_issue(pool, scope, alice, "Assigned", "", bob.id.0)
     let issue = require_issue(pool, scope, number)
     assert_eq(inbox_items(pool, bob, "assigned", 1L).length(), 1)
     assert_eq(inbox_items(pool, bob, "unread", 1L)[0].kind, "assigned")
-    let subscription = thread_subscription(pool, bob, scope, issue.id, true)
+    let subscription = thread_subscription(pool, bob, scope, issue.id.0, true)
     ignore(set_thread_subscription(pool, bob, subscription.id, false))
     let before = unread_notification_count(pool, bob)
     ignore(
@@ -120,7 +120,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
         scope,
         alice,
         issue.number,
-        Edit(EditVersion(1L), {
+        Edit(EditVersion::new(1L), {
           title: Some("Assigned"),
           description: Some(""),
           assignee: Clear,
@@ -134,10 +134,10 @@ async test "subscriptions mute ordinary activity but direct assignments still no
         scope,
         alice,
         issue.number,
-        Edit(EditVersion(issue.edit_version), {
+        Edit(issue.edit_version, {
           title: Some("Assigned"),
           description: Some(""),
-          assignee: Set(bob.id),
+          assignee: Set(bob.id.0),
         }),
       ),
     )
@@ -153,7 +153,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
       ),
     )
     assert_true(
-      !thread_subscription(pool, bob, scope, issue.id, true).subscribed,
+      !thread_subscription(pool, bob, scope, issue.id.0, true).subscribed,
     )
     assert_eq(unread_notification_count(pool, bob), before + 1L)
     let item = inbox_items(pool, bob, "unread", 1L)[0]
@@ -197,7 +197,7 @@ async test "notification transaction rollback pagination and read watermark" {
     })
     let number = create_issue(pool, scope, alice, "Pagination", "", 0L)
     let issue = require_issue(pool, scope, number)
-    let thread = thread_subscription(pool, admin, scope, issue.id, true)
+    let thread = thread_subscription(pool, admin, scope, issue.id.0, true)
     ignore(set_thread_subscription(pool, admin, thread.id, true))
     for i in 0..<55 {
       ignore(

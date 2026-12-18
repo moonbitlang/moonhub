@@ -39,7 +39,7 @@ fn MergeQueuePolicy::from_row(row : @database.DbRow) -> MergeQueuePolicy raise {
 ///|
 pub async fn merge_queue_policy(
   pool : @database.Database,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   branch : String,
 ) -> MergeQueuePolicy? {
   pool.with_client(client => {
@@ -60,7 +60,7 @@ let active_queue_entries : String =
 ///|
 async fn invalidate_queue_groups(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   branch : String,
   from_entry~ : Int64 = 0L,
 ) -> Unit {
@@ -150,7 +150,7 @@ async fn remove_queue_entry(
   pool : @database.Database,
   mr : MergeRequest,
   entry : Int64,
-  actor : Int64,
+  actor : @domain.UserId,
   reason : String,
   dequeued~ : Bool = false,
 ) -> Unit {
@@ -166,7 +166,7 @@ async fn withdraw_queue_entry(
   tx : @database.DbTransaction,
   mr : MergeRequest,
   entry : Int64,
-  actor : Int64,
+  actor : @domain.UserId,
   reason : String,
   dequeued~ : Bool,
 ) -> Unit {
@@ -205,7 +205,7 @@ async fn withdraw_queue_entry(
     merge_activity(
       tx,
       mr,
-      actor,
+      Some(actor),
       if dequeued {
         "merge_dequeued"
       } else {

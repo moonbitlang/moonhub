@@ -16,7 +16,7 @@ priv struct MirrorJob {
 ///|
 async fn mirror_actor(
   pool : @database.Database,
-  creator_id : Int64,
+  creator_id : @domain.UserId,
 ) -> @domain.CurrentUser {
   pool.with_client(client => {
     guard client.query_opt(
@@ -337,7 +337,7 @@ async fn recover_mirror_repositories(
       team_id: row.get_name("team_id"),
       repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
     }
-    cursor = scope.id
+    cursor = scope.id.0
     try {
       let lock = repository_write_lock(root, scope.repo)
       defer lock.close()

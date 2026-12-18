@@ -185,7 +185,7 @@ pub let issues_module : @moonback.Module = Module(ctx => {
         @identity.can_manage_team(pool, actor, scope.team_id),
         @web_context.request_form_token(req, "issues"),
         clone,
-        @collaboration.thread_subscription(pool, actor, scope, issue.id, true),
+        @collaboration.thread_subscription(pool, actor, scope, issue.id.0, true),
         @web_context.request_form_token(req, "notifications"),
         error~,
         comment~,
@@ -270,7 +270,7 @@ pub let issues_module : @moonback.Module = Module(ctx => {
       let mutation : @collaboration.IssueMutation = if action == "comment" {
         Comment(CommentBody(form.get("body").unwrap_or("")))
       } else {
-        let version = @collaboration.EditVersion(
+        let version = @collaboration.EditVersion::new(
           @web_context.positive_resource_number(
             form.get("edit_version").unwrap_or(""),
           ),

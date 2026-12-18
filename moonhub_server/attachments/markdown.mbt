@@ -93,8 +93,8 @@ pub(all) enum ReferenceTarget {
 // Content and reference claims commit together; deleted comments retain references.
 pub async fn replace_references(
   tx : @database.DbTransaction,
-  repository_id : Int64,
-  uploader_id : Int64,
+  repository_id : @domain.RepositoryId,
+  uploader_id : @domain.UserId,
   target : ReferenceTarget,
   markdown : String,
 ) -> Unit {

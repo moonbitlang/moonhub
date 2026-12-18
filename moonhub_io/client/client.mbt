@@ -17,14 +17,52 @@ pub fn validate_origin(
     raise InvalidScheme
   }
   let authority = server[prefix:]
-  guard !authority.is_empty() &&
-    authority.length() <= 300 &&
-    !authority.contains("/") &&
-    !authority.contains("@") &&
-    !authority.contains("?") &&
-    !authority.contains("#") &&
-    authority.iter().all(ch => ch.to_int() > 32 && ch.to_int() < 127) else {
+  guard !authority.is_empty() && authority.length() <= 300 else {
     raise InvalidAuthority
+  }
+  // Brackets are reserved for IPv6 literals, which can contain colons.
+  let port = if authority.has_prefix("[") {
+    guard authority.split_once("]") is Some((ip, suffix)) else {
+      raise InvalidAuthority
+    }
+    ignore(@socket.Addr::parse(ip.to_owned() + "]:443")) catch {
+      _ => raise InvalidAuthority
+    }
+    if suffix.is_empty() {
+      None
+    } else {
+      guard suffix.strip_prefix(":") is Some(port) else {
+        raise InvalidAuthority
+      }
+      Some(port)
+    }
+  } else {
+    let (host, port) = match authority.split_once(":") {
+      None => (authority, None)
+      Some((host, port)) => (host, Some(port))
+    }
+    guard !host.is_empty() &&
+      host
+      .iter()
+      .all(ch => {
+        ch.is_ascii_alphabetic() ||
+        ch.is_ascii_digit() ||
+        ch == '-' ||
+        ch == '.' ||
+        ch == '_'
+      }) else {
+      raise InvalidAuthority
+    }
+    port
+  }
+  if port is Some(port) {
+    guard !port.is_empty() &&
+      port.length() <= 5 &&
+      port.iter().all(ch => ch.is_ascii_digit()) else {
+      raise InvalidAuthority
+    }
+    let number = @string.parse_int(port) catch { _ => raise InvalidAuthority }
+    guard number > 0 && number <= 65535 else { raise InvalidAuthority }
   }
 }
 

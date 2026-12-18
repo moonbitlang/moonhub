@@ -54,7 +54,7 @@ async test "SSH credentials resolve a transferred repository only under its new 
       root,
       admin,
       source,
-      original.id,
+      original.id.0,
       2L,
       source.path(),
     )
@@ -174,7 +174,7 @@ async test "deploy identity is repository scoped and read-only until explicitly 
         "deploy_key_revoked",
       ])
       assert_true(
-        audit.all(row => (row.get_name("actor_id") : Int64) == alice.id),
+        audit.all(row => (row.get_name("actor_id") : Int64) == alice.id.0),
       )
     })
   })

@@ -12,7 +12,7 @@ priv struct SchedulingContext {
 ///|
 async fn advance_run_jobs(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
   now : Int64,
 ) -> Unit {
   // Claim reconciliation visits active runs too. Avoid decoding a potentially
@@ -45,7 +45,7 @@ async fn advance_run_jobs(
       params=[run_id],
     )
     for row in waiting {
-      let job_id : Int64 = row.get_name("id")
+      let job_id : JobId = row.get_name("id")
       let job_key : String = row.get_name("job_key")
       // Reserving a slot for an earlier job can cancel this job in the same pass.
       guard tx.query_opt(
@@ -337,7 +337,7 @@ async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
     ),
   )
   for row in runs {
-    let run_id : Int64 = row.get_name("id")
+    let run_id : RunId = row.get_name("id")
     advance_run_jobs(tx, run_id, now)
     finalize_run(tx, run_id, now)
   }
@@ -346,7 +346,7 @@ async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
 ///|
 async fn cancel_matrix_siblings(
   tx : @database.DbTransaction,
-  job_id : Int64,
+  job_id : JobId,
   conclusion : String,
   now : Int64,
 ) -> Unit {

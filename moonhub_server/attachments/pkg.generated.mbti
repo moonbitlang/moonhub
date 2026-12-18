@@ -5,6 +5,7 @@ import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
 }
 
@@ -21,7 +22,7 @@ pub async fn prepare_markdown(@database.Database, String, @repository.Repository
 
 pub async fn read(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String) -> Download
 
-pub async fn replace_references(@database.DbTransaction, Int64, Int64, ReferenceTarget, String) -> Unit
+pub async fn replace_references(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], ReferenceTarget, String) -> Unit
 
 pub fn start_cleanup_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 

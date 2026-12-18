@@ -653,7 +653,7 @@ async test "API reopen observes closed source updates before a later push synchr
     )
     let closed = @collaboration.require_merge_request(pool, scope, 1L)
     assert_eq(closed.status, "closed")
-    assert_eq(closed.edit_version, 2L)
+    assert_eq(closed.edit_version.0, 2L)
     assert_eq(closed.version, 1L)
     ignore(
       @gitops.merge_git(dir, ["update-ref", "refs/heads/api", closed_source]),

@@ -7,19 +7,32 @@ pub async fn download_release_asset(
   transfers : @async.Semaphore,
   cache_control~ : String,
 ) -> Unit {
-  @async.with_timeout(30000, () => transfers.acquire())
-  defer transfers.release()
-  service.download(access, id, (asset, reader, authorize) => {
-    let writer = res.respond(headers={
-      "Content-Type": "application/octet-stream",
-      "Content-Length": asset.size.to_string(),
-      "Content-Disposition": attachment_disposition(asset.name, inline=false),
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": cache_control,
+  with_release_transfer(transfers, () => {
+    service.download(access, id, (asset, reader, authorize) => {
+      let writer = res.respond(headers={
+        "Content-Type": "application/octet-stream",
+        "Content-Length": asset.size.to_string(),
+        "Content-Disposition": attachment_disposition(asset.name, inline=false),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": cache_control,
+      })
+      stream_artifact(
+        () => reader.read(),
+        writer,
+        authorize,
+        read_timeout_ms=30000,
+      )
     })
-    while @async.with_timeout(30000, () => reader.read()) is Some(bytes) {
-      authorize()
-      @async.with_timeout(30000, () => writer.write(bytes))
-    }
   })
+}
+
+///|
+async fn with_release_transfer(
+  transfers : @async.Semaphore,
+  send : async () -> Unit,
+  timeout_ms~ : Int32 = 30000,
+) -> Unit {
+  @async.with_timeout(timeout_ms, () => transfers.acquire())
+  defer transfers.release()
+  send()
 }

@@ -137,7 +137,7 @@ async test "secret API binds scope before reading a delayed JSON body" {
               root,
               actor,
               repo,
-              scope.id,
+              scope.id.0,
               repo.path(),
             )
             @repository.cleanup_deleted_repositories(pool, root)

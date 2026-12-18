@@ -4,6 +4,7 @@ package "hackwaly/moonhub_api/v1"
 import {
   "hackwaly/moonhub_shared_types",
   "hackwaly/moonhub_shared_types/environment",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
@@ -68,21 +69,27 @@ pub(all) struct BranchProtection {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ChangeComment {
-  version : Version
-  comment : ResourceId
+  version : @ids.Version[@ids.ResourceTag]
+  comment : @ids.Id[@ids.ResourceTag]
 }
 pub impl WriteRequest for ChangeComment
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ChangeDiscussionState {
-  discussion : ResourceId
-  state_version : DiscussionStateVersion
+  discussion : @ids.Id[@ids.ResourceTag]
+  state_version : @ids.Version[@ids.DiscussionStateTag]
 }
 pub impl WriteRequest for ChangeDiscussionState
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct ChangeIssueStatus {
+  edit_version : @ids.Version[@ids.IssueEditTag]
+}
+pub impl WriteRequest for ChangeIssueStatus
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct ChangeStatus {
-  edit_version : EditVersion
+  edit_version : @ids.Version[@ids.MergeEditTag]
 }
 pub impl WriteRequest for ChangeStatus
 
@@ -102,15 +109,15 @@ pub impl @json.ToJson for CheckStatus
 #alias(CommentPreview)
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct CommentDetail {
-  id : ResourceId
-  actor_id : Nullable[ResourceId]
+  id : @ids.Id[@ids.ResourceTag]
+  actor_id : Nullable[@ids.Id[@ids.UserTag]]
   actor : String
   kind : String
   body : String
   body_truncated : Bool
   version : RevisionVersion
   created_at : String
-  discussion_id : Nullable[ResourceId]
+  discussion_id : Nullable[@ids.Id[@ids.ResourceTag]]
 }
 
 #derive(Eq, @debug.Debug)
@@ -166,7 +173,7 @@ pub impl @json.ToJson for Comparison
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ConfirmMirrorHost {
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   challenge : String
 }
 pub impl WriteRequest for ConfirmMirrorHost
@@ -181,7 +188,7 @@ pub impl @json.ToJson for Count
 pub(all) struct CreateIssue {
   title : String
   description : String?
-  assignee : Nullable[ResourceId]?
+  assignee : Nullable[@ids.Id[@ids.UserTag]]?
 }
 pub impl WriteRequest for CreateIssue
 
@@ -192,7 +199,7 @@ pub(all) struct CreateMergeRequest {
   source : String
   target : String
   draft : Bool?
-  issue : ResourceNumber?
+  issue : @ids.Id[@ids.ResourceNumberTag]?
 }
 pub impl WriteRequest for CreateMergeRequest
 
@@ -245,7 +252,7 @@ pub impl WriteRequest for CreateWebhook
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct CurrentUserResponse {
-  id : ResourceId
+  id : @ids.Id[@ids.UserTag]
   username : String
   display_name : String
 }
@@ -258,15 +265,15 @@ pub impl @json.ToJson for Cursor
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DeleteEnvironment {
-  environment_id : ResourceId
-  version : Version
+  environment_id : @ids.Id[@ids.ResourceTag]
+  version : @ids.Version[@ids.ResourceTag]
 }
 pub impl WriteRequest for DeleteEnvironment
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Delivery {
-  id : ResourceId
-  event_id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
+  event_id : @ids.Id[@ids.ResourceTag]
   event : String
   status : String
   attempts : Count
@@ -278,7 +285,7 @@ pub(all) struct Delivery {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DeliveryAttempt {
-  attempt : ResourceNumber
+  attempt : @ids.Id[@ids.ResourceNumberTag]
   response_code : Nullable[Count]
   error : String
   started_at : String
@@ -296,45 +303,45 @@ pub(all) struct DependencyGrant {
   kind : String
   target : String
   reference : String
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
 }
 pub impl @json.FromJson for DependencyGrant
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DeploymentEnvironment {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   name : String
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   reviewers : Array[UserSummary]
   variables : Array[EnvironmentVariable]
-  secrets : Map[String, Version]
+  secrets : Map[String, @ids.Version[@ids.ResourceTag]]
 }
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DeploymentReview {
-  actor_id : Nullable[ResourceId]
+  actor_id : Nullable[@ids.Id[@ids.UserTag]]
   decision : String
-  policy_version : Version
+  policy_version : @ids.Version[@ids.ResourceTag]
   created_at : String
 }
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DeploymentReviewRequest {
-  environment_id : ResourceId
-  policy_version : Version
+  environment_id : @ids.Id[@ids.ResourceTag]
+  policy_version : @ids.Version[@ids.ResourceTag]
   decision : String
 }
 pub impl WriteRequest for DeploymentReviewRequest
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DequeueMerge {
-  queue_entry : ResourceId
+  queue_entry : @ids.Id[@ids.ResourceTag]
 }
 pub impl WriteRequest for DequeueMerge
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiffMetadata {
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   source_sha : CommitId
   target_sha : CommitId
   target : String
@@ -361,8 +368,8 @@ pub(all) struct DiscussionAnchor {
   old_path : String
   new_path : String
   side : String
-  start_line : ResourceNumber
-  end_line : ResourceNumber
+  start_line : @ids.Id[@ids.ResourceNumberTag]
+  end_line : @ids.Id[@ids.ResourceNumberTag]
   context : String
   context_truncated : Bool
 }
@@ -370,7 +377,7 @@ pub(all) struct DiscussionAnchor {
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiscussionChanged {
   discussion : DiscussionDetail
-  reply_id : Nullable[ResourceId]
+  reply_id : Nullable[@ids.Id[@ids.ResourceTag]]
 }
 
 #derive(@json.FromJson, @json.ToJson)
@@ -380,10 +387,10 @@ pub(all) struct DiscussionCreated {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiscussionDetail {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   version : RevisionVersion
   resolved : Bool
-  state_version : DiscussionStateVersion
+  state_version : @ids.Version[@ids.DiscussionStateTag]
   state_actor : String
   state_changed_at : String
   can_resolve : Bool
@@ -402,10 +409,10 @@ pub(all) struct DiscussionList {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiscussionMutationResult {
-  discussion_id : ResourceId
-  reply_id : Nullable[ResourceId]
+  discussion_id : @ids.Id[@ids.ResourceTag]
+  reply_id : Nullable[@ids.Id[@ids.ResourceTag]]
   resolved : Bool
-  state_version : DiscussionStateVersion
+  state_version : @ids.Version[@ids.DiscussionStateTag]
 }
 
 #derive(@json.FromJson, @json.ToJson)
@@ -416,23 +423,17 @@ pub(all) struct DiscussionPage {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiscussionReply {
-  discussion : ResourceId
+  discussion : @ids.Id[@ids.ResourceTag]
   body : String
 }
 pub impl WriteRequest for DiscussionReply
 
-#derive(Eq, @debug.Debug)
-pub struct DiscussionStateVersion(Int64)
-pub fn DiscussionStateVersion::new(Int64) -> Self raise Failure
-pub impl @json.FromJson for DiscussionStateVersion
-pub impl @json.ToJson for DiscussionStateVersion
-
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiscussionSummary {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   version : RevisionVersion
   resolved : Bool
-  state_version : DiscussionStateVersion
+  state_version : @ids.Version[@ids.DiscussionStateTag]
   root : CommentDetail
   replies : Array[CommentDetail]
   reply_count : Count
@@ -440,16 +441,16 @@ pub(all) struct DiscussionSummary {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct EditIssue {
-  edit_version : EditVersion
+  edit_version : @ids.Version[@ids.IssueEditTag]
   title : String?
   description : String?
-  assignee : Nullable[ResourceId]?
+  assignee : Nullable[@ids.Id[@ids.UserTag]]?
 }
 pub impl WriteRequest for EditIssue
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct EditMirror {
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   url : String?
   branch : Nullable[String]?
   active : Bool?
@@ -458,15 +459,9 @@ pub(all) struct EditMirror {
 }
 pub impl WriteRequest for EditMirror
 
-#derive(Eq, @debug.Debug)
-pub struct EditVersion(Int64)
-pub fn EditVersion::new(Int64) -> Self raise Failure
-pub impl @json.FromJson for EditVersion
-pub impl @json.ToJson for EditVersion
-
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct EditWebhook {
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   url : String
   events : Array[String]
   active : Bool?
@@ -484,7 +479,7 @@ pub impl @json.ToJson for EmptyRequest
 pub(all) struct EnvironmentVariable {
   name : String
   value : String
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
 }
 
 #derive(@json.FromJson, @json.ToJson)
@@ -494,7 +489,7 @@ pub(all) struct ErrorResponse {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct EventResult {
-  event_id : ResourceId
+  event_id : @ids.Id[@ids.ResourceTag]
 }
 
 #derive(Eq, @debug.Debug)
@@ -514,11 +509,11 @@ pub impl @json.ToJson for GitObjectId
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Hook {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   url : String
   active : Bool
   events : Array[String]
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
 }
 
 #derive(@json.FromJson, @json.ToJson)
@@ -536,13 +531,13 @@ pub(all) struct InboxPage {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct InlineComment {
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   body : String
   commit : String?
   path : String
   side : String
-  start_line : ResourceNumber
-  end_line : ResourceNumber?
+  start_line : @ids.Id[@ids.ResourceNumberTag]
+  end_line : @ids.Id[@ids.ResourceNumberTag]?
   document_id : String?
   file_id : String?
   hunk_id : String?
@@ -577,13 +572,13 @@ pub(all) struct IssueDetail {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct IssueResponse {
-  number : ResourceNumber
+  number : @ids.Id[@ids.IssueNumberTag]
   title : String
   description : String
   status : IssueStatus
   author : UserSummary
   assignee : Nullable[UserSummary]
-  edit_version : EditVersion
+  edit_version : @ids.Version[@ids.IssueEditTag]
   updated_at : String
 }
 
@@ -598,7 +593,7 @@ pub impl @json.ToJson for IssueStatus
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct IssuedRepositoryToken[T] {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   repository : String
   permission : RepositoryTokenPermission
   expires_at : String
@@ -621,12 +616,12 @@ pub impl @json.ToJson for JobConclusion
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct JobDeployment {
-  job_id : ResourceId
+  job_id : @ids.Id[@ids.JobTag]
   job_key : String
-  environment_id : ResourceId
+  environment_id : @ids.Id[@ids.ResourceTag]
   name : String
   url : String
-  policy_version : Version
+  policy_version : @ids.Version[@ids.ResourceTag]
   state : String
   can_review : Bool
   reviews : Array[DeploymentReview]
@@ -638,8 +633,8 @@ pub(all) struct JobDetail {
   status : JobStatus
   conclusion : Nullable[JobConclusion]
   actual_conclusion : Nullable[JobConclusion]
-  attempt_id : Nullable[ResourceId]
-  reused_from : Nullable[ResourceNumber]
+  attempt_id : Nullable[@ids.Id[@ids.AttemptTag]]
+  reused_from : Nullable[@ids.Id[@ids.RunNumberTag]]
   environment : Nullable[@environment.Definition]
   scheduling_error : Nullable[String]
 }
@@ -650,8 +645,8 @@ pub(all) struct JobResponse {
   status : JobStatus
   conclusion : Nullable[JobConclusion]
   actual_conclusion : Nullable[JobConclusion]
-  attempt_id : Nullable[ResourceId]
-  reused_from : Nullable[ResourceNumber]
+  attempt_id : Nullable[@ids.Id[@ids.AttemptTag]]
+  reused_from : Nullable[@ids.Id[@ids.RunNumberTag]]
 }
 
 #derive(Eq, @debug.Debug)
@@ -669,14 +664,14 @@ pub impl @json.ToJson for JobStatus
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct KeyCreated {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   title : String
   fingerprint : String
 }
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct KeyRevoked {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   revoked : Bool
 }
 
@@ -707,7 +702,7 @@ pub(all) struct MergeCheck {
   required : Bool
   status : CheckStatus
   conclusion : Nullable[JobConclusion]
-  run_number : Nullable[ResourceNumber]
+  run_number : Nullable[@ids.Id[@ids.ResourceNumberTag]]
   error : Nullable[String]
 }
 
@@ -720,7 +715,7 @@ pub(all) struct MergeChecksResponse {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeComment {
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   body : String
 }
 pub impl WriteRequest for MergeComment
@@ -775,8 +770,8 @@ pub impl @json.ToJson for MergeReadiness
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeRequestAction {
-  version : Version
-  edit_version : EditVersion?
+  version : @ids.Version[@ids.ResourceTag]
+  edit_version : @ids.Version[@ids.MergeEditTag]?
 }
 pub impl WriteRequest for MergeRequestAction
 
@@ -794,7 +789,7 @@ pub(all) struct MergeRequestDetail {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeRequestEdit {
-  edit_version : EditVersion
+  edit_version : @ids.Version[@ids.MergeEditTag]
   title : String?
   description : String?
   target : String?
@@ -803,7 +798,7 @@ pub impl WriteRequest for MergeRequestEdit
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeRequestResponse {
-  number : ResourceNumber
+  number : @ids.Id[@ids.ResourceNumberTag]
   title : String
   description : String
   author : UserSummary
@@ -812,12 +807,12 @@ pub(all) struct MergeRequestResponse {
   draft : Bool
   status : MergeRequestStatus
   version : RevisionVersion
-  edit_version : EditVersion
+  edit_version : @ids.Version[@ids.MergeEditTag]
   merged_sha : Nullable[CommitId]
   merge_status : Nullable[MergeJobStatus]
   merge_error : Nullable[String]
-  linked_issue_number : Nullable[ResourceNumber]
-  closing_issue_numbers : Array[ResourceNumber]
+  linked_issue_number : Nullable[@ids.Id[@ids.ResourceNumberTag]]
+  closing_issue_numbers : Array[@ids.Id[@ids.ResourceNumberTag]]
 }
 
 #derive(Eq, @debug.Debug)
@@ -832,8 +827,8 @@ pub impl @json.ToJson for MergeRequestStatus
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Mirror {
-  id : ResourceId
-  version : Version
+  id : @ids.Id[@ids.ResourceTag]
+  version : @ids.Version[@ids.ResourceTag]
   url : String
   branch : Nullable[String]
   active : Bool
@@ -865,14 +860,14 @@ pub(all) struct MirrorList {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Notification {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   repository : String
-  number : ResourceNumber
+  number : @ids.Id[@ids.ResourceNumberTag]
   title : String
   kind : String
   read : Bool
-  discussion_id : Nullable[ResourceId]
-  comment_id : Nullable[ResourceId]
+  discussion_id : Nullable[@ids.Id[@ids.ResourceTag]]
+  comment_id : Nullable[@ids.Id[@ids.ResourceTag]]
   url : String
 }
 
@@ -918,12 +913,12 @@ pub impl WriteRequest for PublishRelease
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct QueueItem {
-  id : ResourceId
-  number : ResourceNumber
+  id : @ids.Id[@ids.ResourceTag]
+  number : @ids.Id[@ids.ResourceNumberTag]
   title : String
   state : String
   candidate_sha : String
-  run_numbers : Array[ResourceNumber]
+  run_numbers : Array[@ids.Id[@ids.ResourceNumberTag]]
 }
 
 pub struct QueueNumber(Int64)
@@ -932,14 +927,14 @@ pub impl @json.ToJson for QueueNumber
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Release {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   tag : String
   commit_sha : CommitId
   title : String
   body : String
   draft : Bool
   prerelease : Bool
-  revision : Version
+  revision : @ids.Version[@ids.ResourceTag]
   author : String
   created_at : String
   published_at : Nullable[String]
@@ -949,8 +944,8 @@ pub(all) struct Release {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ReleaseAsset {
-  id : ResourceId
-  release_id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
+  release_id : @ids.Id[@ids.ResourceTag]
   name : String
   label : String
   size : Count
@@ -1002,7 +997,7 @@ pub impl @json.ToJson for RepositoryState
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct RepositoryTokenMetadata {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   repository : String
   permission : RepositoryTokenPermission
   expires_at : String
@@ -1037,8 +1032,8 @@ pub impl @json.ToJson for RepositoryVisibility
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct RequestReviewer {
-  version : Version
-  reviewer : ResourceId
+  version : @ids.Version[@ids.ResourceTag]
+  reviewer : @ids.Id[@ids.UserTag]
 }
 pub impl WriteRequest for RequestReviewer
 
@@ -1059,18 +1054,6 @@ pub(all) struct RerunRun {
 pub impl WriteRequest for RerunRun
 
 #derive(Eq, @debug.Debug)
-pub struct ResourceId(Int64)
-pub fn ResourceId::new(Int64) -> Self raise Failure
-pub impl @json.FromJson for ResourceId
-pub impl @json.ToJson for ResourceId
-
-#derive(Eq, @debug.Debug)
-pub struct ResourceNumber(Int64)
-pub fn ResourceNumber::new(Int64) -> Self raise Failure
-pub impl @json.FromJson for ResourceNumber
-pub impl @json.ToJson for ResourceNumber
-
-#derive(Eq, @debug.Debug)
 pub(all) enum ReviewDecision {
   Approved
   Withdrawn
@@ -1084,7 +1067,7 @@ pub impl @json.ToJson for ReviewDecision
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ReviewRequest {
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   decision : ReviewDecision
   body : String?
 }
@@ -1092,7 +1075,7 @@ pub impl WriteRequest for ReviewRequest
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Reviewer {
-  id : ResourceId
+  id : @ids.Id[@ids.UserTag]
   display_name : String
   pending : Bool
   version : RevisionVersion
@@ -1140,9 +1123,9 @@ pub(all) struct RunDetail {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct RunIdentity {
-  number : ResourceNumber
-  run_id : ResourceId
-  run_attempt : Count
+  number : @ids.Id[@ids.RunNumberTag]
+  run_id : @ids.Id[@ids.PublicRunTag]
+  run_attempt : @ids.Id[@ids.RunAttemptTag]
   workflow : String
   name : String
   branch : String
@@ -1185,7 +1168,7 @@ pub(all) struct SecretMetadata {
   name : String
   branch : String
   workflow : String
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   created_at : String
   updated_at : String
 }
@@ -1212,16 +1195,16 @@ pub impl WriteRequest for SetDependencyGrant
 
 #derive(@json.ToJson)
 pub(all) struct SetEnvironment {
-  environment_id : ResourceId?
+  environment_id : @ids.Id[@ids.ResourceTag]?
   version : WriteVersion
-  reviewers : Array[ResourceId]
+  reviewers : Array[@ids.Id[@ids.ResourceTag]]
 }
 pub impl WriteRequest for SetEnvironment
 pub impl @json.FromJson for SetEnvironment
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct SetEnvironmentValue {
-  environment_id : ResourceId
+  environment_id : @ids.Id[@ids.ResourceTag]
   version : WriteVersion
   value : Nullable[String]
 }
@@ -1251,7 +1234,7 @@ pub impl WriteRequest for SetVariable
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct SshKeyResponse {
-  id : ResourceId
+  id : @ids.Id[@ids.ResourceTag]
   title : String
   fingerprint : String
   created_at : String
@@ -1291,7 +1274,7 @@ pub impl @json.ToJson for TreeEntryKind
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct UserSummary {
-  id : ResourceId
+  id : @ids.Id[@ids.UserTag]
   display_name : String
 }
 
@@ -1299,21 +1282,15 @@ pub(all) struct UserSummary {
 pub(all) struct Variable {
   name : String
   value : String
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
   created_at : String
   updated_at : String
 }
 
-#derive(Eq, @debug.Debug)
-pub struct Version(Int64)
-pub fn Version::new(Int64) -> Self raise Failure
-pub impl @json.FromJson for Version
-pub impl @json.ToJson for Version
-
 #alias(ApproveChecks)
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct VersionRequest {
-  version : Version
+  version : @ids.Version[@ids.ResourceTag]
 }
 pub impl WriteRequest for VersionRequest
 
@@ -1330,7 +1307,35 @@ pub impl @json.FromJson for WriteVersion
 pub impl @json.ToJson for WriteVersion
 
 // Type aliases
+pub type AttemptId = @ids.Id[@ids.AttemptTag]
+
+pub type DiscussionStateVersion = @ids.Version[@ids.DiscussionStateTag]
+
+pub type EditVersion = @ids.Version[@ids.MergeEditTag]
+
+pub type IssueEditVersion = @ids.Version[@ids.IssueEditTag]
+
+pub type IssueNumber = @ids.Id[@ids.IssueNumberTag]
+
 pub using @environment {type Definition as JobEnvironment}
+
+pub type JobId = @ids.Id[@ids.JobTag]
+
+pub type PublicRunId = @ids.Id[@ids.PublicRunTag]
+
+pub type ResourceId = @ids.Id[@ids.ResourceTag]
+
+pub type ResourceNumber = @ids.Id[@ids.ResourceNumberTag]
+
+pub type RunAttempt = @ids.Id[@ids.RunAttemptTag]
+
+pub type RunId = @ids.Id[@ids.RunTag]
+
+pub type RunNumber = @ids.Id[@ids.RunNumberTag]
+
+pub type UserId = @ids.Id[@ids.UserTag]
+
+pub type Version = @ids.Version[@ids.ResourceTag]
 
 // Traits
 pub(open) trait WriteRequest : @json.FromJson + @json.ToJson {

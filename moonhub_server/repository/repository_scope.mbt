@@ -1,6 +1,6 @@
 ///|
 pub(all) struct RepositoryScope {
-  id : Int64
+  id : @domain.RepositoryId
   repo : @domain.RepoId
   team_id : Int64
 }
@@ -64,7 +64,7 @@ pub async fn require_current_scope(
       is Some(row) else {
       raise @domain.NotFound(message="repository not found")
     }
-    guard (row.get_name("id") : Int64) == expected.id &&
+    guard (row.get_name("id") : @domain.RepositoryId) == expected.id &&
       (row.get_name("team_id") : Int64) == expected.team_id &&
       (row.get_name("owner") : String) == expected.repo.owner &&
       (row.get_name("name") : String) == expected.repo.name else {

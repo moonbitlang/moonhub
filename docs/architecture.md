@@ -11,6 +11,7 @@ executable. The CLI does not depend on server or runner modules.
 
 | Package | Owns |
 | --- | --- |
+| `moonhub_shared_types/ids` | Positive database identifiers and edit versions tagged by resource type (Core only) |
 | `moonhub_shared_types/dispatch` | Manual run requests and bounded dispatch inputs and jobs shared by CLI, Native API, MCP and pipeline forms (Core only) |
 | `moonhub_api/v1` | Versioned CLI, REST and MCP requests and responses |
 | `moonhub_shared_types/environment` | Linux environment definition, effective labels and system matching (Core only) |

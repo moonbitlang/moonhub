@@ -248,7 +248,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       )
       assert_eq(assignment.job.steps[0].timeout_minutes, 0)
       let base = "/attempts/\{assignment.attempt_id}"
-      assert_eq(@protocol.parse_decimal(assignment.run_id).unwrap(), run.id)
+      assert_eq(@protocol.parse_decimal(assignment.run_id).unwrap(), run.id.0)
       assert_eq(
         @web_testkit.runner_post_json(
           port,
@@ -344,7 +344,9 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
           actor,
           repo,
           run.number,
-          @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          @runtime.AttemptId::new(
+            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          ),
         ).chunks.length(),
         1,
       )
@@ -353,7 +355,9 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
           actor,
           repo,
           run.number,
-          @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          @runtime.AttemptId::new(
+            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          ),
         ).chunks[0].text,
         chunk.text,
       )

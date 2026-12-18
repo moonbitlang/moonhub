@@ -49,7 +49,7 @@ async fn retarget_attachment_markdown(
 ///|
 async fn retarget_attachment_links(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
   source : @domain.RepoId,
   target : @domain.RepoId,
 ) -> Unit {

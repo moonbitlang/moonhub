@@ -214,7 +214,9 @@ let routes_module : @moonback.Module = Module(ctx => {
         actor,
         @web_context.repo_param(req),
         @common.number(@web_context.required_param(req, "number", "run")),
-        @common.number(@web_context.required_param(req, "job", "job")),
+        @runtime.JobId::new(
+          @common.number(@web_context.required_param(req, "job", "job")),
+        ),
         body.environment_id.0,
         body.policy_version.0,
         body.decision,
@@ -371,7 +373,7 @@ let routes_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let actor = api_actor(pool, req, "read")
       @v1.CurrentUserResponse::{
-        id: @v1.ResourceId::new(actor.id),
+        id: actor.id,
         username: actor.name_key,
         display_name: actor.display_name,
       }
@@ -449,7 +451,7 @@ let routes_module : @moonback.Module = Module(ctx => {
         reviewers: @collaboration.review_requests(pool, actor, scope, mr).map(person => {
           (
             {
-              id: @v1.ResourceId::new(person.user_id),
+              id: person.user_id,
               display_name: person.display_name,
               pending: person.pending,
               version: @v1.RevisionVersion::new(person.version),
@@ -860,7 +862,9 @@ let routes_module : @moonback.Module = Module(ctx => {
         actor,
         @web_context.repo_param(req),
         @common.number(@web_context.required_param(req, "number", "run")),
-        @common.number(@web_context.required_param(req, "attempt", "attempt")),
+        @runtime.AttemptId::new(
+          @common.number(@web_context.required_param(req, "attempt", "attempt")),
+        ),
         after=@common.number(req.query().get("after").unwrap_or("0"), zero=true),
       )
     }),

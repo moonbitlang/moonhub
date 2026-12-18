@@ -2,10 +2,10 @@
 // A validated immutable view. Workflow decoding is deferred until a permission
 // or claims consumer actually needs the job definition.
 pub struct LiveAttempt {
-  id : Int64
-  run_id : Int64
-  repository_id : Int64
-  requested_by_user_id : Int64
+  id : @ids.AttemptId
+  run_id : @ids.RunId
+  repository_id : @ids.RepositoryId
+  requested_by_user_id : @ids.UserId
   deadline_ms : Int64
   owner_name : String
   repo_name : String
@@ -49,7 +49,7 @@ pub async fn live_attempt(
     raise @domain.Unauthorized(message="artifact runtime is no longer live")
   }
   {
-    id: attempt,
+    id: @ids.AttemptId::new(attempt),
     run_id: row.get_name("run_id"),
     repository_id: row.get_name("repository_id"),
     requested_by_user_id: row.get_name("requested_by_user_id"),

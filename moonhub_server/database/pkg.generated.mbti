@@ -3,6 +3,7 @@ package "hackwaly/moonhub_server/database"
 
 import {
   "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
   "moonbitlang/core/json",
   "moonbitstack/moondb",
@@ -241,6 +242,8 @@ pub impl DbFromValue for Bool
 pub impl DbFromValue for Int64
 pub impl DbFromValue for String
 pub impl[T : DbFromValue] DbFromValue for T?
+pub impl[Tag] DbFromValue for @ids.Id[Tag]
+pub impl[Tag] DbFromValue for @ids.Version[Tag]
 
 pub trait DbParam {
   fn to_db_value(Self) -> @moondb.Value
@@ -248,3 +251,5 @@ pub trait DbParam {
 pub impl DbParam for Bool
 pub impl DbParam for Int64
 pub impl DbParam for String
+pub impl[Tag] DbParam for @ids.Id[Tag]
+pub impl[Tag] DbParam for @ids.Version[Tag]

@@ -12,7 +12,7 @@ async test "repository deletion journals attachments and retries partial cleanup
       root,
       actor,
       repo,
-      scope.id,
+      scope.id.0,
       repo.path(),
     )
     pool.with_client(client => {

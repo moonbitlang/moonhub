@@ -65,7 +65,7 @@ async test "deployment settings forms require CSRF escape public values and neve
         owner: "alice",
         name: "demo",
       })[0]
-    assert_eq(config.reviewers, [actor.id])
+    assert_eq(config.reviewers, [actor.id.0])
   })
 }
 
@@ -190,7 +190,7 @@ async test "run page presents deployment review and records rejection with CSRF"
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let c = @runtime.Coordinator::new(pool)
-    c.save_deployment_environment(actor, repo, "production", 0L, [actor.id])
+    c.save_deployment_environment(actor, repo, "production", 0L, [actor.id.0])
     let source = @test_support.single_job_workflow.replace_all(
       old="    runs-on:",
       new="    environment: production\n    runs-on:",

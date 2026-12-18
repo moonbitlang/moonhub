@@ -147,7 +147,10 @@ async test "repository variables normalize names preserve exact strings and reje
       )
       client.with_transaction(tx => {
         assert_true(snapshot_variables(tx, other.get_name("id")).is_empty())
-        assert_eq(snapshot_variables(tx, 1L)["MESSAGE"], "recreated")
+        assert_eq(
+          snapshot_variables(tx, @domain.RepositoryId::new(1L))["MESSAGE"],
+          "recreated",
+        )
       })
     })
     assert_eq(list_variables(pool, alice, repo).length(), 1)

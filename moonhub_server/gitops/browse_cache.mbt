@@ -1,14 +1,14 @@
 ///|
 #derive(Eq, Hash)
 priv enum BrowseKey {
-  BranchTips(Int64)
-  Commit(Int64, String)
-  Count(Int64, String)
-  Directory(Int64, String)
-  FileIndex(Int64, String)
-  Preview(Int64, String, Int32, Int32?)
-  HistoryBatch(Int64, String, String)
-  HistoryPath(Int64, String, String)
+  BranchTips(@domain.RepositoryId)
+  Commit(@domain.RepositoryId, String)
+  Count(@domain.RepositoryId, String)
+  Directory(@domain.RepositoryId, String)
+  FileIndex(@domain.RepositoryId, String)
+  Preview(@domain.RepositoryId, String, Int32, Int32?)
+  HistoryBatch(@domain.RepositoryId, String, String)
+  HistoryPath(@domain.RepositoryId, String, String)
 }
 
 ///|

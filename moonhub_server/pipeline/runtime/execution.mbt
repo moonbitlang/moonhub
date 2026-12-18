@@ -269,7 +269,7 @@ async fn renew_lease(
 ///|
 async fn finalize_run(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
   now : Int64,
 ) -> Unit {
   guard tx.query_opt(
@@ -315,9 +315,9 @@ async fn finish_attempt(
   conclusion : String,
   now : Int64,
 ) -> Unit {
-  let id : Int64 = row.get_name("id")
-  let job_id : Int64 = row.get_name("job_id")
-  let run_id : Int64 = row.get_name("run_id")
+  let id : AttemptId = row.get_name("id")
+  let job_id : JobId = row.get_name("job_id")
+  let run_id : RunId = row.get_name("run_id")
   capture_call_masks(tx, run_id, id)
   flush_log_tails(tx, id)
   finish_interrupted_steps(tx, id, conclusion, now)
@@ -607,8 +607,8 @@ pub async fn Coordinator::claim(
           }
           continue candidate.get_name("id")
         }
-        let job_id : Int64 = job.get_name("id")
-        let run_id : Int64 = job.get_name("run_id")
+        let job_id : JobId = job.get_name("id")
+        let run_id : RunId = job.get_name("run_id")
         let selected = tx.query_one(
           "SELECT environment_json FROM pipeline_provider_job_routing WHERE provider_id=? AND job_id=? AND (environment_id IS NULL OR environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?))) ORDER BY is_default DESC,environment_id LIMIT 1",
           params=[provider_id, job_id, ToJson::to_json(prepared).stringify()],
@@ -671,7 +671,7 @@ pub async fn Coordinator::claim(
       let reports = job.reports
       let captured = tx.query_one(
         "SELECT COALESCE(r.public_run_id,r.id) AS public_id,r.run_attempt,r.workflow_run_number,r.source_branch,r.workflow_name,r.context_json,(SELECT name_key FROM \"user\" WHERE id=r.requested_by_user_id) AS actor_name,m.number AS mr_number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id = ?",
-        params=[(row.get_name("run_id") : Int64)],
+        params=[(row.get_name("run_id") : RunId)],
       )
       let saved : @workflow.RunContext? = (
         captured.get_name("context_json") : String?).map(
@@ -719,8 +719,8 @@ pub async fn Coordinator::claim(
         environment,
         version: @protocol.assignment_version,
         attempt_id: (row.get_name("id") : Int64).to_string(),
-        run_id: (row.get_name("run_id") : Int64).to_string(),
-        job_id: (row.get_name("job_id") : Int64).to_string(),
+        run_id: (row.get_name("run_id") : RunId).to_string(),
+        job_id: (row.get_name("job_id") : JobId).to_string(),
         repository: "\{owner}/\{name}",
         commit_sha: row.get_name("commit_sha"),
         lease_until_ms: (row.get_name("lease_until_ms") : Int64).to_string(),
@@ -733,7 +733,7 @@ pub async fn Coordinator::claim(
           dispatch_inputs,
           event,
           outputs: job.outputs,
-          needs: job_needs_context(tx, (row.get_name("run_id") : Int64), job),
+          needs: job_needs_context(tx, (row.get_name("run_id") : RunId), job),
           context,
           contents_read: job.contents_read,
           api_permissions,
@@ -811,7 +811,7 @@ pub async fn Coordinator::start(
       if (row.get_name("status") : String) == "leased" &&
         (row.get_name("cancel_at_ms") : Int64?) is None {
         let job = attempt_job(row)
-        let job_id : Int64 = row.get_name("job_id")
+        let job_id : JobId = row.get_name("job_id")
         let _ = tx.execute(
           "UPDATE pipeline_job_attempt SET status = 'running', started_at_ms = ?, deadline_ms = ? WHERE id = ?",
           params=[now, now + job.timeout_minutes.to_int64() * 60000L, id],

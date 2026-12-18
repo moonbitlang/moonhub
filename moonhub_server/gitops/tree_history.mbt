@@ -153,7 +153,7 @@ async fn linear_tree_history(
 ///|
 pub fn TreeHistory::cached_history(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   sha : String,
   path : String,
 ) -> PathHistory {
@@ -167,7 +167,7 @@ pub fn TreeHistory::cached_history(
 ///|
 fn TreeHistory::history_from_linear(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   name : String,
   path : String,
   linear : Array[LinearHistoryEntry],
@@ -192,7 +192,7 @@ fn TreeHistory::history_from_linear(
 /// retried. An empty, successful Git result is cached as NoHistory.
 pub async fn TreeHistory::history(
   self : TreeHistory,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   git_dir : String,
   sha : String,
   directory : String,

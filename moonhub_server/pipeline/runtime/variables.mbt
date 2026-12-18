@@ -30,7 +30,7 @@ pub async fn list_variables(
 // Call within the same transaction that publishes the immutable run snapshot.
 async fn snapshot_variables(
   tx : @database.DbTransaction,
-  repository_id : Int64,
+  repository_id : @domain.RepositoryId,
 ) -> Map[String, String] {
   let values : Map[String, String] = Map([])
   for

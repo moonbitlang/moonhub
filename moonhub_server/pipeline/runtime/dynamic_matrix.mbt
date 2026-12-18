@@ -2,7 +2,7 @@
 async fn saved_job(
   tx : @database.DbTransaction,
   run : Run,
-  job_id : Int64,
+  job_id : JobId,
   key : String,
 ) -> (@workflow.Job, Bool) {
   if tx.query_opt(
@@ -25,7 +25,7 @@ async fn saved_job(
 async fn expand_run_matrix(
   tx : @database.DbTransaction,
   run : Run,
-  job_id : Int64,
+  job_id : JobId,
   job : @workflow.Job,
   context : Map[String, Json],
 ) -> Unit {
@@ -63,7 +63,7 @@ async fn expand_run_matrix(
 async fn complete_matrix_barrier(
   tx : @database.DbTransaction,
   run : Run,
-  job_id : Int64,
+  job_id : JobId,
   key : String,
 ) -> Unit {
   let rows = tx.query_all(
@@ -201,7 +201,7 @@ async fn persist_expanded_jobs(
 ///|
 async fn reuse_expanded_jobs(
   tx : @database.DbTransaction,
-  run_id : Int64,
+  run_id : RunId,
 ) -> Unit {
   if tx.query_opt(
       "SELECT source_run_id FROM pipeline_run_reuse_source WHERE run_id=?",

@@ -171,7 +171,7 @@ async test "environment API preserves revisions hides credentials and binds revi
     let response : @v1.RunDetail = @json.from_json(detail)
     let approval = response.deployments[0].reviews[0]
     assert_eq(approval.decision, "approved")
-    assert_eq(approval.actor_id.0.unwrap().0, actor.id)
+    assert_eq(approval.actor_id.0.unwrap().0, actor.id.0)
     assert_false(detail.stringify().contains("environment-private-token"))
   })
 }
@@ -263,7 +263,7 @@ async test "environment API requires the observed identity for existing environm
     }
     let current = @runtime.list_deployment_environments(pool, actor, repo)[0]
     assert_eq(current.id, replacement.id)
-    assert_eq(current.reviewers, [actor.id])
+    assert_eq(current.reviewers, [actor.id.0])
     assert_true(current.variables.is_empty())
     let update : Json = {
       "environment_id": current.id.to_string(),

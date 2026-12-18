@@ -1,7 +1,7 @@
 ///|
 fn render_code_controls(
   repo : @domain.RepoId,
-  repo_id : Int64,
+  repo_id : @domain.RepositoryId,
   navigation : @gitops.BrowseRevision,
   history~ : Bool = false,
 ) -> @moonback.Html {

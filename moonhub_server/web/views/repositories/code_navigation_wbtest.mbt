@@ -40,14 +40,22 @@ async test "code navigation bounds paths and distinguishes a branch from its sam
     )
     let browser = @gitops.TreeHistory::new()
     let navigation = browser.revision(dir, Some(head))
-    let summary = browser.summary(1L, dir, head)
-    let (paths, truncated) = browser.files(1L, dir, summary.tree)
+    let summary = browser.summary(@domain.RepositoryId::new(1L), dir, head)
+    let (paths, truncated) = browser.files(
+      @domain.RepositoryId::new(1L),
+      dir,
+      summary.tree,
+    )
     assert_eq(paths.length(), 5000)
     assert_true(truncated)
     assert_true(navigation.refs.contains((head, "Branch: feature/files")))
     assert_true(navigation.refs.contains((original, "Tag: feature/files")))
-    let small = browser.summary(1L, dir, original)
-    let (paths, truncated) = browser.files(1L, dir, small.tree)
+    let small = browser.summary(@domain.RepositoryId::new(1L), dir, original)
+    let (paths, truncated) = browser.files(
+      @domain.RepositoryId::new(1L),
+      dir,
+      small.tree,
+    )
     assert_false(truncated)
     assert_true(paths.contains("README.md"))
   })
