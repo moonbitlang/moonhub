@@ -3,30 +3,19 @@ pub async fn run_next_ref_event(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let row = pool.with_client(client => {
-    client.query_opt(
-      "SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = 1 AND e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY e.id LIMIT 1",
-    )
-  })
+  let row = pool.with_client(client => @queries.next_ref(client))
   guard row is Some(row) else { return false }
-  let id : Int64 = row.get_name("id")
+  let id : Int64 = row.id
   // A broken repository or temporarily busy writer must not starve other repos.
   errdefer @async.protect_from_cancel(() => {
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 30, last_error = 'Trigger processing interrupted; retrying.' WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
-          params=[id],
-        ),
-      )
-    }) catch {
+    pool.with_client(client => ignore(@queries.defer_ref(client, id))) catch {
       _ => ()
     }
   })
   let scope : @repository.RepositoryScope = {
-    id: row.get_name("repository_id"),
-    team_id: row.get_name("team_id"),
-    repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
+    id: row.repository_id,
+    team_id: row.team_id,
+    repo: { owner: row.owner, name: row.name, },
   }
   guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
     defer_busy_ref_event(pool, id)
@@ -35,7 +24,7 @@ pub async fn run_next_ref_event(
   defer lifetime.close()
   @repository.require_current_scope(pool, scope)
   let git_dir = @repository.resolve_repository_dir(root, scope.repo)
-  if (row.get_name("state") : String) != "ready" {
+  if (row.state : String) != "ready" {
     guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
       defer_busy_ref_event(pool, id)
       return true
@@ -44,21 +33,16 @@ pub async fn run_next_ref_event(
     @repository.require_current_scope(pool, scope)
     @repository.recover_ref_events_locked(pool, scope, git_dir)
   }
-  let row = pool.with_client(client => {
-    client.query_one(
-      "SELECT e.*, u.name_key AS actor_name, r.pipeline_push_enabled FROM repository_ref_event e JOIN \"user\" u ON u.id = e.actor_id JOIN repository r ON r.id = e.repository_id WHERE e.id = ?",
-      params=[id],
-    )
-  })
-  guard (row.get_name("state") : String) == "ready" else { return true }
-  let release_branch : String? = row.get_name("release_branch")
+  let row = pool.with_client(client => @queries.ref_event(client, id))
+  guard (row.state : String) == "ready" else { return true }
+  let release_branch : String? = row.release_branch
   let mut error = ""
-  if release_branch is Some(_) || (row.get_name("pipeline_push_enabled") : Bool) {
+  if release_branch is Some(_) || (row.pipeline_push_enabled : Bool) {
     try {
-      let actor_name = row.get_name("actor_name")
+      let actor_name = row.actor_name
       let actor = @identity.active_user_by_name(pool, actor_name)
       ignore(@runtime.require_run_author(pool, actor, scope.repo))
-      let sha : String = row.get_name("new_sha")
+      let sha : String = row.new_sha
       let (commit_code, commit) = @gitops.merge_git_command(git_dir, [
         "rev-parse",
         "--verify",
@@ -71,7 +55,7 @@ pub async fn run_next_ref_event(
         )
       }
       let sha = commit.trim().to_owned()
-      let reference : String = row.get_name("reference")
+      let reference : String = row.reference
       let (branch, release_tag) = match release_branch {
         Some(branch) =>
           (
@@ -103,7 +87,7 @@ pub async fn run_next_ref_event(
           message="trigger revision contains more than 64 workflow files",
         )
       }
-      let old : String = row.get_name("old_sha")
+      let old : String = row.old_sha
       let old = if release_tag is None && old.is_empty() {
         let (code, value) = @gitops.merge_git_command(git_dir, [
           "rev-parse",
@@ -123,11 +107,7 @@ pub async fn run_next_ref_event(
       let mut changes_loaded = false
       for path in paths {
         let exists = pool.with_client(client => {
-          client.query_opt(
-            "SELECT id FROM pipeline_run WHERE trigger_event_id = ? AND workflow_path = ?",
-            params=[id, path],
-          )
-          is Some(_)
+          @queries.push_run(client, id, path) is Some(_)
         })
         if exists {
           continue
@@ -137,7 +117,7 @@ pub async fn run_next_ref_event(
           let source = read_workflow_source(git_dir, sha, path)
           let trigger = @workflow.triggers(source)
           let publication : @repository.ReleasePublication? = (
-            row.get_name("release_payload") : String?).map(text => {
+            row.release_payload : String?).map(text => {
             @json.from_json(@json.parse(text))
           })
           let release = release_tag.map(tag => {
@@ -201,8 +181,8 @@ pub async fn run_next_ref_event(
             None =>
               Push(event_id, {
                 reference,
-                before: row.get_name("old_sha"),
-                after: row.get_name("new_sha"),
+                before: row.old_sha,
+                after: row.new_sha,
               })
           }
           let context = run_trigger.context(scope.repo.path(), sha)
@@ -232,11 +212,7 @@ pub async fn run_next_ref_event(
             break
           }
           let published = pool.with_client(client => {
-            client.query_opt(
-              "SELECT id FROM pipeline_run WHERE trigger_event_id = ? AND workflow_path = ?",
-              params=[id, path],
-            )
-            is Some(_)
+            @queries.release_run(client, id, path) is Some(_)
           })
           if published {
             continue
@@ -303,27 +279,13 @@ pub async fn run_next_ref_event(
   } else {
     error = "Automatic push workflows are disabled."
   }
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE repository_ref_event SET state = 'processed', last_error = ? WHERE id = ? AND state = 'ready'",
-        params=[error, id],
-      ),
-    )
-  })
+  pool.with_client(client => ignore(@queries.fail_ref(client, error, id)))
   true
 }
 
 ///|
 async fn defer_busy_ref_event(pool : @database.Database, id : Int64) -> Unit {
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 1 WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
-        params=[id],
-      ),
-    )
-  })
+  pool.with_client(client => ignore(@queries.complete_ref(client, id)))
 }
 
 ///|
@@ -333,11 +295,7 @@ async fn ref_event_eligible(
   id : Int64,
 ) -> Bool {
   pool.with_client(client => {
-    client.query_opt(
-      "SELECT e.id FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id WHERE e.id = ? AND r.id = ? AND r.ready = 1 AND e.state = 'ready' AND (e.release_branch IS NOT NULL OR r.pipeline_push_enabled = 1)",
-      params=[id, repository_id],
-    )
-    is Some(_)
+    @queries.current_ref(client, id, repository_id) is Some(_)
   })
 }
 

@@ -627,10 +627,13 @@ async test "busy repository write lock promptly retries the current merge check"
 async test "busy merge check retry preserves a newer approval's immediate polling" {
   with_merge_check_fixture((pool, _, scope, actor, mr) => {
     let attempt = pool.with_client(client => {
-      client.query_one(
-        "UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = ? RETURNING id, current_version, check_generation, comparison_requested, checks_poll_after",
-        params=[mr.id],
+      ignore(
+        client.execute(
+          "UPDATE merge_request SET checks_poll_after=0 WHERE id=?",
+          params=[mr.id],
+        ),
       )
+      @queries.claim_check(client, mr.id).unwrap()
     })
     @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
     defer_busy_merge_check(pool, attempt)

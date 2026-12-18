@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/database/pipeline" @queries,
   "hackwaly/moonhub_shared_types/dispatch",
   "moonbitlang/async/stdio",
   "moonbitlang/core/json",
