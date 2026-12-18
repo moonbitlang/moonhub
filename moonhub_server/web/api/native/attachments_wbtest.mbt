@@ -10,6 +10,20 @@ async test "API dumps inline images and browser reads inherit repository permiss
     let alice = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, alice, "images", "write", 1)
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII="
+    let (missing, _) = @web_testkit.api_request(
+      port,
+      "/repos/alice/demo/issues/999/comment",
+      write,
+      Some({ "body": "![pixel](data:image/png;base64,\{png})" }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(missing, 404)
+    assert_eq(
+      pool.with_client(client => {
+        client.query_all("SELECT id FROM attachment").length()
+      }),
+      0,
+    )
     let (created, json) = @web_testkit.api_request(
       port,
       "/repos/alice/demo/issues",

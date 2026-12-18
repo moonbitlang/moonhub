@@ -56,6 +56,18 @@ async test "variable pages protect changes and display escaped readable values" 
     let version = @web_testkit.extract_attr(
       edit, "name=\"version\"", "value=\"",
     )
+    let (invalid_version, retry) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base + "/REGION",
+      "value=%3Cdraft%3E&version=bad&csrf_token=" + csrf,
+      alice,
+    )
+    assert_eq(invalid_version.code, 400)
+    assert_true(retry.contains("&lt;draft&gt;"))
+    assert_eq(
+      @web_testkit.extract_attr(retry, "name=\"version\"", "value=\""),
+      version,
+    )
     let (stale, rejected) = @web_testkit.http_post_path_with_cookie(
       port,
       base + "/REGION",

@@ -7,7 +7,7 @@ pub struct ArtifactSummary {
   digest : String
   created_at : String
   expires_at : String
-  public_run_id : Int64
+  public_run_id : @ids.PublicRunId
   head_sha : String
 }
 
@@ -24,7 +24,7 @@ pub async fn Service::list_run_artifacts(
   coordinator : @runtime.Coordinator,
   token : String,
   repo : @domain.RepoId,
-  public_run : Int64,
+  public_run : @ids.PublicRunId,
   name~ : String = "",
   page~ : Int64 = 1L,
   per_page~ : Int64 = 30L,
@@ -32,8 +32,7 @@ pub async fn Service::list_run_artifacts(
   let actor = coordinator.authenticate_job_api(token, repo, "actions:read")
   let scope = @repository.repository_scope(self.pool, actor, repo)
   @repository.authorize_repository(self.pool, actor, repo, Read)
-  guard public_run > 0L &&
-    name.length() <= 255 &&
+  guard name.length() <= 255 &&
     page >= 1L &&
     page <= 10000L &&
     per_page >= 1L &&
@@ -48,7 +47,7 @@ pub async fn Service::list_run_artifacts(
     guard run is Some(run) else {
       raise @domain.NotFound(message="workflow run not found")
     }
-    let run_id : Int64 = run.get_name("id")
+    let run_id : @ids.RunId = run.get_name("id")
     let now = (self.clock)()
     let count : Int64 = c
       .query_one(
@@ -163,7 +162,7 @@ pub async fn Service::artifact_api_blob(
     guard row is Some(row) else {
       raise @domain.Unauthorized(message="expired artifact download grant")
     }
-    ((row.get_name("api_hash") : String), (row.get_name("run_id") : Int64))
+    ((row.get_name("api_hash") : String), (row.get_name("run_id") : @ids.RunId))
   })
   let (actor, _) = coordinator.job_api_access_hash(digest, repo, "actions:read")
   self.user_artifact(root, actor, repo, run_id, id)

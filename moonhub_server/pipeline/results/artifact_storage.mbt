@@ -47,7 +47,8 @@ async fn artifact_blob_access(
   guard (row.get_name("id") : Int64?) is Some(_) &&
     (
       operation == "read" ||
-      (row.get_name("attempt_id") : Int64) == row.get_name("live_attempt_id")
+      (row.get_name("attempt_id") : @ids.AttemptId) ==
+      row.get_name("live_attempt_id")
     ) else {
     raise @domain.Forbidden(message="artifact capability scope mismatch")
   }
@@ -64,7 +65,7 @@ async fn artifact_blob_access(
       raise @domain.Forbidden(message="cache scope is read-only")
     }
   } else {
-    guard (row.get_name("run_id") : Int64) == row.get_name("live_run_id") else {
+    guard (row.get_name("run_id") : @ids.RunId) == row.get_name("live_run_id") else {
       raise @domain.Forbidden(message="artifact run mismatch")
     }
   }
@@ -514,7 +515,7 @@ pub async fn Service::user_artifact(
   root : String,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  run_id : Int64,
+  run_id : @ids.RunId,
   id : Int64,
 ) -> ArtifactBlob {
   let scope = @repository.repository_scope(self.pool, actor, repo)

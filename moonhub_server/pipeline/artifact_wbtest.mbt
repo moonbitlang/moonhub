@@ -187,7 +187,7 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
       root,
       reader,
       protocol_repo,
-      @protocol.parse_decimal(a.run_id).unwrap(),
+      @ids.RunId::parse(a.run_id),
       id,
     )
     assert_eq(user_blob.id, blob.id)
@@ -199,7 +199,7 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
           root,
           @identity.active_user_by_name(pool, "bob"),
           protocol_repo,
-          @protocol.parse_decimal(a.run_id).unwrap(),
+          @ids.RunId::parse(a.run_id),
           id,
         ),
       )

@@ -14,11 +14,16 @@ async fn issue_markdown(
   actor : @domain.CurrentUser,
   token : String?,
   text : String,
+  existing_issue? : @v1.IssueNumber,
 ) -> String {
   // Repository-bound credentials cannot upload inline attachments.
   if token is Some(_) {
     text
   } else {
+    // Inline images are persisted before the mutation transaction starts.
+    if existing_issue is Some(number) {
+      ignore(@collaboration.require_issue(pool, scope, number))
+    }
     @attachments.prepare_markdown(pool, root, scope, actor, text)
   }
 }
@@ -66,7 +71,17 @@ pub async fn change_issue(
       Edit(input.edit_version, {
         title: input.title,
         description: if input.description is Some(text) {
-          Some(issue_markdown(pool, root, scope, actor, delegated_token, text))
+          Some(
+            issue_markdown(
+              pool,
+              root,
+              scope,
+              actor,
+              delegated_token,
+              text,
+              existing_issue=id,
+            ),
+          )
         } else {
           None
         },
@@ -75,7 +90,15 @@ pub async fn change_issue(
     Comment(input) =>
       Comment(
         CommentBody(
-          issue_markdown(pool, root, scope, actor, delegated_token, input.body),
+          issue_markdown(
+            pool,
+            root,
+            scope,
+            actor,
+            delegated_token,
+            input.body,
+            existing_issue=id,
+          ),
         ),
       )
     Close(input) => Close(input.edit_version)

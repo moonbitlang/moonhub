@@ -61,29 +61,23 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     res,
   ) {
     let actor = @web_context.require_current_user(req)
-    let blob = results.user_artifact(
-      root,
-      actor,
-      @web_context.repo_param(req),
+    let repo = @web_context.repo_param(req)
+    let run_id = @v1.RunId::new(
       @web_context.positive_resource_number(
         @web_context.required_param(req, "run", "run"),
       ),
+    )
+    let blob = results.user_artifact(
+      root,
+      actor,
+      repo,
+      run_id,
       @web_context.positive_resource_number(
         @web_context.required_param(req, "artifact", "artifact"),
       ),
     )
     let authorize = () => {
-      ignore(
-        results.user_artifact(
-          root,
-          actor,
-          @web_context.repo_param(req),
-          @web_context.positive_resource_number(
-            @web_context.required_param(req, "run", "run"),
-          ),
-          blob.id,
-        ),
-      )
+      ignore(results.user_artifact(root, actor, repo, run_id, blob.id))
     }
     blob.with_reader(reader => {
       // The bounded download queue and remote open can outlive authorization.

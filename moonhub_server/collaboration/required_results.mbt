@@ -34,7 +34,7 @@ async fn required_result_strings(
 async fn merge_result_rows(
   client : @database.DbClient,
   repository : @domain.RepositoryId,
-  run_id : Int64,
+  run_id : @ids.RunId,
   candidate : String,
   kind : String,
 ) -> Array[@database.DbRow] {
@@ -111,7 +111,7 @@ async fn named_result_readiness(
   deadline_ms? : Int64,
 ) -> MergeReadiness {
   let rows = if run is Some(run) &&
-    (run.get_name("id") : Int64?) is Some(run_id) {
+    (run.get_name("id") : @ids.RunId?) is Some(run_id) {
     merge_result_rows(
       client,
       repository,

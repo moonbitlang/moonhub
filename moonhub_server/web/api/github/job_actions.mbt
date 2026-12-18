@@ -169,7 +169,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
           coordinator.authenticate_job_api(token, repo, "actions:read")
         err => raise err
       }
-      let id = @common.resource_id(req, "workflow run")
+      let id = @v1.PublicRunId::new(@common.resource_id(req, "workflow run"))
       let (page, per_page) = @common.pagination(req)
       guard req.query().get("filter").unwrap_or("latest") == "latest" else {
         raise @domain.BadRequest(
@@ -193,8 +193,8 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
         ToJson::to_json(JobPage::{
           total_count: count.to_double(),
           jobs: jobs.map(job => JobResponse::{
-            id: job.id.to_double(),
-            run_id: id.to_double(),
+            id: job.id.0.to_double(),
+            run_id: id.0.to_double(),
             name: job.name,
             status: job.status,
             conclusion: @v1.Nullable(job.conclusion),
@@ -209,7 +209,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
     github_json_handler(req => {
       let repo = @web_context.repo_param(req)
       let token = release_token(req).unwrap_or("")
-      let id = @common.resource_id(req, "workflow run")
+      let id = @v1.PublicRunId::new(@common.resource_id(req, "workflow run"))
       let base = release_base(origin, repo)
       let result = results.list_run_artifacts(
         coordinator,
