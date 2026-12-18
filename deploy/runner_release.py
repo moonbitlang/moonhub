@@ -148,7 +148,8 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
                 'timeout --kill-after=5s 55s docker run --rm --network none --privileged '
                 '--cgroupns private --pids-limit 512 --memory 4096m --cpus 2 '
                 '--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g --volume /workspace '
-                f'--volume /var/lib/docker {image} --linux-ci --probe-environment',
+                f'--volume /var/lib/docker {image} --linux-ci --probe-environment | '
+                """python3 -c 'import json,sys; probe=json.load(sys.stdin); sys.exit(0 if probe["assignment_version"] == 20 and set("scripts actions checkout moonbit oidc api dependencies secrets reports containers".split()).issubset(probe["capabilities"]) else 1)'""",
                 f'docker run --rm --network none --user 10001:10001 --entrypoint bash {image} '
                 "-e -o pipefail -c 'test \"$(printf 4d6f6f6e487562 | xxd -r -p)\" = MoonHub'",
                 f'docker run --rm --network none --entrypoint node {image} --check /usr/local/lib/moonhub/actions/runtime.mjs']
@@ -181,7 +182,9 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
                 "if ($LASTEXITCODE -ne 0) { throw 'AWS CLI failed cold boot' }",
                 "& 'C:/moonhub/pwsh/pwsh.exe' -NoProfile -NonInteractive -File 'C:/moonhub/ci-host.ps1' -ProbeJobTools",
                 "if ($LASTEXITCODE -ne 0) { throw 'Windows job tools failed cold boot' }",
-                "& 'C:/moonhub/bin/moonhub-runner.exe' execute --probe-environment",
+                "$probe = & 'C:/moonhub/bin/moonhub-runner.exe' execute --probe-environment | ConvertFrom-Json",
+                "if ($probe.assignment_version -ne 20) { throw 'Windows runner requires assignment version 20' }",
+                "foreach ($name in 'scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports') { if ($probe.capabilities -notcontains $name) { throw 'Windows runner lacks a required capability' } }",
                 "if ($LASTEXITCODE -ne 0) { throw 'Windows runner failed cold boot' }",
                 "& 'C:/moonhub/bin/node.exe' --check 'C:/moonhub/actions/runtime.mjs'",
                 "if ($LASTEXITCODE -ne 0) { throw 'Windows Actions runtime failed cold boot' }"]

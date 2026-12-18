@@ -13,7 +13,10 @@ priv struct MacGuestHealth {
 }
 
 ///|
-fn MacGuestHealth::validate(result : Json, managed~ : Bool) -> Unit raise {
+fn MacGuestHealth::validate(
+  result : Json,
+  managed~ : Bool,
+) -> Array[String] raise {
   let health : MacGuestHealth = @json.from_json(result) catch {
     _ => raise InvalidConfiguration("Invalid Mac guest health response")
   }
@@ -22,10 +25,6 @@ fn MacGuestHealth::validate(result : Json, managed~ : Bool) -> Unit raise {
     health.arch == "arm64" &&
     health.clean &&
     health.administrator.unwrap_or(false) == managed &&
-    health.assignment_version == @protocol.assignment_version &&
-    @protocol.capabilities(containers=false).all(c => {
-      health.capabilities.contains(c)
-    }) &&
     health.runtime == 1 else {
     raise InvalidConfiguration("Mac guest is not a clean execution environment")
   }
@@ -34,6 +33,11 @@ fn MacGuestHealth::validate(result : Json, managed~ : Bool) -> Unit raise {
       raise InvalidConfiguration("The macOS ASG guest must run macOS 15.")
     }
   }
+  negotiated_capabilities(
+    health.assignment_version,
+    health.capabilities,
+    containers=false,
+  )
 }
 
 ///|
@@ -271,6 +275,7 @@ async fn run_tart_worker(
         "\n",
       )
     }
+    let capabilities = Ref([])
     async fn health() -> Unit {
       guard running.val is Some(task) && task.try_wait() is None else {
         raise InvalidConfiguration("Prepared Mac VM stopped")
@@ -285,9 +290,13 @@ async fn run_tart_worker(
           "health",
         ]),
       )
-      MacGuestHealth::validate(result, managed=base.mode == MacOSVM)
+      capabilities.val = MacGuestHealth::validate(
+        result,
+        managed=base.mode == MacOSVM,
+      )
     }
     run_backend_worker(base, token, {
+      capabilities,
       os: "macos",
       fresh_each_job: true,
       prepare_claim: _ => (),

@@ -29,21 +29,9 @@ async fn validate_assignment(
     assignment.job.steps.length() <= 64 else {
     raise InvalidConfiguration("runner requires a fresh leased assignment")
   }
-  guard @protocol.JobPermissions::decode(
-      contents_read=assignment.job.contents_read,
-      id_token_write=assignment.job.id_token_write,
-      api_permissions=assignment.job.api_permissions,
-    )
-    is Some(permissions) &&
-    permissions.supported_by(
-      @protocol.capabilities(containers=options.mode == LinuxCI),
-      actions=assignment.job.actions_runtime,
-      moonbit=assignment.job.steps.any(step => step.kind is SetupMoonBit(_)),
-      secrets=assignment.job.steps.any(step => !step.secret_env.is_empty()),
-      dependencies=assignment.job.context.dependency_access == Some("true"),
-      containers=assignment.job.context.container_plan is Some(_),
-      reports=assignment.job.reports,
-    ) else {
+  guard assignment.job.supported_by(
+    @protocol.capabilities(containers=options.mode == LinuxCI),
+  ) else {
     raise InvalidConfiguration(
       "invalid permissions or unavailable assignment capabilities",
     )

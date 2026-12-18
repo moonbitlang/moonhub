@@ -73,7 +73,9 @@ pub async fn run_worker(base : Options, token : String) -> Unit {
       workspace.val = None
     }
   }
+  let capabilities = Ref([])
   run_backend_worker(base, token, {
+    capabilities,
     os: if @platform.windows() {
       "windows"
     } else {
@@ -87,7 +89,7 @@ pub async fn run_worker(base : Options, token : String) -> Unit {
     },
     prepare: current => {
       release_workspace()
-      ensure_runner_image(current)
+      capabilities.val = ensure_runner_image(current)
     },
     prepare_claim: current => {
       if @platform.windows() && workspace.val is None {
@@ -112,26 +114,25 @@ priv struct HistoricalPreparation {
   current : Array[(String, @environment.Definition)]
   cursor : String
   profile : @environment.Profile
-  task : @async.Task[Bool]
+  task : @async.Task[Array[String]?]
 }
 
 ///|
 async fn prepare_historical(
   options : Options,
   environment : @environment.Definition,
-  prepare : async (Options) -> Unit,
+  prepare~ : async (Options) -> Unit = options => prepare_runner_image(options),
   timeout_ms~ : Int32 = 60000,
-  verify~ : async (Options, @environment.Definition) -> Unit = verify_linux_environment,
-) -> Bool {
-  try {
+  verify~ : async (Options, @environment.Definition?) -> Array[String] = probe_image,
+) -> Array[String]? {
+  Some(
     @async.with_timeout(timeout_ms, () => {
       prepare(options)
-      verify(options, environment)
-    })
-    true
-  } catch {
+      verify(options, Some(environment))
+    }),
+  ) catch {
     CleanupFailure => raise CleanupFailure
-    _ => false
+    _ => None
   }
 }
 
@@ -147,6 +148,7 @@ async fn run_backend_worker(
   let applied = Ref("0")
   let environments : Ref[Array[@environment.Profile]] = Ref([])
   let historical_after = Ref("0")
+  let mut current_capabilities : Array[String] = []
   let latest : Ref[@protocol.WorkerSnapshot?] = Ref(None)
   let historical : Ref[HistoricalPreparation?] = Ref(None)
   let historical_retry_at = Ref(0L)
@@ -296,16 +298,21 @@ async fn run_backend_worker(
             )
           }
           let ready_profiles = []
+          current_capabilities = @protocol.capabilities(containers=false)
           for profile in profiles {
             let selected = {
               ..current.val,
               runner_image: profile.environment.image,
             }
-            (backend.prepare)(selected)
-            verify_linux_environment(selected, profile.environment)
+            prepare_runner_image(selected)
+            let actual = probe_image(selected, Some(profile.environment))
+            current_capabilities = current_capabilities.filter(c => {
+              actual.contains(c)
+            })
             ready_profiles.push(profile)
           }
           environments.val = ready_profiles
+          backend.capabilities.val = current_capabilities
         } else {
           environments.val = []
           (backend.prepare)(current.val)
@@ -331,7 +338,10 @@ async fn run_backend_worker(
         historical.val is Some(pending) &&
         pending.task.try_wait() is Some(success) {
         historical.val = None
-        if success {
+        if success is Some(actual) {
+          backend.capabilities.val = current_capabilities.filter(c => {
+            actual.contains(c)
+          })
           environments.val = profiles + [pending.profile]
         }
         historical_after.val = pending.profile.id
@@ -362,7 +372,7 @@ async fn run_backend_worker(
             runner_image: profile.environment.image,
           }
           let task = group.spawn(() => {
-            prepare_historical(selected, profile.environment, backend.prepare)
+            prepare_historical(selected, profile.environment)
           })
           historical.val = Some({
             revision: applied.val,
@@ -430,6 +440,7 @@ async fn run_backend_worker(
       let assignment = claim(
         current.val,
         token,
+        backend.capabilities.val,
         runner_os=backend.os,
         environments=Some(environments.val.map(profile => profile.id)),
       ) catch {

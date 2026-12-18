@@ -16,7 +16,7 @@ async fn wait_for_docker(options : Options) -> Unit raise ProviderError {
 }
 
 ///|
-async fn ensure_runner_image(options : Options) -> Unit raise ProviderError {
+async fn prepare_runner_image(options : Options) -> Unit raise ProviderError {
   if options.mode == LinuxCI {
     let (code, profile) = docker_control(options, [
       "image",
@@ -50,6 +50,13 @@ async fn ensure_runner_image(options : Options) -> Unit raise ProviderError {
     }
     guard pulled == 0 else { raise DockerFailure(pulled) }
   }
+}
+
+///|
+async fn ensure_runner_image(
+  options : Options,
+) -> Array[String] raise ProviderError {
+  prepare_runner_image(options)
   if @platform.windows() {
     verify_windows_container(options)
   } else {
@@ -66,7 +73,7 @@ async fn ensure_runner_image(options : Options) -> Unit raise ProviderError {
 ///|
 async fn verify_windows_container(
   options : Options,
-) -> Unit raise ProviderError {
+) -> Array[String] raise ProviderError {
   let isolation = windows_docker_isolation(options)
   let name = "moonhub-pipeline-preflight-" + random_hex(16)
   let workspace = "moonhub-workspace-preflight-" + random_hex(16)
@@ -113,15 +120,14 @@ async fn verify_windows_container(
       "mkdir C:\\workspace\\moonhub-preflight && echo ready>C:\\workspace\\moonhub-preflight\\ready && type C:\\workspace\\moonhub-preflight\\ready >nul && rmdir /s /q C:\\workspace\\moonhub-preflight && C:\\moonhub\\bin\\moonhub-runner.exe execute --probe-environment",
     ])
     let actual : @environment.Probe = @json.from_json(@json.parse(output))
-    guard code == 0 &&
-      actual.assignment_version == @protocol.assignment_version &&
-      @protocol.capabilities(containers=false).all(c => {
-        actual.capabilities.contains(c)
-      }) else {
-      raise InvalidConfiguration(
-        "Windows container preflight failed; verify Docker, Hyper-V and the task image.",
-      )
+    guard code == 0 else {
+      raise InvalidConfiguration("Windows preflight failed")
     }
+    negotiated_capabilities(
+      actual.assignment_version,
+      actual.capabilities,
+      containers=false,
+    )
   }) catch {
     _ =>
       raise InvalidConfiguration(
@@ -317,7 +323,7 @@ pub async fn run(
     }
   }
   wait_for_docker(options)
-  ensure_runner_image(options)
+  let capabilities = ensure_runner_image(options)
   cleanup_stale_containers(options)
   cleanup_stale_workspaces(options)
   for ;; {
@@ -334,7 +340,7 @@ pub async fn run(
     }) catch {
       _ => raise CleanupFailure
     })
-    let assignment = claim(options, provider_token) catch {
+    let assignment = claim(options, provider_token, capabilities) catch {
       Rejected(code) if code == 401 || code == 403 => raise Rejected(code)
       _ => {
         println("pipeline provider: claim temporarily unavailable")

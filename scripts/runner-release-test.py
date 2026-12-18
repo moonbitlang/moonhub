@@ -101,6 +101,8 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertIn('aws.exe --version', json.dumps(test))
                 self.assertIn('-ProbeJobTools', json.dumps(test))
                 self.assertIn('execute --probe-environment', json.dumps(test))
+            self.assertIn('assignment_version', json.dumps(test))
+            self.assertIn('capabilities', json.dumps(test))
             self.assertEqual(test['name'], 'test')
         with self.assertRaises(ValueError):
             release.build_policy(dict(bucket='runner', pools={'linux': LINUX, 'windows': WINDOWS}),

@@ -53,3 +53,22 @@ pub fn JobPermissions::supported_by(
   (!self.allows(IdTokenWrite) || supported.contains("oidc")) &&
   (self.api_mask() == 0 || supported.contains("api"))
 }
+
+///|
+pub fn JobPlan::supported_by(self : JobPlan, supported : Array[String]) -> Bool {
+  JobPermissions::decode(
+    contents_read=self.contents_read,
+    id_token_write=self.id_token_write,
+    api_permissions=self.api_permissions,
+  )
+  is Some(permissions) &&
+  permissions.supported_by(
+    supported,
+    actions=self.actions_runtime,
+    moonbit=self.steps.any(step => step.kind is SetupMoonBit(_)),
+    secrets=self.steps.any(step => !step.secret_env.is_empty()),
+    dependencies=self.context.dependency_access == Some("true"),
+    containers=self.context.container_plan is Some(_),
+    reports=self.reports,
+  )
+}
