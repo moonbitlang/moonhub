@@ -1540,9 +1540,11 @@ test('directory follows has_more without totals, retries mismatches and aborts o
     }, number);
   }
   await mount(2);
-  await expect(host.getByRole('alert')).toContainText('Comparison changed');
-  await host.getByRole('button', { name: 'Retry directory' }).click();
-  await expect(host.getByRole('navigation', { name: 'Changed files' }).getByRole('link')).toHaveCount(3);
+  // The synthetic page can also trigger a separate file-load alert in the code pane.
+  const directory = host.getByRole('complementary', { name: 'File directory' });
+  await expect(directory.getByRole('alert')).toContainText('Comparison changed');
+  await directory.getByRole('button', { name: 'Retry directory' }).click();
+  await expect(directory.getByRole('navigation', { name: 'Changed files' }).getByRole('link')).toHaveCount(3);
   expect(requests).toEqual([1, 1, 3]);
   await page.unroute('**/diff/files?**');
   await page.evaluate(() => {
