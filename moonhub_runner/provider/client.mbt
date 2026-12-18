@@ -153,16 +153,10 @@ async fn post_claim(
   guard fields.get("version") is Some(Number(_, ..)) else {
     raise InvalidConfiguration("claim response has no protocol version")
   }
-  match fields.get("assignment") {
-    Some(Null) | None => None
-    Some(value) => {
-      let assignment : @protocol.Assignment = @json.from_json(value) catch {
-        @json.JsonDecodeError(_) =>
-          raise InvalidConfiguration("claim response has an invalid assignment")
-      }
-      Some(assignment)
-    }
+  let response : @protocol.ClaimResponse = @json.from_json(json) catch {
+    _ => raise InvalidConfiguration("claim response has an invalid assignment")
   }
+  response.assignment
 }
 
 ///|

@@ -1,6 +1,13 @@
 ///|
+#derive(ToJson)
+priv struct RpcFailure {
+  code : String
+  msg : String
+}
+
+///|
 fn artifact_error(err : Error) -> (Int32, Json) {
-  let (status, json) = runner_error(err)
+  let (status, error) = runner_error(err)
   let code = match status {
     401 => "unauthenticated"
     403 => "permission_denied"
@@ -10,11 +17,8 @@ fn artifact_error(err : Error) -> (Int32, Json) {
     400 => "invalid_argument"
     _ => "internal"
   }
-  let message = match json {
-    { "error": { "message": String(text), .. }, .. } => text
-    _ => "artifact request failed"
-  }
-  (status, { "code": code, "msg": message })
+  let message = error.error.message
+  (status, ToJson::to_json(RpcFailure::{ code, msg: message, }))
 }
 
 ///|

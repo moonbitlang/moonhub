@@ -1,4 +1,12 @@
 ///|
+#derive(ToJson)
+priv struct WindowsGuestCredentials {
+  server : String
+  allow_http : Bool
+  token : String
+}
+
+///|
 async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
   validate_options(base)
   guard @platform.windows_build() == 26100 &&
@@ -39,11 +47,11 @@ async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
         create_mode=@fs.CreateNew,
         permission=0o600,
       )
-      let dispatch : Json = {
-        "server": options.runner_server,
-        "allow_http": options.allow_http,
-        "token": credential,
-      }
+      let dispatch : Json = ToJson::to_json(WindowsGuestCredentials::{
+        server: options.runner_server,
+        allow_http: options.allow_http,
+        token: credential,
+      })
       @fs.write_file(
         root + "/dispatch.json",
         dispatch.stringify(),

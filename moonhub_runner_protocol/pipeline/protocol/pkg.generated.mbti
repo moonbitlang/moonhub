@@ -140,6 +140,13 @@ pub(all) struct ClaimRequest {
 pub fn ClaimRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn ClaimRequest::to_json(Self) -> @json.Json
 
+pub(all) struct ClaimResponse {
+  version : Int32
+  assignment : Assignment?
+}
+pub impl @json.FromJson for ClaimResponse
+pub impl @json.ToJson for ClaimResponse
+
 #derive(@json.ToJson)
 pub(all) struct CompleteRequest {
   version : Int32
@@ -166,6 +173,29 @@ pub fn ConfigField::from_json(@json.Json, @json.DecodeContext) -> Self raise @js
 pub fn ConfigField::to_json(Self) -> @json.Json
 pub fn ConfigField::to_repr(Self) -> @debug.Repr
 
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ErrorResponse {
+  version : Int32
+  error : RunnerError
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ExecutionContext {
+  reference : String?
+  workflow : String?
+  run_number : String?
+  actor : String?
+  dispatch_context : String?
+  variables_context : String?
+  run_id : String?
+  run_attempt : String?
+  dependency_access : String?
+  container_plan : String?
+  event_name : String?
+  head_ref : String?
+  base_ref : String?
+}
+
 #derive(@debug.Debug, @json.ToJson)
 pub(all) struct JobPlan {
   variables : Map[String, String]
@@ -185,6 +215,7 @@ pub(all) struct JobPlan {
   timeout_minutes : Int32
   steps : Array[StepPlan]
 }
+pub fn JobPlan::execution_context(Self) -> ExecutionContext
 pub fn JobPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn JobPlan::to_json(Self) -> @json.Json
 pub fn JobPlan::to_repr(Self) -> @debug.Repr
@@ -303,6 +334,12 @@ pub(all) struct ReportRequest {
 }
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct RunnerError {
+  code : String
+  message : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct SecretRequest {
   version : Int32
   execution_id : String
@@ -383,6 +420,18 @@ pub(all) struct VersionRequest {
 }
 pub fn VersionRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn VersionRequest::to_json(Self) -> @json.Json
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct VersionResponse {
+  version : Int32
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct WorkerIsolationRequest {
+  version : Int32
+  controller_id : String
+  revision : String
+}
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct WorkerRegistration {

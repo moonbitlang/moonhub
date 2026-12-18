@@ -1,4 +1,15 @@
 ///|
+#derive(ToJson)
+priv struct MacGuestRequest {
+  version : Int32
+  server : String
+  allow_http : Bool
+  administrator : Bool
+  assignment : @protocol.Assignment
+  token : String
+}
+
+///|
 fn valid_vm_image(image : String) -> Bool {
   if image.strip_prefix("local:") is Some(name) {
     return !["", ".", ".."].contains(name.to_owned()) &&
@@ -378,14 +389,14 @@ async fn run_tart_worker(
           assignment.has_valid_numbers() else {
           raise InvalidConfiguration("Invalid Mac assignment")
         }
-        let payload : Json = {
-          "version": 1,
-          "server": current.runner_server,
-          "allow_http": current.allow_http,
-          "administrator": base.macos_vm,
-          "assignment": ToJson::to_json(assignment),
-          "token": credential,
-        }
+        let payload : Json = ToJson::to_json(MacGuestRequest::{
+          version: 1,
+          server: current.runner_server,
+          allow_http: current.allow_http,
+          administrator: base.macos_vm,
+          assignment,
+          token: credential,
+        })
         let (stdin, writer) = @process.write_to_process()
         defer writer.close()
         let (stdout, output) = @process.read_from_process()

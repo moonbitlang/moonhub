@@ -1,4 +1,12 @@
 ///|
+fn confirm_worker_update(json : Json) -> Unit raise {
+  let confirmation : @protocol.VersionResponse = @json.from_json(json)
+  guard confirmation.version == @protocol.version else {
+    raise InvalidConfiguration("Unexpected worker acknowledgement version.")
+  }
+}
+
+///|
 pub async fn control_request(
   server : String,
   path : String,

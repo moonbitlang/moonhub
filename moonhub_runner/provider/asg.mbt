@@ -1,4 +1,79 @@
 ///|
+#derive(ToJson(fields(launch_template_id(rename="LaunchTemplateId"), version(rename="Version"))))
+priv struct LaunchTemplateReference {
+  launch_template_id : String
+  version : String
+}
+
+///|
+#derive(ToJson(fields(auto_scaling_group_name(rename="AutoScalingGroupName"), new_instances_protected_from_scale_in(rename="NewInstancesProtectedFromScaleIn"), launch_template(rename="LaunchTemplate"))))
+priv struct GroupUpdate {
+  auto_scaling_group_name : String
+  new_instances_protected_from_scale_in : Bool
+  launch_template : LaunchTemplateReference
+}
+
+///|
+#derive(ToJson(fields(instance_type(rename="InstanceType"))))
+priv struct InstanceOverride {
+  instance_type : String
+}
+
+///|
+#derive(ToJson(fields(launch_template_specification(rename="LaunchTemplateSpecification"), overrides(rename="Overrides"))))
+priv struct LaunchTemplatePolicy {
+  launch_template_specification : LaunchTemplateReference
+  overrides : Array[InstanceOverride]
+}
+
+///|
+#derive(ToJson(fields(on_demand_base_capacity(rename="OnDemandBaseCapacity"), on_demand_percentage_above_base_capacity(rename="OnDemandPercentageAboveBaseCapacity"), spot_allocation_strategy(rename="SpotAllocationStrategy"))))
+priv struct InstanceDistribution {
+  on_demand_base_capacity : Int32
+  on_demand_percentage_above_base_capacity : Int32
+  spot_allocation_strategy : String
+}
+
+///|
+#derive(ToJson(fields(launch_template(rename="LaunchTemplate"), instances_distribution(rename="InstancesDistribution"))))
+priv struct MixedInstancesPolicy {
+  launch_template : LaunchTemplatePolicy
+  instances_distribution : InstanceDistribution
+}
+
+///|
+#derive(ToJson(fields(auto_scaling_group_name(rename="AutoScalingGroupName"), new_instances_protected_from_scale_in(rename="NewInstancesProtectedFromScaleIn"), mixed_instances_policy(rename="MixedInstancesPolicy"))))
+priv struct MixedGroupUpdate {
+  auto_scaling_group_name : String
+  new_instances_protected_from_scale_in : Bool
+  mixed_instances_policy : MixedInstancesPolicy
+}
+
+///|
+#derive(ToJson(fields(name(rename="Name"), kind(rename="Type"), value(rename="Value"), overwrite(rename="Overwrite"))))
+priv struct SecureParameter {
+  name : String
+  kind : String
+  value : String
+  overwrite : Bool
+}
+
+///|
+#derive(ToJson)
+priv struct CommandParameters {
+  commands : Array[String]
+}
+
+///|
+#derive(ToJson(fields(instance_ids(rename="InstanceIds"), document_name(rename="DocumentName"), parameters(rename="Parameters"), timeout_seconds(rename="TimeoutSeconds"))))
+priv struct SendCommand {
+  instance_ids : Array[String]
+  document_name : String
+  parameters : CommandParameters
+  timeout_seconds : Int32
+}
+
+///|
 #derive(FromJson)
 priv struct CloudInstance {
   id : String
@@ -222,47 +297,51 @@ async fn configure_group(
       aws_request(
         options,
         ["autoscaling", "update-auto-scaling-group"],
-        body=Some({
-          "AutoScalingGroupName": name,
-          "NewInstancesProtectedFromScaleIn": true,
-          "LaunchTemplate": {
-            "LaunchTemplateId": options.launch_template,
-            "Version": version,
-          },
-        }),
+        body=Some(
+          ToJson::to_json(GroupUpdate::{
+            auto_scaling_group_name: name,
+            new_instances_protected_from_scale_in: true,
+            launch_template: LaunchTemplateReference::{
+              launch_template_id: options.launch_template,
+              version,
+            },
+          }),
+        ),
       ),
     )
     return
   }
   // Preserve AMI, networking, instance profile and boot data in the locally
   // pinned template. Only the permitted instance type is overridden remotely.
-  let policy : Json = {
-    "LaunchTemplate": {
-      "LaunchTemplateSpecification": {
-        "LaunchTemplateId": options.launch_template,
-        "Version": version,
+  let policy = MixedInstancesPolicy::{
+    launch_template: LaunchTemplatePolicy::{
+      launch_template_specification: LaunchTemplateReference::{
+        launch_template_id: options.launch_template,
+        version,
       },
-      "Overrides": [{ "InstanceType": instance_type }],
+      overrides: [InstanceOverride::{ instance_type, }],
     },
-    "InstancesDistribution": {
-      "OnDemandBaseCapacity": 0,
-      "OnDemandPercentageAboveBaseCapacity": if spot {
+    instances_distribution: InstanceDistribution::{
+      on_demand_base_capacity: 0,
+      on_demand_percentage_above_base_capacity: if spot {
         0
       } else {
         100
       },
-      "SpotAllocationStrategy": "price-capacity-optimized",
+      spot_allocation_strategy: "price-capacity-optimized",
     },
   }
   ignore(
     aws_request(
       options,
       ["autoscaling", "update-auto-scaling-group"],
-      body=Some({
-        "AutoScalingGroupName": name,
-        "NewInstancesProtectedFromScaleIn": true,
-        "MixedInstancesPolicy": policy,
-      }),
+      body=Some(
+        ToJson::to_json(MixedGroupUpdate::{
+          auto_scaling_group_name: name,
+          new_instances_protected_from_scale_in: true,
+          mixed_instances_policy: policy,
+        }),
+      ),
     ),
   )
 }
@@ -353,12 +432,14 @@ async fn provision_worker(
       aws_request(
         options,
         ["ssm", "put-parameter"],
-        body=Some({
-          "Name": parameter,
-          "Type": "SecureString",
-          "Value": ToJson::to_json(bootstrap).stringify(),
-          "Overwrite": true,
-        }),
+        body=Some(
+          ToJson::to_json(SecureParameter::{
+            name: parameter,
+            kind: "SecureString",
+            value: ToJson::to_json(bootstrap).stringify(),
+            overwrite: true,
+          }),
+        ),
       ),
     )
     let identity = aws_request(options, ["sts", "get-caller-identity"])
@@ -389,12 +470,14 @@ async fn provision_worker(
     let response = aws_request(
       options,
       ["ssm", "send-command"],
-      body=Some({
-        "InstanceIds": [instance.id],
-        "DocumentName": document,
-        "Parameters": { "commands": [command] },
-        "TimeoutSeconds": 60,
-      }),
+      body=Some(
+        ToJson::to_json(SendCommand::{
+          instance_ids: [instance.id],
+          document_name: document,
+          parameters: CommandParameters::{ commands: [command], },
+          timeout_seconds: 60,
+        }),
+      ),
     )
     guard response is { "Command": { "CommandId": String(id), .. }, .. } &&
       valid_cloud_name(id) else {
@@ -440,12 +523,16 @@ async fn provision_worker(
   }
   guard isolate_vm(options, instance.id, parameter) else { return }
   if !worker.draining && worker.active_attempts == 0 {
-    ignore(
+    confirm_worker_update(
       control_request(
         options.base.server,
         "/workers/" + worker.id + "/isolation",
         token,
-        { "version": 1, "controller_id": controller_id, "revision": revision },
+        ToJson::to_json(@protocol.WorkerIsolationRequest::{
+          version: 1,
+          controller_id,
+          revision,
+        }),
         allow_http=options.base.allow_http,
       ),
     )
@@ -730,12 +817,12 @@ async fn reconcile_group(
         expired
       if retire && !worker.draining {
         excess.val -= 1
-        ignore(
+        confirm_worker_update(
           control_request(
             options.base.server,
             "/workers/" + worker.id + "/drain",
             token,
-            { "version": 1 },
+            ToJson::to_json(@protocol.VersionRequest::{ version: 1, }),
             allow_http=options.base.allow_http,
           ),
         )
@@ -771,12 +858,12 @@ async fn reconcile_group(
       // A snapshot may lag a newly registered/busy worker. Recover its
       // identity and drain it before ordinary cleanup/lease-based retirement.
       let (worker, _) = register_instance_worker(options, token, instance.id)
-      ignore(
+      confirm_worker_update(
         control_request(
           options.base.server,
           "/workers/" + worker.id + "/drain",
           token,
-          { "version": 1 },
+          ToJson::to_json(@protocol.VersionRequest::{ version: 1, }),
           allow_http=options.base.allow_http,
         ),
       )
@@ -802,12 +889,12 @@ async fn reconcile_group(
         // No work was issued to an unreachable/paused instance. Recover
         // its identity and use ordinary active-attempt/drain safeguards.
         let (worker, _) = register_instance_worker(options, token, instance.id)
-        ignore(
+        confirm_worker_update(
           control_request(
             options.base.server,
             "/workers/" + worker.id + "/drain",
             token,
-            { "version": 1 },
+            ToJson::to_json(@protocol.VersionRequest::{ version: 1, }),
             allow_http=options.base.allow_http,
           ),
         )

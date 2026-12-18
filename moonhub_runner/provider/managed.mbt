@@ -441,12 +441,12 @@ pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit 
             continue
           }
           if !old.draining {
-            ignore(
+            confirm_worker_update(
               control_request(
                 options.base.server,
                 "/workers/" + old.id + "/drain",
                 token,
-                { "version": 1 },
+                ToJson::to_json(@protocol.VersionRequest::{ version: 1, }),
                 allow_http=options.base.allow_http,
               ),
             )

@@ -517,3 +517,65 @@ pub extend ApiRuntime with @json.ToJson::{to_json}
 ///|
 #deprecated
 pub extend ApiRuntime with @json.FromJson::{from_json}
+
+///|
+pub(all) struct ClaimResponse {
+  version : Int32
+  assignment : Assignment?
+}
+
+///|
+/// Early coordinators could omit assignment when the queue was empty.
+pub impl @json.FromJson for ClaimResponse with fn from_json(json, path) {
+  guard json is Object(fields) else {
+    raise @json.JsonDecodeError((path, "expected claim response"))
+  }
+  {
+    version: @json.from_json(
+      fields.get("version").unwrap_or(Json::null()),
+      path=path.add_key("version"),
+    ),
+    assignment: match fields.get("assignment") {
+      None | Some(Null) => None
+      Some(value) =>
+        Some(@json.from_json(value, path=path.add_key("assignment")))
+    },
+  }
+}
+
+///|
+/// Idle workers expect an explicit null assignment.
+pub impl ToJson for ClaimResponse with fn to_json(self) {
+  {
+    "version": self.version,
+    "assignment": self.assignment.map(ToJson::to_json).unwrap_or(Json::null()),
+  }
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct WorkerIsolationRequest {
+  version : Int32
+  controller_id : String
+  revision : String
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct VersionResponse {
+  version : Int32
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct RunnerError {
+  code : String
+  message : String
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct ErrorResponse {
+  version : Int32
+  error : RunnerError
+}

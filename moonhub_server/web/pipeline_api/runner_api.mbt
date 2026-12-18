@@ -1,4 +1,25 @@
 ///|
+#derive(FromJson(fields(reference(rename="ref"))))
+priv struct DependencyRequest {
+  repository : String
+  reference : String
+}
+
+///|
+fn DependencyRequest::decode(body : Json) -> DependencyRequest raise {
+  @json.from_json(body) catch {
+    _ => raise @domain.BadRequest(message="repository and ref required")
+  }
+}
+
+///|
+#derive(ToJson(fields(is_private(rename="private"))))
+priv struct DependencyResolution {
+  is_private : Bool
+  sha : String?
+}
+
+///|
 priv suberror PayloadTooLarge {
   PayloadTooLarge
 }
@@ -75,7 +96,7 @@ async fn request_json(
 }
 
 ///|
-fn runner_error(err : Error) -> (Int32, Json) {
+fn runner_error(err : Error) -> (Int32, @protocol.ErrorResponse) {
   let (status, code, message) = match err {
     @domain.Unauthorized(message~) => (401, "unauthorized", message)
     @domain.Forbidden(message~) => (403, "forbidden", message)
@@ -86,7 +107,13 @@ fn runner_error(err : Error) -> (Int32, Json) {
       (413, "limit_exceeded", "request or log limit exceeded")
     _ => (500, "internal_error", "runner request failed")
   }
-  (status, { "version": 1, "error": { "code": code, "message": message } })
+  (
+    status,
+    @protocol.ErrorResponse::{
+      version: 1,
+      error: @protocol.RunnerError::{ code, message, },
+    },
+  )
 }
 
 ///|
@@ -94,7 +121,12 @@ fn json_handler(
   handler : async (@moonback.Request) -> Json,
 ) -> @moonback.Handler {
   (req, res) => {
-    let (status, json) = (200, handler(req)) catch { err => runner_error(err) }
+    let (status, json) = (200, handler(req)) catch {
+      err => {
+        let (status, error) = runner_error(err)
+        (status, ToJson::to_json(error))
+      }
+    }
     // Closing error connections avoids draining an oversized or unauthorized body.
     res.send_json(json, status~, headers={
       "Cache-Control": "no-store",
@@ -141,29 +173,20 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
     "/dependencies/resolve",
     json_handler(req => {
       let body = request_json(req, ["repository", "ref"])
-      guard body
-        is { "repository": String(repository), "ref": String(reference), .. } else {
-        raise @domain.BadRequest(message="repository and ref required")
-      }
-      match
-        coordinator.resolve_private_action(
-          bearer_token(req),
-          repository,
-          reference,
-        ) {
-        Some(sha) => { "private": true, "sha": sha }
-        None => { "private": false }
-      }
+      let { repository, reference, } = DependencyRequest::decode(body)
+      let sha = coordinator.resolve_private_action(
+        bearer_token(req),
+        repository,
+        reference,
+      )
+      ToJson::to_json(DependencyResolution::{ is_private: sha is Some(_), sha, })
     }),
   )
   for operation in ["archive", "source"] {
     ctx.post("/dependencies/" + operation, async fn(req, res) {
       let (sha, bytes) = try {
         let body = request_json(req, ["repository", "ref", "full_history"])
-        guard body
-          is { "repository": String(repository), "ref": String(reference), .. } else {
-          raise @domain.BadRequest(message="repository and ref required")
-        }
+        let { repository, reference, } = DependencyRequest::decode(body)
         let token = bearer_token(req)
         if operation == "archive" {
           ("", coordinator.private_action_archive(token, repository, reference))
@@ -181,8 +204,8 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
         }
       } catch {
         err => {
-          let (status, json) = runner_error(err)
-          res.send_json(json, status~, headers={
+          let (status, error) = runner_error(err)
+          res.send_json(ToJson::to_json(error), status~, headers={
             "Cache-Control": "no-store",
             "Connection": "close",
           })
@@ -206,10 +229,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
     let mut started = false
     try {
       let body = request_json(req, ["repository", "ref"], limit=4096)
-      guard body
-        is { "repository": String(repository), "ref": String(reference), .. } else {
-        raise @domain.BadRequest(message="repository and ref required")
-      }
+      let { repository, reference, } = DependencyRequest::decode(body)
       guard root is Some(root) else {
         raise @domain.NotFound(message="source unavailable")
       }
@@ -234,8 +254,8 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
         if started {
           raise err
         }
-        let (status, json) = runner_error(err)
-        res.send_json(json, status~, headers={
+        let (status, error) = runner_error(err)
+        res.send_json(ToJson::to_json(error), status~, headers={
           "Cache-Control": "no-store",
           "Connection": "close",
         })
@@ -309,7 +329,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
         @web_context.required_param(req, "id", "worker"),
       )
       coordinator.drain_worker(token, id)
-      { "version": 1 }
+      ToJson::to_json(@protocol.VersionResponse::{ version: 1, })
     }),
   )
   ctx.post(
@@ -317,22 +337,20 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
     json_handler(req => {
       let token = bearer_token(req)
       let payload = request_json(req, ["version", "controller_id", "revision"])
-      guard payload
-        is {
-          "version": 1,
-          "controller_id": String(controller),
-          "revision": String(revision),
-          ..
-        } &&
-        @protocol.parse_decimal(revision) is Some(revision) &&
+      let request : @protocol.WorkerIsolationRequest = @json.from_json(payload) catch {
+        _ =>
+          raise @domain.BadRequest(message="Invalid isolation acknowledgement.")
+      }
+      guard request.version == 1 &&
+        @protocol.parse_decimal(request.revision) is Some(revision) &&
         revision > 0L else {
         raise @domain.BadRequest(message="Invalid isolation acknowledgement.")
       }
       let id = @web_context.positive_resource_number(
         @web_context.required_param(req, "id", "worker"),
       )
-      coordinator.arm_ci_worker(token, controller, id, revision)
-      { "version": 1 }
+      coordinator.arm_ci_worker(token, request.controller_id, id, revision)
+      ToJson::to_json(@protocol.VersionResponse::{ version: 1, })
     }),
   )
   ctx.get("/attempts/:id/source", async fn(req, res) {
@@ -380,8 +398,8 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
     } catch {
       err => {
         guard !streaming else { raise err }
-        let (status, json) = runner_error(err)
-        res.send_json(json, status~, headers={
+        let (status, error) = runner_error(err)
+        res.send_json(ToJson::to_json(error), status~, headers={
           "Cache-Control": "no-store",
           "Connection": "close",
         })
@@ -440,14 +458,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
         _ => raise @domain.BadRequest(message="invalid claim request")
       }
       let assignment = coordinator.claim(token, request)
-      {
-        "version": 1,
-        "assignment": if assignment is Some(assignment) {
-          ToJson::to_json(assignment)
-        } else {
-          Json::null()
-        },
-      }
+      ToJson::to_json(@protocol.ClaimResponse::{ version: 1, assignment, })
     }),
   )
   ctx.post(

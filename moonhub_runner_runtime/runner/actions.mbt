@@ -1,36 +1,85 @@
 ///|
-async fn Runtime::execute_action_step(
+/// The action protocol always carries container_plan, including explicit null.
+priv struct ActionContainer(@actions.ContainerPlan?)
+
+///|
+impl ToJson for ActionContainer with fn to_json(self) {
+  match self.0 {
+    Some(plan) => ToJson::to_json(plan)
+    None => Json::null()
+  }
+}
+
+///|
+#derive(ToJson)
+priv struct ActionConfig {
+  phase : String?
+  node20 : String
+  reports_enabled : Bool
+  api_permissions : Int32
+  container_isolation : Bool
+  container_id : String
+  container_plan : ActionContainer
+  job_home : String
+  workspace : String
+  temp : String
+  repository : String
+  contents_read : Bool
+  matrix : Map[String, Json]
+  strategy : Map[String, Json]
+  needs : Map[String, Json]
+  job_outputs : Map[String, String]
+  variables_context : Bool
+  variables : Map[String, String]
+  dispatch_context : Bool
+  dispatch_inputs : Map[String, Json]
+  event : Map[String, Json]
+  sha : String
+  server : String
+  attempt_id : String
+  run_id : String
+  job_id : String
+  failure : Bool
+  result_file : String
+  step : @protocol.StepPlan?
+  context : Map[String, String]
+}
+
+///|
+fn Runtime::action_config(
   self : Runtime,
-  step : @protocol.StepPlan,
-  index : Int32,
-  scratch : String,
-  timeout : Int32,
-  secrets : Map[String, String],
   failed : Bool,
-) -> Int32 {
-  let config : Json = {
-    "node20": self.action_node20,
-    "reports_enabled": self.assignment.version >=
+  result_file : String,
+  step : @protocol.StepPlan?,
+) -> ActionConfig raise {
+  let context = self.assignment.job.execution_context()
+  {
+    phase: if step is None {
+      Some("post")
+    } else {
+      None
+    },
+    node20: self.action_node20,
+    reports_enabled: self.assignment.version >=
     @protocol.report_assignment_version,
-    "api_permissions": self.assignment.job.api_permissions,
-    "container_isolation": self.options.linux_ci &&
+    api_permissions: self.assignment.job.api_permissions,
+    container_isolation: self.options.linux_ci &&
     self.assignment.version >= @protocol.container_assignment_version &&
     self.assignment.job.context.contains("container_plan"),
-    "container_id": self.execution_id,
-    "container_plan": self.assignment.job.context
-    .get("container_plan")
-    .map(value => @json.parse(value))
-    .unwrap_or(Json::null()),
-    "job_home": self.job_home,
-    "workspace": self.options.workspace,
-    "temp": self.action_temp,
-    "repository": self.assignment.repository,
-    "contents_read": self.assignment.job.contents_read,
-    "matrix": ToJson::to_json(self.assignment.job.matrix),
-    "strategy": ToJson::to_json(self.assignment.job.strategy),
-    "needs": ToJson::to_json(self.assignment.job.needs),
-    "job_outputs": ToJson::to_json(self.assignment.job.outputs),
-    "variables_context": [
+    container_id: self.execution_id,
+    container_plan: ActionContainer(
+      context.container_plan.map(value => @json.from_json(@json.parse(value))),
+    ),
+    job_home: self.job_home,
+    workspace: self.options.workspace,
+    temp: self.action_temp,
+    repository: self.assignment.repository,
+    contents_read: self.assignment.job.contents_read,
+    matrix: self.assignment.job.matrix,
+    strategy: self.assignment.job.strategy,
+    needs: self.assignment.job.needs,
+    job_outputs: self.assignment.job.outputs,
+    variables_context: [
       @protocol.variable_assignment_version, @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
       @protocol.release_assignment_version, @protocol.profile_assignment_version,
       @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
@@ -39,10 +88,10 @@ async fn Runtime::execute_action_step(
     ].contains(self.assignment.version) &&
     (
       self.assignment.version < @protocol.run_attempt_assignment_version ||
-      self.assignment.job.context.get("variables_context") == Some("true")
+      context.variables_context == Some("true")
     ),
-    "variables": ToJson::to_json(self.assignment.job.variables),
-    "dispatch_context": [
+    variables: self.assignment.job.variables,
+    dispatch_context: [
       @protocol.dispatch_assignment_version, @protocol.variable_assignment_version,
       @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
       @protocol.release_assignment_version, @protocol.profile_assignment_version,
@@ -52,24 +101,41 @@ async fn Runtime::execute_action_step(
     ].contains(self.assignment.version) &&
     (
       self.assignment.version < @protocol.run_attempt_assignment_version ||
-      self.assignment.job.context.get("dispatch_context") == Some("true")
+      context.dispatch_context == Some("true")
     ),
-    "dispatch_inputs": ToJson::to_json(self.assignment.job.dispatch_inputs),
-    "event": ToJson::to_json(self.assignment.job.event),
-    "sha": self.assignment.commit_sha,
-    "server": self.options.server,
-    "attempt_id": self.assignment.attempt_id,
-    "run_id": self.assignment.run_id,
-    "job_id": self.assignment.job.id,
-    "failure": failed,
-    "result_file": scratch + "/result-\{index}.json",
-    "step": ToJson::to_json(step),
-    "context": ToJson::to_json(self.assignment.job.context),
+    dispatch_inputs: self.assignment.job.dispatch_inputs,
+    event: self.assignment.job.event,
+    sha: self.assignment.commit_sha,
+    server: self.options.server,
+    attempt_id: self.assignment.attempt_id,
+    run_id: self.assignment.run_id,
+    job_id: self.assignment.job.id,
+    failure: failed,
+    result_file,
+    step,
+    context: self.assignment.job.context,
   }
+}
+
+///|
+async fn Runtime::execute_action_step(
+  self : Runtime,
+  step : @protocol.StepPlan,
+  index : Int32,
+  scratch : String,
+  timeout : Int32,
+  secrets : Map[String, String],
+  failed : Bool,
+) -> Int32 {
+  let config = self.action_config(
+    failed,
+    scratch + "/result-\{index}.json",
+    Some(step),
+  )
   let filename = scratch + "/action-\{index}.json"
   @fs.write_file(
     filename,
-    config.stringify(),
+    ToJson::to_json(config).stringify(),
     create_mode=CreateNew,
     permission=0o600,
   )
@@ -144,7 +210,7 @@ async fn Runtime::execute_action_runtime(
   if self.assignment.version >= @protocol.source_assignment_version &&
     (
       self.assignment.version < @protocol.report_assignment_version ||
-      self.assignment.job.context.get("dependency_access") == Some("true")
+      self.assignment.job.execution_context().dependency_access == Some("true")
     ) {
     guard self.dependencies is Some(fetch) else {
       raise InvalidConfiguration("dependency service unavailable")
@@ -251,68 +317,11 @@ async fn Runtime::execute_action_posts(
 ) -> Int32 {
   self.check_live()
   let timeout = Int64::min(self.deadline - monotonic_ms(), 2147483647L).to_int()
-  let config : Json = {
-    "phase": "post",
-    "result_file": scratch + "/job-outputs.json",
-    "failure": failed,
-    "run_id": self.assignment.run_id,
-    "job_id": self.assignment.job.id,
-    "context": ToJson::to_json(self.assignment.job.context),
-    "node20": self.action_node20,
-    "reports_enabled": self.assignment.version >=
-    @protocol.report_assignment_version,
-    "api_permissions": self.assignment.job.api_permissions,
-    "container_isolation": self.options.linux_ci &&
-    self.assignment.version >= @protocol.container_assignment_version &&
-    self.assignment.job.context.contains("container_plan"),
-    "container_id": self.execution_id,
-    "container_plan": self.assignment.job.context
-    .get("container_plan")
-    .map(value => @json.parse(value))
-    .unwrap_or(Json::null()),
-    "job_home": self.job_home,
-    "workspace": self.options.workspace,
-    "temp": self.action_temp,
-    "repository": self.assignment.repository,
-    "contents_read": self.assignment.job.contents_read,
-    "matrix": ToJson::to_json(self.assignment.job.matrix),
-    "strategy": ToJson::to_json(self.assignment.job.strategy),
-    "needs": ToJson::to_json(self.assignment.job.needs),
-    "job_outputs": ToJson::to_json(self.assignment.job.outputs),
-    "variables_context": [
-      @protocol.variable_assignment_version, @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(self.assignment.version) &&
-    (
-      self.assignment.version < @protocol.run_attempt_assignment_version ||
-      self.assignment.job.context.get("variables_context") == Some("true")
-    ),
-    "variables": ToJson::to_json(self.assignment.job.variables),
-    "dispatch_context": [
-      @protocol.dispatch_assignment_version, @protocol.variable_assignment_version,
-      @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(self.assignment.version) &&
-    (
-      self.assignment.version < @protocol.run_attempt_assignment_version ||
-      self.assignment.job.context.get("dispatch_context") == Some("true")
-    ),
-    "dispatch_inputs": ToJson::to_json(self.assignment.job.dispatch_inputs),
-    "event": ToJson::to_json(self.assignment.job.event),
-    "sha": self.assignment.commit_sha,
-    "server": self.options.server,
-    "attempt_id": self.assignment.attempt_id,
-  }
+  let config = self.action_config(failed, scratch + "/job-outputs.json", None)
   let filename = scratch + "/post.json"
   @fs.write_file(
     filename,
-    config.stringify(),
+    ToJson::to_json(config).stringify(),
     create_mode=CreateNew,
     permission=0o600,
   )
@@ -388,11 +397,14 @@ async fn Runtime::publish_action_report(
   guard file.binary().length() <= 4259840 else { raise InvalidResponse }
   if @json.parse(file.text()) is { "report": report, .. } {
     ignore(
-      self.request("reports", {
-        "version": 1,
-        "execution_id": self.execution_id,
-        "report": report,
-      }),
+      self.request(
+        "reports",
+        ToJson::to_json(@protocol.ReportRequest::{
+          version: 1,
+          execution_id: self.execution_id,
+          report: @json.from_json(report),
+        }),
+      ),
     )
   }
 }

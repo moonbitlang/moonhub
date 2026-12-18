@@ -223,6 +223,13 @@ test "wire job plan has no language-specific optional field representation" {
     },
   )
   let restored : JobPlan = @json.from_json(json)
+  assert_true(restored.execution_context().reference is None)
+  let extended = {
+    ..restored,
+    context: { "ref": "refs/heads/main", "extension": "x" },
+  }
+  assert_eq(extended.execution_context().reference, Some("refs/heads/main"))
+  assert_eq(extended.context.get("extension"), Some("x"))
   assert_eq(ToJson::to_json(restored), json)
 }
 
@@ -354,4 +361,60 @@ test "repository variables wire field defaults for old plans and retains exact s
     ToJson::to_json(current.variables),
   )
   assert_true(action_runtime_version(variable_assignment_version))
+}
+
+///|
+test "idle claims keep explicit null and tolerate old and extended envelopes" {
+  let idle : ClaimResponse = { version: 1, assignment: None, }
+  assert_eq(
+    ToJson::to_json(idle).stringify(),
+    "{\"version\":1,\"assignment\":null}",
+  )
+  for
+    value in [
+      ({ "version": 1 } : Json),
+      ({ "version": 1, "assignment": null, "extension": "v2" } : Json),
+    ] {
+    let decoded : ClaimResponse = @json.from_json(value)
+    assert_true(decoded.assignment is None)
+  }
+  try {
+    let _ : ClaimResponse = @json.from_json({
+      "version": 1,
+      "assignment": false,
+    })
+  } catch {
+    @json.JsonDecodeError(_) => ()
+  } noraise {
+    _ => fail("invalid assignment accepted")
+  }
+}
+
+///|
+test "worker protocols preserve string revisions and typed rejection details" {
+  let isolation : WorkerIsolationRequest = {
+    version: 1,
+    controller_id: "controller",
+    revision: "9007199254740993",
+  }
+  let encoded = ToJson::to_json(isolation)
+  assert_true(
+    encoded
+    is {
+      "version": 1,
+      "controller_id": "controller",
+      "revision": "9007199254740993",
+      ..
+    },
+  )
+  let response : ErrorResponse = @json.from_json({
+    "version": 1,
+    "error": { "code": "expired", "message": "gone" },
+    "extra": true,
+  })
+  assert_eq(response.error.code, "expired")
+  assert_eq(
+    ToJson::to_json(response).stringify(),
+    "{\"version\":1,\"error\":{\"code\":\"expired\",\"message\":\"gone\"}}",
+  )
 }
