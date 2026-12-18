@@ -8,7 +8,7 @@ import {
   "moonbitlang/async",
   "hackwaly/moonhub_server/config",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
   "moonbitlang/async/fs",
   "hackwaly/moonhub_server/gitops",

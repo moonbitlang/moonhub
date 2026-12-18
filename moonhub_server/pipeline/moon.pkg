@@ -1,5 +1,5 @@
 import {
-  "hackwaly/moonhub_shared/dispatch",
+  "hackwaly/moonhub_core/dispatch",
   "moonbitlang/async/stdio",
   "moonbitlang/core/json",
   "moonbitlang/x/time",
@@ -9,7 +9,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",

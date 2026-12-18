@@ -2,29 +2,29 @@
 package "hackwaly/moonhub_server/pipeline"
 
 import {
+  "hackwaly/moonhub_core/dispatch",
+  "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/pipeline/workflow",
-  "hackwaly/moonhub_shared/dispatch",
-  "hackwaly/moonhub_shared/domain",
   "moonbitlang/async",
   "moonbitlang/core/json",
 }
 
 // Values
-pub async fn create_run(@database.Database, String, @domain.CurrentUser, @domain.RepoId, String, String, inputs? : @dispatch.DispatchInputs?, jobs? : @dispatch.SelectedJobs?, runner_group? : String?) -> @runtime.Run
+pub async fn create_run(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, inputs? : @dispatch.DispatchInputs?, jobs? : @dispatch.SelectedJobs?, runner_group? : String?) -> @runtime.Run
 
-pub async fn dispatch_choices(@database.Database, String, @domain.CurrentUser, @domain.RepoId, String) -> DispatchChoices
+pub async fn dispatch_choices(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String) -> DispatchChoices
 
-pub async fn dispatch_repository_event(@database.Database, String, @domain.CurrentUser, @domain.RepoId, String, Map[String, @json.Json], request_id? : String) -> Int64
+pub async fn dispatch_repository_event(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Map[String, @json.Json], request_id? : String) -> Int64
 
-pub async fn job_git_exchange(@database.Database, @runtime.Coordinator, String, String, @domain.RepoId, String, Bytes, Bool) -> Bytes
+pub async fn job_git_exchange(@database.Database, @runtime.Coordinator, String, String, @moonhub_domain.RepoId, String, Bytes, Bool) -> Bytes
 
 pub async fn job_git_hook(@database.Database, String, String) -> Unit
 
 pub async fn request_merge_check_run_cancellation(@database.DbTransaction, Int64) -> Unit
 
-pub async fn rerun_run(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Int64, failed_only? : Bool, expected_mr? : Int64?, use_saved_runner? : Bool) -> @runtime.Run
+pub async fn rerun_run(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, failed_only? : Bool, expected_mr? : Int64?, use_saved_runner? : Bool) -> @runtime.Run
 
 pub async fn run_due_schedules(@database.Database, String, started_minute? : Int64, now_ms? : Int64) -> Unit
 
@@ -36,9 +36,9 @@ pub async fn run_next_ref_event(@database.Database, String) -> Bool
 
 pub async fn run_next_workflow_event(@database.Database, String) -> Bool
 
-pub async fn scheduled_runs_status(@database.Database, @domain.CurrentUser, @domain.RepoId) -> (Bool, String)
+pub async fn scheduled_runs_status(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> (Bool, String)
 
-pub async fn set_scheduled_runs(@database.Database, String, @domain.CurrentUser, @domain.RepoId, Bool, now_ms? : Int64) -> Unit
+pub async fn set_scheduled_runs(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Bool, now_ms? : Int64) -> Unit
 
 pub fn start_merge_checks_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 

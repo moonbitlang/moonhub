@@ -2,7 +2,7 @@
 package "hackwaly/moonhub_server/database"
 
 import {
-  "hackwaly/moonhub_shared/api/v1",
+  "hackwaly/moonhub_api/v1",
   "moonbitlang/async",
   "moonbitlang/core/json",
   "moonbitstack/moondb",

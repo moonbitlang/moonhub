@@ -13,8 +13,7 @@ keywords = [ "runner", "protocol", "pipeline" ]
 description = "Shared MoonHub runner, environment and action protocols"
 
 import {
-  "hackwaly/moonhub_shared@0.2.1",
-  "moonbitlang/async@0.22.9",
+  "hackwaly/moonhub_core@0.1.0",
 }
 
 preferred_target = "native"

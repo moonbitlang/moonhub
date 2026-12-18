@@ -2,13 +2,13 @@
 package "hackwaly/moonhub_server/pipeline/runtime"
 
 import {
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_core/environment",
+  "hackwaly/moonhub_domain",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/repository",
-  "hackwaly/moonhub_shared/api/v1",
-  "hackwaly/moonhub_shared/domain",
-  "hackwaly/moonhub_shared/environment",
   "moonbitlang/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -17,61 +17,61 @@ import {
 // Values
 pub async fn cancel_run_in_transaction(@database.DbTransaction, Int64, now? : Int64?) -> Unit
 
-pub async fn check_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64) -> CheckRunPage
+pub async fn check_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64) -> CheckRunPage
 
-pub async fn commit_workflow_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, branch? : String, sha~ : String) -> Array[CommitWorkflowRun]
+pub async fn commit_workflow_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, branch? : String, sha~ : String) -> Array[CommitWorkflowRun]
 
-pub async fn delete_secret(@database.Database, @domain.CurrentUser, @domain.RepoId, String, Int64) -> Unit
+pub async fn delete_secret(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64) -> Unit
 
-pub async fn delete_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, Int64) -> Unit
+pub async fn delete_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64) -> Unit
 
-pub async fn dependency_grants(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[@v1.DependencyGrant]
+pub async fn dependency_grants(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@v1.DependencyGrant]
 
-pub async fn get_run(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Run
+pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Run
 
 pub async fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @v1.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, merge_group_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool, now? : Int64) -> Run
 
-pub async fn job_deployments(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobDeployment]
+pub async fn job_deployments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[JobDeployment]
 
-pub async fn list_deployment_environments(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[DeploymentEnvironment]
+pub async fn list_deployment_environments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[DeploymentEnvironment]
 
-pub async fn list_jobs(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[JobRun]
+pub async fn list_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[JobRun]
 
-pub async fn list_run_summaries(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[RunSummary]
+pub async fn list_run_summaries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[RunSummary]
 
-pub async fn list_runs(@database.Database, @domain.CurrentUser, @domain.RepoId, page? : Int64, status? : String, branch? : String, workflow? : String) -> Array[Run]
+pub async fn list_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, page? : Int64, status? : String, branch? : String, workflow? : String) -> Array[Run]
 
-pub async fn list_secrets(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[RepositorySecret]
+pub async fn list_secrets(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[RepositorySecret]
 
-pub async fn list_trigger_events(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[TriggerEvent]
+pub async fn list_trigger_events(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[TriggerEvent]
 
-pub async fn list_variables(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[RepositoryVariable]
+pub async fn list_variables(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[RepositoryVariable]
 
 pub async fn live_attempt(@database.DbReadSnapshot, Int64, String, Int64) -> LiveAttempt
 
-pub async fn merge_check_context(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> MergeCheckContext?
+pub async fn merge_check_context(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> MergeCheckContext?
 
 pub fn push_event(String, String, String, String) -> Map[String, @json.Json]
 
 pub fn release_event(String, String, @repository.PublishedRelease, published~ : Bool) -> Map[String, @json.Json]
 
-pub async fn require_run_author(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope
+pub async fn require_run_author(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
 pub async fn rerun_environment_change(@database.DbReadSnapshot, Int64) -> RerunEnvironmentChange
 
-pub async fn run_attempts(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Array[Run]
+pub async fn run_attempts(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[Run]
 
 pub fn run_event_ref(@v1.RunContext?, String, mr_number? : Int64?) -> String
 
 pub let running_attempt_sql : String
 
-pub async fn save_dependency_grant(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String, String?, Int64, delete? : Bool) -> Unit
+pub async fn save_dependency_grant(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String, String?, Int64, delete? : Bool) -> Unit
 
-pub async fn save_deployment_value(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit
+pub async fn save_deployment_value(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit
 
-pub async fn save_secret(@database.Database, String, @domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> Unit
+pub async fn save_secret(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> Unit
 
-pub async fn save_variable(@database.Database, @domain.CurrentUser, @domain.RepoId, String, String, Int64) -> Unit
+pub async fn save_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, Int64) -> Unit
 
 pub async fn source_archive_needs_freeze(String, String, @workflow.Workflow) -> Bool
 
@@ -79,9 +79,9 @@ pub fn validate_workflow_path(String) -> Unit raise
 
 pub async fn[A] with_source_archive(@database.Database, String, String, String, @workflow.Workflow, async () -> (A, Bool), freeze? : Bool) -> A
 
-pub async fn workflow_run_history(@database.Database, @domain.CurrentUser, @domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run])
+pub async fn workflow_run_history(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run])
 
-pub async fn workflow_run_jobs(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, page~ : Int32, per_page~ : Int32) -> (Int64, Array[WorkflowRunJob])
+pub async fn workflow_run_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, page~ : Int32, per_page~ : Int32) -> (Int64, Array[WorkflowRunJob])
 
 // Errors
 pub(all) suberror ExecutionError {
@@ -142,45 +142,45 @@ pub async fn Coordinator::api_runtime(Self, Int64, String, @protocol.ExecutionRe
 pub async fn Coordinator::append_log(Self, Int64, String, @protocol.LogRequest) -> @protocol.LeaseState
 pub async fn Coordinator::arm_ci_worker(Self, String, String, Int64, Int64) -> Unit
 pub async fn Coordinator::authenticate_attempt(Self, Int64, String) -> Unit
-pub async fn Coordinator::authenticate_job_api(Self, String, @domain.RepoId, String) -> @domain.CurrentUser
-pub async fn Coordinator::cancel_run(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Unit
+pub async fn Coordinator::authenticate_job_api(Self, String, @moonhub_domain.RepoId, String) -> @moonhub_domain.CurrentUser
+pub async fn Coordinator::cancel_run(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Unit
 pub async fn Coordinator::claim(Self, String, @protocol.ClaimRequest) -> @protocol.Assignment?
 pub async fn Coordinator::complete(Self, Int64, String, @protocol.CompleteRequest) -> @protocol.LeaseState
-pub async fn Coordinator::create_provider(Self, @domain.CurrentUser, String, String, Array[String], Array[@domain.RepoId], scope? : ProviderScope) -> Provider
-pub async fn Coordinator::delete_deployment_environment(Self, @domain.CurrentUser, @domain.RepoId, String, Int64, expected_environment_id? : Int64) -> Unit
+pub async fn Coordinator::create_provider(Self, @moonhub_domain.CurrentUser, String, String, Array[String], Array[@moonhub_domain.RepoId], scope? : ProviderScope) -> Provider
+pub async fn Coordinator::delete_deployment_environment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64, expected_environment_id? : Int64) -> Unit
 pub async fn Coordinator::dependency_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::dependency_source(Self, String, String, String, String, Bool) -> (String, Bytes)
 pub async fn Coordinator::drain_worker(Self, String, Int64) -> Unit
-pub async fn Coordinator::ensure_provider(Self, @domain.CurrentUser, String, String, Array[String], Array[@domain.RepoId], scope? : ProviderScope?, preserve_existing? : Bool) -> Provider
+pub async fn Coordinator::ensure_provider(Self, @moonhub_domain.CurrentUser, String, String, Array[String], Array[@moonhub_domain.RepoId], scope? : ProviderScope?, preserve_existing? : Bool) -> Provider
 pub async fn Coordinator::expire_attempts(Self) -> Int32
 pub async fn Coordinator::heartbeat(Self, Int64, String, Int32) -> @protocol.LeaseState
-pub async fn Coordinator::job_api_access(Self, String, @domain.RepoId, String) -> (@domain.CurrentUser, LiveAttempt)
-pub async fn Coordinator::job_api_access_hash(Self, String, @domain.RepoId, String) -> (@domain.CurrentUser, LiveAttempt)
-pub async fn Coordinator::job_environments(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Map[String, @environment.Definition]
-pub async fn Coordinator::list_providers(Self, @domain.CurrentUser) -> Array[Provider]
+pub async fn Coordinator::job_api_access(Self, String, @moonhub_domain.RepoId, String) -> (@moonhub_domain.CurrentUser, LiveAttempt)
+pub async fn Coordinator::job_api_access_hash(Self, String, @moonhub_domain.RepoId, String) -> (@moonhub_domain.CurrentUser, LiveAttempt)
+pub async fn Coordinator::job_environments(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Map[String, @environment.Definition]
+pub async fn Coordinator::list_providers(Self, @moonhub_domain.CurrentUser) -> Array[Provider]
 pub fn Coordinator::new(@database.Database, clock? : () -> Int64) -> Self
 pub async fn Coordinator::private_action_archive(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> Bytes
-pub async fn Coordinator::provider_control(Self, @domain.CurrentUser, Int64) -> ProviderControl
-pub async fn Coordinator::queue_reasons(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Map[String, QueueReason]
-pub async fn Coordinator::read_display(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> RunDisplay
-pub async fn Coordinator::read_log_page(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, after? : Int64) -> @v1.LogPage
-pub async fn Coordinator::read_report(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @protocol.JobReport
+pub async fn Coordinator::provider_control(Self, @moonhub_domain.CurrentUser, Int64) -> ProviderControl
+pub async fn Coordinator::queue_reasons(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Map[String, QueueReason]
+pub async fn Coordinator::read_display(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> RunDisplay
+pub async fn Coordinator::read_log_page(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, after? : Int64) -> @v1.LogPage
+pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> @protocol.JobReport
 pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
-pub async fn Coordinator::read_steps(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Array[@protocol.StepState]
+pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> Array[@protocol.StepState]
 pub async fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView
-pub async fn Coordinator::rerun_environment_changes(Self, @domain.CurrentUser, @domain.RepoId, Array[Int64]) -> Map[Int64, RerunEnvironmentChange]
+pub async fn Coordinator::rerun_environment_changes(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Array[Int64]) -> Map[Int64, RerunEnvironmentChange]
 pub async fn Coordinator::resolve_private_action(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> String?
-pub async fn Coordinator::review_deployment(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, Int64, Int64, String) -> Unit
-pub async fn Coordinator::revoke_provider(Self, @domain.CurrentUser, Int64) -> Unit
-pub async fn Coordinator::runner_groups(Self, @domain.CurrentUser) -> Array[RunnerGroup]
-pub async fn Coordinator::save_deployment_environment(Self, @domain.CurrentUser, @domain.RepoId, String, Int64, Array[Int64], expected_environment_id? : Int64) -> Unit
-pub async fn Coordinator::save_provider_config(Self, @domain.CurrentUser, Int64, Int64, Map[String, String]) -> Unit
-pub async fn Coordinator::save_provider_environments(Self, @domain.CurrentUser, Int64, Int64, Array[@environment.Definition], String, profile_ids? : Array[String?]) -> Unit
-pub async fn Coordinator::save_runner_group(Self, @domain.CurrentUser, String, Int64, Array[Int64], Array[@domain.RepoId]) -> Unit
-pub async fn Coordinator::set_provider_labels(Self, @domain.CurrentUser, Int64, Array[String]) -> Unit
-pub async fn Coordinator::set_provider_paused(Self, @domain.CurrentUser, Int64, Bool) -> Unit
-pub async fn Coordinator::set_provider_scope(Self, @domain.CurrentUser, Int64, ProviderScope, Array[@domain.RepoId]) -> Unit
+pub async fn Coordinator::review_deployment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, Int64, Int64, String) -> Unit
+pub async fn Coordinator::revoke_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Unit
+pub async fn Coordinator::runner_groups(Self, @moonhub_domain.CurrentUser) -> Array[RunnerGroup]
+pub async fn Coordinator::save_deployment_environment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64, Array[Int64], expected_environment_id? : Int64) -> Unit
+pub async fn Coordinator::save_provider_config(Self, @moonhub_domain.CurrentUser, Int64, Int64, Map[String, String]) -> Unit
+pub async fn Coordinator::save_provider_environments(Self, @moonhub_domain.CurrentUser, Int64, Int64, Array[@environment.Definition], String, profile_ids? : Array[String?]) -> Unit
+pub async fn Coordinator::save_runner_group(Self, @moonhub_domain.CurrentUser, String, Int64, Array[Int64], Array[@moonhub_domain.RepoId]) -> Unit
+pub async fn Coordinator::set_provider_labels(Self, @moonhub_domain.CurrentUser, Int64, Array[String]) -> Unit
+pub async fn Coordinator::set_provider_paused(Self, @moonhub_domain.CurrentUser, Int64, Bool) -> Unit
+pub async fn Coordinator::set_provider_scope(Self, @moonhub_domain.CurrentUser, Int64, ProviderScope, Array[@moonhub_domain.RepoId]) -> Unit
 pub async fn Coordinator::source_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::start(Self, Int64, String, Int32, execution_id? : String) -> @protocol.LeaseState
 pub fn Coordinator::start_lease_worker(Self, @async.TaskGroup[Unit]) -> Unit
@@ -190,8 +190,8 @@ pub async fn Coordinator::stream_source_archive(Self, String, Int64, String, asy
 pub async fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot
 pub async fn Coordinator::update_step(Self, Int64, String, @protocol.StepRequest) -> @protocol.LeaseState
-pub async fn Coordinator::with_source_git(Self, String, Int64, String, @domain.RepoId, String?, async (String, String, String?, Map[String, String], async () -> Unit) -> Unit) -> Unit
-pub async fn Coordinator::write_check_run(Self, String, @domain.RepoId, CheckRunWrite, id? : Int64) -> CheckRun
+pub async fn Coordinator::with_source_git(Self, String, Int64, String, @moonhub_domain.RepoId, String?, async (String, String, String?, Map[String, String], async () -> Unit) -> Unit) -> Unit
+pub async fn Coordinator::write_check_run(Self, String, @moonhub_domain.RepoId, CheckRunWrite, id? : Int64) -> CheckRun
 pub async fn Coordinator::write_report(Self, Int64, String, @protocol.ReportRequest) -> @protocol.LeaseState
 
 #derive(@debug.Debug, @json.ToJson)

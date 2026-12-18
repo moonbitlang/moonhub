@@ -1,7 +1,7 @@
 import {
-  "hackwaly/moonhub_shared/api/v1",
+  "hackwaly/moonhub_api/v1",
   "moonbitlang/async",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
   "moonbitlang/async/fs",
   "moonbitstack/moondb",

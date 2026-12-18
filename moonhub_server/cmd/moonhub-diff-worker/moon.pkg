@@ -1,5 +1,5 @@
 import {
-  "hackwaly/moonhub_shared/diff/protocol",
+  "hackwaly/moonhub_diff_protocol" @protocol,
   "hackwaly/moonhub_server/diff/compute",
   "moonbitlang/async/stdio",
   "moonbitlang/core/json",

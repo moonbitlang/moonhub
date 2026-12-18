@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "hackwaly/moonhub_shared/diff/protocol"
+package "hackwaly/moonhub_diff_protocol"
 
 import {
   "moonbitlang/core/json",

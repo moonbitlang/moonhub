@@ -2,11 +2,11 @@
 package "hackwaly/moonhub_server/diff/compute"
 
 import {
-  "hackwaly/moonhub_shared/diff/protocol",
+  "hackwaly/moonhub_diff_protocol",
 }
 
 // Values
-pub fn compute(@protocol.Request) -> @protocol.Response
+pub fn compute(@moonhub_diff_protocol.Request) -> @moonhub_diff_protocol.Response
 
 // Errors
 

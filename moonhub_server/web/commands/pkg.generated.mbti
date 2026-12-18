@@ -2,29 +2,29 @@
 package "hackwaly/moonhub_server/web/commands"
 
 import {
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/repository",
-  "hackwaly/moonhub_shared/api/v1",
-  "hackwaly/moonhub_shared/domain",
   "moonbitlang/core/json",
 }
 
 // Values
-pub async fn change_issue(@database.Database, String, @repository.RepositoryScope, @domain.CurrentUser, Int64, IssueAction, delegated_token? : String) -> @collaboration.Issue
+pub async fn change_issue(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, Int64, IssueAction, delegated_token? : String) -> @collaboration.Issue
 
-pub async fn change_mr(@database.Database, String, @repository.RepositoryScope, @domain.CurrentUser, String, Int64, @gitops.DiffExecutor, MergeAction) -> MergeResult
+pub async fn change_mr(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, Int64, @gitops.DiffExecutor, MergeAction) -> MergeResult
 
-pub async fn create_issue(@database.Database, String, @repository.RepositoryScope, @domain.CurrentUser, @v1.CreateIssue, delegated_token? : String) -> @collaboration.Issue
+pub async fn create_issue(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @v1.CreateIssue, delegated_token? : String) -> @collaboration.Issue
 
-pub async fn create_mr(@database.Database, String, @repository.RepositoryScope, @domain.CurrentUser, String, @v1.CreateMergeRequest) -> @collaboration.MergeRequest
+pub async fn create_mr(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, @v1.CreateMergeRequest) -> @collaboration.MergeRequest
 
-pub async fn create_repository(@database.Database, String, @domain.CurrentUser, @repository.SshAddressConfig, String, @v1.CreateRepositoryRequest) -> @v1.RepositoryResponse
+pub async fn create_repository(@database.Database, String, @moonhub_domain.CurrentUser, @repository.SshAddressConfig, String, @v1.CreateRepositoryRequest) -> @v1.RepositoryResponse
 
 pub fn[T : @json.FromJson] decode(Map[String, @json.Json]) -> T raise
 
-pub async fn protect_branch(@database.Database, String, @domain.CurrentUser, @repository.RepositoryScope, String, String, @v1.SetBranchProtection?) -> @v1.ProtectionResult
+pub async fn protect_branch(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String, @v1.SetBranchProtection?) -> @v1.ProtectionResult
 
 // Errors
 

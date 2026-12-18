@@ -1,5 +1,5 @@
 import {
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "moonbitlang/async/fs",
   "moonbitlang/async/os_error",
   "moonbitlang/core/json",

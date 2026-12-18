@@ -1,6 +1,6 @@
 import {
-  "hackwaly/moonhub_shared/domain",
-  "hackwaly/moonhub_shared/diff/protocol" @diff_protocol,
+  "hackwaly/moonhub_domain" @domain,
+  "hackwaly/moonhub_diff_protocol" @diff_protocol,
   "hackwaly/moonhub_server/web/spa",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/sub",

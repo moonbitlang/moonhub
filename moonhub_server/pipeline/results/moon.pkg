@@ -4,7 +4,7 @@ import {
   "moonbitlang/x/codec/base64",
   "moonbitlang/x/crypto",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",

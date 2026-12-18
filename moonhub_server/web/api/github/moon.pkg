@@ -1,8 +1,8 @@
 import {
-  "hackwaly/moonhub_shared/api/v1",
+  "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_server/web/api/common",
   "hackwaly/moonhub_server/releases",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",

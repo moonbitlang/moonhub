@@ -2,13 +2,13 @@
 package "hackwaly/moonhub_server/releases"
 
 import {
+  "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/storage",
-  "hackwaly/moonhub_shared/domain",
 }
 
 // Values
-pub fn access(@domain.RepoId, @domain.CurrentUser?, recheck? : async (Bool) -> Unit, can_trigger_workflows? : async () -> Bool) -> Access
+pub fn access(@moonhub_domain.RepoId, @moonhub_domain.CurrentUser?, recheck? : async (Bool) -> Unit, can_trigger_workflows? : async () -> Bool) -> Access
 
 // Errors
 pub suberror Conflict {
@@ -17,8 +17,8 @@ pub suberror Conflict {
 
 // Types and methods
 pub struct Access {
-  repo : @domain.RepoId
-  actor : @domain.CurrentUser?
+  repo : @moonhub_domain.RepoId
+  actor : @moonhub_domain.CurrentUser?
   recheck : async (Bool) -> Unit
   can_trigger_workflows : async () -> Bool
 }
