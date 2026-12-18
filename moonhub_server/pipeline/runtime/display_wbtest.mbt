@@ -13,7 +13,7 @@ async test "display loader uses four data queries for one and 256 jobs" {
         client.with_transaction(tx => {
           insert_run_snapshot(
             tx,
-            {
+            Initial(Manual, {
               repository_id: @domain.RepositoryId::new(1L),
               actor_id: @domain.UserId::new(1L),
               workflow_path: ".github/workflows/build.yml",
@@ -24,8 +24,7 @@ async test "display loader uses four data queries for one and 256 jobs" {
               source,
               definition,
               context: None,
-              origin: Initial(Manual),
-            },
+            }),
             now=1000L,
           )
         })
@@ -65,7 +64,7 @@ async test "snapshot creation records immediate completion and concurrency cance
       client.with_transaction(tx => {
         let run = insert_run_snapshot(
           tx,
-          {
+          Initial(Manual, {
             repository_id: @domain.RepositoryId::new(1L),
             actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
@@ -76,8 +75,7 @@ async test "snapshot creation records immediate completion and concurrency cance
             source,
             definition: @workflow.parse(source),
             context: None,
-            origin: Initial(Manual),
-          },
+          }),
           now=1234L,
         )
         assert_true(run.state is Completed)
@@ -98,7 +96,7 @@ async test "snapshot creation records immediate completion and concurrency cance
         let definition = @workflow.parse(source)
         let prior = insert_run_snapshot(
           tx,
-          {
+          Initial(Manual, {
             repository_id: @domain.RepositoryId::new(1L),
             actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
@@ -109,14 +107,13 @@ async test "snapshot creation records immediate completion and concurrency cance
             source,
             definition,
             context: None,
-            origin: Initial(Manual),
-          },
+          }),
           now=2000L,
         )
         ignore(
           insert_run_snapshot(
             tx,
-            {
+            Initial(Manual, {
               repository_id: @domain.RepositoryId::new(1L),
               actor_id: @domain.UserId::new(1L),
               workflow_path: ".github/workflows/build.yml",
@@ -127,8 +124,7 @@ async test "snapshot creation records immediate completion and concurrency cance
               source,
               definition,
               context: None,
-              origin: Initial(Manual),
-            },
+            }),
             now=3602000L,
           ),
         )
@@ -165,7 +161,7 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
         let definition = @workflow.parse(source)
         let legacy = insert_run_snapshot(
           tx,
-          {
+          Initial(Manual, {
             repository_id: @domain.RepositoryId::new(1L),
             actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
@@ -176,14 +172,13 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
             source,
             definition,
             context: None,
-            origin: Initial(Manual),
-          },
+          }),
           now=1000L,
         )
         cancel_run_in_transaction(tx, legacy.id, now=Some(2000L))
         let active = insert_run_snapshot(
           tx,
-          {
+          Initial(Manual, {
             repository_id: @domain.RepositoryId::new(1L),
             actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
@@ -194,8 +189,7 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
             source,
             definition,
             context: None,
-            origin: Initial(Manual),
-          },
+          }),
           now=1000L,
         )
         (legacy, active)

@@ -116,7 +116,7 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
           publication=if body.draft.unwrap_or(true) {
             Draft
           } else {
-            Publish(body.latest.unwrap_or(true))
+            Publish(if body.latest.unwrap_or(true) { Latest } else { Unpinned })
           },
           prerelease=body.prerelease.unwrap_or(false),
         ),
@@ -134,7 +134,13 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
         service.edit(
           access,
           @common.resource_id(req, "release"),
-          publication=Publish(body.latest.unwrap_or(true)),
+          publication=Publish(
+            if body.latest.unwrap_or(true) {
+              Latest
+            } else {
+              Unpinned
+            },
+          ),
         ),
       )
     }),

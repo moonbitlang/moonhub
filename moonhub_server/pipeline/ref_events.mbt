@@ -264,29 +264,32 @@ pub async fn run_next_ref_event(
               pool.with_client(client => {
                 client.with_transaction(tx => {
                   ignore(
-                    insert_run_snapshot(tx, {
-                      repository_id: scope.id,
-                      actor_id: actor.id,
-                      workflow_path: path,
-                      workflow_name: if definition.name.is_empty() {
-                        path
-                      } else {
-                        definition.name
-                      },
-                      branch,
-                      sha,
-                      pin,
-                      source,
-                      definition,
-                      context: Some(context),
-                      origin: Initial(
+                    insert_run_snapshot(
+                      tx,
+                      Initial(
                         if release_tag is Some(_) {
                           Release(id)
                         } else {
                           Push(id)
                         },
+                        {
+                          repository_id: scope.id,
+                          actor_id: actor.id,
+                          workflow_path: path,
+                          workflow_name: if definition.name.is_empty() {
+                            path
+                          } else {
+                            definition.name
+                          },
+                          branch,
+                          sha,
+                          pin,
+                          source,
+                          definition,
+                          context: Some(context),
+                        },
                       ),
-                    }),
+                    ),
                   )
                 })
               })

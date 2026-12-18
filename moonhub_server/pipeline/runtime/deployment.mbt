@@ -11,10 +11,10 @@ async fn snapshot_deployments(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
   run_id : RunId,
-  rerun_source : Int64,
+  rerun_source : RunId?,
 ) -> Unit {
   let snapshots : Map[String, DeploymentSnapshot] = Map([])
-  let data = if rerun_source != 0L {
+  let data = if rerun_source is Some(rerun_source) {
     tx
     .query_opt(
       "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=?",

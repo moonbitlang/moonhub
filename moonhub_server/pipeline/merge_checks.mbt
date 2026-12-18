@@ -228,23 +228,25 @@ async fn try_create_merge_check_run(
             return false
           }
           ignore(
-            insert_run_snapshot(tx, {
-              repository_id: scope.id,
-              actor_id: actor.id,
-              workflow_path,
-              workflow_name: if definition.name.is_empty() {
-                workflow_path
-              } else {
-                definition.name
-              },
-              branch: mr.source,
-              sha,
-              pin,
-              source,
-              definition,
-              context: Some(context),
-              origin: Initial(MergeCheck(check_id)),
-            }),
+            insert_run_snapshot(
+              tx,
+              Initial(MergeCheck(check_id), {
+                repository_id: scope.id,
+                actor_id: actor.id,
+                workflow_path,
+                workflow_name: if definition.name.is_empty() {
+                  workflow_path
+                } else {
+                  definition.name
+                },
+                branch: mr.source,
+                sha,
+                pin,
+                source,
+                definition,
+                context: Some(context),
+              }),
+            ),
           )
           true
         })
@@ -520,7 +522,7 @@ async fn require_rerunnable_merge_check(
   repository_id : @domain.RepositoryId,
   check_id : Int64,
   previous_number : Int64,
-  failed_only : Bool,
+  selection : @runtime.RerunSelection,
   from_merge_request~ : Bool = false,
 ) -> Int64 {
   let query =
@@ -564,7 +566,7 @@ async fn require_rerunnable_merge_check(
       message="A newer attempt of this check is queued or running. Wait for it to finish, then retry.",
     )
   }
-  guard !(failed_only || from_merge_request) ||
+  guard !(selection is FailedJobs || from_merge_request) ||
     (row.get_name("run_number") : Int64) == previous_number else {
     raise @domain.BadRequest(
       message=if from_merge_request {

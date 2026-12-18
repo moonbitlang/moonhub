@@ -132,7 +132,7 @@ async test "edit and publish leave the original draft and source ref after a con
           title="Updated",
           body="New notes",
           target~,
-          publication=Publish(false),
+          publication=Publish(Unpinned),
         ),
       )
     catch {
@@ -163,7 +163,7 @@ async test "edit and publish leave the original draft and source ref after a con
       title="Updated",
       body="New notes",
       target~,
-      publication=Publish(true),
+      publication=Publish(Latest),
     )
     assert_false(published.draft)
     assert_eq(published.title, "Updated")
@@ -209,7 +209,7 @@ async test "a non-commit tag rejects publication without leaving a tag intent" {
           scoped,
           draft.id,
           title="Edited",
-          publication=Publish(false),
+          publication=Publish(Unpinned),
         ),
       )
     catch {
@@ -258,7 +258,7 @@ async test "failed publication rolls back a newly created tag" {
           blocked,
           before.id,
           title="Updated",
-          publication=Publish(false),
+          publication=Publish(Unpinned),
         ),
       )
     catch {

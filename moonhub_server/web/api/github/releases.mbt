@@ -375,7 +375,7 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
         publication=if create.draft {
           Draft
         } else {
-          Publish(create.make_latest)
+          Publish(if create.make_latest { Latest } else { Unpinned })
         },
         prerelease=create.prerelease,
       )
@@ -435,7 +435,7 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
               body?=edit.body,
               target?=edit.target_commitish,
               publication=if edit.draft == Some(false) || edit.make_latest {
-                Publish(edit.make_latest)
+                Publish(if edit.make_latest { Latest } else { Unpinned })
               } else if edit.draft == Some(true) {
                 RequireDraft
               } else {

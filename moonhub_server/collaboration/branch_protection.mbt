@@ -27,37 +27,31 @@ pub async fn save_branch_rule(
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   require_branch_rule_manager(pool, actor, scope)
-  let protect = mutation is Protect(_)
-  let { approvals, checks, allow_self_approval, merge_queue, } = match
-    mutation {
-    Protect(rule) => rule
-    Remove =>
-      {
-        approvals: 0L,
-        checks: [],
-        allow_self_approval: false,
-        merge_queue: Clear,
-      }
-  }
+  let checks = if mutation is Protect(rule) { rule.checks } else { [] }
   guard !@gitops.is_merge_queue_branch(branch) &&
     !branch.is_empty() &&
     branch.length() <= 200 &&
-    !branch.contains_char('\u{0}') &&
-    (approvals == 0L || approvals == 1L) else {
+    !branch.contains_char('\u{0}') else {
     raise @domain.BadRequest(message="invalid branch protection rule")
   }
-  let queue = merge_queue.apply(None).unwrap_or(default_merge_queue_policy())
-  guard queue.build_concurrency >= 1L &&
-    queue.build_concurrency <= 100L &&
-    queue.timeout_minutes >= 1L &&
-    queue.timeout_minutes <= 1440L &&
-    queue.minimum_batch >= 1L &&
-    queue.minimum_batch <= queue.maximum_batch &&
-    queue.maximum_batch <= 100L &&
-    queue.batch_wait_minutes >= 1L &&
-    queue.batch_wait_minutes <= 1440L &&
-    ["merge", "squash", "rebase"].contains(queue.merge_method) else {
-    raise @domain.BadRequest(message="invalid merge queue settings")
+  if mutation is Protect(rule) {
+    guard rule.approvals == 0L || rule.approvals == 1L else {
+      raise @domain.BadRequest(message="invalid branch protection rule")
+    }
+  }
+  if mutation is Protect({ merge_queue: Set(queue), .. }) {
+    guard queue.build_concurrency >= 1L &&
+      queue.build_concurrency <= 100L &&
+      queue.timeout_minutes >= 1L &&
+      queue.timeout_minutes <= 1440L &&
+      queue.minimum_batch >= 1L &&
+      queue.minimum_batch <= queue.maximum_batch &&
+      queue.maximum_batch <= 100L &&
+      queue.batch_wait_minutes >= 1L &&
+      queue.batch_wait_minutes <= 1440L &&
+      ["merge", "squash", "rebase"].contains(queue.merge_method) else {
+      raise @domain.BadRequest(message="invalid merge queue settings")
+    }
   }
   let (code, _) = @gitops.merge_git_command(git_dir, [
     "check-ref-format",
@@ -121,24 +115,23 @@ pub async fn save_branch_rule(
             None
           }
         })
-      let merge_queue = if protect {
-        merge_queue.apply(previous_queue)
+      let merge_queue = if mutation is Protect(rule) {
+        rule.merge_queue.apply(previous_queue)
       } else {
         None
       }
-      let queue = merge_queue.unwrap_or(default_merge_queue_policy())
       let previous = required_result_strings(tx.reader(), scope.id, branch)
-      let required = if protect { checks } else { [] }
-      let changed = previous.length() != required.length() ||
-        previous.iter().any(path => !required.contains(path))
-      if protect {
+      let changed = previous.length() != checks.length() ||
+        previous.iter().any(path => !checks.contains(path))
+      if mutation is Protect(rule) {
+        let queue = merge_queue.unwrap_or(default_merge_queue_policy())
         let _ = tx.execute(
           "INSERT INTO branch_rule (repository_id, branch, required_approvals, allow_self_approval, merge_queue, queue_build_concurrency, queue_timeout_minutes, queue_merge_method, queue_minimum_batch, queue_maximum_batch, queue_batch_wait_minutes, queue_only_passing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repository_id, branch) DO UPDATE SET required_approvals = excluded.required_approvals, allow_self_approval = excluded.allow_self_approval, merge_queue = excluded.merge_queue, queue_build_concurrency = excluded.queue_build_concurrency, queue_timeout_minutes = excluded.queue_timeout_minutes, queue_merge_method = excluded.queue_merge_method, queue_minimum_batch = excluded.queue_minimum_batch, queue_maximum_batch = excluded.queue_maximum_batch, queue_batch_wait_minutes = excluded.queue_batch_wait_minutes, queue_only_passing = excluded.queue_only_passing",
           params=[
             scope.id,
             branch,
-            approvals,
-            allow_self_approval,
+            rule.approvals,
+            rule.allow_self_approval,
             merge_queue is Some(_),
             queue.build_concurrency,
             queue.timeout_minutes,
@@ -161,22 +154,20 @@ pub async fn save_branch_rule(
           params=[scope.id, branch],
         ),
       )
-      if protect {
-        for (path, kind, name) in selected {
+      for (path, kind, name) in selected {
+        ignore(
+          tx.execute(
+            "INSERT INTO branch_required_check(repository_id,branch,workflow_path,whole_workflow) VALUES(?,?,?,?) ON CONFLICT(repository_id,branch,workflow_path) DO UPDATE SET whole_workflow=MAX(branch_required_check.whole_workflow,excluded.whole_workflow)",
+            params=[scope.id, branch, path, kind.is_empty()],
+          ),
+        )
+        if !kind.is_empty() {
           ignore(
             tx.execute(
-              "INSERT INTO branch_required_check(repository_id,branch,workflow_path,whole_workflow) VALUES(?,?,?,?) ON CONFLICT(repository_id,branch,workflow_path) DO UPDATE SET whole_workflow=MAX(branch_required_check.whole_workflow,excluded.whole_workflow)",
-              params=[scope.id, branch, path, kind.is_empty()],
+              "INSERT INTO branch_required_result(repository_id,branch,workflow_path,kind,name) VALUES(?,?,?,?,?)",
+              params=[scope.id, branch, path, kind, name],
             ),
           )
-          if !kind.is_empty() {
-            ignore(
-              tx.execute(
-                "INSERT INTO branch_required_result(repository_id,branch,workflow_path,kind,name) VALUES(?,?,?,?,?)",
-                params=[scope.id, branch, path, kind, name],
-              ),
-            )
-          }
         }
       }
       ignore(
@@ -197,19 +188,18 @@ pub async fn save_branch_rule(
       if previous_queue != merge_queue || (previous_queue is Some(_) && changed) {
         invalidate_queue_groups(tx, scope.id, branch)
       }
+      let (kind, detail) = match mutation {
+        Protect(rule) =>
+          (
+            "branch_protected",
+            "\{branch}; required approvals: \{rule.approvals}; allow self approval: \{rule.allow_self_approval}; merge queue: \{merge_queue is Some(_)}; checks: " +
+            checks.join(", "),
+          )
+        Remove => ("branch_unprotected", branch)
+      }
       let _ = tx.execute(
         "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, ?, ?)",
-        params=[
-          scope.id,
-          actor.id,
-          if protect {
-            "branch_protected"
-          } else {
-            "branch_unprotected"
-          },
-          "\{branch}; required approvals: \{approvals}; allow self approval: \{allow_self_approval}; merge queue: \{merge_queue is Some(_)}; checks: " +
-          checks.join(", "),
-        ],
+        params=[scope.id, actor.id, kind, detail],
       )
     })
   })

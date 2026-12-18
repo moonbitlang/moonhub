@@ -162,7 +162,7 @@ async test "reusable callee inputs permissions outputs and source survive branch
       actor,
       protocol_repo,
       run.number,
-      failed_only=true,
+      selection=FailedJobs,
     )
     assert_eq(
       @runtime.list_jobs(pool, actor, protocol_repo, again.number)[0].reused_from,
@@ -250,7 +250,7 @@ async test "failed-only reusable reruns preserve inputs shared by reused and ret
         actor,
         protocol_repo,
         run.number,
-        failed_only=true,
+        selection=FailedJobs,
       )
       let jobs = @runtime.list_jobs(pool, actor, protocol_repo, again.number)
       assert_eq(

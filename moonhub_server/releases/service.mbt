@@ -315,16 +315,22 @@ async fn release_commit(
 }
 
 ///|
+pub(all) enum ReleasePlacement {
+  Latest
+  Unpinned
+}
+
+///|
 pub(all) enum ReleaseCreation {
   Draft
-  Publish(Bool)
+  Publish(ReleasePlacement)
 }
 
 ///|
 pub(all) enum ReleaseEdit {
   Preserve
   RequireDraft
-  Publish(Bool)
+  Publish(ReleasePlacement)
 }
 
 ///|
@@ -397,8 +403,8 @@ pub async fn Service::create(
       id
     },
   )
-  if publication is Publish(latest) {
-    self.publish(access, id, latest~)
+  if publication is Publish(placement) {
+    self.publish(access, id, placement~)
   } else {
     self.get(access, id)
   }
@@ -464,8 +470,8 @@ pub async fn Service::edit(
           _ => ()
         }
       })
-      if publication is Publish(latest) {
-        self.publish_locked(access, scope, dir, next, pin, latest)
+      if publication is Publish(placement) {
+        self.publish_locked(access, scope, dir, next, pin, placement)
       } else {
         ignore(self.authorize(access, true))
         self.pool.with_client(c => {
@@ -499,7 +505,7 @@ pub async fn Service::publish(
   self : Service,
   access : Access,
   id : Int64,
-  latest~ : Bool = true,
+  placement~ : ReleasePlacement = Latest,
 ) -> Release {
   ignore(self.authorize(access, true))
   let actor = access.actor.unwrap()
@@ -515,7 +521,7 @@ pub async fn Service::publish(
         dir,
         self.get(access, id),
         None,
-        latest,
+        placement,
       )
     },
   )
@@ -532,7 +538,7 @@ async fn Service::publish_locked(
   dir : String,
   release : Release,
   pin : String?,
-  latest : Bool,
+  placement : ReleasePlacement,
 ) -> Unit {
   let actor = access.actor.unwrap()
   let id = release.id
@@ -659,7 +665,7 @@ async fn Service::publish_locked(
         1 else {
         raise Conflict("release changed before publication")
       }
-      if latest && !release.prerelease {
+      if placement is Latest && !release.prerelease {
         ignore(
           tx.execute(
             "INSERT INTO repository_release_latest(repository_id,release_id) SELECT repository_id,id FROM repository_release WHERE id=? ON CONFLICT(repository_id) DO UPDATE SET release_id=excluded.release_id",

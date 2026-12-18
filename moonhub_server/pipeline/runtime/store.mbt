@@ -19,6 +19,7 @@ pub struct Run {
   public_id : @ids.PublicRunId
   run_attempt : @ids.RunAttempt
   priv workflow_run_number : Int64?
+  merge_check_id : Int64?
   repository_id : @domain.RepositoryId
   number : Int64
   requested_by_user_id : @domain.UserId
@@ -128,6 +129,7 @@ fn Run::from_row(row : @database.DbRow) -> Run raise {
     ),
     run_attempt: row.get_name("run_attempt"),
     workflow_run_number: row.get_name("workflow_run_number"),
+    merge_check_id: row.get_name("merge_check_id"),
     repository_id: row.get_name("repository_id"),
     number: row.get_name("number"),
     requested_by_user_id: row.get_name("requested_by_user_id"),

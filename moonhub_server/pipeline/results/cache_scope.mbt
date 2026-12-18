@@ -5,10 +5,9 @@ let maximum_cache_bytes : Int64 = 536870912L
 pub async fn snapshot_cache_scope(
   tx : @database.DbTransaction,
   run : @runtime.Run,
-  check : Int64,
-  source~ : Int64 = 0L,
+  source~ : @runtime.RunId?,
 ) -> Unit {
-  if source != 0L {
+  if source is Some(source) {
     ignore(
       tx.execute(
         "INSERT INTO pipeline_cache_scope(run_id,scope,base_scope,default_scope) SELECT ?,scope,base_scope,default_scope FROM pipeline_cache_scope WHERE run_id=?",
@@ -29,7 +28,7 @@ pub async fn snapshot_cache_scope(
   } else {
     "refs/heads/" + default_branch
   }
-  let (scope, base) = if check != 0L {
+  let (scope, base) = if run.merge_check_id is Some(check) {
     let mr = tx.query_one(
       "SELECT merge_request_id FROM merge_check WHERE id=?",
       params=[check],

@@ -257,11 +257,6 @@ pub struct JobRun {
 }
 pub fn JobRun::to_repr(Self) -> @debug.Repr
 
-pub(all) enum JobSelection {
-  AllJobs
-  FailedJobs
-}
-
 pub struct LiveAttempt {
   id : @ids.Id[@ids.AttemptTag]
   run_id : @ids.Id[@ids.RunTag]
@@ -368,11 +363,18 @@ pub enum RerunEnvironmentChange {
   SavedUnavailable
 }
 
-pub(all) struct RerunRequest {
-  source_run : @ids.Id[@ids.RunTag]
-  check : Int64?
-  jobs : JobSelection
-  runner : RunnerSelection
+pub struct RerunRequest {
+  actor_id : @ids.Id[@ids.UserTag]
+  pin : String
+  previous : Run
+  selection : RerunSelection
+}
+pub fn RerunRequest::new(@ids.Id[@ids.UserTag], String, Run, RerunSelection) -> Self raise
+
+pub(all) enum RerunSelection {
+  AllJobs
+  FailedJobs
+  AllJobsOnSavedRunner
 }
 
 #derive(@debug.Debug)
@@ -380,6 +382,7 @@ pub struct Run {
   id : @ids.Id[@ids.RunTag]
   public_id : @ids.Id[@ids.PublicRunTag]
   run_attempt : @ids.Id[@ids.RunAttemptTag]
+  merge_check_id : Int64?
   repository_id : @ids.Id[@ids.RepositoryTag]
   number : Int64
   requested_by_user_id : @ids.Id[@ids.UserTag]
@@ -414,24 +417,11 @@ pub struct RunDisplay {
   jobs : Array[JobDisplay]
 }
 
-pub(all) enum RunOrigin {
-  Initial(RunTrigger)
+pub(all) enum RunSnapshotRequest {
+  Initial(RunTrigger, SnapshotData)
   Rerun(RerunRequest)
 }
-
-pub(all) struct RunSnapshotRequest {
-  repository_id : @ids.Id[@ids.RepositoryTag]
-  actor_id : @ids.Id[@ids.UserTag]
-  workflow_path : String
-  workflow_name : String
-  branch : String
-  sha : String
-  pin : String
-  source : String
-  definition : @workflow.Workflow
-  context : @v1.RunContext?
-  origin : RunOrigin
-}
+pub fn RunSnapshotRequest::source_run(Self) -> @ids.Id[@ids.RunTag]?
 
 #derive(Eq, @debug.Debug)
 pub enum RunState {
@@ -473,9 +463,17 @@ pub struct RunnerGroup {
   repositories : Array[String]
 }
 
-pub(all) enum RunnerSelection {
-  CurrentRunner
-  SavedRunner
+pub(all) struct SnapshotData {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  actor_id : @ids.Id[@ids.UserTag]
+  workflow_path : String
+  workflow_name : String
+  branch : String
+  sha : String
+  pin : String
+  source : String
+  definition : @workflow.Workflow
+  context : @v1.RunContext?
 }
 
 #derive(@debug.Debug, @json.ToJson)

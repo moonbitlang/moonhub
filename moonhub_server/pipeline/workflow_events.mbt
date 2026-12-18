@@ -296,23 +296,25 @@ pub async fn run_next_workflow_event(
             pool.with_client(c => {
               c.with_transaction(tx => {
                 ignore(
-                  insert_run_snapshot(tx, {
-                    repository_id: scope.id,
-                    actor_id: actor.id,
-                    workflow_path: path,
-                    workflow_name: if definition.name.is_empty() {
-                      path
-                    } else {
-                      definition.name
-                    },
-                    branch,
-                    sha,
-                    pin: run_pin,
-                    source,
-                    definition,
-                    context: Some(context),
-                    origin: Initial(WorkflowEvent(id)),
-                  }),
+                  insert_run_snapshot(
+                    tx,
+                    Initial(WorkflowEvent(id), {
+                      repository_id: scope.id,
+                      actor_id: actor.id,
+                      workflow_path: path,
+                      workflow_name: if definition.name.is_empty() {
+                        path
+                      } else {
+                        definition.name
+                      },
+                      branch,
+                      sha,
+                      pin: run_pin,
+                      source,
+                      definition,
+                      context: Some(context),
+                    }),
+                  ),
                 )
               })
             })

@@ -651,8 +651,19 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       actor,
       scope.repo,
       number,
-      failed_only=form.get("failed_only") == Some("true"),
-      use_saved_runner=form.get("use_saved_runner") == Some("true"),
+      selection=match
+        (
+          form.get("failed_only") == Some("true"),
+          form.get("use_saved_runner") == Some("true"),
+        ) {
+        (true, true) =>
+          raise @domain.BadRequest(
+            message="Using a saved runner image requires a full merge request check rerun.",
+          )
+        (true, false) => FailedJobs
+        (false, true) => AllJobsOnSavedRunner
+        (false, false) => AllJobs
+      },
     ) catch {
       @domain.BadRequest(message~) => {
         send_run_detail(
@@ -697,7 +708,11 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
         scope.repo,
         number,
         expected_mr=Some(mr_number),
-        use_saved_runner=form.get("use_saved_runner") == Some("true"),
+        selection=if form.get("use_saved_runner") == Some("true") {
+          AllJobsOnSavedRunner
+        } else {
+          AllJobs
+        },
       ),
     ) catch {
       @domain.BadRequest(message~) => {
