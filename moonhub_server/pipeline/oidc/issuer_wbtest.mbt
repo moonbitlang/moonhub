@@ -38,10 +38,15 @@ async test "OIDC configuration rejects non-RSA weak keys insecure issuers and pr
     }
     @test_support.create_oidc_config(path, "https://issuer.example")
     let original = @fs.read_file(path).text()
-    for field in ["issuer", "private_key", "audiences", "previous_keys"] {
+    for
+      field in [
+        "issuer", "private_key", "audiences", "previous_keys", "allow_http", "input",
+      ] {
       let json = @json.parse(original)
       guard json is Object(fields) else { fail("invalid config") }
       fields[field] = match field {
+        "allow_http" => true
+        "input" => "forged"
         "issuer" => "https://issuer.example/"
         "private_key" => "broken private key"
         "audiences" => ["", "sts.amazonaws.com"]

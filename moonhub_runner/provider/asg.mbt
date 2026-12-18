@@ -1259,7 +1259,7 @@ async fn validate_cloud_configuration(
     "--query",
     "LaunchTemplateVersions[].{image:LaunchTemplateData.ImageId,tokens:LaunchTemplateData.MetadataOptions.HttpTokens,hop:LaunchTemplateData.MetadataOptions.HttpPutResponseHopLimit,disks:LaunchTemplateData.BlockDeviceMappings[].Ebs,disk_devices:LaunchTemplateData.BlockDeviceMappings[].DeviceName,instance_type:LaunchTemplateData.InstanceType,placement:LaunchTemplateData.Placement,market:LaunchTemplateData.InstanceMarketOptions.MarketType}",
   ])
-  let templates : Array[WorkerTemplate] = @json.from_json(templates)
+  let templates = WorkerTemplate::decode_all(templates)
   guard templates.length() == 1 &&
     templates[0].tokens == Some("required") &&
     templates[0].hop == Some(1) else {
@@ -1270,7 +1270,7 @@ async fn validate_cloud_configuration(
   guard templates[0].disks is Some(disks) &&
     !disks.is_empty() &&
     disks.all(disk => {
-      disk is { "DeleteOnTermination": true, "Encrypted": true, .. }
+      disk.delete_on_termination == Some(true) && disk.encrypted == Some(true)
     }) else {
     raise InvalidConfiguration(
       "ASG VM launch templates require explicit encrypted, disposable EBS mappings.",
@@ -1292,12 +1292,12 @@ async fn validate_cloud_configuration(
   if options.base.macos_vm {
     guard images[0].architecture == "arm64_mac" &&
       templates[0].instance_type == Some(instance_type) &&
-      templates[0].market.unwrap_or(Json::null()) == Json::null() &&
+      templates[0].market is None &&
       templates[0].disk_devices is Some(devices) &&
       images[0].root_device is Some(root_device) &&
       devices.contains(root_device) &&
       templates[0].placement
-      is Some({ "Tenancy": "host", "HostResourceGroupArn": String(group), .. }) &&
+      is Some({ tenancy: Some("host"), host_group: Some(group), }) &&
       group.has_prefix("arn:") &&
       group.contains(":resource-groups:" + options.region + ":") else {
       raise InvalidConfiguration(
@@ -1374,16 +1374,30 @@ pub async fn run_bootstrap_worker(
 }
 
 ///|
+#derive(FromJson(fields(delete_on_termination(rename="DeleteOnTermination"), encrypted(rename="Encrypted"))))
+priv struct WorkerDisk {
+  delete_on_termination : Bool?
+  encrypted : Bool?
+}
+
+///|
+#derive(FromJson(fields(tenancy(rename="Tenancy"), host_group(rename="HostResourceGroupArn"))))
+priv struct WorkerPlacement {
+  tenancy : String?
+  host_group : String?
+}
+
+///|
 #derive(FromJson)
 priv struct WorkerTemplate {
   image : String
   tokens : String?
   hop : Int32?
-  disks : Array[Json]?
+  disks : Array[WorkerDisk]?
   disk_devices : Array[String]?
   instance_type : String?
-  placement : Json?
-  market : Json?
+  placement : WorkerPlacement?
+  market : String?
 }
 
 ///|
@@ -1446,4 +1460,26 @@ impl @json.FromJson for WorkerImage with fn from_json(json, path) {
         Some(@json.from_json(value, path=path.add_key("root_device")))
     },
   }
+}
+
+///|
+// AWS query projections include explicit nulls for missing optional values.
+// Keep null distinct from a malformed non-null value.
+fn WorkerTemplate::decode_all(value : Json) -> Array[WorkerTemplate] raise {
+  if value is Array(items) {
+    for item in items {
+      if item is Object(fields) {
+        for
+          key in [
+            "tokens", "hop", "disks", "disk_devices", "instance_type", "placement",
+            "market",
+          ] {
+          if fields.get(key) is Some(Null) {
+            fields.remove(key)
+          }
+        }
+      }
+    }
+  }
+  @json.from_json(value)
 }

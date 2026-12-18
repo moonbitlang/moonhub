@@ -1,11 +1,19 @@
 ///|
-#derive(ToJson, FromJson)
-priv struct SigningConfig {
+#derive(FromJson)
+priv struct IssuerConfig {
   issuer : String
   private_key : String
   previous_keys : Array[PublicKey]?
   audiences : Array[String]?
-  allow_http : Bool?
+}
+
+///|
+#derive(ToJson)
+priv struct SigningRequest {
+  issuer : String
+  private_key : String
+  previous_keys : Array[PublicKey]?
+  allow_http : Bool
   input : String?
 }
 
@@ -62,7 +70,7 @@ priv struct JwtHeader {
 // Private material stays in the coordinator process. Node's standard crypto
 // implementation receives it through stdin, never argv, env, logs or a job plan.
 pub struct OidcIssuer {
-  priv config : SigningConfig
+  priv config : SigningRequest
   priv node : String
   priv kid : String
   priv issuer : String
@@ -105,7 +113,7 @@ let oidc_crypto_program : String =
   #|} catch { process.stderr.write('Invalid OIDC signing configuration'); process.exitCode = 1; }
 
 ///|
-async fn oidc_crypto(node : String, config : SigningConfig) -> Json {
+async fn oidc_crypto(node : String, config : SigningRequest) -> Json {
   @async.with_timeout(10000, () => {
     @async.with_task_group(group => {
       let (input, writer) = @process.write_to_process()
@@ -140,19 +148,21 @@ pub async fn OidcIssuer::load(
   }
   let config = @json.parse(bytes.text())
   guard config is Object(fields) &&
-    fields.get("issuer") is Some(String(issuer)) &&
-    fields.get("private_key") is Some(String(_)) &&
     fields
     .keys()
     .all(key => {
       ["issuer", "private_key", "previous_keys", "audiences"].contains(key)
-    }) &&
-    issuer.length() <= 320 else {
+    }) else {
     raise @domain.BadRequest(message="invalid OIDC signing configuration")
   }
-  let audiences : Array[String] = @json.from_json(
-    fields.get("audiences").unwrap_or(["sts.amazonaws.com"]),
-  )
+  let disk : IssuerConfig = @json.from_json(config) catch {
+    _ => raise @domain.BadRequest(message="invalid OIDC signing configuration")
+  }
+  let issuer = disk.issuer
+  guard issuer.length() <= 320 else {
+    raise @domain.BadRequest(message="invalid OIDC signing configuration")
+  }
+  let audiences = disk.audiences.unwrap_or(["sts.amazonaws.com"])
   guard !audiences.is_empty() &&
     audiences.length() <= 16 &&
     audiences.all(aud => {
@@ -172,10 +182,13 @@ pub async fn OidcIssuer::load(
       }
     }
   }
-  let signing : SigningConfig = @json.from_json(config) catch {
-    _ => raise @domain.BadRequest(message="invalid OIDC signing configuration")
+  let config : SigningRequest = {
+    issuer,
+    private_key: disk.private_key,
+    previous_keys: disk.previous_keys,
+    allow_http,
+    input: None,
   }
-  let config = { ..signing, allow_http: Some(allow_http), }
   let public : SigningKeys = @json.from_json(oidc_crypto(node, config)) catch {
     _ => raise @domain.BadRequest(message="invalid OIDC signing configuration")
   }
