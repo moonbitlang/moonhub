@@ -47,8 +47,12 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
         repo.git_dir(root),
         actor,
         "master",
-        true,
-        0L,
+        Protect({
+          approvals: 0L,
+          checks: [],
+          allow_self_approval: false,
+          merge_queue: Clear,
+        }),
       )
       for prefix in ["/-/api/v1"] {
         @async.with_task_group(group => {

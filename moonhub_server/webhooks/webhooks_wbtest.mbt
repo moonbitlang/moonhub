@@ -409,8 +409,7 @@ async test "MR discussion reviews merge pushes and pipeline completion emit tran
       admin,
       mr,
       mr.version,
-      "approved",
-      "Reviewed",
+      Approve("Reviewed"),
     )
     assert_eq(deliveries(pool, actor, repo, id)[0].kind, "review")
     let prepared = @collaboration.prepare_anchored_merge_discussion(

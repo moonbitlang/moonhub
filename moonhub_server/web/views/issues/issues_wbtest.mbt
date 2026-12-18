@@ -275,17 +275,14 @@ async test "issue discussion pagination excludes creation activity before counti
     })
     let base = "/alice/demo/issues/\{number}"
     for i = 1; i <= 51; i = i + 1 {
-      @collaboration.mutate_issue(
-        pool,
-        scope,
-        actor,
-        issue,
-        issue.edit_version,
-        "comment",
-        "",
-        "",
-        0L,
-        "Discussion entry \{i}.",
+      ignore(
+        @collaboration.mutate_issue(
+          pool,
+          scope,
+          actor,
+          issue.number,
+          Comment(CommentBody("Discussion entry \{i}.")),
+        ),
       )
       if i == 50 {
         let (response, html) = @web_testkit.http_get_path_with_cookie(

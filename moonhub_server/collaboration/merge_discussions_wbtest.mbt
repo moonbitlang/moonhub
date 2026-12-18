@@ -20,9 +20,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
         ),
       )
     })
-    submit_merge_review(
-      pool, admin, mr, 1L, "changes_requested", "Please fix this",
-    )
+    submit_merge_review(pool, admin, mr, 1L, RequestChanges("Please fix this"))
     let discussion = list_merge_discussions(pool, scope, alice, mr, 1L)[0]
     assert_eq(discussion.id, discussion.root.id)
     assert_eq(discussion.state_version, 1L)
@@ -38,8 +36,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
         bob,
         mr,
         discussion.id,
-        1L,
-        true,
+        Resolve(1L),
       )
     catch {
       @domain.Forbidden(_) => ()
@@ -86,8 +83,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       admin,
       mr,
       discussion.id,
-      1L,
-      true,
+      Resolve(1L),
     )
     let resolved = merge_discussion(pool, scope, alice, mr, discussion.id)
     assert_true(resolved.resolved)
@@ -108,8 +104,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
         alice,
         mr,
         discussion.id,
-        1L,
-        false,
+        Reopen(1L),
       )
     catch {
       @domain.StaleVersion(_) => ()
@@ -123,8 +118,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       alice,
       mr,
       discussion.id,
-      2L,
-      true,
+      Resolve(2L),
     )
     assert_eq(
       merge_discussion(pool, scope, alice, mr, discussion.id).state_version,
@@ -149,8 +143,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       alice,
       mr,
       discussion.id,
-      2L,
-      false,
+      Reopen(2L),
     )
     assert_eq(
       merge_discussion(pool, scope, alice, mr, discussion.id).state_version,
@@ -182,7 +175,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
     assert_eq(old.reply_count, 3L)
     assert_eq(latest.edit_version, mr.edit_version)
     // A deleted root remains a stable discussion; deleting replies preserves their place.
-    submit_merge_review(pool, alice, latest, 2L, "comment", "Root comment")
+    submit_merge_review(pool, alice, latest, 2L, Comment("Root comment"))
     let plain = list_merge_discussions(pool, scope, alice, latest, 1L)[0]
     let reply = reply_merge_discussion(
       pool,
@@ -229,8 +222,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       alice,
       closed,
       discussion.id,
-      3L,
-      true,
+      Resolve(3L),
     )
     assert_true(
       merge_discussion(pool, scope, alice, closed, discussion.id).resolved,
@@ -255,7 +247,7 @@ async test "discussions reject cross MR access invalid bodies and bound paginati
     let two = create_merge_request(
       pool, scope, dir, alice, "Two", "", "two", "master", false,
     )
-    submit_merge_review(pool, alice, one, 1L, "comment", "Start")
+    submit_merge_review(pool, alice, one, 1L, Comment("Start"))
     let id = list_merge_discussions(pool, scope, alice, one, 1L)[0].id
     try
       ignore(reply_merge_discussion(pool, scope, bob, one, id, "Denied"))
@@ -284,7 +276,7 @@ async test "discussions reject cross MR access invalid bodies and bound paginati
       _ => fail("cross MR reply accepted")
     }
     try
-      set_merge_discussion_resolved(pool, scope, alice, two, id, 1L, true)
+      set_merge_discussion_resolved(pool, scope, alice, two, id, Resolve(1L))
     catch {
       @domain.NotFound(_) => ()
       err => raise err
@@ -305,7 +297,7 @@ async test "discussions reject cross MR access invalid bodies and bound paginati
     assert_eq(second.replies[0].body, "Reply 50")
     assert_eq(second.replies[4].body, "Reply 54")
     for i in 0..<51 {
-      submit_merge_review(pool, alice, one, 1L, "comment", "Thread \{i}")
+      submit_merge_review(pool, alice, one, 1L, Comment("Thread \{i}"))
     }
     assert_eq(list_merge_discussions(pool, scope, alice, one, 1L).length(), 51)
     assert_eq(list_merge_discussions(pool, scope, alice, one, 2L).length(), 2)
@@ -340,13 +332,13 @@ async test "discussion notifications preserve exact targets across paging and de
     let mr = create_merge_request(
       pool, scope, dir, alice, "Targets", "", "targets", "master", false,
     )
-    submit_merge_review(pool, admin, mr, 1L, "comment", "Original root")
+    submit_merge_review(pool, admin, mr, 1L, Comment("Original root"))
     let id = list_merge_discussions(pool, scope, alice, mr, 1L)[0].id
     let root_event = inbox_items(pool, alice, "all", 1L)[0]
     assert_eq(root_event.discussion_id, Some(id))
     assert_eq(root_event.comment_id, Some(id))
     for _ in 0..<51 {
-      submit_merge_review(pool, alice, mr, 1L, "comment", "Newer root")
+      submit_merge_review(pool, alice, mr, 1L, Comment("Newer root"))
     }
     for i in 0..<51 {
       ignore(reply_merge_discussion(pool, scope, admin, mr, id, "Reply \{i}"))
@@ -372,7 +364,7 @@ async test "discussion notifications preserve exact targets across paging and de
       2L,
     )
     set_merge_comment_deleted(pool, scope, admin, mr, comment, 1L, false)
-    set_merge_discussion_resolved(pool, scope, admin, mr, id, 1L, true)
+    set_merge_discussion_resolved(pool, scope, admin, mr, id, Resolve(1L))
     let state = inbox_items(pool, alice, "all", 1L)[0]
     assert_eq(state.kind, "discussion_resolved")
     assert_eq(state.discussion_id, Some(id))

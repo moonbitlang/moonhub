@@ -104,9 +104,12 @@ async fn with_merge_check_fixture(
         dir,
         actor,
         "master",
-        true,
-        0L,
-        checks=[".github/workflows/build.yml"],
+        Protect({
+          approvals: 0L,
+          checks: [".github/workflows/build.yml"],
+          allow_self_approval: false,
+          merge_queue: Clear,
+        }),
       )
     }
     let mr = @collaboration.create_merge_request(
@@ -351,9 +354,12 @@ async test "retargeting cancels old execution and rebuilds required checks with 
       dir,
       actor,
       "release",
-      true,
-      0L,
-      checks=[".github/workflows/build.yml"],
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/build.yml"],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
     poll_merge_checks(pool, root)
     let old_run = @runtime.list_runs(pool, actor, protocol_repo)[0]
@@ -441,9 +447,12 @@ async test "retargeting selects the new target required workflows and reports mi
       dir,
       actor,
       "release",
-      true,
-      0L,
-      checks=[".github/workflows/release.yml"],
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/release.yml"],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
     poll_merge_checks(pool, root)
     let coordinator = merge_check_provider(pool)
@@ -1371,9 +1380,12 @@ async test "MR draft close and policy changes fence queued checks immediately" {
       dir,
       actor,
       "master",
-      true,
-      0L,
-      checks=[".github/workflows/other.yml"],
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/other.yml"],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
     assert_true(
       coordinator.runtime.claim(provider_secret, claim_request()) is None,
@@ -1492,9 +1504,12 @@ async test "MR required workflows fail closed when config is absent and manager 
       dir,
       actor,
       "master",
-      true,
-      0L,
-      checks=[".github/workflows/missing.yml"],
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/missing.yml"],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
     poll_merge_checks(pool, root)
     assert_eq(@collaboration.merge_checks(pool, latest)[0].state, "error")
@@ -1686,9 +1701,12 @@ async test "oversized workflow records a preparation error without starving requ
       dir,
       actor,
       "master",
-      true,
-      0L,
-      checks=[".github/workflows/build.yml"],
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/build.yml"],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, actor, "review repro", "", "feature", "master", false,

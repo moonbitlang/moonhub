@@ -132,7 +132,7 @@ async test "edit and publish leave the original draft and source ref after a con
           title="Updated",
           body="New notes",
           target~,
-          draft=false,
+          publication=Publish(false),
         ),
       )
     catch {
@@ -163,8 +163,7 @@ async test "edit and publish leave the original draft and source ref after a con
       title="Updated",
       body="New notes",
       target~,
-      draft=false,
-      latest=true,
+      publication=Publish(true),
     )
     assert_false(published.draft)
     assert_eq(published.title, "Updated")
@@ -205,7 +204,14 @@ async test "a non-commit tag rejects publication without leaving a tag intent" {
       )
     })
     try
-      ignore(service.edit(scoped, draft.id, title="Edited", draft=false))
+      ignore(
+        service.edit(
+          scoped,
+          draft.id,
+          title="Edited",
+          publication=Publish(false),
+        ),
+      )
     catch {
       Conflict(message) => assert_true(message.contains("different commit"))
       err => raise err
@@ -247,7 +253,14 @@ async test "failed publication rolls back a newly created tag" {
     let base = @gitops.branch_sha(dir, "master")
     let before = service.create(blocked, "v1.0.0", base, "Original", "")
     try
-      ignore(service.edit(blocked, before.id, title="Updated", draft=false))
+      ignore(
+        service.edit(
+          blocked,
+          before.id,
+          title="Updated",
+          publication=Publish(false),
+        ),
+      )
     catch {
       @domain.Forbidden(_) => ()
       err => raise err

@@ -615,58 +615,79 @@ async fn write_merge_request_edit(
 }
 
 ///|
+pub(all) enum MergeReview {
+  Approve(String)
+  RequestChanges(String)
+  Withdraw(String)
+  Comment(String)
+}
+
+///|
 pub async fn submit_merge_review(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   version : Int64,
-  decision : String,
-  body : String,
+  review : MergeReview,
 ) -> Unit {
-  let allowed = pool.with_client(client => {
-    client.query_opt(
-      "SELECT u.id FROM \"user\" AS u JOIN repository AS r ON r.id = ? LEFT JOIN team_member AS tm ON tm.team_id = r.team_id AND tm.user_id = u.id WHERE u.id = ? AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin', 'member'))",
-      params=[mr.repository_id, actor.id],
-    )
-    is Some(_)
-  })
-  guard allowed else {
-    raise @domain.Forbidden(message="repository contributor access required")
-  }
-  guard body.length() <= 20000 else {
-    raise @domain.BadRequest(message="comment is too long")
-  }
-  guard version == mr.version else {
-    raise @domain.StaleVersion(
-      message="the branches changed; reload and review the current version",
-    )
-  }
-  if decision == "comment" {
-    guard !body.trim().is_empty() else {
-      raise @domain.BadRequest(message="comment cannot be empty")
-    }
-  } else {
-    require_mutable_merge(mr)
-    guard mr.status == "open" && !mr.draft else {
-      raise @domain.BadRequest(
-        message="only open, ready merge requests can be reviewed",
-      )
-    }
-    guard actor.id != mr.author_id ||
-      (decision == "approved" && merge_self_approval_allowed(pool, mr)) else {
-      raise @domain.Forbidden(
-        message="authors may only approve when self approval is enabled for the target branch",
-      )
-    }
-    guard decision == "approved" ||
-      decision == "changes_requested" ||
-      decision == "withdrawn" else {
-      raise @domain.BadRequest(message="invalid review decision")
-    }
+  let (decision, body) = match review {
+    Approve(text) => ("approved", text)
+    RequestChanges(text) => ("changes_requested", text)
+    Withdraw(text) => ("withdrawn", text)
+    Comment(text) => ("comment", text)
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
-      if decision != "comment" {
+      let allowed = tx.query_opt(
+          "SELECT u.id FROM \"user\" AS u JOIN repository AS r ON r.id = ? LEFT JOIN team_member AS tm ON tm.team_id = r.team_id AND tm.user_id = u.id WHERE u.id = ? AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin', 'member'))",
+          params=[mr.repository_id, actor.id],
+        )
+        is Some(_)
+      guard allowed else {
+        raise @domain.Forbidden(
+          message="repository contributor access required",
+        )
+      }
+      let mr = MergeRequest::from_row(
+        tx.query_one(
+          "\{merge_request_select} WHERE m.repository_id = ? AND m.id = ? FOR UPDATE OF m",
+          params=[mr.repository_id, mr.id],
+        ),
+      )
+      guard body.length() <= 20000 else {
+        raise @domain.BadRequest(message="comment is too long")
+      }
+      guard version == mr.version else {
+        raise @domain.StaleVersion(
+          message="the branches changed; reload and review the current version",
+        )
+      }
+      if review is Comment(_) {
+        guard !body.trim().is_empty() else {
+          raise @domain.BadRequest(message="comment cannot be empty")
+        }
+      } else {
+        require_mutable_merge(mr)
+        guard mr.status == "open" && !mr.draft else {
+          raise @domain.BadRequest(
+            message="only open, ready merge requests can be reviewed",
+          )
+        }
+        guard actor.id != mr.author_id ||
+          (
+            review is Approve(_) &&
+            tx.query_opt(
+              "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ? AND allow_self_approval = 1",
+              params=[mr.repository_id, mr.target],
+            )
+            is Some(_)
+          ) else {
+          raise @domain.Forbidden(
+            message="authors may only approve when self approval is enabled for the target branch",
+          )
+        }
+      }
+      if !(review is Comment(_)) {
         let _ = tx.execute(
           "INSERT INTO merge_review (merge_request_id, user_id, version, decision) VALUES (?, ?, ?, ?) ON CONFLICT (merge_request_id, user_id) DO UPDATE SET version = excluded.version, decision = excluded.decision",
           params=[mr.id, actor.id, version, decision],

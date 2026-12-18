@@ -37,17 +37,14 @@ async test "issue queries keep repository scope literal search and page boundari
       1,
     )
     let issue = require_issue(pool, scope, 1L)
-    mutate_issue(
-      pool,
-      scope,
-      alice,
-      issue,
-      issue.edit_version,
-      "comment",
-      "",
-      "",
-      0L,
-      "Details",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        issue.number,
+        Comment(CommentBody("Details")),
+      ),
     )
     let activity = list_issue_activity(pool, issue, 1L)
     assert_eq(activity[0].actor, "Alice")

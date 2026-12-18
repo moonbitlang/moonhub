@@ -33,9 +33,12 @@ async test "named merge results ignore optional failures but block missing ambig
           protocol_repo.git_dir(root),
           actor,
           "master",
-          true,
-          0L,
-          checks=[selector],
+          Protect({
+            approvals: 0L,
+            checks: [selector],
+            allow_self_approval: false,
+            merge_queue: Clear,
+          }),
         )
         assert_eq(@collaboration.required_merge_checks(pool, scope, "master"), [
           selector,

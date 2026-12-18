@@ -2,6 +2,7 @@
 package "hackwaly/moonhub_api/v1"
 
 import {
+  "hackwaly/moonhub_core",
   "hackwaly/moonhub_core/environment",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -9,6 +10,8 @@ import {
 
 // Values
 pub fn[T : WriteRequest] decode_request(@json.Json) -> T raise Failure
+
+pub fn[T, U] patch(Nullable[T]?, (T) -> U) -> @moonhub_core.Patch[U]
 
 // Errors
 
@@ -894,15 +897,6 @@ pub(all) struct PageResponse[T] {
   items : Array[T]
   has_more : Bool
 }
-
-#derive(Eq, @debug.Debug)
-pub(all) enum Patch[T] {
-  Unchanged
-  Clear
-  Set(T)
-}
-pub fn[T : @json.FromJson] Patch::read(Map[String, @json.Json], String) -> Self[T] raise @json.JsonDecodeError
-pub fn[T : @json.ToJson] Patch::write(Self[T], Map[String, @json.Json], String) -> Unit
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct PatchContent {

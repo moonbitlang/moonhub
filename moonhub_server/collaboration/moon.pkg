@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_core" @core,
   "moonbitlang/async",
   "moonbitlang/core/json",
   "hackwaly/moonhub_server/database",

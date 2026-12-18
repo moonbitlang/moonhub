@@ -52,21 +52,22 @@ pub async fn protect_branch(
   token : String,
   input : @v1.SetBranchProtection?,
 ) -> @v1.ProtectionResult {
-  let queue = input.bind(rule => rule.merge_queue)
   @collaboration.change_branch_rule(
     pool,
     root,
     actor,
     scope,
     branch,
-    input is Some(_),
-    input.map(rule => rule.required_approvals.0).unwrap_or(0L),
-    allow_self_approval=input is Some({ allow_self_approval: true, .. }),
-    checks=input
-      .map(rule => rule.required_checks.map(@v1.RequiredCheck::selector))
-      .unwrap_or([]),
-    merge_queue=queue.bind(q => q.0).map(policy),
-    preserve_merge_queue=queue is None,
+    match input {
+      None => Remove
+      Some(rule) =>
+        Protect({
+          approvals: rule.required_approvals.0,
+          allow_self_approval: rule.allow_self_approval,
+          checks: rule.required_checks.map(@v1.RequiredCheck::selector),
+          merge_queue: @v1.patch(rule.merge_queue, policy),
+        })
+    },
     write_token=token,
   )
   { branch, enabled: input is Some(_), }

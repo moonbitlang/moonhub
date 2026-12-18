@@ -1107,6 +1107,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           reply_page = (thread.reply_count - 1L) / 50L + 1L
         } else if action == "resolve-discussion" ||
           action == "reopen-discussion" {
+          let state_version = @web_context.positive_resource_number(
+            form.get("state_version").unwrap_or(""),
+          )
           @collaboration.set_merge_discussion_resolved(
             pool,
             scope,
@@ -1115,10 +1118,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             @web_context.positive_resource_number(
               form.get("discussion").unwrap_or(""),
             ),
-            @web_context.positive_resource_number(
-              form.get("state_version").unwrap_or(""),
-            ),
-            action == "resolve-discussion",
+            if action == "resolve-discussion" {
+              Resolve(state_version)
+            } else {
+              Reopen(state_version)
+            },
           )
         } else if action == "delete-comment" || action == "restore-comment" {
           let comment = @web_context.positive_resource_number(
@@ -1237,13 +1241,19 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           } else if action == "approve-checks" {
             @collaboration.approve_merge_checks(pool, scope, actor, mr, version)
           } else {
+            let body = form.get("body").unwrap_or("")
             @collaboration.submit_merge_review(
               pool,
               actor,
               mr,
               version,
-              form.get("decision").unwrap_or("comment"),
-              form.get("body").unwrap_or(""),
+              match form.get("decision").unwrap_or("comment") {
+                "approved" => Approve(body)
+                "changes_requested" => RequestChanges(body)
+                "withdrawn" => Withdraw(body)
+                "comment" => Comment(body)
+                _ => raise @domain.BadRequest(message="invalid review decision")
+              },
             )
           }
         } else {
@@ -1529,44 +1539,48 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         actor,
         scope,
         form.get("branch").unwrap_or(""),
-        form.get("action") != Some("remove"),
-        approvals,
-        allow_self_approval=form.get("allow_self_approval") == Some("on"),
-        merge_queue=if form.get("merge_queue") == Some("on") &&
-          form.get("action") != Some("remove") {
-          let defaults = @collaboration.default_merge_queue_policy()
-          Some({
-            merge_method: form
-            .get("queue_merge_method")
-            .unwrap_or(defaults.merge_method),
-            build_concurrency: form
-            .get("queue_build_concurrency")
-            .map(@web_context.positive_resource_number)
-            .unwrap_or(defaults.build_concurrency),
-            timeout_minutes: form
-            .get("queue_timeout_minutes")
-            .map(@web_context.positive_resource_number)
-            .unwrap_or(defaults.timeout_minutes),
-            minimum_batch: form
-            .get("queue_minimum_batch")
-            .map(@web_context.positive_resource_number)
-            .unwrap_or(defaults.minimum_batch),
-            maximum_batch: form
-            .get("queue_maximum_batch")
-            .map(@web_context.positive_resource_number)
-            .unwrap_or(defaults.maximum_batch),
-            batch_wait_minutes: form
-            .get("queue_batch_wait_minutes")
-            .map(@web_context.positive_resource_number)
-            .unwrap_or(defaults.batch_wait_minutes),
-            only_passing: form.get("queue_only_passing") == Some("on"),
-          })
+        if form.get("action") == Some("remove") {
+          Remove
         } else {
-          None
+          Protect({
+            approvals,
+            allow_self_approval: form.get("allow_self_approval") == Some("on"),
+            merge_queue: if form.get("merge_queue") == Some("on") {
+              let defaults = @collaboration.default_merge_queue_policy()
+              Set({
+                merge_method: form
+                .get("queue_merge_method")
+                .unwrap_or(defaults.merge_method),
+                build_concurrency: form
+                .get("queue_build_concurrency")
+                .map(@web_context.positive_resource_number)
+                .unwrap_or(defaults.build_concurrency),
+                timeout_minutes: form
+                .get("queue_timeout_minutes")
+                .map(@web_context.positive_resource_number)
+                .unwrap_or(defaults.timeout_minutes),
+                minimum_batch: form
+                .get("queue_minimum_batch")
+                .map(@web_context.positive_resource_number)
+                .unwrap_or(defaults.minimum_batch),
+                maximum_batch: form
+                .get("queue_maximum_batch")
+                .map(@web_context.positive_resource_number)
+                .unwrap_or(defaults.maximum_batch),
+                batch_wait_minutes: form
+                .get("queue_batch_wait_minutes")
+                .map(@web_context.positive_resource_number)
+                .unwrap_or(defaults.batch_wait_minutes),
+                only_passing: form.get("queue_only_passing") == Some("on"),
+              })
+            } else {
+              Clear
+            },
+            checks: @domain.split_lines(form.get("checks").unwrap_or(""))
+            .map(path => path.trim().to_owned())
+            .filter(path => !path.is_empty()),
+          })
         },
-        checks=@domain.split_lines(form.get("checks").unwrap_or(""))
-          .map(path => path.trim().to_owned())
-          .filter(path => !path.is_empty()),
       )
     } catch {
       @domain.BadRequest(message~) => {

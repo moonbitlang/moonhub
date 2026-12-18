@@ -1,0 +1,26 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_core"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Patch[T] {
+  Unchanged
+  Clear
+  Set(T)
+}
+pub fn[T] Patch::apply(Self[T], T?) -> T?
+pub fn[T : @json.FromJson] Patch::read(Map[String, @json.Json], String) -> Self[T] raise @json.JsonDecodeError
+pub fn[T : @json.ToJson] Patch::write(Self[T], Map[String, @json.Json], String) -> Unit
+
+// Type aliases
+
+// Traits

@@ -267,24 +267,38 @@ pub let issues_module : @moonback.Module = Module(ctx => {
           @web_context.required_param(req, "number", "issue"),
         ),
       )
-      let expected = if action == "comment" {
-        issue.edit_version
+      let mutation : @collaboration.IssueMutation = if action == "comment" {
+        Comment(CommentBody(form.get("body").unwrap_or("")))
       } else {
-        @web_context.positive_resource_number(
-          form.get("edit_version").unwrap_or(""),
+        let version = @collaboration.EditVersion(
+          @web_context.positive_resource_number(
+            form.get("edit_version").unwrap_or(""),
+          ),
         )
+        match action {
+          "close" => Close(version)
+          "reopen" => Reopen(version)
+          "edit" => {
+            let id = issue_assignee_value(form)
+            Edit(version, {
+              title: Some(form.get("title").unwrap_or("")),
+              description: Some(form.get("description").unwrap_or("")),
+              assignee: if id == 0L {
+                Clear
+              } else {
+                Set(id)
+              },
+            })
+          }
+          _ => raise @domain.BadRequest(message="invalid issue action")
+        }
       }
-      @collaboration.mutate_issue(
+      let _ = @collaboration.mutate_issue(
         pool,
         scope,
         actor,
-        issue,
-        expected,
-        action,
-        form.get("title").unwrap_or(""),
-        form.get("description").unwrap_or(""),
-        issue_assignee_value(form),
-        form.get("body").unwrap_or(""),
+        issue.number,
+        mutation,
       ) catch {
         @domain.BadRequest(message~) | @domain.StaleVersion(message~) if action ==
           "edit" => {

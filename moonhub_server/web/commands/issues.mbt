@@ -7,15 +7,6 @@ pub(all) enum IssueAction {
 }
 
 ///|
-fn assignee(change : @v1.Nullable[@v1.ResourceId]?, current : Int64) -> Int64 {
-  match change {
-    None => current
-    Some(Nullable(None)) => 0L
-    Some(Nullable(Some(id))) => id.0
-  }
-}
-
-///|
 async fn issue_markdown(
   pool : @database.Database,
   root : String,
@@ -54,7 +45,7 @@ pub async fn create_issue(
       delegated_token,
       input.description.unwrap_or(""),
     ),
-    assignee(input.assignee, 0L),
+    @v1.patch(input.assignee, id => id.0).apply(None).unwrap_or(0L),
     delegated_token?,
   )
   @collaboration.require_issue(pool, scope, id)
@@ -70,42 +61,32 @@ pub async fn change_issue(
   action : IssueAction,
   delegated_token? : String,
 ) -> @collaboration.Issue {
-  let issue = @collaboration.require_issue(pool, scope, id)
-  let (kind, expected, title, description, assignment, body) = match action {
+  let mutation : @collaboration.IssueMutation = match action {
     Edit(input) =>
-      (
-        "edit",
-        input.edit_version.0,
-        input.title,
-        input.description,
-        input.assignee,
-        None,
-      )
+      Edit(EditVersion(input.edit_version.0), {
+        title: input.title,
+        description: if input.description is Some(text) {
+          Some(issue_markdown(pool, root, scope, actor, delegated_token, text))
+        } else {
+          None
+        },
+        assignee: @v1.patch(input.assignee, value => value.0),
+      })
     Comment(input) =>
-      ("comment", issue.edit_version, None, None, None, Some(input.body))
-    Close(input) => ("close", input.edit_version.0, None, None, None, None)
-    Reopen(input) => ("reopen", input.edit_version.0, None, None, None, None)
+      Comment(
+        CommentBody(
+          issue_markdown(pool, root, scope, actor, delegated_token, input.body),
+        ),
+      )
+    Close(input) => Close(EditVersion(input.edit_version.0))
+    Reopen(input) => Reopen(EditVersion(input.edit_version.0))
   }
   @collaboration.mutate_issue(
     pool,
     scope,
     actor,
-    issue,
-    expected,
-    kind,
-    title.unwrap_or(issue.title),
-    if description is Some(text) {
-      issue_markdown(pool, root, scope, actor, delegated_token, text)
-    } else {
-      issue.description
-    },
-    assignee(assignment, issue.assignee_id),
-    if body is Some(text) {
-      issue_markdown(pool, root, scope, actor, delegated_token, text)
-    } else {
-      ""
-    },
+    id,
+    mutation,
     delegated_token?,
   )
-  @collaboration.require_issue(pool, scope, id)
 }

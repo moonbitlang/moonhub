@@ -32,13 +32,19 @@ test "decimal strings retain precision and enforce each range" {
 ///|
 test "assignee patches distinguish missing, null and positive id" {
   let fields : Map[String, Json] = Map([])
-  let missing : @v1.Patch[@v1.ResourceId] = @v1.Patch::read(fields, "assignee")
+  let missing : @core.Patch[@v1.ResourceId] = @core.Patch::read(
+    fields, "assignee",
+  )
   assert_true(missing is Unchanged)
   fields["assignee"] = Json::null()
-  let clear : @v1.Patch[@v1.ResourceId] = @v1.Patch::read(fields, "assignee")
+  let clear : @core.Patch[@v1.ResourceId] = @core.Patch::read(
+    fields, "assignee",
+  )
   assert_true(clear is Clear)
   fields["assignee"] = Json("42")
-  let assigned : @v1.Patch[@v1.ResourceId] = @v1.Patch::read(fields, "assignee")
+  let assigned : @core.Patch[@v1.ResourceId] = @core.Patch::read(
+    fields, "assignee",
+  )
   assert_true(assigned is Set(_))
   missing.write(fields, "assignee")
   assert_false(fields.contains("assignee"))

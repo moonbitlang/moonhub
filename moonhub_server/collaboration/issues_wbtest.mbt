@@ -21,15 +21,37 @@ async test "issues preserve authors assignees and reject stale edits" {
     assert_eq(issue.author_id, alice.id)
     assert_eq(issue.assignee_id, alice.id)
     try
-      mutate_issue(pool, scope, bob, issue, 1L, "edit", "Hijack", "", 0L, "")
+      ignore(
+        mutate_issue(
+          pool,
+          scope,
+          bob,
+          issue.number,
+          Edit(EditVersion(1L), {
+            title: Some("Hijack"),
+            description: Some(""),
+            assignee: Clear,
+          }),
+        ),
+      )
     catch {
       @domain.NotFound(_) => ()
       err => raise err
     } noraise {
       _ => fail("nonmember edited an issue")
     }
-    mutate_issue(
-      pool, scope, admin, issue, 1L, "edit", "Updated", "New description", 0L, "",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        admin,
+        issue.number,
+        Edit(EditVersion(1L), {
+          title: Some("Updated"),
+          description: Some("New description"),
+          assignee: Clear,
+        }),
+      ),
     )
     let latest = require_issue(pool, scope, number)
     assert_eq(latest.edit_version, 2L)
@@ -37,7 +59,19 @@ async test "issues preserve authors assignees and reject stale edits" {
     assert_eq(latest.author_id, alice.id)
     assert_eq(latest.assignee_id, 0L)
     try
-      mutate_issue(pool, scope, alice, latest, 1L, "edit", "Stale", "", 0L, "")
+      ignore(
+        mutate_issue(
+          pool,
+          scope,
+          alice,
+          latest.number,
+          Edit(EditVersion(1L), {
+            title: Some("Stale"),
+            description: Some(""),
+            assignee: Clear,
+          }),
+        ),
+      )
     catch {
       @domain.StaleVersion(_) => ()
       err => raise err
@@ -45,20 +79,19 @@ async test "issues preserve authors assignees and reject stale edits" {
       _ => fail("stale form overwrote newer issue content")
     }
     assert_eq(require_issue(pool, scope, number).title, "Updated")
-    mutate_issue(pool, scope, alice, latest, 2L, "close", "", "", 0L, "")
+    ignore(
+      mutate_issue(pool, scope, alice, latest.number, Close(EditVersion(2L))),
+    )
     let closed = require_issue(pool, scope, number)
     assert_eq(closed.status, "closed")
-    mutate_issue(
-      pool,
-      scope,
-      alice,
-      closed,
-      closed.edit_version,
-      "reopen",
-      "",
-      "",
-      0L,
-      "",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        closed.number,
+        Reopen(EditVersion(closed.edit_version)),
+      ),
     )
     assert_eq(require_issue(pool, scope, number).status, "open")
     try create_issue(pool, scope, alice, "Wrong assignee", "", bob.id) catch {
@@ -141,8 +174,14 @@ async test "read-only repository viewers cannot create issues or submit reviews"
     }
     let issue = require_issue(pool, scope, number)
     try
-      mutate_issue(
-        pool, scope, bob, issue, 1L, "comment", "", "", 0L, "Not allowed",
+      ignore(
+        mutate_issue(
+          pool,
+          scope,
+          bob,
+          issue.number,
+          Comment(CommentBody("Not allowed")),
+        ),
       )
     catch {
       @domain.NotFound(_) => ()

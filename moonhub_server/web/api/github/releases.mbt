@@ -372,9 +372,12 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
         create.target_commitish,
         create.name,
         create.body,
-        draft=create.draft,
+        publication=if create.draft {
+          Draft
+        } else {
+          Publish(create.make_latest)
+        },
         prerelease=create.prerelease,
-        latest=create.make_latest,
       )
       res.send_json(
         ToJson::to_json(release_response(origin, repo, r)),
@@ -431,9 +434,14 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
               title?=edit.name,
               body?=edit.body,
               target?=edit.target_commitish,
-              draft?=edit.draft,
+              publication=if edit.draft == Some(false) || edit.make_latest {
+                Publish(edit.make_latest)
+              } else if edit.draft == Some(true) {
+                RequireDraft
+              } else {
+                Preserve
+              },
               prerelease?=edit.prerelease,
-              latest=edit.make_latest,
             ),
           ),
         ),
