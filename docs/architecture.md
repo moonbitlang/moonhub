@@ -12,7 +12,8 @@ executable. The CLI does not depend on server or runner modules.
 | Package | Owns |
 | --- | --- |
 | `moonhub_shared/dispatch` | Manual run requests and bounded dispatch inputs and jobs shared by CLI, Native API, MCP and pipeline forms (Core only) |
-| `moonhub_shared/api/v1` | Versioned CLI, REST and MCP requests and responses (Core only) |
+| `moonhub_shared/api/v1` | Versioned CLI, REST and MCP requests and responses |
+| `moonhub_shared/environment` | Linux environment definition, effective labels and system matching (Core only) |
 | `moonhub_shared/domain` | Shared account/repository identities, name and path validation, public errors and diagnostic redaction |
 | `moonhub_shared/diff/protocol` | Shared versioned diff worker/data protocol and resource limits |
 | `moonhub_runner_protocol/pipeline/*` | Action, environment and runner wire protocols shared with server services |
@@ -39,7 +40,7 @@ executable. The CLI does not depend on server or runner modules.
 | `webhooks` | Repository webhook configuration, signed delivery, leased retries and history; push capture belongs to repository and event projections to database triggers |
 | `collaboration` | Issues, merge requests, reviews, scoped queries, branch rules, versioned check requirements, review requests, transactional notifications and workers |
 | `moonhub_runner_protocol/pipeline/actions` | Shared action-reference, path and input-name validation; no execution, database or Web dependency |
-| `moonhub_runner_protocol/pipeline/environment` | Shared Linux environment definitions, immutable-image validation and actual userspace checks; core packages only |
+| `moonhub_runner_protocol/pipeline/environment` | Runner profiles, probes and validation of shared environment definitions |
 | `pipeline/workflow` | Bounded GitHub Actions workflow subset, normalized definitions and validation; no database or Web dependency |
 | `pipeline` | Manual creation/reruns, workflow discovery, push/release/schedule trigger consumption and MR check orchestration, trusted job Git receive transport; composes atomic Runtime and Results snapshots |
 | `pipeline/runtime` | Run records and queries, transactional snapshots, providers, scheduling, leases, steps, logs, bounded job reports, source delivery and dependency grants, secrets/variables, owned named checks and live Job API authorization |
@@ -106,30 +107,32 @@ deployment data, not a MoonBit package. Run commands from the module root so
 schema and fixture paths resolve. See [database
 initialization](../db/README.md).
 
-Workflow reads persisted run contexts into the Core-only shared v1
+Workflow reads persisted run contexts into the shared v1
 `RunContext` and applies snapshot defaults at the read boundary. It imports
 the runner protocol for matrix strategy and job dependencies. The coordinator
 builds a typed execution context, and the runner protocol owns its legacy
 string encoding. The runtime and providers exchange the same completion
-record. The server tests the environment projection across both published
-modules without introducing a dependency between them.
+record. The runtime builds push, release, dispatch and pull request snapshots
+from one `RunEvent` and reuses stored events on reruns.
 See [JSON contracts](typed-json.md) for compatibility rules.
 
 ## Dependency Direction
 
-Shared's `domain`, `api/v1`, `dispatch` and `diff/protocol` packages support native,
+Shared's `domain`, `api/v1`, `environment`, `dispatch` and `diff/protocol` packages support native,
 Wasm, Wasm GC and JavaScript. Only `filelock` requires native. The browser's
 `web/client` ESM entry exports attachment rules from `domain` and diff settings
 from `diff/protocol`. The server checks image signatures independently of the
 browser's MIME hint.
 
-`moonhub_shared` exports `api/v1`, `dispatch`, `domain`, `diff/protocol` and `filelock`. `moonhub`
+`moonhub_shared` exports `api/v1`, `environment`, `dispatch`, `domain`, `diff/protocol` and `filelock`. `moonhub`
 depends on shared. `moonhub_server` uses shared types, runner protocols and
 `moonhub_runner` provider services. The server launches the standalone runner
 for job execution instead of embedding its runtime commands.
 `moonhub_runner_runtime` depends on `moonhub_runner_protocol`, while
 `moonhub_runner` depends on runtime, protocol and shared. `moonhub_runner_protocol`
-is independent of both application modules. `config`
+depends on `moonhub_shared/environment`, which also supplies the v1 job
+environment type. Publish shared, runner protocol, runner runtime, runner/provider
+and CLI in that order. `config`
 and `filelock` have no local package dependencies. `database` and `gitops`
 depend on shared `domain`; `gitops` also uses `filelock`. `identity` and
 `mail` use `database` and `domain`.
@@ -478,9 +481,9 @@ bounds reads and maps errors. Business services own permissions, transactions
 and version checks. The release text limit lives in the shared domain.
 The compact run list reads only summary columns from `pipeline_run` and
 shares the full response's identity and state conversion in `web/dto`.
-The browser pipeline view uses the same `run_state`, `job_detail` and
-`log_page` conversions as Native v1. The DTO layer maps runner environment
-definitions into job details. The view adds timing, queue and deployment
+The browser pipeline view shares `run_state` and `job_detail` with Native v1.
+Job details carry shared environments directly. Native v1, MCP and the browser
+consume the coordinator’s v1 `LogPage` directly. The view adds timing, queue and deployment
 presentation data and enforces session access for its `/live` routes.
 
 `web/mcp` is an outer adapter mounted at `/-/mcp`, independently of browser

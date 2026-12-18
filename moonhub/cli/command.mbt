@@ -1,5 +1,5 @@
 ///|
-pub const CLI_VERSION : String = "0.3.0"
+pub const CLI_VERSION : String = "0.3.1"
 
 ///|
 fn command() -> @argparse.Command {

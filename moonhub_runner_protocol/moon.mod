@@ -1,6 +1,6 @@
 name = "hackwaly/moonhub_runner_protocol"
 
-version = "0.1.0"
+version = "0.2.0"
 
 readme = "README.md"
 
@@ -13,6 +13,7 @@ keywords = [ "runner", "protocol", "pipeline" ]
 description = "Shared MoonHub runner, environment and action protocols"
 
 import {
+  "hackwaly/moonhub_shared@0.2.1",
   "moonbitlang/async@0.22.9",
 }
 

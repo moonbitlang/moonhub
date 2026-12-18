@@ -116,15 +116,7 @@ pub fn job_detail(
     actual_conclusion: j.actual_conclusion,
     attempt_id: j.attempt_id,
     reused_from: j.reused_from,
-    environment: Nullable(
-      environment.map(e => @v1.JobEnvironment::{
-        name: e.name,
-        selector: e.selector,
-        architecture: e.architecture,
-        image: e.image,
-        labels: e.labels,
-      }),
-    ),
+    environment: Nullable(environment),
     scheduling_error: Nullable(nonempty(job.scheduling_error)),
   }
 }

@@ -21,8 +21,8 @@ test "${actual%% *}" = "v$version"
 mkdir "$stage/source"
 git archive "$GITHUB_SHA" | tar -x -C "$stage/source"
 cd "$stage/source"
-modules=(runner_protocol shared runner_runtime runner cli)
-directories=(moonhub_runner_protocol moonhub_shared moonhub_runner_runtime moonhub_runner moonhub)
+modules=(shared runner_protocol runner_runtime runner cli)
+directories=(moonhub_shared moonhub_runner_protocol moonhub_runner_runtime moonhub_runner moonhub)
 ready_modules=()
 changed_modules=()
 for i in "${!modules[@]}"; do

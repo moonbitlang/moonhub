@@ -203,12 +203,12 @@ echo skill >> "$PUBLISHED"
     const check = run('check');
     assert.equal(check.status, 0, check.stderr);
     assert.equal(fs.readFileSync(published, 'utf8'), '');
-    assert.notEqual(run('publish', 'moonhub_shared').status, 0);
-    assert.equal(fs.readFileSync(published, 'utf8'), 'moonhub_runner_protocol\nmoonhub_shared\n');
+    assert.notEqual(run('publish', 'moonhub_runner_protocol').status, 0);
+    assert.equal(fs.readFileSync(published, 'utf8'), 'moonhub_shared\nmoonhub_runner_protocol\n');
     fs.writeFileSync(published, '');
     const retry = run('publish');
     assert.equal(retry.status, 0, retry.stdout + retry.stderr);
-    assert.equal(fs.readFileSync(published, 'utf8'), 'moonhub_shared\nmoonhub_runner_runtime\nmoonhub_runner\nmoonhub\nskill\n');
+    assert.equal(fs.readFileSync(published, 'utf8'), 'moonhub_runner_protocol\nmoonhub_runner_runtime\nmoonhub_runner\nmoonhub\nskill\n');
     assert.ok(fs.readdirSync(fixture).every(name => !name.startsWith('mooncakes-release.')));
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
@@ -726,7 +726,7 @@ test('Shared domain and protocol suites run on all four backends', () => {
   const sharedStep = development.match(/      - name: Test Shared across targets\n        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(sharedStep);
   for (const target of ['native', 'wasm', 'wasm-gc', 'js']) {
-    assert.ok(sharedStep.includes(`moon -C moonhub_shared test --target ${target} --strip --deny-warn api/v1 dispatch domain diff/protocol`), target);
+    assert.ok(sharedStep.includes(`moon -C moonhub_shared test --target ${target} --strip --deny-warn api/v1 dispatch domain diff/protocol environment`), target);
   }
 });
 

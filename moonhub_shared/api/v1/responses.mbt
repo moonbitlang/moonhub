@@ -185,14 +185,7 @@ pub(all) struct JobDeployment {
 }
 
 ///|
-#derive(ToJson, FromJson)
-pub(all) struct JobEnvironment {
-  name : String
-  selector : String
-  architecture : String
-  image : String
-  labels : Array[String]
-}
+pub type JobEnvironment = @environment.Definition
 
 ///|
 #derive(ToJson, FromJson)

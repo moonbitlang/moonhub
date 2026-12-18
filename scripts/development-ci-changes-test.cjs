@@ -144,7 +144,7 @@ test('the classifier handles a merge-commit PR head and writes outputs for a ver
 });
 
 test('frontend checks include the Shared packages linked by web/client', () => {
-  for (const pkg of ['domain', 'diff/protocol', 'api/v1', 'dispatch', 'filelock']) {
+  for (const pkg of ['domain', 'diff/protocol', 'api/v1', 'dispatch', 'environment', 'filelock']) {
     const jobs = classifyChangedFiles([`moonhub_shared/${pkg}/types.mbt`]);
     assert.equal(jobs.frontend, ['domain', 'diff/protocol'].includes(pkg), pkg);
     assert.equal(jobs.linux, true);

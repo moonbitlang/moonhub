@@ -169,7 +169,7 @@ const packageRules = {
     },
   },
   cli: { allowed: ['cli', 'cmd/moonhub'], edges: { cli: ['dispatch', 'api/v1', 'domain', 'diff/protocol'], 'cmd/moonhub': ['cli'] } },
-  shared: { allowed: ['api/v1', 'dispatch', 'diff/protocol', 'domain', 'filelock'], edges: { 'api/v1': [], dispatch: [], 'diff/protocol': [], domain: [], filelock: [] } },
+  shared: { allowed: ['api/v1', 'dispatch', 'diff/protocol', 'domain', 'environment', 'filelock'], edges: { 'api/v1': ['environment'], environment: [], dispatch: [], 'diff/protocol': [], domain: [], filelock: [] } },
 };
 
 const failures = [];
@@ -192,8 +192,10 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     if (production && local.has(edge.to) && ['test_support', 'web/testkit'].includes(target.rel) && from !== 'web/testkit') {
       failures.push(`${moduleName}/${from || '(root)'} must not import test fixtures in production`);
     }
-    if (moduleKey === 'shared' && ['api/v1', 'dispatch'].includes(from) && target.module !== 'moonbitlang/core') {
-      failures.push('Shared API contracts must depend only on core');
+    if (moduleKey === 'shared' && ['api/v1', 'dispatch', 'environment'].includes(from) &&
+        target.module !== 'moonbitlang/core' &&
+        !(from === 'api/v1' && target.module === modules.shared.name && target.rel === 'environment')) {
+      failures.push(`moonhub_shared/${from} must not import ${edge.to}`);
     }
     if (moduleKey === 'shared' && from === 'filelock' && !['moonbitlang/async', 'moonbitlang/core'].includes(target.module)) {
       failures.push('moonhub_shared/filelock must depend only on async and core packages');

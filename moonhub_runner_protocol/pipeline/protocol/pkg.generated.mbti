@@ -3,7 +3,6 @@ package "hackwaly/moonhub_runner_protocol/pipeline/protocol"
 
 import {
   "hackwaly/moonhub_runner_protocol/pipeline/actions",
-  "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
@@ -113,7 +112,7 @@ pub fn ArtifactRuntimeRequest::to_json(Self) -> @json.Json
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Assignment {
-  environment : @environment.Definition?
+  environment : @hackwaly/moonhub_shared/environment.Definition?
   version : Int32
   attempt_id : String
   run_id : String
@@ -294,7 +293,7 @@ pub fn OidcRuntime::to_json(Self) -> @json.Json
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct ProviderSnapshot {
-  environments : Array[@environment.Profile]?
+  environments : Array[@hackwaly/moonhub_runner_protocol/pipeline/environment.Profile]?
   version : Int32
   id : String
   mode : String
@@ -452,8 +451,8 @@ pub fn WorkerRegistration::to_json(Self) -> @json.Json
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct WorkerSnapshot {
   historical_environment_after : String?
-  historical_environment : @environment.Profile?
-  environments : Array[@environment.Profile]?
+  historical_environment : @hackwaly/moonhub_runner_protocol/pipeline/environment.Profile?
+  environments : Array[@hackwaly/moonhub_runner_protocol/pipeline/environment.Profile]?
   version : Int32
   provider_id : String
   worker_id : String

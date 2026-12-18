@@ -123,8 +123,18 @@ types through to action configuration. Matrix axis values, expression inputs,
 user data and extensions remain dynamic.
 
 The [environment contract test](../moonhub_server/web/dto/environment_wbtest.mbt)
-checks both directions between v1 `JobEnvironment` and runner `Definition`.
-The published modules remain independent. Issue activity still converts
-database timestamps for the API. The S3 read acknowledgement, cache miss and
+checks direct assignment and JSON round trips between v1 `JobEnvironment` and
+runner `Definition`. Both alias `moonhub_shared/environment.Definition`.
+
+Runner protocol module 0.2.0 removes its `LogChunk`. Import
+`hackwaly/moonhub_shared/api/v1`, use `@v1.LogChunk` and change
+`chunk.step_id` to `chunk.step`. The coordinator returns `@v1.LogPage`.
+Use `page.next_cursor.0` for the numeric offset. Chunk IDs and cursors remain
+decimal strings in JSON. The runner wire version stays unchanged.
+
+Collaboration aliases v1 `IssueActivity`. The DTO converts only `created_at`
+from the database timestamp for the API.
+
+The S3 read acknowledgement, cache miss and
 v1 acknowledgement belong to separate services with different meanings for
 `ok`. Matching field names alone do not make them interchangeable.

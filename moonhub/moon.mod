@@ -1,6 +1,6 @@
 name = "hackwaly/moonhub"
 
-version = "0.3.0"
+version = "0.3.1"
 
 readme = "README.md"
 
@@ -14,7 +14,7 @@ description = "MoonHub collaboration CLI for merge requests, issues and CI"
 
 import {
   "moonbitlang/async@0.22.9",
-  "hackwaly/moonhub_shared@0.2.0",
+  "hackwaly/moonhub_shared@0.2.1",
 }
 
 preferred_target = "native"

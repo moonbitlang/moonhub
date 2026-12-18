@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_shared/environment",
   "moonbitlang/core/string",
   "moonbitlang/core/json",
 }

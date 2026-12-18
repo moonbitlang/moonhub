@@ -2,6 +2,7 @@
 package "hackwaly/moonhub_shared/api/v1"
 
 import {
+  "hackwaly/moonhub_shared/environment",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
@@ -636,17 +637,8 @@ pub(all) struct JobDetail {
   actual_conclusion : Nullable[JobConclusion]
   attempt_id : Nullable[ResourceId]
   reused_from : Nullable[ResourceNumber]
-  environment : Nullable[JobEnvironment]
+  environment : Nullable[@environment.Definition]
   scheduling_error : Nullable[String]
-}
-
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct JobEnvironment {
-  name : String
-  selector : String
-  architecture : String
-  image : String
-  labels : Array[String]
 }
 
 #derive(@json.FromJson, @json.ToJson)
@@ -1344,6 +1336,7 @@ pub impl @json.FromJson for WriteVersion
 pub impl @json.ToJson for WriteVersion
 
 // Type aliases
+pub using @environment {type Definition as JobEnvironment}
 
 // Traits
 pub(open) trait WriteRequest : @json.FromJson + @json.ToJson {

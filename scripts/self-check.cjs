@@ -152,7 +152,7 @@ async function main() {
   await run('Wasm CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'wasm', '--strip', '--deny-warn', 'cmd/moonhub']);
   await run('Wasm CLI tests', 'moon', ['-C', 'moonhub', 'test', '--target', 'wasm', '--strip', '--deny-warn', '-p', 'hackwaly/moonhub/cli']);
   for (const target of ['wasm', 'wasm-gc', 'js']) {
-    await run(`Shared module tests (${target})`, 'moon', ['-C', 'moonhub_shared', 'test', '--target', target, '--strip', '--deny-warn', 'api/v1', 'dispatch', 'domain', 'diff/protocol']);
+    await run(`Shared module tests (${target})`, 'moon', ['-C', 'moonhub_shared', 'test', '--target', target, '--strip', '--deny-warn', 'api/v1', 'dispatch', 'domain', 'diff/protocol', 'environment']);
   }
   await run('Wasm CLI smoke', process.execPath, ['scripts/cli-wasm-smoke.cjs']);
   await run('Native CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub']);
@@ -170,7 +170,7 @@ async function main() {
   await run('Frontend build', 'npm', ['run', 'build', '--prefix', 'js']);
   await run('Diff worker build', 'moon', ['-C', 'moonhub_server', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub-diff-worker']);
   await run('Native server build', 'moon', ['-C', 'moonhub_server', 'build', '--target', 'native', '--strip', '--deny-warn', '.'], 600000);
-  for (const module of ['moonhub_runner_protocol', 'moonhub_shared', 'moonhub_runner_runtime', 'moonhub_runner', 'moonhub', 'moonhub_server']) {
+  for (const module of ['moonhub_shared', 'moonhub_runner_protocol', 'moonhub_runner_runtime', 'moonhub_runner', 'moonhub', 'moonhub_server']) {
     await run(`${module} native tests`, process.execPath, ['scripts/test-module.cjs', module],
       module === 'moonhub_server' ? 2100000 : module === 'moonhub_runner_runtime' ? 1200000 : 600000);
   }

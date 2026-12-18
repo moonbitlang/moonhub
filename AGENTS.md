@@ -98,8 +98,8 @@ You can browse and install extra skills here:
 
 - Mooncakes version checks and production publishing cover `moonhub`,
   `moonhub_shared`, `moonhub_runner_protocol`, `moonhub_runner_runtime` and
-  `moonhub_runner`. Publish in dependency order, starting with runner protocol,
-  then shared types, runner runtime, runner/provider and CLI. Server is a
+  `moonhub_runner`. Publish in dependency order, starting with shared types,
+  then runner protocol, runner runtime, runner/provider and CLI. Server is a
   workspace module and is not published.
 
 - Prefer `assert_eq` or `assert_true(pattern is Pattern(...))` for results that

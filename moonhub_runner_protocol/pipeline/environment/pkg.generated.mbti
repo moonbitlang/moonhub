@@ -15,29 +15,13 @@ pub let selectors : Array[String]
 
 pub let slim_selectors : Array[String]
 
-pub fn validate_definition(Definition) -> String?
+pub fn validate_definition(@hackwaly/moonhub_shared/environment.Definition) -> String?
 
-pub fn validate_set(Array[Definition], String) -> String?
+pub fn validate_set(Array[@hackwaly/moonhub_shared/environment.Definition], String) -> String?
 
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
-pub(all) struct Definition {
-  name : String
-  selector : String
-  architecture : String
-  image : String
-  labels : Array[String]
-}
-pub fn Definition::effective_labels(Self) -> Array[String]
-pub fn Definition::equal(Self, Self) -> Bool
-pub fn Definition::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn Definition::matches_system(Self, String, String) -> Bool
-pub fn Definition::not_equal(Self, Self) -> Bool
-pub fn Definition::to_json(Self) -> @json.Json
-pub fn Definition::to_repr(Self) -> @debug.Repr
-
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Probe {
   environment_protocol : Int32
@@ -50,7 +34,7 @@ pub fn Probe::to_json(Self) -> @json.Json
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Profile {
   id : String
-  environment : Definition
+  environment : @hackwaly/moonhub_shared/environment.Definition
   is_default : Bool
 }
 pub fn Profile::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -58,5 +42,6 @@ pub fn Profile::to_json(Self) -> @json.Json
 pub fn Profile::to_repr(Self) -> @debug.Repr
 
 // Type aliases
+pub using @hackwaly/moonhub_shared/environment {type Definition}
 
 // Traits
