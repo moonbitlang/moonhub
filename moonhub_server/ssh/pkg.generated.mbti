@@ -16,13 +16,13 @@ pub async fn authorized_ssh_key(@database.Database, SshPublicKey) -> String?
 
 pub async fn check_received_refs(@database.Database, SshCredential, @moonhub_domain.RepoId) -> Unit
 
-pub async fn own_active_ssh_key(@database.Database, @moonhub_domain.CurrentUser, Int64) -> UserSshKey
+pub async fn own_active_ssh_key(@database.Database, @moonhub_domain.CurrentUser, Int64) -> @hackwaly/moonhub_server/database/ssh.UserSshKey
 
 pub fn parse_ssh_public_key(String) -> SshPublicKey raise
 
 pub async fn record_ref_transaction(@database.Database, SshCredential, @moonhub_domain.RepoId, String, String) -> Unit
 
-pub async fn repository_deploy_keys(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[DeployKey]
+pub async fn repository_deploy_keys(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/ssh.DeployKey]
 
 pub async fn require_deploy_key_manager(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
@@ -34,22 +34,11 @@ pub async fn serve_git_ssh(@database.Database, SshCredential, String, read_idle_
 
 pub async fn set_repository_deploy_key_access(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Bool) -> Unit
 
-pub async fn user_ssh_keys(@database.Database, @moonhub_domain.CurrentUser) -> Array[UserSshKey]
+pub async fn user_ssh_keys(@database.Database, @moonhub_domain.CurrentUser) -> Array[@hackwaly/moonhub_server/database/ssh.UserSshKey]
 
 // Errors
 
 // Types and methods
-pub struct DeployKey {
-  id : Int64
-  title : String
-  fingerprint : String
-  write_access : Bool
-  creator : String
-  created_at : String
-  last_used_at : String?
-  revoked_at : String?
-}
-
 pub(all) enum SshCredential {
   UserKey(Int64)
   DeployKey(Int64)
@@ -61,15 +50,9 @@ pub struct SshPublicKey {
   fingerprint : String
 }
 
-pub struct UserSshKey {
-  id : Int64
-  title : String
-  fingerprint : String
-  created_at : String
-  last_used_at : String?
-  revoked_at : String?
-}
-
 // Type aliases
+pub using @hackwaly/moonhub_server/database/ssh {type DeployKey}
+
+pub using @hackwaly/moonhub_server/database/ssh {type UserSshKey}
 
 // Traits

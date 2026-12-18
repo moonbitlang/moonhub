@@ -80,19 +80,15 @@ pub async fn upload(
   pool.with_client(client => {
     client.with_transaction(tx => {
       @repository.require_current_scope_tx(tx, scope)
-      ignore(
-        tx.execute(
-          "INSERT INTO attachment(id, repository_id, uploader_id, filename, media_type, byte_size, sha256) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          params=[
-            id,
-            scope.id,
-            actor.id,
-            filename,
-            media_type,
-            byte_size,
-            digest,
-          ],
-        ),
+      @queries.reserve_upload(
+        tx,
+        id,
+        scope.id,
+        actor.id,
+        filename,
+        media_type,
+        byte_size,
+        digest,
       )
     })
   })
@@ -104,13 +100,7 @@ pub async fn upload(
     @fs.remove(path + ".tmp") catch {
       _ => ()
     }
-    pool.with_client(client => {
-      ignore(
-        client.execute("DELETE FROM attachment WHERE id = ? AND ready = 0", params=[
-          id,
-        ]),
-      )
-    }) catch {
+    pool.with_client(client => @queries.discard_upload(client, id)) catch {
       _ => ()
     }
   })
@@ -126,9 +116,7 @@ pub async fn upload(
   pool.with_client(client => {
     client.with_transaction(tx => {
       @repository.require_current_scope_tx(tx, scope)
-      ignore(
-        tx.execute("UPDATE attachment SET ready = 1 WHERE id = ?", params=[id]),
-      )
+      @queries.mark_ready(tx, id)
     })
   })
   { id, url: url(scope.repo, id), filename, media_type, byte_size, }
@@ -154,14 +142,7 @@ pub async fn read(
     raise @domain.NotFound(message="attachment not found")
   }
   let (filename, media_type) : (String, String) = pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT filename, media_type FROM attachment a WHERE id = ? AND repository_id = ? AND ready = 1 AND (uploader_id = ? OR EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id = a.id))",
-        params=[id, scope.id, actor.id],
-      )
-      is Some(row) else {
-      raise @domain.NotFound(message="attachment not found")
-    }
-    (row.get_name("filename"), row.get_name("media_type"))
+    @queries.download_metadata(client, id, scope.id, actor.id)
   })
   let bytes = @fs.read_file(storage_path(root, id)).binary() catch {
     _ => raise @domain.NotFound(message="attachment not found")
@@ -182,13 +163,7 @@ pub async fn cleanup_pending(pool : @database.Database, root : String) -> Unit {
   }
   defer lock.close()
   pool.with_client(client => {
-    client.with_transaction(tx => {
-      ignore(
-        tx.execute(
-          "DELETE FROM attachment WHERE id IN (SELECT a.id FROM attachment a WHERE a.claimed=0 AND (a.ready=2 OR a.created_at<datetime('now','-1 day')) AND NOT EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id=a.id) LIMIT 100)",
-        ),
-      )
-    })
+    client.with_transaction(tx => @queries.expire_unclaimed(tx))
   })
   cleanup_attachment_garbage(pool, root)
 }

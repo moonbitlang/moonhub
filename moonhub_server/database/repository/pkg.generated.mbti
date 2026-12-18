@@ -4,6 +4,7 @@ package "hackwaly/moonhub_server/database/repository"
 import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/repository/model",
   "hackwaly/moonhub_shared_types/ids",
 }
 
@@ -107,6 +108,8 @@ pub async fn incoming_transfer(@database.DbReadSnapshot, String, String) -> Unit
 pub async fn insert_attempt(@database.DbTransaction, Int64, Int64) -> Int64
 
 pub async fn insert_key(@database.DbTransaction, Int64, String, String) -> Int32
+
+pub async fn insert_publication(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String, String, @model.ReleasePublication) -> Unit
 
 pub async fn linked_markdown(@database.DbTransaction, Document, @ids.Id[@ids.RepositoryTag], Int64) -> Array[Markdown]
 

@@ -1,0 +1,107 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/releases"
+
+import {
+  "hackwaly/moonhub_domain",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn abort_upload(@database.DbClient, Int64, Int64) -> Unit
+
+pub async fn asset_count(@database.DbTransaction, Int64) -> Int64
+
+pub async fn asset_exists(@database.DbTransaction, Int64, String) -> Bool
+
+pub async fn assets_ready(@database.DbClient, Release) -> Bool
+
+pub async fn check_assets_tx(@database.DbTransaction, Release) -> Bool
+
+pub async fn complete_upload(@database.DbTransaction, Int64, Int64, String, Int64) -> Bool
+
+pub async fn delete_asset(@database.DbTransaction, Int64, Int64) -> Unit
+
+pub async fn delete_draft(@database.DbTransaction, Int64, Int64) -> Bool
+
+pub async fn draft_matches(@database.DbTransaction, Int64, Int64) -> Bool
+
+pub async fn due_cleanup_tasks(@database.DbClient, Int64) -> Array[CleanupTask]
+
+pub async fn edit_release(@database.DbTransaction, Release, String?) -> Bool
+
+pub async fn enqueue_part_cleanup(@database.DbTransaction, String, String, Int64) -> Unit
+
+pub async fn expire_assets(@database.DbTransaction, Int64, Int64) -> Unit
+
+pub async fn expire_pending_assets(@database.DbClient, Int64) -> Unit
+
+pub async fn find_asset(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Asset
+
+pub async fn find_release(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Release
+
+pub async fn finish_cleanup(@database.DbClient, Int64) -> Unit
+
+pub async fn id_by_tag(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Int64
+
+pub async fn insert_draft(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, String, String, Bool, @ids.Id[@ids.UserTag]) -> Int64
+
+pub async fn is_draft(@database.DbTransaction, Int64) -> Bool
+
+pub async fn latest_id(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn list_releases(@database.DbClient, @ids.Id[@ids.RepositoryTag], Bool, Int32, Int32, Bool) -> Array[Release]
+
+pub async fn pin_latest(@database.DbTransaction, Int64) -> Unit
+
+pub async fn publish_release(@database.DbTransaction, Release, String?) -> Bool
+
+pub async fn ready_repository_id(@database.DbClient, @moonhub_domain.RepoId) -> @ids.Id[@ids.RepositoryTag]
+
+pub async fn reserve_asset(@database.DbTransaction, Int64, String, String, String, String, String, String, Int64) -> Int64
+
+pub async fn retry_cleanup(@database.DbClient, Int64, Int64) -> Unit
+
+pub async fn tag_exists(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Bool
+
+// Errors
+
+// Types and methods
+pub(all) struct Asset {
+  id : Int64
+  release_id : Int64
+  name : String
+  label : String
+  media_type : String
+  size : Int64
+  digest : String
+  created_at : String
+  location : String
+  storage_key : String
+}
+
+pub struct CleanupTask {
+  id : Int64
+  object_only : Bool
+  location : String
+  storage_key : String
+}
+
+pub(all) struct Release {
+  id : Int64
+  tag : String
+  commit_sha : String
+  title : String
+  body : String
+  draft : Bool
+  prerelease : Bool
+  revision : Int64
+  author : String
+  created_at : String
+  published_at : String?
+  assets : Array[Asset]
+}
+
+// Type aliases
+
+// Traits

@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/database/ssh" @queries,
   "hackwaly/moonhub_server/pipeline/oidc",
   "hackwaly/moonhub_server/pipeline/runtime",
 }

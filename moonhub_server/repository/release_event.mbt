@@ -1,15 +1,5 @@
 ///|
-#derive(ToJson, FromJson)
-pub(all) struct PublishedRelease {
-  tag_name : String
-  target_commitish : String
-  draft : Bool
-  prerelease : Bool
-}
+pub type PublishedRelease = @release_model.PublishedRelease
 
 ///|
-#derive(ToJson, FromJson)
-pub(all) struct ReleasePublication {
-  action : String
-  release : PublishedRelease
-}
+pub type ReleasePublication = @release_model.ReleasePublication

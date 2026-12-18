@@ -8,6 +8,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/repository/model",
   "hackwaly/moonhub_shared_types/environment",
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
@@ -56,7 +57,7 @@ pub fn parse_attempt_id(String) -> @ids.Id[@ids.AttemptTag] raise
 
 pub fn push_event(String, String, String, String) -> Map[String, @json.Json]
 
-pub fn release_event(String, String, @repository.PublishedRelease, published~ : Bool) -> Map[String, @json.Json]
+pub fn release_event(String, String, @model.PublishedRelease, published~ : Bool) -> Map[String, @json.Json]
 
 pub async fn require_run_author(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
@@ -507,7 +508,7 @@ pub(all) enum RunTrigger {
   Manual(Map[String, @json.Json])
   Schedule
   Push(@ids.Id[RefEventTag], PushRefs)
-  Release(@ids.Id[RefEventTag], @repository.PublishedRelease, ReleaseAction)
+  Release(@ids.Id[RefEventTag], @model.PublishedRelease, ReleaseAction)
   RepositoryDispatch(@ids.Id[WorkflowEventTag], DispatchEvent)
   WorkflowCompleted(@ids.Id[WorkflowEventTag], @database.CompletedEvent)
   PullRequest(@ids.Id[WorkflowEventTag], @database.PullEvent)

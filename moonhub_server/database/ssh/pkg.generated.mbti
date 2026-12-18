@@ -1,0 +1,86 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/ssh"
+
+import {
+  "hackwaly/moonhub_domain",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn active_key_user(@database.DbClient, Int64) -> @moonhub_domain.CurrentUser
+
+pub async fn active_user_key(@database.DbClient, @ids.Id[@ids.UserTag], Int64) -> UserSshKey
+
+pub async fn admin_revoke_key(@database.DbClient, Int64) -> Int32
+
+pub async fn authorized_deploy_key(@database.DbClient, String) -> (Int64, String)?
+
+pub async fn authorized_user_key(@database.DbClient, String) -> (Int64, String)?
+
+pub async fn deploy_key_access(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Bool
+
+pub async fn deploy_key_binding(@database.DbClient, Int64) -> DeployBinding
+
+pub async fn insert_deploy_key(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, Bool, @ids.Id[@ids.UserTag]) -> Int64
+
+pub async fn insert_user_key(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String) -> Int64
+
+pub async fn key_exists(@database.DbTransaction, String, String) -> Bool
+
+pub async fn list_deploy_keys(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[DeployKey]
+
+pub async fn list_managed_keys(@database.DbClient, String) -> Array[ManagedKey]
+
+pub async fn list_user_keys(@database.DbClient, @ids.Id[@ids.UserTag]) -> Array[UserSshKey]
+
+pub async fn record_usage(@database.DbClient, Int64, Bool) -> Unit
+
+pub async fn revoke_deploy_key(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn revoke_user_key(@database.DbClient, @ids.Id[@ids.UserTag], Int64) -> Int32
+
+pub async fn update_access(@database.DbTransaction, Int64, Bool) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct DeployBinding {
+  id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  repo : @moonhub_domain.RepoId
+  write_access : Bool
+}
+
+pub struct DeployKey {
+  id : Int64
+  title : String
+  fingerprint : String
+  write_access : Bool
+  creator : String
+  created_at : String
+  last_used_at : String?
+  revoked_at : String?
+}
+
+pub struct ManagedKey {
+  id : Int64
+  name_key : String
+  title : String
+  fingerprint : String
+  last_used_at : String?
+  revoked_at : String?
+}
+
+pub struct UserSshKey {
+  id : Int64
+  title : String
+  fingerprint : String
+  created_at : String
+  last_used_at : String?
+  revoked_at : String?
+}
+
+// Type aliases
+
+// Traits

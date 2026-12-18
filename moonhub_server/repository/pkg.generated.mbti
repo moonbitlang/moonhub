@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub_io/filelock",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/database/identity",
+  "hackwaly/moonhub_server/repository/model",
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
   "moonbitlang/core/debug",
@@ -198,14 +199,6 @@ pub(all) struct MirrorSettings {
   branch : String?
 }
 
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct PublishedRelease {
-  tag_name : String
-  target_commitish : String
-  draft : Bool
-  prerelease : Bool
-}
-
 pub(all) struct PushMirror {
   id : Int64
   url : String
@@ -222,12 +215,6 @@ pub(all) struct PushMirror {
   error : String
   last_success_at : String?
   next_attempt_at : String
-}
-
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct ReleasePublication {
-  action : String
-  release : PublishedRelease
 }
 
 pub(all) struct RepoImportConfig {
@@ -299,6 +286,10 @@ type TeamImportCredentials
 
 // Type aliases
 pub using @v1 {type HostCheck as MirrorHostCheck}
+
+pub using @model {type PublishedRelease}
+
+pub using @model {type ReleasePublication}
 
 pub using @hackwaly/moonhub_server/database/repository {type RepositoryJob}
 

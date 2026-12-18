@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/repository/model" @release_model,
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_domain" @domain,
 }

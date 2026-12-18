@@ -23,33 +23,6 @@ pub struct Access {
   can_trigger_workflows : async () -> Bool
 }
 
-pub(all) struct Asset {
-  id : Int64
-  release_id : Int64
-  name : String
-  label : String
-  media_type : String
-  size : Int64
-  digest : String
-  created_at : String
-  // private fields
-}
-
-pub(all) struct Release {
-  id : Int64
-  tag : String
-  commit_sha : String
-  title : String
-  body : String
-  draft : Bool
-  prerelease : Bool
-  revision : Int64
-  author : String
-  created_at : String
-  published_at : String?
-  assets : Array[Asset]
-}
-
 pub(all) enum ReleaseCreation {
   Draft
   Publish(ReleasePlacement)
@@ -72,21 +45,24 @@ pub struct Service {
   storage : @storage.Config?
   clock : () -> Int64
 }
-pub async fn Service::by_tag(Self, Access, String) -> Release
+pub async fn Service::by_tag(Self, Access, String) -> @hackwaly/moonhub_server/database/releases.Release
 pub async fn Service::cleanup(Self) -> Unit
-pub async fn Service::create(Self, Access, String, String, String, String, publication? : ReleaseCreation, prerelease? : Bool) -> Release
+pub async fn Service::create(Self, Access, String, String, String, String, publication? : ReleaseCreation, prerelease? : Bool) -> @hackwaly/moonhub_server/database/releases.Release
 pub async fn Service::delete(Self, Access, Int64) -> Unit
 pub async fn Service::delete_asset(Self, Access, Int64) -> Unit
-pub async fn Service::download(Self, Access, Int64, async (Asset, @storage.Reader, async () -> Unit) -> Unit) -> Unit
-pub async fn Service::edit(Self, Access, Int64, target? : String, title? : String, body? : String, publication? : ReleaseEdit, prerelease? : Bool) -> Release
-pub async fn Service::get(Self, Access, Int64) -> Release
-pub async fn Service::get_asset(Self, Access, Int64) -> Asset
-pub async fn Service::latest(Self, Access) -> Release
-pub async fn Service::list(Self, Access, page? : Int32, per_page? : Int32, lookahead? : Bool) -> Array[Release]
+pub async fn Service::download(Self, Access, Int64, async (@hackwaly/moonhub_server/database/releases.Asset, @storage.Reader, async () -> Unit) -> Unit) -> Unit
+pub async fn Service::edit(Self, Access, Int64, target? : String, title? : String, body? : String, publication? : ReleaseEdit, prerelease? : Bool) -> @hackwaly/moonhub_server/database/releases.Release
+pub async fn Service::get(Self, Access, Int64) -> @hackwaly/moonhub_server/database/releases.Release
+pub async fn Service::get_asset(Self, Access, Int64) -> @hackwaly/moonhub_server/database/releases.Asset
+pub async fn Service::latest(Self, Access) -> @hackwaly/moonhub_server/database/releases.Release
+pub async fn Service::list(Self, Access, page? : Int32, per_page? : Int32, lookahead? : Bool) -> Array[@hackwaly/moonhub_server/database/releases.Release]
 pub fn Service::new(@database.Database, String, storage? : @storage.Config, clock? : () -> Int64) -> Self
-pub async fn Service::publish(Self, Access, Int64, placement? : ReleasePlacement) -> Release
-pub async fn Service::upload(Self, Access, Int64, String, String, String, async () -> Bytes?) -> Asset
+pub async fn Service::publish(Self, Access, Int64, placement? : ReleasePlacement) -> @hackwaly/moonhub_server/database/releases.Release
+pub async fn Service::upload(Self, Access, Int64, String, String, String, async () -> Bytes?) -> @hackwaly/moonhub_server/database/releases.Asset
 
 // Type aliases
+pub using @hackwaly/moonhub_server/database/releases {type Asset}
+
+pub using @hackwaly/moonhub_server/database/releases {type Release}
 
 // Traits
