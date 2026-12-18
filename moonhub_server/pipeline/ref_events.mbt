@@ -180,37 +180,32 @@ pub async fn run_next_ref_event(
               continue
             }
           }
-          let event = match release {
-            Some(value) =>
-              @runtime.release_event(
-                scope.repo.path(),
-                reference,
+          let event_id = @runtime.RefEventId::new(id)
+          let run_trigger : @runtime.RunTrigger = match release {
+            Some(value) => {
+              guard reference == "refs/tags/" + value.tag_name else {
+                raise @domain.BadRequest(
+                  message="release tag does not match captured reference",
+                )
+              }
+              Release(
+                event_id,
                 value,
-                published=trigger.release_types.contains("published"),
+                if trigger.release_types.contains("published") {
+                  Published
+                } else {
+                  Released
+                },
               )
+            }
             None =>
-              @runtime.push_event(
-                scope.repo.path(),
+              Push(event_id, {
                 reference,
-                row.get_name("old_sha"),
-                row.get_name("new_sha"),
-              )
+                before: row.get_name("old_sha"),
+                after: row.get_name("new_sha"),
+              })
           }
-          let context : @workflow.RunContext = {
-            repository: scope.repo.owner + "/" + scope.repo.name,
-            sha,
-            event_name: if release_tag is Some(_) {
-              "release"
-            } else {
-              "push"
-            },
-            head_ref: "",
-            base_ref: "",
-            inputs: Map([]),
-            variables: Map([]),
-            release_tag,
-            event: Some(event),
-          }
+          let context = run_trigger.context(scope.repo.path(), sha)
           let definition = @workflow.resolve_context(
             read_workflow_definition(git_dir, sha, source),
             context,
@@ -266,29 +261,22 @@ pub async fn run_next_ref_event(
                   ignore(
                     insert_run_snapshot(
                       tx,
-                      Initial(
-                        if release_tag is Some(_) {
-                          Release(id)
+                      Initial(run_trigger, {
+                        repository_id: scope.id,
+                        actor_id: actor.id,
+                        workflow_path: path,
+                        workflow_name: if definition.name.is_empty() {
+                          path
                         } else {
-                          Push(id)
+                          definition.name
                         },
-                        {
-                          repository_id: scope.id,
-                          actor_id: actor.id,
-                          workflow_path: path,
-                          workflow_name: if definition.name.is_empty() {
-                            path
-                          } else {
-                            definition.name
-                          },
-                          branch,
-                          sha,
-                          pin,
-                          source,
-                          definition,
-                          context: Some(context),
-                        },
-                      ),
+                        branch,
+                        sha,
+                        pin,
+                        source,
+                        definition,
+                        repository: context.repository,
+                      }),
                     ),
                   )
                 })

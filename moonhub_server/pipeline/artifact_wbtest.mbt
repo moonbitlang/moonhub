@@ -355,16 +355,14 @@ async test "later jobs download same-run artifacts while old credentials and oth
       c.runtime.update_step(attempt, attempt_secret, {
         version: 1,
         step_id: "build",
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }),
     )
     ignore(
       c.runtime.update_step(attempt, attempt_secret, {
         version: 1,
         step_id: "build",
-        state: "success",
-        exit_code: 0,
+        report: Finished(Success),
       }),
     )
     ignore(c.runtime.complete(attempt, attempt_secret, completion()))

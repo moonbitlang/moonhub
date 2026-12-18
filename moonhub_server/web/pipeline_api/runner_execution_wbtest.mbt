@@ -233,10 +233,10 @@ async test "pull request automatically runs built-in checkout against its merged
           @runtime.parse_attempt_id(assignment.attempt_id),
         )
         assert_eq(steps.length(), 2)
-        assert_eq(steps[0].state, "success")
-        assert_eq(steps[0].exit_code, 0)
-        assert_eq(steps[1].state, "success")
-        assert_eq(steps[1].exit_code, 0)
+        assert_eq(steps[0].progress.state(), "success")
+        assert_eq(steps[0].progress.exit_code(), 0)
+        assert_eq(steps[1].progress.state(), "success")
+        assert_eq(steps[1].progress.exit_code(), 0)
       })
     })
   })
@@ -362,7 +362,7 @@ async test "duplicate runner is fenced while original receives remote cancellati
             repo,
             run.number,
             @runtime.parse_attempt_id(assignment.attempt_id),
-          )[0].state,
+          )[0].progress.state(),
           "cancelled",
         )
       })

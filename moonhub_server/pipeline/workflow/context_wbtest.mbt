@@ -52,19 +52,22 @@ test "env references resolve once after workflow job step precedence" {
     #|      - run: echo second
   let parsed = parse(source)
   assert_eq(
-    parsed.jobs[0].steps[0].env.get("REPO"),
+    parsed.jobs[0].steps[0].settings.literals().get("REPO"),
     Some("${{ github.repository }}"),
   )
   let resolved = resolve_context(parsed, mr_context)
   let first = resolved.jobs[0].steps[0]
-  assert_eq(first.env.get("REPO"), Some("alice/demo"))
-  assert_eq(first.env.get("LEVEL"), Some("master"))
+  assert_eq(first.settings.literals().get("REPO"), Some("alice/demo"))
+  assert_eq(first.settings.literals().get("LEVEL"), Some("master"))
   assert_eq(
-    first.env.get("SHA"),
+    first.settings.literals().get("SHA"),
     Some("prefix-" + mr_context.sha + "-" + mr_context.sha),
   )
-  assert_eq(first.env.get("STATIC"), Some("literal"))
-  assert_eq(resolved.jobs[0].steps[1].env.get("LEVEL"), Some("feature/one"))
+  assert_eq(first.settings.literals().get("STATIC"), Some("literal"))
+  assert_eq(
+    resolved.jobs[0].steps[1].settings.literals().get("LEVEL"),
+    Some("feature/one"),
+  )
   assert_true(first.kind is Run(script) && script.run == "echo test")
 }
 
@@ -81,7 +84,7 @@ test "event path survives workflow resolution for runner-time delivery" {
     event_name: "merge_group",
   })
   assert_eq(
-    resolved.jobs[0].steps[0].templates.get("env:EVENT_PATH"),
+    resolved.jobs[0].steps[0].settings.templates().get("env:EVENT_PATH"),
     Some("${{ github.event_path }}"),
   )
 }
@@ -131,7 +134,10 @@ test "metadata interpolation is not recursive and missing MR fields are empty" {
   )
   let hostile = "feature/$(touch-injected);`echo-danger`-${{ secrets.TOKEN }}"
   let resolved = resolve_context(workflow, { ..mr_context, head_ref: hostile, })
-  assert_eq(resolved.jobs[0].steps[0].env.get("HEAD"), Some(hostile))
+  assert_eq(
+    resolved.jobs[0].steps[0].settings.literals().get("HEAD"),
+    Some(hostile),
+  )
   assert_true(
     resolved.jobs[0].steps[0].kind is Run(script) && script.run == "echo hello",
   )
@@ -146,9 +152,18 @@ test "metadata interpolation is not recursive and missing MR fields are empty" {
       release_tag: None,
       event: None,
     })
-    assert_eq(resolved.jobs[0].steps[0].env.get("HEAD"), Some(""))
-    assert_eq(resolved.jobs[0].steps[0].env.get("BASE"), Some(""))
-    assert_eq(resolved.jobs[0].steps[0].env.get("EVENT"), Some(event))
+    assert_eq(
+      resolved.jobs[0].steps[0].settings.literals().get("HEAD"),
+      Some(""),
+    )
+    assert_eq(
+      resolved.jobs[0].steps[0].settings.literals().get("BASE"),
+      Some(""),
+    )
+    assert_eq(
+      resolved.jobs[0].steps[0].settings.literals().get("EVENT"),
+      Some(event),
+    )
   }
 }
 
@@ -186,18 +201,21 @@ test "resolved env size and normalized plan limits remain bounded" {
 }
 
 ///|
-test "snapshot defaults and release validation are local to workflow reads" {
+test "V10 requires captured variables and dispatch inputs" {
   let raw =
-    #|{"repository":"a/b","sha":"rev","event_name":"push","head_ref":"","base_ref":"","event":null,"release_tag":null}
+    #|{"repository":"a/b","sha":"rev","event_name":"push","head_ref":"","base_ref":"","inputs":{},"variables":{}}
   let saved = parse_run_context(raw)
   assert_true(saved.inputs.is_empty() && saved.variables.is_empty())
   assert_true(saved.event is None && saved.release_tag is None)
   for
     invalid in [
       raw.replace(old="push", new="release"),
-      raw.replace(old="null}", new="\"tag\"}"),
-      raw.replace(old="\"event\"", new="\"inputs\""),
-      raw.replace(old="\"event\"", new="\"variables\""),
+      raw.replace(
+        old="\"variables\":{}",
+        new="\"release_tag\":\"tag\",\"variables\":{}",
+      ),
+      raw.replace(old="\"inputs\"", new="\"missing\""),
+      raw.replace(old="\"variables\"", new="\"missing\""),
     ] {
     assert_true((Some(parse_run_context(invalid)) catch { _ => None }) is None)
   }

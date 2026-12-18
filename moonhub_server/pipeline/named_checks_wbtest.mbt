@@ -89,11 +89,10 @@ async test "named merge results ignore optional failures but block missing ambig
               c.runtime.update_step(id, lease, {
                 version: 1,
                 step_id: "check",
-                state,
-                exit_code: if result == "success" {
-                  0
-                } else {
-                  1
+                report: match state {
+                  "running" => Running
+                  "success" => Finished(Success)
+                  _ => Finished(Failure(@protocol.StepExitCode::new(1)))
                 },
               }),
             )

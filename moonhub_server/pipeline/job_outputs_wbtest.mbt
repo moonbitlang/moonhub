@@ -36,23 +36,17 @@ async fn complete_output_job(
       c.runtime.update_step(id, token, {
         version: 1,
         step_id: step.id,
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }),
     )
     ignore(
       c.runtime.update_step(id, token, {
         version: 1,
         step_id: step.id,
-        state: if conclusion == "failure" {
-          "failure"
+        report: if conclusion == "failure" {
+          Finished(Failure(@protocol.StepExitCode::new(1)))
         } else {
-          "success"
-        },
-        exit_code: if conclusion == "failure" {
-          1
-        } else {
-          0
+          Finished(Success)
         },
       }),
     )

@@ -124,7 +124,10 @@ async test "reusable callee inputs permissions outputs and source survive branch
     assert_true(
       child.job.steps[0].kind is Run(script) && script.run == "echo original",
     )
-    assert_eq(child.job.steps[0].env.get("SHA"), Some(run.commit_sha))
+    assert_eq(
+      child.job.steps[0].settings.literals().get("SHA"),
+      Some(run.commit_sha),
+    )
     assert_eq(child.job.permissions.api_mask(), 1)
     assert_false(child.job.permissions.allows(IdTokenWrite))
     let request = complete_output_job(restarted, child, attempt_secret, {
@@ -670,8 +673,7 @@ async test "reusable aggregate outputs suppress reconstructed delivered secrets"
         c.runtime.update_step(id, attempt_secret, {
           version: 1,
           step_id: "build",
-          state: "running",
-          exit_code: 0,
+          report: Running,
         }),
       )
       ignore(
@@ -685,8 +687,7 @@ async test "reusable aggregate outputs suppress reconstructed delivered secrets"
         c.runtime.update_step(id, attempt_secret, {
           version: 1,
           step_id: "build",
-          state: "success",
-          exit_code: 0,
+          report: Finished(Success),
         }),
       )
       ignore(

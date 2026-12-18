@@ -15,18 +15,163 @@ priv struct TitleGithub {
   actor : String
   workflow : String
   run_number : String?
-  event : Map[String, Json]?
+  event : Map[String, Json]
+}
+
+///|
+pub enum RefEventTag {}
+
+///|
+pub type RefEventId = @ids.Id[RefEventTag]
+
+///|
+pub enum WorkflowEventTag {}
+
+///|
+pub type WorkflowEventId = @ids.Id[WorkflowEventTag]
+
+///|
+pub enum MergeCheckTag {}
+
+///|
+pub type MergeCheckId = @ids.Id[MergeCheckTag]
+
+///|
+pub enum MergeGroupTag {}
+
+///|
+pub type MergeGroupId = @ids.Id[MergeGroupTag]
+
+///|
+pub(all) enum ReleaseAction {
+  Published
+  Released
+}
+
+///|
+pub(all) struct PushRefs {
+  reference : String
+  before : String
+  after : String
+}
+
+///|
+#derive(ToJson(fields(reference(rename="ref"))))
+pub(all) struct MergeGroupEvent {
+  action : String
+  reference : String
+  merge_group : GroupRefs
+  repository : @database.WebhookRepository
+  sender : GroupSender
+  schema_version : Int32?
+  event : String?
+  occurred_at : String?
+}
+
+///|
+#derive(ToJson)
+pub(all) struct GroupRefs {
+  head_sha : String
+  head_ref : String
+  base_sha : String
+  base_ref : String
+}
+
+///|
+#derive(ToJson)
+pub(all) struct GroupSender {
+  login : String
+  username : String
+  id : String
+}
+
+///|
+#derive(ToJson(fields(reference(rename="ref"))), FromJson(fields(reference(rename="ref"))))
+pub(all) struct DispatchEvent {
+  action : String
+  client_payload : Map[String, Json]
+  repository : @database.EventRepository
+  reference : String
 }
 
 ///|
 pub(all) enum RunTrigger {
-  Manual
+  Manual(Map[String, Json])
   Schedule
-  Push(Int64)
-  Release(Int64)
-  WorkflowEvent(Int64)
-  MergeCheck(Int64)
-  MergeGroup(Int64)
+  Push(RefEventId, PushRefs)
+  Release(RefEventId, @repository.PublishedRelease, ReleaseAction)
+  RepositoryDispatch(WorkflowEventId, DispatchEvent)
+  WorkflowCompleted(WorkflowEventId, @database.CompletedEvent)
+  PullRequest(WorkflowEventId, @database.PullEvent)
+  MergeCheck(MergeCheckId, head~ : String, base~ : String)
+  MergeGroup(MergeGroupId, MergeGroupEvent)
+}
+
+///|
+/// Both expression resolution and persisted context come from this trigger.
+pub fn RunTrigger::context(
+  self : RunTrigger,
+  repository : String,
+  sha : String,
+) -> @workflow.RunContext {
+  let event_name = match self {
+    Manual(_) => "workflow_dispatch"
+    Schedule => "schedule"
+    Push(_, _) => "push"
+    Release(_, _, _) => "release"
+    RepositoryDispatch(_, _) => "repository_dispatch"
+    WorkflowCompleted(_, _) => "workflow_run"
+    PullRequest(_, _) | MergeCheck(_, ..) => "pull_request"
+    MergeGroup(_, _) => "merge_group"
+  }
+  let (head_ref, base_ref) = match self {
+    PullRequest(_, event) =>
+      (event.pull_request.head.reference, event.pull_request.base.reference)
+    MergeCheck(_, head~, base~) => (head, base)
+    _ => ("", "")
+  }
+  fn fields(value : Json) -> Map[String, Json] {
+    guard value is Object(fields) else {
+      abort("expected workflow event object")
+    }
+    fields
+  }
+  {
+    repository,
+    sha,
+    event_name,
+    head_ref,
+    base_ref,
+    variables: Map([]),
+    inputs: if self is Manual(inputs) {
+      inputs
+    } else {
+      Map([])
+    },
+    release_tag: if self is Release(_, release, _) {
+      Some(release.tag_name)
+    } else {
+      None
+    },
+    event: match self {
+      Push(_, refs) =>
+        Some(push_event(repository, refs.reference, refs.before, refs.after))
+      Release(_, release, action) =>
+        Some(
+          release_event(
+            repository,
+            "refs/tags/" + release.tag_name,
+            release,
+            published=action is Published,
+          ),
+        )
+      RepositoryDispatch(_, event) => Some(fields(ToJson::to_json(event)))
+      WorkflowCompleted(_, event) => Some(fields(ToJson::to_json(event)))
+      PullRequest(_, event) => Some(fields(ToJson::to_json(event)))
+      MergeGroup(_, event) => Some(fields(ToJson::to_json(event)))
+      Manual(_) | Schedule | MergeCheck(_, ..) => None
+    },
+  }
 }
 
 ///|
@@ -97,7 +242,7 @@ pub(all) struct SnapshotData {
   pin : String
   source : String
   definition : @workflow.Workflow
-  context : @workflow.RunContext?
+  repository : String
 }
 
 ///|
@@ -106,6 +251,34 @@ pub async fn insert_run_snapshot(
   request : RunSnapshotRequest,
   now? : Int64,
 ) -> Run {
+  let (data, context) = match request {
+    Initial(trigger, data) => {
+      let saved = trigger.context(data.repository, data.sha)
+      let saved = {
+        ..saved,
+        variables: snapshot_variables(tx, data.repository_id),
+      }
+      (data, capture_run_event(tx, saved, data.branch, trigger))
+    }
+    Rerun({ actor_id, pin, previous, .. }) => {
+      guard previous.context is Some(saved) else { raise InvalidRecord }
+      (
+        SnapshotData::{
+          repository_id: previous.repository_id,
+          repository: saved.repository,
+          actor_id,
+          pin,
+          workflow_path: previous.workflow_path,
+          workflow_name: previous.workflow_name,
+          branch: previous.source_branch,
+          sha: previous.commit_sha,
+          source: previous.workflow_source,
+          definition: previous.definition,
+        },
+        saved,
+      )
+    }
+  }
   let {
     repository_id,
     actor_id,
@@ -116,48 +289,32 @@ pub async fn insert_run_snapshot(
     pin,
     source,
     definition,
-    context,
-  } = match request {
-    Initial(_, data) => data
-    Rerun({ actor_id, pin, previous, .. }) =>
-      SnapshotData::{
-        repository_id: previous.repository_id,
-        actor_id,
-        pin,
-        workflow_path: previous.workflow_path,
-        workflow_name: previous.workflow_name,
-        branch: previous.source_branch,
-        sha: previous.commit_sha,
-        source: previous.workflow_source,
-        definition: previous.definition,
-        context: previous.context,
-      }
-  }
+    ..
+  } = data
   let now = now.unwrap_or_else(() => @env.now().reinterpret_as_int64())
   let event_id = match request {
-    Initial(Push(id), _) | Initial(Release(id), _) => id
-    _ => 0L
+    Initial(Push(id, _) | Release(id, _, _), _) => Some(id)
+    _ => None
   }
-  let workflow_event_id = if request is Initial(WorkflowEvent(id), _) {
-    id
-  } else {
-    0L
+  let workflow_event_id = match request {
+    Initial(
+      RepositoryDispatch(id, _)
+      | WorkflowCompleted(id, _)
+      | PullRequest(id, _),
+      _,
+    ) => Some(id)
+    _ => None
   }
-  let merge_group_id = if request is Initial(MergeGroup(id), _) {
-    id
+  let merge_group_id = if request is Initial(MergeGroup(id, _), _) {
+    Some(id)
   } else {
-    0L
+    None
   }
   let merge_check_id = match request {
-    Initial(MergeCheck(id), _) => id
-    Rerun(rerun) => rerun.previous.merge_check_id.unwrap_or(0L)
-    _ => 0L
-  }
-  let context = if request is Initial(_, _) && context is Some(saved) {
-    let saved = { ..saved, variables: snapshot_variables(tx, repository_id), }
-    Some(capture_run_event(tx, saved, branch, event_id, merge_check_id))
-  } else {
-    context
+    Initial(MergeCheck(id, ..), _) => Some(id)
+    Rerun(rerun) =>
+      rerun.previous.merge_check_id.map(id => MergeCheckId::new(id))
+    _ => None
   }
   let (public_id, run_attempt, workflow_run_number) = if request.source_run()
     is Some(rerun_source) {
@@ -172,7 +329,7 @@ pub async fn insert_run_snapshot(
         params=[public_id],
       )
       .get_name("attempt")
-    (public_id, attempt, (prior.get_name("workflow_run_number") : Int64?))
+    (Some(public_id), attempt, (prior.get_name("workflow_run_number") : Int64?))
   } else {
     let workflow_run_number : Int64 = tx
       .query_one(
@@ -180,14 +337,14 @@ pub async fn insert_run_snapshot(
         params=[repository_id, workflow_path],
       )
       .get_name("last_number")
-    (0L, 1L, Some(workflow_run_number))
+    (None, 1L, Some(workflow_run_number))
   }
   validate_secret_policy(
     tx,
     repository_id,
     branch,
     workflow_path,
-    context,
+    Some(context),
     definition.jobs,
   )
   let number : Int64 = tx
@@ -199,23 +356,20 @@ pub async fn insert_run_snapshot(
   let display_title = if definition.run_name.is_empty() {
     workflow_name
   } else {
-    let event_ref = run_event_ref(context, branch)
+    let event_ref = run_event_ref(Some(context), branch)
     let github : TitleGithub = {
-      repository: context.map(c => c.repository).unwrap_or(""),
+      repository: context.repository,
       sha,
-      event_name: context.map(c => c.event_name).unwrap_or("workflow_dispatch"),
+      event_name: context.event_name,
       reference: event_ref,
       actor: tx
       .query_one("SELECT name_key FROM \"user\" WHERE id=?", params=[actor_id])
       .get_name("name_key"),
       workflow: workflow_name,
       run_number: workflow_run_number.map(n => n.to_string()),
-      event: context.map(c => run_event_context(c, event_ref~)),
+      event: run_event_context(context, event_ref~),
     }
-    guard ToJson::to_json(TitleContext::{
-        github,
-        inputs: context.map(c => c.inputs).unwrap_or(Map([])),
-      })
+    guard ToJson::to_json(TitleContext::{ github, inputs: context.inputs, })
       is Object(fields) else {
       abort("expected title context")
     }
@@ -230,7 +384,7 @@ pub async fn insert_run_snapshot(
     title
   }
   let row = tx.query_one(
-    "INSERT INTO pipeline_run (repository_id, number, requested_by_user_id, workflow_path, workflow_name, display_title, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json, trigger_event_id, merge_check_id, context_json, public_run_id, run_attempt, workflow_event_id, workflow_run_number, merge_group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(CAST(? AS BIGINT), 0), NULLIF(CAST(? AS BIGINT), 0), NULLIF(?, ''), NULLIF(CAST(? AS BIGINT), 0), ?, NULLIF(CAST(? AS BIGINT), 0), NULLIF(CAST(? AS BIGINT), 0), NULLIF(CAST(? AS BIGINT), 0)) RETURNING *",
+    "INSERT INTO pipeline_run (repository_id, number, requested_by_user_id, workflow_path, workflow_name, display_title, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json, trigger_event_id, merge_check_id, context_json, public_run_id, run_attempt, workflow_event_id, workflow_run_number, merge_group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
     params=[
       repository_id,
       number,
@@ -246,11 +400,11 @@ pub async fn insert_run_snapshot(
       ToJson::to_json(definition).stringify(),
       event_id,
       merge_check_id,
-      context.map(value => ToJson::to_json(value).stringify()).unwrap_or(""),
+      ToJson::to_json(context).stringify(),
       public_id,
       run_attempt,
       workflow_event_id,
-      workflow_run_number.unwrap_or(0L),
+      workflow_run_number,
       merge_group_id,
     ],
   )
@@ -271,7 +425,7 @@ pub async fn insert_run_snapshot(
     )
   }
   snapshot_deployments(tx, repository_id, run.id, request.source_run())
-  if merge_check_id != 0L {
+  if merge_check_id is Some(merge_check_id) {
     ignore(
       tx.execute(
         "UPDATE merge_check SET run_number = ?, requested_by_user_id = ?, state = 'queued', conclusion = '', last_error = '' WHERE id = ?",

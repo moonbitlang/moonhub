@@ -109,8 +109,7 @@ async fn deployment_secret(
     c.runtime.update_step(id, token, {
       version: 1,
       step_id: a.job.steps[0].id,
-      state: "running",
-      exit_code: 0,
+      report: Running,
     }),
   )
   c.runtime.step_secrets(id, token, {
@@ -262,8 +261,7 @@ async test "deployment waits after dependencies without capacity or credentials 
       restarted.runtime.update_step(id, "e".repeat(64), {
         version: 1,
         step_id: "deploy",
-        state: "success",
-        exit_code: 0,
+        report: Finished(Success),
       }),
     )
     ignore(restarted.runtime.complete(id, "e".repeat(64), completion(last=1L)))

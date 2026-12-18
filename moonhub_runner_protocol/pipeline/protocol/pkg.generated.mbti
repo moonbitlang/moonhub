@@ -35,17 +35,10 @@ pub let version : Int32
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
-pub(all) enum ActionInput {
-  Literal(String)
-  Template(String)
-  Secret(String)
-}
-
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct ActionStep {
   reference : @actions.ActionReference
-  inputs : Map[String, ActionInput]
+  inputs : Map[String, StepValue]
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -166,6 +159,13 @@ pub(all) enum DependencyAccess {
   Denied
   RepositoryGrants
 }
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum EnvBinding {
+  Inherited(StepValue)
+  Override(StepValue)
+}
+pub fn EnvBinding::value(Self) -> StepValue
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ErrorResponse {
@@ -367,7 +367,7 @@ pub(all) struct ReportRequest {
   report : JobReport
 }
 
-#derive(@debug.Debug, @json.ToJson)
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RunnerCompletion {
   conclusion : String
   reported : Bool
@@ -375,7 +375,6 @@ pub(all) struct RunnerCompletion {
 }
 pub fn RunnerCompletion::to_json(Self) -> @json.Json
 pub fn RunnerCompletion::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for RunnerCompletion
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct RunnerError {
@@ -413,6 +412,10 @@ pub(all) struct SecretResponse {
 pub fn SecretResponse::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SecretResponse::to_json(Self) -> @json.Json
 
+#derive(Eq, @debug.Debug)
+pub struct StepExitCode(Int32)
+pub fn StepExitCode::new(Int32) -> Self raise Failure
+
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum StepKind {
   Run(ScriptStep)
@@ -421,22 +424,38 @@ pub(all) enum StepKind {
   Action(ActionStep)
 }
 pub fn StepKind::is_checkout(Self) -> Bool
-pub fn StepKind::secret_bindings(Self, Map[String, String]) -> Map[String, String]
+pub fn StepKind::secret_bindings(Self, StepSettings) -> Map[String, String]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StepOutcome {
+  Success
+  Failure(StepExitCode)
+  TimedOut(StepExitCode)
+  Cancelled(StepExitCode)
+  Skipped
+}
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct StepPlan {
   id : String
   name : String
   kind : StepKind
-  templates : Map[String, String]
-  env : Map[String, String]
-  env_overrides : Array[String]
-  secret_env : Map[String, String]
+  settings : StepSettings
   timeout_minutes : Int32
 }
 pub fn StepPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn StepPlan::to_json(Self) -> @json.Json
 pub fn StepPlan::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StepProgress {
+  Pending
+  Reported(StepUpdate)
+  Lost
+}
+pub fn StepProgress::exit_code(Self) -> Int32
+pub fn StepProgress::parse(String, Int32) -> Self?
+pub fn StepProgress::state(Self) -> String
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct StepReport {
@@ -445,26 +464,51 @@ pub(all) struct StepReport {
   annotations : Array[Annotation]
 }
 
-#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+#derive(@debug.Debug)
 pub(all) struct StepRequest {
   version : Int32
   step_id : String
-  state : String
-  exit_code : Int32
+  report : StepUpdate
 }
 pub fn StepRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn StepRequest::to_json(Self) -> @json.Json
 pub fn StepRequest::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for StepRequest
+pub impl @json.ToJson for StepRequest
 
-#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+#derive(Default, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct StepSettings {
+  bindings : Map[String, EnvBinding]
+  condition : String?
+  continue_on_error : String?
+}
+pub fn StepSettings::literals(Self) -> Map[String, String]
+pub fn StepSettings::overrides(Self) -> Array[String]
+pub fn StepSettings::templates(Self) -> Map[String, String]
+
+#derive(@debug.Debug)
 pub(all) struct StepState {
   step_id : String
-  state : String
-  exit_code : Int32
+  progress : StepProgress
 }
 pub fn StepState::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn StepState::to_json(Self) -> @json.Json
 pub fn StepState::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for StepState
+pub impl @json.ToJson for StepState
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StepUpdate {
+  Running
+  Finished(StepOutcome)
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum StepValue {
+  Literal(String)
+  Template(String)
+  Secret(String)
+}
 
 #alias(VersionResponse)
 #derive(@json.FromJson, @json.ToJson)

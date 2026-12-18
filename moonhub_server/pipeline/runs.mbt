@@ -175,21 +175,12 @@ async fn create_run_event(
     } catch {
       @workflow.InvalidWorkflow(message) => raise @domain.BadRequest(message~)
     }
-    let context : @workflow.RunContext = {
-      repository: repo.owner + "/" + repo.name,
-      sha,
-      event_name: if scheduled_minute >= 0L {
-        "schedule"
-      } else {
-        "workflow_dispatch"
-      },
-      head_ref: "",
-      base_ref: "",
-      inputs,
-      variables: Map([]),
-      release_tag: None,
-      event: None,
+    let run_trigger : @runtime.RunTrigger = if scheduled_minute >= 0L {
+      Schedule
+    } else {
+      Manual(inputs)
     }
+    let context = run_trigger.context(repo.path(), sha)
     let definition = try {
       let definition = match runner_group {
         Some(group) => @workflow.restrict_runner_group(definition, group)
@@ -258,7 +249,7 @@ async fn create_run_event(
             }
             let run = insert_run_snapshot(
               tx,
-              Initial(if scheduled_minute >= 0L { Schedule } else { Manual }, {
+              Initial(run_trigger, {
                 repository_id: scope.id,
                 actor_id: actor.id,
                 workflow_path,
@@ -268,7 +259,7 @@ async fn create_run_event(
                 pin,
                 source,
                 definition,
-                context: Some(context),
+                repository: context.repository,
               }),
             )
             if scheduled_minute >= 0L {

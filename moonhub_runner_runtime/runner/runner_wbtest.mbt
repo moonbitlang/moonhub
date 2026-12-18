@@ -10,10 +10,11 @@ fn test_step(
     id,
     name: id,
     kind: Run({ run, shell, working_directory: directory, }),
-    templates: Map([]),
-    env_overrides: [],
-    secret_env: Map([]),
-    env,
+    settings: {
+      bindings: env.map((_, value) => Inherited(Literal(value))),
+      condition: None,
+      continue_on_error: None,
+    },
     timeout_minutes: 0,
   }
 }
@@ -191,15 +192,6 @@ async test "malformed assignment strings are rejected before execution" {
     let assignment = test_assignment([test_step("check", "touch executed")])
     for
       invalid in [
-        {
-          ..assignment,
-          job: {
-            ..assignment.job,
-            steps: [
-              { ..assignment.job.steps[0], templates: { "run": "exit 42" }, },
-            ],
-          },
-        },
         { ..assignment, attempt_id: "../1", },
         { ..assignment, attempt_id: "9223372036854775808", },
         { ..assignment, run_id: "0", },
@@ -402,10 +394,15 @@ async test "steps share workspace but not shell environment and upload both stre
     )
     assert_eq(report.conclusion, "success")
     assert_true(report.reported)
-    assert_eq(report.steps.map(step => step.state), ["success", "success"])
-    assert_eq(server.events.map(event => event.state), [
-      "running", "success", "running", "success",
+    assert_eq(report.steps.map(step => step.progress.state()), [
+      "success", "success",
     ])
+    assert_eq(
+      server.events.map(event => {
+        @protocol.StepProgress::Reported(event.report).state()
+      }),
+      ["running", "success", "running", "success"],
+    )
     assert_true(
       server.logs.any(log => {
         log.stream == "stderr" && log.text.contains("error")
@@ -459,8 +456,8 @@ async test "a failed step skips later steps" {
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "failure")
-    assert_eq(report.steps[0].exit_code, 7)
-    assert_eq(report.steps[1].state, "skipped")
+    assert_eq(report.steps[0].progress.exit_code(), 7)
+    assert_eq(report.steps[1].progress.state(), "skipped")
     assert_true(!@fs.exists(workspace + "/should-not-exist"))
   })
 }
@@ -531,7 +528,7 @@ async test "task cancellation reports cancelled and kills the process group" {
           ),
         )
       })
-      while !server.events.any(event => event.state == "running") {
+      while !server.events.any(event => event.report is Running) {
         @async.sleep(10)
       }
       task.cancel()
@@ -623,7 +620,7 @@ async test "job deadline stops a step and skips later commands" {
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "timed_out")
-    assert_eq(report.steps[1].state, "skipped")
+    assert_eq(report.steps[1].progress.state(), "skipped")
     @async.sleep(1100)
     assert_true(!@fs.exists(workspace + "/survivor"))
     assert_true(!@fs.exists(workspace + "/skipped"))
@@ -717,7 +714,7 @@ async test "checkout materializes pinned source at its own step and logs a succe
     assert_eq(report.conclusion, "success")
     assert_true(report.reported)
     assert_eq(fetched, 1)
-    assert_true(report.steps.all(step => step.state == "success"))
+    assert_true(report.steps.all(step => step.progress.state() == "success"))
     assert_true(
       server.logs.any(log => {
         log.step_id == "checkout" &&
@@ -744,8 +741,8 @@ async test "checkout failure is attributed to the action and prevents subsequent
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "failure")
-    assert_eq(report.steps[0].state, "failure")
-    assert_eq(report.steps[1].state, "skipped")
+    assert_eq(report.steps[0].progress.state(), "failure")
+    assert_eq(report.steps[1].progress.state(), "skipped")
     assert_true(!@fs.exists(workspace + "/executed"))
     assert_true(
       server.logs.any(log => {
@@ -816,7 +813,16 @@ async test "runner rejects unknown mixed repeated or legacy-version actions befo
       ..test_step("checkout", "", shell=""),
       kind: Checkout,
     }
-    for step in [{ ..base, env: { "X": "ignored" }, }] {
+    for
+      step in [
+        {
+          ..base,
+          settings: {
+            ..base.settings,
+            bindings: { "X": Override(Literal("ignored")) },
+          },
+        },
+      ] {
       let server = fake_server()
       let assignment = {
         ..test_assignment([step]),
@@ -875,7 +881,7 @@ async test "validation owns its steps and nested mutable maps" {
       assignment,
       test_options(launcher, workspace),
     )
-    assignment.job.steps[0].env["CHECK"] = "no"
+    assignment.job.steps[0].settings.bindings["CHECK"] = Override(Literal("no"))
     assignment.job.steps[0] = test_step("swap", "exit 42")
     let report = execute_assignment(validated, (operation, body, until) => {
       server.post(operation, body, until)

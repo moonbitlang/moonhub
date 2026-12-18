@@ -21,7 +21,7 @@ pub async fn require_current_schema(Database) -> Unit
 // Errors
 
 // Types and methods
-#derive(@json.FromJson)
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct CompletedEvent {
   action : String
   repository : EventRepository
@@ -29,7 +29,7 @@ pub(all) struct CompletedEvent {
   workflow_run : CompletedRun
 }
 
-#derive(@json.FromJson)
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct CompletedRun {
   id : Double
   run_attempt : Int32
@@ -138,7 +138,7 @@ pub(all) struct MergeSnapshot {
   target_sha : @v1.Nullable[String]
 }
 
-#derive(@json.FromJson)
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct PullEvent {
   action : String
   number : Double
@@ -147,7 +147,7 @@ pub(all) struct PullEvent {
   pull_request : PullRecord
 }
 
-#derive(@json.FromJson)
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct PullRecord {
   id : Double
   number : Double

@@ -177,17 +177,12 @@ async fn try_create_merge_check_run(
     return true
   }
   let definition = read_workflow_definition(git_dir, sha, source)
-  let context : @workflow.RunContext = {
-    repository: scope.repo.owner + "/" + scope.repo.name,
-    sha,
-    event_name: "pull_request",
-    head_ref: mr.source,
-    base_ref: mr.target,
-    inputs: Map([]),
-    variables: Map([]),
-    release_tag: None,
-    event: None,
-  }
+  let run_trigger : @runtime.RunTrigger = MergeCheck(
+    @runtime.MergeCheckId::new(check_id),
+    head=mr.source,
+    base=mr.target,
+  )
+  let context = run_trigger.context(scope.repo.path(), sha)
   let definition = @workflow.resolve_context(definition, context)
   let freeze = @runtime.source_archive_needs_freeze(git_dir, sha, definition)
   guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
@@ -230,7 +225,7 @@ async fn try_create_merge_check_run(
           ignore(
             insert_run_snapshot(
               tx,
-              Initial(MergeCheck(check_id), {
+              Initial(run_trigger, {
                 repository_id: scope.id,
                 actor_id: actor.id,
                 workflow_path,
@@ -244,7 +239,7 @@ async fn try_create_merge_check_run(
                 pin,
                 source,
                 definition,
-                context: Some(context),
+                repository: context.repository,
               }),
             ),
           )

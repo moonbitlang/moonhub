@@ -224,16 +224,14 @@ async test "real runner terminates a job after the shared output budget rejects 
           c.runtime.update_step(id, token, {
             version: 1,
             step_id: "produce",
-            state: "running",
-            exit_code: 0,
+            report: Running,
           }),
         )
         ignore(
           c.runtime.update_step(id, token, {
             version: 1,
             step_id: "produce",
-            state: "success",
-            exit_code: 0,
+            report: Finished(Success),
           }),
         )
         let request : @protocol.CompleteRequest = {

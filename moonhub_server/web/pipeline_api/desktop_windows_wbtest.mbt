@@ -232,8 +232,11 @@ async test "original Desktop Windows workflow packages uploads and restores with
                 c.runtime.update_step(id, token, {
                   version: 1,
                   step_id: step.id,
-                  state,
-                  exit_code: 0,
+                  report: if state == "running" {
+                    Running
+                  } else {
+                    Finished(Success)
+                  },
                 }),
               )
             }

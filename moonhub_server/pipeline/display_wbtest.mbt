@@ -29,8 +29,7 @@ async test "step display timing is server owned, idempotent, and closes on cance
     let request : @protocol.StepRequest = {
       version: 1,
       step_id: "check",
-      state: "running",
-      exit_code: 0,
+      report: Running,
     }
     let started = clock.val
     ignore(services.runtime.update_step(id, token, request))
@@ -48,8 +47,7 @@ async test "step display timing is server owned, idempotent, and closes on cance
     ignore(
       services.runtime.update_step(id, token, {
         ..request,
-        state: "cancelled",
-        exit_code: -1,
+        report: Finished(Cancelled(@protocol.StepExitCode::new(-1))),
       }),
     )
     ignore(
@@ -91,19 +89,24 @@ async test "completed step retries keep timing and historical NULLs remain unkno
     let request : @protocol.StepRequest = {
       version: 1,
       step_id: "check",
-      state: "running",
-      exit_code: 0,
+      report: Running,
     }
     let started = clock.val
     ignore(services.runtime.update_step(id, token, request))
     clock.val += 2500L
     let finished = clock.val
     ignore(
-      services.runtime.update_step(id, token, { ..request, state: "success", }),
+      services.runtime.update_step(id, token, {
+        ..request,
+        report: Finished(Success),
+      }),
     )
     clock.val += 1000L
     ignore(
-      services.runtime.update_step(id, token, { ..request, state: "success", }),
+      services.runtime.update_step(id, token, {
+        ..request,
+        report: Finished(Success),
+      }),
     )
     let display = services.runtime.read_display(
       actor,
@@ -151,8 +154,7 @@ async test "timeout and lost attempts close step timing without inventing pendin
         services.runtime.update_step(id, attempt_secret, {
           version: 1,
           step_id: "check",
-          state: "running",
-          exit_code: 0,
+          report: Running,
         }),
       )
       pool.with_client(client => {

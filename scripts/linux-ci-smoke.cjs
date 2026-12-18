@@ -91,11 +91,11 @@ async function scenario(cancel, containerMode = '') {
   const assignment = {version:20, attempt_id: '1', run_id: '1', job_id: '1', repository: 'test/ci',
     commit_sha: 'a'.repeat(40), lease_until_ms: String(now + 60000), server_time_ms: String(now), state: 'leased',
     job: { dependencies:'Denied',permissions:{contents:'Denied',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},reports:false, id: 'ci', name: 'CI profile', runs_on: ['self-hosted', 'linux'], timeout_minutes: 5,
-      steps: [{id: 'probe', name: 'Probe', kind: ['Run',{run:script,shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{}, env: {}, timeout_minutes: 0}]}};
+      steps: [{id: 'probe', name: 'Probe', kind: ['Run',{run:script,shell:'bash',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0}]}};
   if (containerMode) {
     const spec = (image, env = {}, options = []) => ({ image, env, options, ports: [] });
     const plan = { job: spec('postgres:16-bookworm'), services: { database: spec('postgres:16-bookworm', { POSTGRES_PASSWORD: 'fixture-password' }, ['--health-cmd', containerMode === 'startup' ? 'false' : 'pg_isready -U postgres', '--health-interval', '1s', '--health-retries', '3', '--health-timeout', '1s']) } };
-    const step = (id, run, extra = {}) => ({ id, name: id, kind: ['Run',{run,shell:'',working_directory:'.'}],env_overrides:[],secret_env:{}, env: {}, templates: {}, timeout_minutes: 0, ...extra });
+    const step = (id, run, extra = {}) => ({ id, name: id, kind: ['Run',{run,shell:'',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0, ...extra });
     assignment.job.context = { container_plan: JSON.stringify(plan), run_attempt: '1', ref: 'refs/heads/main' };
     assignment.job.steps = [
       step('probe', [

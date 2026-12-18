@@ -19,14 +19,20 @@ test "secret env is normalized after precedence and kept separate from public in
       ..mr_context,
       head_ref: "${{secrets.INJECTED}}",
     }).jobs[0].steps[0]
-  assert_eq(step.env.get("TOKEN"), None)
-  assert_eq(step.secret_env.get("TOKEN"), Some("ACTUAL"))
-  assert_eq(step.secret_env.length(), 1)
-  assert_eq(step.env.get("REMOVED"), Some("public"))
-  assert_eq(step.env.get("HEAD"), Some("${{secrets.INJECTED}}"))
-  assert_eq(step.secret_env.get("HEAD"), None)
+  assert_eq(step.settings.literals().get("TOKEN"), None)
+  assert_eq(
+    step.kind.secret_bindings(step.settings).get("TOKEN"),
+    Some("ACTUAL"),
+  )
+  assert_eq(step.kind.secret_bindings(step.settings).length(), 1)
+  assert_eq(step.settings.literals().get("REMOVED"), Some("public"))
+  assert_eq(step.settings.literals().get("HEAD"), Some("${{secrets.INJECTED}}"))
+  assert_eq(step.kind.secret_bindings(step.settings).get("HEAD"), None)
   let decoded : Step = @json.from_json(ToJson::to_json(step))
-  assert_eq(decoded.secret_env.get("TOKEN"), Some("ACTUAL"))
+  assert_eq(
+    decoded.kind.secret_bindings(decoded.settings).get("TOKEN"),
+    Some("ACTUAL"),
+  )
 }
 
 ///|

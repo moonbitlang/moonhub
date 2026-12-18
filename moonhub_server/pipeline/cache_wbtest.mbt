@@ -374,15 +374,14 @@ async test "cache capabilities cannot overwrite committed bytes and completed pr
     let step : @protocol.StepRequest = {
       version: 1,
       step_id: "check",
-      state: "running",
-      exit_code: 0,
+      report: Running,
     }
     let producer = @runtime.parse_attempt_id(a.attempt_id)
     ignore(c.runtime.update_step(producer, attempt_secret, step))
     ignore(
       c.runtime.update_step(producer, attempt_secret, {
         ..step,
-        state: "success",
+        report: Finished(Success),
       }),
     )
     ignore(

@@ -219,6 +219,29 @@ pub struct DeploymentReview {
   created_at : String
 }
 
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DispatchEvent {
+  action : String
+  client_payload : Map[String, @json.Json]
+  repository : @database.EventRepository
+  reference : String
+}
+
+#derive(@json.ToJson)
+pub(all) struct GroupRefs {
+  head_sha : String
+  head_ref : String
+  base_sha : String
+  base_ref : String
+}
+
+#derive(@json.ToJson)
+pub(all) struct GroupSender {
+  login : String
+  username : String
+  id : String
+}
+
 #derive(@debug.Debug, @json.ToJson)
 pub struct JobDeployment {
   job_id : @ids.Id[@ids.JobTag]
@@ -281,6 +304,24 @@ pub struct MergeCheckContext {
   target_sha : String
 }
 
+pub enum MergeCheckTag {
+}
+
+#derive(@json.ToJson)
+pub(all) struct MergeGroupEvent {
+  action : String
+  reference : String
+  merge_group : GroupRefs
+  repository : @database.WebhookRepository
+  sender : GroupSender
+  schema_version : Int32?
+  event : String?
+  occurred_at : String?
+}
+
+pub enum MergeGroupTag {
+}
+
 #derive(@debug.Debug)
 pub struct Provider {
   id : Int64
@@ -316,6 +357,12 @@ pub fn ProviderScope::parse(String) -> Self raise
 pub fn ProviderScope::to_repr(Self) -> @debug.Repr
 pub fn ProviderScope::value(Self) -> String
 
+pub(all) struct PushRefs {
+  reference : String
+  before : String
+  after : String
+}
+
 #derive(Eq, @debug.Debug)
 pub enum QueueReason {
   WaitingDependencies
@@ -336,6 +383,14 @@ pub enum QueueReason {
 pub fn QueueReason::equal(Self, Self) -> Bool
 pub fn QueueReason::not_equal(Self, Self) -> Bool
 pub fn QueueReason::to_repr(Self) -> @debug.Repr
+
+pub enum RefEventTag {
+}
+
+pub(all) enum ReleaseAction {
+  Published
+  Released
+}
 
 #derive(@debug.Debug)
 pub struct RepositorySecret {
@@ -449,14 +504,17 @@ pub struct RunSummary {
 }
 
 pub(all) enum RunTrigger {
-  Manual
+  Manual(Map[String, @json.Json])
   Schedule
-  Push(Int64)
-  Release(Int64)
-  WorkflowEvent(Int64)
-  MergeCheck(Int64)
-  MergeGroup(Int64)
+  Push(@ids.Id[RefEventTag], PushRefs)
+  Release(@ids.Id[RefEventTag], @repository.PublishedRelease, ReleaseAction)
+  RepositoryDispatch(@ids.Id[WorkflowEventTag], DispatchEvent)
+  WorkflowCompleted(@ids.Id[WorkflowEventTag], @database.CompletedEvent)
+  PullRequest(@ids.Id[WorkflowEventTag], @database.PullEvent)
+  MergeCheck(@ids.Id[MergeCheckTag], head~ : String, base~ : String)
+  MergeGroup(@ids.Id[MergeGroupTag], MergeGroupEvent)
 }
+pub fn RunTrigger::context(Self, String, String) -> @v1.RunContext
 
 pub struct RunnerGroup {
   name : String
@@ -475,7 +533,7 @@ pub(all) struct SnapshotData {
   pin : String
   source : String
   definition : @workflow.Workflow
-  context : @v1.RunContext?
+  repository : String
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -500,6 +558,9 @@ pub struct TriggerEvent {
   runs : Array[Run]
 }
 
+pub enum WorkflowEventTag {
+}
+
 pub struct WorkflowRunJob {
   id : Int64
   name : String
@@ -516,8 +577,16 @@ pub type JobId = @ids.Id[@ids.JobTag]
 
 pub using @v1 {type JobStatus as JobState}
 
+pub type MergeCheckId = @ids.Id[MergeCheckTag]
+
+pub type MergeGroupId = @ids.Id[MergeGroupTag]
+
+pub type RefEventId = @ids.Id[RefEventTag]
+
 pub type RunId = @ids.Id[@ids.RunTag]
 
 pub type RunNumber = @ids.Id[@ids.RunNumberTag]
+
+pub type WorkflowEventId = @ids.Id[WorkflowEventTag]
 
 // Traits

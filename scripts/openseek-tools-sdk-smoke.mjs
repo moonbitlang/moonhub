@@ -42,7 +42,7 @@ const steps = job.steps.map((step, index) => {
     kind = ['Action',{reference, inputs:Object.fromEntries(Object.entries(step.with || {}).map(([key,value])=>[key,['Literal',String(value)]]))}];
   }
   return {id:step.id || 'step_'+(index+1), name:step.name || step.uses || step.run, kind,
-    env:step.env || {},env_overrides:Object.keys(step.env || {}),secret_env:{},templates:{},timeout_minutes:step['timeout-minutes'] || 0};
+    settings:{bindings:Object.fromEntries(Object.entries(step.env || {}).map(([name,value])=>[name,['Override',['Literal',String(value)]]]))},timeout_minutes:step['timeout-minutes'] || 0};
 });
 const assignment={version:20,attempt_id:'1',run_id:'1',job_id:'1',repository:'moonbitlang/openseek',commit_sha:sha,lease_until_ms:String(now+60000),server_time_ms:String(now),state:'leased',job:{ dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},reports:false, context:{event_name:'push',ref:'refs/heads/main',workflow:workflow.name},matrix:editor?{os:'ubuntu-24.04'}:{},strategy:editor?{'job-index':0,'job-total':2,'fail-fast':false,'max-parallel':256}:{},id:editor?'moon-gates':'check',name:editor?'moon (stable, ubuntu-24.04)':'check',runs_on:['self-hosted','linux','x64','ubuntu-24.04'],timeout_minutes:job['timeout-minutes'] || 30,steps}};
 let execution='', sequence=0, conclusion='', handlerError;

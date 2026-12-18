@@ -33,7 +33,7 @@ async test "post status follows process exit even when the action result disagre
         action_node=node.text().trim().to_owned(),
         action_runtime=script,
       )
-      assert_eq(result.steps[0].state, "success")
+      assert_eq(result.steps[0].progress.state(), "success")
       assert_eq(result.conclusion, expected)
     })
   }

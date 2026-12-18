@@ -34,7 +34,7 @@ def accept(image, selector, socket=None):
             'steps': [{
                 'id': 'probe', 'name': 'Real task step', 'timeout_minutes': 0,
                 'kind': ['Run', {'run': script, 'shell': 'bash', 'working_directory': '.'}],
-                'templates': {}, 'env': {}, 'env_overrides': [], 'secret_env': {},
+                'settings': {'bindings': {}},
             }],
         },
     }

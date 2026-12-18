@@ -3,7 +3,6 @@ fn setup_step(id : String, version : String) -> @protocol.StepPlan {
   {
     ..test_step(id, "", shell=""),
     kind: SetupMoonBit(@protocol.MoonBitVersion::parse(version).unwrap()),
-    secret_env: Map([]),
   }
 }
 
@@ -73,7 +72,7 @@ async test "setup selects job-local toolchain for subsequent steps and supports 
     assert_eq(report.conclusion, "success")
     assert_true(report.reported)
     assert_eq(downloads, 2)
-    assert_true(report.steps.all(step => step.state == "success"))
+    assert_true(report.steps.all(step => step.progress.state() == "success"))
     assert_true(
       server.logs.any(log => {
         log.step_id == "setup" && log.text.contains("0.10.17+093cb8f9c")
@@ -165,13 +164,13 @@ async test "failed download install or incomplete toolchain stops later steps an
         },
       )
       assert_eq(report.conclusion, "failure", msg=mode)
-      assert_eq(report.steps[0].state, "failure")
-      assert_eq(report.steps[1].state, "skipped")
+      assert_eq(report.steps[0].progress.state(), "failure")
+      assert_eq(report.steps[1].progress.state(), "skipped")
       assert_true(report.reported)
       assert_true(!@fs.exists(workspace + "/executed"))
       assert_true(server.logs.any(log => log.step_id == "setup"))
       if mode == "install" {
-        assert_eq(report.steps[0].exit_code, 17)
+        assert_eq(report.steps[0].progress.exit_code(), 17)
       }
     }
   })
@@ -209,8 +208,8 @@ async test "cancellation and fixed job deadlines interrupt setup downloads and i
           },
         )
         assert_eq(report.conclusion, reason, msg=phase)
-        assert_eq(report.steps[0].state, reason)
-        assert_eq(report.steps[1].state, "skipped")
+        assert_eq(report.steps[0].progress.state(), reason)
+        assert_eq(report.steps[1].progress.state(), "skipped")
         assert_true(!@fs.exists(workspace + "/executed"))
       }
     }
@@ -221,7 +220,15 @@ async test "cancellation and fixed job deadlines interrupt setup downloads and i
 async test "setup rejects malformed versions legacy assignments and unrelated version inputs before start" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let base = setup_step("setup", "latest")
-    let invalid = [{ ..base, env: { "PATH": "/tmp" }, }]
+    let invalid = [
+      {
+        ..base,
+        settings: {
+          ..base.settings,
+          bindings: { "PATH": Override(Literal("/tmp")) },
+        },
+      },
+    ]
     for step in invalid {
       let server = fake_server()
       try

@@ -5,7 +5,7 @@ pub(all) struct EventRepository {
 }
 
 ///|
-#derive(FromJson(fields(reference(rename="ref"))))
+#derive(ToJson(fields(reference(rename="ref"))), FromJson(fields(reference(rename="ref"))))
 pub(all) struct CompletedEvent {
   action : String
   repository : EventRepository
@@ -14,7 +14,7 @@ pub(all) struct CompletedEvent {
 }
 
 ///|
-#derive(FromJson)
+#derive(ToJson, FromJson)
 pub(all) struct CompletedRun {
   id : Double
   run_attempt : Int32
@@ -28,7 +28,7 @@ pub(all) struct CompletedRun {
 }
 
 ///|
-#derive(FromJson(fields(reference(rename="ref"))))
+#derive(ToJson(fields(reference(rename="ref"))), FromJson(fields(reference(rename="ref"))))
 pub(all) struct PullEvent {
   action : String
   number : Double
@@ -38,7 +38,7 @@ pub(all) struct PullEvent {
 }
 
 ///|
-#derive(FromJson)
+#derive(ToJson, FromJson)
 pub(all) struct PullRecord {
   id : Double
   number : Double
