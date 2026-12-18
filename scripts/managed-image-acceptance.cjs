@@ -19,8 +19,10 @@ async function main() {
   assert.equal(probe.environment_protocol, 1);
   assert.equal(probe.assignment_version, 20);
   assert.equal(probe.architecture, 'x64');
+  // This isolated profile runs without a Docker socket. Only the privileged
+  // Linux CI image must provide containers, checked by runner_release.py.
   for (const feature of ['scripts', 'actions', 'checkout', 'moonbit', 'oidc', 'api',
-                         'dependencies', 'secrets', 'reports', 'containers']) {
+                         'dependencies', 'secrets', 'reports']) {
     assert.ok(probe.capabilities.includes(feature), 'missing runner capability ' + feature);
   }
   assert.equal(`${release.ID}-${release.VERSION_ID}`,selector);
