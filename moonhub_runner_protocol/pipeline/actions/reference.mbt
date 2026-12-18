@@ -138,7 +138,7 @@ pub impl ToJson for ActionReference with fn to_json(self) {
       {
         "kind": "github",
         "repository": repository.0,
-        "path": path.map(p => p.0),
+        "path": path.map(p => Json::string(p.0)).unwrap_or(Json::null()),
         "revision": revision.0,
       }
     Local(path) => { "kind": "local", "path": path.0 }

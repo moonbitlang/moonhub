@@ -8,18 +8,11 @@ async test "original Desktop Windows workflow packages uploads and restores with
   let fixture = @fs.read_file(
     "pipeline/workflow/fixtures/openseek-desktop-windows.yml",
   ).text()
-  let original = @workflow.parse(fixture)
+  let definition = @workflow.parse(fixture)
   let verify_source = @fs.read_file(
     "../scripts/fixtures/windows-desktop-verify.yml",
   ).text()
-  let verify = @workflow.parse(verify_source).jobs[0]
-  let definition : @workflow.Workflow = @json.from_json(
-    (
-      {
-        "name": original.name,
-        "jobs": [ToJson::to_json(original.jobs[0]), ToJson::to_json(verify)],
-      } : Json),
-  )
+  definition.jobs.push(@workflow.parse(verify_source).jobs[0])
   let sha = "62a6fba1dccf92c98d4b3c26f5dcf12a5788a8b5"
   @test_support.with_ssh_test_db(pool => {
     let root = @fs.tmpdir(prefix="moonhub-desktop-http-")
@@ -55,7 +48,7 @@ async test "original Desktop Windows workflow packages uploads and restores with
           "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,context_json) VALUES(1,1,1,?,?,'desktop',?,'refs/moonhub/pipelines/desktop',?,?,?,?)",
           params=[
             ".github/workflows/desktop-windows.yml",
-            original.name,
+            definition.name,
             sha,
             @workflow.format_version.to_int64(),
             fixture,
@@ -66,7 +59,7 @@ async test "original Desktop Windows workflow packages uploads and restores with
       )
       ignore(
         client.execute(
-          "INSERT INTO pipeline_cache_scope(run_id,scope,base_scope,default_scope) VALUES(1,'refs/pull/1/merge','refs/heads/main','refs/heads/main')",
+          "INSERT INTO pipeline_cache_scope(run_id,scope,base_scope,default_scope) VALUES(1,'v10:refs/pull/1/merge','v10:refs/heads/main','v10:refs/heads/main')",
         ),
       )
       for ordinal, job in definition.jobs {
