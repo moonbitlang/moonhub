@@ -6,7 +6,8 @@ test "MCP variables distinguish read access from management and expose scalar sc
     .unwrap()
   assert_eq(list.permission, "read")
   assert_true(
-    list.definition() is { "annotations": { "readOnlyHint": True, .. }, .. },
+    ToJson::to_json(list.definition())
+    is { "annotations": { "readOnlyHint": True, .. }, .. },
   )
   for name in ["moonhub_set_variable", "moonhub_delete_variable"] {
     let tool = tool_catalog()

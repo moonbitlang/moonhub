@@ -6,14 +6,15 @@ test "MCP discovery describes closing directives preview and link-only issue arg
       "moonhub_merge_merge_request",
     ] {
     let tool = tool_catalog().filter(tool => tool.name == name)[0]
-    guard tool.definition() is { "description": String(description), .. } else {
+    guard ToJson::to_json(tool.definition())
+      is { "description": String(description), .. } else {
       fail("missing tool description")
     }
     assert_true(description.contains("closing_issue_numbers"), msg=name)
     assert_true(description.contains("merge"), msg=name)
     if name == "moonhub_create_merge_request" ||
       name == "moonhub_edit_merge_request" {
-      guard tool.definition()
+      guard ToJson::to_json(tool.definition())
         is {
           "inputSchema": {
             "properties": {
@@ -29,7 +30,7 @@ test "MCP discovery describes closing directives preview and link-only issue arg
       assert_true(help.contains("Closes #123"))
     }
     if name == "moonhub_create_merge_request" {
-      guard tool.definition()
+      guard ToJson::to_json(tool.definition())
         is {
           "inputSchema": {
             "properties": { "issue": { "description": String(help), .. }, .. },

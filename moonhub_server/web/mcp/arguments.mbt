@@ -1,4 +1,79 @@
 ///|
+priv enum SchemaType {
+  Single(String)
+  Multiple(Array[String])
+}
+
+///|
+impl ToJson for SchemaType with fn to_json(self) {
+  match self {
+    Single(name) => Json::string(name)
+    Multiple(types) => ToJson::to_json(types)
+  }
+}
+
+///|
+priv enum PropertyRule {
+  Closed
+  Values(JsonSchema)
+}
+
+///|
+impl ToJson for PropertyRule with fn to_json(self) {
+  match self {
+    Closed => Json::boolean(false)
+    Values(schema) => ToJson::to_json(schema)
+  }
+}
+
+///|
+#derive(ToJson(fields(kind(rename="type"), choices(rename="enum"), additional(rename="additionalProperties"), max_items(rename="maxItems"), max_properties(rename="maxProperties"), negation(rename="not"), condition(rename="if"), when_true(rename="then"), when_false(rename="else"), constant(rename="const"), alternatives(rename="anyOf"), default_value(rename="default"))))
+priv struct JsonSchema {
+  kind : SchemaType?
+  pattern : String?
+  choices : Array[String]?
+  properties : Map[String, JsonSchema]?
+  required : Array[String]?
+  additional : PropertyRule?
+  max_items : Int32?
+  max_properties : Int32?
+  items : JsonSchema?
+  negation : JsonSchema?
+  condition : JsonSchema?
+  when_true : JsonSchema?
+  when_false : JsonSchema?
+  constant : String?
+  minimum : Int32?
+  maximum : Int32?
+  alternatives : Array[JsonSchema]?
+  description : String?
+  default_value : String?
+}
+
+///|
+let empty_schema : JsonSchema = {
+  kind: None,
+  pattern: None,
+  choices: None,
+  properties: None,
+  required: None,
+  additional: None,
+  max_items: None,
+  max_properties: None,
+  items: None,
+  negation: None,
+  condition: None,
+  when_true: None,
+  when_false: None,
+  constant: None,
+  minimum: None,
+  maximum: None,
+  alternatives: None,
+  description: None,
+  default_value: None,
+}
+
+///|
 priv struct ArgumentSpec {
   name : String
   required : Bool
@@ -61,62 +136,112 @@ let queue_options : Array[ArgumentSpec] = [
 ]
 
 ///|
-fn ArgumentConstraint::schema(self : ArgumentConstraint) -> Map[String, Json] {
+fn ArgumentConstraint::schema(self : ArgumentConstraint) -> JsonSchema {
   match self {
-    Text => { "type": "string" }
-    Flag => { "type": "boolean" }
-    Choice(values) => { "type": "string", "enum": ToJson::to_json(values) }
-    NullableId => { "type": ["string", "null"], "pattern": "^[1-9][0-9]*$" }
+    Text => { ..empty_schema, kind: Some(Single("string")), }
+    Flag => { ..empty_schema, kind: Some(Single("boolean")), }
+    Choice(values) =>
+      { ..empty_schema, kind: Some(Single("string")), choices: Some(values), }
+    NullableId =>
+      {
+        ..empty_schema,
+        kind: Some(Multiple(["string", "null"])),
+        pattern: Some("^[1-9][0-9]*$"),
+      }
     Positive | Version | Edit | State =>
-      { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      {
+        ..empty_schema,
+        kind: Some(Single("string")),
+        pattern: Some("^[1-9][0-9]*$"),
+      }
     Nonnegative | Revision =>
-      { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" }
-    Page => { "type": "string", "pattern": "^([1-9][0-9]{0,4}|100000)$" }
-    Timeout => { "type": "string", "pattern": "^([1-9]|1[0-9]|2[0-5])$" }
+      {
+        ..empty_schema,
+        kind: Some(Single("string")),
+        pattern: Some("^(0|[1-9][0-9]*)$"),
+      }
+    Page =>
+      {
+        ..empty_schema,
+        kind: Some(Single("string")),
+        pattern: Some("^([1-9][0-9]{0,4}|100000)$"),
+      }
+    Timeout =>
+      {
+        ..empty_schema,
+        kind: Some(Single("string")),
+        pattern: Some("^([1-9]|1[0-9]|2[0-5])$"),
+      }
     Context =>
       {
-        "type": "string",
-        "pattern": "^(0|[1-9][0-9]{0,3}|1[0-9]{4}|\{@diff_protocol.line_limit})$",
+        ..empty_schema,
+        kind: Some(Single("string")),
+        pattern: Some(
+          "^(0|[1-9][0-9]{0,3}|1[0-9]{4}|\{@diff_protocol.line_limit})$",
+        ),
       }
     Inputs =>
       {
-        "type": "object",
-        "maxProperties": Json(@dispatch.MaxInputs),
-        "additionalProperties": {
-          "type": @dispatch.DispatchInputValue::json_types(),
-        },
+        ..empty_schema,
+        kind: Some(Single("object")),
+        max_properties: Some(@dispatch.MaxInputs),
+        additional: Some(
+          Values({
+            ..empty_schema,
+            kind: Some(Multiple(@dispatch.DispatchInputValue::json_types())),
+          }),
+        ),
       }
     Jobs =>
       {
-        "type": "array",
-        "maxItems": Json(@dispatch.MaxJobs),
-        "items": { "type": "string" },
+        ..empty_schema,
+        kind: Some(Single("array")),
+        max_items: Some(@dispatch.MaxJobs),
+        items: Some({ ..empty_schema, kind: Some(Single("string")), }),
       }
     Checks => {
-      let label : Json = { "type": "string", "not": { "pattern": "::" } }
+      let label : JsonSchema = {
+        ..empty_schema,
+        kind: Some(Single("string")),
+        negation: Some({ ..empty_schema, pattern: Some("::"), }),
+      }
       {
-        "type": "array",
-        "maxItems": Json(@collaboration.MaxRequiredChecks),
-        "items": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "workflow"],
-          "properties": {
-            "kind": { "enum": ["workflow", "job", "check"] },
+        ..empty_schema,
+        kind: Some(Single("array")),
+        max_items: Some(@collaboration.MaxRequiredChecks),
+        items: Some({
+          ..empty_schema,
+          kind: Some(Single("object")),
+          additional: Some(Closed),
+          required: Some(["kind", "workflow"]),
+          properties: Some({
+            "kind": {
+              ..empty_schema,
+              choices: Some(["workflow", "job", "check"]),
+            },
             "workflow": label,
             "name": label,
-          },
-          "if": { "properties": { "kind": { "const": "workflow" } } },
-          "then": { "not": { "required": ["name"] } },
-          "else": { "required": ["name"] },
-        },
+          }),
+          condition: Some({
+            ..empty_schema,
+            properties: Some({
+              "kind": { ..empty_schema, constant: Some("workflow"), },
+            }),
+          }),
+          when_true: Some({
+            ..empty_schema,
+            negation: Some({ ..empty_schema, required: Some(["name"]), }),
+          }),
+          when_false: Some({ ..empty_schema, required: Some(["name"]), }),
+        }),
       }
     }
     Queue =>
       {
-        "type": ["null", "object"],
-        "additionalProperties": false,
-        "properties": Json(properties(queue_options)),
+        ..empty_schema,
+        kind: Some(Multiple(["null", "object"])),
+        additional: Some(Closed),
+        properties: Some(properties(queue_options)),
       }
     QueueCount | QueueMinutes => {
       let (limit, pattern) = if self is QueueCount {
@@ -125,27 +250,34 @@ fn ArgumentConstraint::schema(self : ArgumentConstraint) -> Map[String, Json] {
         (1440, "^([1-9][0-9]{0,2}|1[0-3][0-9]{2}|14[0-3][0-9]|1440)$")
       }
       {
-        "anyOf": [
-          { "type": "string", "pattern": pattern },
-          { "type": "integer", "minimum": 1, "maximum": limit },
-        ],
+        ..empty_schema,
+        alternatives: Some([
+          {
+            ..empty_schema,
+            kind: Some(Single("string")),
+            pattern: Some(pattern),
+          },
+          {
+            ..empty_schema,
+            kind: Some(Single("integer")),
+            minimum: Some(1),
+            maximum: Some(limit),
+          },
+        ]),
       }
     }
   }
 }
 
 ///|
-fn properties(specs : Array[ArgumentSpec]) -> Map[String, Json] {
-  let result : Map[String, Json] = Map([])
+fn properties(specs : Array[ArgumentSpec]) -> Map[String, JsonSchema] {
+  let result : Map[String, JsonSchema] = Map([])
   for spec in specs {
-    let fields = spec.constraint.schema()
-    if spec.description is Some(text) {
-      fields["description"] = Json(text)
+    result[spec.name] = {
+      ..spec.constraint.schema(),
+      description: spec.description,
+      default_value: spec.default_value,
     }
-    if spec.default_value is Some(value) {
-      fields["default"] = Json(value)
-    }
-    result[spec.name] = Json(fields)
   }
   result
 }

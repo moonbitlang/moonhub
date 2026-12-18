@@ -44,49 +44,63 @@ priv enum Output {
 ///|
 /// Every declared property is required unless the wire type omits it.
 fn record_schema(
-  fields : Map[String, Json],
+  fields : Map[String, JsonSchema],
   optional~ : Array[String] = [],
-) -> Json {
+) -> JsonSchema {
   let required = fields.keys().filter(k => !optional.contains(k)).collect()
-  { "type": "object", "properties": Json::object(fields), "required": required }
+  {
+    ..empty_schema,
+    kind: Some(Single("object")),
+    properties: Some(fields),
+    required: Some(required),
+  }
 }
 
 ///|
-fn array_schema(item : Json) -> Json {
-  { "type": "array", "items": item }
+fn array_schema(item : JsonSchema) -> JsonSchema {
+  { ..empty_schema, kind: Some(Single("array")), items: Some(item), }
 }
 
 ///|
-fn nullable_schema(item : Json) -> Json {
-  { "anyOf": [item, { "type": "null" }] }
+fn nullable_schema(item : JsonSchema) -> JsonSchema {
+  {
+    ..empty_schema,
+    alternatives: Some([item, { ..empty_schema, kind: Some(Single("null")), }]),
+  }
 }
 
 ///|
-fn list_schema(item : Json) -> Json {
+fn list_schema(item : JsonSchema) -> JsonSchema {
   record_schema({ "items": array_schema(item) })
 }
 
 ///|
-fn page_schema(item : Json) -> Json {
+fn page_schema(item : JsonSchema) -> JsonSchema {
   record_schema({ "items": array_schema(item), "has_more": boolean_schema })
 }
 
 ///|
-let text_schema : Json = { "type": "string" }
+let text_schema : JsonSchema = { ..empty_schema, kind: Some(Single("string")), }
 
 ///|
-let boolean_schema : Json = { "type": "boolean" }
+let boolean_schema : JsonSchema = {
+  ..empty_schema,
+  kind: Some(Single("boolean")),
+}
 
 ///|
-let integer_schema : Json = { "type": "integer" }
+let integer_schema : JsonSchema = {
+  ..empty_schema,
+  kind: Some(Single("integer")),
+}
 
 ///|
-fn user_summary_schema() -> Json {
+fn user_summary_schema() -> JsonSchema {
   record_schema({ "id": text_schema, "display_name": text_schema })
 }
 
 ///|
-fn comment_schema() -> Json {
+fn comment_schema() -> JsonSchema {
   let s = text_schema
   let n = nullable_schema(s)
   record_schema({
@@ -103,7 +117,7 @@ fn comment_schema() -> Json {
 }
 
 ///|
-fn discussion_schema() -> Json {
+fn discussion_schema() -> JsonSchema {
   let s = text_schema
   let b = boolean_schema
   let anchor = record_schema({
@@ -135,7 +149,7 @@ fn discussion_schema() -> Json {
 }
 
 ///|
-fn checks_schema() -> Json {
+fn checks_schema() -> JsonSchema {
   let s = text_schema
   let n = nullable_schema(s)
   array_schema(
@@ -151,9 +165,9 @@ fn checks_schema() -> Json {
 }
 
 ///|
-fn run_schema(compact~ : Bool = false) -> Json {
+fn run_schema(compact~ : Bool = false) -> JsonSchema {
   let s = text_schema
-  let fields : Map[String, Json] = {
+  let fields : Map[String, JsonSchema] = {
     "number": s,
     "run_id": s,
     "run_attempt": s,
@@ -174,9 +188,13 @@ fn run_schema(compact~ : Bool = false) -> Json {
           "event_name": s,
           "head_ref": s,
           "base_ref": s,
-          "inputs": { "type": "object" },
-          "variables": { "type": "object", "additionalProperties": s },
-          "event": { "type": "object" },
+          "inputs": { ..empty_schema, kind: Some(Single("object")), },
+          "variables": {
+            ..empty_schema,
+            kind: Some(Single("object")),
+            additional: Some(Values(s)),
+          },
+          "event": { ..empty_schema, kind: Some(Single("object")), },
           "release_tag": s,
         },
         optional=["event", "release_tag"],
@@ -187,7 +205,7 @@ fn run_schema(compact~ : Bool = false) -> Json {
 }
 
 ///|
-fn observation_schema() -> Json {
+fn observation_schema() -> JsonSchema {
   let s = text_schema
   let review = record_schema({
     "actor_id": nullable_schema(s),
@@ -210,7 +228,7 @@ fn observation_schema() -> Json {
 }
 
 ///|
-fn branch_rule_schema() -> Json {
+fn branch_rule_schema() -> JsonSchema {
   let s = text_schema
   let b = boolean_schema
   let policy = record_schema({
@@ -223,11 +241,11 @@ fn branch_rule_schema() -> Json {
     "only_passing": b,
   })
   let workflow = record_schema({
-    "kind": { "enum": ["workflow"] },
+    "kind": { ..empty_schema, choices: Some(["workflow"]), },
     "workflow": s,
   })
   let named = record_schema({
-    "kind": { "enum": ["job", "check"] },
+    "kind": { ..empty_schema, choices: Some(["job", "check"]), },
     "workflow": s,
     "name": s,
   })
@@ -235,13 +253,16 @@ fn branch_rule_schema() -> Json {
     "branch": s,
     "required_approvals": s,
     "allow_self_approval": b,
-    "required_checks": array_schema({ "anyOf": [workflow, named] }),
+    "required_checks": array_schema({
+      ..empty_schema,
+      alternatives: Some([workflow, named]),
+    }),
     "merge_queue": nullable_schema(policy),
   })
 }
 
 ///|
-fn Output::schema(self : Output) -> Json {
+fn Output::schema(self : Output) -> JsonSchema {
   let s = text_schema
   let b = boolean_schema
   let n = nullable_schema(s)
@@ -347,31 +368,36 @@ fn Output::schema(self : Output) -> Json {
     DiffManifest => manifest_schema()
     FileDiff => file_document_schema()
     MergeChecksResponse => {
-      let ready = record_schema({ "status": { "enum": ["ready"] } })
+      let ready = record_schema({
+        "status": { ..empty_schema, choices: Some(["ready"]), },
+      })
       let reason = record_schema({
-        "status": { "enum": ["waiting", "blocked"] },
+        "status": { ..empty_schema, choices: Some(["waiting", "blocked"]), },
         "code": s,
         "message": s,
       })
       record_schema({
         "version": s,
         "checks": checks_schema(),
-        "merge_readiness": { "anyOf": [ready, reason] },
+        "merge_readiness": {
+          ..empty_schema,
+          alternatives: Some([ready, reason]),
+        },
       })
     }
     CheckTimeout =>
       record_schema({
-        "status": { "enum": ["timed_out"] },
+        "status": { ..empty_schema, choices: Some(["timed_out"]), },
         "result": nullable_schema(Output::MergeChecksResponse.schema()),
       })
     RunTimeout =>
       record_schema({
-        "status": { "enum": ["timed_out"] },
+        "status": { ..empty_schema, choices: Some(["timed_out"]), },
         "result": nullable_schema(observation_schema()),
       })
     WaitChecks =>
       record_schema({
-        "status": { "enum": ["ready", "blocked"] },
+        "status": { ..empty_schema, choices: Some(["ready", "blocked"]), },
         "result": Output::MergeChecksResponse.schema(),
       })
     Discussions => page_schema(discussion_schema())
@@ -422,7 +448,7 @@ fn Output::schema(self : Output) -> Json {
       })
     WatchRun =>
       record_schema({
-        "status": { "enum": ["completed", "blocked"] },
+        "status": { ..empty_schema, choices: Some(["completed", "blocked"]), },
         "result": observation_schema(),
       })
     LogPage =>
@@ -467,7 +493,7 @@ fn Output::schema(self : Output) -> Json {
 }
 
 ///|
-fn Tool::output_schema(self : Tool) -> Json {
+fn Tool::output_schema(self : Tool) -> JsonSchema {
   let schemas = self.outputs.map(Output::schema)
   schemas.push(
     record_schema({
@@ -478,16 +504,16 @@ fn Tool::output_schema(self : Tool) -> Json {
       }),
     }),
   )
-  { "type": "object", "anyOf": schemas }
+  { ..empty_schema, kind: Some(Single("object")), alternatives: Some(schemas), }
 }
 
 ///|
 fn diff_schema(
-  content : Map[String, Json],
+  content : Map[String, JsonSchema],
   optional~ : Array[String] = [],
-) -> Json {
+) -> JsonSchema {
   let s = text_schema
-  let fields : Map[String, Json] = {
+  let fields : Map[String, JsonSchema] = {
     "version": s,
     "source_sha": s,
     "target_sha": s,
@@ -505,7 +531,7 @@ fn diff_schema(
 }
 
 ///|
-fn diff_file_schema() -> Json {
+fn diff_file_schema() -> JsonSchema {
   let s = text_schema
   record_schema(
     {
@@ -527,7 +553,7 @@ fn diff_file_schema() -> Json {
 }
 
 ///|
-fn manifest_schema() -> Json {
+fn manifest_schema() -> JsonSchema {
   let s = text_schema
   let i = integer_schema
   let summary = record_schema(
@@ -550,7 +576,7 @@ fn manifest_schema() -> Json {
 }
 
 ///|
-fn file_document_schema() -> Json {
+fn file_document_schema() -> JsonSchema {
   let s = text_schema
   let i = integer_schema
   let b = boolean_schema

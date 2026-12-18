@@ -1,4 +1,22 @@
 ///|
+#derive(ToJson(fields(output_schema(rename="outputSchema"), input_schema(rename="inputSchema"))))
+priv struct ToolDefinition {
+  name : String
+  description : String
+  output_schema : JsonSchema
+  input_schema : JsonSchema
+  annotations : ToolAnnotations
+}
+
+///|
+#derive(ToJson(fields(read_only_hint(rename="readOnlyHint"), destructive_hint(rename="destructiveHint"), open_world_hint(rename="openWorldHint"))))
+priv struct ToolAnnotations {
+  read_only_hint : Bool
+  destructive_hint : Bool
+  open_world_hint : Bool
+}
+
+///|
 priv struct Tool {
   name : String
   outputs : Array[Output]
@@ -8,7 +26,7 @@ priv struct Tool {
 }
 
 ///|
-fn Tool::definition(self : Tool) -> Json {
+fn Tool::definition(self : Tool) -> ToolDefinition {
   let properties = properties(self.arguments)
   let access = if self.name == "moonhub_create_repository" {
     " and namespace management access."
@@ -21,25 +39,26 @@ fn Tool::definition(self : Tool) -> Json {
     " and existing repository access."
   }
   {
-    "name": self.name,
-    "description": self.description +
+    name: self.name,
+    description: self.description +
     " Requires " +
     self.permission +
     " token permission" +
     access,
-    "outputSchema": self.output_schema(),
-    "inputSchema": {
-      "type": "object",
-      "properties": Json(properties),
-      "required": self.arguments.filter(a => a.required).map(a => a.name),
-      "additionalProperties": false,
+    output_schema: self.output_schema(),
+    input_schema: {
+      ..empty_schema,
+      kind: Some(Single("object")),
+      properties: Some(properties),
+      required: Some(self.arguments.filter(a => a.required).map(a => a.name)),
+      additional: Some(Closed),
     },
-    "annotations": {
-      "readOnlyHint": self.permission == "read" ||
+    annotations: {
+      read_only_hint: self.permission == "read" ||
       self.name == "moonhub_list_ssh_keys",
-      "destructiveHint": self.permission != "read" &&
+      destructive_hint: self.permission != "read" &&
       self.name != "moonhub_list_ssh_keys",
-      "openWorldHint": self.permission == "execute",
+      open_world_hint: self.permission == "execute",
     },
   }
 }

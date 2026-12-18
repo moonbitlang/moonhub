@@ -5,7 +5,7 @@ test "MCP dispatch schema allows only a bounded scalar input object" {
     .find_first(tool => tool.name == "moonhub_create_run")
     .unwrap()
   assert_true(
-    tool.definition()
+    ToJson::to_json(tool.definition())
     is {
       "inputSchema": {
         "properties": {

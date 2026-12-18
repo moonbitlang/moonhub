@@ -3,7 +3,7 @@ test "all tools publish argument and success schemas" {
   let catalog = tool_catalog()
   assert_eq(catalog.length(), 50)
   for tool in catalog {
-    guard tool.definition()
+    guard ToJson::to_json(tool.definition())
       is {
         "inputSchema": {
           "properties": Object(properties),
@@ -24,7 +24,8 @@ test "all tools publish argument and success schemas" {
       assert_true(properties.contains(spec.name))
       assert_eq(required.contains(Json(spec.name)), spec.required)
     }
-    guard tool.output_schema() is { "anyOf": Array(variants), .. } else {
+    guard ToJson::to_json(tool.output_schema())
+      is { "anyOf": Array(variants), .. } else {
       fail(tool.name)
     }
     assert_true(variants.length() >= 2)
@@ -161,7 +162,7 @@ test "all 50 output schemas accept encoded responses, alternative branches and t
     error: { status: 403, code: "forbidden", message: "Denied", },
   })
   for tool in tool_catalog() {
-    let schema = tool.output_schema()
+    let schema = ToJson::to_json(tool.output_schema())
     guard schema is { "anyOf": Array(variants), .. } else { fail(tool.name) }
     assert_eq(variants.length(), tool.outputs.length() + 1)
     for i, output in tool.outputs {
@@ -233,7 +234,7 @@ test "numeric discovery constraints survive descriptions and match operation-spe
       .iter()
       .find_first(t => t.name == "moonhub_" + name)
       .unwrap()
-    guard tool.definition()
+    guard ToJson::to_json(tool.definition())
       is { "inputSchema": { "properties": Object(props), .. }, .. } &&
       props.get(key) is Some({ "pattern": String(found), .. }) else {
       fail(name)
@@ -333,7 +334,7 @@ test "operation specific enums reject invalid values without echoing them" {
       .iter()
       .find_first(t => t.name == "moonhub_" + name)
       .unwrap()
-    guard tool.definition()
+    guard ToJson::to_json(tool.definition())
       is { "inputSchema": { "properties": Object(props), .. }, .. } &&
       props.get(key) is Some({ "enum": choices, .. }) else {
       fail(name)
@@ -360,4 +361,49 @@ test "operation specific enums reject invalid values without echoing them" {
       _ => fail("invalid enum accepted")
     }
   }
+}
+
+///|
+test "RPC errors distinguish absent ids, version data and access failures" {
+  let parse_error = rpc_error(None, -32700, "parse", None)
+  assert_eq(
+    parse_error,
+    (
+      { "jsonrpc": "2.0", "error": { "code": -32700, "message": "parse" } } :
+      Json),
+  )
+  let mismatch = rpc_error(
+    Some(Json("q")),
+    -32022,
+    "version",
+    Some(
+      UnsupportedVersion({ supported: [protocol_version], requested: "old", }),
+    ),
+  )
+  assert_true(
+    mismatch
+    is {
+      "id": "q",
+      "error": {
+        "data": {
+          "requested": "old",
+          "supported": Array([String(version)]),
+          ..
+        },
+        ..
+      },
+      ..
+    } &&
+    version == protocol_version,
+  )
+  let denied = rpc_error(
+    Some(Json(17)),
+    403,
+    "denied",
+    Some(AccessError({ code: "forbidden", })),
+  )
+  assert_true(
+    denied
+    is { "id": 17, "error": { "data": { "code": "forbidden", .. }, .. }, .. },
+  )
 }
