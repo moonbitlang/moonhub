@@ -728,7 +728,8 @@ test('Shared domain and protocol suites run on all four backends', () => {
   assert.ok(sharedStep);
   for (const target of ['native', 'wasm', 'wasm-gc', 'js']) {
     for (const name of ['moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol']) {
-      assert.ok(sharedStep.includes(`moon -C ${name} test --target ${target} --strip --deny-warn`), target);
+      const selector = name === 'moonhub_api' ? ' -p hackwaly/moonhub_api/v1' : '';
+      assert.ok(sharedStep.includes(`moon -C ${name} test --target ${target} --strip --deny-warn${selector}`), target);
     }
   }
 });
