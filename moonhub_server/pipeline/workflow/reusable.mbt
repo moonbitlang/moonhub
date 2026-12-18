@@ -1,4 +1,12 @@
 ///|
+#derive(ToJson)
+priv struct CallContext {
+  jobs : Map[String, Json]
+  inputs : Map[String, Json]
+  github : Map[String, Json]
+}
+
+///|
 priv struct SelectedJob {
   all : Bool
   exact : Array[String]
@@ -197,7 +205,7 @@ fn parse_call_outputs(
     ignore(
       schedule_template(
         text,
-        { "jobs": {}, "inputs": {}, "github": {} },
+        validation_context(CallOutput),
         validate_output=true,
       ),
     )
@@ -245,10 +253,7 @@ fn parse_reusable_job(
       if value is String(text) && text.contains("${{") {
         if whole_scheduling_expression(text) {
           let expression = schedule_parse(text)
-          expression.check_context(
-            { "github": {}, "inputs": {}, "needs": {}, "vars": {} },
-            output=true,
-          )
+          expression.check_context(validation_context(JobInputs), output=true)
           expression.check_needs(
             yaml_as_string_list(fields.get("needs"), "job.needs"),
           )
@@ -256,7 +261,7 @@ fn parse_reusable_job(
           ignore(
             schedule_template(
               text,
-              { "github": {}, "inputs": {}, "needs": {}, "vars": {} },
+              validation_context(JobInputs),
               validate_output=true,
             ),
           )
@@ -395,10 +400,9 @@ pub fn reusable_outputs(
     raise InvalidWorkflow("missing reusable call")
   }
   let result : Map[String, String] = Map([])
-  let context : Map[String, Json] = {
-    "jobs": ToJson::to_json(jobs),
-    "inputs": ToJson::to_json(inputs),
-    "github": ToJson::to_json(github),
+  guard ToJson::to_json(CallContext::{ jobs, inputs, github, })
+    is Object(context) else {
+    abort("expected call context")
   }
   for name, value in call.outputs {
     let text = scheduling_template(value, context, extended=true)

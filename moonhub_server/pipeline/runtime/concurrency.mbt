@@ -6,7 +6,7 @@ async fn schedule_run(
 ) -> Unit {
   guard run.definition.concurrency is Some(policy) else { return }
   let (key, cancel) = policy.resolve(
-    run_job_github(tx, run),
+    run_job_github(tx, run).expression_fields(),
     inputs=run.context.map(ctx => ctx.inputs).unwrap_or(Map([])),
     variables=if run.definition_version >= 6 {
       Some(run.context.map(ctx => ctx.variables).unwrap_or(Map([])))

@@ -86,7 +86,7 @@ pub(all) suberror ExecutionError {
 }
 
 // Types and methods
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct CheckOutput {
   title : String
   summary : String

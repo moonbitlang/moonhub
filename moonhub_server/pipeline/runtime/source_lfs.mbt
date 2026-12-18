@@ -1,4 +1,25 @@
 ///|
+#derive(FromJson)
+priv struct PointerListing {
+  files : Array[LfsPointer]
+}
+
+///|
+#derive(FromJson)
+priv struct LfsPointer {
+  oid : String
+  oid_type : String
+  size : Double
+}
+
+///|
+#derive(ToJson)
+priv struct LfsEntry {
+  oid : String
+  size : Int32
+}
+
+///|
 // The wire format is one JSON manifest line followed by the objects in order.
 // Repository-local Git LFS storage uses SHA-256 names, not checkout paths.
 priv struct LfsSourceObject {
@@ -65,29 +86,25 @@ async fn lfs_source_objects(
       _ => raise @domain.BadRequest(message="invalid Git LFS pointer listing")
     }
   })
-  guard listing is { "files": files, .. } else {
-    raise @domain.BadRequest(message="invalid Git LFS pointer listing")
-  }
-  if files is Null {
+  if listing is { "files": Null, .. } {
     return []
   }
-  guard files is Array(files) else {
-    raise @domain.BadRequest(message="invalid Git LFS pointer listing")
+  let pointers : PointerListing = @json.from_json(listing) catch {
+    _ => raise @domain.BadRequest(message="invalid Git LFS pointer listing")
   }
+  let files = pointers.files
   let sizes : Map[String, Int64] = Map([])
   let objects : Array[LfsSourceObject] = []
   let mut total = 0L
   let root = @fs.realpath(git_dir)
   for file in files {
-    guard file is { "oid": String(oid), "oid_type": "sha256", "size": size, .. } &&
+    let { oid, oid_type, size, } = file
+    guard oid_type == "sha256" &&
       oid.length() == 64 &&
       oid.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
       raise @domain.BadRequest(message="invalid Git LFS pointer")
     }
-    guard size is Number(size, ..) &&
-      size > 0.0 &&
-      size <= 268435456.0 &&
-      size == size.to_int().to_double() else {
+    guard size > 0.0 && size <= 268435456.0 && size == size.to_int().to_double() else {
       raise @domain.BadRequest(
         message="invalid Git LFS object size or object exceeds 256 MiB",
       )
@@ -163,10 +180,10 @@ pub async fn Coordinator::stream_dependency_lfs(
       check_scope()
       let objects = lfs_source_objects(git_dir, sha)
       let manifest = @utf8.encode(
-        Json::array(
-          objects.map(item => {
-            let entry : Json = { "oid": item.oid, "size": item.size.to_int() }
-            entry
+        ToJson::to_json(
+          objects.map(item => LfsEntry::{
+            oid: item.oid,
+            size: item.size.to_int(),
           }),
         ).stringify() +
         "\n",

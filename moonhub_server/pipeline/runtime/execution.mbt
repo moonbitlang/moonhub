@@ -1,4 +1,32 @@
 ///|
+#derive(ToJson)
+priv struct CompletionIdentity {
+  version : Int32
+  conclusion : String
+  last_log_sequence : String
+  outputs : Array[(String, String)]?
+}
+
+///|
+/// Keep the pre-outputs hash for empty reports and canonicalize replays.
+fn CompletionIdentity::new(
+  request : @protocol.CompleteRequest,
+) -> CompletionIdentity {
+  let outputs = request.outputs.to_array()
+  outputs.sort_by((a, b) => a.0.compare(b.0))
+  {
+    version: request.version,
+    conclusion: request.conclusion,
+    last_log_sequence: request.last_log_sequence,
+    outputs: if outputs.is_empty() {
+      None
+    } else {
+      Some(outputs)
+    },
+  }
+}
+
+///|
 // Refreshes can be pending while the last published comparison stays valid.
 let merge_check_execution_allowed : String =
   #|(r.merge_check_id IS NULL OR EXISTS (
@@ -637,58 +665,69 @@ pub async fn Coordinator::claim(
         captured.get_name("context_json") : String?).map(
         @workflow.RunContext::parse,
       )
-      let context : Map[String, String] = {
-        "ref": run_event_ref(
-          saved,
-          captured.get_name("source_branch"),
-          mr_number=captured.get_name("mr_number"),
-        ),
-        "workflow": captured.get_name("workflow_name"),
-      }
-      if (captured.get_name("workflow_run_number") : Int64?) is Some(value) {
-        context["run_number"] = value.to_string()
-      }
-      if (row.get_name("definition_version") : Int64) >= 7L {
-        context["actor"] = captured.get_name("actor_name")
-      }
-      if saved is Some({ event_name: "merge_group", .. }) {
-        context["dispatch_context"] = "true"
-      }
+      let definition_version : Int64 = row.get_name("definition_version")
       let run_attempt : Int64 = captured.get_name("run_attempt")
-      if run_attempt > 1L ||
+      let extended = run_attempt > 1L ||
         job.containers is Some(_) ||
         job.source_access ||
-        reports {
-        context["run_id"] = (captured.get_name("public_id") : Int64).to_string()
-        context["run_attempt"] = run_attempt.to_string()
-        context["dispatch_context"] = if (
-            row.get_name("definition_version") : Int64) >=
-          5L {
-          "true"
+        reports
+      let reference = run_event_ref(
+        saved,
+        captured.get_name("source_branch"),
+        mr_number=captured.get_name("mr_number"),
+      )
+      let execution : @protocol.ExecutionContext = {
+        reference: Some(reference),
+        workflow: Some(captured.get_name("workflow_name")),
+        run_number: (captured.get_name("workflow_run_number") : Int64?).map(n => {
+          n.to_string()
+        }),
+        actor: if definition_version >= 7L {
+          Some(captured.get_name("actor_name"))
         } else {
-          "false"
-        }
-        context["variables_context"] = if (
-            row.get_name("definition_version") : Int64) >=
-          6L {
-          "true"
+          None
+        },
+        dispatch_context: if extended {
+          Some((definition_version >= 5L).to_string())
+        } else if saved is Some({ event_name: "merge_group", .. }) {
+          Some("true")
         } else {
-          "false"
-        }
+          None
+        },
+        variables_context: if extended {
+          Some((definition_version >= 6L).to_string())
+        } else {
+          None
+        },
+        run_id: if extended {
+          Some((captured.get_name("public_id") : Int64).to_string())
+        } else {
+          None
+        },
+        run_attempt: if extended {
+          Some(run_attempt.to_string())
+        } else {
+          None
+        },
+        dependency_access: if reports {
+          Some(job.source_access.to_string())
+        } else {
+          None
+        },
+        container_plan: job.containers.map(plan => {
+          ToJson::to_json(plan).stringify()
+        }),
+        event_name: saved.map(c => c.event_name),
+        head_ref: saved.map(c => c.head_ref),
+        base_ref: saved.map(c => c.base_ref),
       }
-      if reports {
-        context["dependency_access"] = job.source_access.to_string()
-      }
-      if job.containers is Some(plan) {
-        context["container_plan"] = ToJson::to_json(plan).stringify()
-      }
+      let context : Map[String, String] = @json.from_json(
+        ToJson::to_json(execution),
+      )
       let mut variables : Map[String, String] = Map([])
       let mut dispatch_inputs : Map[String, Json] = Map([])
       let mut event : Map[String, Json] = Map([])
       if saved is Some(saved) {
-        context["event_name"] = saved.event_name
-        context["head_ref"] = saved.head_ref
-        context["base_ref"] = saved.base_ref
         if (row.get_name("definition_version") : Int64) >= 6L {
           variables = deployment_variables(
             tx,
@@ -699,7 +738,7 @@ pub async fn Coordinator::claim(
         if saved.event_name == "merge_group" ||
           (row.get_name("definition_version") : Int64) >= 5L {
           dispatch_inputs = job.call_inputs.unwrap_or(saved.inputs)
-          event = run_event_context(saved, event_ref=context["ref"])
+          event = run_event_context(saved, event_ref=reference)
         }
       }
       let api_permissions = if (row.get_name("definition_version") : Int64) >=
@@ -774,7 +813,10 @@ pub async fn Coordinator::claim(
             Map([])
           },
           needs: if (row.get_name("definition_version") : Int64) >= 4L {
-            job_needs_context(tx, (row.get_name("run_id") : Int64), job)
+            job_needs_context(tx, (row.get_name("run_id") : Int64), job).map((
+              _,
+              need,
+            ) => ToJson::to_json(need))
           } else {
             Map([])
           },
@@ -921,26 +963,7 @@ pub async fn Coordinator::complete(
   }
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
-  let payload = if request.outputs.is_empty() {
-    (
-      {
-        "version": request.version,
-        "conclusion": request.conclusion,
-        "last_log_sequence": request.last_log_sequence,
-      } : Json)
-  } else {
-    // JSON object order is not part of a completion's meaning. Canonicalize
-    // output entries so a transport can reorder keys during an exact replay.
-    let outputs = request.outputs.to_array()
-    outputs.sort_by((a, b) => a.0.compare(b.0))
-    (
-      {
-        "version": request.version,
-        "conclusion": request.conclusion,
-        "last_log_sequence": request.last_log_sequence,
-        "outputs": ToJson::to_json(outputs),
-      } : Json)
-  }
+  let payload = ToJson::to_json(CompletionIdentity::new(request))
   let hash = @identity.hash_token(payload.stringify())
   self.pool.with_client(client => {
     client.with_transaction(tx => {

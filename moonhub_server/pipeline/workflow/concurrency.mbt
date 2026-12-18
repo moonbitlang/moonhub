@@ -1,4 +1,15 @@
 ///|
+#derive(ToJson)
+priv struct ConcurrencyContext {
+  github : Map[String, Json]
+  inputs : Map[String, Json]
+  vars : Map[String, String]?
+  needs : Map[String, Json]?
+  matrix : Map[String, Json]?
+  strategy : Map[String, Json]?
+}
+
+///|
 fn parse_concurrency(
   value : @yaml.Yaml?,
   job~ : Bool = false,
@@ -24,16 +35,7 @@ fn parse_concurrency(
         "concurrency.cancel-in-progress requires boolean or expression",
       )
   }
-  let empty : Map[String, Json] = {
-    "github": ({} : Json),
-    "inputs": ({} : Json),
-    "vars": ({} : Json),
-  }
-  if job {
-    empty["needs"] = {}
-    empty["matrix"] = {}
-    empty["strategy"] = {}
-  }
+  let empty = validation_context(if job { JobPolicy } else { WorkflowPolicy })
   ignore(schedule_template(group, empty, validate_output=true))
   schedule_parse(cancel_in_progress).check_context(empty)
   let queue_max = match fields.get("queue") {
@@ -55,17 +57,24 @@ pub fn Concurrency::resolve(
   variables~ : Map[String, String]? = None,
   job_context~ : Map[String, Json]? = None,
 ) -> (String, Bool) raise InvalidWorkflow {
-  let context = {
-    "github": ToJson::to_json(github),
-    "inputs": ToJson::to_json(inputs),
+  let job_fields = fn(key : String) -> Map[String, Json]? {
+    job_context.map(extra => {
+      match extra.get(key) {
+        Some(Object(fields)) => fields
+        _ => Map([])
+      }
+    })
   }
-  if variables is Some(variables) {
-    context["vars"] = ToJson::to_json(variables)
+  let policy : ConcurrencyContext = {
+    github,
+    inputs,
+    vars: variables,
+    needs: job_fields("needs"),
+    matrix: job_fields("matrix"),
+    strategy: job_fields("strategy"),
   }
-  if job_context is Some(extra) {
-    for key in ["needs", "matrix", "strategy"] {
-      context[key] = extra.get(key).unwrap_or(({} : Json))
-    }
+  guard ToJson::to_json(policy) is Object(context) else {
+    abort("expected concurrency context")
   }
   let group = scheduling_template(self.group, context)
   guard !group.trim().is_empty() && @utf8.encode(group).length() <= 256 else {

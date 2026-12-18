@@ -19,14 +19,7 @@ fn parse_container(
     ignore(
       schedule_template(
         text,
-        {
-          "github": {},
-          "inputs": {},
-          "vars": {},
-          "needs": {},
-          "matrix": {},
-          "strategy": {},
-        },
+        validation_context(JobPolicy),
         validate_output=true,
       ),
     )

@@ -1,4 +1,34 @@
 ///|
+#derive(ToJson(fields(reference(rename="ref"))))
+priv struct MergeGroupEvent {
+  action : String
+  reference : String
+  merge_group : GroupRefs
+  repository : @database.WebhookRepository
+  sender : GroupSender
+  schema_version : Int32?
+  event : String?
+  occurred_at : String?
+}
+
+///|
+#derive(ToJson)
+priv struct GroupRefs {
+  head_sha : String
+  head_ref : String
+  base_sha : String
+  base_ref : String
+}
+
+///|
+#derive(ToJson)
+priv struct GroupSender {
+  login : String
+  username : String
+  id : String
+}
+
+///|
 async fn publish_merge_group_workflows(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
@@ -185,31 +215,39 @@ pub async fn run_next_merge_group_workflow(
       }
       let target : String = row.get_name("target_branch")
       let base_sha : String = row.get_name("base_sha")
-      let event : Map[String, Json] = {
-        "action": "checks_requested",
-        "ref": Json::string(head_ref),
-        "merge_group": {
-          "head_sha": head_sha,
-          "head_ref": head_ref,
-          "base_sha": base_sha,
-          "base_ref": "refs/heads/" + target,
+      let group : MergeGroupEvent = {
+        action: "checks_requested",
+        reference: head_ref,
+        merge_group: {
+          head_sha,
+          head_ref,
+          base_sha,
+          base_ref: "refs/heads/" + target,
         },
-        "repository": { "full_name": repo.path(), "id": scope.id.to_string() },
-        "sender": {
-          "login": actor.name_key,
-          "username": actor.name_key,
-          "id": actor.id.to_string(),
+        repository: { full_name: repo.path(), id: scope.id.to_string(), },
+        sender: {
+          login: actor.name_key,
+          username: actor.name_key,
+          id: actor.id.to_string(),
         },
+        schema_version: None,
+        event: None,
+        occurred_at: None,
       }
-      let webhook = event.copy()
-      webhook["schema_version"] = Json::number(1)
-      webhook["event"] = Json::string("merge_group")
+      guard ToJson::to_json(group) is Object(event) else {
+        abort("expected merge group")
+      }
       pool.with_client(client => {
-        webhook["occurred_at"] = Json::string(
-          client
-          .query_one("SELECT datetime('now') AS occurred_at")
-          .get_name("occurred_at"),
-        )
+        let webhook = {
+          ..group,
+          schema_version: Some(1),
+          event: Some("merge_group"),
+          occurred_at: Some(
+            client
+            .query_one("SELECT datetime('now') AS occurred_at")
+            .get_name("occurred_at"),
+          ),
+        }
         ignore(
           client.execute(
             "INSERT INTO webhook_event(repository_id, event_key, kind, payload) VALUES (?, ?, 'merge_group', ?) ON CONFLICT DO NOTHING",

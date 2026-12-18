@@ -1,4 +1,24 @@
 ///|
+#derive(ToJson)
+priv struct TitleContext {
+  github : TitleGithub
+  inputs : Map[String, Json]
+}
+
+///|
+#derive(ToJson(fields(reference(rename="ref"))))
+priv struct TitleGithub {
+  repository : String
+  sha : String
+  event_name : String
+  reference : String
+  actor : String
+  workflow : String
+  run_number : String?
+  event : Map[String, Json]?
+}
+
+///|
 pub async fn insert_run_snapshot(
   tx : @database.DbTransaction,
   repository_id : Int64,
@@ -77,29 +97,26 @@ pub async fn insert_run_snapshot(
     workflow_name
   } else {
     let event_ref = run_event_ref(context, branch)
-    let github : Map[String, Json] = {
-      "repository": context.map(c => c.repository).unwrap_or(""),
-      "sha": sha,
-      "event_name": context
-      .map(c => c.event_name)
-      .unwrap_or("workflow_dispatch"),
-      "ref": event_ref,
-      "actor": (
-        tx
-        .query_one("SELECT name_key FROM \"user\" WHERE id=?", params=[actor_id])
-        .get_name("name_key") : String),
-      "workflow": workflow_name,
+    let github : TitleGithub = {
+      repository: context.map(c => c.repository).unwrap_or(""),
+      sha,
+      event_name: context.map(c => c.event_name).unwrap_or("workflow_dispatch"),
+      reference: event_ref,
+      actor: tx
+      .query_one("SELECT name_key FROM \"user\" WHERE id=?", params=[actor_id])
+      .get_name("name_key"),
+      workflow: workflow_name,
+      run_number: workflow_run_number.map(n => n.to_string()),
+      event: context.map(c => run_event_context(c, event_ref~)),
     }
-    if workflow_run_number is Some(value) {
-      github["run_number"] = Json::string(value.to_string())
+    guard ToJson::to_json(TitleContext::{
+        github,
+        inputs: context.map(c => c.inputs).unwrap_or(Map([])),
+      })
+      is Object(fields) else {
+      abort("expected title context")
     }
-    if context is Some(saved) {
-      github["event"] = ToJson::to_json(run_event_context(saved, event_ref~))
-    }
-    let title = @workflow.scheduling_template(definition.run_name, {
-      "github": ToJson::to_json(github),
-      "inputs": ToJson::to_json(context.map(c => c.inputs).unwrap_or(Map([]))),
-    }) catch {
+    let title = @workflow.scheduling_template(definition.run_name, fields) catch {
       @workflow.InvalidWorkflow(message) => raise @domain.BadRequest(message~)
     }
     guard !title.is_empty() &&

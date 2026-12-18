@@ -17,7 +17,7 @@ async fn report_text(
 }
 
 ///|
-#derive(Debug, Eq)
+#derive(Debug, Eq, ToJson, FromJson)
 pub(all) struct CheckOutput {
   title : String
   summary : String
@@ -82,19 +82,8 @@ fn check_run(row : @database.DbRow) -> CheckRun raise {
     } else {
       Some(conclusion)
     },
-    output: if output
-      is { "title": String(title), "summary": String(summary), .. } {
-      Some({
-        title,
-        summary,
-        text: if output is { "text": String(text), .. } {
-          Some(text)
-        } else {
-          None
-        },
-      })
-    } else {
-      None
+    output: Some(@json.from_json(output)) catch {
+      _ => None
     },
     writer_id: row.get_name("writer_id"),
     attempt_id: row.get_name("attempt_id"),
@@ -179,14 +168,14 @@ pub async fn Coordinator::write_check_run(
               message="check output requires bounded title and summary",
             )
           }
-          let safe : Map[String, Json] = {
-            "title": Json::string(report_text(tx, attempt.id, output.title)),
-            "summary": Json::string(report_text(tx, attempt.id, output.summary)),
-          }
-          if output.text is Some(text) {
-            safe["text"] = Json::string(report_text(tx, attempt.id, text))
-          }
-          Json::object(safe).stringify()
+          ToJson::to_json(CheckOutput::{
+            title: report_text(tx, attempt.id, output.title),
+            summary: report_text(tx, attempt.id, output.summary),
+            text: match output.text {
+              Some(t) => Some(report_text(tx, attempt.id, t))
+              None => None
+            },
+          }).stringify()
         }
       }
       let check_id = match id {

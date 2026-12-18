@@ -1,4 +1,13 @@
 ///|
+#derive(ToJson(fields(reference(rename="ref"))))
+priv struct PrivateActionDownload {
+  repository : String
+  reference : String
+  credential : String
+  archive : Bool
+}
+
+///|
 // The download credential enters this process through stdin, never argv, the
 // workflow environment, or a URL. Redirects are limited to GitHub's codeload
 // endpoint for this repository; the Authorization header is not forwarded.
@@ -37,13 +46,12 @@ async fn github_dependency(
       defer writer.close()
       group.spawn_bg(() => {
         writer.write(
-          (
-            {
-              "repository": repository,
-              "ref": reference,
-              "credential": credential,
-              "archive": archive,
-            } : Json).stringify(),
+          ToJson::to_json(PrivateActionDownload::{
+            repository,
+            reference,
+            credential,
+            archive,
+          }).stringify(),
         )
         writer.close()
       })

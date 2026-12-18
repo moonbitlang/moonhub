@@ -1,4 +1,14 @@
 ///|
+#derive(ToJson)
+priv struct PingEvent {
+  schema_version : Int32
+  event : String
+  action : String
+  repository : @database.WebhookRepository
+  sender : @database.WebhookSender
+}
+
+///|
 pub let event_kinds : Array[String] = [
   "push", "issue", "merge_request", "merge_group", "review", "workflow_run", "ping",
 ]
@@ -334,19 +344,20 @@ pub async fn ping(
             scope.id,
             "ping:" + @identity.random_hex(16),
             (
-              {
-                "schema_version": 1,
-                "event": "ping",
-                "action": "ping",
-                "repository": {
-                  "id": scope.id.to_string(),
-                  "full_name": repo.path(),
+              ToJson::to_json(PingEvent::{
+                schema_version: 1,
+                event: "ping",
+                action: "ping",
+                repository: @database.WebhookRepository::{
+                  id: scope.id.to_string(),
+                  full_name: repo.path(),
                 },
-                "sender": {
-                  "id": actor.id.to_string(),
-                  "username": actor.name_key,
+                sender: @database.WebhookSender::{
+                  kind: None,
+                  id: actor.id.to_string(),
+                  username: Some(actor.name_key),
                 },
-              } : Json).stringify(),
+              }) : Json).stringify(),
           ],
         )
         .get_name("id")

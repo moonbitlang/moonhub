@@ -1,6 +1,6 @@
 ///|
 // Captured once, never rebuilt from current branch/MR state.
-#derive(Debug)
+#derive(Debug, ToJson)
 pub(all) struct RunContext {
   repository : String
   sha : String
@@ -17,26 +17,6 @@ pub(all) struct RunContext {
 /// Preserve dispatch number literals across snapshot reads, including reruns.
 pub fn RunContext::parse(text : String) -> RunContext raise {
   @json.from_json(@json.parse(text, preserve_number_repr=true))
-}
-
-///|
-pub impl ToJson for RunContext with fn to_json(self) {
-  let fields : Map[String, Json] = {
-    "repository": self.repository,
-    "sha": self.sha,
-    "event_name": self.event_name,
-    "head_ref": self.head_ref,
-    "base_ref": self.base_ref,
-    "inputs": ToJson::to_json(self.inputs),
-    "variables": ToJson::to_json(self.variables),
-  }
-  if self.event is Some(event) {
-    fields["event"] = ToJson::to_json(event)
-  }
-  if self.release_tag is Some(tag) {
-    fields["release_tag"] = Json::string(tag)
-  }
-  Json::object(fields)
 }
 
 ///|

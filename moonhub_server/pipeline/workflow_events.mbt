@@ -1,4 +1,21 @@
 ///|
+priv enum WorkflowTrigger {
+  Completed(@database.CompletedEvent)
+  Pull(@database.PullEvent)
+  Dispatch(RepositoryDispatch)
+  Unknown
+}
+
+///|
+#derive(ToJson(fields(reference(rename="ref"))), FromJson(fields(reference(rename="ref"))))
+priv struct RepositoryDispatch {
+  action : String
+  client_payload : Map[String, Json]
+  repository : @database.EventRepository
+  reference : String
+}
+
+///|
 pub async fn dispatch_repository_event(
   pool : @database.Database,
   root : String,
@@ -37,11 +54,15 @@ pub async fn dispatch_repository_event(
       )
     })
     if existing is Some(existing) {
-      let saved = @json.parse((existing.get_name("payload_json") : String))
-      guard saved
-        is { "action": String(action), "client_payload": Object(values), .. } &&
-        action == event_type &&
-        values == payload else {
+      let saved : RepositoryDispatch = @json.from_json(
+        @json.parse((existing.get_name("payload_json") : String)),
+      ) catch {
+        _ =>
+          raise @runtime.Conflict(
+            "dispatch request ID already has another payload",
+          )
+      }
+      guard saved.action == event_type && saved.client_payload == payload else {
         raise @runtime.Conflict(
           "dispatch request ID already has another payload",
         )
@@ -69,12 +90,12 @@ pub async fn dispatch_repository_event(
       }
     })
     ignore(@runtime.require_run_author(pool, actor, repo))
-    let event : Json = {
-      "action": event_type,
-      "client_payload": ToJson::to_json(payload),
-      "repository": { "full_name": repo.owner + "/" + repo.name },
-      "ref": "refs/heads/" + branch,
-    }
+    let event = ToJson::to_json(RepositoryDispatch::{
+      action: event_type,
+      client_payload: payload,
+      repository: { full_name: repo.owner + "/" + repo.name, },
+      reference: "refs/heads/" + branch,
+    })
     let id : Int64 = pool.with_client(c => {
       c
       .query_one(
@@ -162,9 +183,14 @@ pub async fn run_next_workflow_event(
           ),
         )
       })
-      let event : Map[String, Json] = @json.from_json(
-        @json.parse((row.get_name("payload_json") : String)),
-      )
+      let payload = @json.parse((row.get_name("payload_json") : String))
+      let event : Map[String, Json] = @json.from_json(payload)
+      let trigger_event : WorkflowTrigger = match name {
+        "workflow_run" => Completed(@json.from_json(payload))
+        "pull_request" => Pull(@json.from_json(payload))
+        "repository_dispatch" => Dispatch(@json.from_json(payload))
+        _ => Unknown
+      }
       let output = @gitops.merge_git(dir, ["ls-tree", sha, ".github/workflows/"])
       let paths = @domain.split_lines(output)
         .iter()
@@ -194,77 +220,49 @@ pub async fn run_next_workflow_event(
           let trigger = @workflow.triggers(source)
           let mut head_ref = ""
           let mut base_ref = ""
-          let matches = match name {
-            "repository_dispatch" =>
-              match event.get("action") {
-                Some(String(action)) =>
-                  trigger.matches_repository_dispatch(action)
-                _ => false
-              }
-            "workflow_run" =>
-              match event.get("workflow_run") {
-                Some(
-                  { "name": String(name), "head_branch": String(branch), .. },
-                ) => trigger.matches_workflow_run(name, branch)
-                _ => false
-              }
-            "pull_request" =>
-              match (event.get("action"), event.get("pull_request")) {
+          let matches = match trigger_event {
+            Dispatch(value) => trigger.matches_repository_dispatch(value.action)
+            Completed(value) =>
+              trigger.matches_workflow_run(
+                value.workflow_run.name,
+                value.workflow_run.head_branch,
+              )
+            Pull(value) => {
+              let action = value.action
+              let head_sha = value.pull_request.head.sha
+              let base_sha = value.pull_request.base.sha
+              let base = value.pull_request.base.reference
+              head_ref = value.pull_request.head.reference
+              base_ref = base
+              if !changes_loaded &&
                 (
-                  Some(String(action)),
-                  Some(
-                    {
-                      "head": {
-                        "ref": String(head),
-                        "sha": String(head_sha),
-                        ..
-                      },
-                      "base": {
-                        "ref": String(base),
-                        "sha": String(base_sha),
-                        ..
-                      },
-                      ..
-                    },
-                  ),
-                ) => {
-                  head_ref = head
-                  base_ref = base
-                  if !changes_loaded &&
-                    (
-                      !trigger.pull_request_filters.paths.is_empty() ||
-                      !trigger.pull_request_filters.paths_ignore.is_empty()
-                    ) {
-                    changes = try {
-                      if @gitops.valid_commit_sha(head_sha) &&
-                        @gitops.valid_commit_sha(base_sha) {
-                        let (code, output) = @gitops.merge_git_command(dir, [
-                          "merge-base", "--all", base_sha, head_sha,
-                        ])
-                        let bases = @domain.split_lines(output)
-                        if code == 0 && bases.length() == 1 {
-                          changed_paths(dir, bases[0], head_sha)
-                        } else {
-                          None
-                        }
-                      } else {
-                        None
-                      }
-                    } catch {
-                      @gitops.Failure(_) => None
-                      err => raise err
+                  !trigger.pull_request_filters.paths.is_empty() ||
+                  !trigger.pull_request_filters.paths_ignore.is_empty()
+                ) {
+                changes = try {
+                  if @gitops.valid_commit_sha(head_sha) &&
+                    @gitops.valid_commit_sha(base_sha) {
+                    let (code, output) = @gitops.merge_git_command(dir, [
+                      "merge-base", "--all", base_sha, head_sha,
+                    ])
+                    let bases = @domain.split_lines(output)
+                    if code == 0 && bases.length() == 1 {
+                      changed_paths(dir, bases[0], head_sha)
+                    } else {
+                      None
                     }
-                    changes_loaded = true
+                  } else {
+                    None
                   }
-                  trigger.matches_pull_request(
-                    action,
-                    branch=base,
-                    paths=changes,
-                  )
+                } catch {
+                  @gitops.Failure(_) => None
+                  err => raise err
                 }
-                _ => false
+                changes_loaded = true
               }
-            _ => false
+              trigger.matches_pull_request(action, branch=base, paths=changes)
+            }
+            Unknown => false
           }
           if !matches {
             continue

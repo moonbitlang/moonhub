@@ -674,15 +674,15 @@ async fn Service::publish_locked(
               diagnostic,
               branch,
               (
-                {
-                  "action": "published",
-                  "release": {
-                    "tag_name": release.tag,
-                    "target_commitish": release.commit_sha,
-                    "draft": false,
-                    "prerelease": release.prerelease,
+                ToJson::to_json(@repository.ReleasePublication::{
+                  action: "published",
+                  release: @repository.PublishedRelease::{
+                    tag_name: release.tag,
+                    target_commitish: release.commit_sha,
+                    draft: false,
+                    prerelease: release.prerelease,
                   },
-                } : Json).stringify(),
+                }) : Json).stringify(),
             ],
           ),
         )

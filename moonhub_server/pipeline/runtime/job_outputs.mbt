@@ -1,4 +1,41 @@
 ///|
+#derive(ToJson(fields(reference(rename="ref"))))
+priv struct RunEvent {
+  repository : @database.EventRepository
+  reference : String
+  inputs : Map[String, String]?
+  action : String?
+  release : @repository.PublishedRelease?
+  before : String?
+  after : String?
+  number : Double?
+  pull_request : PullRequestEvent?
+}
+
+///|
+#derive(ToJson(fields(reference(rename="ref"))))
+priv struct JobGithub {
+  reference : String
+  repository : String
+  sha : String
+  workflow : String
+  event_name : String
+  head_ref : String
+  base_ref : String
+  run_id : String
+  run_attempt : String
+  run_number : String?
+  event : Map[String, Json]?
+}
+
+///|
+#derive(ToJson)
+priv struct JobNeed {
+  result : String
+  outputs : Map[String, String]
+}
+
+///|
 pub fn run_event_ref(
   context : @workflow.RunContext?,
   branch : String,
@@ -26,11 +63,18 @@ fn run_event_context(
   if context.event is Some(event) {
     return event
   }
-  let event : Map[String, Json] = {
-    "repository": { "full_name": context.repository },
-    "ref": Json::string(event_ref),
+  guard ToJson::to_json(RunEvent::new(context, event_ref)) is Object(event) else {
+    abort("expected event")
   }
-  if context.event_name == "workflow_dispatch" {
+  event
+}
+
+///|
+fn RunEvent::new(
+  context : @workflow.RunContext,
+  event_ref : String,
+) -> RunEvent {
+  let inputs = if context.event_name == "workflow_dispatch" {
     let inputs : Map[String, String] = Map([])
     for name, value in context.inputs {
       inputs[name] = match value {
@@ -38,25 +82,30 @@ fn run_event_context(
         _ => value.stringify()
       }
     }
-    event["inputs"] = ToJson::to_json(inputs)
+    Some(inputs)
+  } else {
+    None
   }
-  if context.release_tag is Some(tag) {
-    event["action"] = Json::string("released")
-    event["release"] = {
-      "tag_name": tag,
-      "target_commitish": context.sha,
-      "draft": false,
-      "prerelease": false,
-    }
+  {
+    before: None,
+    after: None,
+    number: None,
+    pull_request: None,
+    repository: { full_name: context.repository, },
+    reference: event_ref,
+    inputs,
+    action: context.release_tag.map(_ => "released"),
+    release: context.release_tag.map(tag => @repository.PublishedRelease::{
+      tag_name: tag,
+      target_commitish: context.sha,
+      draft: false,
+      prerelease: false,
+    }),
   }
-  event
 }
 
 ///|
-async fn run_job_github(
-  tx : @database.DbTransaction,
-  run : Run,
-) -> Map[String, Json] {
+async fn run_job_github(tx : @database.DbTransaction, run : Run) -> JobGithub {
   let mr_number : Int64? = tx
     .query_one(
       "SELECT m.number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
@@ -64,28 +113,25 @@ async fn run_job_github(
     )
     .get_name("number")
   let event_ref = run_event_ref(run.context, run.source_branch, mr_number~)
-  let github : Map[String, Json] = {
-    "ref": Json::string(event_ref),
-    "repository": Json::string(
-      run.context.map(ctx => ctx.repository).unwrap_or(""),
-    ),
-    "sha": Json::string(run.commit_sha),
-    "workflow": Json::string(run.workflow_name),
-    "event_name": Json::string(
-      run.context.map(ctx => ctx.event_name).unwrap_or("workflow_dispatch"),
-    ),
-    "head_ref": Json::string(run.context.map(ctx => ctx.head_ref).unwrap_or("")),
-    "base_ref": Json::string(run.context.map(ctx => ctx.base_ref).unwrap_or("")),
-    "run_id": Json::string(run.public_id.to_string()),
-    "run_attempt": Json::string(run.run_attempt.to_string()),
+  {
+    reference: event_ref,
+    repository: run.context.map(c => c.repository).unwrap_or(""),
+    sha: run.commit_sha,
+    workflow: run.workflow_name,
+    event_name: run.context
+    .map(c => c.event_name)
+    .unwrap_or("workflow_dispatch"),
+    head_ref: run.context.map(c => c.head_ref).unwrap_or(""),
+    base_ref: run.context.map(c => c.base_ref).unwrap_or(""),
+    run_id: run.public_id.to_string(),
+    run_attempt: run.run_attempt.to_string(),
+    run_number: run.workflow_run_number.map(n => n.to_string()),
+    event: if run.definition_version >= 5 {
+      run.context.map(c => run_event_context(c, event_ref~))
+    } else {
+      None
+    },
   }
-  if run.workflow_run_number is Some(value) {
-    github["run_number"] = Json::string(value.to_string())
-  }
-  if run.definition_version >= 5 && run.context is Some(context) {
-    github["event"] = ToJson::to_json(run_event_context(context, event_ref~))
-  }
-  github
 }
 
 ///|
@@ -93,8 +139,8 @@ async fn job_needs_context(
   tx : @database.DbTransaction,
   run_id : Int64,
   job : @workflow.Job,
-) -> Map[String, Json] {
-  let result : Map[String, Json] = Map([])
+) -> Map[String, JobNeed] {
+  let result : Map[String, JobNeed] = Map([])
   // Matrix output collisions follow completion order, not matrix ordinal.
   let rows = tx.query_all(
     "SELECT j.job_key,j.matrix_group,j.conclusion,COALESCE(o.outputs_json,call_output.outputs_json) AS outputs_json FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output call_output ON call_output.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=? AND j.status='completed' ORDER BY COALESCE(o.id,0),j.ordinal",
@@ -112,7 +158,7 @@ async fn job_needs_context(
       .unwrap_or(if group.is_empty() { key } else { group })
       .to_owned()
     let outputs : Map[String, String] = match result.get(logical) {
-      Some({ "outputs": value, .. }) => @json.from_json(value)
+      Some(value) => value.outputs
       _ => Map([])
     }
     if (row.get_name("outputs_json") : String?) is Some(text) {
@@ -130,7 +176,7 @@ async fn job_needs_context(
       current
     }
     let previous = match result.get(logical) {
-      Some({ "result": String(value), .. }) => value
+      Some(value) => value.result
       _ => "success"
     }
     let conclusion = if previous == "failure" || current == "failure" {
@@ -142,10 +188,7 @@ async fn job_needs_context(
     } else {
       "success"
     }
-    result[logical] = {
-      "result": conclusion,
-      "outputs": ToJson::to_json(outputs),
-    }
+    result[logical] = { result: conclusion, outputs, }
   }
   result
 }
@@ -221,4 +264,13 @@ async fn stored_output_bytes(
     params=[run_id],
   )
   .get_name("bytes")
+}
+
+///|
+/// Expressions address GitHub fields by name, including optional event data.
+fn JobGithub::expression_fields(self : JobGithub) -> Map[String, Json] {
+  guard ToJson::to_json(self) is Object(fields) else {
+    abort("expected github object")
+  }
+  fields
 }

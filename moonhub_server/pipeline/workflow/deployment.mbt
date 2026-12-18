@@ -28,14 +28,7 @@ fn parse_deployment_environment(
     ignore(
       schedule_template(
         value,
-        {
-          "github": {},
-          "inputs": {},
-          "vars": {},
-          "needs": {},
-          "matrix": {},
-          "strategy": {},
-        },
+        validation_context(JobPolicy),
         validate_output=true,
       ),
     )

@@ -1,4 +1,13 @@
 ///|
+#derive(ToJson(fields(job_index(rename="job-index"), job_total(rename="job-total"), fail_fast(rename="fail-fast"), max_parallel(rename="max-parallel"))))
+priv struct MatrixStrategy {
+  job_index : Int32
+  job_total : Int32
+  fail_fast : Bool
+  max_parallel : Int32
+}
+
+///|
 fn matrix_value(
   value : @yaml.Yaml,
   nested~ : Bool = false,
@@ -169,10 +178,7 @@ fn expand_job(
       raise InvalidWorkflow("dynamic matrix requires a complete expression")
     }
     let expr = schedule_parse(expression)
-    expr.check_context(
-      { "github": {}, "inputs": {}, "vars": {}, "needs": {} },
-      output=true,
-    )
+    expr.check_context(validation_context(JobInputs), output=true)
     expr.check_needs(yaml_as_string_list(fields.get("needs"), "job.needs"))
     let template : DynamicMatrix = {
       expression,
@@ -205,11 +211,15 @@ fn expand_job(
     ignore(fields.remove("strategy"))
     let context = base_context.copy()
     context["matrix"] = ToJson::to_json(matrix)
-    context["strategy"] = {
-      "job-index": index,
-      "job-total": rows.length(),
-      "fail-fast": fail_fast,
-      "max-parallel": max_parallel,
+    let strategy = ToJson::to_json(MatrixStrategy::{
+      job_index: index,
+      job_total: rows.length(),
+      fail_fast,
+      max_parallel,
+    })
+    context["strategy"] = strategy
+    guard strategy is Object(strategy) else {
+      abort("expected strategy object")
     }
     if fields.get("name") is Some(String(text)) {
       fields["name"] = @yaml.String(scheduling_template(text, context))
@@ -261,12 +271,7 @@ fn expand_job(
         ")"
       },
       matrix,
-      strategy: {
-        "job-index": ToJson::to_json(index),
-        "job-total": ToJson::to_json(rows.length()),
-        "fail-fast": Json::boolean(fail_fast),
-        "max-parallel": ToJson::to_json(max_parallel),
-      },
+      strategy,
       matrix_group: id,
       fail_fast,
       max_parallel,

@@ -71,13 +71,9 @@ async fn complete_call_barrier(
   )
   let mut conclusion = if (expansion.get_name("cancel_requested") : Bool) {
     "cancelled"
-  } else if child_context
-    .values()
-    .any(value => value is { "result": "failure", .. }) {
+  } else if child_context.values().any(value => value.result == "failure") {
     "failure"
-  } else if child_context
-    .values()
-    .any(value => value is { "result": "cancelled", .. }) {
+  } else if child_context.values().any(value => value.result == "cancelled") {
     "cancelled"
   } else {
     "success"
@@ -89,9 +85,9 @@ async fn complete_call_barrier(
       )
       let values = @workflow.reusable_outputs(
         job,
-        child_context,
+        child_context.map((_, need) => ToJson::to_json(need)),
         inputs,
-        run_job_github(tx, run),
+        run_job_github(tx, run).expression_fields(),
       )
       let outputs = filter_aggregate_outputs(tx, run.public_id, values)
       if !outputs.is_empty() {

@@ -146,7 +146,7 @@ pub struct ReusableCall {
   outputs : Map[String, String]
 }
 
-#derive(@debug.Debug)
+#derive(@debug.Debug, @json.ToJson)
 pub(all) struct RunContext {
   repository : String
   sha : String
@@ -163,7 +163,6 @@ pub fn RunContext::parse(String) -> Self raise
 pub fn RunContext::to_json(Self) -> @json.Json
 pub fn RunContext::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for RunContext
-pub impl @json.ToJson for RunContext
 
 pub struct Schedule {
   cron : String

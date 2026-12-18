@@ -1,4 +1,15 @@
 ///|
+#derive(ToJson(fields(reference(rename="ref"))))
+priv struct RefEvent {
+  repository : @database.EventRepository
+  reference : String
+  action : String?
+  release : @repository.PublishedRelease?
+  before : String?
+  after : String?
+}
+
+///|
 pub async fn run_next_ref_event(
   pool : @database.Database,
   root : String,
@@ -136,32 +147,25 @@ pub async fn run_next_ref_event(
           @runtime.validate_workflow_path(path)
           let source = read_workflow_source(git_dir, sha, path)
           let trigger = @workflow.triggers(source)
-          let event : Map[String, Json] = match
-            (row.get_name("release_payload") : String?) {
-            Some(text) => @json.from_json(@json.parse(text))
-            None => Map([])
-          }
-          if release_tag is Some(tag) {
-            let prerelease = event.get("release")
-              is Some({ "prerelease": true, .. })
+          let publication : @repository.ReleasePublication? = (
+            row.get_name("release_payload") : String?).map(text => {
+            @json.from_json(@json.parse(text))
+          })
+          let release = release_tag.map(tag => {
+            publication
+            .map(value => value.release)
+            .unwrap_or(@repository.PublishedRelease::{
+              tag_name: tag,
+              target_commitish: sha,
+              draft: false,
+              prerelease: false,
+            })
+          })
+          if release is Some(value) {
+            let prerelease = value.prerelease
             if !trigger.release ||
               (prerelease && !trigger.release_types.contains("published")) {
               continue
-            }
-            event["action"] = Json::string(
-              if trigger.release_types.contains("published") {
-                "published"
-              } else {
-                "released"
-              },
-            )
-            if event.get("release") is None {
-              event["release"] = {
-                "tag_name": tag,
-                "target_commitish": sha,
-                "draft": false,
-                "prerelease": false,
-              }
             }
           } else {
             if !trigger.matches_push(
@@ -187,13 +191,30 @@ pub async fn run_next_ref_event(
               continue
             }
           }
-          event["repository"] = {
-            "full_name": scope.repo.owner + "/" + scope.repo.name,
+          let snapshot : RefEvent = {
+            repository: { full_name: scope.repo.path(), },
+            reference,
+            release,
+            action: release.map(_ => {
+              if trigger.release_types.contains("published") {
+                "published"
+              } else {
+                "released"
+              }
+            }),
+            before: if release is None {
+              Some(row.get_name("old_sha"))
+            } else {
+              None
+            },
+            after: if release is None {
+              Some(row.get_name("new_sha"))
+            } else {
+              None
+            },
           }
-          event["ref"] = Json::string(reference)
-          if release_tag is None {
-            event["before"] = Json::string(row.get_name("old_sha"))
-            event["after"] = Json::string(row.get_name("new_sha"))
+          guard ToJson::to_json(snapshot) is Object(event) else {
+            abort("expected event")
           }
           let context : @workflow.RunContext = {
             repository: scope.repo.owner + "/" + scope.repo.name,

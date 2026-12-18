@@ -1,4 +1,15 @@
 ///|
+#derive(ToJson)
+priv struct SchedulingContext {
+  github : JobGithub
+  inputs : Map[String, Json]
+  vars : Map[String, String]
+  needs : Map[String, JobNeed]
+  matrix : Map[String, Json]
+  strategy : Map[String, Json]
+}
+
+///|
 async fn advance_run_jobs(
   tx : @database.DbTransaction,
   run_id : Int64,
@@ -100,8 +111,8 @@ async fn advance_run_jobs(
         Some(
           @workflow.job_condition(
             job.condition,
-            github,
-            context,
+            github.expression_fields(),
+            context.map((_, need) => ToJson::to_json(need)),
             inputs=job.call_inputs.unwrap_or(
               run.context.map(ctx => ctx.inputs).unwrap_or(Map([])),
             ),
@@ -126,19 +137,18 @@ async fn advance_run_jobs(
       }
       let allowed = if allowed == Some(true) {
         try {
-          let context : Map[String, Json] = {
-            "github": ToJson::to_json(run_job_github(tx, run)),
-            "inputs": ToJson::to_json(
-              job.call_inputs.unwrap_or(
-                run.context.map(ctx => ctx.inputs).unwrap_or(Map([])),
-              ),
+          let scheduling : SchedulingContext = {
+            github: run_job_github(tx, run),
+            inputs: job.call_inputs.unwrap_or(
+              run.context.map(c => c.inputs).unwrap_or(Map([])),
             ),
-            "vars": ToJson::to_json(
-              run.context.map(ctx => ctx.variables).unwrap_or(Map([])),
-            ),
-            "needs": ToJson::to_json(job_needs_context(tx, run_id, job)),
-            "matrix": ToJson::to_json(job.matrix),
-            "strategy": ToJson::to_json(job.strategy),
+            vars: run.context.map(c => c.variables).unwrap_or(Map([])),
+            needs: job_needs_context(tx, run_id, job),
+            matrix: job.matrix,
+            strategy: job.strategy,
+          }
+          guard ToJson::to_json(scheduling) is Object(context) else {
+            abort("expected scheduling context")
           }
           if job.dynamic_matrix is Some(_) {
             expand_run_matrix(tx, run, job_id, job, context)
@@ -191,7 +201,7 @@ async fn advance_run_jobs(
               )
             }
             let (key, cancel) = concurrency.resolve(
-              run_job_github(tx, run),
+              scheduling.github.expression_fields(),
               inputs~,
               variables=Some(
                 run.context.map(ctx => ctx.variables).unwrap_or(Map([])),

@@ -1,4 +1,22 @@
 ///|
+#derive(ToJson(fields(status(rename="__status"))))
+priv struct ConditionContext {
+  github : Map[String, Json]
+  inputs : Map[String, Json]
+  needs : Map[String, Json]
+  vars : Map[String, String]?
+  status : ConditionStatus
+}
+
+///|
+#derive(ToJson)
+priv struct ConditionStatus {
+  success : Bool
+  failure : Bool
+  cancelled : Bool
+}
+
+///|
 fn ScheduleExpr::has_status(self : ScheduleExpr) -> Bool {
   match self {
     Call(name, args) =>
@@ -48,13 +66,7 @@ fn parse_job_condition(
     _ => raise InvalidWorkflow("job.if requires a boolean or expression")
   }
   let expr = schedule_parse(text)
-  expr.check_context({
-    "github": {},
-    "inputs": {},
-    "vars": {},
-    "needs": {},
-    "__status": {},
-  })
+  expr.check_context(validation_context(JobCondition))
   expr.check_needs(needs)
   text
 }
@@ -85,16 +97,7 @@ fn parse_job_outputs(
     ignore(
       schedule_template(
         text,
-        {
-          "github": {},
-          "inputs": {},
-          "vars": {},
-          "needs": {},
-          "steps": {},
-          "matrix": {},
-          "strategy": {},
-          "runner": {},
-        },
+        validation_context(JobOutput),
         validate_output=true,
       ),
     )
@@ -115,18 +118,15 @@ pub fn job_condition(
   cancelled~ : Bool,
 ) -> Bool raise InvalidWorkflow {
   let expr = schedule_parse(source)
-  let context : Map[String, Json] = {
-    "github": ToJson::to_json(github),
-    "inputs": ToJson::to_json(inputs),
-    "needs": ToJson::to_json(needs),
-    "__status": {
-      "success": success,
-      "failure": failure,
-      "cancelled": cancelled,
-    },
+  let condition : ConditionContext = {
+    github,
+    inputs,
+    needs,
+    vars: variables,
+    status: { success, failure, cancelled, },
   }
-  if variables is Some(variables) {
-    context["vars"] = ToJson::to_json(variables)
+  guard ToJson::to_json(condition) is Object(context) else {
+    abort("expected condition context")
   }
   expr.check_context(context)
   (expr.has_status() || success) && schedule_truth(expr.evaluate(context))
@@ -147,17 +147,7 @@ fn parse_job_policy(
       )
   }
   let expr = schedule_parse(source)
-  expr.check_context(
-    {
-      "github": {},
-      "inputs": {},
-      "vars": {},
-      "needs": {},
-      "matrix": {},
-      "strategy": {},
-    },
-    output=true,
-  )
+  expr.check_context(validation_context(JobPolicy), output=true)
   expr.check_needs(needs)
   source
 }

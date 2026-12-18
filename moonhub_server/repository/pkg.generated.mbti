@@ -189,6 +189,14 @@ pub(all) struct MirrorHostCheck {
   fingerprints : Array[String]
 }
 
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct PublishedRelease {
+  tag_name : String
+  target_commitish : String
+  draft : Bool
+  prerelease : Bool
+}
+
 pub(all) struct PushMirror {
   id : Int64
   url : String
@@ -205,6 +213,12 @@ pub(all) struct PushMirror {
   error : String
   last_success_at : String?
   next_attempt_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ReleasePublication {
+  action : String
+  release : PublishedRelease
 }
 
 pub(all) struct RepoImportConfig {
