@@ -1,7 +1,10 @@
 ///|
-pub(all) enum MergeAction {
+pub type MergeAction = MergeOperation[@v1.InlineComment]
+
+///|
+pub(all) enum MergeOperation[InlineInput] {
   Comment(@v1.MergeComment)
-  Inline(@v1.InlineComment)
+  Inline(InlineInput)
   Review(@v1.ReviewRequest)
   Invite(@v1.RequestReviewer)
   Reply(@v1.DiscussionReply)
@@ -55,7 +58,7 @@ pub async fn create_mr(
       input.source,
       input.target,
       input.draft.unwrap_or(false),
-      issue=input.issue.map(n => n.0).unwrap_or(0L),
+      issue?=input.issue,
       authorize_checks=false,
     )
   })
@@ -118,10 +121,46 @@ pub async fn change_mr(
   executor : @gitops.DiffExecutor,
   action : MergeAction,
 ) -> MergeResult {
-  let prepared = if action is Inline(input) {
-    Some(prepare_inline(pool, root, scope, actor, id, executor, input))
-  } else {
-    None
+  let markdown = async fn(text : String) {
+    @attachments.prepare_markdown(pool, root, scope, actor, text)
+  }
+  let action : MergeOperation[@collaboration.PreparedDiscussion] = match
+    action {
+    Inline(input) =>
+      Inline(prepare_inline(pool, root, scope, actor, id, executor, input))
+    Comment(input) => Comment({ ..input, body: markdown(input.body), })
+    Reply(input) => Reply({ ..input, body: markdown(input.body), })
+    Review(input) =>
+      Review({
+        ..input,
+        body: if input.body is Some(body) {
+          Some(markdown(body))
+        } else {
+          None
+        },
+      })
+    Edit(input) =>
+      Edit({
+        ..input,
+        description: if input.description is Some(text) {
+          Some(markdown(text))
+        } else {
+          None
+        },
+      })
+    Invite(x) => Invite(x)
+    Resolve(x) => Resolve(x)
+    ReopenDiscussion(x) => ReopenDiscussion(x)
+    DeleteComment(x) => DeleteComment(x)
+    RestoreComment(x) => RestoreComment(x)
+    Merge(x) => Merge(x)
+    Jump(x) => Jump(x)
+    Dequeue(x) => Dequeue(x)
+    ApproveChecks(x) => ApproveChecks(x)
+    Reopen(x) => Reopen(x)
+    Close(x) => Close(x)
+    Draft(x) => Draft(x)
+    Ready(x) => Ready(x)
   }
   let permission = match action {
     Merge(_) | Jump(_) => "merge"
@@ -134,18 +173,6 @@ pub async fn change_mr(
     Review(x) if x.decision != Comment => Some(x.version)
     _ => None
   }
-  let markdown = match action {
-    Edit(x) => x.description
-    Comment(x) => Some(x.body)
-    Review(x) => x.body
-    Reply(x) => Some(x.body)
-    _ => None
-  }
-  let text = if markdown is Some(value) {
-    Some(@attachments.prepare_markdown(pool, root, scope, actor, value))
-  } else {
-    None
-  }
   @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
     let actor = @identity.authenticate_access_token(pool, token, permission)
     let mr = @collaboration.require_merge_request(pool, scope, id)
@@ -154,13 +181,9 @@ pub async fn change_mr(
       ignore(@identity.authenticate_access_token(pool, token, permission))
     }
     match action {
-      Inline(_) => {
+      Inline(prepared) => {
         let did = @collaboration.create_prepared_merge_discussion(
-          pool,
-          scope,
-          actor,
-          mr,
-          prepared.unwrap(),
+          pool, scope, actor, mr, prepared,
         )
         return Created(
           @collaboration.merge_discussion(pool, scope, actor, mr, did),
@@ -173,7 +196,7 @@ pub async fn change_mr(
           actor,
           mr,
           x.discussion.0,
-          text.unwrap(),
+          x.body,
         )
         return Changed(
           @collaboration.merge_discussion(
@@ -225,7 +248,7 @@ pub async fn change_mr(
           actor,
           mr,
           x.title.unwrap_or(mr.title),
-          text.unwrap_or(mr.description),
+          x.description.unwrap_or(mr.description),
           x.target.unwrap_or(mr.target),
           x.edit_version,
         )
@@ -246,7 +269,7 @@ pub async fn change_mr(
           actor,
           mr,
           x.version.0,
-          Comment(text.unwrap()),
+          Comment(x.body),
         )
       Review(x) =>
         @collaboration.submit_merge_review(
@@ -255,10 +278,10 @@ pub async fn change_mr(
           mr,
           x.version.0,
           match x.decision {
-            Approved => Approve(text.unwrap_or(""))
-            ChangesRequested => RequestChanges(text.unwrap_or(""))
-            Withdrawn => Withdraw(text.unwrap_or(""))
-            Comment => Comment(text.unwrap_or(""))
+            Approved => Approve(x.body.unwrap_or(""))
+            ChangesRequested => RequestChanges(x.body.unwrap_or(""))
+            Withdrawn => Withdraw(x.body.unwrap_or(""))
+            Comment => Comment(x.body.unwrap_or(""))
           },
         )
       Invite(x) =>
@@ -291,33 +314,35 @@ pub async fn change_mr(
         )
       ApproveChecks(x) =>
         @collaboration.approve_merge_checks(pool, scope, actor, mr, x.version.0)
-      Reopen(x) =>
-        ignore(
-          @collaboration.activate_merge_request(
-            pool,
-            scope,
-            dir,
-            actor,
-            mr,
-            x.edit_version,
-            true,
-          ),
+      Reopen(x) | Ready(x) => {
+        let updated = @collaboration.activate_merge_request(
+          pool,
+          scope,
+          dir,
+          actor,
+          mr,
+          x.edit_version,
+          if action is Reopen(_) {
+            Reopen
+          } else {
+            MarkReady
+          },
         )
-      Close(x) | Draft(x) | Ready(x) =>
+        // Repository API tokens may change metadata without granting CI access.
+        @collaboration.prepare_merge_checks(pool, scope, updated)
+        return Updated(updated)
+      }
+      Close(x) | Draft(x) =>
         @collaboration.edit_merge_request(
           pool,
           scope,
           actor,
           mr,
           if action is Close(_) {
-            "close"
-          } else if action is Draft(_) {
-            "draft"
+            Close
           } else {
-            "ready"
+            Draft
           },
-          "",
-          "",
           expected=x.edit_version,
         )
     }

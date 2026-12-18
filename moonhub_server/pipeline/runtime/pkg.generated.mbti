@@ -28,15 +28,15 @@ pub async fn delete_variable(@database.Database, @moonhub_domain.CurrentUser, @m
 
 pub async fn dependency_grants(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@v1.DependencyGrant]
 
-pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Run
+pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Run
 
 pub async fn insert_run_snapshot(@database.DbTransaction, RunSnapshotRequest, now? : Int64) -> Run
 
-pub async fn job_deployments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[JobDeployment]
+pub async fn job_deployments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[JobDeployment]
 
 pub async fn list_deployment_environments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[DeploymentEnvironment]
 
-pub async fn list_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[JobRun]
+pub async fn list_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[JobRun]
 
 pub async fn list_run_summaries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[RunSummary]
 
@@ -48,9 +48,9 @@ pub async fn list_trigger_events(@database.Database, @moonhub_domain.CurrentUser
 
 pub async fn list_variables(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[RepositoryVariable]
 
-pub async fn live_attempt(@database.DbReadSnapshot, Int64, String, Int64) -> LiveAttempt
+pub async fn live_attempt(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], String, Int64) -> LiveAttempt
 
-pub async fn merge_check_context(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> MergeCheckContext?
+pub async fn merge_check_context(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> MergeCheckContext?
 
 pub fn push_event(String, String, String, String) -> Map[String, @json.Json]
 
@@ -60,7 +60,7 @@ pub async fn require_run_author(@database.Database, @moonhub_domain.CurrentUser,
 
 pub async fn rerun_environment_change(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> RerunEnvironmentChange
 
-pub async fn run_attempts(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[Run]
+pub async fn run_attempts(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[Run]
 
 pub fn run_event_ref(@v1.RunContext?, String, mr_number? : Int64?) -> String
 
@@ -144,7 +144,7 @@ pub async fn Coordinator::append_log(Self, Int64, String, @protocol.LogRequest) 
 pub async fn Coordinator::arm_ci_worker(Self, String, String, Int64, Int64) -> Unit
 pub async fn Coordinator::authenticate_attempt(Self, Int64, String) -> Unit
 pub async fn Coordinator::authenticate_job_api(Self, String, @moonhub_domain.RepoId, String) -> @moonhub_domain.CurrentUser
-pub async fn Coordinator::cancel_run(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Unit
+pub async fn Coordinator::cancel_run(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Unit
 pub async fn Coordinator::claim(Self, String, @protocol.ClaimRequest) -> @protocol.Assignment?
 pub async fn Coordinator::complete(Self, Int64, String, @protocol.CompleteRequest) -> @protocol.LeaseState
 pub async fn Coordinator::create_provider(Self, @moonhub_domain.CurrentUser, String, String, Array[String], Array[@moonhub_domain.RepoId], scope? : ProviderScope) -> Provider
@@ -157,23 +157,23 @@ pub async fn Coordinator::expire_attempts(Self) -> Int32
 pub async fn Coordinator::heartbeat(Self, Int64, String, Int32) -> @protocol.LeaseState
 pub async fn Coordinator::job_api_access(Self, String, @moonhub_domain.RepoId, String) -> (@moonhub_domain.CurrentUser, LiveAttempt)
 pub async fn Coordinator::job_api_access_hash(Self, String, @moonhub_domain.RepoId, String) -> (@moonhub_domain.CurrentUser, LiveAttempt)
-pub async fn Coordinator::job_environments(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Map[String, @environment.Definition]
+pub async fn Coordinator::job_environments(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Map[String, @environment.Definition]
 pub async fn Coordinator::list_providers(Self, @moonhub_domain.CurrentUser) -> Array[Provider]
 pub fn Coordinator::new(@database.Database, clock? : () -> Int64) -> Self
 pub async fn Coordinator::private_action_archive(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> Bytes
 pub async fn Coordinator::provider_control(Self, @moonhub_domain.CurrentUser, Int64) -> ProviderControl
-pub async fn Coordinator::queue_reasons(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Map[String, QueueReason]
-pub async fn Coordinator::read_display(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> RunDisplay
-pub async fn Coordinator::read_log_page(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, @ids.Id[@ids.AttemptTag], after? : Int64) -> @v1.LogPage
-pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> @protocol.JobReport
+pub async fn Coordinator::queue_reasons(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Map[String, QueueReason]
+pub async fn Coordinator::read_display(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> RunDisplay
+pub async fn Coordinator::read_log_page(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag], after? : Int64) -> @v1.LogPage
+pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], Int64) -> @protocol.JobReport
 pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
-pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> Array[@protocol.StepState]
+pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], Int64) -> Array[@protocol.StepState]
 pub async fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView
 pub async fn Coordinator::require_active_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Provider
-pub async fn Coordinator::rerun_environment_changes(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Array[Int64]) -> Map[Int64, RerunEnvironmentChange]
+pub async fn Coordinator::rerun_environment_changes(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Array[@ids.Id[@ids.RunNumberTag]]) -> Map[@ids.Id[@ids.RunNumberTag], RerunEnvironmentChange]
 pub async fn Coordinator::resolve_private_action(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> String?
-pub async fn Coordinator::review_deployment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, @ids.Id[@ids.JobTag], Int64, Int64, String) -> Unit
+pub async fn Coordinator::review_deployment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.JobTag], Int64, Int64, String) -> Unit
 pub async fn Coordinator::revoke_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Unit
 pub async fn Coordinator::runner_groups(Self, @moonhub_domain.CurrentUser) -> Array[RunnerGroup]
 pub async fn Coordinator::save_deployment_environment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64, Array[Int64], expected_environment_id? : Int64) -> Unit
@@ -253,7 +253,7 @@ pub struct JobRun {
   report_revision : Int64
   actual_conclusion : @v1.JobConclusion?
   scheduling_error : String
-  reused_from : Int64?
+  reused_from : @ids.Id[@ids.RunNumberTag]?
 }
 pub fn JobRun::to_repr(Self) -> @debug.Repr
 
@@ -384,7 +384,7 @@ pub struct Run {
   run_attempt : @ids.Id[@ids.RunAttemptTag]
   merge_check_id : Int64?
   repository_id : @ids.Id[@ids.RepositoryTag]
-  number : Int64
+  number : @ids.Id[@ids.RunNumberTag]
   requested_by_user_id : @ids.Id[@ids.UserTag]
   workflow_path : String
   workflow_name : String
@@ -436,7 +436,7 @@ pub fn RunState::to_repr(Self) -> @debug.Repr
 pub struct RunSummary {
   public_id : @ids.Id[@ids.PublicRunTag]
   run_attempt : @ids.Id[@ids.RunAttemptTag]
-  number : Int64
+  number : @ids.Id[@ids.RunNumberTag]
   workflow_path : String
   workflow_name : String
   source_branch : String
@@ -515,5 +515,7 @@ pub type JobId = @ids.Id[@ids.JobTag]
 pub using @v1 {type JobStatus as JobState}
 
 pub type RunId = @ids.Id[@ids.RunTag]
+
+pub type RunNumber = @ids.Id[@ids.RunNumberTag]
 
 // Traits

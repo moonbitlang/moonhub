@@ -80,7 +80,7 @@ async test "comment deletion is scoped reversible and cannot change review decis
     let latest = refresh_merge_request(pool, scope, dir, mr)
     assert_eq(latest.version, 2L)
     set_merge_comment_deleted(pool, scope, alice, latest, comment.id, 1L, true)
-    edit_merge_request(pool, scope, alice, latest, "close", "", "")
+    edit_merge_request(pool, scope, alice, latest, Close)
     let closed = require_merge_request(pool, scope, mr.number)
     set_merge_comment_deleted(pool, scope, alice, closed, comment.id, 1L, false)
     assert_eq(

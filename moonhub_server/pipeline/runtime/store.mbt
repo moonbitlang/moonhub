@@ -21,7 +21,7 @@ pub struct Run {
   priv workflow_run_number : Int64?
   merge_check_id : Int64?
   repository_id : @domain.RepositoryId
-  number : Int64
+  number : @ids.RunNumber
   requested_by_user_id : @domain.UserId
   workflow_path : String
   workflow_name : String
@@ -58,7 +58,7 @@ pub struct JobRun {
   report_revision : Int64
   actual_conclusion : Conclusion?
   scheduling_error : String
-  reused_from : Int64?
+  reused_from : RunNumber?
 }
 
 ///|
@@ -74,7 +74,7 @@ pub async fn merge_check_context(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : @ids.RunNumber,
 ) -> MergeCheckContext? {
   let run = get_run(pool, actor, repo, number)
   pool.with_client(client => {
@@ -156,7 +156,7 @@ pub async fn get_run(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : @ids.RunNumber,
 ) -> Run {
   let scope = @repository.repository_scope(pool, actor, repo)
   pool.with_client(client => {
@@ -175,7 +175,7 @@ pub async fn get_run(
 pub struct RunSummary {
   public_id : @ids.PublicRunId
   run_attempt : @ids.RunAttempt
-  number : Int64
+  number : RunNumber
   workflow_path : String
   workflow_name : String
   source_branch : String
@@ -310,7 +310,7 @@ pub async fn list_jobs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : @ids.RunNumber,
 ) -> Array[JobRun] {
   let run = get_run(pool, actor, repo, number)
   pool.with_client(client => {
@@ -407,7 +407,7 @@ pub async fn run_attempts(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : @ids.RunNumber,
 ) -> Array[Run] {
   let run = get_run(pool, actor, repo, number)
   pool.with_client(c => {
@@ -428,3 +428,6 @@ pub type JobId = @ids.JobId
 
 ///|
 pub type AttemptId = @ids.AttemptId
+
+///|
+pub type RunNumber = @ids.RunNumber

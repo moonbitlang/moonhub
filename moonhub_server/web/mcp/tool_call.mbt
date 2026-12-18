@@ -1,6 +1,6 @@
 ///|
 priv struct Operation[Request, Response] {
-  decode : (Arguments) -> Request raise
+  decode : (Map[String, Json]) -> Request raise
   handle : async (
     @database.Database,
     @domain.CurrentUser,
@@ -13,11 +13,11 @@ priv struct Operation[Request, Response] {
 priv struct VariableRequest {
   name : String
   value : String
-  version : Int64
+  version : @v1.WriteVersion
 }
 
 ///|
-priv enum ToolCall {
+priv enum ToolKind {
   GetUser
   ListRepositories
   ListSshKeys
@@ -34,11 +34,11 @@ priv enum ToolCall {
   CreateRepository
   ListInbox
   MarkNotificationRead
-  Repository(RepositoryCall)
+  Repository(RepositoryKind)
 }
 
 ///|
-fn ToolCall::name(self : ToolCall) -> String {
+fn ToolKind::name(self : ToolKind) -> String {
   match self {
     GetUser => "moonhub_get_user"
     ListRepositories => "moonhub_list_repositories"
@@ -61,7 +61,7 @@ fn ToolCall::name(self : ToolCall) -> String {
 }
 
 ///|
-priv enum RepositoryCall {
+priv enum RepositoryKind {
   ListMergeQueue
   JumpMergeQueue
   RemoveMergeQueueEntry
@@ -99,7 +99,7 @@ priv enum RepositoryCall {
 }
 
 ///|
-fn RepositoryCall::name(self : RepositoryCall) -> String {
+fn RepositoryKind::name(self : RepositoryKind) -> String {
   match self {
     ListMergeQueue => "moonhub_list_merge_queue"
     JumpMergeQueue => "moonhub_jump_merge_queue"
@@ -135,5 +135,310 @@ fn RepositoryCall::name(self : RepositoryCall) -> String {
     CancelRun => "moonhub_cancel_run"
     ApproveMergeChecks => "moonhub_approve_merge_checks"
     MergeMergeRequest => "moonhub_merge_merge_request"
+  }
+}
+
+///|
+priv enum ToolCall {
+  GetUser
+  ListRepositories(String?, Int64)
+  ListSshKeys
+  AddSshKey(String, String)
+  RevokeSshKey(@v1.ResourceId)
+  GetRepository(@domain.RepoId)
+  Content(@domain.RepoId, @repository.ContentRequest)
+  ListBranchProtection(@domain.RepoId)
+  Protection(@domain.RepoId, String, @v1.SetBranchProtection?)
+  CreateRepository(@v1.CreateRepositoryRequest)
+  ListInbox(String, Int64)
+  MarkNotificationRead(@v1.ResourceNumber)
+  Repository(@domain.RepoId, RepositoryCall)
+}
+
+///|
+priv enum DiffFormat {
+  Patch
+  Structured(@diff_protocol.Options, Int32, String)
+}
+
+///|
+priv enum Watch {
+  Checks(@v1.ResourceNumber, @v1.RevisionVersion?)
+  Run(@v1.RunNumber)
+}
+
+///|
+priv enum RepositoryCall {
+  ListMergeQueue(String)
+  ListMergeRequests(String, Int64)
+  GetMergeRequest(@v1.ResourceNumber, Int64)
+  GetMergeRequestDiff(@v1.ResourceNumber, @v1.Version?, String?, DiffFormat)
+  GetMergeRequestChecks(@v1.ResourceNumber)
+  Wait(Watch, Int32)
+  ListMergeDiscussions(@v1.ResourceNumber, Int64, @v1.ResourceId?, String)
+  ListIssues(String, Int64, Bool, String)
+  GetIssue(@v1.IssueNumber, Int64)
+  CreateIssue(@v1.CreateIssue)
+  ChangeIssue(@v1.IssueNumber, @commands.IssueAction)
+  CreateMergeRequest(@v1.CreateMergeRequest)
+  ChangeMergeRequest(@v1.ResourceNumber, @commands.MergeAction)
+  ListVariables
+  SetVariable(Operation[VariableRequest, @v1.Variable], VariableRequest)
+  DeleteVariable(String, @v1.Version)
+  ListRuns(Int64)
+  GetRun(@v1.RunNumber)
+  GetRunLogs(@v1.RunNumber, @v1.AttemptId, @v1.Cursor?)
+  CreateRun(String, String, @dispatch.SelectedJobs?, @dispatch.DispatchInputs?)
+  RerunRun(@v1.RunNumber)
+  CancelRun(@v1.RunNumber)
+}
+
+///|
+fn[T : @json.FromJson] argument(
+  fields : Map[String, Json],
+  key : String,
+) -> T raise {
+  guard fields.get(key) is Some(value) else {
+    raise @domain.BadRequest(message="Missing argument: " + key)
+  }
+  @json.from_json(value) catch {
+    _ => raise @domain.BadRequest(message="Invalid argument: " + key)
+  }
+}
+
+///|
+fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
+  let page = if args.contains("page") {
+    (argument(args, "page") : @v1.Page).0
+  } else {
+    1L
+  }
+  let revision : String? = args.get("ref").map(v => @json.from_json(v))
+  match self {
+    GetUser => GetUser
+    ListRepositories =>
+      ListRepositories(args.get("namespace").map(v => @json.from_json(v)), page)
+    ListSshKeys => ListSshKeys
+    AddSshKey =>
+      AddSshKey(argument(args, "title"), argument(args, "public_key"))
+    RevokeSshKey => RevokeSshKey(argument(args, "key_id"))
+    GetRepository => GetRepository(tool_repo(args))
+    ListRepositoryBranches => Content(tool_repo(args), Branches(page))
+    GetRepositoryTree =>
+      Content(
+        tool_repo(args),
+        Tree(revision, string_arg(args, "path", fallback=""), page),
+      )
+    GetRepositoryFile =>
+      Content(tool_repo(args), File(revision, argument(args, "path")))
+    ListRepositoryCommits => Content(tool_repo(args), Log(revision, page))
+    ListBranchProtection => ListBranchProtection(tool_repo(args))
+    SetBranchProtection =>
+      Protection(
+        tool_repo(args),
+        argument(args, "branch"),
+        Some(@commands.decode(args)),
+      )
+    RemoveBranchProtection =>
+      Protection(tool_repo(args), argument(args, "branch"), None)
+    CreateRepository => {
+      let repo = tool_repo(args)
+      CreateRepository({
+        owner: repo.owner,
+        name: repo.name,
+        visibility: args.get("visibility").map(v => @json.from_json(v)),
+      })
+    }
+    ListInbox => ListInbox(string_arg(args, "filter", fallback="unread"), page)
+    MarkNotificationRead => MarkNotificationRead(argument(args, "number"))
+    Repository(kind) => {
+      let repo = tool_repo(args)
+      let request : RepositoryCall = match kind {
+        ListMergeQueue => ListMergeQueue(argument(args, "branch"))
+        ListMergeRequests =>
+          ListMergeRequests(string_arg(args, "status", fallback="open"), page)
+        GetMergeRequest => GetMergeRequest(argument(args, "number"), page)
+        GetMergeRequestChecks => GetMergeRequestChecks(argument(args, "number"))
+        WaitMergeRequestChecks | WatchRun => {
+          let timeout = if args.contains("timeout") {
+            (argument(args, "timeout") : @v1.Count).0
+          } else {
+            25L
+          }
+          guard timeout >= 1L && timeout <= 25L else {
+            raise @domain.BadRequest(
+              message="timeout must be a decimal string from 1 to 25",
+            )
+          }
+          let watch : Watch = if kind is WatchRun {
+            Run(argument(args, "number"))
+          } else {
+            Checks(
+              argument(args, "number"),
+              if args.contains("version") {
+                Some(argument(args, "version"))
+              } else {
+                None
+              },
+            )
+          }
+          Wait(watch, timeout.to_int())
+        }
+        GetMergeRequestDiff => {
+          let context = if args.contains("context_lines") {
+            (argument(args, "context_lines") : @v1.Count).0
+          } else {
+            3L
+          }
+          guard context <= @diff_protocol.line_limit.to_int64() else {
+            raise @domain.BadRequest(message="invalid context_lines")
+          }
+          let format : DiffFormat = if string_arg(
+              args,
+              "format",
+              fallback="patch",
+            ) ==
+            "structured" {
+            Structured(
+              @gitops.diff_options(
+                mode=string_arg(args, "mode", fallback="lexical"),
+                ignore_comments=(args.get("ignore_comments") !=
+                Some(Json::boolean(false))).to_string(),
+                ignore_tests=(args.get("ignore_tests") !=
+                Some(Json::boolean(false))).to_string(),
+                context_lines=context.to_int(),
+              ),
+              page.to_int(),
+              string_arg(args, "file_id", fallback=""),
+            )
+          } else {
+            Patch
+          }
+          GetMergeRequestDiff(
+            argument(args, "number"),
+            if args.contains("version") {
+              Some(argument(args, "version"))
+            } else {
+              None
+            },
+            args.get("commit").map(v => @json.from_json(v)),
+            format,
+          )
+        }
+        ListMergeDiscussions =>
+          ListMergeDiscussions(
+            argument(args, "number"),
+            page,
+            if args.contains("discussion") {
+              Some(argument(args, "discussion"))
+            } else {
+              None
+            },
+            string_arg(args, "filter", fallback="all"),
+          )
+        ListIssues =>
+          ListIssues(
+            string_arg(args, "status", fallback="open"),
+            page,
+            args.get("assigned") == Some(Json("me")),
+            string_arg(args, "q", fallback=""),
+          )
+        GetIssue => GetIssue(argument(args, "number"), page)
+        CreateIssue => CreateIssue(@commands.decode(args))
+        EditIssue =>
+          ChangeIssue(argument(args, "number"), Edit(@commands.decode(args)))
+        CommentIssue =>
+          ChangeIssue(argument(args, "number"), Comment(@commands.decode(args)))
+        CloseIssue =>
+          ChangeIssue(argument(args, "number"), Close(@commands.decode(args)))
+        ReopenIssue =>
+          ChangeIssue(argument(args, "number"), Reopen(@commands.decode(args)))
+        CreateMergeRequest => CreateMergeRequest(@commands.decode(args))
+        CommentMergeRequest => {
+          let action : @commands.MergeAction = if args
+            .keys()
+            .any(key => {
+              !["repository", "number", "version", "body"].contains(key)
+            }) {
+            let inline : @v1.InlineComment = @commands.decode(args)
+            if inline.context_lines is Some(n) &&
+              n.0 > @diff_protocol.line_limit.to_int64() {
+              raise @domain.BadRequest(message="invalid context_lines")
+            }
+            Inline(inline)
+          } else {
+            Comment(@commands.decode(args))
+          }
+          ChangeMergeRequest(argument(args, "number"), action)
+        }
+        EditMergeRequest =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            Edit(@commands.decode(args)),
+          )
+        ReplyMergeDiscussion =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            Reply(@commands.decode(args)),
+          )
+        ResolveMergeDiscussion =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            Resolve(@commands.decode(args)),
+          )
+        ReopenMergeDiscussion =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            ReopenDiscussion(@commands.decode(args)),
+          )
+        ApproveMergeChecks =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            ApproveChecks(@commands.decode(args)),
+          )
+        MergeMergeRequest =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            Merge(@commands.decode(args)),
+          )
+        JumpMergeQueue =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            Jump(@commands.decode(args)),
+          )
+        RemoveMergeQueueEntry =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            Dequeue(@commands.decode(args)),
+          )
+        ListVariables => ListVariables
+        SetVariable(operation) =>
+          SetVariable(operation, (operation.decode)(args))
+        DeleteVariable =>
+          DeleteVariable(argument(args, "name"), argument(args, "version"))
+        ListRuns => ListRuns(page)
+        GetRun => GetRun(argument(args, "number"))
+        GetRunLogs =>
+          GetRunLogs(
+            argument(args, "number"),
+            argument(args, "attempt"),
+            if args.contains("after") {
+              Some(argument(args, "after"))
+            } else {
+              None
+            },
+          )
+        CreateRun =>
+          CreateRun(
+            argument(args, "branch"),
+            argument(args, "workflow"),
+            args.get("jobs").map(v => @dispatch.SelectedJobs::decode(v)),
+            args.get("inputs").map(v => @dispatch.DispatchInputs::decode(v)),
+          )
+        RerunRun => RerunRun(argument(args, "number"))
+        CancelRun => CancelRun(argument(args, "number"))
+      }
+      Repository(repo, request)
+    }
   }
 }

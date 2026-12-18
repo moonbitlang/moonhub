@@ -9,10 +9,13 @@ async test "host initialization binds confirmation to its scanned key saved addr
       permission=0o700,
     )
     let config = { ..config, keyscan_command: scanner, }
-    let id = save_push_mirror(
-      pool, root, actor, repo, 0L, 0L, "git@source.example:org/demo.git", false,
-      false, false,
-    )
+    let id = save_push_mirror(pool, root, actor, repo, Create, {
+      url: "git@source.example:org/demo.git",
+      active: false,
+      force_push: false,
+      prune: false,
+      branch: None,
+    })
     initialize_mirror_host(pool, root, actor, repo, id, 1L, config)
     let pending = push_mirrors(pool, actor, repo)[0]
     let first = pending.host_check.unwrap()
@@ -54,10 +57,13 @@ async test "host initialization binds confirmation to its scanned key saved addr
     assert_false(push_mirrors(pool, actor, repo)[0].active)
     // Changing a port discards trust even if the DNS name is unchanged.
     ignore(
-      save_push_mirror(
-        pool, root, actor, repo, id, 2L, "ssh://git@source.example:2222/org/demo.git",
-        false, false, false,
-      ),
+      save_push_mirror(pool, root, actor, repo, Update(id, 2L), {
+        url: "ssh://git@source.example:2222/org/demo.git",
+        active: false,
+        force_push: false,
+        prune: false,
+        branch: None,
+      }),
     )
     assert_true(push_mirrors(pool, actor, repo)[0].host_keys.is_empty())
     try
@@ -76,10 +82,13 @@ async test "host initialization binds confirmation to its scanned key saved addr
     initialize_mirror_host(pool, root, actor, repo, id, 3L, config)
     let fourth = push_mirrors(pool, actor, repo)[0].host_check.unwrap()
     ignore(
-      save_push_mirror(
-        pool, root, actor, repo, id, 3L, "git@different.example:org/demo.git", false,
-        false, false,
-      ),
+      save_push_mirror(pool, root, actor, repo, Update(id, 3L), {
+        url: "git@different.example:org/demo.git",
+        active: false,
+        force_push: false,
+        prune: false,
+        branch: None,
+      }),
     )
     try
       confirm_mirror_host(pool, root, actor, repo, id, 4L, fourth.challenge)

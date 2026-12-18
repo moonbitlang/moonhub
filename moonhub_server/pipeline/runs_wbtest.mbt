@@ -38,7 +38,7 @@ async test "a run snapshots its configuration and pins source across force pushe
     } noraise {
       _ => fail("a run crossed repository scope")
     }
-    assert_eq(run.number, 1L)
+    assert_eq(run.number.0, 1L)
     assert_eq(run.commit_sha, sha)
     assert_eq(run.workflow_source, sample_workflow)
     assert_true(run.state is Queued)
@@ -79,7 +79,12 @@ async test "a run snapshots its configuration and pins source across force pushe
       @gitops.merge_git(git_dir, ["cat-file", "-t", sha]).trim(),
       "commit",
     )
-    let restored = @runtime.get_run(pool, alice, repo, 1L)
+    let restored = @runtime.get_run(
+      pool,
+      alice,
+      repo,
+      @runtime.RunNumber::new(1L),
+    )
     assert_eq(restored.commit_sha, sha)
     assert_eq(restored.workflow_source, sample_workflow)
     assert_eq(
@@ -89,7 +94,7 @@ async test "a run snapshots its configuration and pins source across force pushe
     let second = create_run(
       pool, root, alice, repo, "pipeline", ".github/workflows/build.yml",
     )
-    assert_eq(second.number, 2L)
+    assert_eq(second.number.0, 2L)
     assert_eq(second.commit_sha, next_sha)
     assert_true(second.source_ref != run.source_ref)
   })
@@ -120,7 +125,7 @@ async test "explicit rerun clones the completed snapshot instead of the current 
       )
     })
     let rerun = rerun_run(pool, root, alice, repo, original.number)
-    assert_eq(rerun.number, 2L)
+    assert_eq(rerun.number.0, 2L)
     assert_eq(rerun.commit_sha, sha)
     assert_eq(rerun.workflow_source, original.workflow_source)
     assert_eq(
@@ -210,7 +215,7 @@ async test "pipeline creation and reads enforce current repository permissions" 
     assert_eq(
       create_run(
         pool, root, admin, repo, "pipeline", ".github/workflows/build.yml",
-      ).number,
+      ).number.0,
       2L,
     )
     pool.with_client(client => {
@@ -431,7 +436,7 @@ async test "database failures roll back the entire snapshot and release its Git 
     assert_eq(
       create_run(
         pool, root, alice, repo, "pipeline", ".github/workflows/build.yml",
-      ).number,
+      ).number.0,
       1L,
     )
   })
@@ -469,7 +474,7 @@ async test "concurrent requests allocate distinct run numbers and immutable snap
     }
     assert_true(rejected)
     assert_eq(
-      @runtime.get_run(pool, alice, repo, 1L).workflow_source,
+      @runtime.get_run(pool, alice, repo, @runtime.RunNumber::new(1L)).workflow_source,
       sample_workflow,
     )
     assert_true(

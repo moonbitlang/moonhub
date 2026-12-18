@@ -199,7 +199,7 @@ pub(all) struct CreateMergeRequest {
   source : String
   target : String
   draft : Bool?
-  issue : @ids.Id[@ids.ResourceNumberTag]?
+  issue : @ids.Id[@ids.IssueNumberTag]?
 }
 pub impl WriteRequest for CreateMergeRequest
 
@@ -702,7 +702,7 @@ pub(all) struct MergeCheck {
   required : Bool
   status : CheckStatus
   conclusion : Nullable[JobConclusion]
-  run_number : Nullable[@ids.Id[@ids.ResourceNumberTag]]
+  run_number : Nullable[@ids.Id[@ids.RunNumberTag]]
   error : Nullable[String]
 }
 

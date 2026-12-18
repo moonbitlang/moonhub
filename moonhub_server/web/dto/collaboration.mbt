@@ -36,19 +36,12 @@ pub fn mr_response(
 ///|
 pub fn issue_response(issue : @collaboration.Issue) -> @v1.IssueResponse raise {
   {
-    number: @v1.ResourceNumber::new(issue.number),
+    number: issue.number,
     title: issue.title,
     description: issue.description,
     author: { id: issue.author_id, display_name: issue.author, },
     assignee: Nullable(
-      if issue.assignee_id == 0L {
-        None
-      } else {
-        Some({
-          id: @v1.ResourceId::new(issue.assignee_id),
-          display_name: issue.assignee,
-        })
-      },
+      issue.assignee_id.map(id => { id, display_name: issue.assignee, }),
     ),
     status: @v1.IssueStatus::parse(issue.status),
     edit_version: issue.edit_version,
@@ -67,7 +60,7 @@ pub fn check_response(
     conclusion: Nullable(
       nonempty(check.conclusion).map(@v1.JobConclusion::parse),
     ),
-    run_number: Nullable(check.run_number.map(@v1.ResourceNumber::new)),
+    run_number: Nullable(check.run_number),
     error: Nullable(nonempty(check.error)),
   }
 }

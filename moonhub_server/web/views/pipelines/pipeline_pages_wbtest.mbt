@@ -337,7 +337,7 @@ async test "pipeline polling uses browser authorization cursors and final log co
           }
           assert_eq(total, 2.0)
           assert_eq(id, run.public_id.0.to_double())
-          assert_eq(record, run.number.to_double())
+          assert_eq(record, run.number.0.to_double())
           assert_eq(status, if completed { "completed" } else { "in_progress" })
           assert_eq(
             conclusion,

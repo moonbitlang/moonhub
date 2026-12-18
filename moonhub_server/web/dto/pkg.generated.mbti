@@ -33,9 +33,9 @@ pub fn issue_detail(@collaboration.Issue, Array[@v1.IssueActivity]) -> @v1.Issue
 
 pub fn issue_response(@collaboration.Issue) -> @v1.IssueResponse raise
 
-pub fn job_detail(@runtime.JobRun, @environment.Definition?) -> @v1.JobDetail raise
+pub fn job_detail(@runtime.JobRun, @environment.Definition?) -> @v1.JobDetail
 
-pub fn job_response(@runtime.JobRun) -> @v1.JobResponse raise
+pub fn job_response(@runtime.JobRun) -> @v1.JobResponse
 
 pub fn merge_checks_response(Int64, Array[@collaboration.MergeCheck], @collaboration.MergeReadiness) -> @v1.MergeChecksResponse raise
 

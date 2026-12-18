@@ -296,7 +296,7 @@ pub async fn rerun_run(
   root : String,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : @runtime.RunNumber,
   selection~ : @runtime.RerunSelection = AllJobs,
   expected_mr~ : Int64? = None,
 ) -> @runtime.Run {

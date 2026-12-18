@@ -150,7 +150,7 @@ pub async fn create_merge_request(
   source : String,
   target : String,
   draft : Bool,
-  issue~ : Int64 = 0L,
+  issue? : IssueNumber,
   authorize_checks~ : Bool = true,
 ) -> MergeRequest {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
@@ -169,10 +169,10 @@ pub async fn create_merge_request(
     )
   }
   let comparison = @gitops.compare_branches(git_dir, source, target)
-  let issue_id = if issue == 0L {
-    0L
+  let issue_id = if issue is Some(number) {
+    Some(require_issue(pool, scope, number).id)
   } else {
-    require_issue(pool, scope, issue).id.0
+    None
   }
   guard comparison.source_sha != comparison.base_sha else {
     raise @domain.BadRequest(message="source branch has no new commits")
@@ -195,7 +195,7 @@ pub async fn create_merge_request(
       let number : Int64 = row.get_name("number")
       let id : Int64 = tx
         .query_one(
-          "INSERT INTO merge_request (repository_id, number, author_id, title, description, source_branch, target_branch, draft, issue_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(CAST(? AS BIGINT), 0)) RETURNING id",
+          "INSERT INTO merge_request (repository_id, number, author_id, title, description, source_branch, target_branch, draft, issue_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
           params=[
             scope.id,
             number,
@@ -308,9 +308,7 @@ pub async fn update_merge_request(
         scope,
         actor,
         current,
-        "edit",
-        title,
-        description,
+        Edit(title, description),
         expected~,
       )
     }
@@ -406,14 +404,26 @@ pub async fn update_merge_request(
 }
 
 ///|
+pub(all) enum MergeEdit {
+  Edit(String, String)
+  Close
+  Draft
+  Activate(MergeActivation)
+}
+
+///|
+pub(all) enum MergeActivation {
+  MarkReady
+  Reopen
+}
+
+///|
 pub async fn edit_merge_request(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  action : String,
-  title : String,
-  description : String,
+  action : MergeEdit,
   expected? : @ids.MergeEditVersion,
 ) -> Unit {
   guard mr.repository_id == scope.id else {
@@ -421,7 +431,7 @@ pub async fn edit_merge_request(
   }
   let expected = expected.unwrap_or(mr.edit_version)
   let mr = require_merge_request(pool, scope, mr.number)
-  let queue_entry : Int64? = if ["close", "draft"].contains(action) &&
+  let queue_entry : Int64? = if action is (Close | Draft) &&
     mr.job_status == "pending" {
     pool.with_client(client => {
       client
@@ -454,7 +464,7 @@ pub async fn edit_merge_request(
           dequeued=true,
         )
       }
-      write_merge_request_edit(tx, scope, actor, mr, action, title, description)
+      write_merge_request_edit(tx, scope, actor, mr, action)
     })
   })
 }
@@ -469,7 +479,7 @@ pub async fn activate_merge_request(
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   expected : @ids.MergeEditVersion,
-  reopen : Bool,
+  activation : MergeActivation,
 ) -> MergeRequest {
   require_merge_editor(pool, scope, actor, mr, expected)
   let comparison = @gitops.compare_branches(git_dir, mr.source, mr.target)
@@ -487,19 +497,7 @@ pub async fn activate_merge_request(
   require_merge_editor(pool, scope, actor, mr, expected)
   pool.with_client(client => {
     client.with_transaction(tx => {
-      write_merge_request_edit(
-        tx,
-        scope,
-        actor,
-        mr,
-        if reopen {
-          "reopen"
-        } else {
-          "ready"
-        },
-        "",
-        "",
-      )
+      write_merge_request_edit(tx, scope, actor, mr, Activate(activation))
       if revision is Some(revision) {
         record_merge_revision(
           tx,
@@ -521,12 +519,10 @@ async fn write_merge_request_edit(
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  action : String,
-  title : String,
-  description : String,
+  action : MergeEdit,
 ) -> Unit {
   match action {
-    "edit" => {
+    Edit(title, description) => {
       let title = title.trim().to_owned()
       guard !title.is_empty() &&
         title.length() <= 200 &&
@@ -545,24 +541,24 @@ async fn write_merge_request_edit(
         description,
       )
     }
-    "draft" | "ready" => {
-      guard mr.status == "open" && mr.draft == (action == "ready") else {
+    Draft | Activate(MarkReady) => {
+      guard mr.status == "open" && mr.draft == (action is Activate(MarkReady)) else {
         raise @domain.BadRequest(
           message="merge request is not in the expected draft state",
         )
       }
       let _ = tx.execute(
         "UPDATE merge_request SET draft = ?, updated_at = datetime('now') WHERE id = ?",
-        params=[action == "draft", mr.id],
+        params=[action is Draft, mr.id],
       )
     }
-    "close" | "reopen" => {
-      guard mr.status == (if action == "close" { "open" } else { "closed" }) else {
+    Close | Activate(Reopen) => {
+      guard mr.status == (if action is Close { "open" } else { "closed" }) else {
         raise @domain.BadRequest(
           message="merge request is not in the expected open or closed state",
         )
       }
-      if action == "reopen" {
+      if action is Activate(Reopen) {
         guard tx.query_opt(
             "SELECT id FROM merge_request WHERE repository_id = ? AND source_branch = ? AND target_branch = ? AND status = 'open' AND id <> ?",
             params=[scope.id, mr.source, mr.target, mr.id],
@@ -575,7 +571,7 @@ async fn write_merge_request_edit(
       }
       let _ = tx.execute(
         "UPDATE merge_request SET status = ?, updated_at = datetime('now') WHERE id = ?",
-        params=[if action == "close" { "closed" } else { "open" }, mr.id],
+        params=[if action is Close { "closed" } else { "open" }, mr.id],
       )
       // Reopening or changing draft status must not reactivate old approvals.
       let _ = tx.execute(
@@ -583,19 +579,18 @@ async fn write_merge_request_edit(
         params=[mr.id],
       )
     }
-    _ => raise @domain.BadRequest(message="invalid merge request action")
   }
   let _ = tx.execute(
     "UPDATE merge_request SET edit_version = edit_version + 1 WHERE id = ?",
     params=[mr.id],
   )
-  if action == "draft" || action == "ready" {
+  if action is (Draft | Activate(MarkReady)) {
     let _ = tx.execute(
       "DELETE FROM merge_review WHERE merge_request_id = ? AND decision = 'approved'",
       params=[mr.id],
     )
   }
-  if ["draft", "ready", "close", "reopen"].contains(action) {
+  if !(action is Edit(_, _)) {
     ignore(
       tx.execute(
         "UPDATE merge_request SET check_generation = check_generation + 1, checks_poll_after = 0 WHERE id = ?",
@@ -603,7 +598,7 @@ async fn write_merge_request_edit(
       ),
     )
   }
-  if action == "reopen" {
+  if action is Activate(Reopen) {
     ignore(
       tx.execute(
         "UPDATE merge_request SET workflow_event = 'reopened', workflow_event_pending = 1 WHERE id = ?",
@@ -611,7 +606,18 @@ async fn write_merge_request_edit(
       ),
     )
   }
-  merge_activity(tx, mr, Some(actor.id), action)
+  merge_activity(
+    tx,
+    mr,
+    Some(actor.id),
+    match action {
+      Edit(_, _) => "edit"
+      Close => "close"
+      Draft => "draft"
+      Activate(MarkReady) => "ready"
+      Activate(Reopen) => "reopen"
+    },
+  )
 }
 
 ///|

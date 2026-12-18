@@ -4,7 +4,7 @@ pub struct MergeCheck {
   required : Bool
   state : String
   conclusion : String
-  run_number : Int64?
+  run_number : @ids.RunNumber?
   error : String
 }
 

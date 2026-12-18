@@ -1,7 +1,9 @@
 ///|
-fn pipeline_number(req : @moonback.Request) -> Int64 raise {
-  @web_context.positive_resource_number(
-    @web_context.required_param(req, "number", "pipeline run"),
+fn pipeline_number(req : @moonback.Request) -> @runtime.RunNumber raise {
+  @runtime.RunNumber::new(
+    @web_context.positive_resource_number(
+      @web_context.required_param(req, "number", "pipeline run"),
+    ),
   )
 }
 
@@ -531,7 +533,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     res : @moonback.Responder,
     actor : @domain.CurrentUser,
     scope : @repository.RepositoryScope,
-    number : Int64,
+    number : @runtime.RunNumber,
     status : Int32,
     rerun_error : String?,
     deployment_error : String?,

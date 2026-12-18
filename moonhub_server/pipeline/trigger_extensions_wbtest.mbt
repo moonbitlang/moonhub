@@ -136,21 +136,27 @@ async test "PR ready edited and closed lifecycle runs stay outside merge gates" 
     )
   with_merge_check_fixture(
     (pool, root, scope, actor, mr) => {
-      @collaboration.edit_merge_request(pool, scope, actor, mr, "draft", "", "")
+      @collaboration.edit_merge_request(pool, scope, actor, mr, Draft)
       let draft = @collaboration.require_merge_request(pool, scope, mr.number)
       @collaboration.edit_merge_request(
-        pool, scope, actor, draft, "ready", "", "",
+        pool,
+        scope,
+        actor,
+        draft,
+        Activate(MarkReady),
       )
       assert_true(run_next_workflow_event(pool, root))
       let ready = @collaboration.require_merge_request(pool, scope, mr.number)
       @collaboration.edit_merge_request(
-        pool, scope, actor, ready, "edit", "Edited title", "Body",
+        pool,
+        scope,
+        actor,
+        ready,
+        Edit("Edited title", "Body"),
       )
       assert_true(run_next_workflow_event(pool, root))
       let edited = @collaboration.require_merge_request(pool, scope, mr.number)
-      @collaboration.edit_merge_request(
-        pool, scope, actor, edited, "close", "", "",
-      )
+      @collaboration.edit_merge_request(pool, scope, actor, edited, Close)
       assert_true(run_next_workflow_event(pool, root))
       assert_false(run_next_workflow_event(pool, root))
       let runs = @runtime.list_runs(pool, actor, protocol_repo)
@@ -291,7 +297,11 @@ async test "PR lifecycle subscriptions apply captured revision path filters" {
     with_merge_check_fixture(
       (pool, root, scope, actor, mr) => {
         @collaboration.edit_merge_request(
-          pool, scope, actor, mr, "edit", "Edited title", "Body",
+          pool,
+          scope,
+          actor,
+          mr,
+          Edit("Edited title", "Body"),
         )
         assert_true(run_next_workflow_event(pool, root))
         assert_eq(
@@ -335,7 +345,11 @@ async test "PR lifecycle path filters use captured merge bases after refs move" 
         pool, scope, dir, actor, "filter", "", "feature", "master", false,
       )
       @collaboration.edit_merge_request(
-        pool, scope, actor, mr, "edit", "Edited title", "Body",
+        pool,
+        scope,
+        actor,
+        mr,
+        Edit("Edited title", "Body"),
       )
       // These post-event refs reverse which paths would match. Admission must
       // use the captured head/base SHAs and exclude target-only edits.

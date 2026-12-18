@@ -1,4 +1,28 @@
 ///|
+#derive(Eq)
+priv enum MergeForm {
+  InlineComment
+  Reply
+  ResolveDiscussion
+  ReopenDiscussion
+  DeleteComment
+  RestoreComment
+  EditHeader
+  Retarget
+  EditBody
+  RequestReview
+  Dequeue
+  Review
+  Merge
+  JumpQueue
+  ApproveChecks
+  Ready
+  Reopen
+  Close
+  Draft
+}
+
+///|
 priv struct MergeComparison {
   actor : @domain.CurrentUser
   scope : @repository.RepositoryScope
@@ -437,10 +461,14 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         form.get("source").unwrap_or(""),
         form.get("target").unwrap_or(""),
         form.get("draft") == Some("on"),
-        issue=if issue.is_empty() {
-          0L
+        issue?=if issue.is_empty() {
+          None
         } else {
-          @web_context.positive_resource_number(issue)
+          Some(
+            @collaboration.IssueNumber::new(
+              @web_context.positive_resource_number(issue),
+            ),
+          )
         },
       )
     }) catch {
@@ -1016,7 +1044,29 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let number = @web_context.positive_resource_number(
       @web_context.required_param(req, "number", "merge request"),
     )
-    let action = @web_context.required_param(req, "action", "action")
+    let action : MergeForm = match
+      @web_context.required_param(req, "action", "action") {
+      "inline-comment" => InlineComment
+      "reply" => Reply
+      "resolve-discussion" => ResolveDiscussion
+      "reopen-discussion" => ReopenDiscussion
+      "delete-comment" => DeleteComment
+      "restore-comment" => RestoreComment
+      "edit-header" => EditHeader
+      "retarget" => Retarget
+      "edit-body" => EditBody
+      "request-review" => RequestReview
+      "dequeue" => Dequeue
+      "review" => Review
+      "merge" => Merge
+      "jump-queue" => JumpQueue
+      "approve-checks" => ApproveChecks
+      "ready" => Ready
+      "reopen" => Reopen
+      "close" => Close
+      "draft" => Draft
+      _ => raise @domain.BadRequest(message="invalid merge request action")
+    }
     let form = @web_context.protected_form(
       req,
       "merge-requests",
@@ -1030,7 +1080,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let mut inline_error : String? = None
     let mut retargeted = false
     try {
-      let prepared = if action == "inline-comment" {
+      let prepared = if action == InlineComment {
         let (reader, git_dir) = @repository.open_repository_read(
           pool,
           root,
@@ -1074,17 +1124,13 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         git_dir,
       ) => {
         let mr = @collaboration.require_merge_request(pool, scope, number)
-        if action == "inline-comment" {
+        if prepared is Some(prepared) {
           let created = @collaboration.create_prepared_merge_discussion(
-            pool,
-            scope,
-            actor,
-            mr,
-            prepared.unwrap(),
+            pool, scope, actor, mr, prepared,
           )
           discussion = Some(created)
           reply_id = Some(created)
-        } else if action == "reply" {
+        } else if action == Reply {
           reply_id = Some(
             @collaboration.reply_merge_discussion(
               pool,
@@ -1105,8 +1151,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             discussion.unwrap(),
           )
           reply_page = (thread.reply_count - 1L) / 50L + 1L
-        } else if action == "resolve-discussion" ||
-          action == "reopen-discussion" {
+        } else if action == ResolveDiscussion || action == ReopenDiscussion {
           let state_version = @ids.DiscussionStateVersion::new(
             @web_context.positive_resource_number(
               form.get("state_version").unwrap_or(""),
@@ -1120,13 +1165,13 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             @web_context.positive_resource_number(
               form.get("discussion").unwrap_or(""),
             ),
-            if action == "resolve-discussion" {
+            if action == ResolveDiscussion {
               Resolve(state_version)
             } else {
               Reopen(state_version)
             },
           )
-        } else if action == "delete-comment" || action == "restore-comment" {
+        } else if action == DeleteComment || action == RestoreComment {
           let comment = @web_context.positive_resource_number(
             form.get("comment").unwrap_or(""),
           )
@@ -1147,9 +1192,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             @web_context.positive_resource_number(
               form.get("version").unwrap_or(""),
             ),
-            action == "delete-comment",
+            action == DeleteComment,
           )
-        } else if action == "edit-header" || action == "retarget" {
+        } else if action == EditHeader || action == Retarget {
           let target = form.get("target").unwrap_or(mr.target)
           retargeted = target != mr.target
           if retargeted && req.query().get("version") is Some(value) {
@@ -1165,7 +1210,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             git_dir,
             actor,
             mr,
-            if action == "edit-header" {
+            if action == EditHeader {
               form.get("title").unwrap_or("")
             } else {
               mr.title
@@ -1179,22 +1224,20 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             ),
             authorize_checks=true,
           )
-        } else if action == "edit-body" {
+        } else if action == EditBody {
           @collaboration.edit_merge_request(
             pool,
             scope,
             actor,
             mr,
-            "edit",
-            mr.title,
-            form.get("description").unwrap_or(""),
+            Edit(mr.title, form.get("description").unwrap_or("")),
             expected=@ids.MergeEditVersion::new(
               @web_context.positive_resource_number(
                 form.get("edit_version").unwrap_or(""),
               ),
             ),
           )
-        } else if action == "request-review" {
+        } else if action == RequestReview {
           @collaboration.request_merge_review(
             pool,
             actor,
@@ -1209,7 +1252,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               form.get("version").unwrap_or(""),
             ),
           )
-        } else if action == "dequeue" {
+        } else if action == Dequeue {
           @collaboration.dequeue_merge(
             pool,
             scope,
@@ -1220,34 +1263,34 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               form.get("queue_entry").unwrap_or(""),
             ),
           )
-        } else if action == "review" ||
-          action == "merge" ||
-          action == "jump-queue" ||
-          action == "approve-checks" {
+        } else if action == Review ||
+          action == Merge ||
+          action == JumpQueue ||
+          action == ApproveChecks {
           let version = @web_context.positive_resource_number(
             form.get("version").unwrap_or(""),
           )
-          if action != "review" ||
+          if action != Review ||
             form.get("decision").unwrap_or("comment") != "comment" {
             @collaboration.require_current_merge_comparison(
               pool, git_dir, mr, version,
             )
           }
-          if action == "merge" || action == "jump-queue" {
+          if action == Merge || action == JumpQueue {
             @collaboration.enqueue_merge(
               pool,
               scope,
               actor,
               mr,
               version,
-              jump_queue=action == "jump-queue",
+              jump_queue=action == JumpQueue,
               authorize_queue_checks=true,
               edit_version=form
                 .get("edit_version")
                 .map(@web_context.positive_resource_number)
                 .map(@ids.MergeEditVersion::new),
             )
-          } else if action == "approve-checks" {
+          } else if action == ApproveChecks {
             @collaboration.approve_merge_checks(pool, scope, actor, mr, version)
           } else {
             let body = form.get("body").unwrap_or("")
@@ -1271,7 +1314,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               form.get("edit_version").unwrap_or(""),
             ),
           )
-          if action == "ready" || action == "reopen" {
+          if action == Ready || action == Reopen {
             let updated = @collaboration.activate_merge_request(
               pool,
               scope,
@@ -1279,7 +1322,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               actor,
               mr,
               expected,
-              action == "reopen",
+              if action == Reopen {
+                Reopen
+              } else {
+                MarkReady
+              },
             )
             @collaboration.prepare_merge_checks(pool, scope, updated, actor~)
           } else {
@@ -1288,16 +1335,21 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               scope,
               actor,
               mr,
-              action,
-              form.get("title").unwrap_or(""),
-              form.get("description").unwrap_or(""),
+              match action {
+                Close => Close
+                Draft => Draft
+                _ =>
+                  raise @domain.BadRequest(
+                    message="invalid merge request action",
+                  )
+              },
               expected~,
             )
           }
         }
       })
     } catch {
-      @domain.Forbidden(message~) if action == "review" => {
+      @domain.Forbidden(message~) if action == Review => {
         send_merge_detail(
           req,
           res,
@@ -1315,10 +1367,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       }
       @domain.BadRequest(message~)
       | @domain.StaleVersion(message~)
-      | @gitops.Failure(message~) if [
-          "merge", "approve-checks", "review", "ready", "reopen",
-        ].contains(action) => {
-        let review_body = if action == "review" {
+      | @gitops.Failure(message~) if action
+        is (Merge | ApproveChecks | Review | Ready | Reopen) => {
+        let review_body = if action == Review {
           Some(form.get("body").unwrap_or(""))
         } else {
           None
@@ -1333,7 +1384,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           review_body,
           None,
           "",
-          if action == "review" {
+          if action == Review {
             form
           } else {
             Map([])
@@ -1342,11 +1393,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         )
         return
       }
-      @domain.BadRequest(message~) | @domain.StaleVersion(message~) if [
-          "reply", "resolve-discussion", "reopen-discussion",
-        ].contains(action) &&
+      @domain.BadRequest(message~) | @domain.StaleVersion(message~) if action
+        is (Reply | ResolveDiscussion | ReopenDiscussion) &&
         discussion is Some(id) => {
-        let reply_body = if action == "reply" {
+        let reply_body = if action == Reply {
           Some(form.get("body").unwrap_or(""))
         } else {
           None
@@ -1368,9 +1418,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       }
       @domain.BadRequest(message~)
       | @domain.StaleVersion(message~)
-      | @gitops.Failure(message~) if ["edit-header", "edit-body", "retarget"].contains(
-          action,
-        ) => {
+      | @gitops.Failure(message~) if action
+        is (EditHeader | EditBody | Retarget) => {
         send_merge_detail(
           req,
           res,
@@ -1380,7 +1429,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           Some(message),
           None,
           None,
-          if action == "edit-body" {
+          if action == EditBody {
             "body"
           } else {
             "header"
@@ -1391,7 +1440,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         return
       }
       @domain.BadRequest(message~) | @domain.StaleVersion(message~) if action ==
-        "inline-comment" => inline_error = Some(message)
+        InlineComment => inline_error = Some(message)
       err => raise err
     }
     if inline_error is Some(_) {
@@ -1463,12 +1512,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         } else {
           "?\{view}discussion=\{id}#discussion-\{id}"
         }
-      } else if action == "approve-checks" {
+      } else if action == ApproveChecks {
         let version = @web_context.positive_resource_number(
           form.get("version").unwrap_or(""),
         )
         "?tab=discussion&version=\{version}#pr-checks"
-      } else if action == "edit-header" || action == "edit-body" {
+      } else if action == EditHeader || action == EditBody {
         let tab = req.query().get("tab").unwrap_or("discussion")
         let query = if retargeted {
           "?tab=" + @web_context.url_escape_path(tab)
@@ -1486,7 +1535,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           .map(v => "&commit=" + @web_context.url_escape_path(v))
           .unwrap_or("")
         }
-        query + (if action == "edit-body" { "#pr-body" } else { "" })
+        query + (if action == EditBody { "#pr-body" } else { "" })
       } else {
         ""
       })

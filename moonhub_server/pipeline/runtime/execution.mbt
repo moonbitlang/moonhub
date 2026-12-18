@@ -908,7 +908,7 @@ pub async fn Coordinator::cancel_run(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : RunNumber,
 ) -> Unit {
   ignore(require_run_author(self.pool, actor, repo))
   let run = get_run(self.pool, actor, repo, number)

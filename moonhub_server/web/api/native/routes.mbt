@@ -213,7 +213,9 @@ let routes_module : @moonback.Module = Module(ctx => {
       coordinator.review_deployment(
         actor,
         @web_context.repo_param(req),
-        @common.number(@web_context.required_param(req, "number", "run")),
+        @v1.RunNumber::new(
+          @common.number(@web_context.required_param(req, "number", "run")),
+        ),
         @runtime.JobId::new(
           @common.number(@web_context.required_param(req, "job", "job")),
         ),
@@ -709,7 +711,9 @@ let routes_module : @moonback.Module = Module(ctx => {
       let issue = @collaboration.require_issue(
         pool,
         scope,
-        @common.number(@web_context.required_param(req, "number", "Issue")),
+        @v1.IssueNumber::new(
+          @common.number(@web_context.required_param(req, "number", "Issue")),
+        ),
       )
       let rows = @collaboration.list_issue_activity(
         pool,
@@ -746,7 +750,7 @@ let routes_module : @moonback.Module = Module(ctx => {
           root,
           scope,
           actor,
-          id,
+          @v1.IssueNumber::new(id),
           op,
           delegated_token?,
         ),
@@ -781,7 +785,9 @@ let routes_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let actor = api_actor(pool, req, "read")
       let repo = @web_context.repo_param(req)
-      let id = @common.number(@web_context.required_param(req, "number", "run"))
+      let id = @v1.RunNumber::new(
+        @common.number(@web_context.required_param(req, "number", "run")),
+      )
       let environments = coordinator.job_environments(actor, repo, id)
       @v1.RunDetail::{
         run: @dto.run_response(@runtime.get_run(pool, actor, repo, id)),
@@ -840,7 +846,9 @@ let routes_module : @moonback.Module = Module(ctx => {
         false
       }
       let repo = @web_context.repo_param(req)
-      let id = @common.number(@web_context.required_param(req, "number", "run"))
+      let id = @v1.RunNumber::new(
+        @common.number(@web_context.required_param(req, "number", "run")),
+      )
       match @web_context.required_param(req, "action", "action") {
         "rerun" =>
           @dto.run_response(
@@ -868,7 +876,9 @@ let routes_module : @moonback.Module = Module(ctx => {
       coordinator.read_log_page(
         actor,
         @web_context.repo_param(req),
-        @common.number(@web_context.required_param(req, "number", "run")),
+        @v1.RunNumber::new(
+          @common.number(@web_context.required_param(req, "number", "run")),
+        ),
         @runtime.AttemptId::new(
           @common.number(@web_context.required_param(req, "attempt", "attempt")),
         ),

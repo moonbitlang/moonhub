@@ -487,11 +487,10 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
         println("Ensured pipeline provider \{provider.id}:\{provider.name}")
       }
       "pipeline-rerun" => {
-        let number = @string.parse_int64(cli_value(options, "number")) catch {
+        let number = @runtime.RunNumber::new(
+          @string.parse_int64(cli_value(options, "number")),
+        ) catch {
           _ => raise @domain.BadRequest(message="invalid pipeline run number")
-        }
-        guard number > 0L else {
-          raise @domain.BadRequest(message="invalid pipeline run number")
         }
         let repo = @domain.parse_transport_repo(
           cli_value(options, "repository"),

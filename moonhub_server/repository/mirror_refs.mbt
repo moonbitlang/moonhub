@@ -3,13 +3,13 @@ async fn record_mirror_refs(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
   source_key : String,
-  phase : String,
+  phase : RefPhase,
   updates : Array[RefUpdate],
 ) -> Unit {
   for update in updates {
     let reference = update.reference.full_name()
     let (old_sha, new_sha) = update.change.object_ids()
-    if phase == "prepared" {
+    if phase is Prepared {
       ignore(
         tx.execute(
           "INSERT INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=? AND active=1 AND (branch IS NULL OR 'refs/heads/' || branch=?)) ON CONFLICT DO NOTHING",
@@ -24,11 +24,7 @@ async fn record_mirror_refs(
         tx.execute(
           "UPDATE mirror_ref_intent SET state=? WHERE repository_id=? AND source_key=? AND reference=? AND old_sha=? AND new_sha=? AND state='prepared'",
           params=[
-            if phase == "committed" {
-              "ready"
-            } else {
-              "aborted"
-            },
+            phase.intent_state(),
             repository_id,
             source_key,
             reference,

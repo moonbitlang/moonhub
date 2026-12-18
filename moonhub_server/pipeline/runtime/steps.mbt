@@ -188,7 +188,7 @@ pub async fn Coordinator::read_steps(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : RunNumber,
   id : Int64,
 ) -> Array[@protocol.StepState] {
   let run = get_run(self.pool, actor, repo, number)

@@ -72,7 +72,14 @@ async test "issue pages enforce repository permissions CSRF and output escaping"
       @identity.active_user_by_name(pool, "alice"),
       { owner: "alice", name: "demo", },
     )
-    assert_eq(@collaboration.require_issue(pool, scope, 1L).status, "closed")
+    assert_eq(
+      @collaboration.require_issue(
+        pool,
+        scope,
+        @collaboration.IssueNumber::new(1L),
+      ).status,
+      "closed",
+    )
     let (reopened, _) = @web_testkit.http_post_path_with_cookie(
       port,
       "/alice/demo/issues/1/reopen",
@@ -80,7 +87,14 @@ async test "issue pages enforce repository permissions CSRF and output escaping"
       alice,
     )
     assert_eq(reopened.code, 303)
-    assert_eq(@collaboration.require_issue(pool, scope, 1L).status, "open")
+    assert_eq(
+      @collaboration.require_issue(
+        pool,
+        scope,
+        @collaboration.IssueNumber::new(1L),
+      ).status,
+      "open",
+    )
   })
 }
 
@@ -170,10 +184,14 @@ async test "issue edit forms save changes and preserve validation and stale edit
       @identity.active_user_by_name(pool, "alice"),
       { owner: "alice", name: "demo", },
     )
-    let issue = @collaboration.require_issue(pool, scope, 1L)
+    let issue = @collaboration.require_issue(
+      pool,
+      scope,
+      @collaboration.IssueNumber::new(1L),
+    )
     assert_eq(issue.title, "Edited issue")
     assert_eq(issue.description, "Edited description")
-    assert_eq(issue.assignee_id, 1L)
+    assert_eq(issue.assignee_id, Some(@domain.UserId::new(1L)))
     assert_eq(issue.edit_version.0, 2L)
     let (_, reopened) = @web_testkit.http_get_path_with_cookie(
       port, action, alice,
@@ -209,10 +227,14 @@ async test "issue edit forms save changes and preserve validation and stale edit
       @web_testkit.extract_attr(stale_html, "name=\"edit_version\"", "value=\""),
       version,
     )
-    let issue = @collaboration.require_issue(pool, scope, 1L)
+    let issue = @collaboration.require_issue(
+      pool,
+      scope,
+      @collaboration.IssueNumber::new(1L),
+    )
     assert_eq(issue.title, "Edited issue")
     assert_eq(issue.description, "Edited description")
-    assert_eq(issue.assignee_id, 1L)
+    assert_eq(issue.assignee_id, Some(@domain.UserId::new(1L)))
     assert_eq(issue.edit_version.0, 2L)
   })
 }
@@ -262,7 +284,12 @@ async test "issue discussion pagination excludes creation activity before counti
       name: "demo",
     })
     let number = @collaboration.create_issue(
-      pool, scope, actor, "Discussion pages", "", 0L,
+      pool,
+      scope,
+      actor,
+      "Discussion pages",
+      "",
+      None,
     )
     let issue = @collaboration.require_issue(pool, scope, number)
     pool.with_client(client => {

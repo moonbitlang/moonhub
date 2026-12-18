@@ -1,10 +1,10 @@
 ///|
-fn issue_assignee_value(form : Map[String, String]) -> Int64 raise {
+fn issue_assignee_value(form : Map[String, String]) -> @domain.UserId? raise {
   let value = form.get("assignee").unwrap_or("0")
   if value == "0" {
-    0L
+    None
   } else {
-    @web_context.positive_resource_number(value)
+    Some(@domain.UserId::new(@web_context.positive_resource_number(value)))
   }
 }
 
@@ -204,8 +204,10 @@ pub let issues_module : @moonback.Module = Module(ctx => {
     let issue = @collaboration.require_issue(
       pool,
       scope,
-      @web_context.positive_resource_number(
-        @web_context.required_param(req, "number", "issue"),
+      @collaboration.IssueNumber::new(
+        @web_context.positive_resource_number(
+          @web_context.required_param(req, "number", "issue"),
+        ),
       ),
     )
     send_issue_detail(req, res, actor, scope, issue, None, "")
@@ -221,8 +223,10 @@ pub let issues_module : @moonback.Module = Module(ctx => {
     let issue = @collaboration.require_issue(
       pool,
       scope,
-      @web_context.positive_resource_number(
-        @web_context.required_param(req, "number", "issue"),
+      @collaboration.IssueNumber::new(
+        @web_context.positive_resource_number(
+          @web_context.required_param(req, "number", "issue"),
+        ),
       ),
     )
     guard issue.author_id == actor.id ||
@@ -263,8 +267,10 @@ pub let issues_module : @moonback.Module = Module(ctx => {
       let issue = @collaboration.require_issue(
         pool,
         scope,
-        @web_context.positive_resource_number(
-          @web_context.required_param(req, "number", "issue"),
+        @collaboration.IssueNumber::new(
+          @web_context.positive_resource_number(
+            @web_context.required_param(req, "number", "issue"),
+          ),
         ),
       )
       let mutation : @collaboration.IssueMutation = if action == "comment" {
@@ -283,10 +289,9 @@ pub let issues_module : @moonback.Module = Module(ctx => {
             Edit(version, {
               title: Some(form.get("title").unwrap_or("")),
               description: Some(form.get("description").unwrap_or("")),
-              assignee: if id == 0L {
-                Clear
-              } else {
-                Set(id)
+              assignee: match id {
+                None => Clear
+                Some(id) => Set(id)
               },
             })
           }

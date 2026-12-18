@@ -658,7 +658,6 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                     diff_executor,
                     addresses,
                     actor,
-                    tool.call,
                     decoded,
                     token~,
                   )

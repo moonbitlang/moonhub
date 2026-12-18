@@ -283,20 +283,7 @@ fn properties(specs : Array[ArgumentSpec]) -> Map[String, JsonSchema] {
 }
 
 ///|
-priv struct Arguments {
-  fields : Map[String, Json]
-  numbers : Map[String, Int64]
-  mut inputs : @dispatch.DispatchInputs?
-  mut jobs : @dispatch.SelectedJobs?
-  mut protection : @v1.SetBranchProtection?
-}
-
-///|
-fn ArgumentSpec::decode(
-  self : ArgumentSpec,
-  value : Json,
-  args : Arguments,
-) -> Unit raise {
+fn ArgumentSpec::decode(self : ArgumentSpec, value : Json) -> Unit raise {
   let key = self.name
   fn invalid(expected : String) -> @domain.AppError {
     @domain.BadRequest(message=key + " must be " + expected)
@@ -313,8 +300,7 @@ fn ArgumentSpec::decode(
         raise invalid("one of " + choices.join(", "))
       }
     }
-    Inputs => args.inputs = Some(@dispatch.DispatchInputs::decode(value))
-    Jobs => args.jobs = Some(@dispatch.SelectedJobs::decode(value))
+    Inputs | Jobs => ()
     Checks => {
       guard value is Array(items) &&
         items.length() <= @collaboration.MaxRequiredChecks else {
@@ -338,7 +324,7 @@ fn ArgumentSpec::decode(
         guard queue_options.iter().find_first(s => s.name == name) is Some(spec) else {
           raise invalid("an object with known queue options")
         }
-        spec.decode(option, args)
+        spec.decode(option)
       }
     }
     QueueCount | QueueMinutes => {
@@ -357,42 +343,21 @@ fn ArgumentSpec::decode(
         _ => raise invalid(expected)
       }
     }
-    NullableId if value is Null => ()
-    Positive | NullableId =>
-      args.numbers[key] = (@json.from_json(value) : @v1.ResourceId).0
-    Version => args.numbers[key] = (@json.from_json(value) : @v1.Version).0
-    Edit => args.numbers[key] = (@json.from_json(value) : @v1.EditVersion).0
-    State =>
-      args.numbers[key] = (@json.from_json(value) : @v1.DiscussionStateVersion).0
-    Nonnegative =>
-      args.numbers[key] = (@json.from_json(value) : @v1.WriteVersion).0
-    Revision =>
-      args.numbers[key] = (@json.from_json(value) : @v1.RevisionVersion).0
-    Page => args.numbers[key] = (@json.from_json(value) : @v1.Page).0
-    Timeout => {
-      let n = (@json.from_json(value) : @v1.ResourceId).0
-      guard n <= 25L else { raise invalid("a decimal string from 1 to 25") }
-      args.numbers[key] = n
-    }
-    Context => {
-      let n = (@json.from_json(value) : @v1.WriteVersion).0
-      guard n <= @diff_protocol.line_limit.to_int64() else {
-        raise invalid("a decimal string from 0 to \{@diff_protocol.line_limit}")
-      }
-      args.numbers[key] = n
-    }
+    NullableId => ()
+    Positive
+    | Version
+    | Edit
+    | State
+    | Nonnegative
+    | Revision
+    | Page
+    | Timeout
+    | Context => if value is Null { raise invalid("a decimal string") }
   }
 }
 
 ///|
-fn Tool::decode(self : Tool, fields : Map[String, Json]) -> Arguments raise {
-  let args : Arguments = {
-    fields,
-    numbers: Map([]),
-    inputs: None,
-    jobs: None,
-    protection: None,
-  }
+fn Tool::decode(self : Tool, fields : Map[String, Json]) -> ToolCall raise {
   for key, _ in fields {
     guard self.arguments.any(a => a.name == key) else {
       raise @domain.BadRequest(message="Unsupported argument: " + key)
@@ -400,26 +365,13 @@ fn Tool::decode(self : Tool, fields : Map[String, Json]) -> Arguments raise {
   }
   for spec in self.arguments {
     if fields.get(spec.name) is Some(value) {
-      spec.decode(value, args) catch {
-        @dispatch.InvalidDispatch(message) => raise @domain.BadRequest(message~)
-        @json.JsonDecodeError(_) => {
-          let expected = match spec.constraint {
-            Page => "a decimal string from 1 to 100000"
-            Timeout => "a decimal string from 1 to 25"
-            Revision | Nonnegative | Context => "a nonnegative decimal string"
-            NullableId => "a positive decimal string or null"
-            _ => "a positive decimal string"
-          }
-          raise @domain.BadRequest(message=spec.name + " must be " + expected)
-        }
-        err => raise err
-      }
+      spec.decode(value)
     } else if spec.required {
       raise @domain.BadRequest(message="Missing argument: " + spec.name)
     }
   }
-  if self.call is SetBranchProtection {
-    args.protection = Some(@commands.decode(fields))
+  self.call.bind(fields) catch {
+    @dispatch.InvalidDispatch(message) => raise @domain.BadRequest(message~)
+    err => raise err
   }
-  args
 }

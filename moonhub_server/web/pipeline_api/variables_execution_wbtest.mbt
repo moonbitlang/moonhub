@@ -87,7 +87,9 @@ async test "real runner consumes captured vars in env conditions Action inputs p
             let logs = c.runtime.read_log_page(
                 actor,
                 repo,
-                @protocol.parse_decimal(first.run_id).unwrap(),
+                @runtime.RunNumber::new(
+                  @protocol.parse_decimal(first.run_id).unwrap(),
+                ),
                 @runtime.AttemptId::new(
                   @protocol.parse_decimal(assignment.attempt_id).unwrap(),
                 ),

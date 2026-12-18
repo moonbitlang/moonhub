@@ -15,8 +15,8 @@ priv struct ArtifactClaims {
 ///|
 priv struct ArtifactAccess {
   runtime_hash : String
-  attempt_id : Int64
-  run_id : Int64
+  attempt_id : @runtime.AttemptId
+  run_id : @runtime.RunId
   repository_id : @domain.RepositoryId
   origin : String
 }
@@ -60,12 +60,12 @@ pub async fn Service::artifact_runtime(
       let now = (self.clock)()
       let row = @runtime.live_attempt(
         tx.reader(),
-        id,
+        @runtime.AttemptId::new(id),
         request.execution_id,
         now,
       )
       let expires = Int64::min(now + 3600000L, row.deadline_ms)
-      let run : Int64 = row.run_id.0
+      let run = row.run_id
       let payload : Json = ToJson::to_json(ArtifactClaims::{
         scp: "Actions.Results:" + run.to_string() + ":" + id.to_string(),
         exp: (expires / 1000L).to_double(),

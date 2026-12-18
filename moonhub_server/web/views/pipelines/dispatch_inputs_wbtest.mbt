@@ -104,7 +104,10 @@ async test "browser selects PR-only jobs without changing workflow or branch" {
     assert_eq(response.code, 303)
     assert_eq(@gitops.branch_sha(repo.git_dir(root), "pipeline"), sha)
     let actor = @identity.active_user_by_name(pool, "alice")
-    assert_eq(@runtime.get_run(pool, actor, repo, 1L).workflow_source, source)
+    assert_eq(
+      @runtime.get_run(pool, actor, repo, @runtime.RunNumber::new(1L)).workflow_source,
+      source,
+    )
   })
 }
 
@@ -189,7 +192,7 @@ async test "browser dispatch creates typed inputs including explicit false and d
       pool,
       @identity.active_user_by_name(pool, "alice"),
       { owner: "alice", name: "demo", },
-      1L,
+      @runtime.RunNumber::new(1L),
     )
     let inputs = run.context.unwrap().inputs
     assert_eq(inputs.get("version"), Some(Json("1.2.3")))
@@ -407,7 +410,7 @@ async test "browser dispatch accepts maximum UTF8 inputs after percent encoding"
       port, "/alice/demo/pipelines", fields, cookie,
     )
     assert_eq(created.code, 303)
-    let run = @runtime.get_run(pool, actor, repo, 1L)
+    let run = @runtime.get_run(pool, actor, repo, @runtime.RunNumber::new(1L))
     assert_eq(run.context.unwrap().inputs.get("payload"), Some(Json(value)))
     let (invalid, error) = @web_testkit.http_post_path_with_cookie(
       port,

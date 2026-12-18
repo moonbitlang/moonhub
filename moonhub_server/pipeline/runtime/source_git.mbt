@@ -11,7 +11,7 @@ pub async fn Coordinator::source_runtime(
     client.with_transaction(tx => {
       let attempt = live_attempt(
         tx.reader(),
-        id,
+        AttemptId::new(id),
         request.execution_id,
         (self.clock)(),
       )
@@ -70,7 +70,7 @@ async fn Coordinator::source_git_snapshot(
       }
       let attempt = live_attempt(
         tx,
-        id,
+        AttemptId::new(id),
         credential.get_name("execution_id"),
         (self.clock)(),
       )

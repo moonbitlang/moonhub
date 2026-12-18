@@ -151,7 +151,7 @@ pub async fn Coordinator::dependency_runtime(
     c.with_transaction(tx => {
       let row = live_attempt(
         tx.reader(),
-        id,
+        AttemptId::new(id),
         request.execution_id,
         (self.clock)(),
       )

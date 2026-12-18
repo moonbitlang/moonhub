@@ -37,7 +37,7 @@ pub fn LiveAttempt::job(self : LiveAttempt) -> @workflow.Job raise {
 ///|
 pub async fn live_attempt(
   tx : @database.DbReadSnapshot,
-  attempt : Int64,
+  attempt : AttemptId,
   execution : String,
   now : Int64,
 ) -> LiveAttempt {
@@ -49,7 +49,7 @@ pub async fn live_attempt(
     raise @domain.Unauthorized(message="artifact runtime is no longer live")
   }
   {
-    id: @ids.AttemptId::new(attempt),
+    id: attempt,
     run_id: row.get_name("run_id"),
     repository_id: row.get_name("repository_id"),
     requested_by_user_id: row.get_name("requested_by_user_id"),

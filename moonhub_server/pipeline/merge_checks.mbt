@@ -521,7 +521,7 @@ async fn require_rerunnable_merge_check(
   tx : @database.DbReadSnapshot,
   repository_id : @domain.RepositoryId,
   check_id : Int64,
-  previous_number : Int64,
+  previous_number : @runtime.RunNumber,
   selection : @runtime.RerunSelection,
   from_merge_request~ : Bool = false,
 ) -> Int64 {
@@ -567,7 +567,7 @@ async fn require_rerunnable_merge_check(
     )
   }
   guard !(selection is FailedJobs || from_merge_request) ||
-    (row.get_name("run_number") : Int64) == previous_number else {
+    (row.get_name("run_number") : @runtime.RunNumber) == previous_number else {
     raise @domain.BadRequest(
       message=if from_merge_request {
         "This check has a newer attempt. Refresh the pull request and rerun the current check."

@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 
-test('a run cannot be identified by an attempt ID', t => {
+test('resource IDs, repository numbers and edit revisions cannot be interchanged', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-id-types-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(__dirname, '../moonhub_shared_types');
@@ -16,14 +16,23 @@ test('a run cannot be identified by an attempt ID', t => {
   });
   const baseline = check();
   assert.equal(baseline.status, 0, baseline.stderr);
-  fs.writeFileSync(path.join(root, 'ids', 'invalid_test.mbt'), `///|
-test "attempt identifiers cannot identify runs" {
-  let attempt : @ids.AttemptId = @ids.AttemptId::new(1L)
-  let run : @ids.RunId = attempt
-  ignore(run)
+  for (const [source, target, sourceTag, targetTag] of [
+    ['AttemptId', 'RunId', 'AttemptTag', 'RunTag'],
+    ['IssueNumber', 'RunNumber', 'IssueNumberTag', 'RunNumberTag'],
+    ['RunId', 'RunNumber', 'RunTag', 'RunNumberTag'],
+    ['UserId', 'IssueId', 'UserTag', 'IssueTag'],
+    ['IssueEditVersion', 'MergeEditVersion', 'IssueEditTag', 'MergeEditTag'],
+  ]) {
+    fs.writeFileSync(path.join(root, 'ids', 'invalid_test.mbt'), `///|
+test "wrong resource type" {
+  let input : @ids.${source} = @ids.${source}::new(1L)
+  let result : @ids.${target} = input
+  ignore(result)
 }
 `);
-  const result = check();
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /invalid_test\.mbt[\s\S]*AttemptTag[\s\S]*RunTag/);
+    const result = check();
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /invalid_test\.mbt/);
+    assert.ok(result.stderr.includes(sourceTag) && result.stderr.includes(targetTag), result.stderr);
+  }
 });

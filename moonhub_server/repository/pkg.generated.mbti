@@ -130,7 +130,7 @@ pub async fn rotate_mirror_key(@database.Database, String, @moonhub_domain.Curre
 
 pub async fn run_next_repository_job(@database.Database, String, RepoImportConfig?, addresses? : SshAddressConfig) -> Bool
 
-pub async fn save_push_mirror(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, String, Bool, Bool, Bool, branch? : String, write_token? : String) -> Int64
+pub async fn save_push_mirror(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, MirrorMutation, MirrorSettings, write_token? : String) -> Int64
 
 pub async fn save_ssh_endpoint(@database.Database, @moonhub_domain.CurrentUser, SshAddressConfig, String, String) -> Unit
 
@@ -183,6 +183,19 @@ pub(all) struct MirrorConfig {
   ssh_command : String
   timeout_ms : Int32
   keyscan_command : String
+}
+
+pub(all) enum MirrorMutation {
+  Create
+  Update(Int64, Int64)
+}
+
+pub(all) struct MirrorSettings {
+  url : String
+  active : Bool
+  force_push : Bool
+  prune : Bool
+  branch : String?
 }
 
 #derive(@json.FromJson, @json.ToJson)

@@ -93,7 +93,11 @@ fn render_issue_form(
     .unwrap_or(issue.map(value => value.description).unwrap_or(""))
   let assignee = form
     .get("assignee")
-    .unwrap_or(issue.map(value => value.assignee_id.to_string()).unwrap_or("0"))
+    .unwrap_or(
+      issue
+      .map(value => value.assignee_id.map(id => id.to_string()).unwrap_or("0"))
+      .unwrap_or("0"),
+    )
   let heading = if issue is Some(_) { "Edit issue" } else { "New issue" }
   let action = issue
     .map(value => "\{base}/\{value.number}/edit")

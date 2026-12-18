@@ -333,3 +333,11 @@ pub impl[Tag] DbFromValue for @ids.Version[Tag] with fn from_db_value(value) {
     _ => raise @moondb.TypeError("expected positive Version")
   }
 }
+
+///|
+pub impl[T : DbParam] DbParam for T? with fn to_db_value(self) {
+  match self {
+    None => @moondb.Null
+    Some(value) => DbParam::to_db_value(value)
+  }
+}

@@ -196,7 +196,7 @@ async test "report transport checks revision idempotency live scope locations qu
       let stored = c.runtime.read_report(
         actor,
         { owner: "alice", name: "demo", },
-        1L,
+        @runtime.RunNumber::new(1L),
         id,
       )
       assert_false(ToJson::to_json(stored).stringify().contains(lease))
@@ -269,7 +269,11 @@ async test "report transport checks revision idempotency live scope locations qu
         ).0,
         401,
       )
-      c.runtime.cancel_run(actor, { owner: "alice", name: "demo", }, 1L)
+      c.runtime.cancel_run(
+        actor,
+        { owner: "alice", name: "demo", },
+        @runtime.RunNumber::new(1L),
+      )
       assert_eq(
         @web_testkit.runner_post_json(
           port,
@@ -280,7 +284,12 @@ async test "report transport checks revision idempotency live scope locations qu
         401,
       )
       assert_eq(
-        c.runtime.read_report(actor, { owner: "alice", name: "demo", }, 1L, id),
+        c.runtime.read_report(
+          actor,
+          { owner: "alice", name: "demo", },
+          @runtime.RunNumber::new(1L),
+          id,
+        ),
         stored,
       )
     },
@@ -359,7 +368,12 @@ async test "server report masking preserves byte limits and truncates later cont
       }
       let actor = @identity.active_user_by_name(pool, "alice")
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
-      let saved = c.runtime.read_report(actor, repo, 1L, id)
+      let saved = c.runtime.read_report(
+        actor,
+        repo,
+        @runtime.RunNumber::new(1L),
+        id,
+      )
       assert_true(saved.truncated)
       assert_eq(saved.entries[0].summary, "***" + "界".repeat(349524))
       assert_eq(saved.entries[1].summary, "a")
@@ -394,7 +408,12 @@ async test "server report masking preserves byte limits and truncates later cont
           },
         }),
       )
-      let saved = c.runtime.read_report(actor, repo, 1L, id)
+      let saved = c.runtime.read_report(
+        actor,
+        repo,
+        @runtime.RunNumber::new(1L),
+        id,
+      )
       assert_true(saved.truncated)
       assert_eq(saved.entries[0].annotations.length(), 15)
       assert_true(
@@ -502,7 +521,7 @@ async test "workflow report storage limit preserves published entries and accept
       let stored = c.runtime.read_report(
         @identity.active_user_by_name(pool, "alice"),
         { owner: "alice", name: "demo", },
-        1L,
+        @runtime.RunNumber::new(1L),
         id,
       )
       assert_eq(stored.revision, 2)

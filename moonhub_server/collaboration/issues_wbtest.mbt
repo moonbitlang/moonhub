@@ -14,12 +14,12 @@ async test "issues preserve authors assignees and reject stale edits" {
       alice,
       "A real issue",
       "Description",
-      alice.id.0,
+      Some(alice.id),
     )
-    assert_eq(number, 1L)
+    assert_eq(number.0, 1L)
     let issue = require_issue(pool, scope, number)
     assert_eq(issue.author_id, alice.id)
-    assert_eq(issue.assignee_id, alice.id.0)
+    assert_eq(issue.assignee_id, Some(alice.id))
     try
       ignore(
         mutate_issue(
@@ -57,7 +57,7 @@ async test "issues preserve authors assignees and reject stale edits" {
     assert_eq(latest.edit_version.0, 2L)
     assert_eq(latest.title, "Updated")
     assert_eq(latest.author_id, alice.id)
-    assert_eq(latest.assignee_id, 0L)
+    assert_eq(latest.assignee_id, None)
     try
       ignore(
         mutate_issue(
@@ -100,13 +100,15 @@ async test "issues preserve authors assignees and reject stale edits" {
       ),
     )
     assert_eq(require_issue(pool, scope, number).status, "open")
-    try create_issue(pool, scope, alice, "Wrong assignee", "", bob.id.0) catch {
+    try
+      create_issue(pool, scope, alice, "Wrong assignee", "", Some(bob.id))
+    catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {
       _ => fail("assigned an outsider")
     }
-    assert_eq(create_issue(pool, scope, alice, "Second", "", 0L), 2L)
+    assert_eq(create_issue(pool, scope, alice, "Second", "", None).0, 2L)
     @test_support.assert_foreign_keys_valid(pool)
   })
 }
@@ -123,8 +125,8 @@ async test "issues link only to merge requests in the same repository" {
       owner: "alice",
       name: "public",
     })
-    let issue = create_issue(pool, scope, alice, "Track work", "", 0L)
-    ignore(create_issue(pool, other, alice, "Other repo", "", 0L))
+    let issue = create_issue(pool, scope, alice, "Track work", "", None)
+    ignore(create_issue(pool, other, alice, "Other repo", "", None))
     let git_dir = "\{root}/alice/demo.git"
     ignore(
       @test_support.merge_test_commit(
@@ -146,7 +148,7 @@ async test "issues link only to merge requests in the same repository" {
       false,
       issue~,
     )
-    assert_eq(mr.issue_number, issue)
+    assert_eq(mr.issue_number, issue.0)
     let relation : Int64 = pool.with_client(client => {
       client
       .query_one("SELECT issue_id FROM merge_request WHERE id = ?", params=[
@@ -170,9 +172,9 @@ async test "read-only repository viewers cannot create issues or submit reviews"
       owner: "alice",
       name: "public",
     })
-    let number = create_issue(pool, scope, alice, "Public issue", "", 0L)
+    let number = create_issue(pool, scope, alice, "Public issue", "", None)
     assert_eq(require_issue(pool, scope, number).title, "Public issue")
-    try create_issue(pool, scope, bob, "Not allowed", "", 0L) catch {
+    try create_issue(pool, scope, bob, "Not allowed", "", None) catch {
       @domain.NotFound(_) => ()
       err => raise err
     } noraise {

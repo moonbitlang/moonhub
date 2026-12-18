@@ -66,15 +66,15 @@ pub async fn Coordinator::rerun_environment_changes(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  numbers : Array[Int64],
-) -> Map[Int64, RerunEnvironmentChange] {
+  numbers : Array[RunNumber],
+) -> Map[RunNumber, RerunEnvironmentChange] {
   if numbers.is_empty() {
     return Map([])
   }
   let scope = require_run_author(self.pool, actor, repo)
   self.pool.with_client(client => {
     client.with_read_snapshot(tx => {
-      let changes : Map[Int64, RerunEnvironmentChange] = Map([])
+      let changes : Map[RunNumber, RerunEnvironmentChange] = Map([])
       for
         row in tx.query_all(
           "SELECT id, number FROM pipeline_current_run WHERE repository_id=? AND merge_check_id IS NOT NULL AND status='completed' AND number IN (SELECT CAST(value AS BIGINT) FROM json_each(?))",
@@ -324,7 +324,7 @@ pub async fn Coordinator::job_environments(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : RunNumber,
 ) -> Map[String, @environment.Definition] {
   let run = get_run(self.pool, actor, repo, number)
   self.pool.with_client(client => {

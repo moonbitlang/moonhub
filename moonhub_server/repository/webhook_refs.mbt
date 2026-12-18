@@ -1,21 +1,30 @@
 ///|
+priv enum RefAuthor {
+  User(@domain.UserId)
+  DeployKey(Int64)
+}
+
+///|
 // Capture outbound notifications independently of CI execution permission.
 async fn record_webhook_refs(
   tx : @database.DbTransaction,
   scope : RepositoryScope,
-  actor_id : Int64,
+  author : RefAuthor,
   source_key : String,
-  phase : String,
+  phase : RefPhase,
   updates : Array[RefUpdate],
-  deploy_key_id~ : Int64 = 0L,
 ) -> Unit {
+  let (actor_id, deploy_key_id) = match author {
+    User(user) => (Some(user), None)
+    DeployKey(key) => (None, Some(key))
+  }
   for update in updates {
     let reference = update.reference.full_name()
     let (old_sha, new_sha) = update.change.object_ids()
-    if phase == "prepared" {
+    if phase is Prepared {
       ignore(
         tx.execute(
-          "INSERT INTO webhook_ref_intent(repository_id,actor_id,deploy_key_id,source_key,reference,old_sha,new_sha,state) SELECT ?,NULLIF(CAST(? AS BIGINT),0),NULLIF(CAST(? AS BIGINT),0),?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_webhook WHERE repository_id=? AND active=1 AND instr(',' || events || ',',',push,')>0) ON CONFLICT DO NOTHING",
+          "INSERT INTO webhook_ref_intent(repository_id,actor_id,deploy_key_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_webhook WHERE repository_id=? AND active=1 AND instr(',' || events || ',',',push,')>0) ON CONFLICT DO NOTHING",
           params=[
             scope.id,
             actor_id,
@@ -33,11 +42,7 @@ async fn record_webhook_refs(
         tx.execute(
           "UPDATE webhook_ref_intent SET state=? WHERE repository_id=? AND source_key=? AND reference=? AND old_sha=? AND new_sha=? AND state='prepared'",
           params=[
-            if phase == "committed" {
-              "ready"
-            } else {
-              "aborted"
-            },
+            phase.intent_state(),
             scope.id,
             source_key,
             reference,
@@ -103,14 +108,7 @@ pub async fn record_deploy_key_webhook_transaction(
   phase : String,
   updates : String,
 ) -> Unit {
-  guard ["preparing", "prepared", "committed", "aborted"].contains(phase) &&
-    source_key.length() == 32 &&
-    source_key.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
-    raise @domain.BadRequest(message="invalid reference transaction")
-  }
-  if phase == "preparing" {
-    return
-  }
+  guard ref_phase(source_key, phase) is Some(phase) else { return }
   pool.with_client(client => {
     client.with_transaction(tx => {
       guard tx.query_opt(
@@ -128,11 +126,10 @@ pub async fn record_deploy_key_webhook_transaction(
       record_webhook_refs(
         tx,
         scope,
-        0L,
+        DeployKey(key_id),
         source_key,
         phase,
         updates,
-        deploy_key_id=key_id,
       )
     })
   })

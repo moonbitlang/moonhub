@@ -62,7 +62,7 @@ async test "run API selects original PR workflow jobs with execute permission an
     )
     assert_eq(status, 200)
     assert_eq(@gitops.branch_sha(repo.git_dir(root), "pipeline"), sha)
-    let run = @runtime.get_run(pool, actor, repo, 1L)
+    let run = @runtime.get_run(pool, actor, repo, @runtime.RunNumber::new(1L))
     assert_eq(run.workflow_source, source)
     assert_eq(run.definition.jobs.map(job => job.id), ["build[1]"])
     assert_true(run.definition.jobs[0].runs_on.contains("ubuntu-24.04"))
@@ -142,7 +142,12 @@ async test "run API requires explicit jobs and a repository grant for a manual r
         @web_testkit.api_request(port, path, execute, Some(Json(body)), prefix~).0,
         200,
       )
-      let run = @runtime.get_run(pool, actor, repo, number)
+      let run = @runtime.get_run(
+        pool,
+        actor,
+        repo,
+        @runtime.RunNumber::new(number),
+      )
       assert_eq(run.commit_sha, sha)
       assert_eq(run.workflow_source, source)
       assert_eq(run.definition.jobs[0].runner_group, "trusted")

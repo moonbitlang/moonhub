@@ -94,10 +94,10 @@ pub let repository_secrets_module : @moonback.Module = Module(ctx => {
       let branch = form.get("branch").unwrap_or("").trim().to_owned()
       let workflow = form.get("workflow").unwrap_or("").trim().to_owned()
       let version = @protocol.parse_decimal(form.get("version").unwrap_or("0"))
-      guard version is Some(version) else {
-        raise @domain.BadRequest(message="Invalid secret version.")
-      }
       let failure = try {
+        guard version is Some(version) else {
+          raise @domain.BadRequest(message="Invalid secret version.")
+        }
         let _ = @runtime.save_secret(
           pool,
           root,
@@ -121,7 +121,8 @@ pub let repository_secrets_module : @moonback.Module = Module(ctx => {
           message,
           reload,
         ) => {
-          let (name, branch, workflow, version) = if reload {
+          let (name, branch, workflow, version) = if reload ||
+            (version is None && req.params.get("secret") is Some(_)) {
             let rows = @runtime.list_secrets(pool, actor, scope.repo)
             guard rows.iter().find_first(row => row.name == name.to_upper())
               is Some(current) else {
@@ -141,7 +142,7 @@ pub let repository_secrets_module : @moonback.Module = Module(ctx => {
               current.version,
             )
           } else {
-            (name, branch, workflow, version)
+            (name, branch, workflow, version.unwrap_or(0L))
           }
           render_secret_form(
             assets,

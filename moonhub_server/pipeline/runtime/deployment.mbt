@@ -243,7 +243,7 @@ pub async fn job_deployments(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : RunNumber,
 ) -> Array[JobDeployment] {
   let run = get_run(pool, actor, repo, number)
   pool.with_client(client => {
@@ -300,7 +300,7 @@ pub async fn Coordinator::review_deployment(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : RunNumber,
   job_id : JobId,
   environment_id : Int64,
   policy_version : Int64,

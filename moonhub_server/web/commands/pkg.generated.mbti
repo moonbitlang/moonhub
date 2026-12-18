@@ -8,13 +8,14 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/core/json",
 }
 
 // Values
-pub async fn change_issue(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, Int64, IssueAction, delegated_token? : String) -> @collaboration.Issue
+pub async fn change_issue(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @ids.Id[@ids.IssueNumberTag], IssueAction, delegated_token? : String) -> @collaboration.Issue
 
-pub async fn change_mr(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, Int64, @gitops.DiffExecutor, MergeAction) -> MergeResult
+pub async fn change_mr(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, Int64, @gitops.DiffExecutor, MergeOperation[@v1.InlineComment]) -> MergeResult
 
 pub async fn create_issue(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @v1.CreateIssue, delegated_token? : String) -> @collaboration.Issue
 
@@ -36,9 +37,9 @@ pub(all) enum IssueAction {
   Reopen(@v1.ChangeIssueStatus)
 }
 
-pub(all) enum MergeAction {
+pub(all) enum MergeOperation[InlineInput] {
   Comment(@v1.MergeComment)
-  Inline(@v1.InlineComment)
+  Inline(InlineInput)
   Review(@v1.ReviewRequest)
   Invite(@v1.RequestReviewer)
   Reply(@v1.DiscussionReply)
@@ -64,5 +65,6 @@ pub(all) enum MergeResult {
 }
 
 // Type aliases
+pub type MergeAction = MergeOperation[@v1.InlineComment]
 
 // Traits
