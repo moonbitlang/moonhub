@@ -111,9 +111,14 @@ test "assignment validates string identifiers and bounded timestamps" {
       context: Default::default(),
       actions_runtime: true,
       reports: true,
-      contents_read: true,
-      id_token_write: false,
-      api_permissions: 0,
+      dependencies: Denied,
+      permissions: {
+        contents: SourceOnly,
+        actions_read: false,
+        checks_write: false,
+        pull_requests_write: false,
+        id_token_write: false,
+      },
       matrix: Map([]),
       strategy: Default::default(),
       id: "build",
@@ -198,9 +203,14 @@ test "wire job plan has no language-specific optional field representation" {
     context: Default::default(),
     actions_runtime: true,
     reports: true,
-    contents_read: true,
-    id_token_write: false,
-    api_permissions: 0,
+    dependencies: Denied,
+    permissions: {
+      contents: SourceOnly,
+      actions_read: false,
+      checks_write: false,
+      pull_requests_write: false,
+      id_token_write: false,
+    },
     matrix: Map([]),
     strategy: Default::default(),
     id: "build",
@@ -304,6 +314,7 @@ test "dataflow wire messages retain legacy defaults and exact string outputs" {
 ///|
 test "V20 rejects a job missing permissions" {
   let incomplete : Json = {
+    "dependencies": "Denied",
     "actions_runtime": true,
     "reports": true,
     "id": "invalid",

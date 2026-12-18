@@ -694,7 +694,6 @@ pub async fn Coordinator::claim(
         variables_context: Some("true"),
         run_id: Some((captured.get_name("public_id") : Int64).to_string()),
         run_attempt: Some(run_attempt.to_string()),
-        dependency_access: Some(job.source_access.to_string()),
         container_plan: job.containers,
         extensions: Map([]),
         event_name: saved.map(c => c.event_name),
@@ -710,7 +709,6 @@ pub async fn Coordinator::claim(
       } else {
         (Map([]), Map([]), Map([]))
       }
-      let api_permissions = job.api_permissions
       let environment : @environment.Definition? = (
         row.get_name("environment_json") : String?).map(text => {
         @json.from_json(@json.parse(text))
@@ -735,9 +733,12 @@ pub async fn Coordinator::claim(
           outputs: job.outputs,
           needs: job_needs_context(tx, (row.get_name("run_id") : RunId), job),
           context,
-          contents_read: job.contents_read,
-          api_permissions,
-          id_token_write: job.id_token_write,
+          dependencies: if job.requires_dependencies() {
+            RepositoryGrants
+          } else {
+            Denied
+          },
+          permissions: job.permissions,
           matrix: job.matrix,
           strategy: job.strategy,
           id: if job.matrix_group.is_empty() {
@@ -966,14 +967,12 @@ pub fn Coordinator::start_lease_worker(
 
 ///|
 fn supports_job(request : @protocol.ClaimRequest, job : @workflow.Job) -> Bool {
-  job
-  .permissions()
-  .supported_by(
+  job.permissions.supported_by(
     request.capabilities,
     actions=true,
     moonbit=job.steps.any(step => step.kind is SetupMoonBit(_)),
     secrets=job.steps.any(step => !step.secret_env.is_empty()),
-    dependencies=job.source_access,
+    dependencies=job.requires_dependencies(),
     containers=job.containers is Some(_),
     reports=job.reports,
   )

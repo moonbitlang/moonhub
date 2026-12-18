@@ -177,9 +177,7 @@ fn expand_job(
       env,
       shell: defaults.shell,
       directory: defaults.working_directory,
-      contents_read: permissions.allows(Source),
-      id_token_write: permissions.allows(IdTokenWrite),
-      api_permissions: permissions.api_mask(),
+      permissions,
     }
     let placeholder = fields.copy()
     ignore(placeholder.remove("strategy"))

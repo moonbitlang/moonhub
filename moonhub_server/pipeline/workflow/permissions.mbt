@@ -47,23 +47,13 @@ fn read_permissions(
 }
 
 ///|
-pub fn Job::permissions(self : Job) -> @protocol.JobPermissions {
-  @protocol.JobPermissions::decode(
-    contents_read=self.contents_read,
-    id_token_write=self.id_token_write,
-    api_permissions=self.api_permissions,
-  ).unwrap()
+pub fn Job::requires_dependencies(self : Job) -> Bool {
+  self.permissions.requires_dependencies(self.steps.map(step => step.kind))
 }
 
 ///|
 fn Job::limit_permissions(self : Job, parent : Job) -> Job {
-  let permissions = self.permissions().intersect(parent.permissions())
-  {
-    ..self,
-    contents_read: permissions.allows(Source),
-    id_token_write: permissions.allows(IdTokenWrite),
-    api_permissions: permissions.api_mask(),
-  }
+  { ..self, permissions: self.permissions.intersect(parent.permissions), }
 }
 
 ///|

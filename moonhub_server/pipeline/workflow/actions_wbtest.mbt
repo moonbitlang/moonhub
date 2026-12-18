@@ -131,7 +131,6 @@ test "PowerShell syntax and defaults are validated before conditional platform s
       parse(workflow).jobs[0].steps[0].kind is Run(script) &&
       script.shell == "pwsh",
     )
-    assert_true(parse(workflow).jobs[0].compatibility_runtime)
     let windows = workflow
       .replace_all(old="[self-hosted, linux]", new="[self-hosted, windows]")
       .replace_all(

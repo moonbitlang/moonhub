@@ -11,7 +11,7 @@ pub async fn Coordinator::api_runtime(
     c.with_transaction(tx => {
       let now = (self.clock)()
       let row = live_attempt(tx.reader(), id, request.execution_id, now)
-      guard row.job().api_permissions != 0 else {
+      guard row.job().permissions.api_mask() != 0 else {
         raise @domain.Forbidden(message="job API permissions required")
       }
       let count : Int64 = tx
@@ -94,7 +94,7 @@ pub async fn Coordinator::job_api_access_hash(
       guard row.owner_name == repo.owner && row.repo_name == repo.name else {
         raise @domain.Forbidden(message="job API repository mismatch")
       }
-      let permissions = row.job().permissions()
+      let permissions = row.job().permissions
       let allowed = match permission {
         "contents:read" => permissions.allows(ContentsRead)
         "contents:write" | "git:write" => permissions.allows(ContentsWrite)

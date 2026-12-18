@@ -14,7 +14,7 @@ fn source_archive_ref(pin : String, kind : String) -> String raise {
 
 ///|
 fn needs_implicit_archive(job : @workflow.Job) -> Bool {
-  guard job.contents_read else { return false }
+  guard job.permissions.allows(Source) else { return false }
   if job.reusable_call is Some(call) {
     call.definition.jobs.any(needs_implicit_archive)
   } else {
@@ -574,7 +574,7 @@ async fn Coordinator::archive_source(
     if pinned is Some(source) {
       return source
     }
-    guard attempt_job(row).contents_read else {
+    guard attempt_job(row).permissions.allows(Source) else {
       raise @domain.Forbidden(message="job permissions deny contents access")
     }
     {

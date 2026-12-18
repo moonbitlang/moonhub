@@ -90,7 +90,7 @@ async function scenario(cancel, containerMode = '') {
   const now = Date.now();
   const assignment = {version:20, attempt_id: '1', run_id: '1', job_id: '1', repository: 'test/ci',
     commit_sha: 'a'.repeat(40), lease_until_ms: String(now + 60000), server_time_ms: String(now), state: 'leased',
-    job: { api_permissions:0,id_token_write:false,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false, id: 'ci', name: 'CI profile', runs_on: ['self-hosted', 'linux'], contents_read: false, timeout_minutes: 5,
+    job: { dependencies:'Denied',permissions:{contents:'Denied',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false, id: 'ci', name: 'CI profile', runs_on: ['self-hosted', 'linux'], timeout_minutes: 5,
       steps: [{id: 'probe', name: 'Probe', kind: ['Run',{run:script,shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{}, env: {}, timeout_minutes: 0}]}};
   if (containerMode) {
     const spec = (image, env = {}, options = []) => ({ image, env, options, ports: [] });

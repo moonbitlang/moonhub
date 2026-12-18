@@ -40,7 +40,7 @@ const steps = job.steps.map((step, index) => {
   return {id:step.id || 'step_'+(index+1), name:step.name || step.uses || step.run, kind,
     env:step.env || {},env_overrides:Object.keys(step.env || {}),secret_env:{},templates:{},timeout_minutes:step['timeout-minutes'] || 0};
 });
-const assignment={version:20,attempt_id:'1',run_id:'1',job_id:'1',repository:'moonbitlang/openseek',commit_sha:sha,lease_until_ms:String(now+60000),server_time_ms:String(now),state:'leased',job:{ api_permissions:0,actions_runtime:true, reports:false, variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{event_name:'pull_request',ref:'refs/pull/1/merge',workflow:workflow.name,actor:'acceptance'},contents_read:true,id_token_write:false,matrix:{},strategy:{},id:'tui-windows',name:job.name,runs_on:['self-hosted','windows','x64','windows-2025'],timeout_minutes:job['timeout-minutes'] || 360,steps}};
+const assignment={version:20,attempt_id:'1',run_id:'1',job_id:'1',repository:'moonbitlang/openseek',commit_sha:sha,lease_until_ms:String(now+60000),server_time_ms:String(now),state:'leased',job:{ dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},actions_runtime:true, reports:false, variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{event_name:'pull_request',ref:'refs/pull/1/merge',workflow:workflow.name,actor:'acceptance'},matrix:{},strategy:{},id:'tui-windows',name:job.name,runs_on:['self-hosted','windows','x64','windows-2025'],timeout_minutes:job['timeout-minutes'] || 360,steps}};
 let execution='',sequence=0,conclusion='',failure;const states=new Map(),grants=[transport.token];
 const server=http.createServer(async(req,res)=>{
  try{

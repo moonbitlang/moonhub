@@ -57,7 +57,7 @@ pub suberror InvalidWorkflow {
 pub fn InvalidWorkflow::to_repr(Self) -> @debug.Repr
 
 // Types and methods
-#derive(@debug.Debug, @json.ToJson)
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub struct Concurrency {
   group : String
   cancel_in_progress : String
@@ -67,7 +67,6 @@ pub fn Concurrency::from_json(@json.Json, @json.DecodeContext) -> Self raise @js
 pub fn Concurrency::resolve(Self, Map[String, @json.Json], inputs? : Map[String, @json.Json], variables? : Map[String, String]?, job_context? : (Map[String, @protocol.JobNeed], Map[String, @json.Json], @protocol.MatrixStrategy)?) -> (String, Bool) raise InvalidWorkflow
 pub fn Concurrency::to_json(Self) -> @json.Json
 pub fn Concurrency::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for Concurrency
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub struct DispatchInput {
@@ -89,9 +88,7 @@ pub struct DynamicMatrix {
   env : Map[String, String]
   shell : String?
   directory : String?
-  contents_read : Bool
-  id_token_write : Bool
-  api_permissions : Int32
+  permissions : @protocol.JobPermissions
 }
 
 pub struct EventFilters {
@@ -103,9 +100,8 @@ pub struct EventFilters {
   paths_ignore : Array[String]
 }
 
-#derive(@debug.Debug, @json.ToJson)
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub struct Job {
-  compatibility_runtime : Bool
   continue_on_error : String
   concurrency : Concurrency?
   dynamic_matrix : DynamicMatrix?
@@ -115,7 +111,6 @@ pub struct Job {
   deployment_environment : String
   deployment_url : String
   reports : Bool
-  source_access : Bool
   containers : @actions.ContainerPlan?
   id : String
   name : String
@@ -124,9 +119,7 @@ pub struct Job {
   outputs : Map[String, String]
   runs_on : Array[String]
   runner_group : String
-  contents_read : Bool
-  id_token_write : Bool
-  api_permissions : Int32
+  permissions : @protocol.JobPermissions
   matrix : Map[String, @json.Json]
   strategy : @protocol.MatrixStrategy
   matrix_group : String
@@ -136,10 +129,9 @@ pub struct Job {
   steps : Array[Step]
 }
 pub fn Job::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn Job::permissions(Self) -> @protocol.JobPermissions
+pub fn Job::requires_dependencies(Self) -> Bool
 pub fn Job::to_json(Self) -> @json.Json
 pub fn Job::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for Job
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub struct ReusableCall {
@@ -200,7 +192,7 @@ pub fn Triggers::matches_push(Self, String, paths? : Array[String]?, tag? : Bool
 pub fn Triggers::matches_repository_dispatch(Self, String) -> Bool
 pub fn Triggers::matches_workflow_run(Self, String, String) -> Bool
 
-#derive(@debug.Debug, @json.ToJson)
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub struct Workflow {
   run_name : String
   name : String
@@ -210,7 +202,6 @@ pub struct Workflow {
 pub fn Workflow::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Workflow::to_json(Self) -> @json.Json
 pub fn Workflow::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for Workflow
 
 // Type aliases
 pub using @v1 {type RunContext}

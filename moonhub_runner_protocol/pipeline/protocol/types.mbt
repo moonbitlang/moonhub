@@ -177,9 +177,8 @@ pub(all) struct JobPlan {
   outputs : Map[String, String]
   needs : Map[String, JobNeed]
   context : ExecutionContext
-  contents_read : Bool
-  id_token_write : Bool
-  api_permissions : Int32
+  dependencies : DependencyAccess
+  permissions : JobPermissions
   matrix : Map[String, Json]
   strategy : MatrixStrategy
   id : String

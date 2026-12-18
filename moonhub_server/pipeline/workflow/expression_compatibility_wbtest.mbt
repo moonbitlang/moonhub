@@ -69,7 +69,6 @@ test "whole runs-on expressions preserve label arrays and validate each label" {
     #|      - run: echo '${{ matrix.node.labels[0] }}'
   let jobs = (parse(source) catch { InvalidWorkflow(message) => fail(message) }).jobs
   assert_eq(jobs[0].runs_on, ["self-hosted", "linux"])
-  assert_true(jobs[0].compatibility_runtime)
   assert_eq(jobs[1].runs_on, ["self-hosted", "linux", "arm64"])
   assert_eq(
     parse(
@@ -173,16 +172,18 @@ test "bare step conditions request numeric-index runtime capabilities" {
       let workflow = parse(
         source.replace_all(old="CONDITION", new=field + ": " + condition),
       )
-      assert_true(workflow.jobs[0].compatibility_runtime)
       assert_eq(workflow.jobs[0].steps[0].templates.get(field), Some(condition))
     }
     let workflow = parse(
       source.replace_all(old="CONDITION", new=field + ": \"'[0]' == '[0]'\""),
     )
-    assert_false(workflow.jobs[0].compatibility_runtime)
+    assert_eq(
+      workflow.jobs[0].steps[0].templates.get(field),
+      Some("'[0]' == '[0]'"),
+    )
   }
   let script = source
     .replace_all(old="CONDITION", new="name: test")
     .replace_all(old="echo test", new="echo '[0]'")
-  assert_false(parse(script).jobs[0].compatibility_runtime)
+  assert_true(parse(script).jobs[0].steps[0].templates.is_empty())
 }

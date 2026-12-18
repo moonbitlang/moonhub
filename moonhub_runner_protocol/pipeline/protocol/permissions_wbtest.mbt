@@ -1,21 +1,18 @@
 ///|
 test "intersected permissions never exceed either input" {
   let sets : Array[JobPermissions] = []
-  for source in [false, true] {
-    for oidc in [false, true] {
-      for mask in -1..<33 {
-        let permissions = JobPermissions::decode(
-          contents_read=source,
-          id_token_write=oidc,
-          api_permissions=mask,
-        )
-        if permissions is Some(p) {
-          assert_eq(p.api_mask(), mask)
-          assert_eq(p.allows(Source), source)
-          assert_eq(p.allows(IdTokenWrite), oidc)
-          sets.push(p)
-        }
+  for contents in [ContentsPermission::Denied, SourceOnly, Read, Write] {
+    for flags in 0..<16 {
+      let p : JobPermissions = {
+        contents,
+        actions_read: flags.land(1) != 0,
+        pull_requests_write: flags.land(2) != 0,
+        checks_write: flags.land(4) != 0,
+        id_token_write: flags.land(8) != 0,
       }
+      let restored : JobPermissions = @json.from_json(ToJson::to_json(p))
+      assert_true(restored == p)
+      sets.push(p)
     }
   }
   assert_eq(sets.length(), 64)
