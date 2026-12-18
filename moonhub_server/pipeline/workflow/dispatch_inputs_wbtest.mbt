@@ -248,5 +248,5 @@ test "defaults count towards the resolved dispatch payload limit" {
 test "snapshot reads keep decimal dispatch input precision" {
   let raw =
     #|{"repository":"a/b","sha":"rev","event_name":"workflow_dispatch","head_ref":"","base_ref":"","inputs":{"value":0.1234567890123456789},"variables":{}}
-  assert_eq(ToJson::to_json(RunContext::parse(raw)).stringify(), raw)
+  assert_eq(ToJson::to_json(parse_run_context(raw)).stringify(), raw)
 }

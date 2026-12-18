@@ -79,19 +79,7 @@ pub fn run_response(run : @runtime.Run) -> @v1.RunResponse raise {
   {
     identity: compact.identity,
     state: compact.state,
-    context: Nullable(
-      run.context.map(c => @v1.RunContext::{
-        repository: c.repository,
-        sha: c.sha,
-        event_name: c.event_name,
-        head_ref: c.head_ref,
-        base_ref: c.base_ref,
-        inputs: c.inputs,
-        variables: c.variables,
-        event: c.event,
-        release_tag: c.release_tag,
-      }),
-    ),
+    context: Nullable(run.context),
   }
 }
 

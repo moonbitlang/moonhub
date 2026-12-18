@@ -10,13 +10,7 @@ fn mirror_response(mirror : @repository.PushMirror) -> @v1.Mirror raise {
     prune: mirror.prune,
     public_key: mirror.public_key,
     fingerprints: @repository.mirror_host_fingerprints(mirror.host_keys),
-    host_check: Nullable(
-      mirror.host_check.map(check => {
-        (
-          { challenge: check.challenge, fingerprints: check.fingerprints, } :
-          @v1.HostCheck)
-      }),
-    ),
+    host_check: Nullable(mirror.host_check),
     status: mirror.status,
     attempts: @v1.Count::new(mirror.attempts),
     error: mirror.error,

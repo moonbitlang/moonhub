@@ -143,7 +143,7 @@ fn Run::from_row(row : @database.DbRow) -> Run raise {
     workflow_source: row.get_name("workflow_source"),
     definition,
     context: (row.get_name("context_json") : String?).map(
-      @workflow.RunContext::parse,
+      @workflow.parse_run_context,
     ),
     state: decode_run_state(row.get_name("status")),
     conclusion: decode_conclusion(row.get_name("conclusion")),

@@ -180,10 +180,7 @@ pub(all) struct ChangeComment {
 }
 
 ///|
-#derive(ToJson, FromJson)
-pub(all) struct ApproveChecks {
-  version : Version
-}
+pub type ApproveChecks = VersionRequest
 
 ///|
 #derive(ToJson, FromJson)
@@ -234,11 +231,6 @@ pub impl WriteRequest for MergeRequestAction with fn fields() {
 ///|
 pub impl WriteRequest for DequeueMerge with fn fields() {
   ["queue_entry"]
-}
-
-///|
-pub impl WriteRequest for ApproveChecks with fn fields() {
-  ["version"]
 }
 
 ///|

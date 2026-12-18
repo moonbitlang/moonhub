@@ -180,3 +180,21 @@ test "resolved env size and normalized plan limits remain bounded" {
     _ => fail("oversized resolved plan accepted")
   }
 }
+
+///|
+test "snapshot defaults and release validation are local to workflow reads" {
+  let raw =
+    #|{"repository":"a/b","sha":"rev","event_name":"push","head_ref":"","base_ref":"","event":null,"release_tag":null}
+  let saved = parse_run_context(raw)
+  assert_true(saved.inputs.is_empty() && saved.variables.is_empty())
+  assert_true(saved.event is None && saved.release_tag is None)
+  for
+    invalid in [
+      raw.replace(old="push", new="release"),
+      raw.replace(old="null}", new="\"tag\"}"),
+      raw.replace(old="\"event\"", new="\"inputs\""),
+      raw.replace(old="\"event\"", new="\"variables\""),
+    ] {
+    assert_true((Some(parse_run_context(invalid)) catch { _ => None }) is None)
+  }
+}

@@ -663,7 +663,7 @@ pub async fn Coordinator::claim(
       )
       let saved : @workflow.RunContext? = (
         captured.get_name("context_json") : String?).map(
-        @workflow.RunContext::parse,
+        @workflow.parse_run_context,
       )
       let definition_version : Int64 = row.get_name("definition_version")
       let run_attempt : Int64 = captured.get_name("run_attempt")

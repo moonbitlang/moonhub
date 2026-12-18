@@ -278,7 +278,7 @@ pub impl @json.FromJson for CompactRun with fn from_json(json, path) {
 }
 
 ///|
-#derive(ToJson, FromJson)
+#derive(Debug, ToJson, FromJson)
 pub(all) struct RunContext {
   repository : String
   sha : String

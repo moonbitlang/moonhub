@@ -15,10 +15,7 @@ pub fn mirror_host_fingerprints(host_keys : String) -> Array[String] raise {
 }
 
 ///|
-pub(all) struct MirrorHostCheck {
-  challenge : String
-  fingerprints : Array[String]
-}
+pub type MirrorHostCheck = @v1.HostCheck
 
 ///|
 async fn scan_mirror_host(

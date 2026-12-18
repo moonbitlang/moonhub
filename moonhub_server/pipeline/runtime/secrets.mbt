@@ -243,7 +243,7 @@ pub async fn Coordinator::step_secrets(
         (row.get_name("run_id") : Int64),
       ])
       let context : @workflow.RunContext? = (
-        run.get_name("context_json") : String?).map(@workflow.RunContext::parse)
+        run.get_name("context_json") : String?).map(@workflow.parse_run_context)
       guard (run.get_name("merge_check_id") : Int64?) is None else {
         raise @domain.Forbidden(
           message="MR checks cannot access repository secrets.",

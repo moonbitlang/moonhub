@@ -31,12 +31,6 @@ pub(all) struct ApiError {
 }
 
 #derive(@json.FromJson, @json.ToJson)
-pub(all) struct ApproveChecks {
-  version : Version
-}
-pub impl WriteRequest for ApproveChecks
-
-#derive(@json.FromJson, @json.ToJson)
 pub(all) struct Attachment {
   id : String
   url : String
@@ -1137,7 +1131,7 @@ pub fn RunConclusion::to_string(Self) -> String
 pub impl @json.FromJson for RunConclusion
 pub impl @json.ToJson for RunConclusion
 
-#derive(@json.FromJson, @json.ToJson)
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RunContext {
   repository : String
   sha : String
@@ -1330,6 +1324,7 @@ pub fn Version::new(Int64) -> Self raise Failure
 pub impl @json.FromJson for Version
 pub impl @json.ToJson for Version
 
+#alias(ApproveChecks)
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct VersionRequest {
   version : Version

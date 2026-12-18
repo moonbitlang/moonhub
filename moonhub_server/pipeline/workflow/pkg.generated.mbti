@@ -3,6 +3,7 @@ package "hackwaly/moonhub_server/pipeline/workflow"
 
 import {
   "hackwaly/moonhub_runner_protocol/pipeline/actions",
+  "hackwaly/moonhub_shared/api/v1",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/x/time",
@@ -25,7 +26,9 @@ pub let max_source_bytes : Int32
 
 pub fn parse(String, jobs? : Array[String], reusable? : Map[String, String]) -> Workflow raise InvalidWorkflow
 
-pub fn resolve_context(Workflow, RunContext) -> Workflow raise InvalidWorkflow
+pub fn parse_run_context(String) -> @v1.RunContext raise
+
+pub fn resolve_context(Workflow, @v1.RunContext) -> Workflow raise InvalidWorkflow
 
 pub fn resolve_dispatch_inputs(Array[DispatchInput], Map[String, @json.Json]) -> Map[String, @json.Json] raise InvalidWorkflow
 
@@ -146,24 +149,6 @@ pub struct ReusableCall {
   outputs : Map[String, String]
 }
 
-#derive(@debug.Debug, @json.ToJson)
-pub(all) struct RunContext {
-  repository : String
-  sha : String
-  event_name : String
-  head_ref : String
-  base_ref : String
-  inputs : Map[String, @json.Json]
-  variables : Map[String, String]
-  release_tag : String?
-  event : Map[String, @json.Json]?
-}
-pub fn RunContext::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn RunContext::parse(String) -> Self raise
-pub fn RunContext::to_json(Self) -> @json.Json
-pub fn RunContext::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for RunContext
-
 pub struct Schedule {
   cron : String
   timezone : String
@@ -233,5 +218,6 @@ pub fn Workflow::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for Workflow
 
 // Type aliases
+pub using @v1 {type RunContext}
 
 // Traits

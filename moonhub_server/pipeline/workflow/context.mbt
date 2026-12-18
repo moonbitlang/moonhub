@@ -1,77 +1,31 @@
 ///|
 // Captured once, never rebuilt from current branch/MR state.
-#derive(Debug, ToJson)
-pub(all) struct RunContext {
-  repository : String
-  sha : String
-  event_name : String
-  head_ref : String
-  base_ref : String
-  inputs : Map[String, Json]
-  variables : Map[String, String]
-  release_tag : String?
-  event : Map[String, Json]?
-}
+pub type RunContext = @v1.RunContext
 
 ///|
-/// Preserve dispatch number literals across snapshot reads, including reruns.
-pub fn RunContext::parse(text : String) -> RunContext raise {
-  @json.from_json(@json.parse(text, preserve_number_repr=true))
-}
-
-///|
-pub impl @json.FromJson for RunContext with fn from_json(json, path) {
+/// Preserve dispatch numbers and apply historical defaults only to snapshots.
+pub fn parse_run_context(text : String) -> RunContext raise {
+  let json = @json.parse(text, preserve_number_repr=true)
   guard json is Object(fields) else {
-    raise @json.JsonDecodeError((path, "invalid run context"))
+    raise InvalidWorkflow("invalid run context")
   }
-  let event_name : String = @json.from_json(
-    fields.get("event_name").unwrap_or(Json::null()),
-    path=path.add_key("event_name"),
-  )
-  let release_tag = match fields.get("release_tag") {
-    None | Some(Null) => None
-    Some(String(tag)) => Some(tag)
-    _ =>
-      raise @json.JsonDecodeError(
-        (path.add_key("release_tag"), "expected a tag string"),
-      )
+  for key in ["variables", "inputs"] {
+    if !fields.contains(key) {
+      fields[key] = {}
+    }
   }
+  for key in ["event", "release_tag"] {
+    if fields.get(key) is Some(Null) {
+      fields.remove(key)
+    }
+  }
+  let context : RunContext = @json.from_json(json)
+  let { event_name, release_tag, .. } = context
   guard (event_name == "release" && release_tag is Some(tag) && !tag.is_empty()) ||
     (event_name != "release" && release_tag is None) else {
-    raise @json.JsonDecodeError((path, "invalid release event context"))
+    raise InvalidWorkflow("invalid release event context")
   }
-  {
-    repository: @json.from_json(
-      fields.get("repository").unwrap_or(Json::null()),
-      path=path.add_key("repository"),
-    ),
-    sha: @json.from_json(
-      fields.get("sha").unwrap_or(Json::null()),
-      path=path.add_key("sha"),
-    ),
-    event_name,
-    head_ref: @json.from_json(
-      fields.get("head_ref").unwrap_or(Json::null()),
-      path=path.add_key("head_ref"),
-    ),
-    base_ref: @json.from_json(
-      fields.get("base_ref").unwrap_or(Json::null()),
-      path=path.add_key("base_ref"),
-    ),
-    variables: @json.from_json(
-      fields.get("variables").unwrap_or(({} : Json)),
-      path=path.add_key("variables"),
-    ),
-    inputs: @json.from_json(
-      fields.get("inputs").unwrap_or(({} : Json)),
-      path=path.add_key("inputs"),
-    ),
-    release_tag,
-    event: match fields.get("event") {
-      None | Some(Null) => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("event")))
-    },
-  }
+  context
 }
 
 ///|

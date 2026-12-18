@@ -184,11 +184,6 @@ pub(all) struct MirrorConfig {
   keyscan_command : String
 }
 
-pub(all) struct MirrorHostCheck {
-  challenge : String
-  fingerprints : Array[String]
-}
-
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct PublishedRelease {
   tag_name : String
@@ -203,7 +198,7 @@ pub(all) struct PushMirror {
   branch : String?
   public_key : String
   host_keys : String
-  host_check : MirrorHostCheck?
+  host_check : @v1.HostCheck?
   active : Bool
   force_push : Bool
   prune : Bool
@@ -310,5 +305,6 @@ pub struct TeamRepository {
 }
 
 // Type aliases
+pub using @v1 {type HostCheck as MirrorHostCheck}
 
 // Traits
