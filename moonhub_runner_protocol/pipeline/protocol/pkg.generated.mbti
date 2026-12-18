@@ -264,17 +264,6 @@ pub fn LeaseState::from_json(@json.Json, @json.DecodeContext) -> Self raise @jso
 pub fn LeaseState::to_json(Self) -> @json.Json
 pub fn LeaseState::to_repr(Self) -> @debug.Repr
 
-#derive(@debug.Debug, @json.FromJson, @json.ToJson)
-pub(all) struct LogChunk {
-  id : String
-  step_id : String
-  stream : String
-  text : String
-}
-pub fn LogChunk::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LogChunk::to_json(Self) -> @json.Json
-pub fn LogChunk::to_repr(Self) -> @debug.Repr
-
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct LogRequest {
   version : Int32

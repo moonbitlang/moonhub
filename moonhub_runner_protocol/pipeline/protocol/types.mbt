@@ -447,15 +447,6 @@ pub impl @json.FromJson for StepPlan with fn from_json(json, path) {
 }
 
 ///|
-#derive(Debug, ToJson, FromJson)
-pub(all) struct LogChunk {
-  id : String
-  step_id : String
-  stream : String
-  text : String
-}
-
-///|
 #derive(ToJson, FromJson)
 pub(all) struct ArtifactRuntimeRequest {
   version : Int32

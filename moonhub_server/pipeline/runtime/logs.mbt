@@ -128,15 +128,6 @@ pub async fn Coordinator::append_log(
 }
 
 ///|
-#derive(Debug)
-pub struct LogPage {
-  chunks : Array[@protocol.LogChunk]
-  next_cursor : String
-  has_more : Bool
-  complete : Bool
-}
-
-///|
 pub async fn Coordinator::read_log_page(
   self : Coordinator,
   actor : @domain.CurrentUser,
@@ -144,7 +135,7 @@ pub async fn Coordinator::read_log_page(
   run_number : Int64,
   attempt_id : Int64,
   after~ : Int64 = 0L,
-) -> LogPage {
+) -> @v1.LogPage {
   let run = get_run(self.pool, actor, repo, run_number)
   guard after >= 0L else {
     raise @domain.BadRequest(message="invalid log cursor")
@@ -167,18 +158,20 @@ pub async fn Coordinator::read_log_page(
       if has_more {
         ignore(rows.pop())
       }
-      let chunks : Array[@protocol.LogChunk] = rows.map(row => {
+      let chunks : Array[@v1.LogChunk] = rows.map(row => {
         id: (row.get_name("id") : Int64).to_string(),
-        step_id: row.get_name("step_id"),
+        step: row.get_name("step_id"),
         stream: row.get_name("stream"),
         text: row.get_name("content"),
       })
       {
         chunks,
-        next_cursor: chunks
-        .last()
-        .map(chunk => chunk.id)
-        .unwrap_or(after.to_string()),
+        next_cursor: @v1.Cursor::new(
+          match rows.last() {
+            Some(row) => row.get_name("id")
+            None => after
+          },
+        ),
         has_more,
         complete: (attempt.get_name("status") : String) == "completed" &&
         !has_more,

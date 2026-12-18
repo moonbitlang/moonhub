@@ -3,7 +3,7 @@ priv struct PipelineJobPage {
   job : @runtime.JobRun
   display : @runtime.JobDisplay
   report : @protocol.JobReport
-  logs : @runtime.LogPage?
+  logs : @v1.LogPage?
   reason : @runtime.QueueReason?
 }
 
@@ -765,7 +765,7 @@ fn render_pipeline_detail(
 
         let environment = environments.get(page.job.job_key)
         b <+
-          $|<section class="pipeline-logs" aria-label="Job logs" data-log-cursor="\{page.logs.map(logs => logs.next_cursor).unwrap_or("0")}" data-log-complete="\{page.logs.map(logs => logs.complete).unwrap_or(true).to_string()}" data-log-more="\{page.logs.map(logs => logs.has_more).unwrap_or(false).to_string()}"><div class="log-toolbar" hidden><label><span class="sr-only">Search logs</span><input type="search" data-log-search placeholder="Search logs" autocomplete="off"></label><span data-log-matches aria-live="polite"></span><button class="secondary-button" type="button" data-log-previous aria-label="Previous match">↑</button><button class="secondary-button" type="button" data-log-next aria-label="Next match">↓</button><details class="run-menu"><summary aria-label="Log settings" title="Log settings"><span class="ui-icon" data-icon="settings" aria-hidden="true"></span></summary><div class="run-menu-panel"><button type="button" data-log-expand>Expand all steps</button><button type="button" data-log-collapse>Collapse all steps</button><label><input type="checkbox" data-log-wrap checked>Wrap lines</label><label><input type="checkbox" data-log-follow>Follow log</label><button type="button" data-log-copy>Copy expanded logs</button><button type="button" data-log-download>Download job log</button><details data-job-environment-image
+          $|<section class="pipeline-logs" aria-label="Job logs" data-log-cursor="\{page.logs.map(logs => logs.next_cursor.0.to_string()).unwrap_or("0")}" data-log-complete="\{page.logs.map(logs => logs.complete).unwrap_or(true).to_string()}" data-log-more="\{page.logs.map(logs => logs.has_more).unwrap_or(false).to_string()}"><div class="log-toolbar" hidden><label><span class="sr-only">Search logs</span><input type="search" data-log-search placeholder="Search logs" autocomplete="off"></label><span data-log-matches aria-live="polite"></span><button class="secondary-button" type="button" data-log-previous aria-label="Previous match">↑</button><button class="secondary-button" type="button" data-log-next aria-label="Next match">↓</button><details class="run-menu"><summary aria-label="Log settings" title="Log settings"><span class="ui-icon" data-icon="settings" aria-hidden="true"></span></summary><div class="run-menu-panel"><button type="button" data-log-expand>Expand all steps</button><button type="button" data-log-collapse>Collapse all steps</button><label><input type="checkbox" data-log-wrap checked>Wrap lines</label><label><input type="checkbox" data-log-follow>Follow log</label><button type="button" data-log-copy>Copy expanded logs</button><button type="button" data-log-download>Download job log</button><details data-job-environment-image
         if environment is None {
           b <+ " hidden"
         }
@@ -773,8 +773,8 @@ fn render_pipeline_detail(
           $|><summary>Runner information</summary><p data-job-environment>\{environment.map(value => value.name + " · " + value.architecture).unwrap_or("")}</p><code data-job-environment-reference>\{environment.map(value => value.image).unwrap_or("")}</code></details></div></details></div><p class="log-feedback" data-log-feedback role="status" hidden></p><div data-job-steps>
         let chunks = page.logs.map(logs => logs.chunks).unwrap_or([])
         let unassigned = chunks.filter(chunk => {
-          chunk.step_id.is_empty() ||
-          !page.display.steps.any(step => step.step_id == chunk.step_id)
+          chunk.step.is_empty() ||
+          !page.display.steps.any(step => step.step_id == chunk.step)
         })
         b <+
           $|<details class="run-step" data-step-id="" data-unassigned
@@ -791,7 +791,7 @@ fn render_pipeline_detail(
             b <+ " open"
           }
           b <+
-            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{run_status_label(step.state)}">\{run_status_label(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{chunks.filter(chunk => chunk.step_id == step.step_id).map(chunk => chunk.text).join("")}</pre><p class="step-exit" data-step-exit
+            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{run_status_label(step.state)}">\{run_status_label(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{chunks.filter(chunk => chunk.step == step.step_id).map(chunk => chunk.text).join("")}</pre><p class="step-exit" data-step-exit
           if !["failure", "timed_out", "lost"].contains(step.state) {
             b <+ " hidden"
           }
@@ -802,7 +802,7 @@ fn render_pipeline_detail(
           $|</div><div data-log-source hidden aria-hidden="true">
         for chunk in chunks {
           b <+
-            $|<span data-log-chunk="\{chunk.id}" data-log-step="\{chunk.step_id}">\{chunk.text}</span>
+            $|<span data-log-chunk="\{chunk.id}" data-log-step="\{chunk.step}">\{chunk.text}</span>
         }
         b <+
           "</div></section><div data-job-reports>\{render_pipeline_reports(page.report,scope.repo,page.display.steps)}</div></section>"

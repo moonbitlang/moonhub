@@ -36,8 +36,6 @@ pub fn job_detail(@runtime.JobRun, @environment.Definition?) -> @v1.JobDetail ra
 
 pub fn job_response(@runtime.JobRun) -> @v1.JobResponse raise
 
-pub fn log_page(@runtime.LogPage) -> @v1.LogPage raise
-
 pub fn merge_checks_response(Int64, Array[@collaboration.MergeCheck], @collaboration.MergeReadiness) -> @v1.MergeChecksResponse raise
 
 pub fn merge_queue_response(String, Array[@collaboration.MergeQueueItem]) -> @v1.MergeQueue raise

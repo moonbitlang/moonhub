@@ -41,7 +41,7 @@ async test "log polling stops only after completion and draining the final redac
       protocol_repo,
       run.number,
       id,
-      after=@protocol.parse_decimal(first.next_cursor).unwrap(),
+      after=first.next_cursor.0,
     )
     assert_eq(second.chunks.length(), 1)
     assert_eq(second.chunks[0].text, "")
@@ -68,7 +68,7 @@ async test "log polling stops only after completion and draining the final redac
       protocol_repo,
       run.number,
       id,
-      after=@protocol.parse_decimal(second.next_cursor).unwrap(),
+      after=second.next_cursor.0,
     )
     assert_eq(last_page.chunks.length(), 1)
     assert_eq(last_page.chunks[0].text, "***")
@@ -79,10 +79,10 @@ async test "log polling stops only after completion and draining the final redac
       protocol_repo,
       run.number,
       id,
-      after=@protocol.parse_decimal(last_page.next_cursor).unwrap(),
+      after=last_page.next_cursor.0,
     )
     assert_true(empty.chunks.is_empty())
     assert_true(empty.complete)
-    assert_eq(empty.next_cursor, last_page.next_cursor)
+    assert_eq(empty.next_cursor.0, last_page.next_cursor.0)
   })
 }

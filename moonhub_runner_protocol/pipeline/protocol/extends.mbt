@@ -85,15 +85,6 @@ pub extend StepPlan with ToJson::{to_json}
 pub extend StepPlan with @json.FromJson::{from_json}
 
 ///|
-pub extend LogChunk with @debug.Debug::{to_repr}
-
-///|
-pub extend LogChunk with ToJson::{to_json}
-
-///|
-pub extend LogChunk with @json.FromJson::{from_json}
-
-///|
 pub extend SecretRequest with ToJson::{to_json}
 
 ///|

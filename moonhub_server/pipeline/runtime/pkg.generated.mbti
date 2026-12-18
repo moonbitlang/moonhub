@@ -163,7 +163,7 @@ pub async fn Coordinator::private_action_archive(Self, String, String, String, d
 pub async fn Coordinator::provider_control(Self, @domain.CurrentUser, Int64) -> ProviderControl
 pub async fn Coordinator::queue_reasons(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> Map[String, QueueReason]
 pub async fn Coordinator::read_display(Self, @domain.CurrentUser, @domain.RepoId, Int64) -> RunDisplay
-pub async fn Coordinator::read_log_page(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, after? : Int64) -> LogPage
+pub async fn Coordinator::read_log_page(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64, after? : Int64) -> @v1.LogPage
 pub async fn Coordinator::read_report(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @protocol.JobReport
 pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
 pub async fn Coordinator::read_steps(Self, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Array[@protocol.StepState]
@@ -269,15 +269,6 @@ pub struct LiveAttempt {
   // private fields
 }
 pub fn LiveAttempt::job(Self) -> @workflow.Job raise
-
-#derive(@debug.Debug)
-pub struct LogPage {
-  chunks : Array[@protocol.LogChunk]
-  next_cursor : String
-  has_more : Bool
-  complete : Bool
-}
-pub fn LogPage::to_repr(Self) -> @debug.Repr
 
 pub struct MergeCheckContext {
   number : Int64

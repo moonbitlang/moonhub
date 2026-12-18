@@ -104,21 +104,6 @@ pub fn deployment(d : @runtime.JobDeployment) -> @v1.JobDeployment raise {
 }
 
 ///|
-pub fn log_page(logs : @runtime.LogPage) -> @v1.LogPage raise {
-  {
-    chunks: logs.chunks.map(c => @v1.LogChunk::{
-      id: c.id,
-      step: c.step_id,
-      stream: c.stream,
-      text: c.text,
-    }),
-    next_cursor: @v1.Cursor::new(@string.parse_int64(logs.next_cursor)),
-    has_more: logs.has_more,
-    complete: logs.complete,
-  }
-}
-
-///|
 pub fn job_detail(
   job : @runtime.JobRun,
   environment : @environment.Definition?,

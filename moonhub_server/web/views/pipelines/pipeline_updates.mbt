@@ -74,7 +74,7 @@ let pipeline_updates_module : @moonback.Module = Module(ctx => {
     }
     let page = coordinator.read_log_page(actor, repo, number, attempt, after~)
     res.send_json(
-      ToJson::to_json(@dto.log_page(page)),
+      ToJson::to_json(page),
       headers=@web_context.private_page_headers(),
     )
   })

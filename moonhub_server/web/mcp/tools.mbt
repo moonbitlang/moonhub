@@ -1090,16 +1090,14 @@ async fn invoke_tool(
         run: @dto.compact_run(@runtime.get_run(pool, actor, repo, id)),
         jobs: @runtime.list_jobs(pool, actor, repo, id).map(@dto.job_response),
       }
-    "moonhub_get_run_logs" => {
-      let logs = coordinator.read_log_page(
+    "moonhub_get_run_logs" =>
+      coordinator.read_log_page(
         actor,
         repo,
         id,
         numbers["attempt"],
         after=numbers.get("after").unwrap_or(0L),
       )
-      @dto.log_page(logs)
-    }
     "moonhub_create_run" =>
       @dto.run_response(
         @pipeline.create_run(
