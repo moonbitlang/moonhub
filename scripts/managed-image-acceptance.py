@@ -13,17 +13,31 @@ def accept(image, selector, socket=None):
     name = 'moonhub-image-acceptance-' + secrets.token_hex(8)
     token = secrets.token_hex(32)
     now = str(int(time.time() * 1000))
-    assignment = {'version': 1, 'attempt_id': '1', 'run_id': '1', 'job_id': '1',
-                  'repository': 'acceptance/local', 'commit_sha': 'a' * 40,
-                  'lease_until_ms': str(int(now) + 60000), 'server_time_ms': now, 'state': 'leased',
-                  'job': {'id': 'acceptance', 'name': 'Managed image acceptance',
-                          'runs_on': ['self-hosted', 'linux'], 'timeout_minutes': 1,
-                          'steps': [{'id': 'probe', 'name': 'Real task step', 'shell': 'bash',
-                                     'working_directory': '.', 'env': {}, 'timeout_minutes': 0,
-                                     'run': 'test "$(id -u)" = 10001\ntest "$PPID" = 1\n'
-                                            'test -z "${MOONHUB_PROVIDER_TOKEN:-}"\n'
-                                            'test ! -e /var/run/docker.sock\n'
-                                            'printf "managed-image-step-ok\\n"\nsleep 30 &'}]}}
+    script = ('test "$(id -u)" = 10001\ntest "$PPID" = 1\n'
+              'test -z "${MOONHUB_PROVIDER_TOKEN:-}"\n'
+              'test ! -e /var/run/docker.sock\n'
+              'printf "managed-image-step-ok\\n"\nsleep 30 &')
+    assignment = {
+        'version': 20, 'attempt_id': '1', 'run_id': '1', 'job_id': '1',
+        'repository': 'acceptance/local', 'commit_sha': 'a' * 40,
+        'lease_until_ms': str(int(now) + 60000), 'server_time_ms': now, 'state': 'leased',
+        'job': {
+            'id': 'acceptance', 'name': 'Managed image acceptance',
+            'runs_on': ['self-hosted', 'linux'], 'timeout_minutes': 1,
+            'permissions': {
+                'contents': 'SourceOnly', 'actions_read': False, 'pull_requests_write': False,
+                'checks_write': False, 'id_token_write': False,
+            },
+            'dependencies': 'Denied', 'actions_runtime': False, 'reports': False,
+            'variables': {}, 'dispatch_inputs': {}, 'event': {}, 'outputs': {},
+            'needs': {}, 'context': {}, 'matrix': {}, 'strategy': {},
+            'steps': [{
+                'id': 'probe', 'name': 'Real task step', 'timeout_minutes': 0,
+                'kind': ['Run', {'run': script, 'shell': 'bash', 'working_directory': '.'}],
+                'templates': {}, 'env': {}, 'env_overrides': [], 'secret_env': {},
+            }],
+        },
+    }
     runner = service = None
     try:
         runner = subprocess.Popen(command + ['run', '--rm', '-i', '--name', name,
