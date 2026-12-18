@@ -213,6 +213,8 @@ jobs:
         run: test "$DEPLOYED" = true
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         if: steps.release.outputs.completed != 'true' && steps.deploy.outputs.deployed == 'true'
+        id: runner-cleanup-credentials
+        continue-on-error: true
         with:
           unset-current-credentials: true
           role-to-assume: ${{ vars.AWS_RUNNER_IMAGE_ROLE_ARN }}
@@ -221,6 +223,8 @@ jobs:
           role-duration-seconds: 7200
       - name: Clean retained runner release resources
         if: steps.release.outputs.completed != 'true' && steps.deploy.outputs.deployed == 'true'
+        id: runner-cleanup
+        continue-on-error: true
         env:
           RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
           RUNNER_MANIFEST_SHA: ${{ needs.candidate.outputs.update-runners == 'true' && (steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest) || '' }}
@@ -234,6 +238,10 @@ jobs:
           else
             python3 deploy/runner_release.py cleanup
           fi
+      - name: Report runner cleanup failure
+        if: steps.runner-cleanup-credentials.outcome == 'failure' || steps.runner-cleanup.outcome == 'failure'
+        run: |
+          printf 'Runner resource cleanup failed. Production deployment remains healthy. Check the runner image role permissions and retry cleanup during the next runner release.\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Publish Mooncakes modules and skill
         if: steps.release.outputs.completed != 'true' && steps.release.outputs.refresh-only != 'true'
         env:

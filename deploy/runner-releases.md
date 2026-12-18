@@ -78,16 +78,24 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
    `CreateImage`, `TagResource`, `GetComponent`, `GetImageRecipe`, `GetImage`,
    `ListImages`, `ListImageBuildVersions`, `CancelImageCreation`, `DeleteImage`,
    `DeleteImageRecipe` and `DeleteComponent` on the applicable `moonhub-*`
-   resources. Grant the runner image role EC2 `DescribeImages`,
-   `DescribeInstances`, `DescribeLaunchTemplates`,
-   `DescribeLaunchTemplateVersions`, `DescribeSnapshots`,
-   `DeleteLaunchTemplateVersions`, `CreateTags`, `DeregisterImage` and
-   `DeleteSnapshot` on the release account's resources. Keep image and snapshot
-   deletion scoped to AMIs tagged with a configured `MoonHubRunnerPool` and
-   snapshots tagged `MoonHubRunnerManaged=true`. Grant `s3:DeleteObject` on the
-   runner release prefix for expiry cleanup. If the bucket uses versioning,
-   include `s3:ListBucketVersions` on the bucket and `s3:DeleteObjectVersion`
-   on the prefix so expired object versions and delete markers can be removed.
+   resources. Grant the runner image role `autoscaling:DescribeAutoScalingGroups`,
+   `autoscaling:DescribeLaunchConfigurations`, `autoscaling:DescribeWarmPool` and EC2 `DescribeImages`,
+   `DescribeInstances`, `DescribeFleets`,
+   `DescribeSpotFleetRequests`, `DescribeLaunchTemplates`,
+   `DescribeLaunchTemplateVersions` and `DescribeSnapshots`. These read actions
+   require `Resource: "*"`. Scope `DeleteLaunchTemplateVersions` to the runner
+   pools' configured launch template ARNs. Scope `DeregisterImage` to AMIs with
+   a configured `MoonHubRunnerPool`, valid `MoonHubRelease` and
+   `MoonHubRuntimeSHA256` tags. Scope `DeleteSnapshot` to snapshots tagged
+   `MoonHubRunnerManaged=true`. Scope `CreateTags` to snapshots referenced by
+   the candidate AMI ARNs, requiring `MoonHubRunnerManaged=true` and
+   `MoonHubRunnerSnapshot=true` in the requested tags. Scope Image Builder delete
+   actions to the generated `moonhub-*` image, recipe and component ARNs. Grant
+   `s3:DeleteObject` on the runner release prefix for expiry cleanup.
+   `s3:GetBucketVersioning` on the bucket selects the cleanup mode. If the
+   bucket uses versioning, include `s3:ListBucketVersions` on the bucket and
+   `s3:DeleteObjectVersion` on the prefix so expired object versions and delete
+   markers can be removed.
    Grant `GetInfrastructureConfiguration` only on the infrastructure ARNs
    in the release policy. Provision the Image Builder service-linked role
    separately. The Web instance role needs `s3:GetObject` on release
@@ -256,12 +264,16 @@ The controller owns live ASG bindings. CloudFormation continues to own pool
 infrastructure. After the production health check passes, Release removes runner
 AMIs and Image Builder build records older than 90 days while retaining the two
 newest AMIs per pool, the just-deployed manifest AMIs, active/default/latest
-launch template references, and AMIs used by live instances. It removes only
+launch template references, and AMIs used by live or warm-pool instances. ASG,
+EC2 Fleet, Spot Fleet and Launch Configuration references are considered. It removes only
 MoonHub-created launch template versions after their AMIs become eligible for
-retention cleanup. Runner release objects expire after 90 days once no retained
+retention cleanup. It also removes expired snapshots after checking AMI and
+ASG-instance references. Runner release objects expire after 90 days once no retained
 AMI refers to their source revision. Failed or interrupted releases skip cleanup.
-The cleanup uses the runner image role, so add the permissions described above
-to `AWS_RUNNER_IMAGE_ROLE_ARN` before enabling this workflow change.
+The cleanup uses the runner image role. Its step reports failures to the job
+summary and runner releases retry cleanup, while preserving a healthy deployment.
+Add the permissions described above to `AWS_RUNNER_IMAGE_ROLE_ARN` before enabling
+this workflow change.
 
 Treat a pool base AMI change as an operator provisioning change. The release
 canary and host settings are separate from workflows in application repositories.

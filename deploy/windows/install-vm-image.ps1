@@ -1,8 +1,7 @@
 # Run on a clean Windows Server 2025 x64 AMI builder with AWS CLI and SSM Agent.
 [CmdletBinding()]
 param(
-  [string]$Bundle = $PSScriptRoot,
-  [switch]$BuildToolsInstalled
+  [string]$Bundle = $PSScriptRoot
 )
 $ErrorActionPreference = 'Stop'
 $os = Get-CimInstance Win32_OperatingSystem
