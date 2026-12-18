@@ -23,16 +23,10 @@ pub async fn control_request(
       "Content-Type": "application/json",
     })
     guard response.code == 200 else { raise Rejected(response.code) }
-    let bytes : Array[Byte] = []
-    while client.read_some(max_len=4096) is Some(chunk) {
-      guard bytes.length() + chunk.length() <= 1048576 else {
-        raise InvalidConfiguration("Control response too large.")
-      }
-      for byte in chunk {
-        bytes.push(byte)
-      }
+    guard @client_io.read_limited(client, 1048576) is Some(bytes) else {
+      raise InvalidConfiguration("Control response too large.")
     }
-    @json.parse(@utf8.decode(Bytes::from_array(bytes)))
+    @json.parse(@utf8.decode(bytes))
   })
 }
 

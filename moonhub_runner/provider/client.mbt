@@ -3,26 +3,15 @@ fn validate_origin(
   server : String,
   allow_http : Bool,
 ) -> Unit raise ProviderError {
-  let prefix = if server.has_prefix("https://") {
-    8
-  } else if allow_http && server.has_prefix("http://") {
-    7
-  } else {
-    raise InvalidConfiguration(
-      "provider requires HTTPS; plain HTTP needs --allow-http",
-    )
-  }
-  let authority = server[prefix:]
-  guard !authority.is_empty() &&
-    authority.length() <= 300 &&
-    !authority.contains("/") &&
-    !authority.contains("@") &&
-    !authority.contains("?") &&
-    !authority.contains("#") &&
-    authority.iter().all(ch => ch.to_int() > 32 && ch.to_int() < 127) else {
-    raise InvalidConfiguration(
-      "server must be an origin without credentials or a path",
-    )
+  @client_io.validate_origin(server, allow_http) catch {
+    @client_io.InvalidScheme =>
+      raise InvalidConfiguration(
+        "provider requires HTTPS; plain HTTP needs --allow-http",
+      )
+    @client_io.InvalidAuthority =>
+      raise InvalidConfiguration(
+        "server must be an origin without credentials or a path",
+      )
   }
 }
 
@@ -130,16 +119,10 @@ async fn post_claim(
     }
     raise Rejected(response.code)
   }
-  let bytes : Array[Byte] = []
-  while client.read_some(max_len=4096) is Some(chunk) {
-    guard bytes.length() + chunk.length() <= 2097152 else {
-      raise InvalidConfiguration("claim response is too large")
-    }
-    for byte in chunk {
-      bytes.push(byte)
-    }
+  guard @client_io.read_limited(client, 2097152) is Some(bytes) else {
+    raise InvalidConfiguration("claim response is too large")
   }
-  let json = @json.parse(@utf8.decode(Bytes::from_array(bytes))) catch {
+  let json = @json.parse(@utf8.decode(bytes)) catch {
     _ => raise InvalidConfiguration("claim response is invalid JSON")
   }
   guard json is Object(fields) else {

@@ -32,11 +32,11 @@ async test "repository variables snapshot atomically and survive edits deletion 
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo = protocol_repo
     let dir = repo.git_dir(root)
-    @runtime.save_variable(
+    let _ = @runtime.save_variable(
       pool, actor, repo, "openseek_s3_region", "ap-southeast-1", 0L,
     )
-    @runtime.save_variable(pool, actor, repo, "ENABLED", "yes", 0L)
-    @runtime.save_variable(
+    let _ = @runtime.save_variable(pool, actor, repo, "ENABLED", "yes", 0L)
+    let _ = @runtime.save_variable(
       pool, actor, repo, "LITERAL", "${{ secrets.NOT_A_SECRET }}", 0L,
     )
     let sha = @test_support.workflow_commit(dir, variables_workflow)
@@ -60,7 +60,7 @@ async test "repository variables snapshot atomically and survive edits deletion 
     )
     for variable in @runtime.list_variables(pool, actor, repo) {
       if variable.name == "OPENSEEK_S3_REGION" {
-        @runtime.save_variable(
+        let _ = @runtime.save_variable(
           pool,
           actor,
           repo,
@@ -147,7 +147,7 @@ async test "legacy definition five reruns do not capture newly configured reposi
         )
       })
     })
-    @runtime.save_variable(
+    let _ = @runtime.save_variable(
       pool, actor, protocol_repo, "NOW_AVAILABLE", "new", 0L,
     )
     let c = merge_check_provider(pool)
@@ -169,10 +169,12 @@ async test "legacy definition five reruns do not capture newly configured reposi
 async test "authorized MR checks capture public repository variables" {
   with_merge_check_fixture(
     (pool, root, _, actor, _) => {
-      @runtime.save_variable(
+      let _ = @runtime.save_variable(
         pool, actor, protocol_repo, "OPENSEEK_S3_REGION", "mr-region", 0L,
       )
-      @runtime.save_variable(pool, actor, protocol_repo, "ENABLED", "yes", 0L)
+      let _ = @runtime.save_variable(
+        pool, actor, protocol_repo, "ENABLED", "yes", 0L,
+      )
       poll_merge_checks(pool, root)
       let run = @runtime.list_runs(pool, actor, protocol_repo)[0]
       assert_eq(

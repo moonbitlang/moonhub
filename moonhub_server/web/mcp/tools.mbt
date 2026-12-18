@@ -1049,7 +1049,7 @@ async fn invoke_tool(
       }
     "moonhub_set_variable" => {
       let name = string_arg(args, "name").to_upper()
-      @runtime.save_variable(
+      let variable = @runtime.save_variable(
         pool,
         actor,
         repo,
@@ -1057,12 +1057,6 @@ async fn invoke_tool(
         string_arg(args, "value"),
         numbers["version"],
       )
-      let variable = @runtime.list_variables(pool, actor, repo)
-        .iter()
-        .find_first(variable => variable.name == name)
-      guard variable is Some(variable) else {
-        raise @domain.NotFound(message="Variable changed. Reload its value.")
-      }
       @dto.variable_response(variable)
     }
     "moonhub_delete_variable" => {

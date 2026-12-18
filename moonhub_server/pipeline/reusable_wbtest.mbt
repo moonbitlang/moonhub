@@ -73,7 +73,7 @@ async fn with_reusable_fixture(
     )
     if secret {
       let actor = @identity.active_user_by_name(pool, "alice")
-      @runtime.save_secret(
+      let _ = @runtime.save_secret(
         pool,
         root,
         actor,

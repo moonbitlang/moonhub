@@ -97,7 +97,7 @@ pub let repository_secrets_module : @moonback.Module = Module(ctx => {
       guard version is Some(version) else {
         raise @domain.BadRequest(message="Invalid secret version.")
       }
-      @runtime.save_secret(
+      let _ = @runtime.save_secret(
         pool,
         root,
         actor,

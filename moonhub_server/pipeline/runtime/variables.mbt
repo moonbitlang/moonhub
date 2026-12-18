@@ -22,13 +22,7 @@ pub async fn list_variables(
       "SELECT name, value, version, created_at, updated_at FROM repository_variable WHERE repository_id = ? ORDER BY name",
       params=[scope.id],
     )
-    .map(row => {
-      name: row.get_name("name"),
-      value: row.get_name("value"),
-      version: row.get_name("version"),
-      created_at: row.get_name("created_at"),
-      updated_at: row.get_name("updated_at"),
-    })
+    .map(row => variable_from_row(row))
   })
 }
 
@@ -57,7 +51,7 @@ pub async fn save_variable(
   name : String,
   value : String,
   version : Int64,
-) -> Unit {
+) -> RepositoryVariable {
   let scope = require_run_author(pool, actor, repo)
   guard @workflow.valid_secret_name(name) &&
     !["__PROTO__", "PROTOTYPE", "CONSTRUCTOR"].contains(name.to_upper()) &&
@@ -102,11 +96,9 @@ pub async fn save_variable(
         )
       }
       // AUTOINCREMENT revisions remain unique after deleting/recreating a name.
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_variable (repository_id, name, value) VALUES (?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = datetime('now')",
-          params=[scope.id, name, value],
-        ),
+      let saved = tx.query_one(
+        "INSERT INTO repository_variable (repository_id, name, value) VALUES (?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = datetime('now') RETURNING name, value, version, created_at, updated_at",
+        params=[scope.id, name, value],
       )
       ignore(
         tx.execute(
@@ -114,6 +106,7 @@ pub async fn save_variable(
           params=[scope.id, actor.id, name],
         ),
       )
+      variable_from_row(saved)
     })
   })
 }
@@ -150,3 +143,14 @@ pub async fn delete_variable(
 
 ///|
 pub extend RepositoryVariable with @debug.Debug::{to_repr}
+
+///|
+fn variable_from_row(row : @database.DbRow) -> RepositoryVariable raise {
+  {
+    name: row.get_name("name"),
+    value: row.get_name("value"),
+    version: row.get_name("version"),
+    created_at: row.get_name("created_at"),
+    updated_at: row.get_name("updated_at"),
+  }
+}

@@ -31,7 +31,7 @@ async fn with_secret_fixture(
         },
       ),
     )
-    @runtime.save_secret(
+    let metadata = @runtime.save_secret(
       pool,
       root,
       actor,
@@ -42,6 +42,8 @@ async fn with_secret_fixture(
       ".github/workflows/build.yml",
       0L,
     )
+    assert_eq(metadata.name, "PUBLISH_TOKEN")
+    assert_true(metadata.version > 0L)
     let run = create_run(
       pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
     )
@@ -136,7 +138,7 @@ async test "repository secrets require managers validate inputs and survive dele
     } noraise {
       _ => fail("stale save overwrote secret")
     }
-    @runtime.save_secret(
+    let _ = @runtime.save_secret(
       pool,
       root,
       actor,
@@ -180,7 +182,7 @@ async test "repository secrets require managers validate inputs and survive dele
       metadata.name,
       updated.version,
     )
-    @runtime.save_secret(
+    let _ = @runtime.save_secret(
       pool,
       root,
       actor,
@@ -278,7 +280,7 @@ async test "secret policy rejects different branches workflows and MR contexts b
       }
     }
     let secret = @runtime.list_secrets(pool, actor, protocol_repo)[0]
-    @runtime.save_secret(
+    let _ = @runtime.save_secret(
       pool,
       root,
       actor,
@@ -390,7 +392,7 @@ async test "step secret delivery binds execution and step masks issued values ac
       Some(credentials_fixture),
     )
     let secret = @runtime.list_secrets(pool, actor, protocol_repo)[0]
-    @runtime.save_secret(
+    let _ = @runtime.save_secret(
       pool,
       root,
       actor,
@@ -519,7 +521,7 @@ async test "rotated values apply to later steps and reruns without changing the 
         Some(credentials_fixture),
       )
       let current = @runtime.list_secrets(pool, actor, protocol_repo)[0]
-      @runtime.save_secret(
+      let _ = @runtime.save_secret(
         pool,
         root,
         actor,

@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_io/client" @client_io,
   "hackwaly/moonhub_io/filelock",
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_runner_runtime/runner/platform",

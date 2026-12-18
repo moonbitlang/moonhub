@@ -197,23 +197,13 @@ pub let releases_module : @moonback.Module = Module(ctx => {
     let id = @web_context.positive_resource_number(
       @web_context.required_param(req, "id", "asset"),
     )
-    @async.with_timeout(30000, () => transfers.acquire())
-    defer transfers.release()
-    service.download(access, id, (asset, reader, authorize) => {
-      let writer = res.respond(headers={
-        "Content-Type": "application/octet-stream",
-        "Content-Length": asset.size.to_string(),
-        "Content-Disposition": @web_context.attachment_disposition(
-          asset.name,
-          inline=false,
-        ),
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
-      })
-      while @async.with_timeout(30000, () => reader.read()) is Some(bytes) {
-        authorize()
-        @async.with_timeout(30000, () => writer.write(bytes))
-      }
-    })
+    @web_context.download_release_asset(
+      res,
+      service,
+      access,
+      id,
+      transfers,
+      cache_control="private, no-store",
+    )
   })
 })

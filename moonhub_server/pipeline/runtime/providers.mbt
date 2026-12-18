@@ -467,3 +467,26 @@ pub async fn Coordinator::revoke_provider(
     })
   })
 }
+
+///|
+pub async fn Coordinator::require_active_provider(
+  self : Coordinator,
+  actor : @domain.CurrentUser,
+  id : Int64,
+) -> Provider {
+  require_provider_admin(self.pool, actor)
+  self.pool.with_client(client => {
+    guard client.query_opt(
+        "SELECT * FROM pipeline_provider WHERE id = ? AND revoked = 0",
+        params=[id],
+      )
+      is Some(row) else {
+      raise @domain.NotFound(message="provider not found")
+    }
+    provider_from_row(
+      (sql, params) => client.query_all(sql, params~),
+      row,
+      (self.clock)(),
+    )
+  })
+}

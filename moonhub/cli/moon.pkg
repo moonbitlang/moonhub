@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_io/client" @client_io,
   "hackwaly/moonhub_core/dispatch",
   "hackwaly/moonhub_diff_protocol" @diff_protocol,
   "hackwaly/moonhub_api/v1",

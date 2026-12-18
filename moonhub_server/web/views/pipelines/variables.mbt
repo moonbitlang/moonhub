@@ -97,7 +97,14 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
       guard version is Some(version) else {
         raise @domain.BadRequest(message="Invalid variable version.")
       }
-      @runtime.save_variable(pool, actor, scope.repo, name, value, version) catch {
+      let _ = @runtime.save_variable(
+        pool,
+        actor,
+        scope.repo,
+        name,
+        value,
+        version,
+      ) catch {
         @domain.BadRequest(message~) | @runtime.Conflict(message) => {
           res.send_html(
             render_variable_form(

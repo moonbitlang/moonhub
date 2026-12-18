@@ -3,26 +3,15 @@ fn validate_server(
   server : String,
   allow_http : Bool,
 ) -> Unit raise RunnerError {
-  let prefix = if server.has_prefix("https://") {
-    8
-  } else if allow_http && server.has_prefix("http://") {
-    7
-  } else {
-    raise InvalidConfiguration(
-      "runner requires HTTPS; --allow-http is only for trusted development networks",
-    )
-  }
-  let authority = server[prefix:]
-  guard !authority.is_empty() &&
-    authority.length() <= 300 &&
-    !authority.contains("/") &&
-    !authority.contains("@") &&
-    !authority.contains("?") &&
-    !authority.contains("#") &&
-    authority.iter().all(ch => ch.to_int() > 32 && ch.to_int() < 127) else {
-    raise InvalidConfiguration(
-      "server must be an origin without credentials, path, query or fragment",
-    )
+  @client_io.validate_origin(server, allow_http) catch {
+    @client_io.InvalidScheme =>
+      raise InvalidConfiguration(
+        "runner requires HTTPS; --allow-http is only for trusted development networks",
+      )
+    @client_io.InvalidAuthority =>
+      raise InvalidConfiguration(
+        "server must be an origin without credentials, path, query or fragment",
+      )
   }
 }
 
@@ -45,17 +34,11 @@ async fn post_once(
     },
   )
   guard response.code == 200 else { raise Rejected(response.code) }
-  let bytes : Array[Byte] = []
-  while client.read_some(max_len=4096) is Some(chunk) {
-    guard bytes.length() + chunk.length() <= 65536 else {
-      raise InvalidResponse
-    }
-    for byte in chunk {
-      bytes.push(byte)
-    }
+  guard @client_io.read_limited(client, 65536) is Some(bytes) else {
+    raise InvalidResponse
   }
   let state : @protocol.LeaseState = @json.from_json(
-    @json.parse(@utf8.decode(Bytes::from_array(bytes))),
+    @json.parse(@utf8.decode(bytes)),
   ) catch {
     _ => raise InvalidResponse
   }
@@ -115,15 +98,11 @@ async fn fetch_secrets(
     },
   )
   guard response.code == 200 else { raise Rejected(response.code) }
-  let bytes : Array[Byte] = []
-  while client.read_some(max_len=8192) is Some(chunk) {
-    // 256 KiB of raw secrets may expand sixfold when JSON escapes controls.
-    guard bytes.length() + chunk.length() <= 2097152 else {
-      raise InvalidResponse
-    }
-    bytes.push_iter(chunk.iter())
+  // 256 KiB of raw secrets may expand sixfold when JSON escapes controls.
+  guard @client_io.read_limited(client, 2097152) is Some(bytes) else {
+    raise InvalidResponse
   }
-  @json.from_json(@json.parse(@utf8.decode(Bytes::from_array(bytes)))) catch {
+  @json.from_json(@json.parse(@utf8.decode(bytes))) catch {
     _ => raise InvalidResponse
   }
 }
@@ -286,14 +265,10 @@ async fn[T : @json.FromJson] fetch_action_grant(
     },
   )
   guard response.code == 200 else { raise Rejected(response.code) }
-  let bytes : Array[Byte] = []
-  while client.read_some(max_len=4096) is Some(chunk) {
-    guard bytes.length() + chunk.length() <= 16384 else {
-      raise InvalidResponse
-    }
-    bytes.push_iter(chunk.iter())
+  guard @client_io.read_limited(client, 16384) is Some(bytes) else {
+    raise InvalidResponse
   }
-  @json.from_json(@json.parse(@utf8.decode(Bytes::from_array(bytes)))) catch {
+  @json.from_json(@json.parse(@utf8.decode(bytes))) catch {
     _ => raise InvalidResponse
   }
 }

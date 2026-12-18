@@ -22,14 +22,7 @@ pub async fn list_secrets(
       "SELECT name, branch, workflow_path, version, created_at, updated_at FROM repository_secret WHERE repository_id = ? ORDER BY name",
       params=[scope.id],
     )
-    .map(row => {
-      name: row.get_name("name"),
-      branch: row.get_name("branch"),
-      workflow_path: row.get_name("workflow_path"),
-      version: row.get_name("version"),
-      created_at: row.get_name("created_at"),
-      updated_at: row.get_name("updated_at"),
-    })
+    .map(row => secret_metadata(row))
   })
 }
 
@@ -44,7 +37,7 @@ pub async fn save_secret(
   branch : String,
   workflow_path : String,
   version : Int64,
-) -> Unit {
+) -> RepositorySecret {
   ignore(require_run_author(pool, actor, scope.repo))
   guard @workflow.valid_secret_name(name) && version >= 0L else {
     raise @domain.BadRequest(
@@ -110,11 +103,9 @@ pub async fn save_secret(
           existing.unwrap().get_name("value")
         })
         // The AUTOINCREMENT revision survives deletion/recreation of a name.
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path) VALUES (?, ?, ?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, branch = excluded.branch, workflow_path = excluded.workflow_path, version = excluded.version, updated_at = datetime('now')",
-            params=[scope.id, name, saved_value, branch, workflow_path],
-          ),
+        let saved = tx.query_one(
+          "INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path) VALUES (?, ?, ?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, branch = excluded.branch, workflow_path = excluded.workflow_path, version = excluded.version, updated_at = datetime('now') RETURNING name, branch, workflow_path, version, created_at, updated_at",
+          params=[scope.id, name, saved_value, branch, workflow_path],
         )
         ignore(
           tx.execute(
@@ -122,6 +113,7 @@ pub async fn save_secret(
             params=[scope.id, actor.id, name],
           ),
         )
+        secret_metadata(saved)
       })
     })
   })
@@ -334,5 +326,17 @@ fn require_secret_event(context : @workflow.RunContext?) -> Unit raise {
     raise @domain.Forbidden(
       message="Repository secrets are available only to authorized branch, dispatch, completion, schedule and release workflows, never MR checks, merge groups or tag pushes.",
     )
+  }
+}
+
+///|
+fn secret_metadata(row : @database.DbRow) -> RepositorySecret raise {
+  {
+    name: row.get_name("name"),
+    branch: row.get_name("branch"),
+    workflow_path: row.get_name("workflow_path"),
+    version: row.get_name("version"),
+    created_at: row.get_name("created_at"),
+    updated_at: row.get_name("updated_at"),
   }
 }
