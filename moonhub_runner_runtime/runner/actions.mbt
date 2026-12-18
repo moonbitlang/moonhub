@@ -124,7 +124,7 @@ async fn Runtime::execute_action_step(
   timeout : Int32,
   secrets : Map[String, String],
   failed : Bool,
-) -> Int32 {
+) -> (Int32, Bool) {
   let config = self.action_config(
     failed,
     scratch + "/result-\{index}.json",
@@ -138,8 +138,13 @@ async fn Runtime::execute_action_step(
     permission=0o600,
   )
   let code = self.execute_action_runtime(step, filename, timeout, secrets)
-  self.publish_action_report(scratch + "/result-\{index}.json")
-  code
+  let result = if code == 0 ||
+    self.assignment.version >= @protocol.report_assignment_version {
+    self.read_action_result(config.result_file, post=false)
+  } else {
+    None
+  }
+  (code, result is Some({ conclusion: "skipped", .. }))
 }
 
 ///|
@@ -335,28 +340,14 @@ async fn Runtime::execute_action_posts(
     Map([]),
     post=true,
   )
-  self.publish_action_report(scratch + "/job-outputs.json")
-  if [
-      @protocol.dataflow_assignment_version, @protocol.dispatch_assignment_version,
-      @protocol.variable_assignment_version, @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(self.assignment.version) {
-    let bytes = @fs.read_file(scratch + "/job-outputs.json")
-    guard bytes.binary().length() <=
-      (if self.assignment.version >= @protocol.report_assignment_version {
-        4259840
-      } else {
-        65536
-      }) else {
+  if self.assignment.version >= @protocol.dataflow_assignment_version {
+    guard self.read_action_result(config.result_file, post=true)
+      is Some({ outputs: Some(outputs), .. }) else {
       raise InvalidResponse
     }
-    let result = @json.parse(bytes.text())
-    guard result is { "outputs": value, .. } else { raise InvalidResponse }
-    self.job_outputs = @json.from_json(value)
+    self.job_outputs = outputs
   }
+  // Older runtimes wrote "failure" even on successful cleanup.
   code
 }
 
@@ -383,26 +374,65 @@ async fn Runtime::cleanup_containers(self : Runtime) -> Unit {
 }
 
 ///|
-async fn Runtime::publish_action_report(
+priv struct ActionResult {
+  conclusion : String
+  outputs : Map[String, String]?
+  report : @protocol.JobReport?
+}
+
+///|
+async fn Runtime::read_action_result(
   self : Runtime,
   filename : String,
-) -> Unit {
-  if self.assignment.version < @protocol.report_assignment_version ||
-    !@fs.exists(filename) {
-    return
+  post~ : Bool,
+) -> ActionResult? {
+  if !@fs.exists(filename) {
+    return None
   }
+  let reports = self.assignment.version >= @protocol.report_assignment_version
   let file = @fs.read_file(filename)
-  guard file.binary().length() <= 4259840 else { raise InvalidResponse }
-  if @json.parse(file.text()) is { "report": report, .. } {
+  guard file.binary().length() <=
+    (if reports { 4259840 } else if post { 65536 } else { 4096 }) else {
+    raise InvalidResponse
+  }
+  let result = ActionResult::decode(@json.parse(file.text()), post~, reports~)
+  if result.report is Some(report) {
     ignore(
       self.request(
         "reports",
         ToJson::to_json(@protocol.ReportRequest::{
           version: 1,
           execution_id: self.execution_id,
-          report: @json.from_json(report),
+          report,
         }),
       ),
     )
+  }
+  Some(result)
+}
+
+///|
+// Legacy actions may omit the conclusion or include unused fields of other
+// types. Only validate outputs in post and reports when negotiated.
+fn ActionResult::decode(
+  value : Json,
+  post~ : Bool,
+  reports~ : Bool,
+) -> ActionResult raise {
+  {
+    conclusion: match value {
+      { "conclusion": String(state), .. } => state
+      _ => "success"
+    },
+    outputs: if post && value is { "outputs": outputs, .. } {
+      Some(@json.from_json(outputs))
+    } else {
+      None
+    },
+    report: if reports && value is { "report": report, .. } {
+      Some(@json.from_json(report))
+    } else {
+      None
+    },
   }
 }

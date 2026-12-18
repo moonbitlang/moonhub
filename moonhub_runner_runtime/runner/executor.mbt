@@ -696,6 +696,7 @@ async fn Runtime::execute_steps(
       self.step_state(index, "skipped", 0)
       continue
     }
+    let mut skipped = false
     let code = try {
       let remaining = self.deadline - monotonic_ms()
       guard remaining > 0L else { raise Stopped("timed_out") }
@@ -776,7 +777,7 @@ async fn Runtime::execute_steps(
         let script_timeout = timeout - (monotonic_ms() - fetching_started)
         guard script_timeout > 0L else { raise Stopped("timed_out") }
         if @protocol.action_runtime_version(self.assignment.version) {
-          self.execute_action_step(
+          let (code, was_skipped) = self.execute_action_step(
             step,
             index,
             scratch,
@@ -784,6 +785,8 @@ async fn Runtime::execute_steps(
             secrets,
             failed,
           )
+          skipped = was_skipped
+          code
         } else {
           @fs.write_file(
             script,
@@ -819,24 +822,8 @@ async fn Runtime::execute_steps(
         1
       }
     }
-    let state = if code == 0 &&
-      @protocol.action_runtime_version(self.assignment.version) &&
-      @fs.exists(scratch + "/result-\{index}.json") {
-      let bytes = @fs.read_file(scratch + "/result-\{index}.json")
-      guard bytes.binary().length() <=
-        (if self.assignment.version >= @protocol.report_assignment_version {
-          4259840
-        } else {
-          4096
-        }) else {
-        raise InvalidResponse
-      }
-      let result = @json.parse(bytes.text())
-      if result is { "conclusion": "skipped", .. } {
-        "skipped"
-      } else {
-        "success"
-      }
+    let state = if code == 0 && skipped {
+      "skipped"
     } else if code == 0 {
       "success"
     } else {

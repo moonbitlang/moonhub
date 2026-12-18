@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { ActionRuntime, execute, metadata, resolveJobOutputs } from './runtime.mjs';
 import { evaluate, interpolate, evaluateAsync, interpolateAsync } from './expression.mjs';
 import { parseFileCommands, LogCommands } from './commands.mjs';
@@ -1156,4 +1156,28 @@ test('oversized summary command files are rejected without publishing a truncate
   const filename = path.join(config.temp, 'summary-overflow');
   await fs.writeFile(filename, '.'.repeat(1048576 - secret.length + 1) + secret);
   await assert.rejects(readBounded(filename), /file exceeds limits/);
+});
+
+test('post writes a conclusion matching its process exit status', async t => {
+  const { encodeState } = await import('./state.mjs');
+  const { fileURLToPath } = await import('node:url');
+  const key = 'a'.repeat(64);
+  for (const status of [0, 8]) {
+    const { config, runtime, root } = await fixture(t);
+    const cleanup = await action(config, 'cleanup', 'runs: {using: node24, main: main.cjs, post: post.cjs}', {
+      'main.cjs': '', 'post.cjs': 'process.exit(' + status + ')',
+    });
+    assert.equal((await runtime.action(cleanup)).code, 0);
+    const plan = path.join(root, 'plan.json'), state = path.join(root, 'state');
+    const result_file = path.join(root, 'result.json');
+    await fs.writeFile(plan, JSON.stringify({ ...config, phase: 'post', result_file }));
+    await fs.writeFile(state, encodeState(runtime.state, key));
+    const child = spawnSync(process.execPath, [fileURLToPath(new URL('./runtime.mjs', import.meta.url)), plan, state], {
+      env: { ...process.env, MOONHUB_ACTION_STATE_KEY: key }, encoding: 'utf8',
+    });
+    assert.equal(child.status, status, child.stderr);
+    assert.deepEqual(JSON.parse(await fs.readFile(result_file, 'utf8')), {
+      conclusion: status === 0 ? 'success' : 'failure', outputs: {},
+    });
+  }
 });

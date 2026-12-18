@@ -530,7 +530,7 @@ export async function execute(config, state = {}, adapters = {}) {
   if (config.phase === 'post') {
     const code = await runtime.posts();
     const outputs = await resolveJobOutputs(config.job_outputs || {}, runtime.context(), runtime.state.masks);
-    return { code, outputs, state: runtime.state };
+    return { code, conclusion: code === 0 ? 'success' : 'failure', outputs, state: runtime.state };
   }
   const previousFailure = runtime.failure;
   const step = config.step, templates = step.templates || {};
