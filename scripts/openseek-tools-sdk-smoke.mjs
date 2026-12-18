@@ -31,8 +31,20 @@ const transport=acceptanceGitSource('moonbitlang/openseek',source);
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'moonhub-tools-sdk-'));
 const workspace=path.join(root,'workspace'); await fs.mkdir(workspace);
 const token=randomBytes(32).toString('hex'), now=Date.now();
-const steps=job.steps.map((step,index)=> ({id:step.id || `step_${index+1}`,name:step.name || step.uses || step.run,remote:typeof step.uses==='string',uses:step.uses || '',run:step.run || '',shell:step.shell || '',working_directory:step.uses ? '.' : step['working-directory'] || job.defaults?.run?.['working-directory'] || '.',env:step.env || {},env_overrides:Object.keys(step.env || {}),inputs:Object.fromEntries(Object.entries(step.with || {}).map(([key,value])=>[key,String(value)])),secret_env:{},templates:{},moonbit_version:'',timeout_minutes:step['timeout-minutes'] || 0}));
-const assignment={version:editor?6:5,attempt_id:'1',run_id:'1',job_id:'1',repository:'moonbitlang/openseek',commit_sha:sha,lease_until_ms:String(now+60000),server_time_ms:String(now),state:'leased',job:{context:{event_name:'push',ref:'refs/heads/main',workflow:workflow.name},contents_read:true,matrix:editor?{os:'ubuntu-24.04'}:{},strategy:editor?{'job-index':0,'job-total':2,'fail-fast':false,'max-parallel':256}:{},id:editor?'moon-gates':'check',name:editor?'moon (stable, ubuntu-24.04)':'check',runs_on:['self-hosted','linux','x64','ubuntu-24.04'],timeout_minutes:job['timeout-minutes'] || 30,steps}};
+const steps = job.steps.map((step, index) => {
+  const script = {run:step.run, shell:step.shell || '', working_directory:step['working-directory'] || job.defaults?.run?.['working-directory'] || '.'};
+  let kind = ['Run', script];
+  if (step.uses) {
+    const [location, revision] = step.uses.split('@');
+    const [owner, repo, ...path] = location.split('/');
+    const reference = location.startsWith('./') ? {kind:'local',path:location.slice(2)} :
+      {kind:'github',repository:owner+'/'+repo,path:path.join('/') || null,revision};
+    kind = ['Action',{reference, inputs:Object.fromEntries(Object.entries(step.with || {}).map(([key,value])=>[key,String(value)]))}];
+  }
+  return {id:step.id || 'step_'+(index+1), name:step.name || step.uses || step.run, kind,
+    env:step.env || {},env_overrides:Object.keys(step.env || {}),secret_env:{},templates:{},timeout_minutes:step['timeout-minutes'] || 0};
+});
+const assignment={version:20,attempt_id:'1',run_id:'1',job_id:'1',repository:'moonbitlang/openseek',commit_sha:sha,lease_until_ms:String(now+60000),server_time_ms:String(now),state:'leased',job:{ api_permissions:0,id_token_write:false,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},actions_runtime:true, reports:false, context:{event_name:'push',ref:'refs/heads/main',workflow:workflow.name},contents_read:true,matrix:editor?{os:'ubuntu-24.04'}:{},strategy:editor?{'job-index':0,'job-total':2,'fail-fast':false,'max-parallel':256}:{},id:editor?'moon-gates':'check',name:editor?'moon (stable, ubuntu-24.04)':'check',runs_on:['self-hosted','linux','x64','ubuntu-24.04'],timeout_minutes:job['timeout-minutes'] || 30,steps}};
 let execution='', sequence=0, conclusion='', handlerError;
 const states=new Map();
 const server=http.createServer(async (req,res)=> {

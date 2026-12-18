@@ -8,6 +8,11 @@ async test "step display timing is server owned, idempotent, and closes on cance
         version: 1,
         runner_os: Some("linux"),
         environments: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "c".repeat(32),
         attempt_token: token,
       })
@@ -72,6 +77,11 @@ async test "completed step retries keep timing and historical NULLs remain unkno
         version: 1,
         runner_os: Some("linux"),
         environments: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "c".repeat(32),
         attempt_token: token,
       })

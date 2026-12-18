@@ -366,21 +366,19 @@ fn parse_job(
     let remote = uses is Some(action) && !action.has_prefix("moonhub/")
     if remote &&
       uses.unwrap().has_prefix("actions/checkout@") &&
-      steps.any(step => step.uses == Some("moonhub/checkout@v1")) {
+      steps.any(step => step.kind is Checkout) {
       raise InvalidWorkflow(
         "each job supports only one checkout step when using built-in checkout",
       )
     }
     let inputs : Map[String, String] = Map([])
     let input_secrets : Map[String, String] = Map([])
-    let moonbit_version = if remote {
+    let kind : @protocol.StepKind = if remote {
       let action = uses.unwrap()
-      ignore(
-        @actions.parse_reference(action) catch {
-          @actions.InvalidAction(message) =>
-            raise InvalidWorkflow("\{ctx}.uses: \{message}")
-        },
-      )
+      let reference = @actions.parse_reference(action) catch {
+        @actions.InvalidAction(message) =>
+          raise InvalidWorkflow("\{ctx}.uses: \{message}")
+      }
       check_fields(
         fields,
         [
@@ -422,7 +420,7 @@ fn parse_job(
           }
         }
       }
-      None
+      Action({ reference, inputs, })
     } else if uses == Some("moonhub/setup-moonbit@v1") {
       check_fields(
         fields,
@@ -444,24 +442,21 @@ fn parse_job(
         "bleeding" => "nightly"
         value => value
       }
-      guard @protocol.MoonBitVersion::parse(version) is Some(_) else {
+      guard @protocol.MoonBitVersion::parse(version) is Some(parsed) else {
         raise InvalidWorkflow(
           "\{ctx}.with.version must be latest, stable, nightly, bleeding, pre-release or a literal MoonBit version",
         )
       }
-      Some(version)
+      SetupMoonBit(parsed)
     } else if uses is Some(_) {
       guard uses == Some("moonhub/checkout@v1") else {
         raise InvalidWorkflow("unsupported built-in MoonHub action")
       }
-      guard !steps.any(step => {
-        step.uses == Some("moonhub/checkout@v1") ||
-        (step.uses is Some(action) && action.has_prefix("actions/checkout@"))
-      }) else {
+      guard !steps.any(step => step.kind.is_checkout()) else {
         raise InvalidWorkflow("each job supports only one checkout step")
       }
       check_fields(fields, ["id", "name", "uses", "timeout-minutes"], ctx)
-      None
+      Checkout
     } else {
       check_fields(
         fields,
@@ -477,15 +472,19 @@ fn parse_job(
       if run.unwrap().contains("${{") {
         templates["run"] = run.unwrap()
       }
-      None
+      let step_defaults = inherit_defaults(job_defaults, {
+        shell: parse_shell(fields.get("shell"), "\{ctx}.shell"),
+        working_directory: parse_directory(
+          fields.get("working-directory"),
+          "\{ctx}.working-directory",
+        ),
+      })
+      Run({
+        run: run.unwrap(),
+        shell: step_defaults.shell.unwrap_or(""),
+        working_directory: step_defaults.working_directory.unwrap_or("."),
+      })
     }
-    let step_defaults = inherit_defaults(job_defaults, {
-      shell: parse_shell(fields.get("shell"), "\{ctx}.shell"),
-      working_directory: parse_directory(
-        fields.get("working-directory"),
-        "\{ctx}.working-directory",
-      ),
-    })
     let explicit_env = if uses is Some(_) && !remote {
       Map([])
     } else {
@@ -537,22 +536,8 @@ fn parse_job(
       name: yaml_as_optional_string(fields.get("name"), "\{ctx}.name").unwrap_or(
         step_id,
       ),
-      run: run.unwrap_or(""),
-      uses,
-      moonbit_version,
-      remote,
-      inputs,
+      kind,
       templates,
-      shell: if uses is Some(_) {
-        None
-      } else {
-        step_defaults.shell
-      },
-      working_directory: if uses is Some(_) {
-        "."
-      } else {
-        step_defaults.working_directory.unwrap_or(".")
-      },
       env: literal_env,
       env_overrides: explicit_env.keys().collect(),
       secret_env,
@@ -582,7 +567,7 @@ fn parse_job(
     deployment_url,
     reports: true,
     source_access: steps.any(step => {
-      step.remote && !step.uses.unwrap_or("").has_prefix("docker://")
+      step.kind is Action({ reference: GitHub(_, _, _) | Local(_), .. })
     }) ||
     permissions.allows(ContentsWrite) ||
     permissions.allows(PullRequestsWrite) ||
@@ -590,9 +575,7 @@ fn parse_job(
     containers: if containers is None &&
       (
         runs_on.contains("linux-ci") ||
-        steps.any(step => {
-          step.uses is Some(uses) && uses.has_prefix("docker://")
-        })
+        steps.any(step => step.kind is Action({ reference: Docker(_), .. }))
       ) {
       Some({ job: None, services: Map([]), })
     } else {
@@ -615,8 +598,8 @@ fn parse_job(
           },
         )
       }) ||
-      step.shell == Some("cmd") ||
-      (step.shell == Some("pwsh") && !runs_on.contains("windows"))
+      step.kind is Run({ shell: "cmd", .. }) ||
+      (step.kind is Run({ shell: "pwsh", .. }) && !runs_on.contains("windows"))
     }),
     id,
     name: yaml_as_optional_string(fields.get("name"), "\{ctx}.name").unwrap_or(

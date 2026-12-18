@@ -124,6 +124,11 @@ async test "release job credential publishes only its repository and is revoked 
       .claim(provider, {
         environments: None,
         version: 1,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "a".repeat(32),
         attempt_token: attempt,
         runner_os: None,

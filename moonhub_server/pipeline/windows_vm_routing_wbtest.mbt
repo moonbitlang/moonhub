@@ -143,6 +143,11 @@ async test "Windows VM claims require isolation and route standard labels when e
     assert_true(
       c.claim("1".repeat(64), {
         ..standard,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "a".repeat(32),
         attempt_token: "a".repeat(64),
       })
@@ -179,6 +184,11 @@ async test "Windows VM claims require isolation and route standard labels when e
     assert_eq(c.sync_provider(token, sync).queued_jobs, 1)
     let request = {
       ..request,
+      assignment_version: 20,
+      capabilities: [
+        "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+        "secrets", "reports", "containers",
+      ],
       request_id: "2".repeat(32),
       attempt_token: "6".repeat(64),
     }

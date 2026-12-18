@@ -121,7 +121,9 @@ async test "reusable callee inputs permissions outputs and source survive branch
       child.job.dispatch_inputs.get("label"),
       Some(Json::string("pinned")),
     )
-    assert_eq(child.job.steps[0].run, "echo original")
+    assert_true(
+      child.job.steps[0].kind is Run(script) && script.run == "echo original",
+    )
     assert_eq(child.job.steps[0].env.get("SHA"), Some(run.commit_sha))
     assert_eq(child.job.api_permissions, 1)
     assert_false(child.job.id_token_write)
@@ -180,7 +182,9 @@ async test "reusable callee inputs permissions outputs and source survive branch
     let child = c.runtime
       .claim(provider_secret, claim_request(id="4", secret="e".repeat(64)))
       .unwrap()
-    assert_eq(child.job.steps[0].run, "echo original")
+    assert_true(
+      child.job.steps[0].kind is Run(script) && script.run == "echo original",
+    )
   })
 }
 

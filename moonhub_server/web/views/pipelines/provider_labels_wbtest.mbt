@@ -83,6 +83,11 @@ async test "provider label forms preserve errors, enforce admin and CSRF, and ke
         environments: None,
         version: 1,
         runner_os: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "1".repeat(32),
         attempt_token: "b".repeat(64),
       })
@@ -147,6 +152,11 @@ async test "saving provider labels unblocks queued work and cancels incompatible
           environments: None,
           version: 1,
           runner_os: None,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: "1".repeat(32),
           attempt_token: "b".repeat(64),
         }

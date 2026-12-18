@@ -37,6 +37,11 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
         let a = c
           .claim("a".repeat(64), {
             version: 1,
+            assignment_version: 20,
+            capabilities: [
+              "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+              "secrets", "reports", "containers",
+            ],
             request_id: ("c" + i.to_string()).repeat(16),
             attempt_token: lease,
             runner_os: None,
@@ -403,6 +408,11 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
       let a = c
         .claim("a".repeat(64), {
           version: 1,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: "f".repeat(32),
           attempt_token: lease,
           runner_os: None,

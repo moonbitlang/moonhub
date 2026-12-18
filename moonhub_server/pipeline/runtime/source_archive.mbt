@@ -18,10 +18,7 @@ fn needs_implicit_archive(job : @workflow.Job) -> Bool {
   if job.reusable_call is Some(call) {
     call.definition.jobs.any(needs_implicit_archive)
   } else {
-    !job.steps.any(step => {
-      step.uses is Some(uses) &&
-      @protocol.is_explicit_checkout(uses, step.remote)
-    })
+    !job.steps.any(step => step.kind.is_checkout())
   }
 }
 

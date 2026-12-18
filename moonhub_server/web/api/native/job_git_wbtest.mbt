@@ -30,6 +30,11 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
           environments: None,
           runner_os: None,
           version: 1,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: "a".repeat(32),
           attempt_token: "d".repeat(64),
         })
@@ -147,6 +152,11 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
           environments: None,
           runner_os: None,
           version: 1,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: "b".repeat(32),
           attempt_token: "f".repeat(64),
         })

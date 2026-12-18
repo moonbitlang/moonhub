@@ -28,17 +28,30 @@ async test "original pinned openseek Windows workflows parse without repository-
   assert_eq(selected.jobs.length(), 1)
   assert_eq(ToJson::to_json(selected.jobs[0]), ToJson::to_json(windows))
   assert_eq(windows.runs_on, ["self-hosted", "windows", "x64", "windows-2025"])
-  assert_eq(windows.steps[0].uses, Some("actions/checkout@v5"))
-  assert_eq(windows.steps[1].uses, Some("ilammy/msvc-dev-cmd@v1"))
-  assert_true(windows.steps[2].run.contains("desktop/.moonbit-version"))
-  assert_true(windows.steps[5].run.contains("git ls-files"))
+  assert_true(
+    windows.steps[0].kind is Action(a) &&
+    a.reference.render() == "actions/checkout@v5",
+  )
+  assert_true(
+    windows.steps[1].kind is Action(a) &&
+    a.reference.render() == "ilammy/msvc-dev-cmd@v1",
+  )
+  assert_true(
+    windows.steps[2].kind is Run(script) &&
+    script.run.contains("desktop/.moonbit-version"),
+  )
+  assert_true(
+    windows.steps[5].kind is Run(script) && script.run.contains("git ls-files"),
+  )
   let desktop = parse(
       @fs.read_file("pipeline/workflow/fixtures/openseek-desktop-windows.yml").text(),
     ).jobs[0]
   assert_eq(desktop.runs_on, windows.runs_on)
   assert_eq(desktop.timeout_minutes, 60)
   assert_true(
-    desktop.steps.any(step => step.uses == Some("actions/setup-node@v4")),
+    desktop.steps.any(step => {
+      step.kind is Action(a) && a.reference.render() == "actions/setup-node@v4"
+    }),
   )
 }
 

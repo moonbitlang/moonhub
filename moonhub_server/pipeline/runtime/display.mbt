@@ -143,7 +143,13 @@ pub async fn Coordinator::read_display(
         name: if !step.name.is_empty() {
           step.name
         } else {
-          step.uses.map(value => "Run " + value).unwrap_or("Run " + step.run)
+          "Run " +
+          (match step.kind {
+            Run(script) => script.run
+            Action(action) => action.reference.render()
+            Checkout => "moonhub/checkout@v1"
+            SetupMoonBit(_) => "moonhub/setup-moonbit@v1"
+          })
         },
         ordinal: index,
         state: record

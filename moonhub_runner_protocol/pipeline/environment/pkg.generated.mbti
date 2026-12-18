@@ -24,6 +24,8 @@ pub fn validate_set(Array[@hackwaly/moonhub_core/environment.Definition], String
 // Types and methods
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Probe {
+  assignment_version : Int32
+  capabilities : Array[String]
   environment_protocol : Int32
   os_release : String
   architecture : String

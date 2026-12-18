@@ -11,8 +11,11 @@ async test "original openseek Tools SDK workflow parses without rewriting" {
     "self-hosted", "linux", "x64", "ubuntu-24.04",
   ])
   assert_true(workflow.jobs[0].contents_read)
-  assert_eq(workflow.jobs[0].steps[0].uses, Some("actions/checkout@v5"))
-  assert_true(workflow.jobs[0].steps[0].remote)
+  assert_true(
+    workflow.jobs[0].steps[0].kind is Action(a) &&
+    a.reference.render() == "actions/checkout@v5",
+  )
+  assert_true(workflow.jobs[0].steps[0].kind is Action(_))
   assert_eq(workflow.jobs[0].steps.length(), 8)
   let trigger = triggers(source)
   for

@@ -37,7 +37,8 @@ else if(command==='run') {
   } else {
     assert.ok(args.includes('ContainerUser'));assert.ok(args.includes('cmd.exe'));
     assert.equal(state.runs,1,'unprivileged probe ran before volume initialization');
-    assert.match(args.at(-1),/mkdir.*echo ready.*type.*rmdir/);
+    assert.match(args.at(-1),/mkdir.*echo ready.*type.*rmdir.*--probe-environment/);
+    console.log(JSON.stringify({environment_protocol:1,os_release:'',architecture:'x64',assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports']}));
   }
   const stage=initializing?(state.runs===0?'initialize':'prepare'):'probe';
   state.runs++;const failed=${JSON.stringify(failureStage)}===stage;

@@ -117,6 +117,11 @@ async test "macOS ASG routes only matching Mac jobs and consumes each isolated w
     assert_eq(c.sync_provider(token, sync).queued_jobs, 1)
     let next = {
       ..claim,
+      assignment_version: 20,
+      capabilities: [
+        "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+        "secrets", "reports", "containers",
+      ],
       request_id: "2".repeat(32),
       attempt_token: "5".repeat(64),
     }

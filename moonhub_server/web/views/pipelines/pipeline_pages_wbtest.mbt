@@ -137,6 +137,11 @@ async test "pipeline polling uses browser authorization cursors and final log co
             environments: None,
             version: 1,
             runner_os: None,
+            assignment_version: 20,
+            capabilities: [
+              "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+              "secrets", "reports", "containers",
+            ],
             request_id: "c".repeat(32),
             attempt_token: token,
           })

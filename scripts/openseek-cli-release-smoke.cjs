@@ -72,7 +72,7 @@ async function main(source, image) {
   async function claim(provider) {
     const token = randomBytes(32).toString('hex');
     const response = await request('/-/runner-api/v1/claims', {
-      token: provider, body: { version: 1, request_id: randomBytes(16).toString('hex'), attempt_token: token },
+      token: provider, body: { version: 1, assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: token },
     });
     return { assignment: (await response.json()).assignment, token };
   }

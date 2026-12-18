@@ -47,10 +47,8 @@ test "secret expressions reject concatenation indexing functions and reserved na
       _ => fail("accepted invalid secret expression")
     }
   }
-  let legacy : Step = @json.from_json(
-    @json.parse(
-      "{\"id\":\"one\",\"name\":\"one\",\"run\":\"true\",\"uses\":null,\"shell\":null,\"working_directory\":\".\",\"env\":{},\"timeout_minutes\":null}",
-    ),
+  assert_true(
+    (Some((@json.from_json({ "run": "true" }) : Step)) catch { _ => None })
+    is None,
   )
-  assert_true(legacy.secret_env.is_empty())
 }

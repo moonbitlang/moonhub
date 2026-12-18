@@ -16,6 +16,11 @@ fn claim_request(
     environments: None,
     runner_os: None,
     version: 1,
+    assignment_version: 20,
+    capabilities: [
+      "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+      "secrets", "reports", "containers",
+    ],
     request_id: id.repeat(32),
     attempt_token: secret,
   }
@@ -115,6 +120,11 @@ async fn claim_dag_attempt(
       environments: None,
       version: 1,
       runner_os: None,
+      assignment_version: 20,
+      capabilities: [
+        "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+        "secrets", "reports", "containers",
+      ],
       request_id: @identity.random_hex(16),
       attempt_token,
     })
@@ -207,6 +217,11 @@ async test "failed DAG dependencies skip all downstream jobs" {
         environments: None,
         version: 1,
         runner_os: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: @identity.random_hex(16),
         attempt_token: build_token,
       })
@@ -230,6 +245,11 @@ async test "failed DAG dependencies skip all downstream jobs" {
         environments: None,
         version: 1,
         runner_os: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: @identity.random_hex(16),
         attempt_token: @identity.random_hex(32),
       })
@@ -1340,9 +1360,9 @@ async test "MoonBit setup assignments and reruns retain the snapshotted toolchai
     let run = create_run(
       pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
     )
-    assert_eq(
-      run.definition.jobs[0].steps[1].moonbit_version,
-      Some("0.10.17+093cb8f9c"),
+    assert_true(
+      run.definition.jobs[0].steps[1].kind is SetupMoonBit(v) &&
+      v.0 == "0.10.17+093cb8f9c",
     )
     ignore(
       @test_support.workflow_commit(
@@ -1352,17 +1372,20 @@ async test "MoonBit setup assignments and reruns retain the snapshotted toolchai
     )
     let coordinator = merge_check_provider(pool)
     let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-    assert_eq(assignment.version, @protocol.report_assignment_version)
+    assert_eq(assignment.version, @protocol.assignment_version)
     assert_eq(assignment.commit_sha, sha)
-    assert_eq(assignment.job.steps[0].uses, "moonhub/checkout@v1")
-    assert_eq(assignment.job.steps[0].moonbit_version, "")
-    assert_eq(assignment.job.steps[1].uses, "moonhub/setup-moonbit@v1")
-    assert_eq(assignment.job.steps[1].moonbit_version, "0.10.17+093cb8f9c")
-    assert_eq(assignment.job.steps[2].moonbit_version, "")
+    assert_true(assignment.job.steps[0].kind is Checkout)
+    assert_true(assignment.job.steps[1].kind is SetupMoonBit(_))
+    assert_true(
+      assignment.job.steps[1].kind is SetupMoonBit(v) &&
+      v.0 == "0.10.17+093cb8f9c",
+    )
     let decoded : @protocol.Assignment = @json.from_json(
       ToJson::to_json(assignment),
     )
-    assert_eq(decoded.job.steps[1].moonbit_version, "0.10.17+093cb8f9c")
+    assert_true(
+      decoded.job.steps[1].kind is SetupMoonBit(v) && v.0 == "0.10.17+093cb8f9c",
+    )
     let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
     ignore(coordinator.runtime.start(id, token, 1))
     ignore(coordinator.runtime.complete(id, token, completion()))
@@ -1374,8 +1397,10 @@ async test "MoonBit setup assignments and reruns retain the snapshotted toolchai
       ToJson::to_json(run.definition),
     )
     let (again, _) = claim_dag_attempt(coordinator, provider_secret)
-    assert_eq(again.version, @protocol.report_assignment_version)
-    assert_eq(again.job.steps[1].moonbit_version, "0.10.17+093cb8f9c")
+    assert_eq(again.version, @protocol.assignment_version)
+    assert_true(
+      again.job.steps[1].kind is SetupMoonBit(v) && v.0 == "0.10.17+093cb8f9c",
+    )
   })
 }
 
@@ -1393,7 +1418,7 @@ async test "action assignments preserve templates and allow cleanup after failur
       let assignment = coordinator.runtime
         .claim(provider_secret, claim_request())
         .unwrap()
-      assert_eq(assignment.version, @protocol.report_assignment_version)
+      assert_eq(assignment.version, @protocol.assignment_version)
       assert_eq(assignment.job.steps[1].templates.get("if"), Some("always()"))
       let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
       ignore(
@@ -1501,10 +1526,10 @@ async test "new run-only workflows receive action runtime assignments" {
       let assignment = coordinator.runtime
         .claim(provider_secret, claim_request())
         .unwrap()
-      assert_eq(assignment.version, @protocol.report_assignment_version)
+      assert_eq(assignment.version, @protocol.assignment_version)
       assert_true(
         assignment.job.steps.all(step => {
-          !step.remote && step.templates.is_empty()
+          !(step.kind is Action(_)) && step.templates.is_empty()
         }),
       )
     },
@@ -1704,5 +1729,38 @@ async test "PostgreSQL runner demand and idle lease checks bypass the write lock
         })
       })
     })
+  })
+}
+
+///|
+async test "V20 claim refuses legacy versions and insufficient capabilities before leasing" {
+  with_protocol_fixture((coordinator, _, _, _, _, _) => {
+    let request = claim_request()
+    for version in [1, 19, 21] {
+      try
+        ignore(
+          coordinator.runtime.claim(provider_secret, {
+            ..request,
+            assignment_version: version,
+          }),
+        )
+      catch {
+        @domain.BadRequest(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("accepted incompatible assignment version")
+      }
+    }
+    assert_true(
+      coordinator.runtime.claim(provider_secret, {
+        ..request,
+        capabilities: ["scripts"],
+      })
+      is None,
+    )
+    assert_true(
+      coordinator.runtime.claim(provider_secret, request)
+      is Some({ version: 20, .. }),
+    )
   })
 }

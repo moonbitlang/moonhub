@@ -60,9 +60,16 @@ async function execute(index) {
     assert.equal(assignment.job.id,'desktop-package-windows');
     assert.equal(assignment.job.steps.length,job.steps.length);
     for(const [i,step] of job.steps.entries()) {
-      assert.equal(assignment.job.steps[i].uses,step.uses || '');
-      assert.equal(assignment.job.steps[i].run,step.run || '');
-      if(step.run)assert.equal(assignment.job.steps[i].shell,'pwsh');
+      const [kind, payload] = assignment.job.steps[i].kind;
+      if (step.run) {
+        assert.equal(kind, 'Run');
+        assert.equal(payload.run, step.run);
+        assert.equal(payload.shell, 'pwsh');
+      } else {
+        assert.equal(kind, 'Action');
+        const { repository, path, revision } = payload.reference;
+        assert.equal(repository + (path ? '/' + path : '') + '@' + revision, step.uses);
+      }
     }
   } else assert.equal(assignment.job.id,'verify');
   const suffix=randomBytes(8).toString('hex'),name='moonhub-desktop-ci-'+suffix;

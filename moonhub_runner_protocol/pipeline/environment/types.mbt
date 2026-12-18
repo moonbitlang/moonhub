@@ -12,6 +12,8 @@ pub(all) struct Profile {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct Probe {
+  assignment_version : Int32
+  capabilities : Array[String]
   environment_protocol : Int32
   os_release : String
   architecture : String

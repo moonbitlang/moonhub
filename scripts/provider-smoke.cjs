@@ -32,6 +32,7 @@ const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 const save = () => { fs.writeFileSync(file + '.tmp', JSON.stringify(state)); fs.renameSync(file + '.tmp', file); };
 state.calls.push(args); save();
 (async () => {
+  if(args.includes('--probe-environment')) { console.log(JSON.stringify({assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'],environment_protocol:1,os_release:'',architecture:'x64'})); return; }
   if (args[0] === 'info' || args[0] === 'image') return;
   if (args[0] === 'ps') {
     assert.ok(args.includes('name=^moonhub-pipeline-'));
@@ -106,10 +107,10 @@ state.calls.push(args); save();
       const now = Date.now();
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ version: 1, assignment: claims === 1 ? {
-        version: 1, attempt_id: attemptId, run_id: '1', job_id: '1', repository: 'alice/demo',
+        version:20, attempt_id: attemptId, run_id: '1', job_id: '1', repository: 'alice/demo',
         commit_sha: 'a'.repeat(40), lease_until_ms: String(now + 60000), server_time_ms: String(now), state: 'leased',
-        job: { id: 'build', name: 'Build', runs_on: ['self-hosted', 'linux'], timeout_minutes: 1,
-          steps: [{ id: 'check', name: 'Check', run: 'true', shell: 'bash', working_directory: '.', env: {}, timeout_minutes: 0 }],
+        job: { api_permissions:0,id_token_write:false,contents_read:true,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false,  id: 'build', name: 'Build', runs_on: ['self-hosted', 'linux'], timeout_minutes: 1,
+          steps: [{ id: 'check', name: 'Check', kind:['Run',{run:'true',shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{}, env: {}, timeout_minutes: 0 }],
         },
       } : null }));
     } catch (error) { failure = error; res.writeHead(500); res.end('{}'); }

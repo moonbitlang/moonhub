@@ -109,7 +109,7 @@ async function main() {
   async function log(attempt, text, step_id = 'check') { await api(attempt.endpoint + '/logs', attempt.token, { sequence: String(++attempt.sequence), step_id, stream: 'stdout', text }); }
   for (const provider of providers) {
     const token = randomBytes(32).toString('hex');
-    const { assignment } = await api('/claims', provider, { request_id: randomBytes(16).toString('hex'), attempt_token: token });
+    const { assignment } = await api('/claims', provider, { assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: token });
     assert.ok(assignment);
     const attempt = { token, endpoint: '/attempts/' + assignment.attempt_id, sequence: 0, execution: randomBytes(16).toString('hex') };
     await api(attempt.endpoint + '/start', token, { execution_id: attempt.execution });
@@ -336,7 +336,7 @@ async function main() {
   const matrixRoute = await dispatch(matrixPage);
   async function claim(provider) {
     const token = randomBytes(32).toString('hex');
-    const {assignment} = await api('/claims', provider, {request_id:randomBytes(16).toString('hex'),attempt_token:token});
+    const {assignment} = await api('/claims', provider, {assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id:randomBytes(16).toString('hex'),attempt_token:token});
     assert.ok(assignment);
     const attempt = {token,endpoint:'/attempts/'+assignment.attempt_id,sequence:0,job:assignment.job_id};
     await api(attempt.endpoint+'/start', token, {execution_id:randomBytes(16).toString('hex')});

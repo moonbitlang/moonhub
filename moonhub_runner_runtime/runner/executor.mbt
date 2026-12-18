@@ -18,16 +18,7 @@ async fn validate_assignment(
   ) catch {
     _ => raise InvalidConfiguration("invalid assignment")
   }
-  guard [
-      @protocol.version, @protocol.action_assignment_version, @protocol.toolchain_assignment_version,
-      @protocol.secret_assignment_version, @protocol.remote_assignment_version, @protocol.scheduling_assignment_version,
-      @protocol.dataflow_assignment_version, @protocol.dispatch_assignment_version,
-      @protocol.variable_assignment_version, @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(assignment.version) &&
+  guard assignment.version == @protocol.assignment_version &&
     assignment.state == "leased" &&
     (
       @platform.job_os(assignment.job.runs_on) == @platform.os() ||
@@ -43,56 +34,19 @@ async fn validate_assignment(
       id_token_write=assignment.job.id_token_write,
       api_permissions=assignment.job.api_permissions,
     )
-    is Some(_) &&
-    assignment.job.api_permissions <=
-    (if assignment.version >= @protocol.job_api_assignment_version {
-      31
-    } else {
-      7
-    }) &&
-    (
-      assignment.job.api_permissions == 0 ||
-      [
-        @protocol.release_assignment_version, @protocol.profile_assignment_version,
-        @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-        @protocol.container_assignment_version, @protocol.source_assignment_version,
-        @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-      ].contains(assignment.version)
+    is Some(permissions) &&
+    permissions.supported_by(
+      @protocol.capabilities(containers=options.mode == LinuxCI),
+      actions=assignment.job.actions_runtime,
+      moonbit=assignment.job.steps.any(step => step.kind is SetupMoonBit(_)),
+      secrets=assignment.job.steps.any(step => !step.secret_env.is_empty()),
+      dependencies=assignment.job.context.dependency_access == Some("true"),
+      containers=assignment.job.context.container_plan is Some(_),
+      reports=assignment.job.reports,
     ) else {
     raise InvalidConfiguration(
-      "job API permissions require assignment version 12",
+      "invalid permissions or unavailable assignment capabilities",
     )
-  }
-  guard [
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(assignment.version) ||
-    (assignment.version == @protocol.profile_assignment_version) ==
-    (assignment.environment is Some(_)) else {
-    raise InvalidConfiguration(
-      "assignment version does not match its pinned environment",
-    )
-  }
-  guard !assignment.job.id_token_write ||
-    [
-      @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(assignment.version) else {
-    raise InvalidConfiguration("OIDC permissions require assignment version 10")
-  }
-  guard !assignment.job.runs_on.contains("windows-2025") ||
-    [
-      @protocol.environment_assignment_version, @protocol.release_assignment_version,
-      @protocol.profile_assignment_version, @protocol.compatibility_assignment_version,
-      @protocol.run_attempt_assignment_version, @protocol.container_assignment_version,
-      @protocol.source_assignment_version, @protocol.job_api_assignment_version,
-      @protocol.report_assignment_version,
-    ].contains(assignment.version) else {
-    raise InvalidConfiguration("Windows 2025 requires assignment version 11")
   }
   guard assignment.job.timeout_minutes >= 1 &&
     assignment.job.timeout_minutes <= 360 &&
@@ -101,20 +55,16 @@ async fn validate_assignment(
     raise InvalidConfiguration("invalid job timeout or heartbeat interval")
   }
   if assignment.job.context.container_plan is Some(plan) {
-    guard assignment.version >= @protocol.container_assignment_version &&
+    guard assignment.job.actions_runtime &&
       options.mode == LinuxCI &&
       @platform.os() == "linux" else {
       raise InvalidConfiguration(
-        "workflow containers require assignment v16 and explicit isolated Linux CI mode",
+        "workflow containers require explicit isolated Linux CI mode",
       )
     }
     let encoded = ToJson::to_json(plan).stringify()
     guard @utf8.encode(encoded).length() <= 65536 else {
       raise InvalidConfiguration("container plan exceeds 64 KiB")
-    }
-  } else {
-    guard assignment.version != @protocol.container_assignment_version else {
-      raise InvalidConfiguration("container assignment omitted its plan")
     }
   }
   guard options.mode != LinuxCI || @platform.os() == "linux" else {
@@ -175,29 +125,6 @@ async fn validate_assignment(
   guard @fs.kind(launcher) is Regular && @fs.can_execute(launcher) else {
     raise InvalidConfiguration("step launcher is not executable")
   }
-  guard (assignment.job.matrix.is_empty() && assignment.job.strategy.is_empty()) ||
-    [
-      @protocol.scheduling_assignment_version, @protocol.dataflow_assignment_version,
-      @protocol.dispatch_assignment_version, @protocol.variable_assignment_version,
-      @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(assignment.version) else {
-    raise InvalidConfiguration("matrix contexts require assignment version 6")
-  }
-  guard (assignment.job.outputs.is_empty() && assignment.job.needs.is_empty()) ||
-    [
-      @protocol.dataflow_assignment_version, @protocol.dispatch_assignment_version,
-      @protocol.variable_assignment_version, @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(assignment.version) else {
-    raise InvalidConfiguration("job dataflow requires assignment version 7")
-  }
   guard assignment.job.outputs.length() <= 100 &&
     assignment.job.needs.length() <= 16 &&
     @utf8.encode(ToJson::to_json(assignment.job.outputs).stringify()).length() <=
@@ -205,20 +132,6 @@ async fn validate_assignment(
     @utf8.encode(ToJson::to_json(assignment.job.needs).stringify()).length() <=
     270336 else {
     raise InvalidConfiguration("job dataflow exceeds limits")
-  }
-  guard (
-      assignment.job.dispatch_inputs.is_empty() &&
-      assignment.job.event.is_empty()
-    ) ||
-    [
-      @protocol.dispatch_assignment_version, @protocol.variable_assignment_version,
-      @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(assignment.version) else {
-    raise InvalidConfiguration("dispatch context requires assignment version 8")
   }
   guard assignment.job.dispatch_inputs.length() <= 25 &&
     assignment.job.dispatch_inputs
@@ -236,18 +149,6 @@ async fn validate_assignment(
     @utf8.encode(ToJson::to_json(assignment.job.event).stringify()).length() <=
     196608 else {
     raise InvalidConfiguration("dispatch context exceeds limits")
-  }
-  guard assignment.job.variables.is_empty() ||
-    [
-      @protocol.variable_assignment_version, @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(assignment.version) else {
-    raise InvalidConfiguration(
-      "repository variables require assignment version 9",
-    )
   }
   guard assignment.job.variables.length() <= 500 &&
     @utf8.encode(ToJson::to_json(assignment.job.variables).stringify()).length() <=
@@ -274,107 +175,52 @@ async fn validate_assignment(
   let ids : Map[String, Bool] = Map([])
   let mut checkouts = 0
   for step in assignment.job.steps {
-    if !step.remote &&
-      ["actions/checkout@v4", "moonhub/checkout@v1"].contains(step.uses) {
-      checkouts += 1
-    }
-    if step.remote {
-      guard @protocol.action_runtime_version(assignment.version) else {
-        raise InvalidConfiguration(
-          "remote actions require assignment version 5",
-        )
-      }
-      ignore(
-        @actions.parse_reference(step.uses) catch {
-          @actions.InvalidAction(_) =>
-            raise InvalidConfiguration("invalid remote action reference")
-        },
-      )
-    }
-    guard step.inputs.length() <= 100 &&
-      !step.id.is_empty() &&
+    guard !step.id.is_empty() &&
       !ids.contains(step.id) &&
-      (
-        ["", "sh", "bash"].contains(step.shell) ||
-        (@platform.windows() && step.shell == "pwsh") ||
-        (
-          [
-            @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-            @protocol.container_assignment_version, @protocol.source_assignment_version,
-            @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-          ].contains(assignment.version) &&
-          ["pwsh", "cmd"].contains(step.shell)
-        )
-      ) &&
-      !step.run.contains("\u{0000}") &&
-      (
-        !step.run.contains("${{") ||
-        (
-          @protocol.action_runtime_version(assignment.version) &&
-          step.templates.get("run") == Some(step.run)
-        )
-      ) &&
-      (if step.uses.is_empty() {
-        !step.run.trim().is_empty() &&
-        step.moonbit_version.is_empty() &&
-        step.inputs.is_empty()
-      } else if step.remote {
-        step.run.is_empty() &&
-        step.shell.is_empty() &&
-        step.working_directory == "." &&
-        step.moonbit_version.is_empty() &&
-        step.inputs
-        .iter()
-        .all(entry => {
-          @actions.valid_input_name(entry.0) &&
-          !entry.1.contains("\u{0000}") &&
-          @utf8.encode(entry.1).length() <= 65536
-        })
-      } else {
-        step.inputs.is_empty() &&
-        step.run.is_empty() &&
-        step.shell.is_empty() &&
-        step.working_directory == "." &&
-        step.env.is_empty() &&
-        step.secret_env.is_empty() &&
-        (if step.uses == "moonhub/setup-moonbit@v1" {
-          [
-            @protocol.toolchain_assignment_version, @protocol.secret_assignment_version,
-            @protocol.remote_assignment_version, @protocol.scheduling_assignment_version,
-            @protocol.dataflow_assignment_version, @protocol.dispatch_assignment_version,
-            @protocol.variable_assignment_version, @protocol.oidc_assignment_version,
-            @protocol.environment_assignment_version, @protocol.release_assignment_version,
-            @protocol.profile_assignment_version, @protocol.compatibility_assignment_version,
-            @protocol.run_attempt_assignment_version, @protocol.container_assignment_version,
-            @protocol.source_assignment_version, @protocol.job_api_assignment_version,
-            @protocol.report_assignment_version,
-          ].contains(assignment.version) &&
-          @protocol.MoonBitVersion::parse(step.moonbit_version) is Some(_)
-        } else {
-          ["actions/checkout@v4", "moonhub/checkout@v1"].contains(step.uses) &&
-          [
-            @protocol.action_assignment_version, @protocol.toolchain_assignment_version,
-            @protocol.secret_assignment_version, @protocol.remote_assignment_version,
-            @protocol.scheduling_assignment_version, @protocol.dataflow_assignment_version,
-            @protocol.dispatch_assignment_version, @protocol.variable_assignment_version,
-            @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-            @protocol.release_assignment_version, @protocol.profile_assignment_version,
-            @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-            @protocol.container_assignment_version, @protocol.source_assignment_version,
-            @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-          ].contains(assignment.version) &&
-          step.moonbit_version.is_empty() &&
-          checkouts == 1
-        })
-      }) &&
       step.timeout_minutes >= 0 &&
-      step.timeout_minutes <= 360 &&
-      @utf8.encode(step.run).length() <= 65536 else {
+      step.timeout_minutes <= 360 else {
       raise InvalidConfiguration("invalid step plan")
     }
-    guard step.templates.is_empty() ||
-      @protocol.action_runtime_version(assignment.version) else {
-      raise InvalidConfiguration("step templates require assignment version 5")
+    match step.kind {
+      Run(script) => {
+        guard ["", "sh", "bash", "pwsh", "cmd"].contains(script.shell) &&
+          !script.run.trim().is_empty() &&
+          !script.run.contains("\u{0000}") &&
+          (
+            !script.run.contains("${{") ||
+            step.templates.get("run") == Some(script.run)
+          ) &&
+          @utf8.encode(script.run).length() <= 65536 else {
+          raise InvalidConfiguration("invalid script")
+        }
+      }
+      Action(action) => {
+        guard assignment.job.actions_runtime &&
+          action.inputs.length() <= 100 &&
+          action.inputs
+          .iter()
+          .all(entry => {
+            @actions.valid_input_name(entry.0) &&
+            !entry.1.contains("\u{0000}") &&
+            @utf8.encode(entry.1).length() <= 65536
+          }) else {
+          raise InvalidConfiguration("invalid action")
+        }
+      }
+      Checkout | SetupMoonBit(_) => {
+        if step.kind is Checkout {
+          checkouts += 1
+        }
+        guard checkouts <= 1 &&
+          step.env.is_empty() &&
+          step.secret_env.is_empty() &&
+          step.templates.is_empty() else {
+          raise InvalidConfiguration("invalid built-in action")
+        }
+      }
+    }
+    guard step.templates.is_empty() || assignment.job.actions_runtime else {
+      raise InvalidConfiguration("step templates require action runtime")
     }
     guard step.templates.length() <= 202 &&
       step.templates
@@ -394,10 +240,10 @@ async fn validate_assignment(
             !step.secret_env.contains(name.to_owned())
           ) ||
           (
-            step.remote &&
+            step.kind is Action(action) &&
             key.strip_prefix("with:") is Some(name) &&
             @actions.valid_input_name(name.to_owned()) &&
-            step.inputs.contains(name.to_owned()) &&
+            action.inputs.contains(name.to_owned()) &&
             !step.secret_env.contains(@actions.input_env(name.to_owned()))
           )
         )
@@ -405,19 +251,6 @@ async fn validate_assignment(
       raise InvalidConfiguration("invalid step template")
     }
     ids[step.id] = true
-    guard step.secret_env.is_empty() ||
-      [
-        @protocol.secret_assignment_version, @protocol.remote_assignment_version,
-        @protocol.scheduling_assignment_version, @protocol.dataflow_assignment_version,
-        @protocol.dispatch_assignment_version, @protocol.variable_assignment_version,
-        @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-        @protocol.release_assignment_version, @protocol.profile_assignment_version,
-        @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-        @protocol.container_assignment_version, @protocol.source_assignment_version,
-        @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-      ].contains(assignment.version) else {
-      raise InvalidConfiguration("secret steps require assignment version 4")
-    }
     guard step.env_overrides.length() <= 100 &&
       step.env_overrides.all(name => valid_secret_env_name(name)) &&
       step.env.length() + step.secret_env.length() <= 300 else {
@@ -428,7 +261,7 @@ async fn validate_assignment(
         (
           valid_secret_env_name(name) ||
           (
-            step.remote &&
+            step.kind is Action(_) &&
             name.strip_prefix("INPUT_") is Some(input) &&
             @actions.valid_input_name(input.to_owned())
           )
@@ -513,12 +346,16 @@ async fn Runtime::step_state(
 ///|
 async fn Runtime::execute_script(
   self : Runtime,
-  step : @protocol.StepPlan,
+  step_id : String,
+  step_env : Map[String, String],
   script : String,
   timeout_ms : Int32,
+  shell~ : String = if @platform.windows() { "pwsh" } else { "bash" },
+  directory~ : String = ".",
+  inherit_moon~ : Bool = true,
   secrets~ : Map[String, String] = Map([]),
 ) -> Int32 {
-  let cwd = step_directory(self.options.workspace, step.working_directory)
+  let cwd = step_directory(self.options.workspace, directory)
   let env = @platform.environment()
   let job_env : Map[String, String] = {
     "PATH": "/opt/moon/bin:/usr/local/bin:/usr/bin:/bin",
@@ -553,13 +390,13 @@ async fn Runtime::execute_script(
   for key, value in job_env {
     env[if @platform.windows() { key.to_upper() } else { key }] = value
   }
-  for key, value in step.env {
+  for key, value in step_env {
     env[if @platform.windows() { key.to_upper() } else { key }] = value
   }
   for key, value in secrets {
     env[if @platform.windows() { key.to_upper() } else { key }] = value
   }
-  if !self.moon_home.is_empty() && step.uses.is_empty() {
+  if !self.moon_home.is_empty() && inherit_moon {
     env["MOON_HOME"] = self.moon_home
     env["PATH"] = self.moon_home +
       (if @platform.windows() { "/bin;" } else { "/bin:" }) +
@@ -571,8 +408,7 @@ async fn Runtime::execute_script(
   if self.assignment.job.context.run_number is Some(value) {
     env["GITHUB_RUN_NUMBER"] = value
   }
-  let script = if @platform.windows() &&
-    (step.shell.is_empty() || step.shell == "pwsh") {
+  let script = if @platform.windows() && (shell.is_empty() || shell == "pwsh") {
     let filename = script + ".ps1"
     @fs.write_file(
       filename,
@@ -611,11 +447,11 @@ async fn Runtime::execute_script(
           group,
           self.options.launcher,
           if @platform.windows() {
-            [step.shell, script, "--wait-for-agent"]
+            [shell, script, "--wait-for-agent"]
           } else if self.options.mode == LinuxCI {
-            [step.shell, script, "--linux-ci"]
+            [shell, script, "--linux-ci"]
           } else {
-            [step.shell, script]
+            [shell, script]
           },
           inherit_env=false,
           extra_env=env,
@@ -659,19 +495,19 @@ async fn Runtime::execute_script(
         let stdout = group.spawn(() => {
           if @platform.windows() {
             @async.protect_from_cancel(() => {
-              self.stream_log(out, step.id, "stdout", drain_until)
+              self.stream_log(out, step_id, "stdout", drain_until)
             })
           } else {
-            self.stream_log(out, step.id, "stdout", drain_until)
+            self.stream_log(out, step_id, "stdout", drain_until)
           }
         })
         let stderr = group.spawn(() => {
           if @platform.windows() {
             @async.protect_from_cancel(() => {
-              self.stream_log(err, step.id, "stderr", drain_until)
+              self.stream_log(err, step_id, "stderr", drain_until)
             })
           } else {
-            self.stream_log(err, step.id, "stderr", drain_until)
+            self.stream_log(err, step_id, "stderr", drain_until)
           }
         })
         let code = process.wait()
@@ -699,9 +535,8 @@ async fn Runtime::execute_steps(
     self.check_live()
     let script = "\{scratch}/step-\{index}.sh"
     if failed &&
-      @protocol.action_runtime_version(self.assignment.version) &&
-      !step.remote &&
-      !step.uses.is_empty() {
+      self.assignment.job.actions_runtime &&
+      step.kind is (Checkout | SetupMoonBit(_)) {
       self.step_state(index, "skipped", 0)
       continue
     }
@@ -714,7 +549,7 @@ async fn Runtime::execute_steps(
       } else {
         remaining
       }
-      if step.uses == "moonhub/setup-moonbit@v1" {
+      if step.kind is SetupMoonBit(_) {
         @async.with_timeout(
           Int64::min(timeout, 2147483647L).to_int(),
           () => {
@@ -728,7 +563,7 @@ async fn Runtime::execute_steps(
           },
           error=Stopped("timed_out"),
         )
-      } else if !step.remote && !step.uses.is_empty() {
+      } else if step.kind is Checkout {
         guard self.assignment.job.contents_read else {
           raise InvalidConfiguration("job permissions deny contents access")
         }
@@ -785,7 +620,7 @@ async fn Runtime::execute_steps(
         }
         let script_timeout = timeout - (monotonic_ms() - fetching_started)
         guard script_timeout > 0L else { raise Stopped("timed_out") }
-        if @protocol.action_runtime_version(self.assignment.version) {
+        if self.assignment.job.actions_runtime {
           let (code, was_skipped) = self.execute_action_step(
             step,
             index,
@@ -797,14 +632,20 @@ async fn Runtime::execute_steps(
           skipped = was_skipped
           code
         } else {
+          guard step.kind is Run(script_step) else {
+            raise InvalidConfiguration("missing script")
+          }
           @fs.write_file(
             script,
-            step.run,
+            script_step.run,
             create_mode=CreateNew,
             permission=0o600,
           )
           self.execute_script(
-            step,
+            step.id,
+            step.env,
+            shell=script_step.shell,
+            directory=script_step.working_directory,
             script,
             Int64::min(script_timeout, 2147483647L).to_int(),
             secrets~,
@@ -818,11 +659,11 @@ async fn Runtime::execute_steps(
         self.upload(
           step.id,
           "stderr",
-          if step.uses == "moonhub/setup-moonbit@v1" {
+          if step.kind is SetupMoonBit(_) {
             "runner: MoonBit setup failed\n"
-          } else if step.remote {
+          } else if step.kind is Action(_) {
             "runner: GitHub action execution failed\n"
-          } else if step.uses.is_empty() {
+          } else if step.kind is Run(_) {
             "runner: could not prepare or start step\n"
           } else {
             "runner: source checkout failed\n"
@@ -841,12 +682,12 @@ async fn Runtime::execute_steps(
     self.step_state(index, state, code)
     if code != 0 {
       failed = true
-      if !@protocol.action_runtime_version(self.assignment.version) {
+      if !self.assignment.job.actions_runtime {
         return "failure"
       }
     }
   }
-  if @protocol.action_runtime_version(self.assignment.version) &&
+  if self.assignment.job.actions_runtime &&
     self.execute_action_posts(scratch, failed) != 0 {
     failed = true
   }
@@ -995,7 +836,7 @@ async fn execute_assignment(
     _ => ()
   })
   let root = options.workspace
-  let options = if @protocol.action_runtime_version(assignment.version) {
+  let options = if assignment.job.actions_runtime {
     @fs.mkdir(root + "/repository", permission=0o700)
     { ..options, workspace: root + "/repository", }
   } else {
@@ -1067,13 +908,11 @@ async fn execute_assignment(
       @async.any([
         () => {
           let implicit_checkout = assignment.job.contents_read &&
-            !assignment.job.steps.any(step => {
-              @protocol.is_explicit_checkout(step.uses, step.remote)
-            })
+            !assignment.job.steps.any(step => step.kind.is_checkout())
           if implicit_checkout &&
             (implicit_source is Some(_) || source is Some(_)) {
             try {
-              if @protocol.action_runtime_version(assignment.version) &&
+              if assignment.job.actions_runtime &&
                 implicit_source is Some(fetch) {
                 let archive = scratch + "/source.tar.gz"
                 @async.with_timeout(30000, () => fetch(archive))
@@ -1168,30 +1007,8 @@ async fn execute_assignment(
       outputs: runtime.job_outputs,
     }
     let body = ToJson::to_json(request)
-    if ![
-        @protocol.dataflow_assignment_version, @protocol.dispatch_assignment_version,
-        @protocol.variable_assignment_version, @protocol.oidc_assignment_version,
-        @protocol.environment_assignment_version, @protocol.release_assignment_version,
-        @protocol.profile_assignment_version, @protocol.compatibility_assignment_version,
-        @protocol.run_attempt_assignment_version, @protocol.container_assignment_version,
-        @protocol.source_assignment_version, @protocol.job_api_assignment_version,
-        @protocol.report_assignment_version,
-      ].contains(assignment.version) &&
-      body is Object(fields) {
-      // Older coordinators validate the original completion field set.
-      ignore(fields.remove("outputs"))
-    }
     let state = Some(runtime.request("complete", body)) catch {
-      Rejected(400) if [
-          @protocol.dataflow_assignment_version, @protocol.dispatch_assignment_version,
-          @protocol.variable_assignment_version, @protocol.oidc_assignment_version,
-          @protocol.environment_assignment_version, @protocol.release_assignment_version,
-          @protocol.profile_assignment_version, @protocol.compatibility_assignment_version,
-          @protocol.run_attempt_assignment_version, @protocol.container_assignment_version,
-          @protocol.source_assignment_version, @protocol.job_api_assignment_version,
-          @protocol.report_assignment_version,
-        ].contains(assignment.version) &&
-        !runtime.job_outputs.is_empty() => {
+      Rejected(400) if !runtime.job_outputs.is_empty() => {
         // A definitive rejection did not commit the original completion. The
         // shared run output budget is unknown to the runner, so terminate as
         // failure without outputs instead of leaving an executed attempt live.

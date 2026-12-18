@@ -44,6 +44,11 @@ async test "real runner obtains step secrets through HTTP and stores only masked
           environments: None,
           version: 1,
           runner_os: None,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: @identity.random_hex(16),
           attempt_token: token,
         })

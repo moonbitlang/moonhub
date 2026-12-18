@@ -12,8 +12,26 @@ impl ToJson for ActionContainer with fn to_json(self) {
 
 ///|
 #derive(ToJson)
+priv struct NodeStep {
+  id : String
+  env : Map[String, String]
+  env_overrides : Array[String]
+  secret_env : Map[String, String]
+  templates : Map[String, String]
+}
+
+///|
+#derive(ToJson)
+priv enum NodePhase {
+  Run(NodeStep, @protocol.ScriptStep)
+  Action(NodeStep, @protocol.ActionStep)
+  Post
+}
+
+///|
+#derive(ToJson)
 priv struct ActionConfig {
-  phase : String?
+  phase : NodePhase
   node20 : String
   reports_enabled : Bool
   api_permissions : Int32
@@ -41,7 +59,6 @@ priv struct ActionConfig {
   job_id : String
   failure : Bool
   result_file : String
-  step : @protocol.StepPlan?
   context : @protocol.ExecutionContext
 }
 
@@ -50,21 +67,15 @@ fn Runtime::action_config(
   self : Runtime,
   failed : Bool,
   result_file : String,
-  step : @protocol.StepPlan?,
+  phase : NodePhase,
 ) -> ActionConfig {
   let context = self.assignment.job.context
   {
-    phase: if step is None {
-      Some("post")
-    } else {
-      None
-    },
+    phase,
     node20: self.action_node20,
-    reports_enabled: self.assignment.version >=
-    @protocol.report_assignment_version,
+    reports_enabled: self.assignment.job.reports,
     api_permissions: self.assignment.job.api_permissions,
     container_isolation: self.options.mode == LinuxCI &&
-    self.assignment.version >= @protocol.container_assignment_version &&
     self.assignment.job.context.container_plan is Some(_),
     container_id: self.execution_id,
     container_plan: ActionContainer(context.container_plan),
@@ -77,30 +88,9 @@ fn Runtime::action_config(
     strategy: self.assignment.job.strategy,
     needs: self.assignment.job.needs,
     job_outputs: self.assignment.job.outputs,
-    variables_context: [
-      @protocol.variable_assignment_version, @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(self.assignment.version) &&
-    (
-      self.assignment.version < @protocol.run_attempt_assignment_version ||
-      context.variables_context == Some("true")
-    ),
+    variables_context: context.variables_context == Some("true"),
     variables: self.assignment.job.variables,
-    dispatch_context: [
-      @protocol.dispatch_assignment_version, @protocol.variable_assignment_version,
-      @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(self.assignment.version) &&
-    (
-      self.assignment.version < @protocol.run_attempt_assignment_version ||
-      context.dispatch_context == Some("true")
-    ),
+    dispatch_context: context.dispatch_context == Some("true"),
     dispatch_inputs: self.assignment.job.dispatch_inputs,
     event: self.assignment.job.event,
     sha: self.assignment.commit_sha,
@@ -110,7 +100,6 @@ fn Runtime::action_config(
     job_id: self.assignment.job.id,
     failure: failed,
     result_file,
-    step,
     context: self.assignment.job.context,
   }
 }
@@ -125,10 +114,23 @@ async fn Runtime::execute_action_step(
   secrets : Map[String, String],
   failed : Bool,
 ) -> (Int32, Bool) {
+  let common : NodeStep = {
+    id: step.id,
+    env: step.env,
+    env_overrides: step.env_overrides,
+    secret_env: step.secret_env,
+    templates: step.templates,
+  }
+  let phase : NodePhase = match step.kind {
+    Run(script) => Run(common, script)
+    Action(action) => Action(common, action)
+    Checkout | SetupMoonBit(_) =>
+      raise InvalidConfiguration("built-in step cannot run under Node")
+  }
   let config = self.action_config(
     failed,
     scratch + "/result-\{index}.json",
-    Some(step),
+    phase,
   )
   let filename = scratch + "/action-\{index}.json"
   @fs.write_file(
@@ -137,9 +139,8 @@ async fn Runtime::execute_action_step(
     create_mode=CreateNew,
     permission=0o600,
   )
-  let code = self.execute_action_runtime(step, filename, timeout, secrets)
-  let result = if code == 0 ||
-    self.assignment.version >= @protocol.report_assignment_version {
+  let code = self.execute_action_runtime(phase, filename, timeout, secrets)
+  let result = if code == 0 || self.assignment.job.reports {
     self.read_action_result(config.result_file, post=false)
   } else {
     None
@@ -150,11 +151,10 @@ async fn Runtime::execute_action_step(
 ///|
 async fn Runtime::execute_action_runtime(
   self : Runtime,
-  step : @protocol.StepPlan,
+  phase : NodePhase,
   filename : String,
   timeout : Int32,
   secrets : Map[String, String],
-  post~ : Bool = false,
 ) -> Int32 {
   let script = filename + ".sh"
   @fs.write_file(
@@ -171,8 +171,15 @@ async fn Runtime::execute_action_runtime(
     create_mode=CreateNew,
     permission=0o600,
   )
-  let env = step.env.copy()
-  if self.artifacts is Some(fetch) && step.remote {
+  let (step_id, env) = match phase {
+    Run(step, _) | Action(step, _) => (step.id, step.env.copy())
+    Post => ("", Map([]))
+  }
+  if self.artifacts is Some(fetch) &&
+    (
+      phase is Action(_, _) ||
+      (phase is Post && self.assignment.job.steps.any(s => s.kind is Action(_)))
+    ) {
     let grant = @async.with_timeout(Int32::min(timeout, 10000), () => {
       fetch({
         version: 1,
@@ -210,11 +217,7 @@ async fn Runtime::execute_action_runtime(
     env["MOONHUB_ACTION_OIDC_TOKEN"] = grant.token
     env["MOONHUB_ACTION_OIDC_URL"] = grant.request_url
   }
-  if self.assignment.version >= @protocol.source_assignment_version &&
-    (
-      self.assignment.version < @protocol.report_assignment_version ||
-      self.assignment.job.context.dependency_access == Some("true")
-    ) {
+  if self.assignment.job.context.dependency_access == Some("true") {
     guard self.dependencies is Some(fetch) else {
       raise InvalidConfiguration("dependency service unavailable")
     }
@@ -230,8 +233,7 @@ async fn Runtime::execute_action_runtime(
     env["MOONHUB_ACTION_DEPENDENCY_URL"] = self.options.server +
       "/-/runner-api/v1/dependencies"
   }
-  if !post &&
-    step.remote &&
+  if phase is Action(_, _) &&
     self.assignment.job.contents_read &&
     self.source_runtime is Some(fetch) {
     let grant = Some(
@@ -243,9 +245,7 @@ async fn Runtime::execute_action_runtime(
       err => {
         if err is Rejected(401 | 409) {
           self.upload(
-            step.id,
-            "stderr",
-            "runner: Git source execution is no longer authorized\n",
+            step_id, "stderr", "runner: Git source execution is no longer authorized\n",
           )
           raise Stopped("lost")
         }
@@ -294,22 +294,7 @@ async fn Runtime::execute_action_runtime(
   env["MOONHUB_ACTION_PLAN"] = filename
   env["MOONHUB_ACTION_STATE"] = self.action_temp + "/state.json"
   env["MOONHUB_ACTION_STATE_KEY"] = self.action_state_key
-  self.execute_script(
-    {
-      ..step,
-      uses: "",
-      shell: if @platform.windows() {
-        "pwsh"
-      } else {
-        "bash"
-      },
-      working_directory: ".",
-      env,
-    },
-    script,
-    timeout,
-    secrets~,
-  )
+  self.execute_script(step_id, env, script, timeout, secrets~)
 }
 
 ///|
@@ -320,7 +305,7 @@ async fn Runtime::execute_action_posts(
 ) -> Int32 {
   self.check_live()
   let timeout = Int64::min(self.deadline - monotonic_ms(), 2147483647L).to_int()
-  let config = self.action_config(failed, scratch + "/job-outputs.json", None)
+  let config = self.action_config(failed, scratch + "/job-outputs.json", Post)
   let filename = scratch + "/post.json"
   @fs.write_file(
     filename,
@@ -328,19 +313,8 @@ async fn Runtime::execute_action_posts(
     create_mode=CreateNew,
     permission=0o600,
   )
-  let step = {
-    ..self.assignment.job.steps[self.assignment.job.steps.length() - 1],
-    env: Map([]),
-    remote: self.assignment.job.steps.any(step => step.remote),
-  }
-  let code = self.execute_action_runtime(
-    step,
-    filename,
-    timeout,
-    Map([]),
-    post=true,
-  )
-  if self.assignment.version >= @protocol.dataflow_assignment_version {
+  let code = self.execute_action_runtime(Post, filename, timeout, Map([]))
+  if self.assignment.job.actions_runtime {
     guard self.read_action_result(config.result_file, post=true)
       is Some({ outputs: Some(outputs), .. }) else {
       raise InvalidResponse
@@ -356,7 +330,6 @@ async fn Runtime::execute_action_posts(
 // If cleanup cannot be verified, report lost and retain the provider's fence.
 async fn Runtime::cleanup_containers(self : Runtime) -> Unit {
   guard self.options.mode == LinuxCI &&
-    self.assignment.version >= @protocol.container_assignment_version &&
     self.assignment.job.context.container_plan is Some(_) else {
     return
   }
@@ -389,7 +362,7 @@ async fn Runtime::read_action_result(
   if !@fs.exists(filename) {
     return None
   }
-  let reports = self.assignment.version >= @protocol.report_assignment_version
+  let reports = self.assignment.job.reports
   let file = @fs.read_file(filename)
   guard file.binary().length() <=
     (if reports { 4259840 } else if post { 65536 } else { 4096 }) else {

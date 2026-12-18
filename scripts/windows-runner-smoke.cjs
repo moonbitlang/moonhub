@@ -18,7 +18,7 @@ const secret = crypto.randomBytes(20).toString('hex');
 const registration = crypto.randomBytes(32).toString('hex');
 let workerToken = crypto.randomBytes(32).toString('hex');
 let providerToken, providerConfig, providerSchema, workerKey, workerState='starting', workerRevision='0';
-const step = (id, run, shell = '', extra = {}) => ({ id, name:id, run, shell, uses:'', working_directory:'.', env:{}, timeout_minutes:0, ...extra });
+const step = (id, run, shell = '', extra = {}) => ({ id, name:id, kind:['Run',{run,shell,working_directory:'.'}],templates:{},secret_env:{},env_overrides:[],env:{},timeout_minutes:0,...extra });
 
 async function main() {
   assert.equal(process.platform,'win32');
@@ -111,12 +111,12 @@ async function main() {
             `Write-Output 'container-ready-${id}'`,
             ...(cancel ? ['Start-Sleep -Seconds 40'] : []),
           ].join('\n');
-          const steps=[...(claims===1?[step('moonbit','', '',{uses:'moonhub/setup-moonbit@v1',moonbit_version:fs.readFileSync('deploy/base.Dockerfile','utf8').match(/^ARG MOONBIT_VERSION=([^\r\n]+)/m)[1]})]:[]),step('probe',probe,'',claims===2?{secret_env:{SMOKE_SECRET:'SMOKE_SECRET'}}:{}),...(cancel?[]:[step('bash','test -f source.txt; test "$RUNNER_OS" = Windows','bash')])];
+          const steps=[...(claims===1?[step('moonbit','', '',{kind:['SetupMoonBit',fs.readFileSync('deploy/base.Dockerfile','utf8').match(/^ARG MOONBIT_VERSION=([^\r\n]+)/m)[1]]})]:[]),step('probe',probe,'',claims===2?{secret_env:{SMOKE_SECRET:'SMOKE_SECRET'}}:{}),...(cancel?[]:[step('bash','test -f source.txt; test "$RUNNER_OS" = Windows','bash')])];
           // Attempt 2 exercises the complete v5 archive + local JavaScript action path.
-          if (claims===2) steps.push(step('action','', '',{uses:'./action',remote:true}));
+          if (claims===2) steps.push(step('action','', '',{kind:['Action',{reference:{kind:'local',path:'action'},inputs:{}}]}));
           const record={token:body.attempt_token,artifactTokens:[],execution:'',sequence:0n,logs:'',conclusion:'',cancel,started:now};
           attempts.set(id,record); console.log('Claimed Windows attempt '+id);
-          reply={version:1,assignment:{version:claims===2?5:3,attempt_id:id,run_id:id,job_id:id,repository:'test/probe',commit_sha:sha,state:'leased',lease_until_ms:String(now+60000),server_time_ms:String(now),job:{id:'build',name:'Build',runs_on:['self-hosted','windows','x64','windows-2022'],timeout_minutes:8,steps}}};
+          reply={version:1,assignment:{version:20,attempt_id:id,run_id:id,job_id:id,repository:'test/probe',commit_sha:sha,state:'leased',lease_until_ms:String(now+60000),server_time_ms:String(now),job:{ api_permissions:0,id_token_write:false,contents_read:true,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:true, reports:false, id:'build',name:'Build',runs_on:['self-hosted','windows','x64','windows-2022'],timeout_minutes:8,steps}}};
         }
       } else {
         assert.ok(attempt,'unknown attempt');

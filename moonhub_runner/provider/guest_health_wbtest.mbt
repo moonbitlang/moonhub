@@ -3,6 +3,8 @@ test "standalone and managed guests enforce distinct administrator and OS polici
   let guest : Map[String, Json] = {
     "version": 1,
     "runtime": 1,
+    "assignment_version": 20,
+    "capabilities": ToJson::to_json(@protocol.capabilities(containers=false)),
     "os": "macos",
     "arch": "arm64",
     "clean": true,
@@ -24,6 +26,8 @@ test "standalone and managed guests enforce distinct administrator and OS polici
       (key, value) in (
         {
           "clean": false,
+          "assignment_version": 19,
+          "capabilities": ["scripts"],
           "arch": "x64",
           "administrator": "true",
           "os": "linux",

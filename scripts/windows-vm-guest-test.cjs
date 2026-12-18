@@ -87,11 +87,11 @@ async function runGuestJob() {
     ].join('\n');
     const labels = ['self-hosted', 'windows', 'x64', 'windows-2025'];
     fs.writeFileSync(directory + '/assignment.json', JSON.stringify({
-      version: 11, attempt_id: attemptId, run_id: '1', job_id: '1',
+      version:20, attempt_id: attemptId, run_id: '1', job_id: '1',
       repository: 'test/windows-vm', commit_sha: 'a'.repeat(40), state: 'leased',
       server_time_ms: String(now), lease_until_ms: String(now + 60000),
-      job: {id: 'test', name: 'VM guest test', runs_on: labels, timeout_minutes: 2, contents_read: false,
-        steps: [{id: 'check', name: 'Check account', run, shell: '', working_directory: '.', env: {}, timeout_minutes: 0}]},
+      job: { api_permissions:0,id_token_write:false,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false, id: 'test', name: 'VM guest test', runs_on: labels, timeout_minutes: 2, contents_read: false,
+        steps: [{id: 'check', name: 'Check account', kind:['Run',{run,shell:'',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{}, env: {}, timeout_minutes: 0}]},
     }));
     const testScript = state + '/dispatch-test.ps1';
     const donePath = state + '/dispatch-test-done';

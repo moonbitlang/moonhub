@@ -2,8 +2,7 @@
 fn setup_step(id : String, version : String) -> @protocol.StepPlan {
   {
     ..test_step(id, "", shell=""),
-    uses: "moonhub/setup-moonbit@v1",
-    moonbit_version: version,
+    kind: SetupMoonBit(@protocol.MoonBitVersion::parse(version).unwrap()),
     secret_env: Map([]),
   }
 }
@@ -60,7 +59,7 @@ async test "setup selects job-local toolchain for subsequent steps and supports 
           ),
         ),
       ]),
-      version: @protocol.toolchain_assignment_version,
+      version: @protocol.assignment_version,
     }
     let mut downloads = 0
     let report = execute_assignment(
@@ -104,10 +103,7 @@ async test "setup works on either side of checkout and preserves automatic sourc
       0,
     )
     let bytes = @fs.read_file(archive).binary()
-    let checkout = {
-      ..test_step("checkout", "", shell=""),
-      uses: "moonhub/checkout@v1",
-    }
+    let checkout = { ..test_step("checkout", "", shell=""), kind: Checkout, }
     for order in ["before", "after", "implicit"] {
       let workspace = root + "/" + order
       @fs.mkdir(workspace)
@@ -126,10 +122,7 @@ async test "setup works on either side of checkout and preserves automatic sourc
       let mut fetched = 0
       let report = execute_assignment(
         validate_assignment(
-          {
-            ..test_assignment(steps),
-            version: @protocol.toolchain_assignment_version,
-          },
+          { ..test_assignment(steps), version: @protocol.assignment_version, },
           test_options(launcher, workspace),
         ),
         (operation, body, until) => server.post(operation, body, until),
@@ -159,7 +152,7 @@ async test "failed download install or incomplete toolchain stops later steps an
               setup_step("setup", "latest"),
               test_step("after", "touch executed"),
             ]),
-            version: @protocol.toolchain_assignment_version,
+            version: @protocol.assignment_version,
           },
           test_options(launcher, workspace),
         ),
@@ -203,7 +196,7 @@ async test "cancellation and fixed job deadlines interrupt setup downloads and i
                 setup_step("setup", "latest"),
                 test_step("after", "touch executed"),
               ]),
-              version: @protocol.toolchain_assignment_version,
+              version: @protocol.assignment_version,
             },
             test_options(launcher, workspace),
           ),
@@ -228,19 +221,7 @@ async test "cancellation and fixed job deadlines interrupt setup downloads and i
 async test "setup rejects malformed versions legacy assignments and unrelated version inputs before start" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let base = setup_step("setup", "latest")
-    let invalid = [
-      { ..base, moonbit_version: "", },
-      { ..base, moonbit_version: "../latest", },
-      { ..base, moonbit_version: "stable", },
-      { ..base, moonbit_version: "0.1;echo bad", },
-      { ..base, run: "echo mixed", },
-      { ..base, shell: "bash", },
-      { ..base, env: { "PATH": "/tmp" }, },
-      { ..base, working_directory: "src", },
-      { ..base, uses: "moonbit-community/setup-moonbit@main", },
-      { ..test_step("run", "touch executed"), moonbit_version: "latest", },
-      { ..base, uses: "actions/checkout@v4", },
-    ]
+    let invalid = [{ ..base, env: { "PATH": "/tmp" }, }]
     for step in invalid {
       let server = fake_server()
       try
@@ -249,7 +230,7 @@ async test "setup rejects malformed versions legacy assignments and unrelated ve
             validate_assignment(
               {
                 ..test_assignment([step]),
-                version: @protocol.toolchain_assignment_version,
+                version: @protocol.assignment_version,
               },
               test_options(launcher, workspace),
             ),
@@ -264,7 +245,7 @@ async test "setup rejects malformed versions legacy assignments and unrelated ve
       }
       assert_eq(server.execution_id, "")
     }
-    for version in [@protocol.version, @protocol.action_assignment_version] {
+    for version in [1, 2, 19, 21] {
       let server = fake_server()
       try
         ignore(

@@ -99,6 +99,8 @@ async fn post_claim(
   let client = @http.Client(options.server)
   defer client.close()
   let request : @protocol.ClaimRequest = {
+    assignment_version: @protocol.assignment_version,
+    capabilities: @protocol.capabilities(containers=options.mode == LinuxCI),
     environments,
     runner_os: Some(runner_os),
     version: @protocol.version,

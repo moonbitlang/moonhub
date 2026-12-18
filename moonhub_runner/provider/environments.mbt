@@ -3,7 +3,19 @@ async fn verify_linux_environment(
   options : Options,
   environment : @environment.Definition,
 ) -> Unit {
-  guard @environment.validate_definition(environment) is None else {
+  probe_image(options, Some(environment))
+}
+
+///|
+async fn probe_image(
+  options : Options,
+  profile : @environment.Definition?,
+) -> Unit {
+  guard profile is None ||
+    (
+      profile is Some(environment) &&
+      @environment.validate_definition(environment) is None
+    ) else {
     raise InvalidConfiguration("Invalid Linux execution environment.")
   }
   let name = "moonhub-pipeline-environment-" + random_hex(16)
@@ -42,7 +54,7 @@ async fn verify_linux_environment(
       "1",
       "--entrypoint",
       "/usr/local/bin/moonhub-runner",
-      environment.image,
+      profile.map(p => p.image).unwrap_or(options.runner_image),
       "execute",
       "--probe-environment",
     ])
@@ -58,7 +70,17 @@ async fn verify_linux_environment(
         )
     }
     guard actual.environment_protocol == 1 &&
-      environment.matches_system(actual.os_release, actual.architecture) else {
+      actual.assignment_version == @protocol.assignment_version &&
+      @protocol.capabilities(containers=options.mode == LinuxCI).all(c => {
+        actual.capabilities.contains(c)
+      }) &&
+      (
+        profile is None ||
+        (
+          profile is Some(environment) &&
+          environment.matches_system(actual.os_release, actual.architecture)
+        )
+      ) else {
       raise InvalidConfiguration(
         "Runner image does not provide the configured Linux distribution and architecture.",
       )

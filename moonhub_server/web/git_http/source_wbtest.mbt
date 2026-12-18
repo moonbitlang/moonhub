@@ -40,6 +40,11 @@ async test "CI Git fetch retrieves the pinned MR commit with an attempt-scoped c
     let assignment = c
       .claim(provider, {
         version: 1,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: @identity.random_hex(16),
         attempt_token: attempt,
         runner_os: None,
@@ -200,6 +205,11 @@ async test "CI Git reruns fetch the original commit after the source branch move
       let assignment = c
         .claim(provider, {
           version: 1,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: @identity.random_hex(16),
           attempt_token: attempt,
           runner_os: None,

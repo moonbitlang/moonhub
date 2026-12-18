@@ -64,7 +64,7 @@ async test "real runner consumes captured vars in env conditions Action inputs p
         let mut assignment = first
         let mut token = lease
         for i = 0; i < 2; i = i + 1 {
-          assert_eq(assignment.version, @protocol.report_assignment_version)
+          assert_eq(assignment.version, @protocol.assignment_version)
           let workspace = root + "/vars-" + i.to_string()
           @fs.mkdir(workspace)
           let report = @runner.run(
@@ -106,6 +106,11 @@ async test "real runner consumes captured vars in env conditions Action inputs p
                 environments: None,
                 version: 1,
                 runner_os: None,
+                assignment_version: 20,
+                capabilities: [
+                  "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+                  "secrets", "reports", "containers",
+                ],
                 request_id: @identity.random_hex(16),
                 attempt_token: token,
               })

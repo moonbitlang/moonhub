@@ -10,7 +10,7 @@ async test "secret values are fetched only for their step and do not enter scrip
         secret_step,
         test_step("after", "test \"${CREDENTIAL-unset}\" = unset"),
       ]),
-      version: @protocol.secret_assignment_version,
+      version: @protocol.assignment_version,
     }
     let server = fake_server()
     let calls = Ref(0)
@@ -66,7 +66,10 @@ async test "secret assignments fail closed for old versions forbidden targets an
         ignore(
           execute_assignment(
             validate_assignment(
-              { ..test_assignment([{ ..step, secret_env, }]), version: 4, },
+              {
+                ..test_assignment([{ ..step, secret_env, }]),
+                version: @protocol.assignment_version,
+              },
               test_options(launcher, workspace),
             ),
             (operation, body, until) => server.post(operation, body, until),
@@ -83,7 +86,7 @@ async test "secret assignments fail closed for old versions forbidden targets an
     let server = fake_server()
     let report = execute_assignment(
       validate_assignment(
-        { ..test_assignment([step]), version: 4, },
+        { ..test_assignment([step]), version: @protocol.assignment_version, },
         test_options(launcher, workspace),
       ),
       (operation, body, until) => server.post(operation, body, until),

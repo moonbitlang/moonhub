@@ -8,25 +8,11 @@ import {
 }
 
 // Values
-pub let action_assignment_version : Int32
-
-pub fn action_runtime_version(Int32) -> Bool
+pub let assignment_version : Int32
 
 pub let cancel_grace_ms : Int64
 
-pub let compatibility_assignment_version : Int32
-
-pub let container_assignment_version : Int32
-
-pub let dataflow_assignment_version : Int32
-
-pub let dispatch_assignment_version : Int32
-
-pub let environment_assignment_version : Int32
-
-pub fn is_explicit_checkout(String, Bool) -> Bool
-
-pub let job_api_assignment_version : Int32
+pub fn capabilities(containers~ : Bool) -> Array[String]
 
 pub let lease_ms : Int64
 
@@ -38,39 +24,23 @@ pub let max_log_chunks : Int64
 
 pub let max_source_bytes : Int64
 
-pub let oidc_assignment_version : Int32
-
 pub fn parse_decimal(String) -> Int64?
-
-pub let profile_assignment_version : Int32
-
-pub let release_assignment_version : Int32
-
-pub let remote_assignment_version : Int32
-
-pub let report_assignment_version : Int32
-
-pub let run_attempt_assignment_version : Int32
-
-pub let scheduling_assignment_version : Int32
-
-pub let secret_assignment_version : Int32
-
-pub let source_assignment_version : Int32
 
 pub fn standby_counts(Array[WorkerView], String, Int64) -> (Int32, Int32)
 
-pub let toolchain_assignment_version : Int32
-
 pub fn validate_config(Array[ConfigField], Map[String, String]) -> String?
-
-pub let variable_assignment_version : Int32
 
 pub let version : Int32
 
 // Errors
 
 // Types and methods
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ActionStep {
+  reference : @actions.ActionReference
+  inputs : Map[String, String]
+}
+
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Annotation {
   severity : String
@@ -131,6 +101,8 @@ pub fn Assignment::to_repr(Self) -> @debug.Repr
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ClaimRequest {
+  assignment_version : Int32
+  capabilities : Array[String]
   environments : Array[String]?
   runner_os : String?
   version : Int32
@@ -139,6 +111,7 @@ pub(all) struct ClaimRequest {
 }
 pub fn ClaimRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn ClaimRequest::to_json(Self) -> @json.Json
+pub fn ClaimRequest::valid_capabilities(Self) -> Bool
 
 pub(all) struct ClaimResponse {
   version : Int32
@@ -246,9 +219,12 @@ pub fn JobPermissions::allows(Self, JobPermission) -> Bool
 pub fn JobPermissions::api_mask(Self) -> Int32
 pub fn JobPermissions::decode(contents_read~ : Bool, id_token_write~ : Bool, api_permissions~ : Int32) -> Self?
 pub fn JobPermissions::intersect(Self, Self) -> Self
+pub fn JobPermissions::supported_by(Self, Array[String], actions~ : Bool, moonbit~ : Bool, secrets~ : Bool, dependencies~ : Bool, containers~ : Bool, reports~ : Bool) -> Bool
 
-#derive(@debug.Debug, @json.ToJson)
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct JobPlan {
+  actions_runtime : Bool
+  reports : Bool
   variables : Map[String, String]
   dispatch_inputs : Map[String, @json.Json]
   event : Map[String, @json.Json]
@@ -269,7 +245,6 @@ pub(all) struct JobPlan {
 pub fn JobPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn JobPlan::to_json(Self) -> @json.Json
 pub fn JobPlan::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for JobPlan
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct JobReport {
@@ -395,6 +370,13 @@ pub(all) struct RunnerError {
   message : String
 }
 
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ScriptStep {
+  run : String
+  shell : String
+  working_directory : String
+}
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct SecretRequest {
   version : Int32
@@ -412,18 +394,21 @@ pub(all) struct SecretResponse {
 pub fn SecretResponse::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SecretResponse::to_json(Self) -> @json.Json
 
-#derive(@debug.Debug, @json.ToJson)
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum StepKind {
+  Run(ScriptStep)
+  Checkout
+  SetupMoonBit(MoonBitVersion)
+  Action(ActionStep)
+}
+pub fn StepKind::is_checkout(Self) -> Bool
+
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct StepPlan {
   id : String
   name : String
-  run : String
-  uses : String
-  moonbit_version : String
-  remote : Bool
-  inputs : Map[String, String]
+  kind : StepKind
   templates : Map[String, String]
-  shell : String
-  working_directory : String
   env : Map[String, String]
   env_overrides : Array[String]
   secret_env : Map[String, String]
@@ -432,7 +417,6 @@ pub(all) struct StepPlan {
 pub fn StepPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn StepPlan::to_json(Self) -> @json.Json
 pub fn StepPlan::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for StepPlan
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct StepReport {

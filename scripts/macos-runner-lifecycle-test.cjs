@@ -27,7 +27,7 @@ else if(args[0]==='set'){}
 else if(args[0]==='run'){if(asg&&(!args.includes('--net-softnet')||!args.includes('@host,169.254.0.0/16')))process.exit(2);state.vms[args[1]].running=true;state.vms[args[1]].pid=process.pid;save();setInterval(()=>{},1000);}
 else if(args[0]==='stop'){try{process.kill(state.vms[args[1]].pid,'SIGKILL')}catch{} state.vms[args[1]].running=false;save();}
 else if(args[0]==='delete'){if(${JSON.stringify(failCleanup)})process.exit(1);delete state.vms[args[1]];state.deleted++;save();}
-else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.prepared++;save();console.log(JSON.stringify(${JSON.stringify(macGuestHealth(asg, '15.7.7'))}));}
+else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.prepared++;save();console.log(JSON.stringify(${JSON.stringify(macGuestHealth(asg, '15.7.7', {assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers']}))}));}
 else if(args[0]==='exec'){let input='';process.stdin.on('data',b=>input+=b);process.stdin.on('end',()=>{const body=JSON.parse(input);if(!/^[a-f0-9]{64}$/.test(body.token)||body.administrator!==asg||Object.keys(body).some(key=>!['token','version','server','allow_http','administrator','assignment'].includes(key)))process.exit(2);const name=args[2];state.vms[name].used=true;state.executions++;save();console.log(JSON.stringify({reported:true,conclusion:'success',steps:[]}));});}
 else process.exit(2);
 `,
@@ -135,7 +135,7 @@ else process.exit(2);
             reply = {
               version: 1,
               assignment: {
-                version: 1,
+                version:20,
                 attempt_id: String(claims),
                 run_id: '1',
                 job_id: '1',
@@ -144,7 +144,7 @@ else process.exit(2);
                 state: 'leased',
                 server_time_ms: String(now),
                 lease_until_ms: String(now + 60000),
-                job: {
+                job: { api_permissions:0,id_token_write:false,contents_read:true,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false,
                   id: 'mac',
                   name: 'Mac',
                   runs_on: ['self-hosted', 'macos'],
@@ -153,9 +153,7 @@ else process.exit(2);
                     {
                       id: 'check',
                       name: 'Check',
-                      run: 'true',
-                      shell: 'bash',
-                      working_directory: '.',
+                      kind:['Run',{run:'true',shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{},
                       env: {},
                       timeout_minutes: 0,
                     },

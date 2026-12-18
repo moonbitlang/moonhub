@@ -42,13 +42,18 @@ async test "native reports persist combined summaries and annotations with safe 
       let a = c
         .claim("a".repeat(64), {
           version: 1,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: "c".repeat(32),
           attempt_token: lease,
           runner_os: None,
           environments: None,
         })
         .unwrap()
-      assert_eq(a.version, @protocol.report_assignment_version)
+      assert_eq(a.version, @protocol.assignment_version)
       let (code, node) = @process.collect_output_merged("node", [
         "-p", "process.execPath",
       ])
@@ -459,6 +464,11 @@ async test "workflow report storage limit preserves published entries and accept
         let assignment = c.runtime
           .claim(provider_token, {
             version: 1,
+            assignment_version: 20,
+            capabilities: [
+              "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+              "secrets", "reports", "containers",
+            ],
             request_id: i.to_string().repeat(32),
             attempt_token: token,
             runner_os: None,

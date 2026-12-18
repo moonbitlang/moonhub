@@ -26,10 +26,10 @@ test "workflow scalar trigger and normalized plan round trip" {
   assert_eq(workflow.jobs[0].timeout_minutes, 360)
   let step = workflow.jobs[0].steps[0]
   assert_eq(step.id, "step_1")
-  assert_eq(step.run, "echo hello")
-  assert_eq(step.uses, None)
-  assert_eq(step.shell, None)
-  assert_eq(step.working_directory, ".")
+  assert_true(step.kind is Run(script) && script.run == "echo hello")
+  assert_true(step.kind is Run(_))
+  assert_true(step.kind is Run(script) && script.shell == "")
+  assert_true(step.kind is Run(script) && script.working_directory == ".")
   let restored : Workflow = @json.from_json(ToJson::to_json(workflow))
   assert_eq(ToJson::to_json(restored), ToJson::to_json(workflow))
   for
@@ -78,8 +78,8 @@ test "workflow job and step env and defaults have explicit precedence" {
   let first = job.steps[0]
   let second = job.steps[1]
   assert_eq(job.timeout_minutes, 20)
-  assert_eq(first.shell, Some("bash"))
-  assert_eq(first.working_directory, "other")
+  assert_true(first.kind is Run(script) && script.shell == "bash")
+  assert_true(first.kind is Run(script) && script.working_directory == "other")
   assert_eq(first.timeout_minutes, Some(2))
   assert_eq(first.env.get("LEVEL"), Some("step"))
   assert_eq(first.env_overrides, ["LEVEL"])
@@ -88,7 +88,7 @@ test "workflow job and step env and defaults have explicit precedence" {
   assert_eq(first.env.get("FLAG"), Some("true"))
   assert_eq(first.env.get("EMPTY"), Some(""))
   assert_eq(first.env.get("TEXT"), Some("on"))
-  assert_eq(second.working_directory, "src")
+  assert_true(second.kind is Run(script) && script.working_directory == "src")
   assert_eq(second.timeout_minutes, None)
   assert_eq(second.env.get("LEVEL"), Some("job"))
 }
@@ -113,12 +113,18 @@ test "YAML multiline scripts comments quotes and chomping remain intact" {
     ),
   )
   assert_eq(workflow.name, "Build #1")
-  assert_eq(
-    workflow.jobs[0].steps[0].run,
-    "printf '%s\\n' '# not a comment'\necho \"on: true\"\n",
+  assert_true(
+    workflow.jobs[0].steps[0].kind is Run(script) &&
+    script.run == "printf '%s\\n' '# not a comment'\necho \"on: true\"\n",
   )
-  assert_eq(workflow.jobs[0].steps[1].run, "echo one two")
-  assert_eq(workflow.jobs[0].steps[2].run, "echo 'quoted' # literal")
+  assert_true(
+    workflow.jobs[0].steps[1].kind is Run(script) &&
+    script.run == "echo one two",
+  )
+  assert_true(
+    workflow.jobs[0].steps[2].kind is Run(script) &&
+    script.run == "echo 'quoted' # literal",
+  )
 }
 
 ///|
@@ -137,9 +143,11 @@ test "pull request workflows accept the built-in checkout action" {
       #|      - run: moon test --target native --strip
     ),
   )
-  assert_eq(workflow.jobs[0].steps[0].run, "")
-  assert_eq(workflow.jobs[0].steps[0].uses, Some("actions/checkout@v4"))
-  assert_eq(workflow.jobs[0].steps[1].uses, None)
+  assert_true(
+    workflow.jobs[0].steps[0].kind is Action(a) &&
+    a.reference.render() == "actions/checkout@v4",
+  )
+  assert_true(workflow.jobs[0].steps[1].kind is Run(_))
   let trigger = triggers(
     (
       #|on:
@@ -161,7 +169,7 @@ test "pull request workflows accept the built-in checkout action" {
       old="run: echo hello",
       new="uses: " + action,
     )
-    assert_true(parse(source).jobs[0].steps[0].remote)
+    assert_true(parse(source).jobs[0].steps[0].kind is Action(_))
   }
 }
 
@@ -369,7 +377,7 @@ test "checkout rejects mixed unsupported and repeated actions and keeps legacy s
     old="run: echo hello",
     new="uses: moonhub/checkout@v1",
   )
-  assert_eq(parse(action).jobs[0].steps[0].uses, Some("moonhub/checkout@v1"))
+  assert_true(parse(action).jobs[0].steps[0].kind is Checkout)
   for
     field in [
       "run: echo unsafe", "with: {}", "shell: bash", "working-directory: src", "env: {X: y}",
@@ -388,20 +396,15 @@ test "checkout rejects mixed unsupported and repeated actions and keeps legacy s
     basic_workflow.replace_all(old="echo hello", new="'   '"),
     "nonempty",
   )
-  let legacy : Step = @json.from_json({
-    "id": "old",
-    "name": "Old",
-    "run": "echo old",
-    "working_directory": ".",
-    "env": {},
-  })
-  assert_eq(legacy.uses, None)
-  assert_eq(legacy.moonbit_version, None)
-  assert_eq(legacy.shell, None)
-  assert_eq(legacy.timeout_minutes, None)
+  assert_true(
+    (Some((@json.from_json({ "id": "old", "run": "test" }) : Step)) catch {
+      _ => None
+    })
+    is None,
+  )
   let workflow = parse(action)
   let restored : Workflow = @json.from_json(ToJson::to_json(workflow))
-  assert_eq(restored.jobs[0].steps[0].uses, Some("moonhub/checkout@v1"))
+  assert_true(restored.jobs[0].steps[0].kind is Checkout)
 }
 
 ///|
@@ -410,10 +413,13 @@ test "MoonBit setup normalizes inputs and round trips with checkout in either or
     old="run: echo hello",
     new="uses: moonhub/setup-moonbit@v1",
   )
-  assert_eq(parse(source).jobs[0].steps[0].moonbit_version, Some("latest"))
-  assert_eq(
-    parse(source + "\n        with: {}").jobs[0].steps[0].moonbit_version,
-    Some("latest"),
+  assert_true(
+    parse(source).jobs[0].steps[0].kind is SetupMoonBit(v) && v.0 == "latest",
+  )
+  assert_true(
+    parse(source + "\n        with: {}").jobs[0].steps[0].kind
+    is SetupMoonBit(v) &&
+    v.0 == "latest",
   )
   for
     (input, expected) in [
@@ -429,10 +435,7 @@ test "MoonBit setup normalizes inputs and round trips with checkout in either or
       "\n        with: {version: '\{input}'}\n      - uses: moonhub/checkout@v1",
     )
     let setup = workflow.jobs[0].steps[0]
-    assert_eq(setup.moonbit_version, Some(expected))
-    assert_eq(setup.run, "")
-    assert_eq(setup.shell, None)
-    assert_eq(setup.working_directory, ".")
+    assert_true(setup.kind is SetupMoonBit(v) && v.0 == expected)
     assert_true(setup.env.is_empty())
     let restored : Workflow = @json.from_json(ToJson::to_json(workflow))
     assert_eq(ToJson::to_json(restored), ToJson::to_json(workflow))
@@ -441,9 +444,9 @@ test "MoonBit setup normalizes inputs and round trips with checkout in either or
     old="uses: moonhub/setup-moonbit@v1",
     new="uses: actions/checkout@v4\n      - uses: moonhub/setup-moonbit@v1",
   )
-  assert_eq(
-    parse(checkout_first).jobs[0].steps[1].moonbit_version,
-    Some("latest"),
+  assert_true(
+    parse(checkout_first).jobs[0].steps[1].kind is SetupMoonBit(v) &&
+    v.0 == "latest",
   )
   expect_invalid(
     checkout_first + "\n      - uses: moonhub/checkout@v1",
@@ -510,6 +513,7 @@ test "MoonBit setup rejects arbitrary inputs expressions unsafe versions and mix
         old="moonhub/setup-moonbit@v1",
         new="moonbit-community/setup-moonbit@main",
       ),
-    ).jobs[0].steps[0].remote,
+    ).jobs[0].steps[0].kind
+    is Action(_),
   )
 }

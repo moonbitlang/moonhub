@@ -36,11 +36,10 @@ async fn Runtime::setup_moonbit(
   installer : async () -> Bytes,
   timeout_ms : Int32,
 ) -> Int32 {
-  self.upload(
-    step.id,
-    "stdout",
-    "Installing MoonBit " + step.moonbit_version + "\n",
-  )
+  guard step.kind is SetupMoonBit(version) else {
+    raise InvalidConfiguration("invalid setup step")
+  }
+  self.upload(step.id, "stdout", "Installing MoonBit " + version.0 + "\n")
   let bytes = installer()
   self.check_live()
   let installer_path = scratch +
@@ -79,30 +78,24 @@ async fn Runtime::setup_moonbit(
     permission=0o600,
   )
   let code = self.execute_script(
+    step.id,
     {
-      ..step,
-      shell: if @platform.windows() {
-        "pwsh"
+      "MOON_HOME": toolchain,
+      "PATH": if @platform.windows() {
+        toolchain +
+        "/bin;C:/moonhub/bin;C:/moonhub/pwsh;C:/moonhub/git/cmd;C:/moonhub/git/usr/bin;" +
+        @platform.environment()
+        .get("PATH")
+        .unwrap_or("C:/Windows/System32;C:/Windows")
       } else {
-        "bash"
+        toolchain + "/bin:/opt/moon/bin:/usr/local/bin:/usr/bin:/bin"
       },
-      env: {
-        "MOON_HOME": toolchain,
-        "PATH": if @platform.windows() {
-          toolchain +
-          "/bin;C:/moonhub/bin;C:/moonhub/pwsh;C:/moonhub/git/cmd;C:/moonhub/git/usr/bin;" +
-          @platform.environment()
-          .get("PATH")
-          .unwrap_or("C:/Windows/System32;C:/Windows")
-        } else {
-          toolchain + "/bin:/opt/moon/bin:/usr/local/bin:/usr/bin:/bin"
-        },
-        "MOONHUB_MOONBIT_VERSION": step.moonbit_version,
-        "MOONHUB_MOONBIT_INSTALLER": installer_path,
-      },
+      "MOONHUB_MOONBIT_VERSION": version.0,
+      "MOONHUB_MOONBIT_INSTALLER": installer_path,
     },
     script,
     timeout_ms,
+    inherit_moon=false,
   )
   if code == 0 {
     // Preserve the image's registry settings in a writable job-local copy.

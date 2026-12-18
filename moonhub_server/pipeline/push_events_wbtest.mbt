@@ -54,8 +54,14 @@ async test "push intents recover after ref commit and run exact snapshots once d
     assert_eq(runs.length(), 2)
     assert_eq(runs[0].commit_sha, second)
     assert_eq(runs[1].commit_sha, first)
-    assert_eq(runs[0].definition.jobs[0].steps[0].run, "echo second")
-    assert_eq(runs[1].definition.jobs[0].steps[0].run, "echo fixture")
+    assert_true(
+      runs[0].definition.jobs[0].steps[0].kind is Run(script) &&
+      script.run == "echo second",
+    )
+    assert_true(
+      runs[1].definition.jobs[0].steps[0].kind is Run(script) &&
+      script.run == "echo fixture",
+    )
     let events = @runtime.list_trigger_events(pool, actor, repo)
     assert_eq(events.length(), 2)
     assert_eq(events[0].runs.length(), 1)

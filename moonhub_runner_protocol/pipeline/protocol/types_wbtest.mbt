@@ -98,12 +98,19 @@ test "assignment validates string identifiers and bounded timestamps" {
     server_time_ms: "0",
     state: "leased",
     job: {
-      variables: Map([]),
-      dispatch_inputs: Map([]),
+      variables: {
+        "REGION": "east",
+        "FALSE": "false",
+        "EMPTY": "",
+        "LITERAL": "${{ vars.REGION }}",
+      },
+      dispatch_inputs: { "enabled": true, "count": 2.5 },
       event: Map([]),
       outputs: Map([]),
       needs: Map([]),
       context: Default::default(),
+      actions_runtime: true,
+      reports: true,
       contents_read: true,
       id_token_write: false,
       api_permissions: 0,
@@ -178,12 +185,19 @@ test "log and completion requests use explicit string sequence fields" {
 ///|
 test "wire job plan has no language-specific optional field representation" {
   let plan : JobPlan = {
-    variables: Map([]),
-    dispatch_inputs: Map([]),
+    variables: {
+      "REGION": "east",
+      "FALSE": "false",
+      "EMPTY": "",
+      "LITERAL": "${{ vars.REGION }}",
+    },
+    dispatch_inputs: { "enabled": true, "count": 2.5 },
     event: Map([]),
     outputs: Map([]),
     needs: Map([]),
     context: Default::default(),
+    actions_runtime: true,
+    reports: true,
     contents_read: true,
     id_token_write: false,
     api_permissions: 0,
@@ -197,16 +211,10 @@ test "wire job plan has no language-specific optional field representation" {
       {
         id: "run",
         name: "Run",
-        run: "echo test",
-        uses: "",
-        moonbit_version: "",
-        remote: false,
-        inputs: Map([]),
+        kind: Run({ run: "echo test", shell: "", working_directory: ".", }),
         templates: Map([]),
         env_overrides: [],
         secret_env: Map([]),
-        shell: "",
-        working_directory: ".",
         env: Map([]),
         timeout_minutes: 0,
       },
@@ -216,9 +224,7 @@ test "wire job plan has no language-specific optional field representation" {
   assert_true(
     json
     is {
-      "steps": Array(
-        [{ "shell": String(""), "timeout_minutes": Number(0.0, ..), .. }],
-      ),
+      "steps": Array([{ "kind": _, "timeout_minutes": Number(0.0, ..), .. }]),
       ..
     },
   )
@@ -234,53 +240,45 @@ test "wire job plan has no language-specific optional field representation" {
 }
 
 ///|
-test "legacy wire steps without uses still decode and action names remain strings" {
-  let legacy : StepPlan = @json.from_json({
-    "id": "old",
-    "name": "Old",
-    "run": "echo old",
-    "shell": "",
-    "working_directory": ".",
-    "env": {},
-    "timeout_minutes": 0,
-  })
-  assert_eq(legacy.uses, "")
-  let action : StepPlan = { ..legacy, run: "", uses: "actions/checkout@v4", }
+test "V20 step kinds round trip and reject legacy steps" {
+  for
+    kind in [
+      StepKind::Run({ run: "test", shell: "bash", working_directory: ".", }),
+      Checkout,
+      SetupMoonBit(MoonBitVersion::parse("nightly").unwrap()),
+      Action({
+        reference: @actions.parse_reference("actions/checkout@v5"),
+        inputs: Map([]),
+      }),
+    ] {
+    let wire = ToJson::to_json(kind)
+    let decoded : StepKind = @json.from_json(wire)
+    assert_eq(ToJson::to_json(decoded), wire)
+  }
   assert_true(
-    ToJson::to_json(action) is { "uses": String("actions/checkout@v4"), .. },
+    (Some(
+      (
+        @json.from_json({
+          "id": "old",
+          "name": "Old",
+          "run": "echo old",
+          "shell": "",
+          "working_directory": ".",
+          "env": {},
+          "timeout_minutes": 0,
+        }) : StepPlan),
+    ) catch {
+      _ => None
+    })
+    is None,
   )
-  let decoded : StepPlan = @json.from_json(ToJson::to_json(action))
-  assert_eq(decoded.uses, action.uses)
-}
-
-///|
-test "MoonBit setup wire versions survive round trip while older steps still decode" {
-  let legacy : StepPlan = @json.from_json({
-    "id": "setup",
-    "name": "Setup",
-    "run": "",
-    "uses": "moonhub/setup-moonbit@v1",
-    "shell": "",
-    "working_directory": ".",
-    "env": {},
-    "timeout_minutes": 0,
-  })
-  assert_eq(legacy.moonbit_version, "")
-  let setup = { ..legacy, moonbit_version: "0.10.17+093cb8f9c", }
-  let decoded : StepPlan = @json.from_json(ToJson::to_json(setup))
-  assert_eq(decoded.moonbit_version, setup.moonbit_version)
-  for raw in ["null", "true", "123", "[\"latest\"]"] {
-    guard ToJson::to_json(setup) is Object(fields) else {
-      fail("expected object")
-    }
-    fields["moonbit_version"] = @json.parse(raw)
-    try {
-      let _ : StepPlan = @json.from_json(ToJson::to_json(fields))
-    } catch {
-      _ => ()
-    } noraise {
-      _ => fail("accepted non-string MoonBit version")
-    }
+  for value in ["", "stable", "../latest", "0.1;echo bad"] {
+    assert_true(
+      (Some((@json.from_json(Json::string(value)) : MoonBitVersion)) catch {
+        _ => None
+      })
+      is None,
+    )
   }
 }
 
@@ -301,66 +299,30 @@ test "dataflow wire messages retain legacy defaults and exact string outputs" {
   }
   let restored : CompleteRequest = @json.from_json(ToJson::to_json(updated))
   assert_eq(restored.outputs.get("literal"), updated.outputs.get("literal"))
-  assert_true(action_runtime_version(dataflow_assignment_version))
-  assert_true(action_runtime_version(dispatch_assignment_version))
-  assert_true(action_runtime_version(variable_assignment_version))
-  assert_true(action_runtime_version(10))
-  assert_true(action_runtime_version(environment_assignment_version))
-  assert_true(action_runtime_version(release_assignment_version))
-  assert_true(action_runtime_version(profile_assignment_version))
-  assert_true(action_runtime_version(compatibility_assignment_version))
-  assert_true(action_runtime_version(run_attempt_assignment_version))
-  assert_true(action_runtime_version(container_assignment_version))
-  assert_true(action_runtime_version(source_assignment_version))
-  assert_true(action_runtime_version(job_api_assignment_version))
-  assert_true(action_runtime_version(report_assignment_version))
-  assert_false(action_runtime_version(20))
 }
 
 ///|
-test "legacy job plan defaults dispatch snapshot fields" {
-  let plan : JobPlan = @json.from_json(
-    @json.parse(
-      (
-        #|{"id":"legacy","name":"Legacy","runs_on":["self-hosted"],"timeout_minutes":1,"steps":[]}
-      ),
-    ),
-  )
-  assert_true(plan.variables.is_empty())
-  assert_true(plan.dispatch_inputs.is_empty())
-  assert_true(plan.event.is_empty())
-  let typed = {
-    ..plan,
-    dispatch_inputs: { "enabled": true, "count": 2.5 },
-    event: { "inputs": { "enabled": "true", "count": "2.5" } },
+test "V20 rejects a job missing permissions" {
+  let incomplete : Json = {
+    "actions_runtime": true,
+    "reports": true,
+    "id": "invalid",
+    "name": "Invalid",
+    "runs_on": ["self-hosted"],
+    "timeout_minutes": 1,
+    "steps": [],
+    "needs": {},
+    "outputs": {},
+    "matrix": {},
+    "strategy": {},
+    "context": {},
+    "variables": {},
+    "dispatch_inputs": {},
+    "event": {},
   }
-  let restored : JobPlan = @json.from_json(ToJson::to_json(typed))
-  assert_eq(ToJson::to_json(restored), ToJson::to_json(typed))
-}
-
-///|
-test "repository variables wire field defaults for old plans and retains exact strings" {
-  let legacy : JobPlan = @json.from_json(
-    @json.parse(
-      "{\"id\":\"legacy\",\"name\":\"Legacy\",\"runs_on\":[\"self-hosted\"],\"timeout_minutes\":1,\"steps\":[]}",
-    ),
+  assert_true(
+    (Some((@json.from_json(incomplete) : JobPlan)) catch { _ => None }) is None,
   )
-  assert_true(legacy.variables.is_empty())
-  let current = {
-    ..legacy,
-    variables: {
-      "REGION": "east",
-      "FALSE": "false",
-      "EMPTY": "",
-      "LITERAL": "${{ vars.REGION }}",
-    },
-  }
-  let restored : JobPlan = @json.from_json(ToJson::to_json(current))
-  assert_eq(
-    ToJson::to_json(restored.variables),
-    ToJson::to_json(current.variables),
-  )
-  assert_true(action_runtime_version(variable_assignment_version))
 }
 
 ///|
@@ -486,4 +448,25 @@ test "assignment dataflow and partial strategy wire fields" {
     })
     is None,
   )
+}
+
+///|
+test "claim version and capabilities are independently checked" {
+  let claim : ClaimRequest = {
+    environments: None,
+    runner_os: None,
+    version,
+    assignment_version,
+    request_id: "a".repeat(32),
+    attempt_token: "b".repeat(64),
+    capabilities: capabilities(containers=false),
+  }
+  assert_true(claim.valid_capabilities())
+  for old in 0..<20 {
+    assert_false({ ..claim, assignment_version: old, }.valid_capabilities())
+  }
+  assert_false({ ..claim, assignment_version: 21, }.valid_capabilities())
+  for missing in [[], ["scripts", "unspecified"], ["scripts", "scripts"]] {
+    assert_false({ ..claim, capabilities: missing, }.valid_capabilities())
+  }
 }

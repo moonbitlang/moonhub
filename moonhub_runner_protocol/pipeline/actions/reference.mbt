@@ -4,23 +4,23 @@ pub suberror InvalidAction {
 }
 
 ///|
-#derive(Eq)
+#derive(Eq, Debug)
 pub struct RepositoryPath(String)
 
 ///|
-#derive(Eq)
+#derive(Eq, Debug)
 pub struct ActionPath(String)
 
 ///|
-#derive(Eq)
+#derive(Eq, Debug)
 pub struct GitRevision(String)
 
 ///|
-#derive(Eq)
+#derive(Eq, Debug)
 pub struct ContainerImage(String)
 
 ///|
-#derive(Eq)
+#derive(Eq, Debug)
 pub enum ActionReference {
   GitHub(RepositoryPath, ActionPath?, GitRevision)
   Local(ActionPath)
@@ -119,4 +119,59 @@ pub fn valid_input_name(name : String) -> Bool {
 ///|
 pub fn input_env(name : String) -> String {
   "INPUT_" + name.to_upper()
+}
+
+///|
+pub fn ActionReference::render(self : ActionReference) -> String {
+  match self {
+    GitHub(repository, path, revision) =>
+      repository.0 + path.map(p => "/" + p.0).unwrap_or("") + "@" + revision.0
+    Local(path) => "./" + path.0
+    Docker(image) => "docker://" + image.0
+  }
+}
+
+///|
+pub impl ToJson for ActionReference with fn to_json(self) {
+  match self {
+    GitHub(repository, path, revision) =>
+      {
+        "kind": "github",
+        "repository": repository.0,
+        "path": path.map(p => p.0),
+        "revision": revision.0,
+      }
+    Local(path) => { "kind": "local", "path": path.0 }
+    Docker(image) => { "kind": "docker", "image": image.0 }
+  }
+}
+
+///|
+pub impl @json.FromJson for ActionReference with fn from_json(json, path) {
+  let value = match json {
+    {
+      "kind": "github",
+      "repository": String(repository),
+      "path": Null,
+      "revision": String(revision),
+      ..
+    } => repository + "@" + revision
+    {
+      "kind": "github",
+      "repository": String(repository),
+      "path": String(child),
+      "revision": String(revision),
+      ..
+    } => repository + "/" + child + "@" + revision
+    { "kind": "local", "path": String(child), .. } => "./" + child
+    { "kind": "docker", "image": String(image), .. } => "docker://" + image
+    _ => raise path.error("invalid action reference")
+  }
+  let reference = parse_reference(value) catch {
+    _ => raise path.error("invalid action reference")
+  }
+  guard ToJson::to_json(reference) == json else {
+    raise path.error("noncanonical action reference")
+  }
+  reference
 }

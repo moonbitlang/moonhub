@@ -153,8 +153,11 @@ async test "pull request workflows discover without branch rules deduplicate and
       assert_false(@collaboration.merge_checks(pool, mr)[0].required)
       let coordinator = merge_check_provider(pool)
       let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-      assert_eq(assignment.version, @protocol.report_assignment_version)
-      assert_eq(assignment.job.steps[0].uses, "actions/checkout@v4")
+      assert_eq(assignment.version, @protocol.assignment_version)
+      assert_true(
+        assignment.job.steps[0].kind is Action(a) &&
+        a.reference.render() == "actions/checkout@v4",
+      )
       let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
       ignore(coordinator.runtime.start(id, token, 1))
       ignore(
@@ -1812,19 +1815,27 @@ async test "proposed workflow shell and setup changes are pinned before approval
       let run = @runtime.list_runs(pool, actor, protocol_repo)[0]
       assert_eq(run.commit_sha, candidate)
       assert_eq(run.workflow_source, proposed)
-      assert_eq(
-        run.definition.jobs[0].steps[0].moonbit_version,
-        Some("nightly"),
+      assert_true(
+        run.definition.jobs[0].steps[0].kind is SetupMoonBit(v) &&
+        v.0 == "nightly",
       )
-      assert_eq(run.definition.jobs[0].steps[1].run, "moon version --all")
+      assert_true(
+        run.definition.jobs[0].steps[1].kind is Run(script) &&
+        script.run == "moon version --all",
+      )
       assert_eq(run.definition.jobs[0].steps[1].env.get("SHA"), Some(candidate))
       let coordinator = merge_check_provider(pool)
       let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-      assert_eq(assignment.version, @protocol.report_assignment_version)
+      assert_eq(assignment.version, @protocol.assignment_version)
       assert_eq(assignment.commit_sha, candidate)
-      assert_eq(assignment.job.steps[0].uses, "moonhub/setup-moonbit@v1")
-      assert_eq(assignment.job.steps[0].moonbit_version, "nightly")
-      assert_eq(assignment.job.steps[1].run, "moon version --all")
+      assert_true(assignment.job.steps[0].kind is SetupMoonBit(_))
+      assert_true(
+        assignment.job.steps[0].kind is SetupMoonBit(v) && v.0 == "nightly",
+      )
+      assert_true(
+        assignment.job.steps[1].kind is Run(script) &&
+        script.run == "moon version --all",
+      )
       let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
       ignore(coordinator.runtime.start(id, token, 1))
       ignore(coordinator.runtime.complete(id, token, completion()))
@@ -2210,7 +2221,10 @@ async test "legacy MR run reruns preserve saved target workflow despite differen
       assert_eq(read_workflow_source(dir, sha, again.workflow_path), proposed)
       let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
       assert_eq(assignment.commit_sha, sha)
-      assert_eq(assignment.job.steps[0].run, "echo fixture")
+      assert_true(
+        assignment.job.steps[0].kind is Run(script) &&
+        script.run == "echo fixture",
+      )
     },
     source_workflow=Some(proposed),
   )
