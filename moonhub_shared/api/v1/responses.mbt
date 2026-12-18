@@ -77,6 +77,7 @@ pub(all) struct BranchPage {
 }
 
 ///|
+#derive(ToJson(fields(enabled(rename="protected"))))
 pub(all) struct ProtectionResult {
   branch : String
   enabled : Bool
@@ -237,6 +238,7 @@ pub(all) struct WaitResult[T] {
 }
 
 ///|
+#derive(ToJson(fields(reference(rename="ref"))))
 pub(all) struct DependencyGrant {
   kind : String
   target : String
@@ -319,14 +321,6 @@ pub impl @json.FromJson for RunResponse with fn from_json(json, path) {
 }
 
 ///|
-pub impl ToJson for ProtectionResult with fn to_json(self) {
-  {
-    "branch": ToJson::to_json(self.branch),
-    "protected": ToJson::to_json(self.enabled),
-  }
-}
-
-///|
 pub impl @json.FromJson for ProtectionResult with fn from_json(json, path) {
   guard json is { "branch": branch, "protected": enabled, .. } else {
     raise path.error("invalid ProtectionResult")
@@ -334,16 +328,6 @@ pub impl @json.FromJson for ProtectionResult with fn from_json(json, path) {
   {
     branch: @json.FromJson::from_json(branch, path),
     enabled: @json.FromJson::from_json(enabled, path),
-  }
-}
-
-///|
-pub impl ToJson for DependencyGrant with fn to_json(self) {
-  {
-    "kind": ToJson::to_json(self.kind),
-    "target": ToJson::to_json(self.target),
-    "ref": ToJson::to_json(self.reference),
-    "version": ToJson::to_json(self.version),
   }
 }
 

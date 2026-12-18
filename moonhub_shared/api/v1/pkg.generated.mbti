@@ -293,6 +293,7 @@ pub(all) struct DeliveryDetail {
   attempts : Array[DeliveryAttempt]
 }
 
+#derive(@json.ToJson)
 pub(all) struct DependencyGrant {
   kind : String
   target : String
@@ -300,7 +301,6 @@ pub(all) struct DependencyGrant {
   version : Version
 }
 pub impl @json.FromJson for DependencyGrant
-pub impl @json.ToJson for DependencyGrant
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DeploymentEnvironment {
@@ -923,12 +923,12 @@ pub(all) struct PatchContent {
   patch : String
 }
 
+#derive(@json.ToJson)
 pub(all) struct ProtectionResult {
   branch : String
   enabled : Bool
 }
 pub impl @json.FromJson for ProtectionResult
-pub impl @json.ToJson for ProtectionResult
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct PublishRelease {
@@ -1291,13 +1291,13 @@ pub(all) struct ToolErrorResponse {
   error : ToolError
 }
 
+#derive(@json.ToJson)
 pub(all) struct TreeEntry {
   name : String
   kind : TreeEntryKind
   sha : GitObjectId
 }
 pub impl @json.FromJson for TreeEntry
-pub impl @json.ToJson for TreeEntry
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TreeEntryKind {

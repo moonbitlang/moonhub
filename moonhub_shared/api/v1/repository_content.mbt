@@ -115,6 +115,7 @@ pub(all) struct Branch {
 }
 
 ///|
+#derive(ToJson(fields(kind(rename="type"))))
 pub(all) struct TreeEntry {
   name : String
   kind : TreeEntryKind
@@ -155,15 +156,6 @@ pub(all) struct CommitPage {
   sha : Nullable[CommitId]
   items : Array[CommitSummary]
   has_more : Bool
-}
-
-///|
-pub impl ToJson for TreeEntry with fn to_json(self) {
-  {
-    "name": self.name,
-    "type": ToJson::to_json(self.kind),
-    "sha": ToJson::to_json(self.sha),
-  }
 }
 
 ///|

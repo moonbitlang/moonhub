@@ -105,6 +105,7 @@ pub impl ToJson for SelectedJobs with fn to_json(self) {
 }
 
 ///|
+#derive(ToJson)
 pub(all) struct CreateRunRequest {
   branch : String
   workflow : String
@@ -149,24 +150,6 @@ pub fn CreateRunRequest::decode(
       group
     }),
   }
-}
-
-///|
-pub impl ToJson for CreateRunRequest with fn to_json(self) {
-  let fields : Map[String, Json] = {
-    "branch": Json(self.branch),
-    "workflow": Json(self.workflow),
-  }
-  if self.inputs is Some(v) {
-    fields["inputs"] = ToJson::to_json(v)
-  }
-  if self.jobs is Some(v) {
-    fields["jobs"] = ToJson::to_json(v)
-  }
-  if self.runner_group is Some(v) {
-    fields["runner_group"] = Json(v)
-  }
-  Json(fields)
 }
 
 ///|

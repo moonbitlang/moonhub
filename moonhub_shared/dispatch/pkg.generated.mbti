@@ -18,6 +18,7 @@ pub(all) suberror InvalidDispatch {
 }
 
 // Types and methods
+#derive(@json.ToJson)
 pub(all) struct CreateRunRequest {
   branch : String
   workflow : String
@@ -28,7 +29,6 @@ pub(all) struct CreateRunRequest {
 pub fn CreateRunRequest::decode(@json.Json) -> Self raise InvalidDispatch
 pub fn CreateRunRequest::fields() -> Array[String]
 pub impl @json.FromJson for CreateRunRequest
-pub impl @json.ToJson for CreateRunRequest
 
 pub enum DispatchInputValue {
   Text(String)
