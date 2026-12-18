@@ -79,8 +79,8 @@ test('a version unchanged from production skips Mooncakes while a bump must clea
   assert.equal((await checkMooncakesVersion(moonManifest('0.1.4'), fetchHistory, { productionManifest })).publish, true);
 });
 
-test('runner protocol, runtime and provider modules support their first Mooncakes release', async () => {
-  for (const key of ['shared', 'runner_protocol', 'runner_runtime', 'runner']) {
+test('new library and runner modules support their first Mooncakes release', async () => {
+  for (const key of ['core', 'domain', 'api', 'diff_protocol', 'io', 'runner_protocol', 'runner_runtime', 'runner']) {
     const { name } = moonhubModules[key];
     const manifest = `name = "${name}"\nversion = "0.1.0"\n`;
     const result = await checkMooncakesVersion(manifest, async url => {
@@ -164,6 +164,7 @@ test('Mooncakes release retries skip verified uploads and publish the remaining 
     const sha = git('rev-parse', 'HEAD');
     fs.writeFileSync(path.join(bin, 'moonc'), '#!/bin/sh\necho v1.0.0+test\n', { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh
+if [ "$1" = -p ]; then echo "core domain api diff_protocol io runner_protocol runner_runtime runner cli"; exit 0; fi
 case "$1 $2" in
   *check-mooncakes-version.cjs" --detect-bump") echo publish=true ;;
   *check-mooncakes-version.cjs" --prepare-publish")
@@ -204,7 +205,7 @@ echo skill >> "$PUBLISHED"
     assert.equal(check.status, 0, check.stderr);
     assert.equal(fs.readFileSync(published, 'utf8'), '');
     assert.notEqual(run('publish', 'moonhub_runner_protocol').status, 0);
-    assert.equal(fs.readFileSync(published, 'utf8'), 'moonhub_shared\nmoonhub_runner_protocol\n');
+    assert.equal(fs.readFileSync(published, 'utf8'), 'moonhub_core\nmoonhub_domain\nmoonhub_api\nmoonhub_diff_protocol\nmoonhub_io\nmoonhub_runner_protocol\n');
     fs.writeFileSync(published, '');
     const retry = run('publish');
     assert.equal(retry.status, 0, retry.stdout + retry.stderr);
@@ -300,7 +301,7 @@ test('the publisher accepts a matching package despite ZIP entry order differenc
       [publishedDirectory, publishedArchive, ['moon.mod', 'z.txt', 'a.txt']],
       [changedDirectory, changedArchive, ['moon.mod', 'z.txt', 'a.txt']],
     ]) {
-      execFileSync('zip', ['-q', archive, ...files], { cwd: directory });
+      execFileSync('python3', ['-m', 'zipfile', '-c', archive, ...files], { cwd: directory });
     }
 
     assert.notEqual(
@@ -421,7 +422,7 @@ test('runner image refresh follows runner source and artifact inputs only', () =
     'moonhub_server/storage/s3/package.json', 'moonhub_server/storage/s3/package-lock.json',
     'scripts/build-windows-runner.ps1',
     'moonhub_runner/moon.mod', 'moonhub_runner/provider/client.mbt', 'moonhub_runner_runtime/runner/actions/runtime.mjs',
-    'moonhub_runner_protocol/pipeline/protocol/types.mbt', 'moonhub_shared/domain/types.mbt',
+    'moonhub_runner_protocol/pipeline/protocol/types.mbt', 'moonhub_domain/types.mbt',
     'scripts/resolve-dependencies.cjs',
   ]) assert.equal(runDiff(`M\t${file}`), true, file);
   for (const file of [
@@ -726,7 +727,9 @@ test('Shared domain and protocol suites run on all four backends', () => {
   const sharedStep = development.match(/      - name: Test Shared across targets\n        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(sharedStep);
   for (const target of ['native', 'wasm', 'wasm-gc', 'js']) {
-    assert.ok(sharedStep.includes(`moon -C moonhub_shared test --target ${target} --strip --deny-warn api/v1 dispatch domain diff/protocol environment`), target);
+    for (const name of ['moonhub_core', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol']) {
+      assert.ok(sharedStep.includes(`moon -C ${name} test --target ${target} --strip --deny-warn`), target);
+    }
   }
 });
 
@@ -755,7 +758,7 @@ test('Development Linux runs the complete native Server graph once with the rele
   assert.match(linux, /name: Test full native Server suite\s+env:\s+MOONHUB_RELEASE_GH: '1'\s+run: node scripts\/test-module\.cjs moonhub_server/);
   for (const command of ['npm run build --prefix js', 'cmd/moonhub-diff-worker',
     'moon -C moonhub_server build --target native --strip --deny-warn .',
-    'scripts/start-test-postgres.sh', 'moonhub_shared test --target native --strip --deny-warn filelock',
+    'scripts/start-test-postgres.sh', 'moonhub_io test --target native --strip --deny-warn filelock',
     'runner --filter \'implicit checkout*\'', 'runner/actions/dependencies.test.mjs']) {
     assert.ok(linux.includes(command) && linux.indexOf(command) < linux.indexOf('Test full native Server suite'), command);
   }
@@ -802,7 +805,7 @@ test('managed-image acceptance is path-triggered on PRs and included in the exis
   assert.match(development,/check_result "\$MANAGED_IMAGES_ENABLED" "\$MANAGED_IMAGES_RESULT"/);
   const workflow=fs.readFileSync(path.join(root,'.github/workflows/managed-dind-images.yml'),'utf8');
   assert.match(workflow,/git diff --name-only "\$BASE_SHA" HEAD/);
-  assert.match(workflow,/Dockerfile deploy\/ scripts\/ moonhub_runner\/ moonhub_runner_runtime\/ moonhub_runner_protocol\/ moonhub_shared\//);
+  assert.match(workflow,/Dockerfile deploy\/ scripts\/ moonhub_runner\/ moonhub_runner_runtime\/ moonhub_runner_protocol\/ moonhub_core\/ moonhub_domain\/ moonhub_api\/ moonhub_diff_protocol\/ moonhub_io\//);
   assert.match(workflow,/run: bash scripts\/managed-images-ci.sh/);
   assert.match(ci,/name: Accept managed DinD images\n        run: \|\n          MOONHUB_MANAGED_REUSE_DEBIAN=\"\$\{\{ inputs\.update-runners && '1' \|\| '0' \}\}\"[\s\S]*?bash scripts\/managed-images-ci\.sh/);
   for(const test of ['production-deploy-test.cjs','production-dind-test.cjs','production-managed-dind-test.cjs']) {

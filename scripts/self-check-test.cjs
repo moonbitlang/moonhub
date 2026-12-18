@@ -17,6 +17,7 @@ test('cold jobs initialize the registry before check and stop at the first failu
     fs.writeFileSync(path.join(root, 'bin/moonc'), '#!/bin/sh\necho "v' + pin + ' (test)"\n', { mode: 0o755 });
     fs.copyFileSync(path.join(__dirname, 'self-check.cjs'), path.join(root, 'scripts/self-check.cjs'));
     fs.copyFileSync(path.join(__dirname, 'resolve-dependencies.cjs'), path.join(root, 'scripts/resolve-dependencies.cjs'));
+    fs.copyFileSync(path.join(__dirname, 'workspace-modules.cjs'), path.join(root, 'scripts/workspace-modules.cjs'));
     const log = path.join(root, 'commands');
     fs.writeFileSync(path.join(root, 'bin/moon'), `#!/bin/sh
 printf '%s\\n' "$*" >> "$TEST_LOG"
@@ -29,7 +30,7 @@ case "$1" in
     case "$*" in
       'tree --package') test -f "$TEST_LOG.registry" || exit 99 ;;
       'check --deny-warn')
-        test "$module" = moonhub_server || exit 99
+        test "$module" = moonhub_core || exit 99
         test -f "$TEST_LOG.registry" || exit 99
         exit 7
         ;;
@@ -46,18 +47,13 @@ esac
     assert.notEqual(result.status, 0);
     assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), [
       'version --all', 'update',
-      '-C moonhub_server tree --package',
-      '-C moonhub tree --package',
-      '-C moonhub_shared tree --package',
-      '-C moonhub_runner tree --package',
-      '-C moonhub_runner_runtime tree --package',
-      '-C moonhub_runner_protocol tree --package',
-      '-C moonhub_server check --deny-warn',
+      ...require('./workspace-modules.cjs').directories.map(name => `-C ${name} tree --package`),
+      '-C moonhub_core check --deny-warn',
     ]);
-    assert.match(result.stderr, /MoonBit check moonhub_server: exit 7/);
+    assert.match(result.stderr, /MoonBit check moonhub_core: exit 7/);
     assert.match(result.stdout, /START Mooncakes index/);
     assert.match(result.stdout, /PASS Mooncakes index \(\d+\.\ds\)/);
-    assert.match(result.stdout, /FAIL MoonBit check moonhub_server/);
+    assert.match(result.stdout, /FAIL MoonBit check moonhub_core/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -228,7 +224,7 @@ test('development and release check nested assets before testing an archive', t 
   fs.mkdirSync(path.join(root, pkg), { recursive: true });
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(path.join(root, 'deploy'));
-  for (const file of ['scripts/self-check.cjs', 'scripts/resolve-dependencies.cjs', 'deploy/base.Dockerfile']) {
+  for (const file of ['scripts/self-check.cjs', 'scripts/workspace-modules.cjs', 'scripts/resolve-dependencies.cjs', 'deploy/base.Dockerfile']) {
     fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
   }
   fs.writeFileSync(path.join(root, 'scripts/check-package-boundaries.cjs'), 'console.log("checked boundaries")');

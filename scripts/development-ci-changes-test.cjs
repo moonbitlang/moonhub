@@ -82,7 +82,7 @@ test('workspace module dependency changes run every consumer while version-only 
   assert.deepEqual(classifyChangedFiles(['moonhub/moon.mod'], { moonModDependencyChange: true }), {
     linux: true, postgres: true, frontend: true, managedImages: true,
   });
-  assert.deepEqual(classifyChangedFiles(['moonhub_shared/moon.mod'], { moonModDependencyChange: false }), {
+  assert.deepEqual(classifyChangedFiles(['moonhub_core/moon.mod'], { moonModDependencyChange: false }), {
     linux: false, postgres: false, frontend: false, managedImages: false,
   });
   assert.deepEqual(classifyChangedFiles(['moon.work'], { moonModDependencyChange: true }), {
@@ -144,9 +144,9 @@ test('the classifier handles a merge-commit PR head and writes outputs for a ver
 });
 
 test('frontend checks include the Shared packages linked by web/client', () => {
-  for (const pkg of ['domain', 'diff/protocol', 'api/v1', 'dispatch', 'environment', 'filelock']) {
-    const jobs = classifyChangedFiles([`moonhub_shared/${pkg}/types.mbt`]);
-    assert.equal(jobs.frontend, ['domain', 'diff/protocol'].includes(pkg), pkg);
+  for (const pkg of ['core', 'domain', 'diff_protocol', 'api/v1', 'io/filelock']) {
+    const jobs = classifyChangedFiles([`moonhub_${pkg}/types.mbt`]);
+    assert.equal(jobs.frontend, ['core', 'domain', 'diff_protocol'].includes(pkg), pkg);
     assert.equal(jobs.linux, true);
   }
 });

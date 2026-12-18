@@ -1,8 +1,8 @@
 # Package Architecture
 
-The workspace contains six modules. `moonhub` publishes the standalone client,
+The workspace contains ten modules. `moonhub` publishes the standalone client,
 `moonhub_server` contains the server and administration entry point,
-`moonhub_shared` contains shared domain types, `moonhub_runner_protocol`
+five libraries provide domain, API, core, I/O and diff types, `moonhub_runner_protocol`
 contains runner wire/data protocols, `moonhub_runner_runtime` executes leased
 jobs, and `moonhub_runner` contains provider/controller services and the runner
 executable. The CLI does not depend on server or runner modules.
@@ -11,11 +11,11 @@ executable. The CLI does not depend on server or runner modules.
 
 | Package | Owns |
 | --- | --- |
-| `moonhub_shared/dispatch` | Manual run requests and bounded dispatch inputs and jobs shared by CLI, Native API, MCP and pipeline forms (Core only) |
-| `moonhub_shared/api/v1` | Versioned CLI, REST and MCP requests and responses |
-| `moonhub_shared/environment` | Linux environment definition, effective labels and system matching (Core only) |
-| `moonhub_shared/domain` | Shared account/repository identities, name and path validation, public errors and diagnostic redaction |
-| `moonhub_shared/diff/protocol` | Shared versioned diff worker/data protocol and resource limits |
+| `moonhub_core/dispatch` | Manual run requests and bounded dispatch inputs and jobs shared by CLI, Native API, MCP and pipeline forms (Core only) |
+| `moonhub_api/v1` | Versioned CLI, REST and MCP requests and responses |
+| `moonhub_core/environment` | Linux environment definition, effective labels and system matching (Core only) |
+| `moonhub_domain` | Shared account/repository identities, name and path validation, public errors and diagnostic redaction |
+| `moonhub_diff_protocol` | Shared versioned diff worker/data protocol and resource limits |
 | `moonhub_runner_protocol/pipeline/*` | Action, environment and runner wire protocols shared with server services |
 | `moonhub_runner_runtime/runner` | Single-job process execution, downloaded JavaScript/composite actions, bounded streaming logs, lease watchdog, cancellation and HTTP protocol client |
 | `moonhub_runner_runtime/runner/cli` | Single-assignment execution CLI used by the runner executable and server administration commands |
@@ -28,7 +28,7 @@ executable. The CLI does not depend on server or runner modules.
 | `releases` | Repository versions, immutable published assets, fs/S3 locations and cleanup journals; no Pipeline or Web dependency |
 | `storage` | Backend-neutral object storage, filesystem and S3 adapters, bounded streams and integrity checks; no business, database or Web dependency |
 | `database` | PostgreSQL connection/transaction adapter, schema initialization and migrations |
-| `filelock` | Ownership of open lock files, shared/exclusive acquisition, timeout/cancellation cleanup and explicit idempotent release; only async filesystem dependencies |
+| `moonhub_io/filelock` | Ownership of open lock files, shared/exclusive acquisition, timeout/cancellation cleanup and explicit idempotent release; only async filesystem dependencies |
 | `gitops` | Git reads, bounded merge operations, revision parsing and safe lock paths with repository timeout policy |
 | `git_transport` | Shared Git process protections, receive hook input, and authenticated user HTTP receive hooks |
 | `diff/compute` | Pure MoonDiff calculation and original-file coordinate projection |
@@ -118,20 +118,19 @@ See [JSON contracts](typed-json.md) for compatibility rules.
 
 ## Dependency Direction
 
-Shared's `domain`, `api/v1`, `environment`, `dispatch` and `diff/protocol` packages support native,
+The `domain`, `api/v1`, `environment`, `dispatch` and `diff/protocol` packages support native,
 Wasm, Wasm GC and JavaScript. Only `filelock` requires native. The browser's
 `web/client` ESM entry exports attachment rules from `domain` and diff settings
 from `diff/protocol`. The server checks image signatures independently of the
 browser's MIME hint.
 
-`moonhub_shared` exports `api/v1`, `environment`, `dispatch`, `domain`, `diff/protocol` and `filelock`. `moonhub`
-depends on shared. `moonhub_server` uses shared types, runner protocols and
+The CLI uses the five libraries listed in `scripts/workspace-modules.cjs`. `moonhub_server` uses shared types, runner protocols and
 `moonhub_runner` provider services. The server launches the standalone runner
 for job execution instead of embedding its runtime commands.
 `moonhub_runner_runtime` depends on `moonhub_runner_protocol`, while
-`moonhub_runner` depends on runtime, protocol and shared. `moonhub_runner_protocol`
-depends on `moonhub_shared/environment`, which also supplies the v1 job
-environment type. Publish shared, runner protocol, runner runtime, runner/provider
+`moonhub_runner` depends on runtime, protocol and I/O. `moonhub_runner_protocol`
+depends on `moonhub_core/environment`, which also supplies the v1 job
+environment type. Publish core, domain, API, diff protocol, I/O, runner protocol, runner runtime, runner/provider
 and CLI in that order. `config`
 and `filelock` have no local package dependencies. `database` and `gitops`
 depend on shared `domain`; `gitops` also uses `filelock`. `identity` and
@@ -408,7 +407,11 @@ node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs
 npm ci --prefix js
 npm run build --prefix js
 node scripts/test-module.cjs moonhub_server
-node scripts/test-module.cjs moonhub_shared
+node scripts/test-module.cjs moonhub_core
+node scripts/test-module.cjs moonhub_domain
+node scripts/test-module.cjs moonhub_api
+node scripts/test-module.cjs moonhub_diff_protocol
+node scripts/test-module.cjs moonhub_io
 node scripts/test-module.cjs moonhub_runner_protocol
 node scripts/test-module.cjs moonhub_runner_runtime
 node scripts/test-module.cjs moonhub_runner
@@ -474,9 +477,9 @@ middleware and Runner credentials. Identity owns scoped, expiring access tokens;
 mutations reuse business services and repository locks. The API never implicitly
 authorizes code execution when creating an MR with a collaboration write token.
 
-The CLI and Native handlers use `moonhub_shared/api/v1` for JSON write types,
+The CLI and Native handlers use `moonhub_api/v1` for JSON write types,
 allowed fields and protocol validation. Manual CI dispatch uses
-`moonhub_shared/dispatch` to retain numeric input literals. The HTTP layer
+`moonhub_core/dispatch` to retain numeric input literals. The HTTP layer
 bounds reads and maps errors. Business services own permissions, transactions
 and version checks. The release text limit lives in the shared domain.
 The compact run list reads only summary columns from `pipeline_run` and

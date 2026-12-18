@@ -7,12 +7,12 @@ const { spawnSync } = require('node:child_process');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-base-test-'));
 try {
   const inputs = ['deploy/base.Dockerfile', 'deploy/configure-apt.sh', 'deploy/install-moonbit.sh',
-    '.dockerignore', 'moon.work', 'moonhub/moon.mod', 'moonhub_server/moon.mod', 'moonhub_shared/moon.mod', 'moonhub_runner/moon.mod', 'moonhub_runner_runtime/moon.mod', 'moonhub_runner_protocol/moon.mod', 'js/package.json', 'js/package-lock.json', 'moonhub_runner_runtime/runner/actions/package.json', 'moonhub_runner_runtime/runner/actions/package-lock.json', 'moonhub_server/storage/s3/package.json', 'moonhub_server/storage/s3/package-lock.json', 'deploy/package.json', 'deploy/package-lock.json', 'scripts/resolve-dependencies.cjs'];
+    '.dockerignore', 'moon.work', 'moonhub/moon.mod', 'moonhub_server/moon.mod', 'moonhub_core/moon.mod', 'moonhub_domain/moon.mod', 'moonhub_api/moon.mod', 'moonhub_diff_protocol/moon.mod', 'moonhub_io/moon.mod', 'moonhub_runner/moon.mod', 'moonhub_runner_runtime/moon.mod', 'moonhub_runner_protocol/moon.mod', 'js/package.json', 'js/package-lock.json', 'moonhub_runner_runtime/runner/actions/package.json', 'moonhub_runner_runtime/runner/actions/package-lock.json', 'moonhub_server/storage/s3/package.json', 'moonhub_server/storage/s3/package-lock.json', 'deploy/package.json', 'deploy/package-lock.json', 'scripts/workspace-modules.cjs', 'scripts/resolve-dependencies.cjs'];
   for (const file of [...inputs, 'deploy/base-image.sh']) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
   }
-  for (const directory of ['moonhub', 'moonhub_server', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol', 'moonhub_server/storage/s3']) fs.mkdirSync(path.join(root, directory), { recursive: true });
+  for (const directory of ['moonhub', 'moonhub_server', 'moonhub_core', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol', 'moonhub_server/storage/s3']) fs.mkdirSync(path.join(root, directory), { recursive: true });
   fs.mkdirSync(path.join(root, 'bin'));
   const log = path.join(root, 'commands.jsonl');
   const store = path.join(root, 'images.json');

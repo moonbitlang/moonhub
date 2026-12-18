@@ -10,11 +10,11 @@ Formats consumed by external services or JavaScript stay near the adapter.
 | --- | --- | --- |
 | Claims, isolation, version acknowledgements, errors, step plans, reports and execution context | [Runner protocol](../moonhub_runner_protocol/pipeline/protocol) | Server runner API, managed providers and single-job runtime |
 | Job and service containers | [Action protocol](../moonhub_runner_protocol/pipeline/actions/containers.mbt) | Workflow parser, coordinator and runtime |
-| Attachments, acknowledgements, API errors, explicit nulls and MCP business results | [Shared v1 API](../moonhub_shared/api/v1) | REST, Web views, CLI and MCP |
+| Attachments, acknowledgements, API errors, explicit nulls and MCP business results | [Shared v1 API](../moonhub_api/v1) | REST, Web views, CLI and MCP |
 | Release publication | [Repository events](../moonhub_server/repository/release_event.mbt) | Release service, ref triggers and workflow snapshots |
 | PostgreSQL event payloads and shared repository and branch records | [Database events](../moonhub_server/database/events.mbt) | SQL triggers, pipeline worker, merge groups and Webhooks |
 | Check output | [Check runs](../moonhub_server/pipeline/runtime/check_runs.mbt) | GitHub adapter and redacted persistence |
-| Diff manifest, options and documents | [Diff protocol](../moonhub_shared/diff/protocol) | Worker, Git operations, API and Web rendering |
+| Diff manifest, options and documents | [Diff protocol](../moonhub_diff_protocol) | Worker, Git operations, API and Web rendering |
 | Per-file progress | [Collaboration](../moonhub_server/collaboration/viewed_files.mbt) | Merge request HTTP handler and server-rendered diff |
 | Git push context | [Git transport](../moonhub_server/git_transport/receive.mbt) | Git HTTP exchange and receive hook |
 
@@ -124,10 +124,10 @@ user data and extensions remain dynamic.
 
 The [environment contract test](../moonhub_server/web/dto/environment_wbtest.mbt)
 checks direct assignment and JSON round trips between v1 `JobEnvironment` and
-runner `Definition`. Both alias `moonhub_shared/environment.Definition`.
+runner `Definition`. Both alias `moonhub_core/environment.Definition`.
 
 Runner protocol module 0.2.0 removes its `LogChunk`. Import
-`hackwaly/moonhub_shared/api/v1`, use `@v1.LogChunk` and change
+`hackwaly/moonhub_api/v1`, use `@v1.LogChunk` and change
 `chunk.step_id` to `chunk.step`. The coordinator returns `@v1.LogPage`.
 Use `page.next_cursor.0` for the numeric offset. Chunk IDs and cursors remain
 decimal strings in JSON. The runner wire version stays unchanged.

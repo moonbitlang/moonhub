@@ -1,9 +1,6 @@
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const modules = [
-  'moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner',
-  'moonhub_runner_runtime', 'moonhub_runner_protocol',
-];
+const { directories: modules } = require('./workspace-modules.cjs');
 
 function resolveDependencies(root, run = spawnSync) {
   // Repeated transitive entries can exceed spawnSync's output buffer. Discard

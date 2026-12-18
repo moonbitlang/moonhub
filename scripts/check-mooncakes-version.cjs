@@ -4,13 +4,7 @@ const { createHash } = require('node:crypto');
 const { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const modules = {
-  cli: { name: 'hackwaly/moonhub', directory: 'moonhub' },
-  shared: { name: 'hackwaly/moonhub_shared', directory: 'moonhub_shared' },
-  runner_protocol: { name: 'hackwaly/moonhub_runner_protocol', directory: 'moonhub_runner_protocol' },
-  runner_runtime: { name: 'hackwaly/moonhub_runner_runtime', directory: 'moonhub_runner_runtime' },
-  runner: { name: 'hackwaly/moonhub_runner', directory: 'moonhub_runner' },
-};
+const { published: modules } = require('./workspace-modules.cjs');
 
 function manifestField(manifest, field) {
   const matches = [...manifest.matchAll(new RegExp(`^[ \\t]*${field}[ \\t]*=[ \\t]*"([^"\\r\\n]+)"[ \\t]*(?://[^\\r\\n]*)?$`, 'gm'))];

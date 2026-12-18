@@ -76,7 +76,7 @@ async function seed() {
   git(['-C', work, 'config', 'user.name', 'Preview administrator']);
   git(['-C', work, 'config', 'user.email', 'preview@moonhub.test']);
   git(['-C', work, 'branch', '-M', 'main']);
-  for (const file of ['README.md', 'moonhub_server/moon.mod', 'moonhub_server/web/ui/navigation.mbt', 'moonhub_server/web/views/namespaces/teams.mbt', 'moonhub_shared/domain/errors.mbt']) fs.copyFileSync(path.join(repo, file), path.join(work, path.basename(file)));
+  for (const file of ['README.md', 'moonhub_server/moon.mod', 'moonhub_server/web/ui/navigation.mbt', 'moonhub_server/web/views/namespaces/teams.mbt', 'moonhub_domain/errors.mbt']) fs.copyFileSync(path.join(repo, file), path.join(work, path.basename(file)));
   fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
   fs.copyFileSync(path.join(repo, 'DESIGN.md'), path.join(work, 'docs', 'design.md'));
   git(['-C', work, 'add', '.']);

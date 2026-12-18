@@ -130,7 +130,7 @@ workflow then publishes the tested images, deploys and verifies the SHA,
 publishes to Mooncakes, and publishes a GitHub Release for that commit. See the
 [CLI release, approval and retry commands](../deploy/github-cd.md#publish-from-the-cli).
 
-The `Mooncakes version` job compares the five publishable module manifests and
+The `Mooncakes version` job compares the nine publishable module manifests and
 `skills/moonhub.version` with the last successful release, or the verified
 production baseline on initial cutover. The root `moon.mod` is the fallback
 when the baseline predates the CLI module split. Changed module versions must

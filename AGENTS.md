@@ -12,8 +12,8 @@ You can browse and install extra skills here:
   blackbox test files (ending in `_test.mbt`) and whitebox test files (ending in
   `_wbtest.mbt`).
 
-- The root `moon.work` contains six modules: `moonhub_server`, `moonhub`,
-  `moonhub_shared`, `moonhub_runner`, `moonhub_runner_runtime`, and
+- The root `moon.work` contains ten modules: `moonhub_server`, `moonhub`,
+  `moonhub_core`, `moonhub_domain`, `moonhub_api`, `moonhub_diff_protocol`, `moonhub_io`, `moonhub_runner`, `moonhub_runner_runtime`, and
   `moonhub_runner_protocol`. Each module has its own `moon.mod` manifest in
   its directory.
 
@@ -21,7 +21,7 @@ You can browse and install extra skills here:
 
 - See `docs/architecture.md` for module responsibilities and dependency
   direction. The CLI is independent of the server and shares domain types
-  through `moonhub_shared`. The server consumes the runner protocol, runtime,
+  through `moonhub_domain` and `moonhub_core`. The server consumes the runner protocol, runtime,
   and provider modules.
 - Business packages must not import Web packages or Moonback, including in tests.
 - Group Web features under `web/views/<feature>`. Each package owns its routes,
@@ -97,8 +97,8 @@ You can browse and install extra skills here:
   moves.
 
 - Mooncakes version checks and production publishing cover `moonhub`,
-  `moonhub_shared`, `moonhub_runner_protocol`, `moonhub_runner_runtime` and
-  `moonhub_runner`. Publish in dependency order, starting with shared types,
+  `moonhub_core`, `moonhub_domain`, `moonhub_api`, `moonhub_diff_protocol`, `moonhub_io`, `moonhub_runner_protocol`, `moonhub_runner_runtime` and
+  `moonhub_runner`. Publish in dependency order, starting with core, domain, API, diff protocol and IO,
   then runner protocol, runner runtime, runner/provider and CLI. Server is a
   workspace module and is not published.
 

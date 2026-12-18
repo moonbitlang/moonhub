@@ -71,10 +71,22 @@ jobs:
           node scripts/cli-wasm-smoke.cjs
       - name: Test Shared across targets
         run: |
-          moon -C moonhub_shared test --target wasm --strip --deny-warn api/v1 dispatch domain diff/protocol environment
-          moon -C moonhub_shared test --target wasm-gc --strip --deny-warn api/v1 dispatch domain diff/protocol environment
-          moon -C moonhub_shared test --target js --strip --deny-warn api/v1 dispatch domain diff/protocol environment
-          moon -C moonhub_shared test --target native --strip --deny-warn api/v1 dispatch domain diff/protocol environment
+          moon -C moonhub_core test --target wasm --strip --deny-warn
+          moon -C moonhub_domain test --target wasm --strip --deny-warn
+          moon -C moonhub_api test --target wasm --strip --deny-warn
+          moon -C moonhub_diff_protocol test --target wasm --strip --deny-warn
+          moon -C moonhub_core test --target wasm-gc --strip --deny-warn
+          moon -C moonhub_domain test --target wasm-gc --strip --deny-warn
+          moon -C moonhub_api test --target wasm-gc --strip --deny-warn
+          moon -C moonhub_diff_protocol test --target wasm-gc --strip --deny-warn
+          moon -C moonhub_core test --target js --strip --deny-warn
+          moon -C moonhub_domain test --target js --strip --deny-warn
+          moon -C moonhub_api test --target js --strip --deny-warn
+          moon -C moonhub_diff_protocol test --target js --strip --deny-warn
+          moon -C moonhub_core test --target native --strip --deny-warn
+          moon -C moonhub_domain test --target native --strip --deny-warn
+          moon -C moonhub_api test --target native --strip --deny-warn
+          moon -C moonhub_diff_protocol test --target native --strip --deny-warn
       - name: Build browser assets for Web tests
         run: |
           npm ci --prefix js --no-audit --no-fund
@@ -88,7 +100,7 @@ jobs:
           npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
           MOONHUB_TEST_METRICS=1 bash scripts/start-test-postgres.sh
       - name: Test shared file locking
-        run: moon -C moonhub_shared test --target native --strip --deny-warn filelock
+        run: moon -C moonhub_io test --target native --strip --deny-warn filelock
       - name: Test CI and tooling scripts
         run: |
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs \
