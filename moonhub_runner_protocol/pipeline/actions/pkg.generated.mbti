@@ -11,7 +11,7 @@ pub fn docker_options(String) -> Array[String] raise InvalidAction
 
 pub fn input_env(String) -> String
 
-pub fn parse_reference(String) -> Reference raise InvalidAction
+pub fn parse_reference(String) -> ActionReference raise InvalidAction
 
 pub fn valid_container_image(String) -> Bool
 
@@ -25,6 +25,16 @@ pub suberror InvalidAction {
 }
 
 // Types and methods
+#derive(Eq)
+pub struct ActionPath(String)
+
+#derive(Eq)
+pub enum ActionReference {
+  GitHub(RepositoryPath, ActionPath?, GitRevision)
+  Local(ActionPath)
+  Docker(ContainerImage)
+}
+
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Container {
   image : String
@@ -33,6 +43,9 @@ pub(all) struct Container {
   options : Array[String]
 }
 
+#derive(Eq)
+pub struct ContainerImage(String)
+
 #derive(@debug.Debug, @json.ToJson)
 pub(all) struct ContainerPlan {
   job : Container?
@@ -40,11 +53,11 @@ pub(all) struct ContainerPlan {
 }
 pub impl @json.FromJson for ContainerPlan
 
-pub struct Reference {
-  repository : String
-  path : String
-  ref_ : String
-}
+#derive(Eq)
+pub struct GitRevision(String)
+
+#derive(Eq)
+pub struct RepositoryPath(String)
 
 // Type aliases
 

@@ -22,11 +22,13 @@ async test "post status follows process exit even when the action result disagre
         "-p", "process.execPath",
       ])
       let result = execute_assignment(
-        {
-          ..test_assignment([test_step("action", "true")]),
-          version: @protocol.dataflow_assignment_version,
-        },
-        test_options(launcher, workspace),
+        validate_assignment(
+          {
+            ..test_assignment([test_step("action", "true")]),
+            version: @protocol.dataflow_assignment_version,
+          },
+          test_options(launcher, workspace),
+        ),
         (op, body, until) => server.post(op, body, until),
         action_node=node.text().trim().to_owned(),
         action_runtime=script,
@@ -46,13 +48,17 @@ async test "failed action publishes its report before post" {
       "-p", "process.execPath",
     ])
     let result = execute_assignment(
-      {
-        ..test_assignment([
-          test_step("build", "echo failed >> \"$GITHUB_STEP_SUMMARY\"; exit 1"),
-        ]),
-        version: @protocol.report_assignment_version,
-      },
-      test_options(launcher, workspace),
+      validate_assignment(
+        {
+          ..test_assignment([
+            test_step(
+              "build", "echo failed >> \"$GITHUB_STEP_SUMMARY\"; exit 1",
+            ),
+          ]),
+          version: @protocol.report_assignment_version,
+        },
+        test_options(launcher, workspace),
+      ),
       (op, body, until) => {
         if op == "reports" {
           reports.push(@json.from_json(body))

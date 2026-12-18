@@ -73,8 +73,7 @@ async test "native script execution exposes the workflow run number" {
       },
     }
     let result = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(result.conclusion, "success")
@@ -307,11 +306,10 @@ async test "malformed assignment strings are rejected before execution" {
       let server = fake_server(dataflow=true)
       try
         ignore(
-          execute_assignment(invalid, test_options(launcher, workspace), (
-            operation,
-            body,
-            until,
-          ) => server.post(operation, body, until)),
+          execute_assignment(
+            validate_assignment(invalid, test_options(launcher, workspace)),
+            (operation, body, until) => server.post(operation, body, until),
+          ),
         )
       catch {
         InvalidConfiguration(_) => ()
@@ -336,8 +334,7 @@ async test "malformed lease strings stop runner before executing steps" {
       ] {
       for value in ["-1", "01", "1e3", "9223372036854775808"] {
         let report = execute_assignment(
-          assignment,
-          test_options(launcher, workspace),
+          validate_assignment(assignment, test_options(launcher, workspace)),
           (operation, body, until) => {
             let (state, sent) = server.post(operation, body, until)
             let state = match field {
@@ -388,8 +385,7 @@ async test "steps share workspace but not shell environment and upload both stre
       ),
     ])
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "success")
@@ -425,8 +421,10 @@ async test "implicit bash and explicit bash retain their different pipefail beha
     @test_support.with_runner_workspace((_, launcher, workspace) => {
       let server = fake_server()
       let report = execute_assignment(
-        test_assignment([test_step("pipe", "false | true", shell~)]),
-        test_options(launcher, workspace),
+        validate_assignment(
+          test_assignment([test_step("pipe", "false | true", shell~)]),
+          test_options(launcher, workspace),
+        ),
         (operation, body, until) => server.post(operation, body, until),
       )
       assert_eq(report.conclusion, expected)
@@ -439,11 +437,13 @@ async test "a failed step skips later steps" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let server = fake_server()
     let report = execute_assignment(
-      test_assignment([
-        test_step("bad", "exit 7"),
-        test_step("skip", "touch should-not-exist"),
-      ]),
-      test_options(launcher, workspace),
+      validate_assignment(
+        test_assignment([
+          test_step("bad", "exit 7"),
+          test_step("skip", "touch should-not-exist"),
+        ]),
+        test_options(launcher, workspace),
+      ),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "failure")
@@ -458,11 +458,13 @@ async test "background pipe holders do not block later steps and are cleaned up 
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let server = fake_server()
     let report = execute_assignment(
-      test_assignment([
-        test_step("background", "(sleep 2; touch late) &"),
-        test_step("next", "test ! -e late"),
-      ]),
-      test_options(launcher, workspace),
+      validate_assignment(
+        test_assignment([
+          test_step("background", "(sleep 2; touch late) &"),
+          test_step("next", "test ! -e late"),
+        ]),
+        test_options(launcher, workspace),
+      ),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "success")
@@ -476,8 +478,10 @@ async test "cancellation kills shell and background process group" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let server = fake_server(cancel_after=2)
     let report = execute_assignment(
-      test_assignment([test_step("long", "(sleep 1; touch survivor) &\nwait")]),
-      test_options(launcher, workspace),
+      validate_assignment(
+        test_assignment([test_step("long", "(sleep 1; touch survivor) &\nwait")]),
+        test_options(launcher, workspace),
+      ),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "cancelled")
@@ -499,10 +503,12 @@ async test "task cancellation reports cancelled and kills the process group" {
         }
         ignore(
           execute_assignment(
-            test_assignment([
-              test_step("long", "(sleep 1; touch survivor) & wait"),
-            ]),
-            test_options(launcher, workspace),
+            validate_assignment(
+              test_assignment([
+                test_step("long", "(sleep 1; touch survivor) & wait"),
+              ]),
+              test_options(launcher, workspace),
+            ),
             (operation, body, until) => {
               if operation == "complete" {
                 let request : @protocol.CompleteRequest = @json.from_json(body)
@@ -531,8 +537,10 @@ async test "lost lease stops execution without waiting indefinitely for heartbea
     let server = fake_server(available=false, remaining_ms=1400L)
     let began = monotonic_ms()
     let report = execute_assignment(
-      test_assignment([test_step("long", "sleep 1; touch survivor")]),
-      test_options(launcher, workspace),
+      validate_assignment(
+        test_assignment([test_step("long", "sleep 1; touch survivor")]),
+        test_options(launcher, workspace),
+      ),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "lost")
@@ -548,11 +556,13 @@ async test "working directory symlinks cannot select a path outside workspace" {
   @test_support.with_runner_workspace((root, launcher, workspace) => {
     let server = fake_server()
     let report = execute_assignment(
-      test_assignment([
-        test_step("link", "ln -s '" + root + "' outside"),
-        test_step("escape", "touch sentinel", directory="outside"),
-      ]),
-      test_options(launcher, workspace),
+      validate_assignment(
+        test_assignment([
+          test_step("link", "ln -s '" + root + "' outside"),
+          test_step("escape", "touch sentinel", directory="outside"),
+        ]),
+        test_options(launcher, workspace),
+      ),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "failure")
@@ -565,12 +575,14 @@ async test "output limits stop noisy steps without unbounded buffering" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let server = fake_server()
     let report = execute_assignment(
-      test_assignment([
-        test_step(
-          "noisy", "while :; do printf 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n'; done",
-        ),
-      ]),
-      test_options(launcher, workspace),
+      validate_assignment(
+        test_assignment([
+          test_step(
+            "noisy", "while :; do printf 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n'; done",
+          ),
+        ]),
+        test_options(launcher, workspace),
+      ),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "failure")
@@ -589,11 +601,13 @@ async test "job deadline stops a step and skips later commands" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let server = fake_server(job_ms=1400L)
     let report = execute_assignment(
-      test_assignment([
-        test_step("timeout", "sleep 1; touch survivor"),
-        test_step("skip", "touch skipped"),
-      ]),
-      test_options(launcher, workspace),
+      validate_assignment(
+        test_assignment([
+          test_step("timeout", "sleep 1; touch survivor"),
+          test_step("skip", "touch skipped"),
+        ]),
+        test_options(launcher, workspace),
+      ),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "timed_out")
@@ -617,11 +631,10 @@ async test "reserved loader environment and reused workspaces fail before start"
       ])
       try
         ignore(
-          execute_assignment(plan, test_options(launcher, workspace), (
-            operation,
-            body,
-            until,
-          ) => server.post(operation, body, until)),
+          execute_assignment(
+            validate_assignment(plan, test_options(launcher, workspace)),
+            (operation, body, until) => server.post(operation, body, until),
+          ),
         )
       catch {
         InvalidConfiguration(_) => ()
@@ -636,8 +649,10 @@ async test "reserved loader environment and reused workspaces fail before start"
     try
       ignore(
         execute_assignment(
-          test_assignment([test_step("bad", "echo bad")]),
-          test_options(launcher, workspace),
+          validate_assignment(
+            test_assignment([test_step("bad", "echo bad")]),
+            test_options(launcher, workspace),
+          ),
           (operation, body, until) => server.post(operation, body, until),
         ),
       )
@@ -680,8 +695,7 @@ async test "checkout materializes pinned source at its own step and logs a succe
       version: @protocol.action_assignment_version,
     }
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       source=() => {
         fetched += 1
@@ -714,8 +728,7 @@ async test "checkout failure is attributed to the action and prevents subsequent
       version: @protocol.action_assignment_version,
     }
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
     )
     assert_eq(report.conclusion, "failure")
@@ -742,8 +755,7 @@ async test "implicit checkout service errors preserve coordinator diagnostics" {
         version: @protocol.source_assignment_version,
       }
       let report = execute_assignment(
-        assignment,
-        test_options(launcher, workspace),
+        validate_assignment(assignment, test_options(launcher, workspace)),
         (operation, body, until) => server.post(operation, body, until),
         implicit_source=_ => raise Rejected(code),
         action_node=default_action_node(),
@@ -764,8 +776,7 @@ async test "implicit checkout service errors preserve coordinator diagnostics" {
       version: @protocol.source_assignment_version,
     }
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       implicit_source=_ => {
         raise ServiceFailure(400, "fatal: pinned commit is unavailable")
@@ -806,11 +817,10 @@ async test "runner rejects unknown mixed repeated or legacy-version actions befo
       }
       try
         ignore(
-          execute_assignment(assignment, test_options(launcher, workspace), (
-            operation,
-            body,
-            until,
-          ) => server.post(operation, body, until)),
+          execute_assignment(
+            validate_assignment(assignment, test_options(launcher, workspace)),
+            (operation, body, until) => server.post(operation, body, until),
+          ),
         )
       catch {
         InvalidConfiguration(_) => ()
@@ -831,17 +841,70 @@ async test "runner rejects unknown mixed repeated or legacy-version actions befo
       let server = fake_server()
       try
         ignore(
-          execute_assignment(assignment, test_options(launcher, workspace), (
-            operation,
-            body,
-            until,
-          ) => server.post(operation, body, until)),
+          execute_assignment(
+            validate_assignment(assignment, test_options(launcher, workspace)),
+            (operation, body, until) => server.post(operation, body, until),
+          ),
         )
       catch {
         InvalidConfiguration(_) => ()
         err => raise err
       } noraise {
         _ => fail("incompatible or repeated action accepted")
+      }
+      assert_eq(server.execution_id, "")
+    }
+  })
+}
+
+///|
+async test "validation owns its steps and nested mutable maps" {
+  @test_support.with_runner_workspace((_, launcher, workspace) => {
+    let server = fake_server()
+    let assignment = test_assignment([
+      test_step("check", "test \"$CHECK\" = yes", env={ "CHECK": "yes" }),
+    ])
+    let validated = validate_assignment(
+      assignment,
+      test_options(launcher, workspace),
+    )
+    assignment.job.steps[0].env["CHECK"] = "no"
+    assignment.job.steps[0] = test_step("swap", "exit 42")
+    let report = execute_assignment(validated, (operation, body, until) => {
+      server.post(operation, body, until)
+    })
+    assert_eq(report.conclusion, "success")
+  })
+}
+
+///|
+async test "execution rechecks the lease and workspace before start" {
+  @test_support.with_runner_workspace((_, launcher, workspace) => {
+    let server = fake_server()
+    let assignment = test_assignment([test_step("check", "true")])
+    let validated = validate_assignment(
+      assignment,
+      test_options(launcher, workspace),
+    )
+    for expired in [true, false] {
+      if !expired {
+        @fs.mkdir(workspace + "/unexpected")
+      }
+      let plan = if expired {
+        { ..validated, lease_deadline: 0L, }
+      } else {
+        validated
+      }
+      try {
+        ignore(
+          execute_assignment(plan, (operation, body, until) => {
+            server.post(operation, body, until)
+          }),
+        )
+        fail("accepted a stale validated assignment")
+      } catch {
+        InvalidConfiguration(_) => ()
+        err => raise err
       }
       assert_eq(server.execution_id, "")
     }

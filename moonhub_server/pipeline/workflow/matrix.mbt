@@ -139,7 +139,7 @@ fn expand_job(
   value : @yaml.Yaml,
   env : Map[String, String],
   defaults : RunDefaults,
-  permissions : (Bool, Bool, Int32),
+  permissions : @protocol.JobPermissions,
   remaining_jobs~ : Int32 = 256,
   remaining_steps~ : Int32 = 4096,
   remaining_bytes~ : Int32 = 1048576,
@@ -177,9 +177,9 @@ fn expand_job(
       env,
       shell: defaults.shell,
       directory: defaults.working_directory,
-      contents_read: permissions.0,
-      id_token_write: permissions.1,
-      api_permissions: permissions.2,
+      contents_read: permissions.allows(Source),
+      id_token_write: permissions.allows(IdTokenWrite),
+      api_permissions: permissions.api_mask(),
     }
     let placeholder = fields.copy()
     ignore(placeholder.remove("strategy"))

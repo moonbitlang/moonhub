@@ -218,7 +218,7 @@ fn parse_call_outputs(
 fn parse_reusable_job(
   id : String,
   value : @yaml.Yaml,
-  permissions : (Bool, Bool, Int32),
+  permissions : @protocol.JobPermissions,
   sources : Map[String, String],
   stack : Array[String],
   budget : Array[Int32],
@@ -360,7 +360,7 @@ pub fn instantiate_reusable(
   }
   let prefix = job.id + "/"
   call.definition.jobs.map(child => {
-    ..child,
+    ..child.limit_permissions(job),
     id: prefix + child.id,
     needs: child.needs.map(need => prefix + need),
     matrix_group: if child.matrix_group.is_empty() {
@@ -370,9 +370,6 @@ pub fn instantiate_reusable(
     },
     context_prefix: prefix,
     call_inputs: Some(inputs),
-    contents_read: child.contents_read && job.contents_read,
-    id_token_write: child.id_token_write && job.id_token_write,
-    api_permissions: child.api_permissions & job.api_permissions,
   })
 }
 

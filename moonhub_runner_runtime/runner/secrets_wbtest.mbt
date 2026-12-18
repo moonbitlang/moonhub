@@ -15,8 +15,7 @@ async test "secret values are fetched only for their step and do not enter scrip
     let server = fake_server()
     let calls = Ref(0)
     let report = execute_assignment(
-      assignment,
-      test_options(launcher, workspace),
+      validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       secrets=request => {
         calls.val += 1
@@ -44,8 +43,10 @@ async test "secret assignments fail closed for old versions forbidden targets an
       try
         ignore(
           execute_assignment(
-            { ..test_assignment([step]), version, },
-            test_options(launcher, workspace),
+            validate_assignment(
+              { ..test_assignment([step]), version, },
+              test_options(launcher, workspace),
+            ),
             (operation, body, until) => server.post(operation, body, until),
           ),
         )
@@ -64,8 +65,10 @@ async test "secret assignments fail closed for old versions forbidden targets an
       try
         ignore(
           execute_assignment(
-            { ..test_assignment([{ ..step, secret_env, }]), version: 4, },
-            test_options(launcher, workspace),
+            validate_assignment(
+              { ..test_assignment([{ ..step, secret_env, }]), version: 4, },
+              test_options(launcher, workspace),
+            ),
             (operation, body, until) => server.post(operation, body, until),
           ),
         )
@@ -79,8 +82,10 @@ async test "secret assignments fail closed for old versions forbidden targets an
     }
     let server = fake_server()
     let report = execute_assignment(
-      { ..test_assignment([step]), version: 4, },
-      test_options(launcher, workspace),
+      validate_assignment(
+        { ..test_assignment([step]), version: 4, },
+        test_options(launcher, workspace),
+      ),
       (operation, body, until) => server.post(operation, body, until),
       secrets=_ => raise Rejected(403),
     )

@@ -1,8 +1,23 @@
 ///|
-async fn validate_options(
+priv struct ValidatedAssignment {
+  assignment : @protocol.Assignment
+  options : Options
+  lease_deadline : Int64
+}
+
+///|
+async fn validate_assignment(
   assignment : @protocol.Assignment,
   options : Options,
-) -> Options {
+) -> ValidatedAssignment {
+  let start = monotonic_ms()
+  // Detach every mutable collection, including nested JSON, before the
+  // first suspension so callers cannot swap steps or grants after validation.
+  let assignment : @protocol.Assignment = @json.from_json(
+    @json.parse(ToJson::to_json(assignment).stringify()),
+  ) catch {
+    _ => raise InvalidConfiguration("invalid assignment")
+  }
   guard [
       @protocol.version, @protocol.action_assignment_version, @protocol.toolchain_assignment_version,
       @protocol.secret_assignment_version, @protocol.remote_assignment_version, @protocol.scheduling_assignment_version,
@@ -23,7 +38,12 @@ async fn validate_options(
     assignment.job.steps.length() <= 64 else {
     raise InvalidConfiguration("runner requires a fresh leased assignment")
   }
-  guard assignment.job.api_permissions >= 0 &&
+  guard @protocol.JobPermissions::decode(
+      contents_read=assignment.job.contents_read,
+      id_token_write=assignment.job.id_token_write,
+      api_permissions=assignment.job.api_permissions,
+    )
+    is Some(_) &&
     assignment.job.api_permissions <=
     (if assignment.version >= @protocol.job_api_assignment_version {
       31
@@ -329,7 +349,7 @@ async fn validate_options(
             @protocol.source_assignment_version, @protocol.job_api_assignment_version,
             @protocol.report_assignment_version,
           ].contains(assignment.version) &&
-          valid_moonbit_version(step.moonbit_version)
+          @protocol.MoonBitVersion::parse(step.moonbit_version) is Some(_)
         } else {
           ["actions/checkout@v4", "moonhub/checkout@v1"].contains(step.uses) &&
           [
@@ -451,7 +471,13 @@ async fn validate_options(
       }
     }
   }
-  { ..options, workspace, launcher, }
+  let remaining = parse_runner_int64(assignment.lease_until_ms) -
+    parse_runner_int64(assignment.server_time_ms)
+  {
+    assignment,
+    options: { ..options, workspace, launcher, },
+    lease_deadline: start + remaining,
+  }
 }
 
 ///|
@@ -937,8 +963,7 @@ async fn extract_source(workspace : String, archive : String) -> Unit {
 
 ///|
 async fn execute_assignment(
-  assignment : @protocol.Assignment,
-  options : Options,
+  validated : ValidatedAssignment,
   post : async (String, Json, Int64) -> (@protocol.LeaseState, Int64),
   source? : async () -> Bytes,
   implicit_source? : async (String) -> Unit,
@@ -955,7 +980,16 @@ async fn execute_assignment(
     raise InvalidConfiguration("secret service unavailable")
   },
 ) -> Report {
-  let options = validate_options(assignment, options)
+  let { assignment, options, lease_deadline, } = validated
+  guard monotonic_ms() < lease_deadline &&
+    @fs.realpath(options.workspace) == options.workspace &&
+    @fs.kind(options.workspace, follow_symlink=false) is Directory &&
+    @fs.readdir(options.workspace).is_empty() &&
+    @fs.realpath(options.launcher) == options.launcher &&
+    @fs.kind(options.launcher, follow_symlink=false) is Regular &&
+    @fs.can_execute(options.launcher) else {
+    raise InvalidConfiguration("expired lease or changed runner paths")
+  }
   let scratch = @fs.tmpdir(prefix="moonhub-runner-")
   defer (@async.protect_from_cancel(() => @fs.rmdir(scratch, recursive=true)) catch {
     _ => ()
@@ -981,7 +1015,7 @@ async fn execute_assignment(
     groups: [],
     sequence: 0L,
     bytes: 0L,
-    lease_until: monotonic_ms() + 15000L,
+    lease_until: lease_deadline.min(monotonic_ms() + 15000L),
     deadline: monotonic_ms() +
     assignment.job.timeout_minutes.to_int64() * 60000L,
     stopped: "",
@@ -1220,8 +1254,7 @@ pub async fn run(
     post_retry(options.server, attempt_id, token, operation, body, until)
   }
   execute_assignment(
-    assignment,
-    options,
+    validate_assignment(assignment, options),
     post,
     action_node~,
     action_node20~,
