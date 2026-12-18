@@ -392,7 +392,7 @@ test('top-level steps pass outputs through with/env/run, skip after failures and
 runs: {using: node24, main: main.cjs}`, { 'main.cjs': `const fs=require('fs'); if(process.env.INPUT_MESSAGE!=='ready')process.exit(3); fs.appendFileSync(process.env.GITHUB_OUTPUT, 'consumed=yes\\n');` });
   let result = await execute(make('consumer', '', {'with:message': '${{ steps.first.outputs.value }}'}, {remote: true, uses, inputs: {message: ''}}), state);
   assert.equal(result.code, 0); state = result.state;
-  result = await execute(make('script', '', {'env:VALUE': '${{ steps.consumer.outputs.consumed }}', run: 'test "$VALUE" = yes; test "${{ steps.first.outputs.value }}" = ready'}), state);
+  result = await execute(make('script', 'test "$VALUE" = yes; test "${{ steps.first.outputs.value }}" = ready', {'env:VALUE': '${{ steps.consumer.outputs.consumed }}'}), state);
   assert.equal(result.code, 0);
   result = await execute(make('allowed', 'exit 7', {'continue-on-error': 'true'}), state);
   assert.equal(result.code, 0); assert.equal(state.steps.allowed.outcome, 'failure'); assert.equal(state.failure, false);
@@ -536,7 +536,7 @@ test('top-level preparation failures record outcome for subsequent failure clean
 test('typed matrix values reach scripts inputs and conditions without recursive interpolation', async t => {
   const {config}=await fixture(t);
   const matrix={target:'native', enabled:true, literal:'${{ secrets.NEVER }}'};
-  const result=await execute({...config,matrix,step:{id:'matrix',run:'test "$TARGET" = native; test "$LITERAL" = \'${{ secrets.NEVER }}\'',shell:'sh',working_directory:'.',templates:{'env:TARGET':'${{ matrix.target }}','env:LITERAL':'${{ matrix.literal }}',if:'matrix.enabled == true'},env:{}}});
+  const result=await execute({...config,matrix,step:{id:'matrix',run:'test "$TARGET" = native; test "$LITERAL" = \'$\'\'{{ secrets.NEVER }}\'',shell:'sh',working_directory:'.',templates:{'env:TARGET':'${{ matrix.target }}','env:LITERAL':'${{ matrix.literal }}',if:'matrix.enabled == true'},env:{}}});
   assert.equal(result.code,0);
   assert.equal(result.state.steps.matrix.conclusion,'success');
 });
@@ -716,7 +716,7 @@ test('workflow dispatch keeps typed inputs and string event inputs through step 
     'env:ATTEMPTS': '\${{ inputs.attempts }}',
     'env:EVENT_ENABLED': '\${{ github.event.inputs.enabled }}',
     'env:EVENT_PATH': '\${{ github.event_path }}',
-    run: `test "$ENABLED" = true; test "$ATTEMPTS" = 3.5; test "$EVENT_ENABLED" = true; test "$EVENT_PATH" = "$GITHUB_EVENT_PATH"; test -f "$GITHUB_EVENT_PATH"; echo typed=yes >> "$GITHUB_OUTPUT"`,
+  }, {run: `test "$ENABLED" = true; test "$ATTEMPTS" = 3.5; test "$EVENT_ENABLED" = true; test "$EVENT_PATH" = "$GITHUB_EVENT_PATH"; test -f "$GITHUB_EVENT_PATH"; echo typed=yes >> "$GITHUB_OUTPUT"`,
   }));
   assert.equal(result.code, 0);
   assert.equal(result.state.steps.typed.outputs.typed, 'yes');
@@ -870,11 +870,10 @@ test('repository variables snapshot preserves strings, missing values and nonrec
   assert.equal(evaluate('toJSON(vars.COUNT)', runtime.context()), '"2.5"');
   assert.equal(runtime.environment().OPENSEEK_S3_REGION, process.env.OPENSEEK_S3_REGION);
   assert.deepEqual(runtime.state.masks, []);
-  const step = { id: 'vars', shell: 'bash', run: '', env: {}, inputs: {}, templates: {
+  const step = { id: 'vars', shell: 'bash', run: `test "$REGION" = ap-east-1; test "$LITERAL" = '$''{{ vars.SWITCH }}'; echo vars=ok >> "$GITHUB_OUTPUT"`, env: {}, inputs: {}, templates: {
     if: "vars.SWITCH == 'false' && vars.MISSING == ''",
     'env:REGION': '${{ vars.OPENSEEK_S3_REGION }}',
     'env:LITERAL': '${{ vars.LITERAL }}',
-    run: `test "$REGION" = ap-east-1; test "$LITERAL" = '$''{{ vars.SWITCH }}'; echo vars=ok >> "$GITHUB_OUTPUT"`,
   } };
   const result = await execute({ ...config, variables: runtime.variables, step });
   assert.equal(result.code, 0);
@@ -1186,6 +1185,11 @@ test('Node phases discriminate script, action and post without a synthetic step'
   const common = { id: 'build' };
   const script = { run: 'true', shell: 'bash', working_directory: '.' };
   const action = { reference: {kind:'github', repository:'org/repo', path:'sub', revision:'v1'}, inputs:{} };
+  assert.throws(() => decodeNodePhase(['Run', {...common,templates:{run:'exit 1'}}, script]));
+  assert.throws(() => decodeNodePhase(['Action', common, {...action,inputs:{token:['Secret','TOKEN']}}]));
+  const typed = decodeNodePhase(['Action', common, {...action,inputs:{empty:['Literal',''],value:['Template','${{ github.sha }}']}}]);
+  assert.equal(typed.step.inputs.empty, '');
+  assert.equal(typed.step.templates['with:value'], '${{ github.sha }}');
   assert.deepEqual(decodeNodePhase('Post'), {phase:'post'});
   assert.equal(decodeNodePhase(['Run', common, script]).step.run, 'true');
   assert.equal(decodeNodePhase(['Action', common, action]).step.uses, 'org/repo/sub@v1');

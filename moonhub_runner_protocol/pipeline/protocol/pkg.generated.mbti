@@ -35,10 +35,17 @@ pub let version : Int32
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum ActionInput {
+  Literal(String)
+  Template(String)
+  Secret(String)
+}
+
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct ActionStep {
   reference : @actions.ActionReference
-  inputs : Map[String, String]
+  inputs : Map[String, ActionInput]
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -224,11 +231,11 @@ pub fn JobPermissions::allows(Self, JobPermission) -> Bool
 pub fn JobPermissions::api_mask(Self) -> Int32
 pub fn JobPermissions::intersect(Self, Self) -> Self
 pub fn JobPermissions::requires_dependencies(Self, Array[StepKind]) -> Bool
-pub fn JobPermissions::supported_by(Self, Array[String], actions~ : Bool, moonbit~ : Bool, secrets~ : Bool, dependencies~ : Bool, containers~ : Bool, reports~ : Bool) -> Bool
+pub fn JobPermissions::script_backend(Self, Array[StepPlan], DependencyAccess, containers~ : @actions.ContainerPlan?, reports~ : Bool, outputs~ : Map[String, String]) -> ScriptBackend
+pub fn JobPermissions::supported_by(Self, Array[String], Array[StepPlan], DependencyAccess, containers~ : @actions.ContainerPlan?, reports~ : Bool, outputs~ : Map[String, String]) -> Bool
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct JobPlan {
-  actions_runtime : Bool
   reports : Bool
   variables : Map[String, String]
   dispatch_inputs : Map[String, @json.Json]
@@ -247,6 +254,7 @@ pub(all) struct JobPlan {
   steps : Array[StepPlan]
 }
 pub fn JobPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn JobPlan::script_backend(Self) -> ScriptBackend
 pub fn JobPlan::supported_by(Self, Array[String]) -> Bool
 pub fn JobPlan::to_json(Self) -> @json.Json
 pub fn JobPlan::to_repr(Self) -> @debug.Repr
@@ -375,6 +383,12 @@ pub(all) struct RunnerError {
   message : String
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ScriptBackend {
+  Native
+  Node
+}
+
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct ScriptStep {
   run : String
@@ -407,6 +421,7 @@ pub(all) enum StepKind {
   Action(ActionStep)
 }
 pub fn StepKind::is_checkout(Self) -> Bool
+pub fn StepKind::secret_bindings(Self, Map[String, String]) -> Map[String, String]
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct StepPlan {

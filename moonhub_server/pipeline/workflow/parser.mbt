@@ -371,8 +371,7 @@ fn parse_job(
         "each job supports only one checkout step when using built-in checkout",
       )
     }
-    let inputs : Map[String, String] = Map([])
-    let input_secrets : Map[String, String] = Map([])
+    let inputs : Map[String, @protocol.ActionInput] = Map([])
     let kind : @protocol.StepKind = if remote {
       let action = uses.unwrap()
       let reference = @actions.parse_reference(action) catch {
@@ -408,15 +407,13 @@ fn parse_job(
           _ => raise InvalidWorkflow("\{ctx}.with.\{key} must be a scalar")
         }
         if secret_reference(value) is Some(secret) {
-          inputs[key] = ""
-          input_secrets[@actions.input_env(key)] = secret
+          inputs[key] = Secret(secret)
         } else {
           validate_template(value, "\{ctx}.with.\{key}")
-          if runtime_template(value) {
-            templates["with:" + key] = value
-            inputs[key] = ""
+          inputs[key] = if runtime_template(value) {
+            Template(value)
           } else {
-            inputs[key] = value
+            Literal(value)
           }
         }
       }
@@ -469,9 +466,6 @@ fn parse_job(
       guard !run.unwrap_or("").trim().is_empty() else {
         raise InvalidWorkflow("\{ctx}.run requires a nonempty string")
       }
-      if run.unwrap().contains("${{") {
-        templates["run"] = run.unwrap()
-      }
       let step_defaults = inherit_defaults(job_defaults, {
         shell: parse_shell(fields.get("shell"), "\{ctx}.shell"),
         working_directory: parse_directory(
@@ -500,7 +494,7 @@ fn parse_job(
       merge_env(env, explicit_env, windows=runs_on.contains("windows"))
     }
     let literal_env : Map[String, String] = Map([])
-    let secret_env : Map[String, String] = input_secrets
+    let secret_env : Map[String, String] = Map([])
     for name, value in step_env {
       if secret_reference(value) is Some(secret) {
         secret_env[name] = secret
@@ -529,6 +523,15 @@ fn parse_job(
           "\{ctx}.\{field}",
         )
         templates[field] = text
+      }
+    }
+    if kind is Action(action) {
+      for name, _ in action.inputs {
+        guard !step_env.contains(@actions.input_env(name)) else {
+          raise InvalidWorkflow(
+            "action input conflicts with an environment variable",
+          )
+        }
       }
     }
     steps.push({

@@ -28,7 +28,7 @@ def accept(image, selector, socket=None):
                 'contents': 'SourceOnly', 'actions_read': False, 'pull_requests_write': False,
                 'checks_write': False, 'id_token_write': False,
             },
-            'dependencies': 'Denied', 'actions_runtime': False, 'reports': False,
+            'dependencies': 'Denied', 'reports': False,
             'variables': {}, 'dispatch_inputs': {}, 'event': {}, 'outputs': {},
             'needs': {}, 'context': {}, 'matrix': {}, 'strategy': {},
             'steps': [{

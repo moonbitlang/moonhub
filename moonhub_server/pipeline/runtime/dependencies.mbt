@@ -155,7 +155,7 @@ pub async fn Coordinator::dependency_runtime(
         request.execution_id,
         (self.clock)(),
       )
-      guard row.job().requires_dependencies() else {
+      guard row.job().dependency_access() == RepositoryGrants else {
         raise @domain.Forbidden(
           message="job does not require dependency access",
         )
@@ -218,7 +218,7 @@ async fn Coordinator::dependency_attempt(
     grant.get_name("execution_id"),
     (self.clock)(),
   )
-  guard row.job().requires_dependencies() else {
+  guard row.job().dependency_access() == RepositoryGrants else {
     raise @domain.Forbidden(message="dependency runtime not authorized")
   }
   if !count_request {

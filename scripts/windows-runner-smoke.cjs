@@ -116,7 +116,7 @@ async function main() {
           if (claims===2) steps.push(step('action','', '',{kind:['Action',{reference:{kind:'local',path:'action'},inputs:{}}]}));
           const record={token:body.attempt_token,artifactTokens:[],execution:'',sequence:0n,logs:'',conclusion:'',cancel,started:now};
           attempts.set(id,record); console.log('Claimed Windows attempt '+id);
-          reply={version:1,assignment:{version:20,attempt_id:id,run_id:id,job_id:id,repository:'test/probe',commit_sha:sha,state:'leased',lease_until_ms:String(now+60000),server_time_ms:String(now),job:{ dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:true, reports:false, id:'build',name:'Build',runs_on:['self-hosted','windows','x64','windows-2022'],timeout_minutes:8,steps}}};
+          reply={version:1,assignment:{version:20,attempt_id:id,run_id:id,job_id:id,repository:'test/probe',commit_sha:sha,state:'leased',lease_until_ms:String(now+60000),server_time_ms:String(now),job:{ dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},reports:true, id:'build',name:'Build',runs_on:['self-hosted','windows','x64','windows-2022'],timeout_minutes:8,steps}}};
         }
       } else {
         assert.ok(attempt,'unknown attempt');

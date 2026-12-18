@@ -112,7 +112,7 @@ state.calls.push(args); save();
       res.end(JSON.stringify({ version: 1, assignment: claims === 1 ? {
         version:20, attempt_id: attemptId, run_id: '1', job_id: '1', repository: 'alice/demo',
         commit_sha: 'a'.repeat(40), lease_until_ms: String(now + 60000), server_time_ms: String(now), state: 'leased',
-        job: { dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false,  id: 'build', name: 'Build', runs_on: ['self-hosted', 'linux'], timeout_minutes: 1,
+        job: { dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},reports:false,  id: 'build', name: 'Build', runs_on: ['self-hosted', 'linux'], timeout_minutes: 1,
           steps: [{ id: 'check', name: 'Check', kind:['Run',{run:'true',shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{}, env: {}, timeout_minutes: 0 }],
         },
       } : null }));

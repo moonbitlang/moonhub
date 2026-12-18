@@ -77,9 +77,9 @@ fn reported_step(state : String, code : Int32) -> StepProgress raise {
   match progress {
     Pending | Finished(Lost) =>
       raise @domain.BadRequest(message="invalid step state or exit code")
-    Finished(Success) if code != 0 =>
+    Running | Finished(Skipped) | Finished(Success) if code != 0 =>
       raise @domain.BadRequest(
-        message="successful step requires exit code zero",
+        message="running, skipped and successful steps require exit code zero",
       )
     _ => progress
   }
@@ -92,6 +92,8 @@ test "server-only and invalid step reports" {
       ("pending", 0),
       ("lost", -1),
       ("success", 1),
+      ("running", 1),
+      ("skipped", -1),
       ("failure", 256),
       ("unknown", 0),
     ] {
@@ -157,8 +159,6 @@ pub async fn Coordinator::update_step(
             raise Conflict("step cannot be skipped")
           }
         }
-        (Running, Finished(Skipped)) if request.exit_code != 0 =>
-          raise Conflict("step cannot be skipped")
         (Running, Finished(_)) => ()
         (_, Running) => raise Conflict("step cannot start")
         (_, Finished(Skipped)) => raise Conflict("step cannot be skipped")

@@ -37,7 +37,7 @@ test "dynamic matrix templates round trip and enforce global expansion budgets" 
     remaining_steps=1,
     remaining_bytes=65536,
   )
-  assert_false(jobs[0].requires_dependencies())
+  assert_false(jobs[0].dependency_access() == RepositoryGrants)
   assert_eq(jobs.length(), 1)
   assert_eq(jobs[0].id, "build[1]")
   assert_eq(jobs[0].runs_on, ["self-hosted", "linux"])
@@ -189,7 +189,7 @@ test "dynamic checkout matrices require dependencies" {
     ),
   )
   let template = workflow.jobs[1]
-  assert_true(template.requires_dependencies())
+  assert_true(template.dependency_access() == RepositoryGrants)
   let context : Map[String, Json] = {
     "needs": {
       "plan": { "outputs": { "matrix": "{\"include\":[{\"name\":\"test\"}]}" } },
@@ -205,5 +205,5 @@ test "dynamic checkout matrices require dependencies" {
     remaining_steps=1,
     remaining_bytes=65536,
   )
-  assert_true(current[0].requires_dependencies())
+  assert_true(current[0].dependency_access() == RepositoryGrants)
 }

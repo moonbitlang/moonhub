@@ -32,24 +32,85 @@ pub fn ClaimRequest::valid_capabilities(self : ClaimRequest) -> Bool {
 }
 
 ///|
+#derive(Eq, Debug)
+pub(all) enum ScriptBackend {
+  Native
+  Node
+}
+
+///|
+/// A script-only worker can run plain scripts and built-ins. Expressions,
+/// action state, reports and runtime credentials require the Node adapter.
+pub fn JobPermissions::script_backend(
+  self : JobPermissions,
+  steps : Array[StepPlan],
+  dependencies : DependencyAccess,
+  containers~ : @actions.ContainerPlan?,
+  reports~ : Bool,
+  outputs~ : Map[String, String],
+) -> ScriptBackend {
+  if reports ||
+    !outputs.is_empty() ||
+    containers is Some(_) ||
+    dependencies == RepositoryGrants ||
+    self.allows(IdTokenWrite) ||
+    self.api_mask() != 0 ||
+    steps.any(step => {
+      !step.templates.is_empty() ||
+      (match step.kind {
+        Action(_) => true
+        Run(script) => script.run.contains("${{")
+        Checkout | SetupMoonBit(_) => false
+      })
+    }) {
+    Node
+  } else {
+    Native
+  }
+}
+
+///|
+pub fn JobPlan::script_backend(self : JobPlan) -> ScriptBackend {
+  self.permissions.script_backend(
+    self.steps,
+    self.dependencies,
+    containers=self.context.container_plan,
+    reports=self.reports,
+    outputs=self.outputs,
+  )
+}
+
+///|
 pub fn JobPermissions::supported_by(
   self : JobPermissions,
   supported : Array[String],
-  actions~ : Bool,
-  moonbit~ : Bool,
-  secrets~ : Bool,
-  dependencies~ : Bool,
-  containers~ : Bool,
+  steps : Array[StepPlan],
+  dependencies : DependencyAccess,
+  containers~ : @actions.ContainerPlan?,
   reports~ : Bool,
+  outputs~ : Map[String, String],
 ) -> Bool {
   supported.contains("scripts") &&
-  (!actions || supported.contains("actions")) &&
-  (!moonbit || supported.contains("moonbit")) &&
-  (!secrets || supported.contains("secrets")) &&
-  (!dependencies || supported.contains("dependencies")) &&
-  (!containers || supported.contains("containers")) &&
+  (
+    self.script_backend(steps, dependencies, containers~, reports~, outputs~) ==
+    Native ||
+    supported.contains("actions")
+  ) &&
+  (
+    !steps.any(step => step.kind is SetupMoonBit(_)) ||
+    supported.contains("moonbit")
+  ) &&
+  (
+    !steps.any(step => !step.kind.secret_bindings(step.secret_env).is_empty()) ||
+    supported.contains("secrets")
+  ) &&
+  (dependencies == Denied || supported.contains("dependencies")) &&
+  (containers is None || supported.contains("containers")) &&
   (!reports || supported.contains("reports")) &&
-  (!self.allows(Source) || supported.contains("checkout")) &&
+  (
+    !(self.allows(Source) || steps.any(step => step.kind is Checkout)) ||
+    supported.contains("checkout")
+  ) &&
   (!self.allows(IdTokenWrite) || supported.contains("oidc")) &&
   (self.api_mask() == 0 || supported.contains("api"))
 }
@@ -58,11 +119,10 @@ pub fn JobPermissions::supported_by(
 pub fn JobPlan::supported_by(self : JobPlan, supported : Array[String]) -> Bool {
   self.permissions.supported_by(
     supported,
-    actions=self.actions_runtime,
-    moonbit=self.steps.any(step => step.kind is SetupMoonBit(_)),
-    secrets=self.steps.any(step => !step.secret_env.is_empty()),
-    dependencies=self.dependencies == RepositoryGrants,
-    containers=self.context.container_plan is Some(_),
+    self.steps,
+    self.dependencies,
+    containers=self.context.container_plan,
     reports=self.reports,
+    outputs=self.outputs,
   )
 }

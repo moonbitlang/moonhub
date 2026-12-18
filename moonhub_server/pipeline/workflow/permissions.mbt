@@ -47,8 +47,12 @@ fn read_permissions(
 }
 
 ///|
-pub fn Job::requires_dependencies(self : Job) -> Bool {
-  self.permissions.requires_dependencies(self.steps.map(step => step.kind))
+pub fn Job::dependency_access(self : Job) -> @protocol.DependencyAccess {
+  if self.permissions.requires_dependencies(self.steps.map(step => step.kind)) {
+    RepositoryGrants
+  } else {
+    Denied
+  }
 }
 
 ///|

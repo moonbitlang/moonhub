@@ -100,3 +100,17 @@ priv struct RunDefaults {
   shell : String?
   working_directory : String?
 }
+
+///|
+pub fn Step::plan(self : Step) -> @protocol.StepPlan {
+  {
+    id: self.id,
+    name: self.name,
+    kind: self.kind,
+    templates: self.templates,
+    env: self.env,
+    env_overrides: self.env_overrides,
+    secret_env: self.secret_env,
+    timeout_minutes: self.timeout_minutes.unwrap_or(0),
+  }
+}

@@ -563,7 +563,7 @@ export async function execute(config, state = {}, adapters = {}) {
     }
     tolerate = templates['continue-on-error'] === undefined ? false : truthy(await evaluate(templates['continue-on-error'], context));
     result = typeof step.uses === "string" ? await runtime.action(step.uses, inputs, supplied) :
-      await runtime.script(templates.run === undefined ? step.run : await interpolate(templates.run, context), step.shell, step.working_directory, supplied);
+      await runtime.script(step.run.includes('${{') ? await interpolate(step.run, context) : step.run, step.shell, step.working_directory, supplied);
   } catch (error) {
     runtime.error(error);
     result = { code: 1, outputs: {} };
@@ -599,10 +599,13 @@ export function decodeNodePhase(phase) {
   if (!common?.id || typeof common.id !== 'string' || !payload ||
       ['run', 'uses', 'inputs', 'shell', 'working_directory'].some(key => own(common, key)))
     throw new Error('Invalid Node step');
+  if (Object.keys(common.templates || {}).some(key => key === 'run' || key.startsWith('with:')))
+    throw new Error('Conflicting Node step templates');
   if (kind === 'Run' && typeof payload.run === 'string' && payload.run.trim() &&
       typeof payload.shell === 'string' && typeof payload.working_directory === 'string' &&
       !own(payload, 'reference')) {
-    return { phase: 'run', step: { ...common, run: payload.run, shell: payload.shell, working_directory: payload.working_directory } };
+    const templates = { ...common.templates };
+    return { phase: 'run', step: { ...common, templates, run: payload.run, shell: payload.shell, working_directory: payload.working_directory } };
   }
   if (kind !== 'Action' || own(payload, 'run') || !payload.inputs ||
       typeof payload.inputs !== 'object' || Array.isArray(payload.inputs))
@@ -615,7 +618,18 @@ export function decodeNodePhase(phase) {
            (ref.path === null || typeof ref.path === 'string'))
     uses = ref.repository + (ref.path === null ? '' : '/' + ref.path) + '@' + ref.revision;
   else throw new Error('Invalid action reference');
-  return { phase: 'action', step: { ...common, uses, inputs: payload.inputs } };
+  const inputs = Object.create(null), templates = { ...common.templates };
+  for (const [key, input] of Object.entries(payload.inputs)) {
+    if (!Array.isArray(input) || input.length !== 2 || typeof input[1] !== 'string')
+      throw new Error('Invalid action input');
+    const [source, value] = input;
+    if (source === 'Literal') inputs[key] = value;
+    else if (source === 'Template') templates['with:' + key] = value;
+    else if (source === 'Secret' && common.secret_env?.['INPUT_' + key.toUpperCase()] === value)
+      inputs[key] = undefined;
+    else throw new Error('Invalid action input source');
+  }
+  return { phase: 'action', step: { ...common, uses, inputs, templates } };
 }
 
 async function main() {

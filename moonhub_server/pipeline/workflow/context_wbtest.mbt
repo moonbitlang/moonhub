@@ -103,7 +103,9 @@ test "runtime expressions retain templates while invalid interpolation is reject
       new="echo '${{ steps.first.outputs.value }}'",
     ),
   )
-  assert_true(dynamic.jobs[0].steps[0].templates.contains("run"))
+  assert_true(
+    dynamic.jobs[0].steps[0].kind is Run(script) && script.run.contains("${{"),
+  )
   expect_invalid(
     basic_workflow.replace_all(
       old="name: Build",

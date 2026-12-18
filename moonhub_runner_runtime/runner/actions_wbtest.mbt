@@ -48,12 +48,11 @@ async test "native action execution preserves environment secrets output state a
       kind: Action({
         reference: @actions.parse_reference("./.github/actions/fixture"),
         inputs: {
-          "access-token": "",
-          "ref-label": "${{ secrets.NOT_RECURSIVE }}",
+          "access-token": Secret("ACCESS_TOKEN"),
+          "ref-label": Literal("${{ secrets.NOT_RECURSIVE }}"),
         },
       }),
       env: { "EXPORTED": "workflow" },
-      secret_env: { "INPUT_ACCESS-TOKEN": "ACCESS_TOKEN" },
     }
     let assignment = {
       ..action_assignment([
@@ -615,5 +614,5 @@ async test "implicit checkout uses the server archive and preserves source tags"
 ///|
 fn action_assignment(steps : Array[@protocol.StepPlan]) -> @protocol.Assignment {
   let base = test_assignment(steps)
-  { ..base, job: { ..base.job, actions_runtime: true, reports: true, }, }
+  { ..base, job: { ..base.job, reports: true, }, }
 }
