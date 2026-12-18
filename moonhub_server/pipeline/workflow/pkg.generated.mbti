@@ -154,10 +154,7 @@ pub struct Step {
   id : String
   name : String
   kind : @protocol.StepKind
-  templates : Map[String, String]
-  env : Map[String, String]
-  env_overrides : Array[String]
-  secret_env : Map[String, String]
+  settings : @protocol.StepSettings
   timeout_minutes : Int32?
 }
 pub fn Step::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError

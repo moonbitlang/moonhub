@@ -33,7 +33,7 @@ async fn with_signing_fixture(
       client.with_transaction(tx => {
         @runtime.insert_run_snapshot(
           tx,
-          Initial(Manual, {
+          Initial(Manual(Map([])), {
             repository_id: scope.id,
             actor_id: actor.id,
             workflow_path: ".github/workflows/build.yml",
@@ -43,17 +43,7 @@ async fn with_signing_fixture(
             pin: "refs/moonhub/pipelines/test",
             source,
             definition,
-            context: Some({
-              repository: "alice/demo",
-              sha: "a".repeat(40),
-              event_name: "workflow_dispatch",
-              head_ref: "",
-              base_ref: "",
-              inputs: Map([]),
-              variables: Map([]),
-              release_tag: None,
-              event: None,
-            }),
+            repository: "alice/demo",
           }),
         )
       })

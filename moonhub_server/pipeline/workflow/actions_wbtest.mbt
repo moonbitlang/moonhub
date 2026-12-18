@@ -10,14 +10,17 @@ test "downloaded action inputs retain scalar types secret policy and environment
   assert_true(action.inputs.get("node-version") is Some(Literal("24")))
   assert_true(action.inputs.get("check-latest") is Some(Literal("false")))
   assert_eq(
-    step.kind.secret_bindings(step.secret_env).get("INPUT_TOKEN"),
+    step.kind.secret_bindings(step.settings).get("INPUT_TOKEN"),
     Some("ACCESS_TOKEN"),
   )
   assert_true(action.inputs.get("token") is Some(Secret("ACCESS_TOKEN")))
-  assert_eq(step.env.get("PUBLIC"), Some("yes"))
+  assert_eq(step.settings.literals().get("PUBLIC"), Some("yes"))
   let decoded : Step = @json.from_json(ToJson::to_json(step))
   assert_true(decoded.kind is Action(_))
-  assert_eq(decoded.secret_env, step.secret_env)
+  assert_eq(
+    decoded.kind.secret_bindings(decoded.settings),
+    step.kind.secret_bindings(step.settings),
+  )
   for
     action in [
       "owner/repo/sub/action@refs/heads/main", "actions/checkout@v6", "./.github/actions/build",
@@ -93,10 +96,10 @@ test "Windows environment precedence ignores case and Linux retains it" {
     #|      - run: Write-Output hello
     #|        env: {greeting: step}
   let windows = parse(source)
-  assert_eq(windows.jobs[0].steps[0].env, { "GREETING": "step" })
-  assert_eq(windows.jobs[0].steps[0].env_overrides, ["GREETING"])
+  assert_eq(windows.jobs[0].steps[0].settings.literals(), { "GREETING": "step" })
+  assert_eq(windows.jobs[0].steps[0].settings.overrides(), ["GREETING"])
   let linux = parse(source.replace_all(old="windows", new="linux"))
-  assert_eq(linux.jobs[0].steps[0].env.length(), 3)
+  assert_eq(linux.jobs[0].steps[0].settings.literals().length(), 3)
   expect_invalid(
     source.replace_all(old="{greeting: step}", new="{greeting: a, GREETING: b}"),
     "unique ignoring case",

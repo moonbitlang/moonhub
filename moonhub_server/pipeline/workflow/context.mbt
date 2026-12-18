@@ -3,22 +3,9 @@
 pub type RunContext = @v1.RunContext
 
 ///|
-/// Preserve dispatch numbers and apply historical defaults only to snapshots.
+/// Preserve dispatch numbers in the immutable snapshot.
 pub fn parse_run_context(text : String) -> RunContext raise {
   let json = @json.parse(text, preserve_number_repr=true)
-  guard json is Object(fields) else {
-    raise InvalidWorkflow("invalid run context")
-  }
-  for key in ["variables", "inputs"] {
-    if !fields.contains(key) {
-      fields[key] = {}
-    }
-  }
-  for key in ["event", "release_tag"] {
-    if fields.get(key) is Some(Null) {
-      fields.remove(key)
-    }
-  }
   let context : RunContext = @json.from_json(json)
   let { event_name, release_tag, .. } = context
   guard (event_name == "release" && release_tag is Some(tag) && !tag.is_empty()) ||
@@ -68,18 +55,11 @@ pub fn resolve_context(
 ) -> Workflow raise InvalidWorkflow {
   let jobs = workflow.jobs.map(job => {
     let steps = job.steps.map(step => {
-      let env : Map[String, String] = Map([])
-      let values = step.env.copy()
-      let inputs : Map[String, @protocol.ActionInput] = Map([])
-      if step.kind is Action(action) {
-        for name, input in action.inputs {
-          match input {
-            Literal(value) => values["input:" + name] = value
-            Template(_) | Secret(_) => inputs[name] = input
-          }
-        }
-      }
-      for name, value in values {
+      fn resolve(
+        name : String,
+        input : @protocol.StepValue,
+      ) -> @protocol.StepValue raise InvalidWorkflow {
+        guard input is Literal(value) else { return input }
         let output = StringBuilder()
         for
           segment in env_segments(
@@ -119,17 +99,21 @@ pub fn resolve_context(
             "resolved env value exceeds 64 KiB or contains NUL",
           )
         }
-        if name.strip_prefix("input:") is Some(key) {
-          inputs[key.to_owned()] = Literal(resolved)
-        } else {
-          env[name] = resolved
-        }
+        Literal(resolved)
       }
+      let bindings = step.settings.bindings.map((name, binding) => {
+        match binding {
+          Inherited(value) =>
+            @protocol.EnvBinding::Inherited(resolve(name, value))
+          Override(value) => Override(resolve(name, value))
+        }
+      })
       {
         ..step,
-        env,
+        settings: { ..step.settings, bindings, },
         kind: match step.kind {
-          Action(action) => Action({ ..action, inputs, })
+          Action(action) =>
+            Action({ ..action, inputs: action.inputs.map(resolve), })
           other => other
         },
       }

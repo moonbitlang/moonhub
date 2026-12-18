@@ -241,14 +241,19 @@ async test "secret policy rejects different branches workflows and MR contexts b
       _ => fail("untrusted branch used a secret")
     }
     let repo_id = run.repository_id
-    for event in ["pull_request", "release", "unknown"] {
+    for reference in ["refs/tags/untrusted", "refs/tags/other"] {
+      let event : @runtime.RunTrigger = Push(@runtime.RefEventId::new(1L), {
+        reference,
+        before: "0".repeat(40),
+        after: run.commit_sha,
+      })
       try
         pool.with_client(client => {
           client.with_transaction(tx => {
             ignore(
               @runtime.insert_run_snapshot(
                 tx,
-                Initial(Manual, {
+                Initial(event, {
                   repository_id: repo_id,
                   actor_id: actor.id,
                   workflow_path: run.workflow_path,
@@ -258,17 +263,7 @@ async test "secret policy rejects different branches workflows and MR contexts b
                   pin: "refs/moonhub/pipelines/rejected",
                   source: run.workflow_source,
                   definition: run.definition,
-                  context: Some({
-                    repository: "alice/demo",
-                    sha: run.commit_sha,
-                    event_name: event,
-                    head_ref: "",
-                    base_ref: "",
-                    inputs: Map([]),
-                    variables: Map([]),
-                    release_tag: None,
-                    event: None,
-                  }),
+                  repository: "alice/demo",
                 }),
               ),
             )
@@ -325,7 +320,9 @@ async test "step secret delivery binds execution and step masks issued values ac
       !assignment.to_json().stringify().contains("private-token-value"),
     )
     assert_eq(
-      assignment.job.steps[0].secret_env.get("CREDENTIALS"),
+      assignment.job.steps[0].kind
+      .secret_bindings(assignment.job.steps[0].settings)
+      .get("CREDENTIALS"),
       Some("PUBLISH_TOKEN"),
     )
     let id = @runtime.parse_attempt_id(assignment.attempt_id)
@@ -362,8 +359,7 @@ async test "step secret delivery binds execution and step masks issued values ac
       coordinator.runtime.update_step(id, attempt_secret, {
         version: 1,
         step_id: "check",
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }),
     )
     try
@@ -512,8 +508,7 @@ async test "rotated values apply to later steps and reruns without changing the 
         coordinator.runtime.update_step(id, attempt_secret, {
           version: 1,
           step_id: "check",
-          state: "running",
-          exit_code: 0,
+          report: Running,
         }),
       )
       assert_eq(
@@ -538,16 +533,14 @@ async test "rotated values apply to later steps and reruns without changing the 
         coordinator.runtime.update_step(id, attempt_secret, {
           version: 1,
           step_id: "check",
-          state: "success",
-          exit_code: 0,
+          report: Finished(Success),
         }),
       )
       ignore(
         coordinator.runtime.update_step(id, attempt_secret, {
           version: 1,
           step_id: "later",
-          state: "running",
-          exit_code: 0,
+          report: Running,
         }),
       )
       assert_eq(
@@ -561,8 +554,7 @@ async test "rotated values apply to later steps and reruns without changing the 
         coordinator.runtime.update_step(id, attempt_secret, {
           version: 1,
           step_id: "later",
-          state: "success",
-          exit_code: 0,
+          report: Finished(Success),
         }),
       )
       ignore(coordinator.runtime.complete(id, attempt_secret, completion()))
@@ -586,8 +578,7 @@ async test "rotated values apply to later steps and reruns without changing the 
         coordinator.runtime.update_step(next_id, token, {
           version: 1,
           step_id: "check",
-          state: "running",
-          exit_code: 0,
+          report: Running,
         }),
       )
       assert_eq(
@@ -640,8 +631,7 @@ async test "repository members cannot manage secrets and revoked provider grants
       coordinator.runtime.update_step(id, attempt_secret, {
         version: 1,
         step_id: "check",
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }),
     )
     let admin = @identity.active_user_by_name(pool, "admin")

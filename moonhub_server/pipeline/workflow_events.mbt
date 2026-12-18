@@ -1,21 +1,4 @@
 ///|
-priv enum WorkflowTrigger {
-  Completed(@database.CompletedEvent)
-  Pull(@database.PullEvent)
-  Dispatch(RepositoryDispatch)
-  Unknown
-}
-
-///|
-#derive(ToJson(fields(reference(rename="ref"))), FromJson(fields(reference(rename="ref"))))
-priv struct RepositoryDispatch {
-  action : String
-  client_payload : Map[String, Json]
-  repository : @database.EventRepository
-  reference : String
-}
-
-///|
 pub async fn dispatch_repository_event(
   pool : @database.Database,
   root : String,
@@ -54,7 +37,7 @@ pub async fn dispatch_repository_event(
       )
     })
     if existing is Some(existing) {
-      let saved : RepositoryDispatch = @json.from_json(
+      let saved : @runtime.DispatchEvent = @json.from_json(
         @json.parse((existing.get_name("payload_json") : String)),
       ) catch {
         _ =>
@@ -90,7 +73,7 @@ pub async fn dispatch_repository_event(
       }
     })
     ignore(@runtime.require_run_author(pool, actor, repo))
-    let event = ToJson::to_json(RepositoryDispatch::{
+    let event = ToJson::to_json(@runtime.DispatchEvent::{
       action: event_type,
       client_payload: payload,
       repository: { full_name: repo.owner + "/" + repo.name, },
@@ -184,13 +167,15 @@ pub async fn run_next_workflow_event(
         )
       })
       let payload = @json.parse((row.get_name("payload_json") : String))
-      let event : Map[String, Json] = @json.from_json(payload)
-      let trigger_event : WorkflowTrigger = match name {
-        "workflow_run" => Completed(@json.from_json(payload))
-        "pull_request" => Pull(@json.from_json(payload))
-        "repository_dispatch" => Dispatch(@json.from_json(payload))
-        _ => Unknown
+      let event_id = @runtime.WorkflowEventId::new(id)
+      let run_trigger : @runtime.RunTrigger = match name {
+        "workflow_run" => WorkflowCompleted(event_id, @json.from_json(payload))
+        "pull_request" => PullRequest(event_id, @json.from_json(payload))
+        "repository_dispatch" =>
+          RepositoryDispatch(event_id, @json.from_json(payload))
+        _ => raise @domain.BadRequest(message="unknown workflow event")
       }
+      let context = run_trigger.context(repo.path(), sha)
       let output = @gitops.merge_git(dir, ["ls-tree", sha, ".github/workflows/"])
       let paths = @domain.split_lines(output)
         .iter()
@@ -218,22 +203,19 @@ pub async fn run_next_workflow_event(
           @runtime.validate_workflow_path(path)
           let source = read_workflow_source(dir, sha, path)
           let trigger = @workflow.triggers(source)
-          let mut head_ref = ""
-          let mut base_ref = ""
-          let matches = match trigger_event {
-            Dispatch(value) => trigger.matches_repository_dispatch(value.action)
-            Completed(value) =>
+          let matches = match run_trigger {
+            RepositoryDispatch(_, value) =>
+              trigger.matches_repository_dispatch(value.action)
+            WorkflowCompleted(_, value) =>
               trigger.matches_workflow_run(
                 value.workflow_run.name,
                 value.workflow_run.head_branch,
               )
-            Pull(value) => {
+            PullRequest(_, value) => {
               let action = value.action
               let head_sha = value.pull_request.head.sha
               let base_sha = value.pull_request.base.sha
               let base = value.pull_request.base.reference
-              head_ref = value.pull_request.head.reference
-              base_ref = base
               if !changes_loaded &&
                 (
                   !trigger.pull_request_filters.paths.is_empty() ||
@@ -262,21 +244,10 @@ pub async fn run_next_workflow_event(
               }
               trigger.matches_pull_request(action, branch=base, paths=changes)
             }
-            Unknown => false
+            _ => false
           }
           if !matches {
             continue
-          }
-          let context : @workflow.RunContext = {
-            repository: repo.owner + "/" + repo.name,
-            sha,
-            event_name: name,
-            head_ref,
-            base_ref,
-            inputs: Map([]),
-            variables: Map([]),
-            release_tag: None,
-            event: Some(event),
           }
           let definition = @workflow.resolve_context(
             read_workflow_definition(dir, sha, source),
@@ -298,7 +269,7 @@ pub async fn run_next_workflow_event(
                 ignore(
                   insert_run_snapshot(
                     tx,
-                    Initial(WorkflowEvent(id), {
+                    Initial(run_trigger, {
                       repository_id: scope.id,
                       actor_id: actor.id,
                       workflow_path: path,
@@ -312,7 +283,7 @@ pub async fn run_next_workflow_event(
                       pin: run_pin,
                       source,
                       definition,
-                      context: Some(context),
+                      repository: context.repository,
                     }),
                   ),
                 )

@@ -169,9 +169,12 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
     let context = build.context.unwrap()
     assert_eq(context.event_name, "merge_group")
     assert_eq(context.sha, groups[1].candidate_sha)
-    assert_eq(build.definition.jobs[0].steps[1].env.get("BASE_SHA"), Some(base))
     assert_eq(
-      build.definition.jobs[0].steps[1].env.get("HEAD_SHA"),
+      build.definition.jobs[0].steps[1].settings.literals().get("BASE_SHA"),
+      Some(base),
+    )
+    assert_eq(
+      build.definition.jobs[0].steps[1].settings.literals().get("HEAD_SHA"),
       Some(context.sha),
     )
     let provider = @identity.random_hex(32)

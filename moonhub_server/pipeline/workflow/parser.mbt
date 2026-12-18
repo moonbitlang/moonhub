@@ -357,7 +357,6 @@ fn parse_job(
       raise InvalidWorkflow("\{ctx}: invalid or duplicate step id")
     }
     step_ids[step_id] = true
-    let templates : Map[String, String] = Map([])
     let run = template_string(fields.get("run"), "\{ctx}.run")
     let uses = yaml_as_optional_string(fields.get("uses"), "\{ctx}.uses")
     guard (run is Some(_) && uses is None) || (run is None && uses is Some(_)) else {
@@ -371,7 +370,7 @@ fn parse_job(
         "each job supports only one checkout step when using built-in checkout",
       )
     }
-    let inputs : Map[String, @protocol.ActionInput] = Map([])
+    let inputs : Map[String, @protocol.StepValue] = Map([])
     let kind : @protocol.StepKind = if remote {
       let action = uses.unwrap()
       let reference = @actions.parse_reference(action) catch {
@@ -493,18 +492,23 @@ fn parse_job(
     } else {
       merge_env(env, explicit_env, windows=runs_on.contains("windows"))
     }
-    let literal_env : Map[String, String] = Map([])
-    let secret_env : Map[String, String] = Map([])
+    let bindings : Map[String, @protocol.EnvBinding] = Map([])
     for name, value in step_env {
-      if secret_reference(value) is Some(secret) {
-        secret_env[name] = secret
+      let entry : @protocol.StepValue = if secret_reference(value)
+        is Some(secret) {
+        Secret(secret)
       } else if runtime_template(value) {
-        templates["env:" + name] = value
+        Template(value)
       } else {
-        literal_env[name] = value
+        Literal(value)
+      }
+      bindings[name] = if explicit_env.contains(name) {
+        Override(entry)
+      } else {
+        Inherited(entry)
       }
     }
-    for field in ["if", "continue-on-error"] {
+    fn expression(field : String) -> String? raise InvalidWorkflow {
       if fields.get(field) is Some(value) {
         let text = match value {
           String(text) => text
@@ -522,7 +526,9 @@ fn parse_job(
           },
           "\{ctx}.\{field}",
         )
-        templates[field] = text
+        Some(text)
+      } else {
+        None
       }
     }
     if kind is Action(action) {
@@ -540,10 +546,11 @@ fn parse_job(
         step_id,
       ),
       kind,
-      templates,
-      env: literal_env,
-      env_overrides: explicit_env.keys().collect(),
-      secret_env,
+      settings: {
+        bindings,
+        condition: expression("if"),
+        continue_on_error: expression("continue-on-error"),
+      },
       timeout_minutes: parse_timeout(
         fields.get("timeout-minutes"),
         "\{ctx}.timeout-minutes",

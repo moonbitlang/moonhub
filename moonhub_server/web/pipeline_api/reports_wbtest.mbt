@@ -142,8 +142,7 @@ async test "report transport checks revision idempotency live scope locations qu
         c.runtime.update_step(id, lease, {
           version: 1,
           step_id: "first",
-          state: "running",
-          exit_code: 0,
+          report: Running,
         }),
       )
       pool.with_client(client => {
@@ -308,24 +307,21 @@ async test "server report masking preserves byte limits and truncates later cont
         c.runtime.update_step(id, lease, {
           version: 1,
           step_id: "first",
-          state: "running",
-          exit_code: 0,
+          report: Running,
         }),
       )
       ignore(
         c.runtime.update_step(id, lease, {
           version: 1,
           step_id: "first",
-          state: "success",
-          exit_code: 0,
+          report: Finished(Success),
         }),
       )
       ignore(
         c.runtime.update_step(id, lease, {
           version: 1,
           step_id: "second",
-          state: "running",
-          exit_code: 0,
+          report: Running,
         }),
       )
       pool.with_client(client => {
@@ -446,8 +442,7 @@ async test "workflow report storage limit preserves published entries and accept
           c.runtime.update_step(id, token, {
             version: 1,
             step_id: "first",
-            state: "running",
-            exit_code: 0,
+            report: Running,
           }),
         )
       }

@@ -1,41 +1,11 @@
 ///|
-#derive(ToJson(fields(reference(rename="ref"))))
-priv struct MergeGroupEvent {
-  action : String
-  reference : String
-  merge_group : GroupRefs
-  repository : @database.WebhookRepository
-  sender : GroupSender
-  schema_version : Int32?
-  event : String?
-  occurred_at : String?
-}
-
-///|
-#derive(ToJson)
-priv struct GroupRefs {
-  head_sha : String
-  head_ref : String
-  base_sha : String
-  base_ref : String
-}
-
-///|
-#derive(ToJson)
-priv struct GroupSender {
-  login : String
-  username : String
-  id : String
-}
-
-///|
 async fn publish_merge_group_workflows(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   dir : String,
   actor : @domain.CurrentUser,
   row : @database.DbRow,
-  event : Map[String, Json],
+  event : @runtime.MergeGroupEvent,
 ) -> String {
   let id : Int64 = row.get_name("id")
   let target : String = row.get_name("target_branch")
@@ -46,17 +16,11 @@ async fn publish_merge_group_workflows(
     .unwrap_or(head_ref)
     .to_owned()
   let repository = scope.repo.owner + "/" + scope.repo.name
-  let context : @workflow.RunContext = {
-    repository,
-    sha,
-    event_name: "merge_group",
-    head_ref: "",
-    base_ref: "",
-    inputs: Map([]),
-    variables: Map([]),
-    release_tag: None,
-    event: Some(event),
-  }
+  let run_trigger : @runtime.RunTrigger = MergeGroup(
+    @runtime.MergeGroupId::new(id),
+    event,
+  )
+  let context = run_trigger.context(repository, sha)
   let output = @gitops.merge_git(dir, ["ls-tree", sha, ".github/workflows/"])
   let paths = @domain.split_lines(output)
     .iter()
@@ -98,7 +62,7 @@ async fn publish_merge_group_workflows(
             ignore(
               insert_run_snapshot(
                 tx,
-                Initial(MergeGroup(id), {
+                Initial(run_trigger, {
                   repository_id: scope.id,
                   actor_id: actor.id,
                   workflow_path: path,
@@ -112,7 +76,7 @@ async fn publish_merge_group_workflows(
                   pin,
                   source,
                   definition,
-                  context: Some(context),
+                  repository: context.repository,
                 }),
               ),
             )
@@ -216,7 +180,7 @@ pub async fn run_next_merge_group_workflow(
       }
       let target : String = row.get_name("target_branch")
       let base_sha : String = row.get_name("base_sha")
-      let group : MergeGroupEvent = {
+      let group : @runtime.MergeGroupEvent = {
         action: "checks_requested",
         reference: head_ref,
         merge_group: {
@@ -234,9 +198,6 @@ pub async fn run_next_merge_group_workflow(
         schema_version: None,
         event: None,
         occurred_at: None,
-      }
-      guard ToJson::to_json(group) is Object(event) else {
-        abort("expected merge group")
       }
       pool.with_client(client => {
         let webhook = {
@@ -261,7 +222,7 @@ pub async fn run_next_merge_group_workflow(
         )
       })
       let diagnostic = publish_merge_group_workflows(
-        pool, scope, dir, actor, row, event,
+        pool, scope, dir, actor, row, group,
       ) catch {
         @domain.BadRequest(message~) => message
         err => raise err

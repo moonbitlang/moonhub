@@ -352,12 +352,14 @@ async fn upstream_service_smoke(enabled : String, script_name : String) -> Unit 
       let request : @protocol.StepRequest = {
         version: 1,
         step_id: phase,
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }
       ignore(c.runtime.update_step(attempt, token, request))
       ignore(
-        c.runtime.update_step(attempt, token, { ..request, state: "success", }),
+        c.runtime.update_step(attempt, token, {
+          ..request,
+          report: Finished(Success),
+        }),
       )
       ignore(
         c.runtime.complete(attempt, token, {
@@ -479,16 +481,14 @@ async test "production artifact mounts keep browser downloads repository authori
       c.runtime.update_step(attempt, "b".repeat(64), {
         version: 1,
         step_id: "check",
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }),
     )
     ignore(
       c.runtime.update_step(attempt, "b".repeat(64), {
         version: 1,
         step_id: "check",
-        state: "success",
-        exit_code: 0,
+        report: Finished(Success),
       }),
     )
     ignore(

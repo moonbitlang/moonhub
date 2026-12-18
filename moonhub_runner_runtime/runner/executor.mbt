@@ -161,7 +161,7 @@ async fn validate_assignment(
   let ids : Map[String, Bool] = Map([])
   let mut checkouts = 0
   for step in assignment.job.steps {
-    let bindings = step.kind.secret_bindings(step.secret_env)
+    let bindings = step.kind.secret_bindings(step.settings)
     guard !step.id.is_empty() &&
       !ids.contains(step.id) &&
       step.timeout_minutes >= 0 &&
@@ -189,9 +189,7 @@ async fn validate_assignment(
           }
           guard @actions.valid_input_name(name) &&
             !seen.contains(key) &&
-            !step.env.contains(key) &&
-            !step.secret_env.contains(key) &&
-            !step.templates.contains("env:" + key) &&
+            !step.settings.bindings.contains(key) &&
             !text.contains("\u{0000}") &&
             @utf8.encode(text).length() <= 65536 else {
             raise InvalidConfiguration("invalid action input")
@@ -204,42 +202,29 @@ async fn validate_assignment(
           checkouts += 1
         }
         guard checkouts <= 1 &&
-          step.env.is_empty() &&
-          step.secret_env.is_empty() &&
-          step.templates.is_empty() else {
+          step.settings.bindings.is_empty() &&
+          step.settings.condition is None &&
+          step.settings.continue_on_error is None else {
           raise InvalidConfiguration("invalid built-in action")
         }
       }
     }
-    guard step.templates.length() <= 202 &&
-      step.templates
-      .iter()
-      .all(entry => {
-        let (key, value) = entry
-        !value.contains("\u{0000}") &&
-        @utf8.encode(value).length() <= 65536 &&
-        (
-          key == "if" ||
-          key == "continue-on-error" ||
-          (
-            key.strip_prefix("env:") is Some(name) &&
-            valid_secret_env_name(name.to_owned()) &&
-            !step.env.contains(name.to_owned()) &&
-            !step.secret_env.contains(name.to_owned())
-          )
-        )
-      }) else {
-      raise InvalidConfiguration("invalid step template")
+    for policy in [step.settings.condition, step.settings.continue_on_error] {
+      if policy is Some(value) {
+        guard !value.contains("\u{0000}") &&
+          @utf8.encode(value).length() <= 65536 else {
+          raise InvalidConfiguration("invalid step expression")
+        }
+      }
     }
     ids[step.id] = true
-    guard step.env_overrides.length() <= 100 &&
-      step.env_overrides.all(name => valid_secret_env_name(name)) &&
-      step.env.length() + bindings.length() <= 300 else {
+    guard step.settings.overrides().length() <= 100 &&
+      step.settings.bindings.length() <= 300 &&
+      step.settings.literals().length() + bindings.length() <= 300 else {
       raise InvalidConfiguration("too many step environment variables")
     }
     for name, secret in bindings {
-      guard !step.env.contains(name) &&
-        (
+      guard (
           valid_secret_env_name(name) ||
           (
             step.kind is Action(_) &&
@@ -261,27 +246,20 @@ async fn validate_assignment(
         raise InvalidConfiguration("invalid secret environment reference")
       }
     }
-    for name, value in step.env {
-      guard !name.is_empty() &&
-        name
-        .iter()
-        .all(ch => ch.is_ascii_alphabetic() || ch.is_ascii_digit() || ch == '_') &&
-        name.get_char(0) is Some(first) &&
-        (first.is_ascii_alphabetic() || first == '_') &&
-        !name.to_upper().has_prefix("MOONHUB_") &&
-        !name.to_upper().has_prefix("GITHUB_") &&
-        !name.to_upper().has_prefix("RUNNER_") &&
-        !name.to_upper().has_prefix("LD_") &&
-        !name.to_upper().has_prefix("DYLD_") &&
-        ![
-          "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "NODE_OPTIONS", "ACTIONS_RUNTIME_TOKEN",
-          "ACTIONS_RESULTS_URL", "ACTIONS_RUNTIME_URL", "ACTIONS_CACHE_URL", "ACTIONS_CACHE_SERVICE_V2",
-          "ACTIONS_CACHE_MODE", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-        ].contains(name.to_upper()) &&
-        !value.contains("\u{0000}") else {
+    for name, binding in step.settings.bindings {
+      guard valid_secret_env_name(name) else {
         raise InvalidConfiguration(
           "step contains a reserved or unsafe environment variable",
         )
+      }
+      match binding.value() {
+        Literal(value) | Template(value) => {
+          guard !value.contains("\u{0000}") &&
+            @utf8.encode(value).length() <= 65536 else {
+            raise InvalidConfiguration("invalid step environment value")
+          }
+        }
+        Secret(_) => ()
       }
     }
   }
@@ -310,16 +288,14 @@ async fn step_directory(workspace : String, relative : String) -> String {
 async fn Runtime::step_state(
   self : Runtime,
   index : Int32,
-  state : String,
-  code : Int32,
+  report : @protocol.StepUpdate,
 ) -> Unit {
   let step = self.assignment.job.steps[index]
-  self.steps[index] = { step_id: step.id, state, exit_code: code, }
+  self.steps[index] = { step_id: step.id, progress: Reported(report), }
   let request : @protocol.StepRequest = {
     version: @protocol.version,
     step_id: step.id,
-    state,
-    exit_code: code,
+    report,
   }
   ignore(self.request("steps", ToJson::to_json(request)))
 }
@@ -513,11 +489,11 @@ async fn Runtime::execute_steps(
   let mut failed = false
   for index, step in self.assignment.job.steps {
     self.check_live()
-    self.step_state(index, "running", 0)
+    self.step_state(index, Running)
     self.check_live()
     let script = "\{scratch}/step-\{index}.sh"
     if failed && backend == Node && step.kind is (Checkout | SetupMoonBit(_)) {
-      self.step_state(index, "skipped", 0)
+      self.step_state(index, Finished(Skipped))
       continue
     }
     let mut skipped = false
@@ -560,7 +536,7 @@ async fn Runtime::execute_steps(
         0
       } else {
         let fetching_started = monotonic_ms()
-        let bindings = step.kind.secret_bindings(step.secret_env)
+        let bindings = step.kind.secret_bindings(step.settings)
         let secrets = if bindings.is_empty() {
           Map([])
         } else {
@@ -624,7 +600,7 @@ async fn Runtime::execute_steps(
           )
           self.execute_script(
             step.id,
-            step.env,
+            step.settings.literals(),
             shell=script_step.shell,
             directory=script_step.working_directory,
             script,
@@ -653,14 +629,14 @@ async fn Runtime::execute_steps(
         1
       }
     }
-    let state = if code == 0 && skipped {
-      "skipped"
+    let outcome : @protocol.StepOutcome = if code == 0 && skipped {
+      Skipped
     } else if code == 0 {
-      "success"
+      Success
     } else {
-      "failure"
+      Failure(@protocol.StepExitCode::new(code))
     }
-    self.step_state(index, state, code)
+    self.step_state(index, Finished(outcome))
     if code != 0 {
       failed = true
       if backend == Native {
@@ -831,8 +807,7 @@ async fn execute_assignment(
     lock: @async.Mutex(),
     steps: assignment.job.steps.map(step => {
       step_id: step.id,
-      state: "pending",
-      exit_code: 0,
+      progress: Pending,
     }),
     groups: [],
     sequence: 0L,
@@ -951,11 +926,19 @@ async fn execute_assignment(
       _ => "lost"
     }
     for i, step in runtime.steps {
-      if step.state == "running" {
-        runtime.steps[i] = { ..step, state: outcome, exit_code: -1, }
-      } else if step.state == "pending" {
-        runtime.steps[i] = { ..step, state: "skipped", }
+      let exit = @protocol.StepExitCode::new(-1)
+      let progress : @protocol.StepProgress = match step.progress {
+        Reported(Running) =>
+          match outcome {
+            "cancelled" => Reported(Finished(Cancelled(exit)))
+            "timed_out" => Reported(Finished(TimedOut(exit)))
+            "failure" => Reported(Finished(Failure(exit)))
+            _ => Lost
+          }
+        Pending => Reported(Finished(Skipped))
+        other => other
       }
+      runtime.steps[i] = { ..step, progress, }
     }
     if outcome == "lost" {
       return @protocol.RunnerCompletion::{
@@ -968,12 +951,11 @@ async fn execute_assignment(
     // final reporting window without keeping any execution processes alive.
     runtime.reporting_until = monotonic_ms() + 3000L
     for step in runtime.steps {
-      if step.state != "success" {
+      if step.progress is Reported(report) && !(report is Finished(Success)) {
         let request : @protocol.StepRequest = {
           version: @protocol.version,
           step_id: step.step_id,
-          state: step.state,
-          exit_code: step.exit_code,
+          report,
         }
         ignore(runtime.request("steps", ToJson::to_json(request))) catch {
           _ => ()

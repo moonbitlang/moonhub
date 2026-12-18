@@ -102,8 +102,11 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
           c.update_step(id, "d".repeat(64), {
             version: 1,
             step_id: "check",
-            state,
-            exit_code: 0,
+            report: if state == "running" {
+              Running
+            } else {
+              Finished(Success)
+            },
           }),
         )
       }

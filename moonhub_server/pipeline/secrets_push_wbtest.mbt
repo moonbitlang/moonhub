@@ -13,7 +13,15 @@ async test "secret policy diagnostics do not suppress other push workflows" {
         )
       // Ensure the test reaches secret policy validation, not YAML rejection.
       assert_eq(
-        @workflow.parse(denied).jobs[0].steps[0].secret_env.get("TOKEN"),
+        @workflow.parse(denied).jobs[0].steps[0].settings.bindings
+        .get("TOKEN")
+        .bind(binding => {
+          if binding.value() is Secret(name) {
+            Some(name)
+          } else {
+            None
+          }
+        }),
         Some("TOKEN"),
       )
       let valid = @test_support.single_job_workflow.replace_all(

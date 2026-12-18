@@ -393,26 +393,11 @@ async test "bound executions reject other instances and cannot complete before s
     let running : @protocol.StepRequest = {
       version: 1,
       step_id: "check",
-      state: "running",
-      exit_code: 0,
+      report: Running,
     }
     ignore(coordinator.runtime.update_step(id, attempt_secret, running))
     ignore(coordinator.runtime.update_step(id, attempt_secret, running))
-    try
-      ignore(
-        coordinator.runtime.update_step(id, attempt_secret, {
-          ..running,
-          state: "success",
-          exit_code: 1,
-        }),
-      )
-    catch {
-      @domain.BadRequest(_) => ()
-      err => raise err
-    } noraise {
-      _ => fail("success with failed exit code")
-    }
-    let done = { ..running, state: "success", }
+    let done = { ..running, report: Finished(Success), }
     ignore(coordinator.runtime.update_step(id, attempt_secret, done))
     ignore(coordinator.runtime.update_step(id, attempt_secret, done))
     ignore(coordinator.runtime.complete(id, attempt_secret, completion()))
@@ -423,7 +408,7 @@ async test "bound executions reject other instances and cannot complete before s
       id,
     )
     assert_eq(state.length(), 1)
-    assert_eq(state[0].state, "success")
+    assert_eq(state[0].progress.state(), "success")
   })
 }
 
@@ -1419,7 +1404,7 @@ async test "action assignments preserve templates and allow cleanup after failur
         .claim(provider_secret, claim_request())
         .unwrap()
       assert_eq(assignment.version, @protocol.assignment_version)
-      assert_eq(assignment.job.steps[1].templates.get("if"), Some("always()"))
+      assert_eq(assignment.job.steps[1].settings.condition, Some("always()"))
       let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(
         coordinator.runtime.start(
@@ -1432,15 +1417,13 @@ async test "action assignments preserve templates and allow cleanup after failur
       let running : @protocol.StepRequest = {
         version: 1,
         step_id: "check",
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }
       ignore(coordinator.runtime.update_step(id, attempt_secret, running))
       ignore(
         coordinator.runtime.update_step(id, attempt_secret, {
           ..running,
-          state: "failure",
-          exit_code: 3,
+          report: Finished(Failure(@protocol.StepExitCode::new(3))),
         }),
       )
       let cleanup = { ..running, step_id: "clean", }
@@ -1448,7 +1431,7 @@ async test "action assignments preserve templates and allow cleanup after failur
       ignore(
         coordinator.runtime.update_step(id, attempt_secret, {
           ..cleanup,
-          state: "success",
+          report: Finished(Success),
         }),
       )
       try
@@ -1500,14 +1483,13 @@ async test "condition skips complete successfully but pending or failed steps ca
       let running : @protocol.StepRequest = {
         version: 1,
         step_id: "check",
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }
       ignore(coordinator.runtime.update_step(id, attempt_secret, running))
       ignore(
         coordinator.runtime.update_step(id, attempt_secret, {
           ..running,
-          state: "skipped",
+          report: Finished(Skipped),
         }),
       )
       assert_eq(
@@ -1530,7 +1512,7 @@ async test "new run-only workflows receive action runtime assignments" {
       assert_true(assignment.job.script_backend() == Node)
       assert_true(
         assignment.job.steps.all(step => {
-          !(step.kind is Action(_)) && step.templates.is_empty()
+          !(step.kind is Action(_)) && step.settings.templates().is_empty()
         }),
       )
     },

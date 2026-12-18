@@ -88,10 +88,7 @@ pub struct Step {
   id : String
   name : String
   kind : @protocol.StepKind
-  templates : Map[String, String]
-  env : Map[String, String]
-  env_overrides : Array[String]
-  secret_env : Map[String, String]
+  settings : @protocol.StepSettings
   timeout_minutes : Int32?
 }
 
@@ -107,10 +104,7 @@ pub fn Step::plan(self : Step) -> @protocol.StepPlan {
     id: self.id,
     name: self.name,
     kind: self.kind,
-    templates: self.templates,
-    env: self.env,
-    env_overrides: self.env_overrides,
-    secret_env: self.secret_env,
+    settings: self.settings,
     timeout_minutes: self.timeout_minutes.unwrap_or(0),
   }
 }

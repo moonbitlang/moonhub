@@ -96,7 +96,7 @@ async function scenario(cancel) {
     version:20, attempt_id: '1', run_id: '1', job_id: '1', repository: 'test/probe',
     commit_sha: 'a'.repeat(40), lease_until_ms: String(Date.now() + 60000), server_time_ms: String(Date.now()), state: 'leased',
     job: { dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},reports:false,  id: 'build', name: 'Build', runs_on: ['self-hosted', 'linux'], timeout_minutes: 1,
-      steps: [probe, ...(cancel ? [] : [build])].map((run, i) => ({ id: `step_${i}`, name: `Step ${i}`, kind: ['Run',{run,shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{}, env: {}, timeout_minutes: 0 })),
+      steps: [probe, ...(cancel ? [] : [build])].map((run, i) => ({ id: `step_${i}`, name: `Step ${i}`, kind: ['Run',{run,shell:'bash',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0 })),
     },
   };
   const manifest = path.join(root, 'assignment.json');

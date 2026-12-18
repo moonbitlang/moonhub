@@ -1922,7 +1922,10 @@ async test "proposed workflow shell and setup changes are pinned before approval
         run.definition.jobs[0].steps[1].kind is Run(script) &&
         script.run == "moon version --all",
       )
-      assert_eq(run.definition.jobs[0].steps[1].env.get("SHA"), Some(candidate))
+      assert_eq(
+        run.definition.jobs[0].steps[1].settings.literals().get("SHA"),
+        Some(candidate),
+      )
       let coordinator = merge_check_provider(pool)
       let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
       assert_eq(assignment.version, @protocol.assignment_version)
@@ -2270,7 +2273,7 @@ async test "required and source-added automatic workflows share the same pinned 
 }
 
 ///|
-async test "legacy MR run reruns preserve saved target workflow despite different candidate YAML" {
+async test "MR run reruns preserve saved target workflow despite different candidate YAML" {
   let proposed = @test_support.single_job_workflow.replace_all(
     old="echo fixture",
     new="echo proposed",
@@ -2283,7 +2286,7 @@ async test "legacy MR run reruns preserve saved target workflow despite differen
         mr,
         @collaboration.merge_revision(pool, mr),
       )
-      // Model a pre-upgrade run: target YAML with a candidate checkout.
+      // Use target YAML with a candidate checkout.
       let legacy = pool.with_client(client => {
         client.with_transaction(tx => {
           let check_id : Int64 = tx
@@ -2294,18 +2297,25 @@ async test "legacy MR run reruns preserve saved target workflow despite differen
             .get_name("id")
           insert_run_snapshot(
             tx,
-            Initial(MergeCheck(check_id), {
-              repository_id: scope.id,
-              actor_id: actor.id,
-              workflow_path: ".github/workflows/build.yml",
-              workflow_name: "Legacy",
-              branch: "feature",
-              sha,
-              pin: "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate",
-              source: @test_support.single_job_workflow,
-              definition: @workflow.parse(@test_support.single_job_workflow),
-              context: None,
-            }),
+            Initial(
+              MergeCheck(
+                @runtime.MergeCheckId::new(check_id),
+                head=mr.source,
+                base=mr.target,
+              ),
+              {
+                repository_id: scope.id,
+                actor_id: actor.id,
+                workflow_path: ".github/workflows/build.yml",
+                workflow_name: "Legacy",
+                branch: "feature",
+                sha,
+                pin: "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate",
+                source: @test_support.single_job_workflow,
+                definition: @workflow.parse(@test_support.single_job_workflow),
+                repository: scope.repo.path(),
+              },
+            ),
           )
         })
       })
@@ -2318,7 +2328,7 @@ async test "legacy MR run reruns preserve saved target workflow despite differen
         ToJson::to_json(again.definition),
         ToJson::to_json(legacy.definition),
       )
-      assert_true(again.context is None)
+      assert_true(again.context is Some({ event_name: "pull_request", .. }))
       assert_eq(read_workflow_source(dir, sha, again.workflow_path), proposed)
       let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
       assert_eq(assignment.commit_sha, sha)

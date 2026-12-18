@@ -220,10 +220,7 @@ test "wire job plan has no language-specific optional field representation" {
         id: "run",
         name: "Run",
         kind: Run({ run: "echo test", shell: "", working_directory: ".", }),
-        templates: Map([]),
-        env_overrides: [],
-        secret_env: Map([]),
-        env: Map([]),
+        settings: Default::default(),
         timeout_minutes: 0,
       },
     ],
@@ -500,5 +497,41 @@ test "claim version and capabilities are independently checked" {
   assert_false({ ..claim, assignment_version: 21, }.valid_capabilities())
   for missing in [[], ["scripts", "unspecified"], ["scripts", "scripts"]] {
     assert_false({ ..claim, capabilities: missing, }.valid_capabilities())
+  }
+}
+
+///|
+test "one environment binding owns both precedence and value source" {
+  let settings : StepSettings = {
+    bindings: {
+      "SECRET": Override(Secret("TOKEN")),
+      "DYNAMIC": Inherited(Template("${{ github.sha }}")),
+      "PLAIN": Inherited(Literal("")),
+    },
+    condition: Some("always()"),
+    continue_on_error: None,
+  }
+  let decoded : StepSettings = @json.from_json(ToJson::to_json(settings))
+  assert_eq(decoded.literals(), { "PLAIN": "" })
+  assert_eq(decoded.templates(), {
+    "if": "always()",
+    "env:DYNAMIC": "${{ github.sha }}",
+  })
+  assert_eq(decoded.overrides(), ["SECRET"])
+  let kind : StepKind = Run({ run: "true", shell: "", working_directory: ".", })
+  assert_eq(kind.secret_bindings(decoded), { "SECRET": "TOKEN" })
+  for
+    invalid in [
+      ({ "templates": { "run": "exit 42" }, "secret_env": {}, "env": {} } : Json),
+      {
+        "bindings": {
+          "VALUE": ["Override", ["Literal", "abc"], ["Secret", "TOKEN"]],
+        },
+      },
+    ] {
+    assert_true(
+      (Some((@json.from_json(invalid) : StepSettings)) catch { _ => None })
+      is None,
+    )
   }
 }

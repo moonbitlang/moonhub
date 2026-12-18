@@ -56,7 +56,11 @@ pub fn JobPermissions::script_backend(
     self.allows(IdTokenWrite) ||
     self.api_mask() != 0 ||
     steps.any(step => {
-      !step.templates.is_empty() ||
+      step.settings.condition is Some(_) ||
+      step.settings.continue_on_error is Some(_) ||
+      step.settings.bindings
+      .values()
+      .any(binding => binding.value() is Template(_)) ||
       (match step.kind {
         Action(_) => true
         Run(script) => script.run.contains("${{")
@@ -101,7 +105,7 @@ pub fn JobPermissions::supported_by(
     supported.contains("moonbit")
   ) &&
   (
-    !steps.any(step => !step.kind.secret_bindings(step.secret_env).is_empty()) ||
+    !steps.any(step => !step.kind.secret_bindings(step.settings).is_empty()) ||
     supported.contains("secrets")
   ) &&
   (dependencies == Denied || supported.contains("dependencies")) &&

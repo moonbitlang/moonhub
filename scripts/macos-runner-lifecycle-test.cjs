@@ -153,9 +153,7 @@ else process.exit(2);
                     {
                       id: 'check',
                       name: 'Check',
-                      kind:['Run',{run:'true',shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{},
-                      env: {},
-                      timeout_minutes: 0,
+                      kind:['Run',{run:'true',shell:'bash',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0,
                     },
                   ],
                 },

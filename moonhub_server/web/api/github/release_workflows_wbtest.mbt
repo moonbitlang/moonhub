@@ -181,8 +181,7 @@ async test "release and manual workflow choices coexist and the release run snap
       c.update_step(id, attempt, {
         version: 1,
         step_id: "publish",
-        state: "running",
-        exit_code: 0,
+        report: Running,
       }),
     )
     assert_eq(

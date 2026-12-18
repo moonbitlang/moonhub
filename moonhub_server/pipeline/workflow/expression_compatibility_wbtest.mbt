@@ -172,18 +172,21 @@ test "bare step conditions request numeric-index runtime capabilities" {
       let workflow = parse(
         source.replace_all(old="CONDITION", new=field + ": " + condition),
       )
-      assert_eq(workflow.jobs[0].steps[0].templates.get(field), Some(condition))
+      assert_eq(
+        workflow.jobs[0].steps[0].settings.templates().get(field),
+        Some(condition),
+      )
     }
     let workflow = parse(
       source.replace_all(old="CONDITION", new=field + ": \"'[0]' == '[0]'\""),
     )
     assert_eq(
-      workflow.jobs[0].steps[0].templates.get(field),
+      workflow.jobs[0].steps[0].settings.templates().get(field),
       Some("'[0]' == '[0]'"),
     )
   }
   let script = source
     .replace_all(old="CONDITION", new="name: test")
     .replace_all(old="echo test", new="echo '[0]'")
-  assert_true(parse(script).jobs[0].steps[0].templates.is_empty())
+  assert_true(parse(script).jobs[0].steps[0].settings.templates().is_empty())
 }

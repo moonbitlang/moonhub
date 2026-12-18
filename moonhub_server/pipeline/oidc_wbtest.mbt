@@ -123,8 +123,11 @@ async test "OIDC signs verifiable JWTs from immutable snapshots with separate ma
           c.runtime.update_step(id, attempt_secret, {
             version: 1,
             step_id: step.id,
-            state,
-            exit_code: 0,
+            report: if state == "running" {
+              Running
+            } else {
+              Finished(Success)
+            },
           }),
         )
       }

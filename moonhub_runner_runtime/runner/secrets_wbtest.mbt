@@ -3,7 +3,11 @@ async test "secret values are fetched only for their step and do not enter scrip
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let secret_step = {
       ..test_step("secret", "printf '%s' \"$CREDENTIAL\" > observed"),
-      secret_env: { "CREDENTIAL": "TOKEN" },
+      settings: {
+        bindings: { "CREDENTIAL": Override(Secret("TOKEN")) },
+        condition: None,
+        continue_on_error: None,
+      },
     }
     let assignment = {
       ..test_assignment([
@@ -36,7 +40,11 @@ async test "secret assignments fail closed for old versions forbidden targets an
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let step = {
       ..test_step("secret", "touch executed"),
-      secret_env: { "CREDENTIAL": "TOKEN" },
+      settings: {
+        bindings: { "CREDENTIAL": Override(Secret("TOKEN")) },
+        condition: None,
+        continue_on_error: None,
+      },
     }
     for version in [1, 2, 3] {
       let server = fake_server()
@@ -61,13 +69,17 @@ async test "secret assignments fail closed for old versions forbidden targets an
     for
       name in ["GITHUB_TOKEN", "BASH_ENV", "LD_PRELOAD", "1INVALID", "BAD-NAME"] {
       let server = fake_server()
-      let secret_env : Map[String, String] = Map([(name, "TOKEN")])
+      let bindings : Map[String, @protocol.EnvBinding] = Map([
+        (name, Override(Secret("TOKEN"))),
+      ])
       try
         ignore(
           execute_assignment(
             validate_assignment(
               {
-                ..test_assignment([{ ..step, secret_env, }]),
+                ..test_assignment([
+                  { ..step, settings: { ..step.settings, bindings, }, },
+                ]),
                 version: @protocol.assignment_version,
               },
               test_options(launcher, workspace),

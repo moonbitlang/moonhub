@@ -81,7 +81,7 @@ pub fn expand_dynamic_matrix(
     // was saved. Display names and matrix/runtime templates stay per instance.
     steps: child.steps.mapi((index, step) => {
       ..step,
-      env: job.steps[index].env,
+      settings: job.steps[index].settings,
       kind: match (step.kind, job.steps[index].kind) {
         (Action(action), Action(saved)) =>
           Action({ ..action, inputs: saved.inputs, })

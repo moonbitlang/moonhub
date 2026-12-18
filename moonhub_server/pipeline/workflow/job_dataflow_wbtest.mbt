@@ -158,7 +158,7 @@ async test "openseek Desktop release dependency conditions and output templates 
     }
     assert_true(job.needs.contains("release-needed"))
     assert_eq(
-      job.steps[0].templates.get("env:RELEASE_VERSION"),
+      job.steps[0].settings.templates().get("env:RELEASE_VERSION"),
       Some("${{ needs.release-needed.outputs.version }}"),
     )
     assert_true(

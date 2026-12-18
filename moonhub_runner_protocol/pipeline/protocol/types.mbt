@@ -88,23 +88,6 @@ pub(all) struct ExecutionRequest {
 }
 
 ///|
-#derive(Debug, ToJson, FromJson)
-pub(all) struct StepRequest {
-  version : Int32
-  step_id : String
-  state : String
-  exit_code : Int32
-}
-
-///|
-#derive(Debug, ToJson, FromJson)
-pub(all) struct StepState {
-  step_id : String
-  state : String
-  exit_code : Int32
-}
-
-///|
 #derive(ToJson, FromJson)
 pub(all) struct LogRequest {
   version : Int32
@@ -193,10 +176,7 @@ pub(all) struct StepPlan {
   id : String
   name : String
   kind : StepKind
-  templates : Map[String, String]
-  env : Map[String, String]
-  env_overrides : Array[String]
-  secret_env : Map[String, String]
+  settings : StepSettings
   timeout_minutes : Int32
 }
 

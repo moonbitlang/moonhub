@@ -31,7 +31,7 @@ async test "manual run context and resolved env survive ref drift and snapshot r
     assert_eq(context.event_name, "workflow_dispatch")
     assert_eq(context.head_ref, "")
     assert_eq(context.base_ref, "")
-    let env = run.definition.jobs[0].steps[0].env
+    let env = run.definition.jobs[0].steps[0].settings.literals()
     assert_eq(env.get("SHA"), Some(sha))
     assert_eq(env.get("EVENT"), Some("workflow_dispatch"))
     assert_eq(env.get("HEAD"), Some(""))
@@ -43,7 +43,7 @@ async test "manual run context and resolved env survive ref drift and snapshot r
     )
     let coordinator = merge_check_provider(pool)
     let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-    assert_eq(assignment.job.steps[0].env.get("SHA"), Some(sha))
+    assert_eq(assignment.job.steps[0].settings.literals().get("SHA"), Some(sha))
     let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(coordinator.runtime.start(id, token, 1))
     ignore(coordinator.runtime.complete(id, token, completion()))
@@ -54,7 +54,7 @@ async test "manual run context and resolved env survive ref drift and snapshot r
       ToJson::to_json(run.definition),
     )
     let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
-    assert_eq(assignment.job.steps[0].env.get("SHA"), Some(sha))
+    assert_eq(assignment.job.steps[0].settings.literals().get("SHA"), Some(sha))
     let rejected = pool.with_client(client => {
       ignore(
         client.execute(
@@ -116,8 +116,14 @@ async test "push context is taken from durable event and retained on rerun" {
     assert_true(context.inputs.is_empty())
     assert_eq(context.head_ref, "")
     assert_eq(context.base_ref, "")
-    assert_eq(run.definition.jobs[0].steps[0].env.get("EVENT"), Some("push"))
-    assert_eq(run.definition.jobs[0].steps[0].env.get("SHA"), Some(sha))
+    assert_eq(
+      run.definition.jobs[0].steps[0].settings.literals().get("EVENT"),
+      Some("push"),
+    )
+    assert_eq(
+      run.definition.jobs[0].steps[0].settings.literals().get("SHA"),
+      Some(sha),
+    )
     let coordinator = merge_check_provider(pool)
     finish_merge_check(coordinator)
     let again = rerun_run(pool, root, actor, repo, run.number)
@@ -177,7 +183,7 @@ async test "MR context uses merged candidate and reruns use saved context not li
         (saved_cache.get_name("base_scope") : String),
         "v10:refs/heads/master",
       )
-      let env = run.definition.jobs[0].steps[0].env
+      let env = run.definition.jobs[0].steps[0].settings.literals()
       assert_eq(env.get("SHA"), Some(run.commit_sha))
       assert_eq(env.get("HEAD"), Some("feature"))
       assert_eq(env.get("BASE"), Some("master"))
@@ -214,7 +220,7 @@ async test "MR context uses merged candidate and reruns use saved context not li
         ToJson::to_json(context),
       )
       assert_eq(
-        again.definition.jobs[0].steps[0].env.get("HEAD"),
+        again.definition.jobs[0].steps[0].settings.literals().get("HEAD"),
         Some("feature"),
       )
       assert_eq(again.source_branch, "feature")

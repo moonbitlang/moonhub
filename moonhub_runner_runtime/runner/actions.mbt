@@ -116,10 +116,10 @@ async fn Runtime::execute_action_step(
 ) -> (Int32, Bool) {
   let common : NodeStep = {
     id: step.id,
-    env: step.env,
-    env_overrides: step.env_overrides,
-    secret_env: step.kind.secret_bindings(step.secret_env),
-    templates: step.templates,
+    env: step.settings.literals(),
+    env_overrides: step.settings.overrides(),
+    secret_env: step.kind.secret_bindings(step.settings),
+    templates: step.settings.templates(),
   }
   let phase : NodePhase = match step.kind {
     Run(script) => Run(common, script)

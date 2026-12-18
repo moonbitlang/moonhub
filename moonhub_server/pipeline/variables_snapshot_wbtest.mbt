@@ -86,9 +86,11 @@ async test "repository variables snapshot atomically and survive edits deletion 
     assert_eq(first.version, @protocol.assignment_version)
     assert_eq(first.job.id, "prepare")
     assert_eq(ToJson::to_json(first.job.variables), ToJson::to_json(captured))
-    assert_true(first.job.steps[0].env.get("OPENSEEK_S3_REGION") is None)
+    assert_true(
+      first.job.steps[0].settings.literals().get("OPENSEEK_S3_REGION") is None,
+    )
     assert_eq(
-      first.job.steps[0].templates.get("env:REGION"),
+      first.job.steps[0].settings.templates().get("env:REGION"),
       Some("${{ vars.OPENSEEK_S3_REGION }}"),
     )
     ignore(complete_output_job(c, first, token, { "region": "ap-southeast-1" }))

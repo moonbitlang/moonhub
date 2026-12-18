@@ -81,16 +81,16 @@ test "workflow job and step env and defaults have explicit precedence" {
   assert_true(first.kind is Run(script) && script.shell == "bash")
   assert_true(first.kind is Run(script) && script.working_directory == "other")
   assert_eq(first.timeout_minutes, Some(2))
-  assert_eq(first.env.get("LEVEL"), Some("step"))
-  assert_eq(first.env_overrides, ["LEVEL"])
-  assert_true(second.env_overrides.is_empty())
-  assert_eq(first.env.get("COUNT"), Some("42"))
-  assert_eq(first.env.get("FLAG"), Some("true"))
-  assert_eq(first.env.get("EMPTY"), Some(""))
-  assert_eq(first.env.get("TEXT"), Some("on"))
+  assert_eq(first.settings.literals().get("LEVEL"), Some("step"))
+  assert_eq(first.settings.overrides(), ["LEVEL"])
+  assert_true(second.settings.overrides().is_empty())
+  assert_eq(first.settings.literals().get("COUNT"), Some("42"))
+  assert_eq(first.settings.literals().get("FLAG"), Some("true"))
+  assert_eq(first.settings.literals().get("EMPTY"), Some(""))
+  assert_eq(first.settings.literals().get("TEXT"), Some("on"))
   assert_true(second.kind is Run(script) && script.working_directory == "src")
   assert_eq(second.timeout_minutes, None)
-  assert_eq(second.env.get("LEVEL"), Some("job"))
+  assert_eq(second.settings.literals().get("LEVEL"), Some("job"))
 }
 
 ///|
@@ -436,7 +436,7 @@ test "MoonBit setup normalizes inputs and round trips with checkout in either or
     )
     let setup = workflow.jobs[0].steps[0]
     assert_true(setup.kind is SetupMoonBit(v) && v.0 == expected)
-    assert_true(setup.env.is_empty())
+    assert_true(setup.settings.literals().is_empty())
     let restored : Workflow = @json.from_json(ToJson::to_json(workflow))
     assert_eq(ToJson::to_json(restored), ToJson::to_json(workflow))
   }

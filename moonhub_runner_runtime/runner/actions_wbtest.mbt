@@ -52,7 +52,11 @@ async test "native action execution preserves environment secrets output state a
           "ref-label": Literal("${{ secrets.NOT_RECURSIVE }}"),
         },
       }),
-      env: { "EXPORTED": "workflow" },
+      settings: {
+        bindings: { "EXPORTED": Inherited(Literal("workflow")) },
+        condition: None,
+        continue_on_error: None,
+      },
     }
     let assignment = {
       ..action_assignment([
@@ -61,8 +65,16 @@ async test "native action execution preserves environment secrets output state a
           ..test_step(
             "after", "test \"$EXPORTED\" = action-value; test -f executed; test ! -f post; test \"$RESULT\" = ready; test -z \"${INPUT_ACCESS_TOKEN:-}\"",
           ),
-          templates: { "env:RESULT": "${{ steps.action.outputs.result }}" },
-          env: { "EXPORTED": "workflow" },
+          settings: {
+            bindings: {
+              "RESULT": Inherited(
+                Template("${{ steps.action.outputs.result }}"),
+              ),
+              "EXPORTED": Inherited(Literal("workflow")),
+            },
+            condition: None,
+            continue_on_error: None,
+          },
         },
       ]),
       version: @protocol.assignment_version,
@@ -104,7 +116,9 @@ async test "native action execution preserves environment secrets output state a
       .join("")
       .contains("artifact-runtime-private"),
     )
-    assert_eq(report.steps.map(step => step.state), ["success", "success"])
+    assert_eq(report.steps.map(step => step.progress.state()), [
+      "success", "success",
+    ])
     assert_eq(
       @fs.read_file(workspace + "/repository/post").text(),
       "cleanup-value",
@@ -127,11 +141,19 @@ async test "native runtime continues status cleanup after failure and reports sk
         test_step("skipped", "touch must-not-run"),
         {
           ..test_step("failure", "touch failure-cleanup"),
-          templates: { "if": "failure()" },
+          settings: {
+            bindings: Map([]),
+            condition: Some("failure()"),
+            continue_on_error: None,
+          },
         },
         {
           ..test_step("always", "touch always-cleanup"),
-          templates: { "if": "always()" },
+          settings: {
+            bindings: Map([]),
+            condition: Some("always()"),
+            continue_on_error: None,
+          },
         },
       ]),
       version: @protocol.assignment_version,
@@ -149,7 +171,7 @@ async test "native runtime continues status cleanup after failure and reports sk
     )
     assert_eq(report.conclusion, "failure")
     assert_true(report.reported)
-    assert_eq(report.steps.map(step => step.state), [
+    assert_eq(report.steps.map(step => step.progress.state()), [
       "failure", "skipped", "success", "success",
     ])
     assert_true(!@fs.exists(workspace + "/repository/must-not-run"))
@@ -165,7 +187,11 @@ async test "native cancellation stops action runtime child process groups" {
       ..action_assignment([
         {
           ..test_step("sleep", "sleep 20; touch survivor"),
-          templates: { "if": "always()" },
+          settings: {
+            bindings: Map([]),
+            condition: Some("always()"),
+            continue_on_error: None,
+          },
         },
       ]),
       version: @protocol.assignment_version,
@@ -212,7 +238,11 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
               #|test "$(moon version --all)" = nightly
             ),
           ),
-          templates: { "if": "success()" },
+          settings: {
+            bindings: Map([]),
+            condition: Some("success()"),
+            continue_on_error: None,
+          },
         },
       ]),
       version: @protocol.assignment_version,
@@ -232,7 +262,7 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
     )
     assert_eq(report.conclusion, "success")
     assert_true(report.reported)
-    assert_true(report.steps.all(step => step.state == "success"))
+    assert_true(report.steps.all(step => step.progress.state() == "success"))
     assert_true(@fs.exists(workspace + "/.home/moonbit-0/bin/moon"))
   })
 }
@@ -248,7 +278,11 @@ async test "a source grant rejection does not fail skipped checkout or an unrela
             reference: @actions.parse_reference("actions/checkout@v5"),
             inputs: Map([]),
           }),
-          templates: { "if": "false" },
+          settings: {
+            bindings: Map([]),
+            condition: Some("false"),
+            continue_on_error: None,
+          },
         },
         test_step(
           "prepare",
@@ -286,7 +320,7 @@ async test "a source grant rejection does not fail skipped checkout or an unrela
     )
     assert_eq(report.conclusion, "success")
     assert_true(report.reported)
-    assert_eq(report.steps.map(step => step.state), [
+    assert_eq(report.steps.map(step => step.progress.state()), [
       "skipped", "success", "success",
     ])
     assert_true(
@@ -318,7 +352,11 @@ async test "contents none jobs do not fetch source or expose a source token" {
         steps: [
           {
             ..base.job.steps[0],
-            templates: { "env:TOKEN": "${{ github.token }}" },
+            settings: {
+              bindings: { "TOKEN": Override(Template("${{ github.token }}")) },
+              condition: None,
+              continue_on_error: None,
+            },
           },
         ],
       },
@@ -397,10 +435,14 @@ async test "version six passes typed matrix and strategy through the native runt
         ..test_step(
           "matrix", "test \"$TARGET\" = native; test \"$INDEX\" = 0; test \"$JOB\" = build",
         ),
-        templates: {
-          "env:TARGET": "${{ matrix.target }}",
-          "env:INDEX": "${{ strategy.job-index }}",
-          "env:JOB": "${{ github.job }}",
+        settings: {
+          bindings: {
+            "TARGET": Override(Template("${{ matrix.target }}")),
+            "INDEX": Override(Template("${{ strategy.job-index }}")),
+            "JOB": Override(Template("${{ github.job }}")),
+          },
+          condition: None,
+          continue_on_error: None,
         },
       },
     ])

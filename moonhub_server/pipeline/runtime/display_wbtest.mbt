@@ -13,7 +13,7 @@ async test "display loader uses four data queries for one and 256 jobs" {
         client.with_transaction(tx => {
           insert_run_snapshot(
             tx,
-            Initial(Manual, {
+            Initial(Manual(Map([])), {
               repository_id: @domain.RepositoryId::new(1L),
               actor_id: @domain.UserId::new(1L),
               workflow_path: ".github/workflows/build.yml",
@@ -23,7 +23,7 @@ async test "display loader uses four data queries for one and 256 jobs" {
               pin: "refs/moonhub/pipelines/budget" + count.to_string(),
               source,
               definition,
-              context: None,
+              repository: "alice/demo",
             }),
             now=1000L,
           )
@@ -64,7 +64,7 @@ async test "snapshot creation records immediate completion and concurrency cance
       client.with_transaction(tx => {
         let run = insert_run_snapshot(
           tx,
-          Initial(Manual, {
+          Initial(Manual(Map([])), {
             repository_id: @domain.RepositoryId::new(1L),
             actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
@@ -74,7 +74,7 @@ async test "snapshot creation records immediate completion and concurrency cance
             pin: "refs/moonhub/pipelines/skip",
             source,
             definition: @workflow.parse(source),
-            context: None,
+            repository: "alice/demo",
           }),
           now=1234L,
         )
@@ -96,7 +96,7 @@ async test "snapshot creation records immediate completion and concurrency cance
         let definition = @workflow.parse(source)
         let prior = insert_run_snapshot(
           tx,
-          Initial(Manual, {
+          Initial(Manual(Map([])), {
             repository_id: @domain.RepositoryId::new(1L),
             actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
@@ -106,14 +106,14 @@ async test "snapshot creation records immediate completion and concurrency cance
             pin: "refs/moonhub/pipelines/prior",
             source,
             definition,
-            context: None,
+            repository: "alice/demo",
           }),
           now=2000L,
         )
         ignore(
           insert_run_snapshot(
             tx,
-            Initial(Manual, {
+            Initial(Manual(Map([])), {
               repository_id: @domain.RepositoryId::new(1L),
               actor_id: @domain.UserId::new(1L),
               workflow_path: ".github/workflows/build.yml",
@@ -123,7 +123,7 @@ async test "snapshot creation records immediate completion and concurrency cance
               pin: "refs/moonhub/pipelines/new",
               source,
               definition,
-              context: None,
+              repository: "alice/demo",
             }),
             now=3602000L,
           ),
@@ -161,7 +161,7 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
         let definition = @workflow.parse(source)
         let legacy = insert_run_snapshot(
           tx,
-          Initial(Manual, {
+          Initial(Manual(Map([])), {
             repository_id: @domain.RepositoryId::new(1L),
             actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
@@ -171,14 +171,14 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
             pin: "refs/moonhub/pipelines/legacy",
             source,
             definition,
-            context: None,
+            repository: "alice/demo",
           }),
           now=1000L,
         )
         cancel_run_in_transaction(tx, legacy.id, now=Some(2000L))
         let active = insert_run_snapshot(
           tx,
-          Initial(Manual, {
+          Initial(Manual(Map([])), {
             repository_id: @domain.RepositoryId::new(1L),
             actor_id: @domain.UserId::new(1L),
             workflow_path: ".github/workflows/build.yml",
@@ -188,7 +188,7 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
             pin: "refs/moonhub/pipelines/active",
             source,
             definition,
-            context: None,
+            repository: "alice/demo",
           }),
           now=1000L,
         )

@@ -367,8 +367,11 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
             c.update_step(attempt, lease, {
               version: 1,
               step_id: "check",
-              state,
-              exit_code: 0,
+              report: if state == "running" {
+                Running
+              } else {
+                Finished(Success)
+              },
             }),
           )
         }

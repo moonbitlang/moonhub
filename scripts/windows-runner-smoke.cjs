@@ -18,7 +18,7 @@ const secret = crypto.randomBytes(20).toString('hex');
 const registration = crypto.randomBytes(32).toString('hex');
 let workerToken = crypto.randomBytes(32).toString('hex');
 let providerToken, providerConfig, providerSchema, workerKey, workerState='starting', workerRevision='0';
-const step = (id, run, shell = '', extra = {}) => ({ id, name:id, kind:['Run',{run,shell,working_directory:'.'}],templates:{},secret_env:{},env_overrides:[],env:{},timeout_minutes:0,...extra });
+const step = (id, run, shell = '', extra = {}) => ({ id, name:id, kind:['Run',{run,shell,working_directory:'.'}],settings:{bindings:{}}, timeout_minutes:0,...extra });
 
 async function main() {
   assert.equal(process.platform,'win32');
@@ -111,7 +111,7 @@ async function main() {
             `Write-Output 'container-ready-${id}'`,
             ...(cancel ? ['Start-Sleep -Seconds 40'] : []),
           ].join('\n');
-          const steps=[...(claims===1?[step('moonbit','', '',{kind:['SetupMoonBit',fs.readFileSync('deploy/base.Dockerfile','utf8').match(/^ARG MOONBIT_VERSION=([^\r\n]+)/m)[1]]})]:[]),step('probe',probe,'',claims===2?{secret_env:{SMOKE_SECRET:'SMOKE_SECRET'}}:{}),...(cancel?[]:[step('bash','test -f source.txt; test "$RUNNER_OS" = Windows','bash')])];
+          const steps=[...(claims===1?[step('moonbit','', '',{kind:['SetupMoonBit',fs.readFileSync('deploy/base.Dockerfile','utf8').match(/^ARG MOONBIT_VERSION=([^\r\n]+)/m)[1]]})]:[]),step('probe',probe,'',claims===2?{settings:{bindings:{SMOKE_SECRET:['Override',['Secret','SMOKE_SECRET']]}}}:{}),...(cancel?[]:[step('bash','test -f source.txt; test "$RUNNER_OS" = Windows','bash')])];
           // Attempt 2 exercises the complete v5 archive + local JavaScript action path.
           if (claims===2) steps.push(step('action','', '',{kind:['Action',{reference:{kind:'local',path:'action'},inputs:{}}]}));
           const record={token:body.attempt_token,artifactTokens:[],execution:'',sequence:0n,logs:'',conclusion:'',cancel,started:now};
