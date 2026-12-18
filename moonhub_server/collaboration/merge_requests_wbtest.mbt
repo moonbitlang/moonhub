@@ -334,7 +334,7 @@ async test "drafts conflicts and changes requested block merges" {
     assert_true(
       merge_blocker(pool, scope, mr, merge_revision(pool, mr)).contains("Draft"),
     )
-    edit_merge_request(pool, scope, alice, mr, "ready", "", "")
+    edit_merge_request(pool, scope, alice, mr, Activate(MarkReady))
     let mr = require_merge_request(pool, scope, mr.number)
     submit_merge_review(
       pool,
@@ -686,33 +686,27 @@ async test "draft and reopen cannot erase requests for changes" {
       pool, scope, git_dir, alice, "Review gate", "", "reviewed", "master", false,
     )
     submit_merge_review(pool, admin, mr, 1L, RequestChanges("Needs changes"))
-    edit_merge_request(pool, scope, alice, mr, "draft", "", "")
+    edit_merge_request(pool, scope, alice, mr, Draft)
     edit_merge_request(
       pool,
       scope,
       alice,
       require_merge_request(pool, scope, mr.number),
-      "ready",
-      "",
-      "",
+      Activate(MarkReady),
     )
     edit_merge_request(
       pool,
       scope,
       alice,
       require_merge_request(pool, scope, mr.number),
-      "close",
-      "",
-      "",
+      Close,
     )
     edit_merge_request(
       pool,
       scope,
       alice,
       require_merge_request(pool, scope, mr.number),
-      "reopen",
-      "",
-      "",
+      Activate(Reopen),
     )
     let latest = require_merge_request(pool, scope, mr.number)
     assert_true(

@@ -109,13 +109,18 @@ pub let mirrors_module : @moonback.Module = Module(ctx => {
         root,
         actor,
         repo,
-        id,
-        version,
-        mirror.url,
-        mirror.active,
-        mirror.force_push,
-        mirror.prune,
-        branch?=mirror.branch,
+        if editing {
+          Update(id, version)
+        } else {
+          Create
+        },
+        {
+          url: mirror.url,
+          active: mirror.active,
+          force_push: mirror.force_push,
+          prune: mirror.prune,
+          branch: mirror.branch,
+        },
       ) catch {
         @domain.BadRequest(message~) => {
           res.send_html(

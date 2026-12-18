@@ -94,10 +94,10 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
         .to_owned()
       let value = form.get("value").unwrap_or("")
       let version = @protocol.parse_decimal(form.get("version").unwrap_or("0"))
-      guard version is Some(version) else {
-        raise @domain.BadRequest(message="Invalid variable version.")
-      }
       let failure = try {
+        guard version is Some(version) else {
+          raise @domain.BadRequest(message="Invalid variable version.")
+        }
         let _ = @runtime.save_variable(
           pool,
           actor,
@@ -118,7 +118,8 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
           message,
           reload,
         ) => {
-          let (name, value, version) = if reload {
+          let (name, value, version) = if reload ||
+            (version is None && req.params.get("variable") is Some(_)) {
             let rows = @runtime.list_variables(pool, actor, scope.repo)
             guard rows.iter().find_first(row => row.name == name.to_upper())
               is Some(current) else {
@@ -134,7 +135,7 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
             }
             (current.name, current.value, current.version)
           } else {
-            (name, value, version)
+            (name, value, version.unwrap_or(0L))
           }
           render_variable_form(
             assets,

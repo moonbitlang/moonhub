@@ -821,7 +821,7 @@ async test "historical cursors rotate by environment ID while claims retain queu
         token: "c".repeat(64),
       }),
     )
-    let originals : Array[Int64] = []
+    let originals : Array[@runtime.RunNumber] = []
     for index in 0..<3 {
       let revision = index.to_int64() + 2L
       let profiles = c.runtime.sync_provider("b".repeat(64), {

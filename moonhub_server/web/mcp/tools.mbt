@@ -18,7 +18,7 @@ priv struct ToolAnnotations {
 
 ///|
 priv struct Tool {
-  call : ToolCall
+  call : ToolKind
   outputs : Array[Output]
   description : String
   permission : String
@@ -555,9 +555,9 @@ fn tool_catalog() -> Array[Tool] {
       call: Repository(
         SetVariable({
           decode: args => {
-            name: string_arg(args.fields, "name"),
-            value: string_arg(args.fields, "value"),
-            version: args.numbers["version"],
+            name: string_arg(args, "name"),
+            value: string_arg(args, "value"),
+            version: argument(args, "version"),
           },
           handle: (pool, actor, repo, request) => {
             let saved = @runtime.save_variable(
@@ -566,7 +566,7 @@ fn tool_catalog() -> Array[Tool] {
               repo,
               request.name,
               request.value,
-              request.version,
+              request.version.0,
             )
             @dto.variable_response(saved)
           },
@@ -686,29 +686,18 @@ async fn invoke_tool(
   addresses : @repository.SshAddressConfig,
   actor : @domain.CurrentUser,
   call : ToolCall,
-  decoded : Arguments,
   token~ : String,
 ) -> &ToJson {
-  let args = decoded.fields
-  let numbers = decoded.numbers
-  let action = match call {
+  let (repo, action) = match call {
     GetUser =>
       return @v1.CurrentUserResponse::{
         id: actor.id,
         username: actor.name_key,
         display_name: actor.display_name,
       }
-    ListRepositories => {
-      let namespace_filter = if args.contains("namespace") {
-        Some(string_arg(args, "namespace"))
-      } else {
-        None
-      }
+    ListRepositories(namespace_filter, page) => {
       let (items, has_more) = @repository.list_accessible_repositories(
-        pool,
-        actor,
-        namespace_filter,
-        numbers.get("page").unwrap_or(1L),
+        pool, actor, namespace_filter, page,
       )
       return @v1.PageResponse::{
         items: items.map(repo => repo.path()),
@@ -719,9 +708,9 @@ async fn invoke_tool(
       return @v1.ListResponse::{
         items: @ssh.user_ssh_keys(pool, actor).map(@dto.ssh_key_response),
       }
-    AddSshKey => {
-      let title = string_arg(args, "title").trim().to_owned()
-      let key = @ssh.parse_ssh_public_key(string_arg(args, "public_key"))
+    AddSshKey(title, public_key) => {
+      let title = title.trim().to_owned()
+      let key = @ssh.parse_ssh_public_key(public_key)
       let id = @ssh.add_ssh_key(pool, actor, title, key)
       return @v1.KeyCreated::{
         id: @v1.ResourceId::new(id),
@@ -729,313 +718,192 @@ async fn invoke_tool(
         fingerprint: key.fingerprint,
       }
     }
-    RevokeSshKey => {
-      let id = numbers["key_id"]
-      @ssh.revoke_own_ssh_key(pool, actor, id)
-      return @v1.KeyRevoked::{ id: @v1.ResourceId::new(id), revoked: true, }
+    RevokeSshKey(id) => {
+      @ssh.revoke_own_ssh_key(pool, actor, id.0)
+      return @v1.KeyRevoked::{ id, revoked: true, }
     }
-    GetRepository =>
-      return @repository.repository_details(
-        pool,
-        root,
-        actor,
-        tool_repo(args),
-        addresses,
-      )
-    ListRepositoryBranches
-    | GetRepositoryTree
-    | GetRepositoryFile
-    | ListRepositoryCommits => {
-      let repo = tool_repo(args)
-      let revision = match args.get("ref") {
-        Some(String(value)) => Some(value)
-        _ => None
-      }
-      let request : @repository.ContentRequest = match call {
-        ListRepositoryBranches => Branches(numbers.get("page").unwrap_or(1L))
-        GetRepositoryTree =>
-          Tree(
-            revision,
-            string_arg(args, "path", fallback=""),
-            numbers.get("page").unwrap_or(1L),
-          )
-        GetRepositoryFile => File(revision, string_arg(args, "path"))
-        _ => Log(revision, numbers.get("page").unwrap_or(1L))
-      }
+    GetRepository(repo) =>
+      return @repository.repository_details(pool, root, actor, repo, addresses)
+    Content(repo, request) => {
       let scope = @repository.repository_scope(pool, actor, repo)
       return @repository.read_repository_content(
         pool, root, actor, scope, request,
       )
     }
-    ListBranchProtection => {
-      let scope = @repository.repository_scope(pool, actor, tool_repo(args))
+    ListBranchProtection(repo) => {
+      let scope = @repository.repository_scope(pool, actor, repo)
       return @v1.ListResponse::{
         items: @collaboration.managed_branch_rules(pool, actor, scope).map(
           @dto.branch_rule_response,
         ),
       }
     }
-    SetBranchProtection | RemoveBranchProtection => {
-      let scope = @repository.repository_scope(pool, actor, tool_repo(args))
-      let branch = string_arg(args, "branch")
+    Protection(repo, branch, input) => {
+      let scope = @repository.repository_scope(pool, actor, repo)
       return @commands.protect_branch(
-        pool,
-        root,
-        actor,
-        scope,
-        branch,
-        token,
-        decoded.protection,
+        pool, root, actor, scope, branch, token, input,
       )
     }
-    CreateRepository => {
-      let path = tool_repo(args)
-      return @commands.create_repository(pool, root, actor, addresses, token, {
-        owner: path.owner,
-        name: path.name,
-        visibility: args.get("visibility").map(value => @json.from_json(value)),
-      })
-    }
-    ListInbox => {
-      let rows = @collaboration.inbox_items(
-        pool,
-        actor,
-        string_arg(args, "filter", fallback="unread"),
-        numbers.get("page").unwrap_or(1L),
+    CreateRepository(input) =>
+      return @commands.create_repository(
+        pool, root, actor, addresses, token, input,
       )
+    ListInbox(filter, page) => {
+      let rows = @collaboration.inbox_items(pool, actor, filter, page)
       return @dto.inbox_page(
         rows,
         @collaboration.unread_notification_count(pool, actor),
       )
     }
-    MarkNotificationRead =>
+    MarkNotificationRead(number) =>
       return @v1.NotificationLink::{
-        url: @collaboration.mark_notification_read(
-          pool,
-          actor,
-          numbers["number"],
-        ).url(),
+        url: @collaboration.mark_notification_read(pool, actor, number.0).url(),
       }
-    Repository(action) => action
+    Repository(repo, action) => (repo, action)
   }
-  let repo = tool_repo(args)
   let scope = @repository.repository_scope(pool, actor, repo)
-  let id = if args.contains("number") { numbers["number"] } else { 0L }
   match action {
-    ListMergeQueue => {
-      let branch = string_arg(args, "branch")
+    ListMergeQueue(branch) =>
       (
         @dto.merge_queue_response(
           branch,
           @collaboration.merge_queue_items(pool, scope, Some(actor), branch),
         ) : &ToJson)
-    }
-    ListMergeRequests => {
-      let status = string_arg(args, "status", fallback="open")
-      let rows = @collaboration.list_merge_requests(
-        pool,
-        scope,
-        status,
-        numbers.get("page").unwrap_or(1L),
-      )
+    ListMergeRequests(status, page) => {
+      let rows = @collaboration.list_merge_requests(pool, scope, status, page)
       @dto.page(rows, @dto.mr_response)
     }
-    GetMergeRequestChecks => {
+    GetMergeRequestChecks(id) => {
       let (version, checks, readiness) = @collaboration.observe_merge_checks(
-        pool, actor, scope, id,
+        pool,
+        actor,
+        scope,
+        id.0,
       )
       @dto.merge_checks_response(version, checks, readiness)
     }
-    WaitMergeRequestChecks | WatchRun =>
-      wait_for_tool(pool, token, scope, id, action, numbers)
-    GetMergeRequest | GetMergeRequestDiff | ListMergeDiscussions => {
-      let mr = @collaboration.require_merge_request(pool, scope, id)
-      match action {
-        GetMergeRequestDiff => {
-          let version = numbers.get("version").unwrap_or(mr.version)
-          let revision = @collaboration.merge_revision(pool, mr, version~)
-          let (reader, dir) = @repository.open_repository_read(
-            pool,
-            root,
-            Some(actor),
-            scope,
-          )
-          defer reader.close()
-          let comparison = @gitops.revision_comparison(
-            dir,
-            revision,
-            args.get("commit").map(_ => string_arg(args, "commit")),
-          )
-          let format = string_arg(args, "format", fallback="patch")
-          let metadata = @dto.diff_metadata(
-            revision.version,
-            source_sha=revision.source_sha,
-            target_sha=revision.target_sha,
-            target=revision.target_branch,
-            base_sha=comparison.base_sha,
-            head_sha=comparison.head_sha,
-            commit=comparison.commit.map(c => c.hash),
-            parent_count=comparison.parent_count,
-          )
-          if format == "structured" {
-            let page = numbers.get("page").unwrap_or(1L)
-            let result = diff_executor.structured(
-              dir,
-              comparison.base_sha,
-              comparison.head_sha,
-              @gitops.diff_options(
-                mode=string_arg(args, "mode", fallback="lexical"),
-                ignore_comments=(args.get("ignore_comments") !=
-                Some(Json::boolean(false))).to_string(),
-                ignore_tests=(args.get("ignore_tests") !=
-                Some(Json::boolean(false))).to_string(),
-                context_lines=numbers
-                  .get("context_lines")
-                  .unwrap_or(3L)
-                  .to_int(),
-              ),
-              page=page.to_int(),
-              file_id=string_arg(args, "file_id", fallback=""),
-            )
-            ignore(@identity.authenticate_access_token(pool, token, "read"))
-            @repository.require_repository_read(pool, Some(actor), scope)
-            return (@v1.DiffResponse::{ metadata, content: result, } : &ToJson)
-          }
-          let patch = @gitops.merge_git(dir, [
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--find-renames",
-            "--unified=3",
-            "--no-color",
-            comparison.base_sha,
-            comparison.head_sha,
-            "--",
-          ])
-          ignore(@identity.authenticate_access_token(pool, token, "read"))
-          @repository.require_repository_read(pool, Some(actor), scope)
-          (
-            @v1.DiffResponse::{
-              metadata,
-              content: @v1.PatchContent::{ patch, },
-            } : &ToJson)
-        }
-        ListMergeDiscussions => {
-          let page = numbers.get("page").unwrap_or(1L)
-          if args.get("discussion") is Some(_) {
-            let discussion = @collaboration.merge_discussion(
-              pool,
-              scope,
-              actor,
-              mr,
-              numbers["discussion"],
-              page~,
-            )
-            (@dto.discussion_page(discussion, page) : &ToJson)
-          } else {
-            let rows = @collaboration.list_merge_discussions(
-              pool,
-              scope,
-              actor,
-              mr,
-              page,
-              filter=string_arg(args, "filter", fallback="all"),
-            )
-            @dto.page(rows, d => @dto.discussion_response(d, preview=true))
-          }
-        }
-        _ => {
-          let rows = @collaboration.list_merge_activity(
-            pool,
-            mr,
-            numbers.get("page").unwrap_or(1L),
-          )
-          @dto.compact_mr(mr, rows, @collaboration.merge_checks(pool, mr))
-        }
+    Wait(watch, seconds) => wait_for_tool(pool, token, scope, watch, seconds)
+    GetMergeRequestDiff(id, requested, commit, format) => {
+      let mr = @collaboration.require_merge_request(pool, scope, id.0)
+      let version = requested.map(v => v.0).unwrap_or(mr.version)
+      let revision = @collaboration.merge_revision(pool, mr, version~)
+      let (reader, dir) = @repository.open_repository_read(
+        pool,
+        root,
+        Some(actor),
+        scope,
+      )
+      defer reader.close()
+      let comparison = @gitops.revision_comparison(dir, revision, commit)
+      let metadata = @dto.diff_metadata(
+        revision.version,
+        source_sha=revision.source_sha,
+        target_sha=revision.target_sha,
+        target=revision.target_branch,
+        base_sha=comparison.base_sha,
+        head_sha=comparison.head_sha,
+        commit=comparison.commit.map(c => c.hash),
+        parent_count=comparison.parent_count,
+      )
+      if format is Structured(options, page, file_id) {
+        let result = diff_executor.structured(
+          dir,
+          comparison.base_sha,
+          comparison.head_sha,
+          options,
+          page~,
+          file_id~,
+        )
+        ignore(@identity.authenticate_access_token(pool, token, "read"))
+        @repository.require_repository_read(pool, Some(actor), scope)
+        return (@v1.DiffResponse::{ metadata, content: result, } : &ToJson)
+      }
+      let patch = @gitops.merge_git(dir, [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--find-renames",
+        "--unified=3",
+        "--no-color",
+        comparison.base_sha,
+        comparison.head_sha,
+        "--",
+      ])
+      ignore(@identity.authenticate_access_token(pool, token, "read"))
+      @repository.require_repository_read(pool, Some(actor), scope)
+      (
+        @v1.DiffResponse::{ metadata, content: @v1.PatchContent::{ patch, }, } :
+        &ToJson)
+    }
+    ListMergeDiscussions(id, page, discussion, filter) => {
+      let mr = @collaboration.require_merge_request(pool, scope, id.0)
+      if discussion is Some(did) {
+        let discussion = @collaboration.merge_discussion(
+          pool,
+          scope,
+          actor,
+          mr,
+          did.0,
+          page~,
+        )
+        (@dto.discussion_page(discussion, page) : &ToJson)
+      } else {
+        let rows = @collaboration.list_merge_discussions(
+          pool,
+          scope,
+          actor,
+          mr,
+          page,
+          filter~,
+        )
+        @dto.page(rows, d => @dto.discussion_response(d, preview=true))
       }
     }
-    ListIssues => {
-      let status = string_arg(args, "status", fallback="open")
-      let assigned = args.get("assigned") == Some(Json("me"))
+    GetMergeRequest(id, page) => {
+      let mr = @collaboration.require_merge_request(pool, scope, id.0)
+      let rows = @collaboration.list_merge_activity(pool, mr, page)
+      @dto.compact_mr(mr, rows, @collaboration.merge_checks(pool, mr))
+    }
+    ListIssues(status, page, assigned, query) => {
       let rows = @collaboration.list_issues(
         pool,
         scope,
         status,
-        numbers.get("page").unwrap_or(1L),
+        page,
         assigned,
         actor.id,
-        string_arg(args, "q", fallback=""),
+        query,
       )
       @dto.page(rows, @dto.issue_response)
     }
-    GetIssue => {
+    GetIssue(id, page) => {
       let issue = @collaboration.require_issue(pool, scope, id)
-      let rows = @collaboration.list_issue_activity(
-        pool,
-        issue,
-        numbers.get("page").unwrap_or(1L),
-      )
+      let rows = @collaboration.list_issue_activity(pool, issue, page)
       @dto.issue_detail(issue, rows)
     }
-    CreateIssue =>
+    CreateIssue(request) =>
       @dto.issue_response(
-        @commands.create_issue(pool, root, scope, actor, @commands.decode(args)),
+        @commands.create_issue(pool, root, scope, actor, request),
       )
-    EditIssue | CommentIssue | CloseIssue | ReopenIssue => {
-      let op : @commands.IssueAction = match action {
-        EditIssue => Edit(@commands.decode(args))
-        CommentIssue => Comment(@commands.decode(args))
-        CloseIssue => Close(@commands.decode(args))
-        _ => Reopen(@commands.decode(args))
-      }
+    ChangeIssue(id, op) =>
       @dto.issue_response(
         @commands.change_issue(pool, root, scope, actor, id, op),
       )
-    }
-    CreateMergeRequest =>
+    CreateMergeRequest(request) =>
       @dto.mr_response(
-        @commands.create_mr(
+        @commands.create_mr(pool, root, scope, actor, token, request),
+      )
+    ChangeMergeRequest(id, op) => {
+      let (discussion, reply_id) = match
+        @commands.change_mr(
           pool,
           root,
           scope,
           actor,
           token,
-          @commands.decode(args),
-        ),
-      )
-    CommentMergeRequest
-    | EditMergeRequest
-    | ReplyMergeDiscussion
-    | ResolveMergeDiscussion
-    | ReopenMergeDiscussion
-    | ApproveMergeChecks
-    | MergeMergeRequest
-    | JumpMergeQueue
-    | RemoveMergeQueueEntry => {
-      let op : @commands.MergeAction = match action {
-        CommentMergeRequest =>
-          if args
-            .keys()
-            .any(key => {
-              !["repository", "number", "version", "body"].contains(key)
-            }) {
-            Inline(@commands.decode(args))
-          } else {
-            Comment(@commands.decode(args))
-          }
-        EditMergeRequest => Edit(@commands.decode(args))
-        ReplyMergeDiscussion => Reply(@commands.decode(args))
-        ResolveMergeDiscussion => Resolve(@commands.decode(args))
-        ReopenMergeDiscussion => ReopenDiscussion(@commands.decode(args))
-        ApproveMergeChecks => ApproveChecks(@commands.decode(args))
-        MergeMergeRequest => Merge(@commands.decode(args))
-        JumpMergeQueue => Jump(@commands.decode(args))
-        RemoveMergeQueueEntry => Dequeue(@commands.decode(args))
-        _ => raise @domain.BadRequest(message="unsupported MR action")
-      }
-      let (discussion, reply_id) = match
-        @commands.change_mr(
-          pool, root, scope, actor, token, id, diff_executor, op,
+          id.0,
+          diff_executor,
+          op,
         ) {
         Updated(mr) => return @dto.mr_response(mr)
         Created(d) => (d, None)
@@ -1054,57 +922,43 @@ async fn invoke_tool(
           @dto.variable_response,
         ),
       }
-    SetVariable(operation) =>
-      (operation.handle)(pool, actor, repo, (operation.decode)(decoded))
-    DeleteVariable => {
-      @runtime.delete_variable(
-        pool,
-        actor,
-        repo,
-        string_arg(args, "name"),
-        numbers["version"],
-      )
+    SetVariable(operation, request) =>
+      (operation.handle)(pool, actor, repo, request)
+    DeleteVariable(name, version) => {
+      @runtime.delete_variable(pool, actor, repo, name, version.0)
       @v1.Acknowledgement::{ ok: true, }
     }
-    ListRuns =>
-      @dto.page(
-        @runtime.list_runs(
-          pool,
-          actor,
-          repo,
-          page=numbers.get("page").unwrap_or(1L),
-        ),
-        @dto.run_response,
-      )
-    GetRun =>
+    ListRuns(page) =>
+      @dto.page(@runtime.list_runs(pool, actor, repo, page~), @dto.run_response)
+    GetRun(id) =>
       @v1.CompactRunDetail::{
         run: @dto.compact_run(@runtime.get_run(pool, actor, repo, id)),
         jobs: @runtime.list_jobs(pool, actor, repo, id).map(@dto.job_response),
       }
-    GetRunLogs =>
+    GetRunLogs(id, attempt, after) =>
       coordinator.read_log_page(
         actor,
         repo,
         id,
-        @runtime.AttemptId::new(numbers["attempt"]),
-        after=numbers.get("after").unwrap_or(0L),
+        attempt,
+        after=after.map(c => c.0).unwrap_or(0L),
       )
-    CreateRun =>
+    CreateRun(branch, workflow, jobs, inputs) =>
       @dto.run_response(
         @pipeline.create_run(
           pool,
           root,
           actor,
           repo,
-          string_arg(args, "branch"),
-          string_arg(args, "workflow"),
-          jobs=decoded.jobs,
-          inputs=decoded.inputs,
+          branch,
+          workflow,
+          jobs~,
+          inputs~,
         ),
       )
-    RerunRun =>
+    RerunRun(id) =>
       @dto.run_response(@pipeline.rerun_run(pool, root, actor, repo, id))
-    CancelRun => {
+    CancelRun(id) => {
       coordinator.cancel_run(actor, repo, id)
       @dto.run_response(@runtime.get_run(pool, actor, repo, id))
     }

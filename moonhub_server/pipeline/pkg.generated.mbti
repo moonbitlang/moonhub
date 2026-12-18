@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_shared_types/dispatch",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
   "moonbitlang/core/json",
 }
@@ -24,7 +25,7 @@ pub async fn job_git_hook(@database.Database, String, String) -> Unit
 
 pub async fn request_merge_check_run_cancellation(@database.DbTransaction, Int64) -> Unit
 
-pub async fn rerun_run(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, selection? : @runtime.RerunSelection, expected_mr? : Int64?) -> @runtime.Run
+pub async fn rerun_run(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], selection? : @runtime.RerunSelection, expected_mr? : Int64?) -> @runtime.Run
 
 pub async fn run_due_schedules(@database.Database, String, started_minute? : Int64, now_ms? : Int64) -> Unit
 

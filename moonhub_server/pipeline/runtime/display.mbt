@@ -58,7 +58,7 @@ fn stored_job_definition(
 async fn load_display_rows(
   query : async (String, Array[&@database.DbParam]) -> Array[@database.DbRow],
   repository_id : @domain.RepositoryId,
-  number : Int64,
+  number : RunNumber,
 ) -> (
   @database.DbRow,
   Array[@database.DbRow],
@@ -96,7 +96,7 @@ pub async fn Coordinator::read_display(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : RunNumber,
 ) -> RunDisplay {
   let scope = @repository.repository_scope(self.pool, actor, repo)
   let (row, rows, records, edges) = self.pool.with_client(client => {

@@ -162,7 +162,7 @@ async test "manual runner group rejects conflicts dynamic matrices and reusable 
     ])
     assert_eq(pins, "")
     let run = create_run(pool, root, actor, repo, "pipeline", path)
-    assert_eq(run.number, 1L)
+    assert_eq(run.number.0, 1L)
     assert_eq(run.definition.jobs[0].runner_group, "different")
   })
 }

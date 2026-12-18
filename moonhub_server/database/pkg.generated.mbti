@@ -251,5 +251,6 @@ pub trait DbParam {
 pub impl DbParam for Bool
 pub impl DbParam for Int64
 pub impl DbParam for String
+pub impl[T : DbParam] DbParam for T?
 pub impl[Tag] DbParam for @ids.Id[Tag]
 pub impl[Tag] DbParam for @ids.Version[Tag]

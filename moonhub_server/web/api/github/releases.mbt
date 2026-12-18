@@ -277,7 +277,7 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
         workflow_runs: runs.map(run => WorkflowRunResponse::{
           id: run.public_id.0.to_double(),
           run_attempt: run.run_attempt.0.to_double(),
-          record_number: run.number.to_double(),
+          record_number: run.number.0.to_double(),
           name: run.workflow_name,
           display_title: run.display_title,
           head_sha: run.commit_sha,

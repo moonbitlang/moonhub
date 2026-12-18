@@ -45,7 +45,7 @@ pub async fn create_issue(
       delegated_token,
       input.description.unwrap_or(""),
     ),
-    @v1.patch(input.assignee, id => id.0).apply(None).unwrap_or(0L),
+    @v1.patch(input.assignee, id => id).apply(None),
     delegated_token?,
   )
   @collaboration.require_issue(pool, scope, id)
@@ -57,7 +57,7 @@ pub async fn change_issue(
   root : String,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
-  id : Int64,
+  id : @v1.IssueNumber,
   action : IssueAction,
   delegated_token? : String,
 ) -> @collaboration.Issue {
@@ -70,7 +70,7 @@ pub async fn change_issue(
         } else {
           None
         },
-        assignee: @v1.patch(input.assignee, value => value.0),
+        assignee: @v1.patch(input.assignee, value => value),
       })
     Comment(input) =>
       Comment(

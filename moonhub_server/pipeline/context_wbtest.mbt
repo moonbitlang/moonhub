@@ -261,13 +261,32 @@ async test "old snapshots are invisible and cannot be rerun, claimed or reused" 
     })
     assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
     for version in 1L..<10L {
-      try ignore(@runtime.get_run(pool, actor, protocol_repo, version)) catch {
+      try
+        ignore(
+          @runtime.get_run(
+            pool,
+            actor,
+            protocol_repo,
+            @runtime.RunNumber::new(version),
+          ),
+        )
+      catch {
         @domain.NotFound(_) => ()
         err => raise err
       } noraise {
         _ => fail("visible legacy run")
       }
-      try ignore(rerun_run(pool, root, actor, protocol_repo, version)) catch {
+      try
+        ignore(
+          rerun_run(
+            pool,
+            root,
+            actor,
+            protocol_repo,
+            @runtime.RunNumber::new(version),
+          ),
+        )
+      catch {
         @domain.NotFound(_) => ()
         err => raise err
       } noraise {

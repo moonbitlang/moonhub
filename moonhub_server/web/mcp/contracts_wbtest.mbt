@@ -249,7 +249,15 @@ test "numeric discovery constraints survive descriptions and match operation-spe
     for spec in tool.arguments {
       if spec.required {
         args[spec.name] = Json("1")
+        if spec.name == "repository" {
+          args[spec.name] = Json("alice/demo")
+        }
       }
+    }
+    if name == "comment_merge_request" {
+      args["path"] = "file"
+      args["side"] = "new"
+      args["start_line"] = "1"
     }
     args[key] = Json(good)
     ignore(tool.decode(args))
@@ -349,6 +357,9 @@ test "operation specific enums reject invalid values without echoing them" {
     for spec in tool.arguments {
       if spec.required {
         args[spec.name] = Json("1")
+        if spec.name == "repository" {
+          args[spec.name] = Json("alice/demo")
+        }
       }
     }
     for value in allowed {
@@ -411,4 +422,46 @@ test "RPC errors distinguish absent ids, version data and access failures" {
     denied
     is { "id": 17, "error": { "data": { "code": "forbidden", .. }, .. }, .. },
   )
+}
+
+///|
+test "decoded tool calls own their parameters and cannot switch operations" {
+  let fields : Map[String, Json] = {
+    "repository": "alice/demo",
+    "number": "7",
+    "edit_version": "3",
+  }
+  let tools = tool_catalog()
+  let close = tools
+    .iter()
+    .find_first(t => t.call.name() == "moonhub_close_issue")
+    .unwrap()
+  let request = close.decode(fields)
+  fields["number"] = "90"
+  fields["edit_version"] = "42"
+  guard request is Repository(repo, ChangeIssue(number, Close(input))) else {
+    fail("wrong issue operation")
+  }
+  assert_eq(repo.path(), "alice/demo")
+  assert_eq(number.0, 7L)
+  assert_eq(input.edit_version.0, 3L)
+  let set = tools
+    .iter()
+    .find_first(t => t.call.name() == "moonhub_set_branch_protection")
+    .unwrap()
+  let remove = tools
+    .iter()
+    .find_first(t => t.call.name() == "moonhub_remove_branch_protection")
+    .unwrap()
+  let branch : Map[String, Json] = {
+    "repository": "alice/demo",
+    "branch": "main",
+  }
+  assert_true(remove.decode(branch) is Protection(_, "main", None))
+  try ignore(set.decode(branch)) catch {
+    @domain.BadRequest(_) => ()
+    err => raise err
+  } noraise {
+    _ => fail("a missing policy must not remove branch protection")
+  }
 }

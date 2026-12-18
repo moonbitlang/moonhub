@@ -115,7 +115,7 @@ pub async fn Service::cache_rpc(
             if ["pending", "uploaded"].contains(
                 (row.get_name("state") : String),
               ) &&
-              (row.get_name("attempt_id") : Int64) == access.attempt_id {
+              row.get_name("attempt_id") == access.attempt_id {
               return ToJson::to_json(UploadResponse::{
                 ok: true,
                 signed_upload_url: artifact_capability(

@@ -13,8 +13,8 @@ async test "inbox groups before pagination and marks only the submitted visible 
         ),
       )
     })
-    let first = create_issue(pool, scope, alice, "First", "", admin.id.0)
-    let second = create_issue(pool, scope, alice, "Second", "", admin.id.0)
+    let first = create_issue(pool, scope, alice, "First", "", Some(admin.id))
+    let second = create_issue(pool, scope, alice, "Second", "", Some(admin.id))
     for _ in 0..<60 {
       let issue = require_issue(pool, scope, first)
       ignore(
@@ -29,8 +29,8 @@ async test "inbox groups before pagination and marks only the submitted visible 
     }
     let groups = inbox_groups(pool, admin, "unread", 1L)
     assert_eq(groups.length(), 2)
-    assert_eq(groups[0].item.number, first)
-    assert_eq(groups[1].item.number, second)
+    assert_eq(groups[0].item.number, first.0)
+    assert_eq(groups[1].item.number, second.0)
     assert_eq(groups[0].events.length(), 10)
     assert_true(groups[0].unread > 50L)
     let watermark = groups[0].item.id

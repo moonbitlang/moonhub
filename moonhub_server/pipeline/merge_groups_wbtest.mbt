@@ -164,7 +164,7 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       pool,
       actor,
       protocol_repo,
-      groups[1].run_numbers[0],
+      @runtime.RunNumber::new(groups[1].run_numbers[0]),
     )
     let context = build.context.unwrap()
     assert_eq(context.event_name, "merge_group")
@@ -191,7 +191,9 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       pool,
       actor,
       protocol_repo,
-      @protocol.parse_decimal(assignment.run_id).unwrap(),
+      @runtime.RunNumber::new(
+        @protocol.parse_decimal(assignment.run_id).unwrap(),
+      ),
     )
     let assigned_context = assigned_run.context.unwrap()
     let event_ref = match assigned_context.event.unwrap().get("ref") {
@@ -640,7 +642,12 @@ async test "a changed queued source drops its old checks before rebuild" {
     assert_eq(invalidated.job_status, "failed")
     assert_true(invalidated.job_error.contains("source branch changed"))
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, before[1].run_numbers[0]).conclusion
+      @runtime.get_run(
+        pool,
+        actor,
+        protocol_repo,
+        @runtime.RunNumber::new(before[1].run_numbers[0]),
+      ).conclusion
       is Some(Cancelled),
     )
     poll_queue_fixture(pool, root)

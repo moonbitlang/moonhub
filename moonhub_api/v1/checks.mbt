@@ -87,7 +87,7 @@ pub(all) struct MergeCheck {
   required : Bool
   status : CheckStatus
   conclusion : Nullable[JobConclusion]
-  run_number : Nullable[ResourceNumber]
+  run_number : Nullable[RunNumber]
   error : Nullable[String]
 }
 

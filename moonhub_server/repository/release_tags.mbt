@@ -1,4 +1,35 @@
 ///|
+priv enum RefPhase {
+  Prepared
+  Committed
+  Aborted
+}
+
+///|
+fn ref_phase(key : String, phase : String) -> RefPhase? raise {
+  guard key.length() == 32 &&
+    key.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
+    raise @domain.BadRequest(message="invalid push transaction")
+  }
+  match phase {
+    "preparing" => None
+    "prepared" => Some(Prepared)
+    "committed" => Some(Committed)
+    "aborted" => Some(Aborted)
+    _ => raise @domain.BadRequest(message="invalid reference transaction phase")
+  }
+}
+
+///|
+fn RefPhase::intent_state(self : RefPhase) -> String {
+  match self {
+    Prepared => "prepared"
+    Committed => "ready"
+    Aborted => "aborted"
+  }
+}
+
+///|
 priv struct BranchName(String)
 
 ///|
@@ -67,7 +98,7 @@ fn parse_ref_change(old : String, next : String) -> Result[RefChange?, Unit] {
 async fn parse_ref_updates(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
-  phase : String,
+  phase : RefPhase,
   updates : String,
 ) -> Array[RefUpdate] {
   let batch = []
@@ -94,7 +125,7 @@ async fn parse_ref_updates(
     } else {
       continue
     }
-    if phase == "prepared" && old != next && reference is Tag(tag) {
+    if phase is Prepared && old != next && reference is Tag(tag) {
       guard tx.query_opt(
           "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND draft=0 AND deleted=0",
           params=[repository_id, tag.0],

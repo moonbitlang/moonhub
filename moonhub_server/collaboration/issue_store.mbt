@@ -1,10 +1,10 @@
 ///|
 pub struct Issue {
   id : @ids.IssueId
-  number : Int64
+  number : @ids.IssueNumber
   author_id : @domain.UserId
   author : String
-  assignee_id : Int64
+  assignee_id : @domain.UserId?
   assignee : String
   title : String
   description : String
@@ -17,7 +17,7 @@ pub struct Issue {
 ///|
 let issue_select : String =
   #|SELECT i.*, author.display_name AS author,
-  #|  COALESCE(assignee.display_name, '') AS assignee, COALESCE(i.assignee_id, 0) AS assigned_id
+  #|  COALESCE(assignee.display_name, '') AS assignee
   #|FROM issue AS i JOIN "user" AS author ON author.id = i.author_id
   #|LEFT JOIN "user" AS assignee ON assignee.id = i.assignee_id
 
@@ -28,7 +28,7 @@ fn Issue::from_row(row : @database.DbRow) -> Issue raise {
     number: row.get_name("number"),
     author_id: row.get_name("author_id"),
     author: row.get_name("author"),
-    assignee_id: row.get_name("assigned_id"),
+    assignee_id: row.get_name("assignee_id"),
     assignee: row.get_name("assignee"),
     title: row.get_name("title"),
     description: row.get_name("description"),
@@ -43,7 +43,7 @@ fn Issue::from_row(row : @database.DbRow) -> Issue raise {
 pub async fn require_issue(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
-  number : Int64,
+  number : @ids.IssueNumber,
 ) -> Issue {
   pool.with_client(client => {
     let row = client.query_opt(
@@ -127,3 +127,6 @@ pub async fn list_issue_activity(
     })
   })
 }
+
+///|
+pub type IssueNumber = @ids.IssueNumber

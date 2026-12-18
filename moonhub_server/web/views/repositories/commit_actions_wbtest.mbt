@@ -36,7 +36,7 @@ async test "repository home shows each workflow's latest run on the default bran
             #|SELECT repository_id, ?, requested_by_user_id, '.github/workflows/lint.yml', 'Lint <nightly>', source_branch, commit_sha, source_ref || '-lint', definition_version, workflow_source, definition_json
             #|FROM pipeline_run WHERE id=?
           ),
-          params=[other.number + 1L, latest.id],
+          params=[other.number.0 + 1L, latest.id],
         ),
       )
     })

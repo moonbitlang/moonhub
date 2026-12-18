@@ -86,38 +86,44 @@ let mirrors_api_module : @moonback.Module = Module(ctx => {
           pool, write_token, "write",
         )
         let repo = @web_context.repo_param(req)
-        let (id, version, url, branch, active, force_push, prune) = if updating {
+        let (mutation, settings) : (
+          @repository.MirrorMutation,
+          @repository.MirrorSettings,
+        ) = if updating {
           let id = @common.number(
             @web_context.required_param(req, "mirror", "mirror"),
           )
           let saved = @repository.push_mirror(pool, actor, repo, id)
           let input : @v1.EditMirror = read_request(req)
-          // Inherit settings from the observed version. Save checks it again under lock.
           guard input.version.0 == saved.version else {
             raise @domain.BadRequest(
               message="mirror changed or was removed; reload before saving",
             )
           }
           (
-            saved.id,
-            saved.version,
-            input.url.unwrap_or(saved.url),
-            @v1.patch(input.branch, branch => branch).apply(saved.branch),
-            input.active.unwrap_or(saved.active),
-            input.force_push.unwrap_or(saved.force_push),
-            input.prune.unwrap_or(saved.prune),
+            Update(saved.id, saved.version),
+            {
+              url: input.url.unwrap_or(saved.url),
+              branch: @v1.patch(input.branch, branch => branch).apply(
+                saved.branch,
+              ),
+              active: input.active.unwrap_or(saved.active),
+              force_push: input.force_push.unwrap_or(saved.force_push),
+              prune: input.prune.unwrap_or(saved.prune),
+            },
           )
         } else {
           ignore(@repository.require_mirror_manager(pool, actor, repo))
           let input : @v1.CreateMirror = read_request(req)
           (
-            0L,
-            0L,
-            input.url,
-            @v1.patch(input.branch, branch => branch).apply(None),
-            input.active.unwrap_or(false),
-            input.force_push.unwrap_or(false),
-            input.prune.unwrap_or(false),
+            Create,
+            {
+              url: input.url,
+              branch: @v1.patch(input.branch, branch => branch).apply(None),
+              active: input.active.unwrap_or(false),
+              force_push: input.force_push.unwrap_or(false),
+              prune: input.prune.unwrap_or(false),
+            },
           )
         }
         let id = @repository.save_push_mirror(
@@ -125,13 +131,8 @@ let mirrors_api_module : @moonback.Module = Module(ctx => {
           root,
           actor,
           repo,
-          id,
-          version,
-          url,
-          active,
-          force_push,
-          prune,
-          branch?,
+          mutation,
+          settings,
           write_token~,
         )
         mirror_response(@repository.push_mirror(pool, actor, repo, id))

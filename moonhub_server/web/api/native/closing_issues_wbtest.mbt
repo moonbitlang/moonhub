@@ -9,9 +9,21 @@ async test "MR API exposes closing declarations through create read edit list an
       owner: "alice",
       name: "demo",
     })
-    let first = @collaboration.create_issue(pool, scope, actor, "First", "", 0L)
+    let first = @collaboration.create_issue(
+      pool,
+      scope,
+      actor,
+      "First",
+      "",
+      None,
+    )
     let second = @collaboration.create_issue(
-      pool, scope, actor, "Second", "", 0L,
+      pool,
+      scope,
+      actor,
+      "Second",
+      "",
+      None,
     )
     let dir = "\{root}/alice/demo.git"
     ignore(

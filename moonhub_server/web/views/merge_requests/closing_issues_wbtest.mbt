@@ -5,7 +5,12 @@ async test "browser merge forms confirm closing directives with the displayed me
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, actor, repo)
     let number = @collaboration.create_issue(
-      pool, scope, actor, "Browser closure", "", 0L,
+      pool,
+      scope,
+      actor,
+      "Browser closure",
+      "",
+      None,
     )
     let dir = repo.git_dir(root)
     ignore(
@@ -40,9 +45,7 @@ async test "browser merge forms confirm closing directives with the displayed me
       scope,
       actor,
       mr,
-      "edit",
-      mr.title,
-      "Fixes #\{number}",
+      Edit(mr.title, "Fixes #\{number}"),
     )
     let (stale, _) = @web_testkit.http_post_path_with_cookie(
       port,

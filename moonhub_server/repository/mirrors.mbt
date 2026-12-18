@@ -199,25 +199,40 @@ pub async fn mirror_refspecs(
 }
 
 ///|
+pub(all) enum MirrorMutation {
+  Create
+  Update(Int64, Int64)
+}
+
+///|
+pub(all) struct MirrorSettings {
+  url : String
+  active : Bool
+  force_push : Bool
+  prune : Bool
+  branch : String?
+}
+
+///|
 pub async fn save_push_mirror(
   pool : @database.Database,
   root : String,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  id : Int64,
-  version : Int64,
-  url : String,
-  active : Bool,
-  force_push : Bool,
-  prune : Bool,
-  branch? : String,
+  mutation : MirrorMutation,
+  settings : MirrorSettings,
   write_token? : String,
 ) -> Int64 {
   let scope = require_mirror_manager(pool, actor, repo)
+  let { url, active, force_push, prune, branch, } = settings
+  let id = match mutation {
+    Create => None
+    Update(id, _) => Some(id)
+  }
   let target = parse_ssh_import_source(url.trim().to_owned())
   // Configuration writes serialize with a claimed transfer. A busy transfer can be retried.
-  let lock = mirror_lock(root, id)
-  defer lock.close()
+  let lock = if id is Some(id) { Some(mirror_lock(root, id)) } else { None }
+  defer (if lock is Some(lock) { lock.close() })
   let repository_lock = repository_write_lock(root, scope.repo)
   defer repository_lock.close()
   require_current_scope(pool, scope)
@@ -232,7 +247,7 @@ pub async fn save_push_mirror(
       ),
     )
   }
-  let inherited : String = if id != 0L {
+  let inherited : String = if mutation is Update(id, version) {
     let previous = pool.with_client(client => {
       guard client.query_opt(
           "SELECT url,host_keys FROM repository_mirror WHERE id=? AND repository_id=? AND version=?",
@@ -258,7 +273,7 @@ pub async fn save_push_mirror(
   if active {
     ignore(mirror_known_hosts(target, host_keys))
   }
-  let key = if id == 0L ||
+  let key = if id is None ||
     !pool.with_client(client => {
       client.query_opt(
         "SELECT mirror_id FROM mirror_ssh_key WHERE mirror_id=?",
@@ -275,7 +290,7 @@ pub async fn save_push_mirror(
     client.with_transaction(tx => {
       require_mirror_write_tx(tx, actor, scope, write_token)
       guard tx.query_opt(
-          "SELECT id FROM repository_mirror WHERE repository_id=? AND url=? AND id<>?",
+          "SELECT id FROM repository_mirror WHERE repository_id=? AND url=? AND id IS DISTINCT FROM ?",
           params=[scope.id, target.url, id],
         )
         is None else {
@@ -283,45 +298,27 @@ pub async fn save_push_mirror(
           message="this mirror destination already exists",
         )
       }
-      let saved = if id == 0L {
-        guard tx
-          .query_all("SELECT id FROM repository_mirror WHERE repository_id=?", params=[
-            scope.id,
-          ])
-          .length() <
-          5 else {
-          raise @domain.BadRequest(
-            message="a repository supports up to five push mirrors",
-          )
-        }
-        tx
-        .query_one(
-          "INSERT INTO repository_mirror(repository_id,creator_id,url,branch,active,force_push,prune,status,host_keys) VALUES(?,?,?,NULLIF(?,''),?,?,?,?,?) RETURNING id",
-          params=[
-            scope.id,
-            actor.id,
-            target.url,
-            branch.unwrap_or(""),
-            active,
-            force_push,
-            prune,
-            if active {
-              "pending"
-            } else {
-              "disabled"
-            },
-            host_keys,
-          ],
-        )
-        .get_name("id")
-      } else {
-        guard tx.query_opt(
-            "UPDATE repository_mirror SET creator_id=?,url=?,branch=NULLIF(?,''),host_keys=?,active=?,force_push=?,prune=?,version=version+1,generation=generation+1,status=?,attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=? AND repository_id=? AND version=? RETURNING id",
+      let saved = match mutation {
+        Create => {
+          guard tx
+            .query_all(
+              "SELECT id FROM repository_mirror WHERE repository_id=?",
+              params=[scope.id],
+            )
+            .length() <
+            5 else {
+            raise @domain.BadRequest(
+              message="a repository supports up to five push mirrors",
+            )
+          }
+          tx
+          .query_one(
+            "INSERT INTO repository_mirror(repository_id,creator_id,url,branch,active,force_push,prune,status,host_keys) VALUES(?,?,?,NULLIF(?,''),?,?,?,?,?) RETURNING id",
             params=[
+              scope.id,
               actor.id,
               target.url,
               branch.unwrap_or(""),
-              host_keys,
               active,
               force_push,
               prune,
@@ -330,17 +327,39 @@ pub async fn save_push_mirror(
               } else {
                 "disabled"
               },
-              id,
-              scope.id,
-              version,
+              host_keys,
             ],
           )
-          is Some(row) else {
-          raise @domain.BadRequest(
-            message="mirror changed or was removed; reload before saving",
-          )
+          .get_name("id")
         }
-        (row.get_name("id") : Int64)
+        Update(id, version) => {
+          guard tx.query_opt(
+              "UPDATE repository_mirror SET creator_id=?,url=?,branch=NULLIF(?,''),host_keys=?,active=?,force_push=?,prune=?,version=version+1,generation=generation+1,status=?,attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=? AND repository_id=? AND version=? RETURNING id",
+              params=[
+                actor.id,
+                target.url,
+                branch.unwrap_or(""),
+                host_keys,
+                active,
+                force_push,
+                prune,
+                if active {
+                  "pending"
+                } else {
+                  "disabled"
+                },
+                id,
+                scope.id,
+                version,
+              ],
+            )
+            is Some(row) else {
+            raise @domain.BadRequest(
+              message="mirror changed or was removed; reload before saving",
+            )
+          }
+          (row.get_name("id") : Int64)
+        }
       }
       ignore(
         tx.execute("DELETE FROM mirror_host_check WHERE mirror_id=?", params=[

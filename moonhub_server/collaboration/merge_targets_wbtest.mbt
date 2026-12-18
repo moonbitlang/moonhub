@@ -260,7 +260,7 @@ async test "retarget failures preserve metadata and draft and conflict compariso
     } noraise {
       _ => fail("non-author member retargeted MR")
     }
-    edit_merge_request(pool, scope, actor, duplicate, "close", "", "")
+    edit_merge_request(pool, scope, actor, duplicate, Close)
     update_merge_request(
       pool,
       scope,
@@ -296,7 +296,7 @@ async test "retarget failures preserve metadata and draft and conflict compariso
     assert_eq(conflicted.target, "conflict")
     assert_false(merge_revision(pool, conflicted).block_reason.is_empty())
     assert_eq(merge_revision(pool, conflicted).merge_tree, "")
-    edit_merge_request(pool, scope, actor, conflicted, "close", "", "")
+    edit_merge_request(pool, scope, actor, conflicted, Close)
     let closed = require_merge_request(pool, scope, mr.number)
     try
       update_merge_request(

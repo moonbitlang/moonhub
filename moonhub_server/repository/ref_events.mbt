@@ -59,24 +59,13 @@ pub async fn record_received_transaction(
   workflow_events~ : Bool = true,
 ) -> Unit {
   let scope = repository_scope(pool, actor, repo)
-  guard source_key.length() == 32 &&
-    source_key.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
-    raise @domain.BadRequest(message="invalid push transaction")
-  }
-  guard ["preparing", "prepared", "committed", "aborted"].contains(phase) else {
-    raise @domain.BadRequest(message="invalid reference transaction phase")
-  }
-  // Newer Git versions call this before acquiring ref locks. The durable
-  // intent belongs to prepared, which is also supported by older Git versions.
-  if phase == "preparing" {
-    return
-  }
+  guard ref_phase(source_key, phase) is Some(phase) else { return }
   pool.with_client(client => {
     client.with_transaction(tx => {
       let updates = parse_ref_updates(tx, scope.id, phase, updates)
       record_comparison_refs(tx, scope.id, source_key, phase, updates)
       record_mirror_refs(tx, scope.id, source_key, phase, updates)
-      record_webhook_refs(tx, scope, actor.id.0, source_key, phase, updates)
+      record_webhook_refs(tx, scope, User(actor.id), source_key, phase, updates)
       let enabled : Bool = tx
         .query_one(
           "SELECT (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) AS pipeline_push_enabled FROM repository WHERE id = ?",
@@ -90,7 +79,7 @@ pub async fn record_received_transaction(
         }
         let reference = update.reference.full_name()
         let (old_sha, new_sha) = update.change.object_ids()
-        if phase == "prepared" {
+        if phase is Prepared {
           if !enabled || !workflow_events {
             continue
           }
@@ -115,7 +104,18 @@ pub async fn record_received_transaction(
           ignore(
             tx.execute(
               "UPDATE repository_ref_event SET state = ? WHERE repository_id = ? AND source_key = ? AND reference = ? AND old_sha = ? AND new_sha = ? AND state = 'prepared'",
-              params=[phase, scope.id, source_key, reference, old_sha, new_sha],
+              params=[
+                if phase is Committed {
+                  "committed"
+                } else {
+                  "aborted"
+                },
+                scope.id,
+                source_key,
+                reference,
+                old_sha,
+                new_sha,
+              ],
             ),
           )
         }
@@ -135,7 +135,7 @@ pub async fn record_merged_ref(
   sha : String,
   previous~ : String = "",
 ) -> Unit {
-  request_comparisons_for_ref(tx, repository_id, "refs/heads/" + branch)
+  request_comparisons_for_ref(tx, repository_id, BranchName(branch))
   ignore(
     tx.execute(
       "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, ?, ?, ?, ?, ?, ?, 'ready' FROM repository WHERE id = ? AND (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) ON CONFLICT DO NOTHING",

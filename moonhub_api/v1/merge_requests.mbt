@@ -162,7 +162,7 @@ pub(all) struct CreateMergeRequest {
   source : String
   target : String
   draft : Bool?
-  issue : ResourceNumber?
+  issue : IssueNumber?
 }
 
 ///|

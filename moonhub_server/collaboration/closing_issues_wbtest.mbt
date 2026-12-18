@@ -83,7 +83,7 @@ async test "issue mutations reject a captured scope after transfer and source-na
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, alice, repo)
-    let number = create_issue(pool, scope, alice, "Preserve issue", "", 0L)
+    let number = create_issue(pool, scope, alice, "Preserve issue", "", None)
     let issue = require_issue(pool, scope, number)
     let target = @repository.transfer_repository(
       pool,
@@ -95,7 +95,7 @@ async test "issue mutations reject a captured scope after transfer and source-na
       repo.path(),
     )
     @repository.create_managed_repository(pool, root, repo, "private", false)
-    try create_issue(pool, scope, alice, "Wrong repository", "", 0L) catch {
+    try create_issue(pool, scope, alice, "Wrong repository", "", None) catch {
       @domain.NotFound(_) => ()
       err => raise err
     } noraise {
@@ -134,7 +134,7 @@ async test "issue-closing merge requires the observed metadata version even when
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, alice, repo)
-    let number = create_issue(pool, scope, alice, "Confirm closure", "", 0L)
+    let number = create_issue(pool, scope, alice, "Confirm closure", "", None)
     let dir = repo.git_dir(root)
     ignore(
       @test_support.merge_test_commit(
@@ -152,9 +152,7 @@ async test "issue-closing merge requires the observed metadata version even when
       scope,
       alice,
       original,
-      "edit",
-      original.title,
-      "Closes #\{number}",
+      Edit(original.title, "Closes #\{number}"),
     )
     let current = require_merge_request(pool, scope, original.number)
     assert_eq(current.version, original.version)
@@ -204,11 +202,11 @@ async test "successful merge closes declared issues with activity versions and n
       owner: "alice",
       name: "public",
     })
-    let first = create_issue(pool, scope, alice, "First", "", 0L)
-    let second = create_issue(pool, scope, alice, "Second", "", 0L)
-    let closed = create_issue(pool, scope, alice, "Already closed", "", 0L)
-    let linked = create_issue(pool, scope, alice, "Related only", "", 0L)
-    let foreign = create_issue(pool, other, alice, "Other repository", "", 0L)
+    let first = create_issue(pool, scope, alice, "First", "", None)
+    let second = create_issue(pool, scope, alice, "Second", "", None)
+    let closed = create_issue(pool, scope, alice, "Already closed", "", None)
+    let linked = create_issue(pool, scope, alice, "Related only", "", None)
+    let foreign = create_issue(pool, other, alice, "Other repository", "", None)
     let issue = require_issue(pool, scope, closed)
     ignore(
       mutate_issue(pool, scope, alice, issue.number, Close(issue.edit_version)),
@@ -285,8 +283,8 @@ async test "MR edits replace closing directives and failed or closed MRs leave i
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, alice, repo)
-    let original = create_issue(pool, scope, alice, "Original", "", 0L)
-    let replacement = create_issue(pool, scope, alice, "Replacement", "", 0L)
+    let original = create_issue(pool, scope, alice, "Original", "", None)
+    let replacement = create_issue(pool, scope, alice, "Replacement", "", None)
     let dir = repo.git_dir(root)
     let base = @gitops.branch_sha(dir, "master")
     let source = @test_support.merge_test_commit(dir, "fix", base, "fix\n")
@@ -301,16 +299,14 @@ async test "MR edits replace closing directives and failed or closed MRs leave i
       "master",
       false,
     )
-    edit_merge_request(pool, scope, alice, mr, "close", "", "")
+    edit_merge_request(pool, scope, alice, mr, Close)
     assert_eq(require_issue(pool, scope, original).status, "open")
     edit_merge_request(
       pool,
       scope,
       alice,
       require_merge_request(pool, scope, mr.number),
-      "reopen",
-      "",
-      "",
+      Activate(Reopen),
     )
     let current = require_merge_request(pool, scope, mr.number)
     edit_merge_request(
@@ -318,9 +314,7 @@ async test "MR edits replace closing directives and failed or closed MRs leave i
       scope,
       alice,
       current,
-      "edit",
-      current.title,
-      "Fixes #\{replacement}",
+      Edit(current.title, "Fixes #\{replacement}"),
     )
     let current = require_merge_request(pool, scope, mr.number)
     enqueue_merge(
@@ -365,7 +359,7 @@ async test "issue closure rolls back with merge finalization and recovery comple
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, alice, repo)
-    let number = create_issue(pool, scope, alice, "Recover", "", 0L)
+    let number = create_issue(pool, scope, alice, "Recover", "", None)
     let dir = repo.git_dir(root)
     let base = @gitops.branch_sha(dir, "master")
     ignore(@test_support.merge_test_commit(dir, "recovery", base, "fix\n"))

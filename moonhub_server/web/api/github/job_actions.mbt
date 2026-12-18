@@ -88,9 +88,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
         scope,
         actor,
         mr,
-        "edit",
-        edit.title,
-        edit.body,
+        Edit(edit.title, edit.body),
         expected=mr.edit_version,
       )
       let current = @collaboration.require_merge_request(pool, scope, mr.number)

@@ -13,10 +13,10 @@ fn validate_issue_content(title : String, description : String) -> Unit raise {
 async fn validate_issue_assignee(
   tx : @database.DbTransaction,
   scope : @repository.RepositoryScope,
-  id : Int64,
+  id : @domain.UserId?,
 ) -> Unit {
-  guard id == 0L ||
-    tx.query_opt(
+  guard id is Some(id) else { return }
+  guard tx.query_opt(
       "SELECT u.id FROM \"user\" AS u JOIN team_member AS tm ON tm.user_id = u.id WHERE tm.team_id = ? AND u.id = ? AND u.status = 'active'",
       params=[scope.team_id, id],
     )
@@ -86,9 +86,9 @@ pub async fn create_issue(
   actor : @domain.CurrentUser,
   title : String,
   description : String,
-  assignee : Int64,
+  assignee : @domain.UserId?,
   delegated_token? : String,
-) -> Int64 {
+) -> IssueNumber {
   let title = title.trim().to_owned()
   pool.with_client(client => {
     client.with_transaction(tx => {
@@ -99,9 +99,9 @@ pub async fn create_issue(
         "SELECT COALESCE(MAX(number), 0) + 1 AS number FROM issue WHERE repository_id = ?",
         params=[scope.id],
       )
-      let number : Int64 = row.get_name("number")
+      let number : IssueNumber = row.get_name("number")
       let row = tx.query_one(
-        "INSERT INTO issue (repository_id, number, author_id, title, description, assignee_id) VALUES (?, ?, ?, ?, ?, NULLIF(CAST(? AS BIGINT), 0)) RETURNING id",
+        "INSERT INTO issue (repository_id, number, author_id, title, description, assignee_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
         params=[scope.id, number, actor.id, title, description, assignee],
       )
       let id : Int64 = row.get_name("id")
@@ -133,7 +133,7 @@ pub(all) struct CommentBody(String)
 pub(all) struct IssueChanges {
   title : String?
   description : String?
-  assignee : @core.Patch[Int64]
+  assignee : @core.Patch[@domain.UserId]
 }
 
 ///|
@@ -149,7 +149,7 @@ pub async fn mutate_issue(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
-  number : Int64,
+  number : IssueNumber,
   mutation : IssueMutation,
   delegated_token? : String,
 ) -> Issue {
@@ -212,13 +212,11 @@ pub async fn mutate_issue(
           if mutation is Edit(_, changes) {
             let title = changes.title.unwrap_or(issue.title).trim().to_owned()
             let description = changes.description.unwrap_or(issue.description)
-            let assignee = changes.assignee
-              .apply(Some(issue.assignee_id))
-              .unwrap_or(0L)
+            let assignee = changes.assignee.apply(issue.assignee_id)
             validate_issue_content(title, description)
             validate_issue_assignee(tx, scope, assignee)
             let _ = tx.execute(
-              "UPDATE issue SET title = ?, description = ?, assignee_id = NULLIF(CAST(? AS BIGINT), 0), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ?",
+              "UPDATE issue SET title = ?, description = ?, assignee_id = ?, edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ?",
               params=[title, description, assignee, issue.id],
             )
             @attachments.replace_references(
@@ -228,7 +226,7 @@ pub async fn mutate_issue(
               Issue(issue.id.0),
               description,
             )
-            if assignee != issue.assignee_id && assignee != 0L {
+            if assignee != issue.assignee_id && assignee is Some(_) {
               let _ = tx.execute(
                 "INSERT INTO issue_activity (issue_id, actor_id, kind) VALUES (?, ?, 'assigned')",
                 params=[issue.id, actor.id],

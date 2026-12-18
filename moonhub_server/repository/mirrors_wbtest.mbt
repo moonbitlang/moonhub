@@ -16,12 +16,25 @@ async fn save_fixture_mirror(
 ) -> Int64 {
   if id != 0L || host_keys.is_empty() {
     return save_push_mirror(
-      pool, root, actor, repo, id, version, url, active, force_push, prune,
+      pool,
+      root,
+      actor,
+      repo,
+      if id == 0L {
+        Create
+      } else {
+        Update(id, version)
+      },
+      { url, active, force_push, prune, branch: None, },
     )
   }
-  let id = save_push_mirror(
-    pool, root, actor, repo, id, version, url, false, force_push, prune,
-  )
+  let id = save_push_mirror(pool, root, actor, repo, Create, {
+    url,
+    active: false,
+    force_push,
+    prune,
+    branch: None,
+  })
   pool.with_client(client => {
     ignore(
       client.execute(
@@ -791,19 +804,13 @@ async test "single branch push mirrors ignore tags and other heads and preserve 
       @gitops.merge_git(dir, ["tag", "-a", "version", "-m", "example", sha]),
     )
     ignore(
-      save_push_mirror(
-        pool,
-        root,
-        actor,
-        repo,
-        id,
-        1L,
+      save_push_mirror(pool, root, actor, repo, Update(id, 1L), {
         url,
-        true,
-        false,
-        false,
-        branch~,
-      ),
+        active: true,
+        force_push: false,
+        prune: false,
+        branch: Some(branch),
+      }),
     )
     assert_true(sync_next_mirror(pool, root, config))
     assert_eq(mirror_refs(remote).trim(), "\{reference} \{sha}")

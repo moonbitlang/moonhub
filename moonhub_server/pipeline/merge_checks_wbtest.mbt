@@ -256,13 +256,15 @@ async test "pull request execution approval survives discovery but not a new sou
       poll_merge_checks(pool, root)
       let pushed = @collaboration.require_merge_request(pool, scope, mr.number)
       assert_eq(@collaboration.merge_checks(pool, pushed)[0].state, "queued")
-      @collaboration.edit_merge_request(
-        pool, scope, actor, pushed, "close", "", "",
-      )
+      @collaboration.edit_merge_request(pool, scope, actor, pushed, Close)
       poll_merge_checks(pool, root)
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
       @collaboration.edit_merge_request(
-        pool, scope, actor, closed, "reopen", "", "",
+        pool,
+        scope,
+        actor,
+        closed,
+        Activate(Reopen),
       )
       poll_merge_checks(pool, root)
       let reopened = @collaboration.require_merge_request(
@@ -305,12 +307,14 @@ async test "pull request types filter opening and fire on source update and reop
         @collaboration.merge_checks(pool, updated)[0].state,
         "awaiting_approval",
       )
-      @collaboration.edit_merge_request(
-        pool, scope, actor, updated, "close", "", "",
-      )
+      @collaboration.edit_merge_request(pool, scope, actor, updated, Close)
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
       @collaboration.edit_merge_request(
-        pool, scope, actor, closed, "reopen", "", "",
+        pool,
+        scope,
+        actor,
+        closed,
+        Activate(Reopen),
       )
       let reopened = @collaboration.require_merge_request(
         pool,
@@ -722,7 +726,13 @@ async test "publishing an unavailable MR comparison stops claims and renewals be
         )
         assert_eq(missing.version, mr.version)
         assert_true(
-          @runtime.get_run(pool, actor, protocol_repo, 2L).state is Queued,
+          @runtime.get_run(
+            pool,
+            actor,
+            protocol_repo,
+            @runtime.RunNumber::new(2L),
+          ).state
+          is Queued,
         )
         assert_true(
           coordinator.runtime.claim(second_provider, claim_request()) is None,
@@ -753,7 +763,12 @@ async test "publishing an unavailable MR comparison stops claims and renewals be
             previous,
           )
           assert_true(
-            @runtime.get_run(pool, actor, protocol_repo, 2L).conclusion
+            @runtime.get_run(
+              pool,
+              actor,
+              protocol_repo,
+              @runtime.RunNumber::new(2L),
+            ).conclusion
             is Some(Cancelled),
           )
         }
@@ -848,7 +863,15 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
         } noraise {
           _ => fail("check approval accepted before comparison recovery")
         }
-        try rerun_run(pool, root, actor, protocol_repo, 1L) catch {
+        try
+          rerun_run(
+            pool,
+            root,
+            actor,
+            protocol_repo,
+            @runtime.RunNumber::new(1L),
+          )
+        catch {
           @domain.BadRequest(_) => ()
           err => raise err
         } noraise {
@@ -870,7 +893,13 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
         assert_eq(restored.version, mr.version)
         assert_eq(@collaboration.merge_revision(pool, restored).source_sha, sha)
         assert_true(
-          @runtime.get_run(pool, actor, protocol_repo, 3L).state is Queued,
+          @runtime.get_run(
+            pool,
+            actor,
+            protocol_repo,
+            @runtime.RunNumber::new(3L),
+          ).state
+          is Queued,
         )
         assert_true(
           coordinator.runtime.claim(second_provider, claim_request()) is None,
@@ -883,17 +912,32 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
           defer lock.close()
           assert_true(run_next_merge_check(pool, root))
           assert_true(
-            @runtime.get_run(pool, actor, protocol_repo, 3L).conclusion
+            @runtime.get_run(
+              pool,
+              actor,
+              protocol_repo,
+              @runtime.RunNumber::new(3L),
+            ).conclusion
             is Some(Cancelled),
           )
         }
         ignore(coordinator.runtime.complete(attempt, token, completion()))
         assert_true(
-          @runtime.get_run(pool, actor, protocol_repo, 2L).conclusion
+          @runtime.get_run(
+            pool,
+            actor,
+            protocol_repo,
+            @runtime.RunNumber::new(2L),
+          ).conclusion
           is Some(Cancelled),
         )
         assert_true(
-          @runtime.get_run(pool, actor, protocol_repo, 1L).conclusion
+          @runtime.get_run(
+            pool,
+            actor,
+            protocol_repo,
+            @runtime.RunNumber::new(1L),
+          ).conclusion
           is Some(Success),
         )
 
@@ -919,7 +963,14 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
           .all(check => check.state == "pending"),
         )
         assert_true(
-          rerun_run(pool, root, actor, protocol_repo, 1L).state is Queued,
+          rerun_run(
+            pool,
+            root,
+            actor,
+            protocol_repo,
+            @runtime.RunNumber::new(1L),
+          ).state
+          is Queued,
         )
       },
       extra_workflows=[
@@ -1256,7 +1307,7 @@ async test "MR source changes cancel active checks and need explicit approval fo
     assert_true(coordinator.runtime.heartbeat(id, token, 1).cancel_requested)
     ignore(coordinator.runtime.complete(id, token, completion()))
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, 1L).conclusion
+      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(1L)).conclusion
       is Some(Cancelled),
     )
     assert_true(
@@ -1330,18 +1381,22 @@ async test "MR draft close and policy changes fence queued checks immediately" {
     let dir = protocol_repo.git_dir(root)
     poll_merge_checks(pool, root)
     let coordinator = merge_check_provider(pool)
-    @collaboration.edit_merge_request(pool, scope, actor, mr, "draft", "", "")
+    @collaboration.edit_merge_request(pool, scope, actor, mr, Draft)
     assert_true(
       coordinator.runtime.claim(provider_secret, claim_request()) is None,
     )
     poll_merge_checks(pool, root)
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, 1L).conclusion
+      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(1L)).conclusion
       is Some(Cancelled),
     )
     let draft = @collaboration.require_merge_request(pool, scope, mr.number)
     @collaboration.edit_merge_request(
-      pool, scope, actor, draft, "ready", "", "",
+      pool,
+      scope,
+      actor,
+      draft,
+      Activate(MarkReady),
     )
     let ready = @collaboration.require_merge_request(pool, scope, mr.number)
     @collaboration.approve_merge_checks(
@@ -1353,12 +1408,14 @@ async test "MR draft close and policy changes fence queued checks immediately" {
     )
     poll_merge_checks(pool, root)
     finish_merge_check(coordinator)
-    @collaboration.edit_merge_request(
-      pool, scope, actor, ready, "close", "", "",
-    )
+    @collaboration.edit_merge_request(pool, scope, actor, ready, Close)
     let closed = @collaboration.require_merge_request(pool, scope, mr.number)
     @collaboration.edit_merge_request(
-      pool, scope, actor, closed, "reopen", "", "",
+      pool,
+      scope,
+      actor,
+      closed,
+      Activate(Reopen),
     )
     let reopened = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_false(
@@ -1395,7 +1452,7 @@ async test "MR draft close and policy changes fence queued checks immediately" {
     )
     poll_merge_checks(pool, root)
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, 3L).conclusion
+      @runtime.get_run(pool, actor, protocol_repo, @runtime.RunNumber::new(3L)).conclusion
       is Some(Cancelled),
     )
   })
@@ -1437,7 +1494,11 @@ async test "MR worker and merge worker reject changed target and revoked permiss
       ).is_empty(),
     )
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
-    coordinator.runtime.cancel_run(actor, protocol_repo, 2L)
+    coordinator.runtime.cancel_run(
+      actor,
+      protocol_repo,
+      @runtime.RunNumber::new(2L),
+    )
     @collaboration.approve_merge_checks(
       pool,
       scope,
@@ -1446,12 +1507,14 @@ async test "MR worker and merge worker reject changed target and revoked permiss
       latest.version,
     )
     // Exercise revoked authorization on a fresh approved generation.
-    @collaboration.edit_merge_request(
-      pool, scope, actor, latest, "draft", "", "",
-    )
+    @collaboration.edit_merge_request(pool, scope, actor, latest, Draft)
     let draft = @collaboration.require_merge_request(pool, scope, mr.number)
     @collaboration.edit_merge_request(
-      pool, scope, actor, draft, "ready", "", "",
+      pool,
+      scope,
+      actor,
+      draft,
+      Activate(MarkReady),
     )
     let latest = @collaboration.require_merge_request(pool, scope, mr.number)
     @collaboration.approve_merge_checks(
@@ -1612,7 +1675,7 @@ async test "reopening discovers source changes made while closed as reopened the
     (pool, root, scope, actor, mr) => {
       let dir = protocol_repo.git_dir(root)
       poll_merge_checks(pool, root)
-      @collaboration.edit_merge_request(pool, scope, actor, mr, "close", "", "")
+      @collaboration.edit_merge_request(pool, scope, actor, mr, Close)
       ignore(
         merge_check_commit(
           dir,
@@ -1623,7 +1686,11 @@ async test "reopening discovers source changes made while closed as reopened the
       )
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
       @collaboration.edit_merge_request(
-        pool, scope, actor, closed, "reopen", "", "",
+        pool,
+        scope,
+        actor,
+        closed,
+        Activate(Reopen),
       )
       poll_merge_checks(pool, root)
       let reopened = @collaboration.require_merge_request(
@@ -1747,10 +1814,14 @@ async test "reopening observes source before a subsequent push triggers synchron
     (pool, root, scope, actor, mr) => {
       let dir = protocol_repo.git_dir(root)
       poll_merge_checks(pool, root)
-      @collaboration.edit_merge_request(pool, scope, actor, mr, "close", "", "")
+      @collaboration.edit_merge_request(pool, scope, actor, mr, Close)
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
       @collaboration.edit_merge_request(
-        pool, scope, actor, closed, "reopen", "", "",
+        pool,
+        scope,
+        actor,
+        closed,
+        Activate(Reopen),
       )
       // Browser reopen observes refs before redirecting; worker discovery can lag.
       let reopened = @collaboration.refresh_merge_request(

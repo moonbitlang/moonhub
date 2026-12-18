@@ -1,11 +1,11 @@
 ///|
-pub fn job_response(job : @runtime.JobRun) -> @v1.JobResponse raise {
+pub fn job_response(job : @runtime.JobRun) -> @v1.JobResponse {
   {
     key: job.job_key,
     status: job.state,
     conclusion: Nullable(job.conclusion),
     actual_conclusion: Nullable(job.actual_conclusion),
-    reused_from: Nullable(job.reused_from.map(@v1.RunNumber::new)),
+    reused_from: Nullable(job.reused_from),
     attempt_id: Nullable(job.attempt_id),
   }
 }
@@ -61,7 +61,7 @@ pub fn run_summary(run : @runtime.RunSummary) -> @v1.CompactRun raise {
   {
     state: run_state(run),
     identity: {
-      number: @v1.RunNumber::new(run.number),
+      number: run.number,
       run_id: run.public_id,
       run_attempt: run.run_attempt,
       workflow: run.workflow_path,
@@ -107,7 +107,7 @@ pub fn deployment(d : @runtime.JobDeployment) -> @v1.JobDeployment raise {
 pub fn job_detail(
   job : @runtime.JobRun,
   environment : @environment.Definition?,
-) -> @v1.JobDetail raise {
+) -> @v1.JobDetail {
   let j = job_response(job)
   @v1.JobDetail::{
     key: j.key,

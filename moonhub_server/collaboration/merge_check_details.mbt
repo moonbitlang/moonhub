@@ -12,7 +12,7 @@ pub struct MergeCheckDetail {
   path : String
   name : String
   state : String
-  run_number : Int64?
+  run_number : @ids.RunNumber?
   candidate : String
   completed : Bool
   error : String

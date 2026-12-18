@@ -132,7 +132,7 @@ pub async fn Coordinator::read_log_page(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  run_number : Int64,
+  run_number : RunNumber,
   attempt_id : AttemptId,
   after~ : Int64 = 0L,
 ) -> @v1.LogPage {

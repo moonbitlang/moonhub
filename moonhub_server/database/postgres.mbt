@@ -21,6 +21,7 @@ impl @pgclient.ToSql for PostgresParam with fn format(_, _) {
 ///|
 impl @pgclient.ToSql for PostgresParam with fn to_sql(self, type_, buffer) {
   let text = match self.value {
+    Null => return Yes
     Text(value) => value
     Int64(value) => value.to_string()
     Bool(value) if type_.oid == 16U => value.to_string()

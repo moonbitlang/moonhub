@@ -204,7 +204,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       merge_discussion(pool, scope, alice, latest, plain.id).root.body,
       "Root comment",
     )
-    edit_merge_request(pool, scope, alice, latest, "close", "", "")
+    edit_merge_request(pool, scope, alice, latest, Close)
     let closed = require_merge_request(pool, scope, mr.number)
     ignore(
       reply_merge_discussion(

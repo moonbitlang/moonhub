@@ -36,7 +36,12 @@ pub async fn Coordinator::write_report(
   self.pool.with_client(c => {
     c.with_transaction(tx => {
       let now = (self.clock)()
-      let live = live_attempt(tx.reader(), id, request.execution_id, now)
+      let live = live_attempt(
+        tx.reader(),
+        AttemptId::new(id),
+        request.execution_id,
+        now,
+      )
       guard live.job().reports else {
         raise @domain.Forbidden(
           message="reporting is unavailable for this snapshot",
@@ -187,7 +192,7 @@ pub async fn Coordinator::read_report(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : RunNumber,
   id : Int64,
 ) -> @protocol.JobReport {
   let run = get_run(self.pool, actor, repo, number)

@@ -97,7 +97,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
       owner: "alice",
       name: "demo",
     })
-    let number = create_issue(pool, scope, alice, "Assigned", "", bob.id.0)
+    let number = create_issue(pool, scope, alice, "Assigned", "", Some(bob.id))
     let issue = require_issue(pool, scope, number)
     assert_eq(inbox_items(pool, bob, "assigned", 1L).length(), 1)
     assert_eq(inbox_items(pool, bob, "unread", 1L)[0].kind, "assigned")
@@ -137,7 +137,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
         Edit(issue.edit_version, {
           title: Some("Assigned"),
           description: Some(""),
-          assignee: Set(bob.id.0),
+          assignee: Set(bob.id),
         }),
       ),
     )
@@ -195,7 +195,7 @@ async test "notification transaction rollback pagination and read watermark" {
       owner: "alice",
       name: "demo",
     })
-    let number = create_issue(pool, scope, alice, "Pagination", "", 0L)
+    let number = create_issue(pool, scope, alice, "Pagination", "", None)
     let issue = require_issue(pool, scope, number)
     let thread = thread_subscription(pool, admin, scope, issue.id.0, true)
     ignore(set_thread_subscription(pool, admin, thread.id, true))

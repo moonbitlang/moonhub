@@ -22,7 +22,7 @@ pub async fn Coordinator::queue_reasons(
   self : Coordinator,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  number : Int64,
+  number : RunNumber,
 ) -> Map[String, QueueReason] {
   let run = get_run(self.pool, actor, repo, number)
   let now = (self.clock)()

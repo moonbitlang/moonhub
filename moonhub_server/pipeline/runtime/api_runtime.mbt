@@ -10,7 +10,12 @@ pub async fn Coordinator::api_runtime(
   self.pool.with_client(c => {
     c.with_transaction(tx => {
       let now = (self.clock)()
-      let row = live_attempt(tx.reader(), id, request.execution_id, now)
+      let row = live_attempt(
+        tx.reader(),
+        AttemptId::new(id),
+        request.execution_id,
+        now,
+      )
       guard row.job().permissions.api_mask() != 0 else {
         raise @domain.Forbidden(message="job API permissions required")
       }

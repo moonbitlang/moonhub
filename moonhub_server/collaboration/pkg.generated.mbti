@@ -17,7 +17,7 @@ import {
 // Values
 pub const MaxRequiredChecks : Int32 = 16
 
-pub async fn activate_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, MergeRequest, @ids.Version[@ids.MergeEditTag], Bool) -> MergeRequest
+pub async fn activate_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, MergeRequest, @ids.Version[@ids.MergeEditTag], MergeActivation) -> MergeRequest
 
 pub async fn approve_merge_checks(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, MergeRequest, Int64) -> Unit
 
@@ -31,9 +31,9 @@ pub fn closing_issue_numbers(String) -> Array[Int64]
 
 pub async fn commit_pull_requests(@database.Database, @repository.RepositoryScope, String) -> Array[Int64]
 
-pub async fn create_issue(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, String, Int64, delegated_token? : String) -> Int64
+pub async fn create_issue(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, String, @ids.Id[@ids.UserTag]?, delegated_token? : String) -> @ids.Id[@ids.IssueNumberTag]
 
-pub async fn create_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, String, String, String, String, Bool, issue? : Int64, authorize_checks? : Bool) -> MergeRequest
+pub async fn create_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, String, String, String, String, Bool, issue? : @ids.Id[@ids.IssueNumberTag], authorize_checks? : Bool) -> MergeRequest
 
 pub async fn create_prepared_merge_discussion(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, MergeRequest, PreparedDiscussion) -> Int64
 
@@ -41,7 +41,7 @@ pub fn default_merge_queue_policy() -> MergeQueuePolicy
 
 pub async fn dequeue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, Int64) -> Unit
 
-pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, MergeRequest, String, String, String, expected? : @ids.Version[@ids.MergeEditTag]) -> Unit
+pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, MergeRequest, MergeEdit, expected? : @ids.Version[@ids.MergeEditTag]) -> Unit
 
 pub async fn enqueue_merge(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, MergeRequest, Int64, edit_version? : @ids.Version[@ids.MergeEditTag]?, jump_queue? : Bool, authorize_queue_checks? : Bool) -> Unit
 
@@ -105,7 +105,7 @@ pub async fn merge_revision(@database.Database, MergeRequest, version? : Int64) 
 
 pub async fn merge_self_approval_allowed(@database.Database, MergeRequest) -> Bool
 
-pub async fn mutate_issue(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, Int64, IssueMutation, delegated_token? : String) -> Issue
+pub async fn mutate_issue(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @ids.Id[@ids.IssueNumberTag], IssueMutation, delegated_token? : String) -> Issue
 
 pub async fn notification_email_enabled(@database.Database, @moonhub_domain.CurrentUser) -> Bool
 
@@ -129,7 +129,7 @@ pub async fn request_merge_review(@database.Database, @moonhub_domain.CurrentUse
 
 pub async fn require_current_merge_comparison(@database.Database, String, MergeRequest, Int64) -> Unit
 
-pub async fn require_issue(@database.Database, @repository.RepositoryScope, Int64) -> Issue
+pub async fn require_issue(@database.Database, @repository.RepositoryScope, @ids.Id[@ids.IssueNumberTag]) -> Issue
 
 pub async fn require_merge_request(@database.Database, @repository.RepositoryScope, Int64) -> MergeRequest
 
@@ -236,10 +236,10 @@ pub fn InboxItem::url(Self) -> String
 
 pub struct Issue {
   id : @ids.Id[@ids.IssueTag]
-  number : Int64
+  number : @ids.Id[@ids.IssueNumberTag]
   author_id : @ids.Id[@ids.UserTag]
   author : String
-  assignee_id : Int64
+  assignee_id : @ids.Id[@ids.UserTag]?
   assignee : String
   title : String
   description : String
@@ -258,7 +258,7 @@ pub struct IssueAssignee {
 pub(all) struct IssueChanges {
   title : String?
   description : String?
-  assignee : @moonhub_shared_types.Patch[Int64]
+  assignee : @moonhub_shared_types.Patch[@ids.Id[@ids.UserTag]]
 }
 
 pub(all) enum IssueMutation {
@@ -266,6 +266,11 @@ pub(all) enum IssueMutation {
   Comment(CommentBody)
   Close(@ids.Version[@ids.IssueEditTag])
   Reopen(@ids.Version[@ids.IssueEditTag])
+}
+
+pub(all) enum MergeActivation {
+  MarkReady
+  Reopen
 }
 
 pub struct MergeActivity {
@@ -284,7 +289,7 @@ pub struct MergeCheck {
   required : Bool
   state : String
   conclusion : String
-  run_number : Int64?
+  run_number : @ids.Id[@ids.RunNumberTag]?
   error : String
 }
 
@@ -292,7 +297,7 @@ pub struct MergeCheckDetail {
   path : String
   name : String
   state : String
-  run_number : Int64?
+  run_number : @ids.Id[@ids.RunNumberTag]?
   candidate : String
   completed : Bool
   error : String
@@ -321,6 +326,13 @@ pub struct MergeDiscussion {
   replies : Array[MergeActivity]
   reply_count : Int64
   anchor : @gitops.DiffAnchor?
+}
+
+pub(all) enum MergeEdit {
+  Edit(String, String)
+  Close
+  Draft
+  Activate(MergeActivation)
 }
 
 pub struct MergeListMeta {
@@ -408,6 +420,8 @@ pub struct ThreadSubscription {
 pub type EditVersion = @ids.Version[@ids.IssueEditTag]
 
 pub using @v1 {type IssueActivity}
+
+pub type IssueNumber = @ids.Id[@ids.IssueNumberTag]
 
 pub using @gitops {type Revision as MergeRevision}
 

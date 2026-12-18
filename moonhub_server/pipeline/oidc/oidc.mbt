@@ -40,7 +40,12 @@ async fn oidc_live(
   execution : String,
   now : Int64,
 ) -> @runtime.LiveAttempt {
-  let row = @runtime.live_attempt(tx.reader(), attempt, execution, now)
+  let row = @runtime.live_attempt(
+    tx.reader(),
+    @runtime.AttemptId::new(attempt),
+    execution,
+    now,
+  )
   guard row.job().permissions.allows(IdTokenWrite) else {
     raise @domain.Unauthorized(message="job does not grant id-token: write")
   }

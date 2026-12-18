@@ -11,17 +11,17 @@ async test "issue queries keep repository scope literal search and page boundari
       name: "public",
     })
     for i = 1; i <= 52; i = i + 1 {
-      ignore(create_issue(pool, scope, alice, "Issue \{i}", "", alice.id.0))
+      ignore(create_issue(pool, scope, alice, "Issue \{i}", "", Some(alice.id)))
     }
-    ignore(create_issue(pool, other, alice, "Other repository", "", 0L))
+    ignore(create_issue(pool, other, alice, "Other repository", "", None))
     let first = list_issues(pool, scope, "open", 1L, false, alice.id, "")
     assert_eq(first.length(), 51)
-    assert_eq(first[0].number, 52L)
-    assert_eq(first[50].number, 2L)
+    assert_eq(first[0].number.0, 52L)
+    assert_eq(first[50].number.0, 2L)
     let second = list_issues(pool, scope, "open", 2L, true, alice.id, "")
     assert_eq(second.length(), 2)
-    assert_eq(second[0].number, 2L)
-    assert_eq(second[1].number, 1L)
+    assert_eq(second[0].number.0, 2L)
+    assert_eq(second[1].number.0, 1L)
     assert_eq(
       list_issues(pool, other, "open", 1L, false, alice.id, "").length(),
       1,
@@ -36,7 +36,7 @@ async test "issue queries keep repository scope literal search and page boundari
       list_issues(pool, scope, "open", 1L, false, alice.id, "ISSUE 52").length(),
       1,
     )
-    let issue = require_issue(pool, scope, 1L)
+    let issue = require_issue(pool, scope, IssueNumber::new(1L))
     ignore(
       mutate_issue(
         pool,
