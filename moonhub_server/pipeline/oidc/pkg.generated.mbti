@@ -4,6 +4,7 @@ package "hackwaly/moonhub_server/pipeline/oidc"
 import {
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/core/json",
 }
 
@@ -25,8 +26,8 @@ pub struct Service {
 pub fn Service::new(@database.Database, oidc? : OidcIssuer, clock? : () -> Int64) -> Self
 pub fn Service::oidc_discovery(Self) -> @json.Json raise
 pub fn Service::oidc_jwks(Self) -> @json.Json raise
-pub async fn Service::oidc_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.OidcRuntime
-pub async fn Service::oidc_token(Self, Int64, String, String) -> @json.Json
+pub async fn Service::oidc_runtime(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ExecutionRequest) -> @protocol.OidcRuntime
+pub async fn Service::oidc_token(Self, @ids.Id[@ids.AttemptTag], String, String) -> @json.Json
 
 // Type aliases
 

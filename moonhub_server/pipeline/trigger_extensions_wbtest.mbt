@@ -138,12 +138,16 @@ async test "PR ready edited and closed lifecycle runs stay outside merge gates" 
     (pool, root, scope, actor, mr) => {
       @collaboration.edit_merge_request(pool, scope, actor, mr, Draft)
       let draft = @collaboration.require_merge_request(pool, scope, mr.number)
-      @collaboration.edit_merge_request(
-        pool,
-        scope,
-        actor,
-        draft,
-        Activate(MarkReady),
+      ignore(
+        @collaboration.activate_merge_request(
+          pool,
+          scope,
+          scope.repo.git_dir(root),
+          actor,
+          draft,
+          draft.edit_version,
+          MarkReady,
+        ),
       )
       assert_true(run_next_workflow_event(pool, root))
       let ready = @collaboration.require_merge_request(pool, scope, mr.number)
@@ -180,7 +184,7 @@ async test "PR ready edited and closed lifecycle runs stay outside merge gates" 
       for action in ["ready_for_review", "edited", "closed"] {
         let (a, token) = claim_dag_attempt(c, provider_secret)
         assert_eq(a.job.event.get("action"), Some(Json::string(action)))
-        let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+        let id = @runtime.parse_attempt_id(a.attempt_id)
         let execution_id = "1".repeat(32)
         ignore(c.runtime.start(id, token, 1, execution_id~))
         let grant = oidc.oidc_runtime(id, token, { version: 1, execution_id, })

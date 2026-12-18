@@ -36,7 +36,7 @@ async fn flush_log_tails(
 ///|
 pub async fn Coordinator::append_log(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   request : @protocol.LogRequest,
 ) -> @protocol.LeaseState {

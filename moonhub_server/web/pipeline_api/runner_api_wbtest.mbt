@@ -138,15 +138,19 @@ async test "production runner mount uses bearer auth never browser sessions and 
       ).0,
       401,
     )
-    assert_eq(
-      @web_testkit.runner_post_json(
-        port,
-        "/attempts/not-id/start",
-        "{\"version\":1}",
-        token~,
-      ).0,
-      400,
-    )
+    for invalid in ["not-id", "0", "01", "-1", "9223372036854775808"] {
+      for path in ["start", "heartbeat", "artifact-runtime", "secrets"] {
+        assert_eq(
+          @web_testkit.runner_post_json(
+            port,
+            "/attempts/\{invalid}/\{path}",
+            "{\"version\":1}",
+            token~,
+          ).0,
+          400,
+        )
+      }
+    }
     // Even unexpected database errors must stay on the JSON/redacted boundary.
     pool.with_client(client => {
       client.batch_execute(
@@ -267,6 +271,16 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         ).0,
         401,
       )
+      // An absent binding is allowed, but an explicit empty ID is malformed.
+      assert_eq(
+        @web_testkit.runner_post_json(
+          port,
+          base + "/start",
+          "{\"version\":1,\"execution_id\":\"\"}",
+          token=attempt_token,
+        ).0,
+        400,
+      )
       let (code, json) = @web_testkit.runner_post_json(
         port,
         base + "/start",
@@ -344,9 +358,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
           actor,
           repo,
           run.number,
-          @runtime.AttemptId::new(
-            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
-          ),
+          @runtime.parse_attempt_id(assignment.attempt_id),
         ).chunks.length(),
         1,
       )
@@ -355,9 +367,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
           actor,
           repo,
           run.number,
-          @runtime.AttemptId::new(
-            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
-          ),
+          @runtime.parse_attempt_id(assignment.attempt_id),
         ).chunks[0].text,
         chunk.text,
       )

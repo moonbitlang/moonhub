@@ -16,7 +16,7 @@ fn bounded_report_text(text : String, limit : Int32) -> (String, Bool) {
 ///|
 pub async fn Coordinator::write_report(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   request : @protocol.ReportRequest,
 ) -> @protocol.LeaseState {
@@ -36,12 +36,7 @@ pub async fn Coordinator::write_report(
   self.pool.with_client(c => {
     c.with_transaction(tx => {
       let now = (self.clock)()
-      let live = live_attempt(
-        tx.reader(),
-        AttemptId::new(id),
-        request.execution_id,
-        now,
-      )
+      let live = live_attempt(tx.reader(), id, request.execution_id, now)
       guard live.job().reports else {
         raise @domain.Forbidden(
           message="reporting is unavailable for this snapshot",
@@ -193,7 +188,7 @@ pub async fn Coordinator::read_report(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : RunNumber,
-  id : Int64,
+  id : AttemptId,
 ) -> @protocol.JobReport {
   let run = get_run(self.pool, actor, repo, number)
   self.pool.with_client(c => {

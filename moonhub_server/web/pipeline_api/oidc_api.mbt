@@ -19,9 +19,7 @@ pub let oidc_module : @moonback.Module = Module(ctx => {
         query.get_all("audience").length() <= 1 else {
         raise @domain.BadRequest(message="invalid OIDC query")
       }
-      let id = @web_context.positive_resource_number(
-        query.get("attempt_id").unwrap_or(""),
-      )
+      let id = @runtime.parse_attempt_id(query.get("attempt_id").unwrap_or(""))
       coordinator.oidc_token(id, token, query.get("audience").unwrap_or(""))
     }),
   )

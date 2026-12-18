@@ -191,12 +191,7 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
                 println(
                   "step state: " +
                   @debug.to_string(
-                    coordinator.runtime.read_steps(
-                      actor,
-                      repo,
-                      run.number,
-                      id.0,
-                    ),
+                    coordinator.runtime.read_steps(actor, repo, run.number, id),
                   ),
                 )
               }

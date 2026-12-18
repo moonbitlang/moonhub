@@ -26,7 +26,7 @@ async test "all-repository scope unblocks queued work and narrowing cancels unau
       .claim(provider_secret, claim_request())
       .unwrap()
     assert_eq(attempt.run_id, run.id.to_string())
-    let id = @protocol.parse_decimal(attempt.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(attempt.attempt_id)
     assert_false(
       coordinator.runtime.start(id, attempt_secret, 1).cancel_requested,
     )
@@ -256,7 +256,7 @@ async test "queue diagnostics explain missing grants labels paused busy and rece
       .unwrap()
     ignore(
       coordinator.runtime.start(
-        @protocol.parse_decimal(attempt.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(attempt.attempt_id),
         attempt_secret,
         1,
       ),
@@ -282,7 +282,7 @@ async test "queue diagnostics explain missing grants labels paused busy and rece
     })
     assert_true(
       coordinator.runtime.heartbeat(
-        @protocol.parse_decimal(attempt.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(attempt.attempt_id),
         attempt_secret,
         1,
       ).cancel_requested,

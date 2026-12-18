@@ -99,7 +99,7 @@ async test "macOS ASG routes only matching Mac jobs and consumes each isolated w
     let assignment = c.claim(worker, claim).unwrap()
     assert_true(assignment.job.runs_on.contains("macos-vm"))
     assert_eq(c.claim(worker, claim).unwrap().attempt_id, assignment.attempt_id)
-    let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(c.start(attempt, claim.attempt_token, 1))
     ignore(c.complete(attempt, claim.attempt_token, completion()))
 

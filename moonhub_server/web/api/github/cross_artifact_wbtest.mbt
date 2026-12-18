@@ -48,7 +48,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
             environments: None,
           })
           .unwrap()
-        let attempt = @common.number(a.attempt_id)
+        let attempt = @runtime.parse_attempt_id(a.attempt_id)
         ignore(c.start(attempt, lease, 1, execution_id="d".repeat(32)))
         let api = c.api_runtime(attempt, lease, {
             version: 1,
@@ -419,7 +419,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
           environments: None,
         })
         .unwrap()
-      let id = @common.number(a.attempt_id)
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.start(id, lease, 1, execution_id="a".repeat(32)))
       let token = c.api_runtime(id, lease, {
           version: 1,

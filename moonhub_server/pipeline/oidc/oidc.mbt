@@ -36,16 +36,11 @@ fn Service::oidc_issuer(self : Service) -> OidcIssuer raise {
 ///|
 async fn oidc_live(
   tx : @database.DbTransaction,
-  attempt : Int64,
+  attempt : @runtime.AttemptId,
   execution : String,
   now : Int64,
 ) -> @runtime.LiveAttempt {
-  let row = @runtime.live_attempt(
-    tx.reader(),
-    @runtime.AttemptId::new(attempt),
-    execution,
-    now,
-  )
+  let row = @runtime.live_attempt(tx.reader(), attempt, execution, now)
   guard row.job().permissions.allows(IdTokenWrite) else {
     raise @domain.Unauthorized(message="job does not grant id-token: write")
   }
@@ -55,7 +50,7 @@ async fn oidc_live(
 ///|
 pub async fn Service::oidc_runtime(
   self : Service,
-  id : Int64,
+  id : @runtime.AttemptId,
   token : String,
   request : @protocol.ExecutionRequest,
 ) -> @protocol.OidcRuntime {
@@ -111,7 +106,7 @@ pub async fn Service::oidc_runtime(
 ///|
 async fn Service::oidc_claims(
   self : Service,
-  id : Int64,
+  id : @runtime.AttemptId,
   token : String,
   audience : String,
   consume : Bool,
@@ -218,7 +213,7 @@ async fn Service::oidc_claims(
 ///|
 pub async fn Service::oidc_token(
   self : Service,
-  id : Int64,
+  id : @runtime.AttemptId,
   token : String,
   audience : String,
 ) -> Json {

@@ -81,7 +81,7 @@ async test "runner LFS transfer reads only pinned repository objects" {
         environments: None,
       })
       .unwrap()
-    let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
     let execution = @identity.random_hex(16)
     ignore(coordinator.start(attempt, attempt_token, 1, execution_id=execution))
     let grant = coordinator.dependency_runtime(attempt, attempt_token, {

@@ -58,7 +58,7 @@ pub async fn Service::artifact_api_download(Self, @runtime.Coordinator, String, 
 pub async fn Service::artifact_blob(Self, String, Int64, String) -> ArtifactBlob
 pub async fn Service::artifact_block_limit(Self, Int64, String) -> Int32
 pub async fn Service::artifact_rpc(Self, String, String, @json.Json) -> @json.Json
-pub async fn Service::artifact_runtime(Self, Int64, String, @protocol.ArtifactRuntimeRequest) -> @protocol.ArtifactRuntime
+pub async fn Service::artifact_runtime(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ArtifactRuntimeRequest) -> @protocol.ArtifactRuntime
 pub async fn Service::authorize_artifact_blob(Self, Int64, String, String) -> Unit
 pub async fn Service::cache_rpc(Self, String, String, @json.Json) -> @json.Json
 pub async fn Service::cleanup_artifacts(Self, String) -> Unit

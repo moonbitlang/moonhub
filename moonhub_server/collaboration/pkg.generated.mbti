@@ -332,7 +332,6 @@ pub(all) enum MergeEdit {
   Edit(String, String)
   Close
   Draft
-  Activate(MergeActivation)
 }
 
 pub struct MergeListMeta {

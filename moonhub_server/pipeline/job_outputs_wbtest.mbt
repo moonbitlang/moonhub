@@ -29,7 +29,7 @@ async fn complete_output_job(
   outputs : Map[String, String],
   conclusion~ : String = "success",
 ) -> @protocol.CompleteRequest {
-  let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+  let id = @runtime.parse_attempt_id(a.attempt_id)
   ignore(c.runtime.start(id, token, 1, execution_id="1".repeat(32)))
   for step in a.job.steps {
     ignore(
@@ -72,7 +72,7 @@ async test "job outputs publish atomically filter delivered secrets and bind ide
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
       assert_eq(a.version, @protocol.assignment_version)
       assert_eq(a.job.id, "prepare")
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       pool.with_client(client => {
         ignore(
           client.execute(
@@ -386,7 +386,7 @@ async test "outputs from expired cancelled or previous run attempts cannot leak 
         protocol_repo,
         rerun.number,
       )
-      let id = @protocol.parse_decimal(again.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(again.attempt_id)
       ignore(
         c.runtime.complete(id, "e".repeat(64), {
           ..completion(conclusion="cancelled"),
@@ -419,7 +419,7 @@ async test "undeclared oversized and NUL outputs are rejected without completing
   with_protocol_fixture(
     (c, pool, _, _, _, _) => {
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(
         c.runtime.start(id, attempt_secret, 1, execution_id="1".repeat(32)),
       )
@@ -486,7 +486,7 @@ async test "run output quota is enforced transactionally across matrix jobs" {
             attempt_token: token,
           })
           .unwrap()
-        let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+        let id = @runtime.parse_attempt_id(a.attempt_id)
         ignore(c.runtime.start(id, token, 1, execution_id="1".repeat(32)))
         let request = {
           ..completion(conclusion="failure"),

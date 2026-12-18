@@ -17,7 +17,7 @@ async test "step display timing is server owned, idempotent, and closes on cance
         attempt_token: token,
       })
       .unwrap()
-    let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(services.runtime.start(id, token, 1, execution_id="e".repeat(32)))
     let pending = services.runtime.read_display(
       actor,
@@ -86,7 +86,7 @@ async test "completed step retries keep timing and historical NULLs remain unkno
         attempt_token: token,
       })
       .unwrap()
-    let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(services.runtime.start(id, token, 1, execution_id="e".repeat(32)))
     let request : @protocol.StepRequest = {
       version: 1,
@@ -138,7 +138,7 @@ async test "timeout and lost attempts close step timing without inventing pendin
       let assignment = services.runtime
         .claim(provider_secret, claim_request())
         .unwrap()
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(
         services.runtime.start(
           id,

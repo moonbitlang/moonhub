@@ -66,7 +66,7 @@ async fn with_signing_fixture(
 async test "OIDC fences cancellation while signing is queued" {
   with_signing_fixture((c, pool, run) => {
     let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     ignore(c.runtime.start(id, attempt_secret, 1, execution_id="e".repeat(32)))
     let grant = c.oidc.oidc_runtime(id, attempt_secret, {
       version: 1,

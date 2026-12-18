@@ -53,7 +53,7 @@ async test "CI Git fetch retrieves the pinned MR commit with an attempt-scoped c
       .unwrap()
     let sha = assignment.commit_sha
     assert_true(sha != head && sha != base)
-    let id = @string.parse_int64(assignment.attempt_id)
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(c.start(id, attempt, 1, execution_id=execution))
     let origin = "http://127.0.0.1:\{port}"
     let (grant, body) = @http.post(
@@ -217,7 +217,7 @@ async test "CI Git reruns fetch the original commit after the source branch move
         })
         .unwrap()
       assert_eq(assignment.commit_sha, sha)
-      let id = @string.parse_int64(assignment.attempt_id)
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(c.start(id, attempt, 1, execution_id=execution))
       let grant = c.source_runtime(id, attempt, {
         version: 1,

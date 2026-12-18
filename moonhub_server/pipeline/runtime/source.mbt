@@ -1,7 +1,7 @@
 ///|
 async fn Coordinator::source_snapshot(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
 ) -> (@domain.RepoId, String, Int64) {
   self.pool.with_client(client => {
@@ -95,7 +95,7 @@ fn source_git_error(
 pub async fn Coordinator::read_source(
   self : Coordinator,
   root : String,
-  id : Int64,
+  id : AttemptId,
   token : String,
 ) -> Bytes {
   let (repo, sha, _) = self.source_snapshot(id, token)

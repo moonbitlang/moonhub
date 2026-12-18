@@ -39,7 +39,7 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
           attempt_token: "d".repeat(64),
         })
         .unwrap()
-      let id = @common.number(assignment.attempt_id)
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(c.start(id, "d".repeat(64), 1, execution_id="e".repeat(32)))
       let grant = c.api_runtime(id, "d".repeat(64), {
         version: 1,
@@ -161,7 +161,7 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
           attempt_token: "f".repeat(64),
         })
         .unwrap()
-      let read_id = @common.number(read_assignment.attempt_id)
+      let read_id = @runtime.parse_attempt_id(read_assignment.attempt_id)
       ignore(c.start(read_id, "f".repeat(64), 1, execution_id="f".repeat(32)))
       let read_grant = c.api_runtime(read_id, "f".repeat(64), {
         version: 1,

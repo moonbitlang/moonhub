@@ -134,7 +134,7 @@ async test "release job credential publishes only its repository and is revoked 
         runner_os: None,
       })
       .unwrap()
-    let id = @string.parse_int64(assignment.attempt_id)
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(c.start(id, attempt, 1, execution_id="e".repeat(32)))
     let grant = c.api_runtime(id, attempt, {
       version: 1,

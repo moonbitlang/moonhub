@@ -1349,7 +1349,7 @@ async test "MCP CI tools create query cancel rerun and reject out of scope log r
         attempt_token,
       })
       .unwrap()
-    let attempt = @string.parse_int64(assignment.attempt_id)
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(coordinator.start(attempt, attempt_token, 1))
     ignore(
       coordinator.append_log(attempt, attempt_token, {

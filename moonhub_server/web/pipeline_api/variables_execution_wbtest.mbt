@@ -90,9 +90,7 @@ async test "real runner consumes captured vars in env conditions Action inputs p
                 @runtime.RunNumber::new(
                   @protocol.parse_decimal(first.run_id).unwrap(),
                 ),
-                @runtime.AttemptId::new(
-                  @protocol.parse_decimal(assignment.attempt_id).unwrap(),
-                ),
+                @runtime.parse_attempt_id(assignment.attempt_id),
               ).chunks
               .map(chunk => chunk.text)
               .join("")

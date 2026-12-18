@@ -83,7 +83,7 @@ async test "native reports persist combined summaries and annotations with safe 
         actor,
         repo,
         run.number,
-        @protocol.parse_decimal(a.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(a.attempt_id),
       )
       assert_eq(report.entries.length(), 2)
       assert_true(report.entries[0].summary.contains("## First summary"))
@@ -117,7 +117,7 @@ async test "native reports persist combined summaries and annotations with safe 
           actor,
           repo,
           run.number,
-          @protocol.parse_decimal(a.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(a.attempt_id),
         ),
         report,
       )
@@ -135,7 +135,7 @@ async test "native reports persist combined summaries and annotations with safe 
 async test "report transport checks revision idempotency live scope locations quotas and server masks" {
   with_artifact_http(
     (port, c, pool, _, a, lease) => {
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       let execution = "e".repeat(32)
       ignore(c.runtime.start(id, lease, 1, execution_id=execution))
       ignore(
@@ -301,7 +301,7 @@ async test "report transport checks revision idempotency live scope locations qu
 async test "server report masking preserves byte limits and truncates later content" {
   with_artifact_http(
     (_, c, pool, _, a, lease) => {
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       let execution = "e".repeat(32)
       ignore(c.runtime.start(id, lease, 1, execution_id=execution))
       ignore(
@@ -439,7 +439,7 @@ async test "workflow report storage limit preserves published entries and accept
   with_artifact_http(
     (port, c, pool, _, a, lease) => {
       let execution = "e".repeat(32)
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       let start = (id, token) => {
         ignore(c.runtime.start(id, token, 1, execution_id=execution))
         ignore(
@@ -494,7 +494,7 @@ async test "workflow report storage limit preserves published entries and accept
             environments: None,
           })
           .unwrap()
-        let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
         start(attempt, token)
         ignore(
           c.runtime.write_report(attempt, token, {

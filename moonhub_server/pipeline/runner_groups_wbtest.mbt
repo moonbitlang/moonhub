@@ -65,7 +65,7 @@ async test "runner group claims intersect membership repository grants labels an
       let assignment = restarted
         .claim(provider_secret, claim_request())
         .unwrap()
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(
         restarted.start(id, attempt_secret, 1, execution_id="1".repeat(32)),
       )
@@ -245,7 +245,7 @@ async test "Windows VM group-only routing intersects grants and requires default
         if enabled {
           let assignment = c.claim(worker_token, request).unwrap()
           assert_eq(assignment.job.runs_on, ["self-hosted", "windows"])
-          let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+          let id = @runtime.parse_attempt_id(assignment.attempt_id)
           ignore(
             c.start(id, request.attempt_token, 1, execution_id="f".repeat(32)),
           )

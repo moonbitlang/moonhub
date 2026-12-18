@@ -328,7 +328,7 @@ async test "step secret delivery binds execution and step masks issued values ac
       assignment.job.steps[0].secret_env.get("CREDENTIALS"),
       Some("PUBLISH_TOKEN"),
     )
-    let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     let request : @protocol.SecretRequest = {
       version: 1,
       execution_id: "c".repeat(32),
@@ -462,7 +462,7 @@ async test "step secret delivery binds execution and step masks issued values ac
         actor,
         protocol_repo,
         run.number,
-        @runtime.AttemptId::new(id),
+        id,
       ).chunks
       .map(chunk => chunk.text)
       .join("")
@@ -494,7 +494,7 @@ async test "rotated values apply to later steps and reruns without changing the 
       let assignment = coordinator.runtime
         .claim(provider_secret, claim_request())
         .unwrap()
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       let request : @protocol.SecretRequest = {
         version: 1,
         execution_id: "c".repeat(32),
@@ -573,7 +573,7 @@ async test "rotated values apply to later steps and reruns without changing the 
       let assigned = coordinator.runtime
         .claim(provider_secret, claim_request(id="2", secret=token))
         .unwrap()
-      let next_id = @protocol.parse_decimal(assigned.attempt_id).unwrap()
+      let next_id = @runtime.parse_attempt_id(assigned.attempt_id)
       ignore(
         coordinator.runtime.start(
           next_id,
@@ -622,7 +622,7 @@ async test "repository members cannot manage secrets and revoked provider grants
     let assigned = coordinator.runtime
       .claim(provider_secret, claim_request())
       .unwrap()
-    let id = @protocol.parse_decimal(assigned.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assigned.attempt_id)
     let request : @protocol.SecretRequest = {
       version: 1,
       execution_id: "c".repeat(32),

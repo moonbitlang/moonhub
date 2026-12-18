@@ -228,7 +228,7 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       assignment.job.event.get("merge_group"),
       assigned_context.event.unwrap().get("merge_group"),
     )
-    let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(coordinator.runtime.start(attempt, token, 1))
     ignore(
       coordinator.runtime.complete(
@@ -283,7 +283,9 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
     let (rebuilt_assignment, rebuilt_token) = claim_dag_attempt(
       coordinator, provider,
     )
-    let rebuilt_attempt = @protocol.parse_decimal(rebuilt_assignment.attempt_id).unwrap()
+    let rebuilt_attempt = @runtime.parse_attempt_id(
+      rebuilt_assignment.attempt_id,
+    )
     ignore(coordinator.runtime.start(rebuilt_attempt, rebuilt_token, 1))
     ignore(
       coordinator.runtime.complete(rebuilt_attempt, rebuilt_token, completion()),

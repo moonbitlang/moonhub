@@ -16,7 +16,7 @@ async test "private action grants pin commits hide credentials and recheck revoc
         .claim(provider_secret, claim_request())
         .unwrap()
       assert_eq(assignment.version, @protocol.assignment_version)
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       let execution = "1".repeat(32)
       ignore(c.runtime.start(id, attempt_secret, 1, execution_id=execution))
       let grant = c.runtime.dependency_runtime(id, attempt_secret, {
@@ -202,9 +202,9 @@ async test "full history includes ancestral tags and secondary source grants pin
       let run = create_run(
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
       )
-      let id = @protocol.parse_decimal(
+      let id = @runtime.parse_attempt_id(
         c.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-      ).unwrap()
+      )
       ignore(
         c.runtime.start(id, attempt_secret, 1, execution_id="2".repeat(32)),
       )

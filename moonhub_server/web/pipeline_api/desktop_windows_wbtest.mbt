@@ -222,7 +222,7 @@ async test "original Desktop Windows workflow packages uploads and restores with
             .unwrap()
           assert_eq(assignment.job.id, job.id)
           assert_eq(assignment.version, @protocol.assignment_version)
-          let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+          let id = @runtime.parse_attempt_id(assignment.attempt_id)
           ignore(
             c.runtime.start(id, token, 1, execution_id=@identity.random_hex(16)),
           )

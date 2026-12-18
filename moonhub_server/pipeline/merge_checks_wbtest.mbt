@@ -158,7 +158,7 @@ async test "pull request workflows discover without branch rules deduplicate and
         assignment.job.steps[0].kind is Action(a) &&
         a.reference.render() == "actions/checkout@v4",
       )
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(coordinator.runtime.start(id, token, 1))
       ignore(
         coordinator.runtime.complete(
@@ -219,7 +219,7 @@ async test "pull request execution approval survives discovery but not a new sou
       poll_merge_checks(pool, root)
       let coordinator = merge_check_provider(pool)
       let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(coordinator.runtime.start(id, token, 1))
       let source = merge_check_commit(
         dir,
@@ -259,12 +259,16 @@ async test "pull request execution approval survives discovery but not a new sou
       @collaboration.edit_merge_request(pool, scope, actor, pushed, Close)
       poll_merge_checks(pool, root)
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
-      @collaboration.edit_merge_request(
-        pool,
-        scope,
-        actor,
-        closed,
-        Activate(Reopen),
+      ignore(
+        @collaboration.activate_merge_request(
+          pool,
+          scope,
+          scope.repo.git_dir(root),
+          actor,
+          closed,
+          closed.edit_version,
+          Reopen,
+        ),
       )
       poll_merge_checks(pool, root)
       let reopened = @collaboration.require_merge_request(
@@ -309,12 +313,16 @@ async test "pull request types filter opening and fire on source update and reop
       )
       @collaboration.edit_merge_request(pool, scope, actor, updated, Close)
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
-      @collaboration.edit_merge_request(
-        pool,
-        scope,
-        actor,
-        closed,
-        Activate(Reopen),
+      ignore(
+        @collaboration.activate_merge_request(
+          pool,
+          scope,
+          scope.repo.git_dir(root),
+          actor,
+          closed,
+          closed.edit_version,
+          Reopen,
+        ),
       )
       let reopened = @collaboration.require_merge_request(
         pool,
@@ -372,7 +380,7 @@ async test "retargeting cancels old execution and rebuilds required checks with 
     let old_run = @runtime.list_runs(pool, actor, protocol_repo)[0]
     let coordinator = merge_check_provider(pool)
     let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-    let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(coordinator.runtime.start(attempt, token, 1))
     @collaboration.update_merge_request(
       pool,
@@ -527,7 +535,7 @@ async fn finish_merge_check(
   result~ : String = "success",
 ) -> Unit {
   let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-  let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+  let id = @runtime.parse_attempt_id(assignment.attempt_id)
   ignore(coordinator.runtime.start(id, token, 1))
   ignore(coordinator.runtime.complete(id, token, completion(conclusion=result)))
 }
@@ -696,7 +704,7 @@ async test "publishing an unavailable MR comparison stops claims and renewals be
         let (assignment, token) = claim_dag_attempt(
           coordinator, provider_secret,
         )
-        let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
         assert_false(
           coordinator.runtime.start(attempt, token, 1).cancel_requested,
         )
@@ -794,7 +802,7 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
         let (assignment, token) = claim_dag_attempt(
           coordinator, provider_secret,
         )
-        let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
         ignore(coordinator.runtime.start(attempt, token, 1))
         pool.with_client(client => {
           for
@@ -1157,7 +1165,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
       })
       .unwrap()
     assert_eq(first.environment, Some(original_image))
-    let first_id = @protocol.parse_decimal(first.attempt_id).unwrap()
+    let first_id = @runtime.parse_attempt_id(first.attempt_id)
     ignore(c.runtime.start(first_id, first_token, 1))
     ignore(
       c.runtime.complete(
@@ -1209,7 +1217,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
       })
       .unwrap()
     assert_eq(replay_claim.environment, Some(original_image))
-    let replay_id = @protocol.parse_decimal(replay_claim.attempt_id).unwrap()
+    let replay_id = @runtime.parse_attempt_id(replay_claim.attempt_id)
     ignore(c.runtime.start(replay_id, replay_token, 1))
     ignore(
       c.runtime.complete(
@@ -1269,7 +1277,7 @@ async test "MR rerun with current runner configuration adopts the new image and 
       })
       .unwrap()
     assert_eq(second.environment, Some(new_image))
-    let second_id = @protocol.parse_decimal(second.attempt_id).unwrap()
+    let second_id = @runtime.parse_attempt_id(second.attempt_id)
     ignore(c.runtime.start(second_id, second_token, 1))
     ignore(c.runtime.complete(second_id, second_token, completion()))
     assert_eq(@collaboration.merge_blocker(pool, scope, current, revision), "")
@@ -1287,7 +1295,7 @@ async test "MR source changes cancel active checks and need explicit approval fo
     poll_merge_checks(pool, root)
     let coordinator = merge_check_provider(pool)
     let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-    let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(coordinator.runtime.start(id, token, 1))
     ignore(
       merge_check_commit(
@@ -1391,12 +1399,16 @@ async test "MR draft close and policy changes fence queued checks immediately" {
       is Some(Cancelled),
     )
     let draft = @collaboration.require_merge_request(pool, scope, mr.number)
-    @collaboration.edit_merge_request(
-      pool,
-      scope,
-      actor,
-      draft,
-      Activate(MarkReady),
+    ignore(
+      @collaboration.activate_merge_request(
+        pool,
+        scope,
+        scope.repo.git_dir(root),
+        actor,
+        draft,
+        draft.edit_version,
+        MarkReady,
+      ),
     )
     let ready = @collaboration.require_merge_request(pool, scope, mr.number)
     @collaboration.approve_merge_checks(
@@ -1410,12 +1422,16 @@ async test "MR draft close and policy changes fence queued checks immediately" {
     finish_merge_check(coordinator)
     @collaboration.edit_merge_request(pool, scope, actor, ready, Close)
     let closed = @collaboration.require_merge_request(pool, scope, mr.number)
-    @collaboration.edit_merge_request(
-      pool,
-      scope,
-      actor,
-      closed,
-      Activate(Reopen),
+    ignore(
+      @collaboration.activate_merge_request(
+        pool,
+        scope,
+        scope.repo.git_dir(root),
+        actor,
+        closed,
+        closed.edit_version,
+        Reopen,
+      ),
     )
     let reopened = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_false(
@@ -1509,12 +1525,16 @@ async test "MR worker and merge worker reject changed target and revoked permiss
     // Exercise revoked authorization on a fresh approved generation.
     @collaboration.edit_merge_request(pool, scope, actor, latest, Draft)
     let draft = @collaboration.require_merge_request(pool, scope, mr.number)
-    @collaboration.edit_merge_request(
-      pool,
-      scope,
-      actor,
-      draft,
-      Activate(MarkReady),
+    ignore(
+      @collaboration.activate_merge_request(
+        pool,
+        scope,
+        scope.repo.git_dir(root),
+        actor,
+        draft,
+        draft.edit_version,
+        MarkReady,
+      ),
     )
     let latest = @collaboration.require_merge_request(pool, scope, mr.number)
     @collaboration.approve_merge_checks(
@@ -1647,7 +1667,7 @@ async test "optional pull request runs stop when their approving manager loses a
       poll_merge_checks(pool, root)
       let coordinator = merge_check_provider(pool)
       let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(coordinator.runtime.start(id, token, 1))
       pool.with_client(client => {
         ignore(
@@ -1685,12 +1705,16 @@ async test "reopening discovers source changes made while closed as reopened the
         ),
       )
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
-      @collaboration.edit_merge_request(
-        pool,
-        scope,
-        actor,
-        closed,
-        Activate(Reopen),
+      ignore(
+        @collaboration.activate_merge_request(
+          pool,
+          scope,
+          scope.repo.git_dir(root),
+          actor,
+          closed,
+          closed.edit_version,
+          Reopen,
+        ),
       )
       poll_merge_checks(pool, root)
       let reopened = @collaboration.require_merge_request(
@@ -1816,12 +1840,16 @@ async test "reopening observes source before a subsequent push triggers synchron
       poll_merge_checks(pool, root)
       @collaboration.edit_merge_request(pool, scope, actor, mr, Close)
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
-      @collaboration.edit_merge_request(
-        pool,
-        scope,
-        actor,
-        closed,
-        Activate(Reopen),
+      ignore(
+        @collaboration.activate_merge_request(
+          pool,
+          scope,
+          scope.repo.git_dir(root),
+          actor,
+          closed,
+          closed.edit_version,
+          Reopen,
+        ),
       )
       // Browser reopen observes refs before redirecting; worker discovery can lag.
       let reopened = @collaboration.refresh_merge_request(
@@ -1907,7 +1935,7 @@ async test "proposed workflow shell and setup changes are pinned before approval
         assignment.job.steps[1].kind is Run(script) &&
         script.run == "moon version --all",
       )
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(coordinator.runtime.start(id, token, 1))
       ignore(coordinator.runtime.complete(id, token, completion()))
       let again = rerun_run(pool, root, actor, protocol_repo, run.number)

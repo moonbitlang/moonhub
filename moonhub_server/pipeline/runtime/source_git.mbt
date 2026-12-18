@@ -1,7 +1,7 @@
 ///|
 pub async fn Coordinator::source_runtime(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   request : @protocol.ExecutionRequest,
 ) -> @protocol.ApiRuntime {
@@ -11,7 +11,7 @@ pub async fn Coordinator::source_runtime(
     client.with_transaction(tx => {
       let attempt = live_attempt(
         tx.reader(),
-        AttemptId::new(id),
+        id,
         request.execution_id,
         (self.clock)(),
       )
@@ -53,7 +53,7 @@ async fn source_pull_request_head(
 ///|
 async fn Coordinator::source_git_snapshot(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   repo : @domain.RepoId,
   requested_commit : String?,
@@ -70,7 +70,7 @@ async fn Coordinator::source_git_snapshot(
       }
       let attempt = live_attempt(
         tx,
-        AttemptId::new(id),
+        id,
         credential.get_name("execution_id"),
         (self.clock)(),
       )
@@ -123,7 +123,7 @@ async fn Coordinator::source_git_snapshot(
 pub async fn Coordinator::with_source_git(
   self : Coordinator,
   root : String,
-  id : Int64,
+  id : AttemptId,
   token : String,
   repo : @domain.RepoId,
   requested_commit : String?,

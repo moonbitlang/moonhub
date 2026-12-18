@@ -518,7 +518,7 @@ priv struct ArchiveSource {
 ///|
 async fn Coordinator::archive_source(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   hash : String,
   pinned? : ArchiveSource,
@@ -595,7 +595,7 @@ async fn Coordinator::archive_source(
 pub async fn Coordinator::stream_source_archive(
   self : Coordinator,
   root : String,
-  id : Int64,
+  id : AttemptId,
   token : String,
   consume : async (Bytes) -> Unit,
 ) -> Unit {

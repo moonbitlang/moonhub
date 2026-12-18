@@ -103,7 +103,7 @@ async fn deployment_secret(
   a : @protocol.Assignment,
   token : String,
 ) -> String {
-  let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+  let id = @runtime.parse_attempt_id(a.attempt_id)
   ignore(c.runtime.start(id, token, 1, execution_id="1".repeat(32)))
   ignore(
     c.runtime.update_step(id, token, {
@@ -224,7 +224,7 @@ async test "deployment waits after dependencies without capacity or credentials 
       deployment_secret(restarted, deploy, "e".repeat(64)),
       "production-secret",
     )
-    let id = @protocol.parse_decimal(deploy.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(deploy.attempt_id)
     let config = @runtime.list_deployment_environments(
         pool, actor, protocol_repo,
       )[0]
@@ -271,7 +271,7 @@ async test "deployment waits after dependencies without capacity or credentials 
       actor,
       protocol_repo,
       run.number,
-      @runtime.AttemptId::new(id),
+      id,
     )
     assert_false(
       ToJson::to_json(log.chunks).stringify().contains("production-secret"),
@@ -349,7 +349,7 @@ async test "deployment policy revisions invalidate approvals and live credential
     try
       ignore(
         c.runtime.step_secrets(
-          @protocol.parse_decimal(deploy.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(deploy.attempt_id),
           "c".repeat(64),
           { version: 1, execution_id: "1".repeat(32), step_id: "deploy", },
         ),
