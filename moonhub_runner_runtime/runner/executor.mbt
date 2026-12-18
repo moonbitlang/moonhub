@@ -43,9 +43,7 @@ async fn validate_assignment(
     raise InvalidConfiguration("invalid job timeout or heartbeat interval")
   }
   if assignment.job.context.container_plan is Some(plan) {
-    guard assignment.job.actions_runtime &&
-      options.mode == LinuxCI &&
-      @platform.os() == "linux" else {
+    guard options.mode == LinuxCI && @platform.os() == "linux" else {
       raise InvalidConfiguration(
         "workflow containers require explicit isolated Linux CI mode",
       )
@@ -163,6 +161,7 @@ async fn validate_assignment(
   let ids : Map[String, Bool] = Map([])
   let mut checkouts = 0
   for step in assignment.job.steps {
+    let bindings = step.kind.secret_bindings(step.secret_env)
     guard !step.id.is_empty() &&
       !ids.contains(step.id) &&
       step.timeout_minutes >= 0 &&
@@ -174,25 +173,30 @@ async fn validate_assignment(
         guard ["", "sh", "bash", "pwsh", "cmd"].contains(script.shell) &&
           !script.run.trim().is_empty() &&
           !script.run.contains("\u{0000}") &&
-          (
-            !script.run.contains("${{") ||
-            step.templates.get("run") == Some(script.run)
-          ) &&
           @utf8.encode(script.run).length() <= 65536 else {
           raise InvalidConfiguration("invalid script")
         }
       }
       Action(action) => {
-        guard assignment.job.actions_runtime &&
-          action.inputs.length() <= 100 &&
-          action.inputs
-          .iter()
-          .all(entry => {
-            @actions.valid_input_name(entry.0) &&
-            !entry.1.contains("\u{0000}") &&
-            @utf8.encode(entry.1).length() <= 65536
-          }) else {
-          raise InvalidConfiguration("invalid action")
+        guard action.inputs.length() <= 100 else {
+          raise InvalidConfiguration("too many action inputs")
+        }
+        let seen : Map[String, Bool] = Map([])
+        for name, input in action.inputs {
+          let key = @actions.input_env(name)
+          let text = match input {
+            Literal(s) | Template(s) | Secret(s) => s
+          }
+          guard @actions.valid_input_name(name) &&
+            !seen.contains(key) &&
+            !step.env.contains(key) &&
+            !step.secret_env.contains(key) &&
+            !step.templates.contains("env:" + key) &&
+            !text.contains("\u{0000}") &&
+            @utf8.encode(text).length() <= 65536 else {
+            raise InvalidConfiguration("invalid action input")
+          }
+          seen[key] = true
         }
       }
       Checkout | SetupMoonBit(_) => {
@@ -207,9 +211,6 @@ async fn validate_assignment(
         }
       }
     }
-    guard step.templates.is_empty() || assignment.job.actions_runtime else {
-      raise InvalidConfiguration("step templates require action runtime")
-    }
     guard step.templates.length() <= 202 &&
       step.templates
       .iter()
@@ -218,7 +219,6 @@ async fn validate_assignment(
         !value.contains("\u{0000}") &&
         @utf8.encode(value).length() <= 65536 &&
         (
-          key == "run" ||
           key == "if" ||
           key == "continue-on-error" ||
           (
@@ -226,13 +226,6 @@ async fn validate_assignment(
             valid_secret_env_name(name.to_owned()) &&
             !step.env.contains(name.to_owned()) &&
             !step.secret_env.contains(name.to_owned())
-          ) ||
-          (
-            step.kind is Action(action) &&
-            key.strip_prefix("with:") is Some(name) &&
-            @actions.valid_input_name(name.to_owned()) &&
-            action.inputs.contains(name.to_owned()) &&
-            !step.secret_env.contains(@actions.input_env(name.to_owned()))
           )
         )
       }) else {
@@ -241,10 +234,10 @@ async fn validate_assignment(
     ids[step.id] = true
     guard step.env_overrides.length() <= 100 &&
       step.env_overrides.all(name => valid_secret_env_name(name)) &&
-      step.env.length() + step.secret_env.length() <= 300 else {
+      step.env.length() + bindings.length() <= 300 else {
       raise InvalidConfiguration("too many step environment variables")
     }
-    for name, secret in step.secret_env {
+    for name, secret in bindings {
       guard !step.env.contains(name) &&
         (
           valid_secret_env_name(name) ||
@@ -516,15 +509,14 @@ async fn Runtime::execute_steps(
   source : (async () -> Bytes)?,
   moonbit_installer : async () -> Bytes,
 ) -> String {
+  let backend = self.assignment.job.script_backend()
   let mut failed = false
   for index, step in self.assignment.job.steps {
     self.check_live()
     self.step_state(index, "running", 0)
     self.check_live()
     let script = "\{scratch}/step-\{index}.sh"
-    if failed &&
-      self.assignment.job.actions_runtime &&
-      step.kind is (Checkout | SetupMoonBit(_)) {
+    if failed && backend == Node && step.kind is (Checkout | SetupMoonBit(_)) {
       self.step_state(index, "skipped", 0)
       continue
     }
@@ -568,7 +560,8 @@ async fn Runtime::execute_steps(
         0
       } else {
         let fetching_started = monotonic_ms()
-        let secrets = if step.secret_env.is_empty() {
+        let bindings = step.kind.secret_bindings(step.secret_env)
+        let secrets = if bindings.is_empty() {
           Map([])
         } else {
           let response = @async.with_timeout(
@@ -593,11 +586,11 @@ async fn Runtime::execute_steps(
             err => raise err
           }
           guard response.version == @protocol.version &&
-            response.env.length() == step.secret_env.length() &&
+            response.env.length() == bindings.length() &&
             response.env
             .iter()
             .all(entry => {
-              step.secret_env.contains(entry.0) &&
+              bindings.contains(entry.0) &&
               !entry.1.contains("\u{0000}") &&
               @utf8.encode(entry.1).length() <= 16384
             }) else {
@@ -608,7 +601,7 @@ async fn Runtime::execute_steps(
         }
         let script_timeout = timeout - (monotonic_ms() - fetching_started)
         guard script_timeout > 0L else { raise Stopped("timed_out") }
-        if self.assignment.job.actions_runtime {
+        if backend == Node {
           let (code, was_skipped) = self.execute_action_step(
             step,
             index,
@@ -670,13 +663,12 @@ async fn Runtime::execute_steps(
     self.step_state(index, state, code)
     if code != 0 {
       failed = true
-      if !self.assignment.job.actions_runtime {
+      if backend == Native {
         return "failure"
       }
     }
   }
-  if self.assignment.job.actions_runtime &&
-    self.execute_action_posts(scratch, failed) != 0 {
+  if backend == Node && self.execute_action_posts(scratch, failed) != 0 {
     failed = true
   }
   if failed {
@@ -824,7 +816,8 @@ async fn execute_assignment(
     _ => ()
   })
   let root = options.workspace
-  let options = if assignment.job.actions_runtime {
+  let backend = assignment.job.script_backend()
+  let options = if backend == Node {
     @fs.mkdir(root + "/repository", permission=0o700)
     { ..options, workspace: root + "/repository", }
   } else {
@@ -900,8 +893,7 @@ async fn execute_assignment(
           if implicit_checkout &&
             (implicit_source is Some(_) || source is Some(_)) {
             try {
-              if assignment.job.actions_runtime &&
-                implicit_source is Some(fetch) {
+              if backend == Node && implicit_source is Some(fetch) {
                 let archive = scratch + "/source.tar.gz"
                 @async.with_timeout(30000, () => fetch(archive))
                 runtime.check_live()

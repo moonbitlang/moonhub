@@ -56,7 +56,9 @@ test "matrix axes include exclude types and downstream needs expand deterministi
   assert_eq(workflow.jobs[2].matrix.get("os"), Some(Json::string("b")))
   assert_eq(workflow.jobs[3].matrix.get("os"), Some(Json::string("c")))
   assert_true(workflow.jobs[3].matrix.get("extra") is None)
-  assert_true(workflow.jobs[0].steps[0].templates.contains("run"))
+  assert_true(
+    workflow.jobs[0].steps[0].kind is Run(script) && script.run.contains("${{"),
+  )
   assert_eq(workflow.jobs[4].needs, workflow.jobs[:4].map(job => job.id))
   assert_eq(workflow.jobs[0].max_parallel, 2)
   let include_only = source.replace_all(old="os: [a, b]", new="unused: [a]")

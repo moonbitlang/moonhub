@@ -181,8 +181,10 @@ test "contents permissions inherit and override without granting other scopes" {
     is None,
   )
   let child = parse("permissions: {checks: write}\n" + basic_workflow).jobs[0]
-  assert_true(child.requires_dependencies())
-  assert_false(child.limit_permissions(job).requires_dependencies())
+  assert_true(child.dependency_access() == RepositoryGrants)
+  assert_false(
+    child.limit_permissions(job).dependency_access() == RepositoryGrants,
+  )
 }
 
 ///|
@@ -205,7 +207,7 @@ test "job metadata check and actions scopes inherit replace and reject unsupport
   let job = parse(source).jobs[0]
   assert_eq(job.permissions.api_mask(), 28)
   assert_false(job.permissions.allows(Source))
-  assert_true(job.requires_dependencies())
+  assert_true(job.dependency_access() == RepositoryGrants)
   assert_eq(
     parse(source + "\n    permissions: {checks: write}").jobs[0].permissions.api_mask(),
     16,

@@ -128,8 +128,8 @@ pub struct Job {
   timeout_minutes : Int32
   steps : Array[Step]
 }
+pub fn Job::dependency_access(Self) -> @protocol.DependencyAccess
 pub fn Job::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn Job::requires_dependencies(Self) -> Bool
 pub fn Job::to_json(Self) -> @json.Json
 pub fn Job::to_repr(Self) -> @debug.Repr
 
@@ -161,6 +161,7 @@ pub struct Step {
   timeout_minutes : Int32?
 }
 pub fn Step::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Step::plan(Self) -> @protocol.StepPlan
 pub fn Step::to_json(Self) -> @json.Json
 pub fn Step::to_repr(Self) -> @debug.Repr
 

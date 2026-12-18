@@ -144,7 +144,7 @@ else process.exit(2);
                 state: 'leased',
                 server_time_ms: String(now),
                 lease_until_ms: String(now + 60000),
-                job: { dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false,
+                job: { dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},reports:false,
                   id: 'mac',
                   name: 'Mac',
                   runs_on: ['self-hosted', 'macos'],

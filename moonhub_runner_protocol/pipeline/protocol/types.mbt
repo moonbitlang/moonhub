@@ -169,7 +169,6 @@ pub fn Assignment::has_valid_numbers(self : Assignment) -> Bool {
 ///|
 #derive(Debug, ToJson, FromJson)
 pub(all) struct JobPlan {
-  actions_runtime : Bool
   reports : Bool
   variables : Map[String, String]
   dispatch_inputs : Map[String, Json]

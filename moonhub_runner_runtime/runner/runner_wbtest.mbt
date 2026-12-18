@@ -38,7 +38,6 @@ fn test_assignment(steps : Array[@protocol.StepPlan]) -> @protocol.Assignment {
       outputs: Map([]),
       needs: Map([]),
       context: Default::default(),
-      actions_runtime: false,
       reports: false,
       dependencies: Denied,
       permissions: {
@@ -192,6 +191,15 @@ async test "malformed assignment strings are rejected before execution" {
     let assignment = test_assignment([test_step("check", "touch executed")])
     for
       invalid in [
+        {
+          ..assignment,
+          job: {
+            ..assignment.job,
+            steps: [
+              { ..assignment.job.steps[0], templates: { "run": "exit 42" }, },
+            ],
+          },
+        },
         { ..assignment, attempt_id: "../1", },
         { ..assignment, attempt_id: "9223372036854775808", },
         { ..assignment, run_id: "0", },

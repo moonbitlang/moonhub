@@ -118,7 +118,7 @@ async fn Runtime::execute_action_step(
     id: step.id,
     env: step.env,
     env_overrides: step.env_overrides,
-    secret_env: step.secret_env,
+    secret_env: step.kind.secret_bindings(step.secret_env),
     templates: step.templates,
   }
   let phase : NodePhase = match step.kind {
@@ -314,14 +314,11 @@ async fn Runtime::execute_action_posts(
     permission=0o600,
   )
   let code = self.execute_action_runtime(Post, filename, timeout, Map([]))
-  if self.assignment.job.actions_runtime {
-    guard self.read_action_result(config.result_file, post=true)
-      is Some({ outputs: Some(outputs), .. }) else {
-      raise InvalidResponse
-    }
-    self.job_outputs = outputs
+  guard self.read_action_result(config.result_file, post=true)
+    is Some({ outputs: Some(outputs), .. }) else {
+    raise InvalidResponse
   }
-  // Older runtimes wrote "failure" even on successful cleanup.
+  self.job_outputs = outputs
   code
 }
 

@@ -7,10 +7,13 @@ test "downloaded action inputs retain scalar types secret policy and environment
     "\n        with: {node-version: 24, check-latest: false, token: '${{ secrets.ACCESS_TOKEN }}'}\n        env: {PUBLIC: yes}"
   let step = parse(source).jobs[0].steps[0]
   guard step.kind is Action(action) else { fail("expected action") }
-  assert_eq(action.inputs.get("node-version"), Some("24"))
-  assert_eq(action.inputs.get("check-latest"), Some("false"))
-  assert_eq(step.secret_env.get("INPUT_TOKEN"), Some("ACCESS_TOKEN"))
-  assert_eq(action.inputs.get("token"), Some(""))
+  assert_true(action.inputs.get("node-version") is Some(Literal("24")))
+  assert_true(action.inputs.get("check-latest") is Some(Literal("false")))
+  assert_eq(
+    step.kind.secret_bindings(step.secret_env).get("INPUT_TOKEN"),
+    Some("ACCESS_TOKEN"),
+  )
+  assert_true(action.inputs.get("token") is Some(Secret("ACCESS_TOKEN")))
   assert_eq(step.env.get("PUBLIC"), Some("yes"))
   let decoded : Step = @json.from_json(ToJson::to_json(step))
   assert_true(decoded.kind is Action(_))

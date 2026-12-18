@@ -725,7 +725,6 @@ pub async fn Coordinator::claim(
         server_time_ms: now.to_string(),
         state: row.get_name("status"),
         job: {
-          actions_runtime: true,
           reports,
           variables,
           dispatch_inputs,
@@ -733,11 +732,7 @@ pub async fn Coordinator::claim(
           outputs: job.outputs,
           needs: job_needs_context(tx, (row.get_name("run_id") : RunId), job),
           context,
-          dependencies: if job.requires_dependencies() {
-            RepositoryGrants
-          } else {
-            Denied
-          },
+          dependencies: job.dependency_access(),
           permissions: job.permissions,
           matrix: job.matrix,
           strategy: job.strategy,
@@ -752,16 +747,7 @@ pub async fn Coordinator::claim(
           name: job.name,
           runs_on: runner_group_labels(tx, job, provider_id),
           timeout_minutes: job.timeout_minutes,
-          steps: job.steps.map(step => {
-            id: step.id,
-            name: step.name,
-            kind: step.kind,
-            templates: step.templates,
-            env: step.env,
-            env_overrides: step.env_overrides,
-            secret_env: step.secret_env,
-            timeout_minutes: step.timeout_minutes.unwrap_or(0),
-          }),
+          steps: job.steps.map(@workflow.Step::plan),
         },
       })
     })
@@ -969,11 +955,10 @@ pub fn Coordinator::start_lease_worker(
 fn supports_job(request : @protocol.ClaimRequest, job : @workflow.Job) -> Bool {
   job.permissions.supported_by(
     request.capabilities,
-    actions=true,
-    moonbit=job.steps.any(step => step.kind is SetupMoonBit(_)),
-    secrets=job.steps.any(step => !step.secret_env.is_empty()),
-    dependencies=job.requires_dependencies(),
-    containers=job.containers is Some(_),
+    job.steps.map(@workflow.Step::plan),
+    job.dependency_access(),
+    containers=job.containers,
     reports=job.reports,
+    outputs=job.outputs,
   )
 }

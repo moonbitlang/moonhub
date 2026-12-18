@@ -1544,6 +1544,7 @@ async test "new run-only workflows receive action runtime assignments" {
         .claim(provider_secret, claim_request())
         .unwrap()
       assert_eq(assignment.version, @protocol.assignment_version)
+      assert_true(assignment.job.script_backend() == Node)
       assert_true(
         assignment.job.steps.all(step => {
           !(step.kind is Action(_)) && step.templates.is_empty()

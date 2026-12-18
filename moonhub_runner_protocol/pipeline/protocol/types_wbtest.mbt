@@ -109,7 +109,6 @@ test "assignment validates string identifiers and bounded timestamps" {
       outputs: Map([]),
       needs: Map([]),
       context: Default::default(),
-      actions_runtime: true,
       reports: true,
       dependencies: Denied,
       permissions: {
@@ -201,7 +200,6 @@ test "wire job plan has no language-specific optional field representation" {
     outputs: Map([]),
     needs: Map([]),
     context: Default::default(),
-    actions_runtime: true,
     reports: true,
     dependencies: Denied,
     permissions: {
@@ -230,6 +228,30 @@ test "wire job plan has no language-specific optional field representation" {
       },
     ],
   }
+  let plain = { ..plan, reports: false, }
+  assert_true(plain.script_backend() == Native)
+  assert_true(plain.supported_by(["scripts", "checkout"]))
+  assert_false(plan.supported_by(["scripts", "checkout", "reports"]))
+  let expression = {
+    ..plain,
+    steps: [
+      {
+        ..plain.steps[0],
+        kind: Run({
+          run: "echo ${{ github.actor }}",
+          shell: "",
+          working_directory: ".",
+        }),
+      },
+    ],
+  }
+  assert_true(expression.script_backend() == Node)
+  assert_false(expression.supported_by(["scripts", "checkout"]))
+  let oidc = {
+    ..plain,
+    permissions: { ..plain.permissions, id_token_write: true, },
+  }
+  assert_false(oidc.supported_by(["scripts", "checkout", "oidc"]))
   let json = ToJson::to_json(plan)
   assert_true(
     json
@@ -315,7 +337,6 @@ test "dataflow wire messages retain legacy defaults and exact string outputs" {
 test "V20 rejects a job missing permissions" {
   let incomplete : Json = {
     "dependencies": "Denied",
-    "actions_runtime": true,
     "reports": true,
     "id": "invalid",
     "name": "Invalid",

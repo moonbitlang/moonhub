@@ -184,7 +184,7 @@ async fn validate_secret_policy(
       continue
     }
     for step in job.steps {
-      for _, name in step.secret_env {
+      for _, name in step.kind.secret_bindings(step.secret_env) {
         require_secret_policy(
           tx, repository_id, name, branch, workflow_path, context,
         ) catch {
@@ -243,7 +243,7 @@ pub async fn Coordinator::step_secrets(
         )
       }
       let env : Map[String, String] = Map([])
-      for variable, name in step.secret_env {
+      for variable, name in step.kind.secret_bindings(step.secret_env) {
         require_secret_event(context)
         let environment_secret = tx.query_opt(
           "SELECT s.value,d.environment_id FROM pipeline_job_deployment d JOIN pipeline_deployment_admission allowed ON allowed.job_id=d.job_id JOIN deployment_environment_secret s ON s.environment_id=d.environment_id WHERE d.job_id=? AND s.name=?",

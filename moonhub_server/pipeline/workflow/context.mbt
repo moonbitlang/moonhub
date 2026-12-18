@@ -70,12 +70,15 @@ pub fn resolve_context(
     let steps = job.steps.map(step => {
       let env : Map[String, String] = Map([])
       let values = step.env.copy()
+      let inputs : Map[String, @protocol.ActionInput] = Map([])
       if step.kind is Action(action) {
-        for name, value in action.inputs {
-          values["input:" + name] = value
+        for name, input in action.inputs {
+          match input {
+            Literal(value) => values["input:" + name] = value
+            Template(_) | Secret(_) => inputs[name] = input
+          }
         }
       }
-      let inputs : Map[String, String] = Map([])
       for name, value in values {
         let output = StringBuilder()
         for
@@ -117,7 +120,7 @@ pub fn resolve_context(
           )
         }
         if name.strip_prefix("input:") is Some(key) {
-          inputs[key.to_owned()] = resolved
+          inputs[key.to_owned()] = Literal(resolved)
         } else {
           env[name] = resolved
         }
