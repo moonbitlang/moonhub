@@ -148,7 +148,9 @@ async fn run_backend_worker(
   let applied = Ref("0")
   let environments : Ref[Array[@environment.Profile]] = Ref([])
   let historical_after = Ref("0")
-  let mut current_capabilities : Array[String] = []
+  let profile_capabilities : Map[String, Array[String]] = Map([])
+  let mut claim_cursor = 0
+  let mut new_history = false
   let latest : Ref[@protocol.WorkerSnapshot?] = Ref(None)
   let historical : Ref[HistoricalPreparation?] = Ref(None)
   let historical_retry_at = Ref(0L)
@@ -291,6 +293,9 @@ async fn run_backend_worker(
         .map(profile => (profile.id, profile.environment)) {
         state.val = "starting"
         current.val = configured_options(base, snapshot.config)
+        profile_capabilities.clear()
+        claim_cursor = 0
+        new_history = false
         if !profiles.is_empty() {
           guard backend.os == "linux" && base.execution_mode() is None else {
             raise InvalidConfiguration(
@@ -298,21 +303,19 @@ async fn run_backend_worker(
             )
           }
           let ready_profiles = []
-          current_capabilities = @protocol.capabilities(containers=false)
           for profile in profiles {
             let selected = {
               ..current.val,
               runner_image: profile.environment.image,
             }
             prepare_runner_image(selected)
-            let actual = probe_image(selected, Some(profile.environment))
-            current_capabilities = current_capabilities.filter(c => {
-              actual.contains(c)
-            })
+            profile_capabilities[profile.id] = probe_image(
+              selected,
+              Some(profile.environment),
+            )
             ready_profiles.push(profile)
           }
           environments.val = ready_profiles
-          backend.capabilities.val = current_capabilities
         } else {
           environments.val = []
           (backend.prepare)(current.val)
@@ -339,10 +342,14 @@ async fn run_backend_worker(
         pending.task.try_wait() is Some(success) {
         historical.val = None
         if success is Some(actual) {
-          backend.capabilities.val = current_capabilities.filter(c => {
-            actual.contains(c)
-          })
+          for previous in environments.val {
+            if !profiles.any(profile => profile.id == previous.id) {
+              profile_capabilities.remove(previous.id)
+            }
+          }
+          profile_capabilities[pending.profile.id] = actual
           environments.val = profiles + [pending.profile]
+          new_history = true
         }
         historical_after.val = pending.profile.id
         historical_retry_at.val = @env.now().reinterpret_as_int64() +
@@ -433,6 +440,28 @@ async fn run_backend_worker(
         @async.sleep(base.poll_ms)
         continue
       }
+      // A claim describes one capability set. Rotate through prepared images
+      // and let the server choose among all profiles with identical features.
+      let (capabilities, eligible) = if environments.val.is_empty() {
+        (backend.capabilities.val, environments.val)
+      } else {
+        let index = if new_history {
+          // Offer newly prepared history before the next rotation replaces it.
+          new_history = false
+          environments.val.length() - 1
+        } else {
+          let index = claim_cursor % environments.val.length()
+          claim_cursor = index + 1
+          index
+        }
+        let supported = profile_capabilities[environments.val[index].id]
+        (
+          supported,
+          environments.val.filter(profile => {
+            profile_capabilities[profile.id] == supported
+          }),
+        )
+      }
       // A claim can already be committed on the server while its response is
       // still in flight. Preserve that pending claim when a ready heartbeat
       // conflicts with the newly busy server-side worker.
@@ -440,9 +469,9 @@ async fn run_backend_worker(
       let assignment = claim(
         current.val,
         token,
-        backend.capabilities.val,
+        capabilities,
         runner_os=backend.os,
-        environments=Some(environments.val.map(profile => profile.id)),
+        environments=Some(eligible.map(profile => profile.id)),
       ) catch {
         Rejected(code) if code == 401 || code == 403 => raise Rejected(code)
         _ => {
@@ -456,7 +485,7 @@ async fn run_backend_worker(
         validate_assignment(claimed.assignment, runner_os=backend.os)
         let task_options = if claimed.assignment.environment
           is Some(environment) {
-          guard environments.val.any(profile => {
+          guard eligible.any(profile => {
             profile.environment.image == environment.image &&
             profile.environment.selector == environment.selector &&
             profile.environment.architecture == environment.architecture
