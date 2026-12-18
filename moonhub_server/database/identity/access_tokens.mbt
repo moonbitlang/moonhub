@@ -1,0 +1,150 @@
+///|
+pub(all) struct AccessToken {
+  id : Int64
+  name : String
+  permission : @permissions.TokenPermissions
+  expires_at : String
+  revoked_at : String?
+}
+
+///|
+pub async fn count_active_tokens(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+) -> Int64 {
+  let row = tx.query_one(
+    (
+      #|SELECT COUNT(*) AS n FROM access_token a
+      #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
+      #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
+      #|WHERE a.user_id = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
+      #|AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL
+      #|AND parent.revoked_at IS NULL AND parent.expires_at > datetime('now')))
+    ),
+    params=[user_id],
+  )
+  row.get_name("n")
+}
+
+///|
+pub async fn is_active(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+) -> Bool {
+  tx.query_opt("SELECT id FROM \"user\" WHERE id = ? AND status = 'active'", params=[
+    user_id,
+  ])
+  is Some(_)
+}
+
+///|
+pub async fn insert_token(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+  name : String,
+  token_hash : String,
+  permission : @permissions.TokenPermissions,
+  days : Int64,
+) -> Int32 {
+  tx.execute(
+    "INSERT INTO access_token(user_id, name, token_hash, permission, permission_set, expires_at) VALUES (?, ?, ?, ?, ?, datetime('now', '+' || ? || ' days'))",
+    params=[
+      user_id,
+      name,
+      token_hash,
+      permission.primary(),
+      permission.encode(),
+      days,
+    ],
+  )
+}
+
+///|
+pub async fn access_tokens(
+  client : @database.DbClient,
+  user_id : @domain.UserId,
+) -> Array[AccessToken] {
+  client
+  .query_all(
+    "SELECT id, name, COALESCE(permission_set, permission) AS permission, expires_at, revoked_at FROM access_token WHERE user_id = ? ORDER BY (revoked_at IS NULL AND expires_at > datetime('now')) DESC, id DESC LIMIT 100",
+    params=[user_id],
+  )
+  .map(row => {
+    id: row.get_name("id"),
+    name: row.get_name("name"),
+    permission: decode_permissions(row),
+    expires_at: row.get_name("expires_at"),
+    revoked_at: row.get_name("revoked_at"),
+  })
+}
+
+///|
+pub async fn revoke_access_token(
+  tx : @database.DbTransaction,
+  id : Int64,
+  user_id : @domain.UserId,
+) -> Int32 {
+  tx.execute(
+    "UPDATE access_token SET revoked_at = COALESCE(revoked_at, datetime('now')) WHERE id = ? AND user_id = ?",
+    params=[id, user_id],
+  )
+}
+
+///|
+pub struct AuthenticatedToken {
+  actor : @domain.CurrentUser
+  id : Int64
+  permission : @permissions.TokenPermissions
+  expires_at : String
+  delegation : Int64?
+  repository_id : @domain.RepositoryId?
+}
+
+///|
+pub async fn find_token(
+  reader : @database.DbReadSnapshot,
+  token_hash : String,
+) -> AuthenticatedToken? {
+  reader
+  .query_opt(
+    (
+      #|SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id,
+      #|  COALESCE(a.permission_set, a.permission) AS permission,
+      #|  a.expires_at, d.token_id AS delegation, d.repository_id
+      #|FROM access_token a
+      #|JOIN "user" u ON u.id = a.user_id
+      #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
+      #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
+      #|WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
+      #|  AND u.status = 'active'
+      #|  AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL AND parent.user_id = a.user_id
+      #|       AND parent.revoked_at IS NULL AND parent.expires_at > datetime('now')))
+    ),
+    params=[token_hash],
+  )
+  .map(row => {
+    actor: {
+      id: row.get_name("id"),
+      name_key: row.get_name("name_key"),
+      display_name: row.get_name("display_name"),
+      is_site_admin: row.get_name("is_site_admin"),
+      time_zone: None,
+    },
+    id: row.get_name("token_id"),
+    permission: decode_permissions(row),
+    expires_at: row.get_name("expires_at"),
+    delegation: row.get_name("delegation"),
+    repository_id: row.get_name("repository_id"),
+  })
+}
+
+///|
+fn decode_permissions(
+  row : @database.DbRow,
+) -> @permissions.TokenPermissions raise {
+  guard @permissions.TokenPermissions::parse(row.get_name("permission"))
+    is Some(permissions) else {
+    raise @domain.Unauthorized(message="invalid token permission")
+  }
+  permissions
+}

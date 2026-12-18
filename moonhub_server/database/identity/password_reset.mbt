@@ -1,0 +1,110 @@
+///|
+pub async fn active_user_id(
+  tx : @database.DbTransaction,
+  email : String,
+) -> @domain.UserId? {
+  tx
+  .query_opt("SELECT id FROM \"user\" WHERE email = ? AND status = 'active'", params=[
+    email,
+  ])
+  .map(row => row.get_name("id"))
+}
+
+///|
+pub async fn recent_resets(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+) -> RecentRequests {
+  let row = tx.query_one(
+    (
+      #|SELECT count(*) AS count,
+      #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
+      #|FROM password_reset
+      #|WHERE user_id = ? AND created_at > datetime('now', '-1 hour')
+    ),
+    params=[user_id],
+  )
+  { cooling_down: row.get_name("cooling_down"), count: row.get_name("count"), }
+}
+
+///|
+pub async fn insert_reset(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+  email : String,
+  token_hash : String,
+) -> Int64 {
+  let row = tx.query_one(
+    (
+      #|INSERT INTO password_reset (user_id, email, token_hash)
+      #|VALUES (?, ?, ?) RETURNING id
+    ),
+    params=[user_id, email, token_hash],
+  )
+  row.get_name("id")
+}
+
+///|
+pub async fn reset_user(
+  tx : @database.DbTransaction,
+  token_hash : String,
+  email : String,
+) -> @domain.UserId? {
+  tx
+  .query_opt(
+    (
+      #|SELECT r.user_id FROM password_reset AS r
+      #|JOIN "user" AS u ON u.id = r.user_id
+      #|WHERE r.token_hash = ? AND r.email = ? AND u.email = r.email
+      #|  AND u.status = 'active' AND r.used_at IS NULL
+      #|  AND r.expires_at > datetime('now')
+    ),
+    params=[token_hash, email],
+  )
+  .map(row => row.get_name("user_id"))
+}
+
+///|
+pub async fn change_password(
+  tx : @database.DbTransaction,
+  password_hash : String,
+  user_id : @domain.UserId,
+) -> Int32 {
+  tx.execute(
+    "UPDATE \"user\" SET password_hash = ?, updated_at = datetime('now') WHERE id = ?",
+    params=[password_hash, user_id],
+  )
+}
+
+///|
+pub async fn revoke_user_sessions(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+) -> Int32 {
+  tx.execute(
+    "UPDATE session SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL",
+    params=[user_id],
+  )
+}
+
+///|
+pub async fn revoke_user_tokens(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+) -> Int32 {
+  tx.execute(
+    "UPDATE access_token SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL",
+    params=[user_id],
+  )
+}
+
+///|
+pub async fn consume_resets(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+) -> Int32 {
+  tx.execute(
+    "UPDATE password_reset SET used_at = datetime('now') WHERE user_id = ? AND used_at IS NULL",
+    params=[user_id],
+  )
+}

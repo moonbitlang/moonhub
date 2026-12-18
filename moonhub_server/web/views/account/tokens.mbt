@@ -24,7 +24,7 @@ fn token_page(
       b <+ "<ul class=\"mr-list\">"
       for token in tokens {
         b <+
-          "<li><strong>\{token.name}</strong><p class=\"muted\">\{token_permission_summary(token.permission)} · expires \{@web_ui.timestamp(token.expires_at)} · \{if token.revoked_at is Some(_) { "Revoked" } else { "Not revoked" }}</p>"
+          "<li><strong>\{token.name}</strong><p class=\"muted\">\{token_permission_summary(token.permission.encode())} · expires \{@web_ui.timestamp(token.expires_at)} · \{if token.revoked_at is Some(_) { "Revoked" } else { "Not revoked" }}</p>"
         if token.revoked_at is None {
           b <+
             "<form method=\"post\" action=\"/-/settings/tokens/\{token.id.to_string()}/revoke\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button class=\"danger-button secondary-button\" type=\"submit\">Revoke \{token.name}</button></form>"
@@ -136,7 +136,8 @@ pub let tokens_module : @moonback.Module = Module(ctx => {
   ctx.post("/-/settings/tokens", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let form = @web_context.protected_form(req, "access-tokens")
-    let permissions = ["read", "write", "execute", "merge", "ssh", "git:write"]
+    let permissions = @identity.Permission::ordered()
+      .map(value => value.key())
       .filter(permission => {
         let field = "permission_" + permission.replace_all(old=":", new="_")
         form.get(field) is Some("on")

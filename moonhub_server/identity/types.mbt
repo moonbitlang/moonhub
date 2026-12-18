@@ -16,48 +16,16 @@ pub struct InvitationLogin {
 }
 
 ///|
-pub struct InvitationSession {
-  id : Int64
-  name_key : String
-  display_name : String
-  requires_registration_code : Bool
-}
+pub using @queries {type InvitationSession}
 
 ///|
-pub struct TeamSummary {
-  id : Int64
-  name_key : String
-  display_name : String
-  kind : String
-  role : String?
-}
+pub using @queries {type TeamSummary}
 
 ///|
-pub struct TeamMemberSummary {
-  name_key : String
-  display_name : String
-  email : String?
-  role : String
-}
+pub using @queries {type TeamMemberSummary}
 
 ///|
-pub struct InvitationSummary {
-  id : Int64
-  email : String?
-  name_key : String
-  display_name : String
-  role : String?
-  status : String
-  for_existing_account : Bool
-  email_status : String?
-  email_sent_at : String?
-  email_last_error : String?
-}
+pub using @queries {type InvitationSummary}
 
 ///|
-pub struct PendingTeamInvitation {
-  id : Int64
-  team_name_key : String
-  team_display_name : String
-  role : String
-}
+pub using @queries {type PendingTeamInvitation}

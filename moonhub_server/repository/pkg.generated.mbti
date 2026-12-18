@@ -6,7 +6,7 @@ import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_io/filelock",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/database/identity",
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
   "moonbitlang/core/debug",

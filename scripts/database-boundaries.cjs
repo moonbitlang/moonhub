@@ -45,7 +45,7 @@ module.exports = {inventory, fingerprint, checkInterface};
 function forbiddenDependency(from, target) {
   if (from === 'database') return false;
   if (['moonbitstack/moondb','moonbit-community/postgres'].includes(target.module)) {
-    return !['', 'identity'].includes(from);
+    return ![''].includes(from);
   }
   return from.startsWith('database/') && target.module === 'hackwaly/moonhub_server' &&
     target.rel !== 'database' && !target.rel.endsWith('/model');

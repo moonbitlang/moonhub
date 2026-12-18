@@ -1,16 +1,19 @@
 import {
+  "hackwaly/moonhub_server/identity/model" @permissions,
+  "hackwaly/moonhub_server/database/identity" @queries,
+  "hackwaly/moonhub_server/database/mail" @outbox,
   "moonbitlang/x/bcrypt",
   "moonbitlang/x/crypto",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
-  "moonbitstack/moondb",
   "moonbitlang/core/encoding/utf8",
 }
 
 import {
   "moonbitlang/async",
   "hackwaly/moonhub_server/test_support",
+  "moonbitstack/moondb",
 } for "wbtest"
 
 supported_targets = "native"

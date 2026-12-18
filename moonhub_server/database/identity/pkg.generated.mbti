@@ -1,0 +1,307 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/identity"
+
+import {
+  "hackwaly/moonhub_domain",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/identity/model",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn accept_invitation(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64) -> Int32
+
+pub async fn accept_team_invitation(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64) -> Membership?
+
+pub async fn access_tokens(@database.DbClient, @ids.Id[@ids.UserTag]) -> Array[AccessToken]
+
+pub async fn active_user_by_name(@database.DbClient, String) -> @moonhub_domain.CurrentUser?
+
+pub async fn active_user_id(@database.DbTransaction, String) -> @ids.Id[@ids.UserTag]?
+
+pub async fn active_username(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> String?
+
+pub async fn all_teams(@database.DbClient, @ids.Id[@ids.UserTag]) -> Array[TeamSummary]
+
+pub async fn available_code(@database.DbTransaction, String) -> Int64?
+
+pub async fn change_password(@database.DbTransaction, String, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn consume_resets(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn count_active_tokens(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int64
+
+pub async fn count_codes(@database.DbReadSnapshot, String, String) -> Int64
+
+pub async fn delegation_target(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, Bool, String) -> @ids.Id[@ids.RepositoryTag]?
+
+pub async fn end_invitation_sessions(@database.DbTransaction, Int64) -> Int32
+
+pub async fn ensure_namespace_owner(@database.DbTransaction, String, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn expire_invitations(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn find_code(@database.DbClient, Int64) -> RegistrationCode?
+
+pub async fn find_invitation(@database.DbTransaction, Int64) -> Invitation?
+
+pub async fn find_recipient(@database.DbTransaction, String, Bool) -> Recipient?
+
+pub async fn find_team(@database.DbClient, String) -> TeamSummary?
+
+pub async fn find_token(@database.DbReadSnapshot, String) -> AuthenticatedToken?
+
+pub async fn find_verification(@database.DbTransaction, String) -> Verification?
+
+pub async fn grant_site_admin(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn has_site_admin(@database.DbClient) -> Bool
+
+pub async fn insert_code(@database.DbTransaction, String, String, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn insert_invitation_session(@database.DbTransaction, Int64, String) -> Int32
+
+pub async fn insert_invited_user(@database.DbTransaction, String, String, String, String, Bool) -> @moonhub_domain.CurrentUser?
+
+pub async fn insert_personal_namespace(@database.DbTransaction, String, String) -> Bool
+
+pub async fn insert_repository_token(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String, String) -> Int64
+
+pub async fn insert_reset(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String) -> Int64
+
+pub async fn insert_root_invitation(@database.DbClient, String, String) -> Int32
+
+pub async fn insert_session(@database.DbTransaction, @ids.Id[@ids.UserTag], String) -> Int32
+
+pub async fn insert_team(@database.DbTransaction, String, String) -> Int64?
+
+pub async fn insert_team_owner(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn insert_token(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, @model.TokenPermissions, Int64) -> Int32
+
+pub async fn insert_verification(@database.DbTransaction, Int64, String, String, String) -> Int64
+
+pub async fn invitation_credentials(@database.DbClient, Int64, Int64) -> InvitationCredentials?
+
+pub async fn invitation_session(@database.DbClient, String) -> InvitationSession?
+
+pub async fn invitation_team(@database.DbClient, Int64, Int64) -> Int64?
+
+pub async fn invitations(@database.DbClient, Int64) -> Array[InvitationSummary]
+
+pub async fn invite_member(@database.DbTransaction, String, String, Int64, String, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag]) -> Int64?
+
+pub async fn is_active(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Bool
+
+pub async fn is_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Bool
+
+pub async fn is_site_admin(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Bool
+
+pub async fn join_team(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
+
+pub async fn list_codes(@database.DbReadSnapshot, String, String, Int64, Int64) -> Array[RegistrationCode]
+
+pub async fn lookup_login(@database.DbClient, String, Bool) -> LoginCredential?
+
+pub async fn matches_repository(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], String, String) -> Bool
+
+pub async fn member_teams(@database.DbClient, @ids.Id[@ids.UserTag]) -> Array[TeamSummary]
+
+pub async fn namespace_reserved(@database.DbTransaction, String) -> Bool
+
+pub async fn pending_invitations(@database.DbClient, @ids.Id[@ids.UserTag]) -> Array[PendingTeamInvitation]
+
+pub async fn personal_namespace_exists(@database.DbTransaction, String) -> Bool
+
+pub async fn recent_resets(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> RecentRequests
+
+pub async fn recent_verifications(@database.DbTransaction, Int64) -> RecentRequests
+
+pub async fn recheck_login(@database.DbTransaction, String, Bool) -> LoginCredential?
+
+pub async fn record_delegation(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn redeem_code(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64) -> Int32
+
+pub async fn register_user(@database.DbTransaction, String, String, String, String) -> @ids.Id[@ids.UserTag]?
+
+pub async fn registration_email(@database.DbClient, String) -> String?
+
+pub async fn rename_personal_namespace(@database.DbTransaction, String, String) -> Int32
+
+pub async fn requested_expiry(@database.DbTransaction, Int64) -> String
+
+pub async fn reset_user(@database.DbTransaction, String, String) -> @ids.Id[@ids.UserTag]?
+
+pub async fn revoke_access_token(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn revoke_code(@database.DbClient, Int64) -> Int32
+
+pub async fn revoke_invitation(@database.DbTransaction, Int64) -> Int32
+
+pub async fn revoke_invitation_session(@database.DbClient, String) -> Int32
+
+pub async fn revoke_invitation_sessions(@database.DbTransaction, Int64) -> Int32
+
+pub async fn revoke_session(@database.DbClient, String) -> Int32
+
+pub async fn revoke_user_sessions(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn revoke_user_tokens(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn session_user(@database.DbClient, String) -> @moonhub_domain.CurrentUser?
+
+pub async fn set_display_name(@database.DbTransaction, String, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn set_mnemonic(@database.DbClient, String, Int64) -> Int32
+
+pub async fn set_time_zone(@database.DbTransaction, @ids.Id[@ids.UserTag], String) -> Int32
+
+pub async fn team_members(@database.DbClient, Int64) -> Array[TeamMemberSummary]
+
+pub async fn team_name(@database.DbTransaction, Int64) -> String
+
+pub async fn team_role(@database.DbClient, Int64, @ids.Id[@ids.UserTag]) -> String?
+
+pub async fn team_role_tx(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> String?
+
+pub async fn touch_session(@database.DbClient, String) -> Int32
+
+pub async fn upsert_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
+
+pub async fn user_profile(@database.DbClient, @ids.Id[@ids.UserTag]) -> UserProfile?
+
+pub async fn username_reserved(@database.DbTransaction, String) -> Bool
+
+// Errors
+
+// Types and methods
+pub(all) struct AccessToken {
+  id : Int64
+  name : String
+  permission : @model.TokenPermissions
+  expires_at : String
+  revoked_at : String?
+}
+
+pub struct AuthenticatedToken {
+  actor : @moonhub_domain.CurrentUser
+  id : Int64
+  permission : @model.TokenPermissions
+  expires_at : String
+  delegation : Int64?
+  repository_id : @ids.Id[@ids.RepositoryTag]?
+}
+
+pub struct Invitation {
+  kind : String
+  email : String
+  name_key : String
+  display_name : String
+  is_site_admin : Bool
+  team_id : Int64?
+  team_role : String?
+}
+
+pub(all) struct InvitationCredentials {
+  email : String
+  name_key : String
+  expires_at : String
+  subject : String
+  body : String
+  email_status : String
+  email_sent_at : String?
+  email_last_error : String?
+}
+
+pub(all) struct InvitationSession {
+  id : Int64
+  name_key : String
+  display_name : String
+  requires_registration_code : Bool
+}
+
+pub(all) struct InvitationSummary {
+  id : Int64
+  email : String?
+  name_key : String
+  display_name : String
+  role : String?
+  status : String
+  for_existing_account : Bool
+  email_status : String?
+  email_sent_at : String?
+  email_last_error : String?
+}
+
+pub struct LoginCredential {
+  id : Int64
+  status : String
+  password_hash : String
+  invitation : Bool
+}
+
+pub struct Membership {
+  team_id : Int64
+  team_role : String
+}
+
+pub(all) struct PendingTeamInvitation {
+  id : Int64
+  team_name_key : String
+  team_display_name : String
+  role : String
+}
+
+pub struct RecentRequests {
+  cooling_down : Bool
+  count : Int64
+}
+
+pub struct Recipient {
+  id : @ids.Id[@ids.UserTag]
+  name_key : String
+  email : String?
+}
+
+pub(all) struct RegistrationCode {
+  id : Int64
+  code : String
+  mnemonic : String
+  created_at : String
+  expires_at : String
+  status : String
+  redeemed_by : String?
+}
+
+pub(all) struct TeamMemberSummary {
+  name_key : String
+  display_name : String
+  email : String?
+  role : String
+}
+
+pub(all) struct TeamSummary {
+  id : Int64
+  name_key : String
+  display_name : String
+  kind : String
+  role : String?
+}
+
+pub(all) struct UserProfile {
+  name_key : String
+  display_name : String
+  email : String?
+  time_zone : String?
+}
+
+pub struct Verification {
+  token_hash : String
+  email : String
+  registration_code_id : Int64
+}
+
+// Type aliases
+
+// Traits

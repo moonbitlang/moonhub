@@ -122,7 +122,7 @@ async test "access token settings render grouped permissions and create combinat
       @identity.active_user_by_name(pool, "alice"),
     )
     assert_eq(tokens.length(), 1)
-    assert_eq(tokens[0].permission, "read,execute,ssh,git:write")
+    assert_eq(tokens[0].permission.encode(), "read,execute,ssh,git:write")
   })
 }
 

@@ -5,7 +5,7 @@ import {
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/collaboration",
-  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/database/identity",
   "hackwaly/moonhub_server/repository",
   "moonbitlang/moonback",
 }

@@ -38,70 +38,43 @@ pub async fn issue_repository_token(
     client.with_transaction(tx => {
       let parent = load_access_token(tx.reader(), hash_token(parent_token))
       require_unscoped_token(parent)
-      guard parent.permission
-        .split(",")
-        .any(permission => {
-          ["read", "write", "execute", "merge"].contains(permission.to_owned())
-        }) else {
+      guard parent.permission.can_delegate() else {
         raise @domain.Forbidden(
           message="access token cannot delegate repository permissions",
         )
       }
       require_access_permission(parent, permission)
       let actor = parent.actor
-      guard tx.query_opt(
-          (
-            #|SELECT r.id FROM repository r
-            #|JOIN team t ON t.id = r.team_id
-            #|LEFT JOIN team_member m ON m.team_id = t.id AND m.user_id = ?
-            #|WHERE t.name_key = ? AND r.name = ? AND r.ready = 1
-            #|  AND (? = 1 OR m.role IN ('owner', 'admin', 'member') OR (? = 'read' AND r.visibility = 'public'))
-          ),
-          params=[
-            actor.id,
-            repo.owner,
-            repo.name,
-            if actor.is_site_admin {
-              1L
-            } else {
-              0L
-            },
-            permission,
-          ],
+      guard @queries.delegation_target(
+          tx,
+          actor.id,
+          repo.owner,
+          repo.name,
+          actor.is_site_admin,
+          permission,
         )
         is Some(row) else {
         raise @domain.NotFound(message="repository not found or access denied")
       }
-      let repository_id : @domain.RepositoryId = row.get_name("id")
+      let repository_id = row
       require_token_capacity(tx, actor.id)
-      let requested : String = tx
-        .query_one("SELECT datetime('now', ?) AS expiry", params=[
-          "+\{minutes} minutes",
-        ])
-        .get_name("expiry")
+      let requested : String = @queries.requested_expiry(tx, minutes)
+
       let expires_at = if requested.lexical_compare(parent.expires_at) < 0 {
         requested
       } else {
         parent.expires_at
       }
-      let id : Int64 = tx
-        .query_one(
-          "INSERT INTO access_token(user_id, name, token_hash, permission, expires_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
-          params=[
-            actor.id,
-            name.trim().to_owned(),
-            hash_token("repository:" + token),
-            permission,
-            expires_at,
-          ],
-        )
-        .get_name("id")
-      ignore(
-        tx.execute(
-          "INSERT INTO delegated_access_token(token_id, parent_token_id, repository_id) VALUES (?, ?, ?)",
-          params=[id, parent.id, repository_id],
-        ),
+      let id : Int64 = @queries.insert_repository_token(
+        tx,
+        actor.id,
+        name.trim().to_owned(),
+        hash_token("repository:" + token),
+        permission,
+        expires_at,
       )
+
+      ignore(@queries.record_delegation(tx, id, parent.id, repository_id))
       { id, token, expires_at, }
     })
   })
@@ -153,14 +126,7 @@ async fn authenticate_repository(
   }
   require_access_permission(access, required)
   if access.repository_id is Some(id) {
-    guard reader.query_opt(
-        (
-          #|SELECT r.id FROM repository r JOIN team t ON t.id = r.team_id
-          #|WHERE r.id = ? AND t.name_key = ? AND r.name = ? AND r.ready = 1
-        ),
-        params=[id, repo.owner, repo.name],
-      )
-      is Some(_) else {
+    guard @queries.matches_repository(reader, id, repo.owner, repo.name) else {
       raise @domain.NotFound(message="repository not found or access denied")
     }
   }

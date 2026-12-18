@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/database/mail" @queries,
   "moonbitlang/core/debug",
   "moonbitlang/async",
   "moonbit-community/email/core",

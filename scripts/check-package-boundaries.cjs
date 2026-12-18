@@ -39,6 +39,9 @@ const packageRules = {
   server: {
     allowed: [
       'database/webhooks', 'database/repository',
+      'identity/model',
+      'database/identity',
+      'database/mail',
       '', 'attachments', 'cmd/moonhub-diff-worker', 'collaboration', 'config', 'database',
       'diff/compute', 'git_transport', 'gitops', 'identity', 'mail', 'pipeline',
       'pipeline/oidc', 'pipeline/results', 'pipeline/runtime', 'pipeline/workflow',
@@ -58,6 +61,9 @@ const packageRules = {
       attachments: ['filelock', 'domain', 'database', 'identity', 'repository'],
       'cmd/moonhub-diff-worker': ['diff/protocol', 'diff/compute'],
       collaboration: ['domain', 'database', 'identity', 'gitops', 'repository', 'attachments'],
+      'identity/model': [],
+      'database/identity': ['identity/model', 'database'],
+      'database/mail': ['database'],
       database: ['domain', 'mail', 'repository'],
       'database/webhooks': ['database'],
       'database/repository': ['database'],
@@ -65,8 +71,8 @@ const packageRules = {
       'diff/compute': ['diff/protocol'],
       git_transport: ['collaboration', 'database', 'domain', 'identity', 'repository'],
       gitops: ['filelock', 'domain', 'diff/protocol'],
-      identity: ['domain', 'database'],
-      mail: ['domain', 'database', 'identity', 'repository'],
+      identity: ['database/mail', 'database/identity', 'identity/model', 'domain', 'database'],
+      mail: ['database/mail', 'domain', 'database', 'identity', 'repository'],
       pipeline: [
         'domain', 'database', 'identity', 'gitops', 'repository', 'collaboration',
         'pipeline/workflow', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc',

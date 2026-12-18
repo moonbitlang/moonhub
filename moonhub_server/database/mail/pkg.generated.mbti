@@ -1,0 +1,63 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/mail"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn claim_next_email(@database.DbTransaction, String) -> ClaimedEmail?
+
+pub async fn enqueue_invitation(@database.DbTransaction, Int64, String, String, String) -> Int32
+
+pub async fn enqueue_password_changed(@database.DbTransaction, String) -> Int32
+
+pub async fn enqueue_reset(@database.DbTransaction, Int64, String, String) -> Int32
+
+pub async fn enqueue_verification(@database.DbTransaction, Int64, String, String) -> Int32
+
+pub async fn invalidate_resets(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn mark_delivered(@database.DbClient, String, Int64, String) -> Int32
+
+pub async fn mark_failed(@database.DbClient, String, Int64, String) -> Int32
+
+pub async fn resend_invitation(@database.DbClient, Int64, Int64) -> Int32
+
+pub async fn save_settings(@database.DbClient, String, String, Int64, String, String, String, String, String, String, String, String, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn settings(@database.DbClient) -> MailSettings?
+
+// Errors
+
+// Types and methods
+pub struct ClaimedEmail {
+  id : Int64
+  claim : String
+  to_email : String
+  subject : String
+  body : String
+}
+
+pub(all) struct MailSettings {
+  transport : String
+  smtp : SmtpSettings
+}
+
+pub(all) struct SmtpSettings {
+  host : String
+  port : Int32
+  security : String
+  auth : String
+  username : String
+  password : String
+  tls_trust : String
+  tls_root_cert_file : String
+  helo_name : String
+  from : String
+}
+
+// Type aliases
+
+// Traits

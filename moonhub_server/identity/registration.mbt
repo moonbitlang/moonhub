@@ -1,13 +1,5 @@
 ///|
-pub struct RegistrationCode {
-  id : Int64
-  code : String
-  mnemonic : String
-  created_at : String
-  expires_at : String
-  status : String
-  redeemed_by : String?
-}
+pub using @queries {type RegistrationCode}
 
 ///|
 pub struct RegistrationCodePage {
@@ -16,28 +8,6 @@ pub struct RegistrationCodePage {
   first : Int64
   page : Int64
   pages : Int64
-}
-
-///|
-let registration_code_rows : String =
-  #|SELECT c.id, c.code, c.mnemonic, c.created_at, c.expires_at, u.name_key,
-  #|  CASE WHEN c.redeemed_at IS NOT NULL THEN 'Used'
-  #|       WHEN c.revoked_at IS NOT NULL THEN 'Revoked'
-  #|       WHEN c.expires_at <= datetime('now') THEN 'Expired'
-  #|       ELSE 'Available' END AS status
-  #|FROM registration_code c LEFT JOIN "user" u ON u.id = c.redeemed_by_user_id
-
-///|
-fn registration_code_from_row(row : @database.DbRow) -> RegistrationCode raise {
-  {
-    id: row.get_name("id"),
-    code: row.get_name("code"),
-    mnemonic: row.get_name("mnemonic"),
-    created_at: row.get_name("created_at"),
-    expires_at: row.get_name("expires_at"),
-    status: row.get_name("status"),
-    redeemed_by: row.get_name("name_key"),
-  }
 }
 
 ///|
@@ -52,27 +22,17 @@ pub async fn list_registration_codes(
     raise @domain.Forbidden(message="site administrator required")
   }
   let page_size = 25L
-  let filtered =
-    $|WITH codes AS (\{registration_code_rows}), filtered AS (
-    $|  SELECT * FROM codes WHERE (? = '' OR lower(status) = ?)
-    $|    AND (instr(lower(mnemonic), lower(?)) > 0 OR instr(lower(COALESCE(name_key, '')), lower(?)) > 0)
-    $|)
+
   pool.with_client(client => {
     client.with_read_snapshot(tx => {
-      let row = tx.query_one(
-        filtered + " SELECT count(*) AS total FROM filtered",
-        params=[status, status, query, query],
-      )
-      let total : Int64 = row.get_name("total")
+      let row = @queries.count_codes(tx, status, query)
+
+      let total = row
       let pages = if total == 0L { 1L } else { (total - 1L) / page_size + 1L }
       let page = page.clamp(min=1L, max=pages)
       let offset = (page - 1L) * page_size
-      let codes = tx
-        .query_all(
-          filtered + " SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?",
-          params=[status, status, query, query, page_size, offset],
-        )
-        .map(row => registration_code_from_row(row))
+      let codes = @queries.list_codes(tx, status, query, page_size, offset)
+
       { codes, total, first: offset + 1L, page, pages, }
     })
   })
@@ -88,13 +48,10 @@ pub async fn get_registration_code(
     raise @domain.Forbidden(message="site administrator required")
   }
   pool.with_client(client => {
-    guard client.query_opt(registration_code_rows + " WHERE c.id = ?", params=[
-        id,
-      ])
-      is Some(row) else {
+    guard @queries.find_code(client, id) is Some(row) else {
       raise @domain.NotFound(message="registration code not found")
     }
-    registration_code_from_row(row)
+    row
   })
 }
 
@@ -118,10 +75,7 @@ pub async fn generate_registration_codes(
     client.with_transaction(tx => {
       for _ in 0..<count {
         ignore(
-          tx.execute(
-            "INSERT INTO registration_code (code, mnemonic, created_by_user_id) VALUES (?, ?, ?)",
-            params=["mh-\{random_hex(16)}", mnemonic, actor.id],
-          ),
+          @queries.insert_code(tx, "mh-\{random_hex(16)}", mnemonic, actor.id),
         )
       }
     })
@@ -151,11 +105,7 @@ pub async fn set_registration_code_mnemonic(
   }
   let mnemonic = registration_mnemonic(mnemonic)
   pool.with_client(client => {
-    guard client.execute(
-        "UPDATE registration_code SET mnemonic = ? WHERE id = ?",
-        params=[mnemonic, id],
-      ) ==
-      1 else {
+    guard @queries.set_mnemonic(client, mnemonic, id) == 1 else {
       raise @domain.NotFound(message="registration code not found")
     }
   })
@@ -171,11 +121,7 @@ pub async fn revoke_registration_code(
     raise @domain.Forbidden(message="site administrator required")
   }
   pool.with_client(client => {
-    guard client.execute(
-        "UPDATE registration_code SET revoked_at = datetime('now') WHERE id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')",
-        params=[id],
-      ) ==
-      1 else {
+    guard @queries.revoke_code(client, id) == 1 else {
       raise @domain.NotFound(message="unused registration code not found")
     }
   })
@@ -190,14 +136,7 @@ async fn redeem_registration_code(
   code_id : Int64,
   user_id : @domain.UserId,
 ) -> Unit {
-  guard tx.execute(
-      (
-        #|UPDATE registration_code SET redeemed_by_user_id = ?, redeemed_at = datetime('now')
-        #|WHERE id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
-      ),
-      params=[user_id, code_id],
-    ) ==
-    1 else {
+  guard @queries.redeem_code(tx, user_id, code_id) == 1 else {
     raise @domain.BadRequest(message=unavailable_registration_code)
   }
 }
@@ -208,18 +147,10 @@ async fn available_registration_code_id(
   code : String,
 ) -> Int64 {
   let code = code.trim().to_owned().to_lower()
-  guard code.length() == 35 &&
-    tx.query_opt(
-      (
-        #|SELECT id FROM registration_code
-        #|WHERE code = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
-      ),
-      params=[code],
-    )
-    is Some(row) else {
+  guard code.length() == 35 && @queries.available_code(tx, code) is Some(row) else {
     raise @domain.BadRequest(message=unavailable_registration_code)
   }
-  row.get_name("id")
+  row
 }
 
 ///|
@@ -237,43 +168,28 @@ pub async fn request_registration_email(
     client.with_transaction(tx => {
       let code_id = available_registration_code_id(tx, code)
       let browser_hash = hash_token(browser_secret)
-      let recent = tx.query_one(
-        (
-          #|SELECT COUNT(*) AS count,
-          #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
-          #|FROM registration_email_verification
-          #|WHERE registration_code_id = ? AND created_at > datetime('now', '-1 hour')
-        ),
-        params=[code_id],
-      )
-      guard !(recent.get_name("cooling_down") : Bool) &&
-        (recent.get_name("count") : Int64) < 5L else {
+      let recent = @queries.recent_verifications(tx, code_id)
+
+      guard !(recent.cooling_down : Bool) && (recent.count : Int64) < 5L else {
         raise @domain.BadRequest(
           message="Please wait before requesting another verification email.",
         )
       }
       let verification_code = random_hex(16)
-      let row = tx.query_one(
-        (
-          #|INSERT INTO registration_email_verification (registration_code_id, browser_hash, email, token_hash)
-          #|VALUES (?, ?, ?, ?) RETURNING id
-        ),
-        params=[code_id, browser_hash, email, hash_token(verification_code)],
+      let row = @queries.insert_verification(
+        tx,
+        code_id,
+        browser_hash,
+        email,
+        hash_token(verification_code),
       )
-      let id : Int64 = row.get_name("id")
+
+      let id = row
       let body =
         $|Your MoonHub email verification code is \{verification_code}.
         $|Enter it on the registration page within 30 minutes.
         $|If you did not request this, you can ignore this email.
-      ignore(
-        tx.execute(
-          (
-            #|INSERT INTO email_outbox (registration_verification_id, to_email, subject, body, template)
-            #|VALUES (?, ?, 'Verify your MoonHub email address', ?, 'registration_verification')
-          ),
-          params=[id, email, body],
-        ),
-      )
+      ignore(@outbox.enqueue_verification(tx, id, email, body))
     })
   })
 }
@@ -284,18 +200,7 @@ pub async fn registration_email(
   browser_secret : String,
 ) -> String? {
   pool.with_client(client => {
-    client
-    .query_opt(
-      (
-        #|SELECT v.email FROM registration_email_verification v
-        #|JOIN registration_code c ON c.id = v.registration_code_id
-        #|WHERE v.browser_hash = ? AND v.expires_at > datetime('now')
-        #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
-        #|ORDER BY v.id DESC LIMIT 1
-      ),
-      params=[hash_token(browser_secret)],
-    )
-    .map(row => row.get_name("email"))
+    @queries.registration_email(client, hash_token(browser_secret))
   })
 }
 
@@ -328,52 +233,30 @@ pub async fn register_user(
   pool.with_client(client => {
     client.with_transaction(tx => {
       guard verification_code.length() == 32 &&
-        tx.query_opt(
-          (
-            #|SELECT v.email, v.registration_code_id, v.token_hash
-            #|FROM registration_email_verification v
-            #|JOIN registration_code c ON c.id = v.registration_code_id
-            #|WHERE v.browser_hash = ? AND v.expires_at > datetime('now')
-            #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
-            #|ORDER BY v.id DESC LIMIT 1
-          ),
-          params=[browser_hash],
-        )
-        is Some(verification) &&
-        (verification.get_name("token_hash") : String) ==
-        hash_token(verification_code) else {
+        @queries.find_verification(tx, browser_hash) is Some(verification) &&
+        (verification.token_hash : String) == hash_token(verification_code) else {
         raise @domain.BadRequest(
           message="The email verification code is invalid or expired.",
         )
       }
-      let email : String = verification.get_name("email")
-      let code_id : Int64 = verification.get_name("registration_code_id")
-      guard tx.query_opt(
-          (
-            #|SELECT 1 FROM team WHERE name_key = ?
-            #|UNION ALL
-            #|SELECT 1 FROM invitation WHERE name_key = ? AND invited_user_id IS NULL
-            #|  AND status = 'sent' AND expires_at > datetime('now')
-            #|LIMIT 1
-          ),
-          params=[name_key, name_key],
-        )
-        is None else {
+      let email : String = verification.email
+      let code_id : Int64 = verification.registration_code_id
+      guard !@queries.username_reserved(tx, name_key) else {
         raise @domain.BadRequest(message="This username is already in use.")
       }
-      guard tx.query_opt(
-          (
-            #|INSERT INTO "user" (name_key, display_name, email, password_hash)
-            #|VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id
-          ),
-          params=[name_key, display_name, email, hash_password(password)],
+      guard @queries.register_user(
+          tx,
+          name_key,
+          display_name,
+          email,
+          hash_password(password),
         )
         is Some(row) else {
         raise @domain.BadRequest(
           message="This username or email is already in use.",
         )
       }
-      let user_id : @domain.UserId = row.get_name("id")
+      let user_id = row
       ensure_personal_namespace(tx, {
         id: user_id,
         name_key,

@@ -1,0 +1,7 @@
+import {
+  "hackwaly/moonhub_server/identity/model" @permissions,
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_domain" @domain,
+}
+
+supported_targets = "native"
