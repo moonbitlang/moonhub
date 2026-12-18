@@ -135,7 +135,7 @@ const packageRules = {
       ],
       'web/views/issues': ['domain', 'identity', 'repository', 'collaboration', 'web/assets', 'web/context', 'web/ui'],
       'web/views/merge_requests': [
-        'diff/protocol',
+        'database', 'diff/protocol',
         'domain', 'gitops', 'identity', 'repository', 'collaboration', 'pipeline/runtime', 'web/assets', 'web/context', 'web/ui',
       ],
       'web/views/settings': ['domain', 'identity', 'mail', 'repository', 'web/assets', 'web/context', 'web/ui'],

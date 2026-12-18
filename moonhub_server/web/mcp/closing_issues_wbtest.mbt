@@ -5,7 +5,7 @@ test "MCP discovery describes closing directives preview and link-only issue arg
       "moonhub_create_merge_request", "moonhub_edit_merge_request", "moonhub_get_merge_request",
       "moonhub_merge_merge_request",
     ] {
-    let tool = tool_catalog().filter(tool => tool.name == name)[0]
+    let tool = tool_catalog().filter(tool => tool.call.name() == name)[0]
     guard ToJson::to_json(tool.definition())
       is { "description": String(description), .. } else {
       fail("missing tool description")

@@ -20,6 +20,15 @@ async test "variable pages protect changes and display escaped readable values" 
     let csrf = @web_testkit.extract_attr(
       form, "name=\"csrf_token\"", "value=\"",
     )
+    let (invalid, retry) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base,
+      "name=0INVALID&value=%3Cnew%3E&version=0&csrf_token=" + csrf,
+      alice,
+    )
+    assert_eq(invalid.code, 400)
+    assert_eq(invalid.headers.get("cache-control"), Some("no-store"))
+    assert_true(retry.contains("&lt;new&gt;"))
     let fields = "name=region&value=%3Cscript%3E%26hello%3C%2Fscript%3E&version=0"
     assert_eq(
       @web_testkit.http_post_path_with_cookie(port, base, fields, alice).0.code,
@@ -53,8 +62,9 @@ async test "variable pages protect changes and display escaped readable values" 
       "value=%3Cnew%3E&version=0&csrf_token=" + csrf,
       alice,
     )
-    assert_eq(stale.code, 400)
-    assert_true(rejected.contains("&lt;new&gt;"))
+    assert_eq(stale.code, 409)
+    assert_false(rejected.contains("&lt;new&gt;"))
+    assert_true(rejected.contains("&lt;script&gt;&amp;hello&lt;/script&gt;"))
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,

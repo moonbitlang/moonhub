@@ -2,7 +2,7 @@
 test "MCP variables distinguish read access from management and expose scalar schema" {
   let list = tool_catalog()
     .iter()
-    .find_first(tool => tool.name == "moonhub_list_variables")
+    .find_first(tool => tool.call.name() == "moonhub_list_variables")
     .unwrap()
   assert_eq(list.permission, "read")
   assert_true(
@@ -12,14 +12,14 @@ test "MCP variables distinguish read access from management and expose scalar sc
   for name in ["moonhub_set_variable", "moonhub_delete_variable"] {
     let tool = tool_catalog()
       .iter()
-      .find_first(tool => tool.name == name)
+      .find_first(tool => tool.call.name() == name)
       .unwrap()
     assert_eq(tool.permission, "write")
     assert_true(tool.description.contains("owner/admin"))
   }
   let save = tool_catalog()
     .iter()
-    .find_first(tool => tool.name == "moonhub_set_variable")
+    .find_first(tool => tool.call.name() == "moonhub_set_variable")
     .unwrap()
   ignore(
     save.decode({

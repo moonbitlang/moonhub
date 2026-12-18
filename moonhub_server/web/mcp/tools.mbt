@@ -18,7 +18,7 @@ priv struct ToolAnnotations {
 
 ///|
 priv struct Tool {
-  name : String
+  call : ToolCall
   outputs : Array[Output]
   description : String
   permission : String
@@ -28,18 +28,16 @@ priv struct Tool {
 ///|
 fn Tool::definition(self : Tool) -> ToolDefinition {
   let properties = properties(self.arguments)
-  let access = if self.name == "moonhub_create_repository" {
-    " and namespace management access."
-  } else if self.name.has_suffix("_branch_protection") {
-    " and repository team owner or administrator access."
-  } else if self.name.has_suffix("_ssh_key") ||
-    self.name == "moonhub_list_ssh_keys" {
-    " for the authenticated account."
-  } else {
-    " and existing repository access."
+  let access = match self.call {
+    CreateRepository => " and namespace management access."
+    ListBranchProtection | SetBranchProtection | RemoveBranchProtection =>
+      " and repository team owner or administrator access."
+    ListSshKeys | AddSshKey | RevokeSshKey => " for the authenticated account."
+    _ => " and existing repository access."
   }
+  let read_only = self.permission == "read" || self.call is ListSshKeys
   {
-    name: self.name,
+    name: self.call.name(),
     description: self.description +
     " Requires " +
     self.permission +
@@ -54,10 +52,8 @@ fn Tool::definition(self : Tool) -> ToolDefinition {
       additional: Some(Closed),
     },
     annotations: {
-      read_only_hint: self.permission == "read" ||
-      self.name == "moonhub_list_ssh_keys",
-      destructive_hint: self.permission != "read" &&
-      self.name != "moonhub_list_ssh_keys",
+      read_only_hint: read_only,
+      destructive_hint: !read_only,
       open_world_hint: self.permission == "execute",
     },
   }
@@ -90,56 +86,56 @@ let mr_description_arg : ArgumentSpec = optional(
 fn tool_catalog() -> Array[Tool] {
   [
     {
-      name: "moonhub_get_user",
+      call: GetUser,
       outputs: [CurrentUserResponse],
       description: "Get the authenticated account.",
       permission: "read",
       arguments: [],
     },
     {
-      name: "moonhub_list_repositories",
+      call: ListRepositories,
       outputs: [RepositoryPage],
       description: "List ready repositories visible to the account. Filter by namespace and use page to continue when has_more is true.",
       permission: "read",
       arguments: [optional("namespace", Text), optional("page", Page)],
     },
     {
-      name: "moonhub_list_ssh_keys",
+      call: ListSshKeys,
       outputs: [SshKeys],
       description: "List the authenticated account's SSH public key fingerprints and status.",
       permission: "ssh",
       arguments: [],
     },
     {
-      name: "moonhub_add_ssh_key",
+      call: AddSshKey,
       outputs: [KeyCreated],
       description: "Register an OpenSSH Ed25519 public key for this account. Requires explicit user intent.",
       permission: "ssh",
       arguments: [required("title", Text), required("public_key", Text)],
     },
     {
-      name: "moonhub_revoke_ssh_key",
+      call: RevokeSshKey,
       outputs: [KeyRevoked],
       description: "Revoke an SSH key belonging to this account. Requires explicit user intent.",
       permission: "ssh",
       arguments: [required("key_id", Positive)],
     },
     {
-      name: "moonhub_get_repository",
+      call: GetRepository,
       outputs: [RepositoryResponse],
       description: "Read a repository's visibility, provisioning state, default branch and SSH clone URL. Namespace managers can also inspect pending and failed repositories.",
       permission: "read",
       arguments: [repository_arg],
     },
     {
-      name: "moonhub_list_repository_branches",
+      call: ListRepositoryBranches,
       outputs: [BranchPage],
       description: "List branches in a repository. Use page to continue when has_more is true.",
       permission: "read",
       arguments: [repository_arg, optional("page", Page)],
     },
     {
-      name: "moonhub_get_repository_tree",
+      call: GetRepositoryTree,
       outputs: [RepositoryTree],
       description: "List one directory at a branch, tag or full commit SHA. Omit ref for the default branch and path for the root. The returned SHA pins subsequent reads.",
       permission: "read",
@@ -151,28 +147,28 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_get_repository_file",
+      call: GetRepositoryFile,
       outputs: [RepositoryFile],
       description: "Read a repository file of up to 256 KiB. Omit ref for the default branch. Inspect encoding for UTF-8 text or base64 bytes.",
       permission: "read",
       arguments: [repository_arg, required("path", Text), optional("ref", Text)],
     },
     {
-      name: "moonhub_list_repository_commits",
+      call: ListRepositoryCommits,
       outputs: [CommitPage],
       description: "List commits starting from a branch, tag or full commit SHA. Omit ref for the default branch. Use page to continue when has_more is true.",
       permission: "read",
       arguments: [repository_arg, optional("ref", Text), optional("page", Page)],
     },
     {
-      name: "moonhub_list_branch_protection",
+      call: ListBranchProtection,
       outputs: [BranchRules],
       description: "List branch protection rules and their approval and check requirements.",
       permission: "read",
       arguments: [repository_arg],
     },
     {
-      name: "moonhub_set_branch_protection",
+      call: SetBranchProtection,
       outputs: [ProtectionResult],
       description: "Create or replace the entire protection rule for an exact branch name. Read the current rule before editing. Requires explicit user intent.",
       permission: "write",
@@ -194,14 +190,14 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_remove_branch_protection",
+      call: RemoveBranchProtection,
       outputs: [ProtectionResult],
       description: "Remove the protection rule for an exact branch name. Requires explicit user intent.",
       permission: "write",
       arguments: [repository_arg, required("branch", Text)],
     },
     {
-      name: "moonhub_create_repository",
+      call: CreateRepository,
       outputs: [RepositoryResponse],
       description: "Queue an empty repository in a personal or organization namespace. Visibility defaults to private. Poll moonhub_get_repository until state is ready before pushing.",
       permission: "write",
@@ -215,14 +211,14 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_list_merge_queue",
+      call: Repository(ListMergeQueue),
       outputs: [MergeQueue],
       description: "List a protected branch's active merge queue and candidate workflow runs.",
       permission: "read",
       arguments: [repository_arg, required("branch", Text)],
     },
     {
-      name: "moonhub_jump_merge_queue",
+      call: Repository(JumpMergeQueue),
       outputs: [MergeRequestResponse],
       description: "Add an eligible merge request to the front of the queue. Requires explicit user intent to merge.",
       permission: "merge",
@@ -234,7 +230,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_remove_merge_queue_entry",
+      call: Repository(RemoveMergeQueueEntry),
       outputs: [MergeRequestResponse],
       description: "Remove a merge request from the queue using its observed entry ID.",
       permission: "write",
@@ -245,7 +241,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_list_merge_requests",
+      call: Repository(ListMergeRequests),
       outputs: [MergeRequests],
       description: "List merge requests; status is open (default), closed or merged.",
       permission: "read",
@@ -256,7 +252,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_get_merge_request",
+      call: Repository(GetMergeRequest),
       outputs: [CompactMergeRequest],
       description: "Read a merge request, activity and checks, including current version, edit_version and closing_issue_numbers parsed from its description. Existing open issues in that list close only after successful merge.",
       permission: "read",
@@ -267,7 +263,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_get_merge_request_diff",
+      call: Repository(GetMergeRequestDiff),
       outputs: [PatchDiff, DiffManifest, FileDiff],
       description: "Read the diff for an immutable MR version (defaults to current).",
       permission: "read",
@@ -286,14 +282,14 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_get_merge_request_checks",
+      call: Repository(GetMergeRequestChecks),
       outputs: [MergeChecksResponse],
       description: "Read checks and merge readiness for the current MR version.",
       permission: "read",
       arguments: [repository_arg, required("number", Positive)],
     },
     {
-      name: "moonhub_wait_merge_request_checks",
+      call: Repository(WaitMergeRequestChecks),
       outputs: [WaitChecks, CheckTimeout],
       description: "Wait for this MR version to become ready or blocked. Timeout is 1 to 25 seconds (default 25). A timed_out result can be followed by another wait with the same version.",
       permission: "read",
@@ -305,7 +301,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_list_merge_discussions",
+      call: Repository(ListMergeDiscussions),
       outputs: [Discussions, DiscussionPage],
       description: "List MR discussions, or read a full discussion by ID; page selects the list page or the 50-reply detail page. filter is all (default), unresolved or resolved.",
       permission: "read",
@@ -318,7 +314,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_list_issues",
+      call: Repository(ListIssues),
       outputs: [Issues],
       description: "List issues; status is open (default) or closed; assigned may be me.",
       permission: "read",
@@ -331,7 +327,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_get_issue",
+      call: Repository(GetIssue),
       outputs: [IssueDetail],
       description: "Read an issue and activity, including its edit_version.",
       permission: "read",
@@ -342,21 +338,21 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_list_runs",
+      call: Repository(ListRuns),
       outputs: [Runs],
       description: "List up to 50 CI runs per page.",
       permission: "read",
       arguments: [repository_arg, optional("page", Page)],
     },
     {
-      name: "moonhub_get_run",
+      call: Repository(GetRun),
       outputs: [CompactRunDetail],
       description: "Read a CI run and its job attempt IDs.",
       permission: "read",
       arguments: [repository_arg, required("number", Positive)],
     },
     {
-      name: "moonhub_watch_run",
+      call: Repository(WatchRun),
       outputs: [WatchRun, RunTimeout],
       description: "Wait for a CI run to finish or require deployment approval. Returns success, failure, cancellation, deployment block or timeout. Timeout is 1 to 25 seconds (default 25).",
       permission: "read",
@@ -367,7 +363,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_get_run_logs",
+      call: Repository(GetRunLogs),
       outputs: [LogPage],
       description: "Read a bounded CI log page; after defaults to 0.",
       permission: "read",
@@ -379,7 +375,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_list_inbox",
+      call: ListInbox,
       outputs: [InboxPage],
       description: "Read notifications; filter defaults to unread.",
       permission: "read",
@@ -389,14 +385,14 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_mark_notification_read",
+      call: MarkNotificationRead,
       outputs: [NotificationLink],
       description: "Mark an owned notification read.",
       permission: "write",
       arguments: [required("number", Positive)],
     },
     {
-      name: "moonhub_create_issue",
+      call: Repository(CreateIssue),
       outputs: [IssueResponse],
       description: "Create an issue; assignee defaults to 0 (unassigned).",
       permission: "write",
@@ -408,7 +404,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_comment_issue",
+      call: Repository(CommentIssue),
       outputs: [IssueResponse],
       description: "Add an issue comment.",
       permission: "write",
@@ -419,7 +415,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_edit_issue",
+      call: Repository(EditIssue),
       outputs: [IssueResponse],
       description: "Edit an issue using the last observed edit_version.",
       permission: "write",
@@ -433,7 +429,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_close_issue",
+      call: Repository(CloseIssue),
       outputs: [IssueResponse],
       description: "Close an issue using the last observed edit_version.",
       permission: "write",
@@ -444,7 +440,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_reopen_issue",
+      call: Repository(ReopenIssue),
       outputs: [IssueResponse],
       description: "Reopen an issue using the last observed edit_version.",
       permission: "write",
@@ -455,7 +451,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_create_merge_request",
+      call: Repository(CreateMergeRequest),
       outputs: [MergeRequestResponse],
       description: "Create an MR without authorizing CI execution; draft is true or false (default). To close issues on successful merge, put Closes #123, Fixes #123 or Resolves #123 in description. The optional issue argument only links an issue. Returns closing_issue_numbers.",
       permission: "write",
@@ -474,7 +470,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_comment_merge_request",
+      call: Repository(CommentMergeRequest),
       outputs: [MergeRequestResponse, DiscussionMutationResult],
       description: "Comment on an observed MR version; optional source coordinates and structured document identity start an inline discussion.",
       permission: "write",
@@ -499,7 +495,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_edit_merge_request",
+      call: Repository(EditMergeRequest),
       outputs: [MergeRequestResponse],
       description: "Edit MR title, description or target branch using the last observed edit_version. Add or remove Closes #123 / Fixes #123 / Resolves #123 in description to change which issues close on successful merge. Returns closing_issue_numbers.",
       permission: "write",
@@ -513,7 +509,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_reply_merge_discussion",
+      call: Repository(ReplyMergeDiscussion),
       outputs: [DiscussionMutationResult],
       description: "Reply to an MR discussion.",
       permission: "write",
@@ -525,7 +521,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_resolve_merge_discussion",
+      call: Repository(ResolveMergeDiscussion),
       outputs: [DiscussionMutationResult],
       description: "Resolve an MR discussion using its observed state_version.",
       permission: "write",
@@ -537,7 +533,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_reopen_merge_discussion",
+      call: Repository(ReopenMergeDiscussion),
       outputs: [DiscussionMutationResult],
       description: "Reopen an MR discussion using its observed state_version.",
       permission: "write",
@@ -549,14 +545,33 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_list_variables",
+      call: Repository(ListVariables),
       outputs: [Variables],
       description: "List readable repository configuration variables and their values. Values are not secrets.",
       permission: "read",
       arguments: [repository_arg],
     },
     {
-      name: "moonhub_set_variable",
+      call: Repository(
+        SetVariable({
+          decode: args => {
+            name: string_arg(args.fields, "name"),
+            value: string_arg(args.fields, "value"),
+            version: args.numbers["version"],
+          },
+          handle: (pool, actor, repo, request) => {
+            let saved = @runtime.save_variable(
+              pool,
+              actor,
+              repo,
+              request.name,
+              request.value,
+              request.version,
+            )
+            @dto.variable_response(saved)
+          },
+        }),
+      ),
       outputs: [Variable],
       description: "Save a nonsecret repository configuration variable using its observed version (0 creates). Requires repository owner/admin access; use secrets for credentials.",
       permission: "write",
@@ -568,7 +583,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_delete_variable",
+      call: Repository(DeleteVariable),
       outputs: [Acknowledgement],
       description: "Delete a repository configuration variable using its observed version. Requires repository owner/admin access.",
       permission: "write",
@@ -579,7 +594,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_create_run",
+      call: Repository(CreateRun),
       outputs: [RunResponse],
       description: "Execute repository workflow code in CI. Requires explicit user intent to execute.",
       permission: "execute",
@@ -600,21 +615,21 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_rerun_run",
+      call: Repository(RerunRun),
       outputs: [RunResponse],
       description: "Execute a CI run again. Requires explicit user intent to execute.",
       permission: "execute",
       arguments: [repository_arg, required("number", Positive)],
     },
     {
-      name: "moonhub_cancel_run",
+      call: Repository(CancelRun),
       outputs: [RunResponse],
       description: "Cancel a CI run.",
       permission: "execute",
       arguments: [repository_arg, required("number", Positive)],
     },
     {
-      name: "moonhub_approve_merge_checks",
+      call: Repository(ApproveMergeChecks),
       outputs: [MergeRequestResponse],
       description: "Authorize workflow code execution for the explicitly observed MR version.",
       permission: "execute",
@@ -625,7 +640,7 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      name: "moonhub_merge_merge_request",
+      call: Repository(MergeMergeRequest),
       outputs: [MergeRequestResponse],
       description: "Submit an MR merge for the explicitly observed version, subject to branch rules and checks. Successful merge closes existing open same-repository issues declared by Closes/Fixes/Resolves #123 in description; inspect closing_issue_numbers and pass the observed edit_version to confirm closures. Requires explicit user intent to merge.",
       permission: "merge",
@@ -670,20 +685,20 @@ async fn invoke_tool(
   diff_executor : @gitops.DiffExecutor,
   addresses : @repository.SshAddressConfig,
   actor : @domain.CurrentUser,
-  name : String,
+  call : ToolCall,
   decoded : Arguments,
   token~ : String,
 ) -> &ToJson {
   let args = decoded.fields
   let numbers = decoded.numbers
-  match name {
-    "moonhub_get_user" =>
+  let action = match call {
+    GetUser =>
       return @v1.CurrentUserResponse::{
         id: @v1.ResourceId::new(actor.id),
         username: actor.name_key,
         display_name: actor.display_name,
       }
-    "moonhub_list_repositories" => {
+    ListRepositories => {
       let namespace_filter = if args.contains("namespace") {
         Some(string_arg(args, "namespace"))
       } else {
@@ -700,11 +715,11 @@ async fn invoke_tool(
         has_more,
       }
     }
-    "moonhub_list_ssh_keys" =>
+    ListSshKeys =>
       return @v1.ListResponse::{
         items: @ssh.user_ssh_keys(pool, actor).map(@dto.ssh_key_response),
       }
-    "moonhub_add_ssh_key" => {
+    AddSshKey => {
       let title = string_arg(args, "title").trim().to_owned()
       let key = @ssh.parse_ssh_public_key(string_arg(args, "public_key"))
       let id = @ssh.add_ssh_key(pool, actor, title, key)
@@ -714,12 +729,12 @@ async fn invoke_tool(
         fingerprint: key.fingerprint,
       }
     }
-    "moonhub_revoke_ssh_key" => {
+    RevokeSshKey => {
       let id = numbers["key_id"]
       @ssh.revoke_own_ssh_key(pool, actor, id)
       return @v1.KeyRevoked::{ id: @v1.ResourceId::new(id), revoked: true, }
     }
-    "moonhub_get_repository" =>
+    GetRepository =>
       return @repository.repository_details(
         pool,
         root,
@@ -727,26 +742,24 @@ async fn invoke_tool(
         tool_repo(args),
         addresses,
       )
-    "moonhub_list_repository_branches"
-    | "moonhub_get_repository_tree"
-    | "moonhub_get_repository_file"
-    | "moonhub_list_repository_commits" => {
+    ListRepositoryBranches
+    | GetRepositoryTree
+    | GetRepositoryFile
+    | ListRepositoryCommits => {
       let repo = tool_repo(args)
       let revision = match args.get("ref") {
         Some(String(value)) => Some(value)
         _ => None
       }
-      let request : @repository.ContentRequest = match name {
-        "moonhub_list_repository_branches" =>
-          Branches(numbers.get("page").unwrap_or(1L))
-        "moonhub_get_repository_tree" =>
+      let request : @repository.ContentRequest = match call {
+        ListRepositoryBranches => Branches(numbers.get("page").unwrap_or(1L))
+        GetRepositoryTree =>
           Tree(
             revision,
             string_arg(args, "path", fallback=""),
             numbers.get("page").unwrap_or(1L),
           )
-        "moonhub_get_repository_file" =>
-          File(revision, string_arg(args, "path"))
+        GetRepositoryFile => File(revision, string_arg(args, "path"))
         _ => Log(revision, numbers.get("page").unwrap_or(1L))
       }
       let scope = @repository.repository_scope(pool, actor, repo)
@@ -754,7 +767,7 @@ async fn invoke_tool(
         pool, root, actor, scope, request,
       )
     }
-    "moonhub_list_branch_protection" => {
+    ListBranchProtection => {
       let scope = @repository.repository_scope(pool, actor, tool_repo(args))
       return @v1.ListResponse::{
         items: @collaboration.managed_branch_rules(pool, actor, scope).map(
@@ -762,7 +775,7 @@ async fn invoke_tool(
         ),
       }
     }
-    "moonhub_set_branch_protection" | "moonhub_remove_branch_protection" => {
+    SetBranchProtection | RemoveBranchProtection => {
       let scope = @repository.repository_scope(pool, actor, tool_repo(args))
       let branch = string_arg(args, "branch")
       return @commands.protect_branch(
@@ -775,7 +788,7 @@ async fn invoke_tool(
         decoded.protection,
       )
     }
-    "moonhub_create_repository" => {
+    CreateRepository => {
       let path = tool_repo(args)
       return @commands.create_repository(pool, root, actor, addresses, token, {
         owner: path.owner,
@@ -783,7 +796,7 @@ async fn invoke_tool(
         visibility: args.get("visibility").map(value => @json.from_json(value)),
       })
     }
-    "moonhub_list_inbox" => {
+    ListInbox => {
       let rows = @collaboration.inbox_items(
         pool,
         actor,
@@ -795,7 +808,7 @@ async fn invoke_tool(
         @collaboration.unread_notification_count(pool, actor),
       )
     }
-    "moonhub_mark_notification_read" =>
+    MarkNotificationRead =>
       return @v1.NotificationLink::{
         url: @collaboration.mark_notification_read(
           pool,
@@ -803,13 +816,13 @@ async fn invoke_tool(
           numbers["number"],
         ).url(),
       }
-    _ => ()
+    Repository(action) => action
   }
   let repo = tool_repo(args)
   let scope = @repository.repository_scope(pool, actor, repo)
   let id = if args.contains("number") { numbers["number"] } else { 0L }
-  match name {
-    "moonhub_list_merge_queue" => {
+  match action {
+    ListMergeQueue => {
       let branch = string_arg(args, "branch")
       (
         @dto.merge_queue_response(
@@ -817,7 +830,7 @@ async fn invoke_tool(
           @collaboration.merge_queue_items(pool, scope, Some(actor), branch),
         ) : &ToJson)
     }
-    "moonhub_list_merge_requests" => {
+    ListMergeRequests => {
       let status = string_arg(args, "status", fallback="open")
       let rows = @collaboration.list_merge_requests(
         pool,
@@ -827,20 +840,18 @@ async fn invoke_tool(
       )
       @dto.page(rows, @dto.mr_response)
     }
-    "moonhub_get_merge_request_checks" => {
+    GetMergeRequestChecks => {
       let (version, checks, readiness) = @collaboration.observe_merge_checks(
         pool, actor, scope, id,
       )
       @dto.merge_checks_response(version, checks, readiness)
     }
-    "moonhub_wait_merge_request_checks" | "moonhub_watch_run" =>
-      wait_for_tool(pool, token, scope, id, name, numbers)
-    "moonhub_get_merge_request"
-    | "moonhub_get_merge_request_diff"
-    | "moonhub_list_merge_discussions" => {
+    WaitMergeRequestChecks | WatchRun =>
+      wait_for_tool(pool, token, scope, id, action, numbers)
+    GetMergeRequest | GetMergeRequestDiff | ListMergeDiscussions => {
       let mr = @collaboration.require_merge_request(pool, scope, id)
-      match name {
-        "moonhub_get_merge_request_diff" => {
+      match action {
+        GetMergeRequestDiff => {
           let version = numbers.get("version").unwrap_or(mr.version)
           let revision = @collaboration.merge_revision(pool, mr, version~)
           let (reader, dir) = @repository.open_repository_read(
@@ -909,7 +920,7 @@ async fn invoke_tool(
               content: @v1.PatchContent::{ patch, },
             } : &ToJson)
         }
-        "moonhub_list_merge_discussions" => {
+        ListMergeDiscussions => {
           let page = numbers.get("page").unwrap_or(1L)
           if args.get("discussion") is Some(_) {
             let discussion = @collaboration.merge_discussion(
@@ -943,7 +954,7 @@ async fn invoke_tool(
         }
       }
     }
-    "moonhub_list_issues" => {
+    ListIssues => {
       let status = string_arg(args, "status", fallback="open")
       let assigned = args.get("assigned") == Some(Json("me"))
       let rows = @collaboration.list_issues(
@@ -957,7 +968,7 @@ async fn invoke_tool(
       )
       @dto.page(rows, @dto.issue_response)
     }
-    "moonhub_get_issue" => {
+    GetIssue => {
       let issue = @collaboration.require_issue(pool, scope, id)
       let rows = @collaboration.list_issue_activity(
         pool,
@@ -966,25 +977,22 @@ async fn invoke_tool(
       )
       @dto.issue_detail(issue, rows)
     }
-    "moonhub_create_issue" =>
+    CreateIssue =>
       @dto.issue_response(
         @commands.create_issue(pool, root, scope, actor, @commands.decode(args)),
       )
-    "moonhub_edit_issue"
-    | "moonhub_comment_issue"
-    | "moonhub_close_issue"
-    | "moonhub_reopen_issue" => {
-      let op : @commands.IssueAction = match name {
-        "moonhub_edit_issue" => Edit(@commands.decode(args))
-        "moonhub_comment_issue" => Comment(@commands.decode(args))
-        "moonhub_close_issue" => Close(@commands.decode(args))
+    EditIssue | CommentIssue | CloseIssue | ReopenIssue => {
+      let op : @commands.IssueAction = match action {
+        EditIssue => Edit(@commands.decode(args))
+        CommentIssue => Comment(@commands.decode(args))
+        CloseIssue => Close(@commands.decode(args))
         _ => Reopen(@commands.decode(args))
       }
       @dto.issue_response(
         @commands.change_issue(pool, root, scope, actor, id, op),
       )
     }
-    "moonhub_create_merge_request" =>
+    CreateMergeRequest =>
       @dto.mr_response(
         @commands.create_mr(
           pool,
@@ -995,17 +1003,17 @@ async fn invoke_tool(
           @commands.decode(args),
         ),
       )
-    "moonhub_comment_merge_request"
-    | "moonhub_edit_merge_request"
-    | "moonhub_reply_merge_discussion"
-    | "moonhub_resolve_merge_discussion"
-    | "moonhub_reopen_merge_discussion"
-    | "moonhub_approve_merge_checks"
-    | "moonhub_merge_merge_request"
-    | "moonhub_jump_merge_queue"
-    | "moonhub_remove_merge_queue_entry" => {
-      let op : @commands.MergeAction = match name {
-        "moonhub_comment_merge_request" =>
+    CommentMergeRequest
+    | EditMergeRequest
+    | ReplyMergeDiscussion
+    | ResolveMergeDiscussion
+    | ReopenMergeDiscussion
+    | ApproveMergeChecks
+    | MergeMergeRequest
+    | JumpMergeQueue
+    | RemoveMergeQueueEntry => {
+      let op : @commands.MergeAction = match action {
+        CommentMergeRequest =>
           if args
             .keys()
             .any(key => {
@@ -1015,15 +1023,14 @@ async fn invoke_tool(
           } else {
             Comment(@commands.decode(args))
           }
-        "moonhub_edit_merge_request" => Edit(@commands.decode(args))
-        "moonhub_reply_merge_discussion" => Reply(@commands.decode(args))
-        "moonhub_resolve_merge_discussion" => Resolve(@commands.decode(args))
-        "moonhub_reopen_merge_discussion" =>
-          ReopenDiscussion(@commands.decode(args))
-        "moonhub_approve_merge_checks" => ApproveChecks(@commands.decode(args))
-        "moonhub_merge_merge_request" => Merge(@commands.decode(args))
-        "moonhub_jump_merge_queue" => Jump(@commands.decode(args))
-        "moonhub_remove_merge_queue_entry" => Dequeue(@commands.decode(args))
+        EditMergeRequest => Edit(@commands.decode(args))
+        ReplyMergeDiscussion => Reply(@commands.decode(args))
+        ResolveMergeDiscussion => Resolve(@commands.decode(args))
+        ReopenMergeDiscussion => ReopenDiscussion(@commands.decode(args))
+        ApproveMergeChecks => ApproveChecks(@commands.decode(args))
+        MergeMergeRequest => Merge(@commands.decode(args))
+        JumpMergeQueue => Jump(@commands.decode(args))
+        RemoveMergeQueueEntry => Dequeue(@commands.decode(args))
         _ => raise @domain.BadRequest(message="unsupported MR action")
       }
       let (discussion, reply_id) = match
@@ -1041,25 +1048,15 @@ async fn invoke_tool(
         state_version: @v1.DiscussionStateVersion::new(discussion.state_version),
       }
     }
-    "moonhub_list_variables" =>
+    ListVariables =>
       @v1.ListResponse::{
         items: @runtime.list_variables(pool, actor, repo).map(
           @dto.variable_response,
         ),
       }
-    "moonhub_set_variable" => {
-      let name = string_arg(args, "name").to_upper()
-      let variable = @runtime.save_variable(
-        pool,
-        actor,
-        repo,
-        name,
-        string_arg(args, "value"),
-        numbers["version"],
-      )
-      @dto.variable_response(variable)
-    }
-    "moonhub_delete_variable" => {
+    SetVariable(operation) =>
+      (operation.handle)(pool, actor, repo, (operation.decode)(decoded))
+    DeleteVariable => {
       @runtime.delete_variable(
         pool,
         actor,
@@ -1069,7 +1066,7 @@ async fn invoke_tool(
       )
       @v1.Acknowledgement::{ ok: true, }
     }
-    "moonhub_list_runs" =>
+    ListRuns =>
       @dto.page(
         @runtime.list_runs(
           pool,
@@ -1079,12 +1076,12 @@ async fn invoke_tool(
         ),
         @dto.run_response,
       )
-    "moonhub_get_run" =>
+    GetRun =>
       @v1.CompactRunDetail::{
         run: @dto.compact_run(@runtime.get_run(pool, actor, repo, id)),
         jobs: @runtime.list_jobs(pool, actor, repo, id).map(@dto.job_response),
       }
-    "moonhub_get_run_logs" =>
+    GetRunLogs =>
       coordinator.read_log_page(
         actor,
         repo,
@@ -1092,7 +1089,7 @@ async fn invoke_tool(
         numbers["attempt"],
         after=numbers.get("after").unwrap_or(0L),
       )
-    "moonhub_create_run" =>
+    CreateRun =>
       @dto.run_response(
         @pipeline.create_run(
           pool,
@@ -1105,12 +1102,11 @@ async fn invoke_tool(
           inputs=decoded.inputs,
         ),
       )
-    "moonhub_rerun_run" =>
+    RerunRun =>
       @dto.run_response(@pipeline.rerun_run(pool, root, actor, repo, id))
-    "moonhub_cancel_run" => {
+    CancelRun => {
       coordinator.cancel_run(actor, repo, id)
       @dto.run_response(@runtime.get_run(pool, actor, repo, id))
     }
-    _ => raise @domain.BadRequest(message="Unsupported tool")
   }
 }

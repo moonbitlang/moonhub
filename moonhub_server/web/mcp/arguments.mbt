@@ -418,7 +418,7 @@ fn Tool::decode(self : Tool, fields : Map[String, Json]) -> Arguments raise {
       raise @domain.BadRequest(message="Missing argument: " + spec.name)
     }
   }
-  if self.name == "moonhub_set_branch_protection" {
+  if self.call is SetBranchProtection {
     args.protection = Some(@commands.decode(fields))
   }
   args

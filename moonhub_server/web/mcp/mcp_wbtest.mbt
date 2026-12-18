@@ -108,7 +108,7 @@ async fn mcp_tool(
   )
   if result.1 is { "result": { "structuredContent": data, .. }, .. } {
     for tool in tool_catalog() {
-      if tool.name == name &&
+      if tool.call.name() == name &&
         !conforms(ToJson::to_json(tool.output_schema()), data) {
         fail("output schema mismatch for " + name)
       }

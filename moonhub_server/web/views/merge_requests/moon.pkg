@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_diff_protocol" @diff_protocol,
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_domain" @domain,
@@ -13,7 +14,6 @@ import {
 }
 
 import {
-  "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_server/pipeline",
   "hackwaly/moonhub_server/web/testkit" @web_testkit,

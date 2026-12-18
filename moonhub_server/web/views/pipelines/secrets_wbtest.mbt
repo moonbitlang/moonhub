@@ -59,6 +59,18 @@ async test "repository secret pages protect forms preserve metadata and never ec
     assert_eq(status.code, 400)
     assert_true(!failed.contains("rejected-private-value"))
     assert_true(failed.contains("value=\"master\""))
+    let (conflict, latest) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base + "/TOKEN",
+      "value=discarded-private-value&branch=master&workflow=.github%2Fworkflows%2Fdiscarded.yml&version=0&csrf_token=" +
+      csrf,
+      alice,
+    )
+    assert_eq(conflict.code, 409)
+    assert_eq(conflict.headers.get("cache-control"), Some("no-store"))
+    assert_true(latest.contains("publish.yml"))
+    assert_false(latest.contains("discarded"))
+    assert_false(latest.contains("page-private-value"))
     let (_, deletion) = @web_testkit.http_get_path_with_cookie(
       port,
       base + "/TOKEN/delete",

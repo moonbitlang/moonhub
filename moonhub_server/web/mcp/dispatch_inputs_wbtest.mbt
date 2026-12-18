@@ -2,7 +2,7 @@
 test "MCP dispatch schema allows only a bounded scalar input object" {
   let tool = tool_catalog()
     .iter()
-    .find_first(tool => tool.name == "moonhub_create_run")
+    .find_first(tool => tool.call.name() == "moonhub_create_run")
     .unwrap()
   assert_true(
     ToJson::to_json(tool.definition())
