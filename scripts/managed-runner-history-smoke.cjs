@@ -44,7 +44,7 @@ if (${JSON.stringify(mode)} === 'cleanup') {
   if (args[0] === 'ps' && args.at(-1).startsWith('name=^moonhub-pipeline-environment-') && fs.existsSync(${JSON.stringify(failedProbe)})) process.exit(1);
 }
 if (args[0] === 'volume' && args[1] === 'create') console.log(args.at(-1));
-if (args.includes('--probe-environment')) console.log(JSON.stringify({environment_protocol:1,
+if (args.includes('--probe-environment')) console.log(JSON.stringify({assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'],environment_protocol:1,
   architecture:'x64', os_release:'ID=debian\\nVERSION_ID=12'}));
 else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify({reported:true,conclusion:'success',steps:[]}));}
 `, {mode:0o755});
@@ -93,12 +93,11 @@ else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify(
           if (selected) historyClaimed = true;
         }
         const now = Date.now();
-        result = {version:1, assignment:selected ? {version:13, attempt_id:selected.id,
+        result = {version:1, assignment:selected ? {version:20, attempt_id:selected.id,
           run_id:'1', job_id:selected.id, repository:'alice/demo', commit_sha:'a'.repeat(40),
           lease_until_ms:String(now + 60000), server_time_ms:String(now), state:'leased',
-          environment:selected.environment, job:{id:'build', name:'Build', runs_on:['self-hosted','linux'],
-            timeout_minutes:1, steps:[{id:'check', name:'Check', run:'true', shell:'bash',
-              working_directory:'.', env:{}, timeout_minutes:0}]}} : null};
+          environment:selected.environment, job:{ api_permissions:0,id_token_write:false,contents_read:true,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false, id:'build', name:'Build', runs_on:['self-hosted','linux'],
+            timeout_minutes:1, steps:[{id:'check', name:'Check', kind:['Run',{run:'true',shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{}, env:{}, timeout_minutes:0}]}} : null};
       } else throw Error('Unexpected worker route');
       res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(result));
     } catch (error) {failure = error; res.writeHead(500); res.end('{}');}

@@ -70,6 +70,11 @@ async test "runner LFS transfer reads only pinned repository objects" {
     let assignment = coordinator
       .claim(provider_token, {
         version: 1,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: @identity.random_hex(16),
         attempt_token,
         runner_os: None,

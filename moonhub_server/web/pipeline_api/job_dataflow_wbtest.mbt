@@ -148,6 +148,11 @@ async test "real runner carries version outputs through conditional matrix build
                 environments: None,
                 version: 1,
                 runner_os: None,
+                assignment_version: 20,
+                capabilities: [
+                  "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+                  "secrets", "reports", "containers",
+                ],
                 request_id: @identity.random_hex(16),
                 attempt_token: token,
               })
@@ -172,6 +177,11 @@ async test "real runner carries version outputs through conditional matrix build
             environments: None,
             version: 1,
             runner_os: None,
+            assignment_version: 20,
+            capabilities: [
+              "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+              "secrets", "reports", "containers",
+            ],
             request_id: @identity.random_hex(16),
             attempt_token: @identity.random_hex(32),
           })
@@ -237,6 +247,11 @@ async test "real runner terminates a job after the shared output budget rejects 
             environments: None,
             version: 1,
             runner_os: None,
+            assignment_version: 20,
+            capabilities: [
+              "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+              "secrets", "reports", "containers",
+            ],
             request_id: @identity.random_hex(16),
             attempt_token: token,
           })

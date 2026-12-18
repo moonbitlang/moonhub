@@ -50,7 +50,7 @@ let provider_job_candidates : String =
   $|WHERE j.status = 'queued' AND r.status IN ('queued', 'running') AND r.cancel_requested = 0 AND repo.ready = 1
   $|AND (NOT EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=j.id) OR EXISTS (SELECT 1 FROM pipeline_deployment_admission d WHERE d.job_id=j.id))
   $|AND (j.requires_containers=0 OR (provider.mode='asg' AND json_extract(provider.config_json,'$.execution_mode')='linux-ci'))
-  $|AND r.definition_version IN (1, 2, 3, 4, 5, 6, 7, 8, ?)
+  $|AND r.definition_version = ?
   $|AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_slot s WHERE s.run_id=r.id AND (s.job_id IS NULL OR s.job_id=j.id) AND s.admitted=0)
   $|AND (j.matrix_group='' OR (SELECT COUNT(*) FROM pipeline_job siblings WHERE siblings.run_id=j.run_id AND siblings.matrix_group=j.matrix_group AND siblings.status IN ('leased','running')) < j.max_parallel)
   $|AND \{merge_check_execution_allowed}
@@ -132,9 +132,8 @@ pub async fn Coordinator::authenticate_attempt(
 
 ///|
 fn attempt_job(row : @database.DbRow) -> @workflow.Job raise {
-  guard [1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, @workflow.format_version.to_int64()].contains(
-    row.get_name("definition_version"),
-  ) else {
+  guard (row.get_name("definition_version") : Int64) ==
+    @workflow.format_version.to_int64() else {
     raise InvalidRecord
   }
   if (row.get_name("job_definition_json") : String?) is Some(text) {
@@ -408,6 +407,11 @@ pub async fn Coordinator::claim(
   request : @protocol.ClaimRequest,
 ) -> @protocol.Assignment? {
   check_version(request.version)
+  guard request.valid_capabilities() else {
+    raise @domain.BadRequest(
+      message="Unsupported assignment version or capabilities.",
+    )
+  }
   check_token(request.attempt_token)
   let prepared = request.environments.unwrap_or([])
   guard prepared.length() <= 9 &&
@@ -580,23 +584,36 @@ pub async fn Coordinator::claim(
             .get_name("active")
           guard active < limit else { return None }
         }
-        let job = tx.query_opt(
-          (
-            $|\{provider_job_candidates}
-            $|AND EXISTS (
-            $|  \{provider_job_route_select}
-            $|  AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))
-            $|  LIMIT 1 OFFSET 0
-            $|)
-            $|ORDER BY j.id LIMIT 1
-          ),
-          params=[
-            provider_id,
-            @workflow.format_version.to_int64(),
-            ToJson::to_json(prepared).stringify(),
-          ],
-        )
-        guard job is Some(job) else { return None }
+        let job = for cursor = 0L {
+          let candidate = tx.query_opt(
+            (
+              $|SELECT queued.id,queued.run_id,j.job_key,r.definition_version,r.definition_json,expanded.definition_json AS job_definition_json
+              $|FROM (
+              $|  \{provider_job_candidates}
+              $|  AND EXISTS (
+              $|    \{provider_job_route_select}
+              $|    AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)))
+              $|    LIMIT 1 OFFSET 0
+              $|  )
+              $|  AND j.id > ? ORDER BY j.id LIMIT 1
+              $|) queued
+              $|JOIN pipeline_job j ON j.id=queued.id
+              $|JOIN pipeline_run r ON r.id=queued.run_id
+              $|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
+            ),
+            params=[
+              provider_id,
+              @workflow.format_version.to_int64(),
+              ToJson::to_json(prepared).stringify(),
+              cursor,
+            ],
+          )
+          guard candidate is Some(candidate) else { return None }
+          if supports_job(request, attempt_job(candidate)) {
+            break candidate
+          }
+          continue candidate.get_name("id")
+        }
         let job_id : Int64 = job.get_name("id")
         let run_id : Int64 = job.get_name("run_id")
         let selected = tx.query_one(
@@ -655,8 +672,10 @@ pub async fn Coordinator::claim(
       let owner : String = row.get_name("owner_name")
       let name : String = row.get_name("repo_name")
       let job = attempt_job(row)
-      let reports = job.reports &&
-        (row.get_name("definition_version") : Int64) >= 9L
+      guard supports_job(request, job) else {
+        raise Conflict("Claim capabilities no longer cover the leased job.")
+      }
+      let reports = job.reports
       let captured = tx.query_one(
         "SELECT COALESCE(r.public_run_id,r.id) AS public_id,r.run_attempt,r.workflow_run_number,r.source_branch,r.workflow_name,r.context_json,(SELECT name_key FROM \"user\" WHERE id=r.requested_by_user_id) AS actor_name,m.number AS mr_number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id = ?",
         params=[(row.get_name("run_id") : Int64)],
@@ -709,11 +728,7 @@ pub async fn Coordinator::claim(
         } else {
           None
         },
-        dependency_access: if reports {
-          Some(job.source_access.to_string())
-        } else {
-          None
-        },
+        dependency_access: Some(job.source_access.to_string()),
         container_plan: job.containers,
         extensions: Map([]),
         event_name: saved.map(c => c.event_name),
@@ -749,48 +764,7 @@ pub async fn Coordinator::claim(
       })
       Some({
         environment,
-        version: if reports {
-          @protocol.report_assignment_version
-        } else if job.api_permissions.land(24) != 0 {
-          @protocol.job_api_assignment_version
-        } else if job.source_access {
-          @protocol.source_assignment_version
-        } else if job.containers is Some(_) {
-          @protocol.container_assignment_version
-        } else if run_attempt > 1L {
-          @protocol.run_attempt_assignment_version
-        } else if job.compatibility_runtime {
-          @protocol.compatibility_assignment_version
-        } else if environment is Some(_) {
-          @protocol.profile_assignment_version
-        } else if api_permissions != 0 {
-          @protocol.release_assignment_version
-        } else if job.runs_on.contains("windows-2025") {
-          @protocol.environment_assignment_version
-        } else if (row.get_name("definition_version") : Int64) >= 7L &&
-          job.id_token_write {
-          @protocol.oidc_assignment_version
-        } else if (row.get_name("definition_version") : Int64) >= 6L {
-          @protocol.variable_assignment_version
-        } else if (row.get_name("definition_version") : Int64) >= 5L {
-          @protocol.dispatch_assignment_version
-        } else if (row.get_name("definition_version") : Int64) >= 4L {
-          @protocol.dataflow_assignment_version
-        } else if (row.get_name("definition_version") : Int64) >= 3L {
-          @protocol.scheduling_assignment_version
-        } else if (row.get_name("definition_version") : Int64) >= 2L {
-          @protocol.remote_assignment_version
-        } else if job.steps.any(step => !step.secret_env.is_empty()) {
-          @protocol.secret_assignment_version
-        } else if job.steps.any(step => {
-            step.uses == Some("moonhub/setup-moonbit@v1")
-          }) {
-          @protocol.toolchain_assignment_version
-        } else if job.steps.any(step => step.uses is Some(_)) {
-          @protocol.action_assignment_version
-        } else {
-          @protocol.version
-        },
+        version: @protocol.assignment_version,
         attempt_id: (row.get_name("id") : Int64).to_string(),
         run_id: (row.get_name("run_id") : Int64).to_string(),
         job_id: (row.get_name("job_id") : Int64).to_string(),
@@ -800,6 +774,8 @@ pub async fn Coordinator::claim(
         server_time_ms: now.to_string(),
         state: row.get_name("status"),
         job: {
+          actions_runtime: true,
+          reports,
           variables,
           dispatch_inputs,
           event,
@@ -834,14 +810,8 @@ pub async fn Coordinator::claim(
           steps: job.steps.map(step => {
             id: step.id,
             name: step.name,
-            run: step.run,
-            uses: step.uses.unwrap_or(""),
-            moonbit_version: step.moonbit_version.unwrap_or(""),
-            remote: step.remote,
-            inputs: step.inputs,
+            kind: step.kind,
             templates: step.templates,
-            shell: step.shell.unwrap_or(""),
-            working_directory: step.working_directory,
             env: step.env,
             env_overrides: step.env_overrides,
             secret_env: step.secret_env,
@@ -1052,4 +1022,19 @@ pub fn Coordinator::start_lease_worker(
       @async.sleep(2000)
     }
   })
+}
+
+///|
+fn supports_job(request : @protocol.ClaimRequest, job : @workflow.Job) -> Bool {
+  job
+  .permissions()
+  .supported_by(
+    request.capabilities,
+    actions=true,
+    moonbit=job.steps.any(step => step.kind is SetupMoonBit(_)),
+    secrets=job.steps.any(step => !step.secret_env.is_empty()),
+    dependencies=job.source_access,
+    containers=job.containers is Some(_),
+    reports=job.reports,
+  )
 }

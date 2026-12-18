@@ -80,7 +80,7 @@ async function api(route, token, fields) {
 
 async function executeCheck(expected, expectedWorkflow, setup = false) {
   const token = randomBytes(32).toString('hex');
-  const { assignment } = await api('/claims', provider, { request_id: randomBytes(16).toString('hex'), attempt_token: token });
+  const { assignment } = await api('/claims', provider, { assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: token });
   assert.ok(assignment, 'no queued check');
   const directory = path.join(temp, 'attempt-' + assignment.attempt_id);
   fs.mkdirSync(directory);
@@ -103,8 +103,8 @@ async function executeCheck(expected, expectedWorkflow, setup = false) {
   const report = JSON.parse(stdout.trim());
   assert.equal(report.reported, true, stdout);
   assert.equal(report.conclusion, expected, stdout);
-  assert.equal(assignment.version, 19);
-  assert.equal(assignment.job.steps[0].uses, 'actions/checkout@v4');
+  assert.equal(assignment.version, 20);
+  assert.deepEqual(assignment.job.steps[0].kind[1].reference, { kind: 'github', repository: 'actions/checkout', path: null, revision: 'v4' });
   assert.equal(report.steps[0].state, 'success');
   const run = query('SELECT * FROM pipeline_run WHERE id = ?', Number(assignment.run_id))[0];
   const context = JSON.parse(run.context_json);
@@ -116,15 +116,14 @@ async function executeCheck(expected, expectedWorkflow, setup = false) {
   assert.equal(run.workflow_source, expectedWorkflow);
   assert.equal(assignment.commit_sha, run.commit_sha);
   const plan = JSON.parse(run.definition_json);
-  assert.deepEqual(assignment.job.steps.map(step => step.uses || step.run),
-    plan.jobs[0].steps.map(step => step.uses || step.run));
+  assert.deepEqual(assignment.job.steps.map(step => step.kind),
+    plan.jobs[0].steps.map(step => step.kind));
   const step = assignment.job.steps.at(-1);
   assert.equal(step.env.TESTED_SHA, context.sha);
   assert.equal(step.env.SOURCE_BRANCH, context.head_ref);
   const logs = query('SELECT step_id, content AS text FROM pipeline_log_chunk WHERE attempt_id = ? ORDER BY sequence', Number(assignment.attempt_id));
   if (setup) {
-    assert.equal(assignment.job.steps[1].uses, 'moonhub/setup-moonbit@v1');
-    assert.equal(assignment.job.steps[1].moonbit_version, moonbitVersion);
+    assert.deepEqual(assignment.job.steps[1].kind, ['SetupMoonBit', moonbitVersion]);
     assert.equal(report.steps[1].state, 'success');
     assert.ok(logs.some(log => log.step_id === 'setup' && log.text.includes('Installing MoonBit ' + moonbitVersion)));
     assert.ok(logs.some(log => log.step_id === 'check' && log.text.includes('verified-candidate-toolchain')));

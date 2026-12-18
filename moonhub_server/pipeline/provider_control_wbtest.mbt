@@ -206,6 +206,11 @@ async test "worker identities share grants but claim independently and drain ato
       environments: None,
       version: 1,
       runner_os: None,
+      assignment_version: 20,
+      capabilities: [
+        "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+        "secrets", "reports", "containers",
+      ],
       request_id: "1".repeat(32),
       attempt_token: "e".repeat(64),
     }
@@ -256,6 +261,11 @@ async test "worker identities share grants but claim independently and drain ato
       .claim("d".repeat(64), {
         ..claim,
         runner_os: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "2".repeat(32),
         attempt_token: "f".repeat(64),
       })
@@ -287,6 +297,11 @@ async test "worker identities share grants but claim independently and drain ato
       c.runtime.claim("c".repeat(64), {
         ..claim,
         runner_os: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "3".repeat(32),
         attempt_token: "1".repeat(64),
       })

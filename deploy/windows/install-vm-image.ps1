@@ -32,5 +32,8 @@ Copy-Item 'C:/Windows/System32/tar.exe' 'C:/moonhub/bin/tar.exe'
 if (!$BuildToolsInstalled) {
   & 'C:/moonhub/install-build-tools.ps1'
 }
-& 'C:/moonhub/bin/moonhub-runner.exe' execute --probe-environment
-if ($LASTEXITCODE -ne 0) { throw 'The staged Windows runner could not start' }
+$Probe = & 'C:/moonhub/bin/moonhub-runner.exe' execute --probe-environment | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $Probe.assignment_version -ne 20) { throw 'The staged Windows runner lacks V20 support' }
+foreach ($Capability in @('scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports')) {
+  if ($Probe.capabilities -notcontains $Capability) { throw "Missing runner capability $Capability" }
+}

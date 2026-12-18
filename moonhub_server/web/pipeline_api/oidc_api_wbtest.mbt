@@ -209,6 +209,11 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
                 environments: None,
                 version: 1,
                 runner_os: None,
+                assignment_version: 20,
+                capabilities: [
+                  "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+                  "secrets", "reports", "containers",
+                ],
                 request_id: @identity.random_hex(16),
                 attempt_token: token,
               })

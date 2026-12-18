@@ -157,18 +157,12 @@ pub struct Schedule {
 }
 pub fn Schedule::matches(Self, Int64, @time.Zone) -> Bool raise
 
-#derive(@debug.Debug, @json.ToJson)
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub struct Step {
   id : String
   name : String
-  run : String
-  uses : String?
-  moonbit_version : String?
-  remote : Bool
-  inputs : Map[String, String]
+  kind : @protocol.StepKind
   templates : Map[String, String]
-  shell : String?
-  working_directory : String
   env : Map[String, String]
   env_overrides : Array[String]
   secret_env : Map[String, String]
@@ -177,7 +171,6 @@ pub struct Step {
 pub fn Step::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Step::to_json(Self) -> @json.Json
 pub fn Step::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for Step
 
 pub struct Triggers {
   schedules : Array[Schedule]

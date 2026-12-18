@@ -16,7 +16,7 @@ async function main() {
   const release=Object.fromEntries(probe.os_release.split('\n').filter(line=>line.includes('=')).map(line=>{
     const index=line.indexOf('=');return [line.slice(0,index),line.slice(index+1).replace(/^"|"$/g,'')];
   }));
-  assert.equal(probe.environment_protocol,1);assert.equal(probe.architecture,'x64');
+  assert.equal(probe.environment_protocol,1);assert.equal(probe.assignment_version,20);assert.ok(probe.capabilities.includes("containers"));assert.equal(probe.architecture,'x64');
   assert.equal(`${release.ID}-${release.VERSION_ID}`,selector);
   let execution='',conclusion='',sequence=0n,steps=0,source=false;
   const logs=[];

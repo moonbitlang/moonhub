@@ -548,7 +548,7 @@ export async function execute(config, state = {}, adapters = {}) {
     }
     for (const key of Object.keys(step.secret_env || {})) {
       if (!own(process.env, key)) throw new Error('Action secret was not delivered');
-      const input = step.remote && Object.keys(step.inputs || {}).some(name => `INPUT_${name.toUpperCase()}` === key);
+      const input = typeof step.uses === "string" && Object.keys(step.inputs || {}).some(name => `INPUT_${name.toUpperCase()}` === key);
       if (input || !inheritedExport(key)) supplied[key] = process.env[key];
       if (process.env[key] && !runtime.state.masks.includes(process.env[key])) runtime.state.masks.push(process.env[key]);
     }
@@ -562,7 +562,7 @@ export async function execute(config, state = {}, adapters = {}) {
       if (own(step.secret_env || {}, key)) inputs[name] = supplied[key];
     }
     tolerate = templates['continue-on-error'] === undefined ? false : truthy(await evaluate(templates['continue-on-error'], context));
-    result = step.remote ? await runtime.action(step.uses, inputs, supplied) :
+    result = typeof step.uses === "string" ? await runtime.action(step.uses, inputs, supplied) :
       await runtime.script(templates.run === undefined ? step.run : await interpolate(templates.run, context), step.shell, step.working_directory, supplied);
   } catch (error) {
     runtime.error(error);
@@ -592,10 +592,38 @@ export async function resolveJobOutputs(templates, context, masks = []) {
   return outputs;
 }
 
+export function decodeNodePhase(phase) {
+  if (phase === 'Post') return { phase: 'post' };
+  if (!Array.isArray(phase) || phase.length !== 3) throw new Error('Invalid Node phase');
+  const [kind, common, payload] = phase;
+  if (!common?.id || typeof common.id !== 'string' || !payload ||
+      ['run', 'uses', 'inputs', 'shell', 'working_directory'].some(key => own(common, key)))
+    throw new Error('Invalid Node step');
+  if (kind === 'Run' && typeof payload.run === 'string' && payload.run.trim() &&
+      typeof payload.shell === 'string' && typeof payload.working_directory === 'string' &&
+      !own(payload, 'reference')) {
+    return { phase: 'run', step: { ...common, run: payload.run, shell: payload.shell, working_directory: payload.working_directory } };
+  }
+  if (kind !== 'Action' || own(payload, 'run') || !payload.inputs ||
+      typeof payload.inputs !== 'object' || Array.isArray(payload.inputs))
+    throw new Error('Invalid action phase');
+  const ref = payload.reference;
+  let uses;
+  if (ref?.kind === 'local' && typeof ref.path === 'string') uses = './' + ref.path;
+  else if (ref?.kind === 'docker' && typeof ref.image === 'string') uses = 'docker://' + ref.image;
+  else if (ref?.kind === 'github' && typeof ref.repository === 'string' && typeof ref.revision === 'string' &&
+           (ref.path === null || typeof ref.path === 'string'))
+    uses = ref.repository + (ref.path === null ? '' : '/' + ref.path) + '@' + ref.revision;
+  else throw new Error('Invalid action reference');
+  return { phase: 'action', step: { ...common, uses, inputs: payload.inputs } };
+}
+
 async function main() {
   const filename = process.argv[2], stateFile = process.argv[3];
   if (!filename || !stateFile) throw new Error('Action runtime requires a plan and state path');
   const config = JSON.parse(await readBounded(filename, 2097152));
+  if (own(config, 'step')) throw new Error('Unexpected step outside Node phase');
+  Object.assign(config, decodeNodePhase(config.phase));
   const key = process.env.MOONHUB_ACTION_STATE_KEY;
   delete process.env.MOONHUB_ACTION_STATE_KEY;
   let state = {};

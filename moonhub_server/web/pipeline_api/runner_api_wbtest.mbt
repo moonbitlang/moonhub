@@ -31,6 +31,11 @@ async test "production runner mount uses bearer auth never browser sessions and 
       environments: None,
       version: 1,
       runner_os: None,
+      assignment_version: 20,
+      capabilities: [
+        "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+        "secrets", "reports", "containers",
+      ],
       request_id: @identity.random_hex(16),
       attempt_token,
     }
@@ -219,6 +224,11 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         environments: None,
         version: 1,
         runner_os: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: @identity.random_hex(16),
         attempt_token,
       }
@@ -233,7 +243,9 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         Object(fields) => @json.from_json(fields.get("assignment").unwrap())
         _ => fail("missing assignment")
       }
-      assert_eq(assignment.job.steps[0].shell, "")
+      assert_true(
+        assignment.job.steps[0].kind is Run(script) && script.shell == "",
+      )
       assert_eq(assignment.job.steps[0].timeout_minutes, 0)
       let base = "/attempts/\{assignment.attempt_id}"
       assert_eq(@protocol.parse_decimal(assignment.run_id).unwrap(), run.id)

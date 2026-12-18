@@ -12,7 +12,7 @@ async test "post status follows process exit even when the action result disagre
         (
           #|const fs = require('fs');
           #|const config = JSON.parse(fs.readFileSync(process.argv[2]));
-          #|const post = config.phase === 'post';
+          #|const post = config.phase === 'Post';
           $|fs.writeFileSync(config.result_file, JSON.stringify({conclusion:post ? '\{conclusion}' : 'success',outputs:{}}));
           $|process.exitCode = post ? \{status} : 0;
         ),
@@ -24,8 +24,8 @@ async test "post status follows process exit even when the action result disagre
       let result = execute_assignment(
         validate_assignment(
           {
-            ..test_assignment([test_step("action", "true")]),
-            version: @protocol.dataflow_assignment_version,
+            ..action_assignment([test_step("action", "true")]),
+            version: @protocol.assignment_version,
           },
           test_options(launcher, workspace),
         ),
@@ -50,12 +50,12 @@ async test "failed action publishes its report before post" {
     let result = execute_assignment(
       validate_assignment(
         {
-          ..test_assignment([
+          ..action_assignment([
             test_step(
               "build", "echo failed >> \"$GITHUB_STEP_SUMMARY\"; exit 1",
             ),
           ]),
-          version: @protocol.report_assignment_version,
+          version: @protocol.assignment_version,
         },
         test_options(launcher, workspace),
       ),

@@ -25,15 +25,18 @@ pub suberror InvalidAction {
 }
 
 // Types and methods
-#derive(Eq)
+#derive(Eq, @debug.Debug)
 pub struct ActionPath(String)
 
-#derive(Eq)
+#derive(Eq, @debug.Debug)
 pub enum ActionReference {
   GitHub(RepositoryPath, ActionPath?, GitRevision)
   Local(ActionPath)
   Docker(ContainerImage)
 }
+pub fn ActionReference::render(Self) -> String
+pub impl @json.FromJson for ActionReference
+pub impl @json.ToJson for ActionReference
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Container {
@@ -43,7 +46,7 @@ pub(all) struct Container {
   options : Array[String]
 }
 
-#derive(Eq)
+#derive(Eq, @debug.Debug)
 pub struct ContainerImage(String)
 
 #derive(@debug.Debug, @json.ToJson)
@@ -53,10 +56,10 @@ pub(all) struct ContainerPlan {
 }
 pub impl @json.FromJson for ContainerPlan
 
-#derive(Eq)
+#derive(Eq, @debug.Debug)
 pub struct GitRevision(String)
 
-#derive(Eq)
+#derive(Eq, @debug.Debug)
 pub struct RepositoryPath(String)
 
 // Type aliases

@@ -90,7 +90,11 @@ pub fn expand_dynamic_matrix(
     steps: child.steps.mapi((index, step) => {
       ..step,
       env: job.steps[index].env,
-      inputs: job.steps[index].inputs,
+      kind: match (step.kind, job.steps[index].kind) {
+        (Action(action), Action(saved)) =>
+          Action({ ..action, inputs: saved.inputs, })
+        (other, _) => other
+      },
     }),
   })
   guard jobs.fold(init=0, (bytes, job) => {

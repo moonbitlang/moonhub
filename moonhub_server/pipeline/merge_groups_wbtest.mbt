@@ -214,7 +214,7 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       assigned_context.event.unwrap().get("merge_group"),
     )
     assert_eq(assignment.job.context.dispatch_context, Some("true"))
-    assert_eq(assignment.version, @protocol.report_assignment_version)
+    assert_eq(assignment.version, @protocol.assignment_version)
     assert_eq(assignment.job.context.reference, Some(event_ref))
     assert_eq(
       assignment.job.event.get("ref"),

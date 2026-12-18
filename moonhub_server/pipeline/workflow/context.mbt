@@ -70,8 +70,10 @@ pub fn resolve_context(
     let steps = job.steps.map(step => {
       let env : Map[String, String] = Map([])
       let values = step.env.copy()
-      for name, value in step.inputs {
-        values["input:" + name] = value
+      if step.kind is Action(action) {
+        for name, value in action.inputs {
+          values["input:" + name] = value
+        }
       }
       let inputs : Map[String, String] = Map([])
       for name, value in values {
@@ -120,7 +122,14 @@ pub fn resolve_context(
           env[name] = resolved
         }
       }
-      { ..step, env, inputs, }
+      {
+        ..step,
+        env,
+        kind: match step.kind {
+          Action(action) => Action({ ..action, inputs, })
+          other => other
+        },
+      }
     })
     {
       ..job,

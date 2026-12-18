@@ -141,6 +141,11 @@ async test "release and manual workflow choices coexist and the release run snap
       .claim(provider, {
         environments: None,
         version: 1,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "a".repeat(32),
         attempt_token: attempt,
         runner_os: None,

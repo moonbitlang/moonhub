@@ -54,7 +54,7 @@ async test "dispatch captures typed inputs for scheduler assignment and immutabl
         "release-stable-refs/heads/pipeline",
       )
       let first = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      assert_eq(first.version, @protocol.report_assignment_version)
+      assert_eq(first.version, @protocol.assignment_version)
       assert_eq(first.job.id, "prepare")
       assert_eq(
         ToJson::to_json(first.job.dispatch_inputs),
@@ -232,7 +232,7 @@ async test "version four reruns retain absent event semantics while upgrading ru
     assert_eq((scheduled.get_name("group_key") : String), "legacy--true")
     let c = merge_check_provider(pool)
     let (a, token) = claim_dag_attempt(c, provider_secret)
-    assert_eq(a.version, @protocol.dataflow_assignment_version)
+    assert_eq(a.version, @protocol.assignment_version)
     assert_true(a.job.dispatch_inputs.is_empty())
     assert_true(a.job.event.is_empty())
     ignore(complete_output_job(c, a, token, Map([])))
@@ -240,7 +240,7 @@ async test "version four reruns retain absent event semantics while upgrading ru
     assert_eq(again.definition_version, 4)
     assert_true(again.context is Some(_))
     let (a, _) = claim_dag_attempt(c, provider_secret)
-    assert_eq(a.version, @protocol.run_attempt_assignment_version)
+    assert_eq(a.version, @protocol.assignment_version)
     assert_eq(a.job.context.dispatch_context, Some("false"))
     assert_true(a.job.dispatch_inputs.is_empty())
     assert_true(a.job.event.is_empty())

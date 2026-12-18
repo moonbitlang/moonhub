@@ -2,10 +2,7 @@
 async test "container assignments cannot opt ordinary or unsafe-local runners into Docker" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let base = test_assignment([test_step("check", "touch executed")])
-    for
-      version in [
-        @protocol.run_attempt_assignment_version, @protocol.container_assignment_version,
-      ] {
+    for version in [@protocol.assignment_version, @protocol.assignment_version] {
       let assignment = {
         ..base,
         version,

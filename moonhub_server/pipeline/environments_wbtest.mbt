@@ -161,7 +161,7 @@ async test "profiles match one complete environment and share worker capacity" {
       .unwrap()
     assert_eq(first.job.id, "debian")
     assert_eq(first.environment, Some(debian))
-    assert_eq(first.version, @protocol.report_assignment_version)
+    assert_eq(first.version, @protocol.assignment_version)
     assert_eq(
       c.runtime
       .claim("c".repeat(64), { ..claim, environments: Some([debian_id]), })
@@ -171,6 +171,11 @@ async test "profiles match one complete environment and share worker capacity" {
     assert_true(
       c.runtime.claim("c".repeat(64), {
         ..claim,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "2".repeat(32),
         attempt_token: "f".repeat(64),
         environments: ready.environments,
@@ -180,6 +185,11 @@ async test "profiles match one complete environment and share worker capacity" {
     let second = c.runtime
       .claim("d".repeat(64), {
         ..claim,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "3".repeat(32),
         attempt_token: "f".repeat(64),
         environments: ready.environments,

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { ActionRuntime, execute, metadata, resolveJobOutputs } from './runtime.mjs';
+import { ActionRuntime, decodeNodePhase, execute, metadata, resolveJobOutputs } from './runtime.mjs';
 import { evaluate, interpolate, evaluateAsync, interpolateAsync } from './expression.mjs';
 import { parseFileCommands, LogCommands } from './commands.mjs';
 import { reference, extractArchive } from './download.mjs';
@@ -412,7 +412,7 @@ test('runtime state is authenticated, encrypted and the private key does not rea
   assert.ok(!encoded.includes('sensitive-value')); assert.deepEqual(decodeState(encoded, key), state);
   assert.throws(() => decodeState(encoded, 'b'.repeat(64)));
   const plan = path.join(root, 'plan.json'), stateFile = path.join(root, 'state');
-  await fs.writeFile(plan, JSON.stringify({...config, step: { id: 'verify', run: 'test -z "${MOONHUB_ACTION_STATE_KEY:-}"; echo MARK=value >> "$GITHUB_ENV"', shell:'bash', env:{}, working_directory:'.' }}));
+  await fs.writeFile(plan, JSON.stringify({...config, phase: ['Run', {id:'verify'}, {run: 'test -z "${MOONHUB_ACTION_STATE_KEY:-}"; echo MARK=value >> "$GITHUB_ENV"', shell:'bash', env:{}, working_directory:'.' }]}));
   execFileSync(process.execPath, [new URL('./runtime.mjs', import.meta.url).pathname, plan, stateFile], {env:{...process.env, MOONHUB_ACTION_STATE_KEY:key}});
   assert.equal(decodeState(await fs.readFile(stateFile, 'utf8'), key).env.MARK, 'value');
   assert.equal((await fs.stat(stateFile)).mode & 0o777, 0o600);
@@ -1170,7 +1170,7 @@ test('post writes a conclusion matching its process exit status', async t => {
     assert.equal((await runtime.action(cleanup)).code, 0);
     const plan = path.join(root, 'plan.json'), state = path.join(root, 'state');
     const result_file = path.join(root, 'result.json');
-    await fs.writeFile(plan, JSON.stringify({ ...config, phase: 'post', result_file }));
+    await fs.writeFile(plan, JSON.stringify({ ...config, phase: 'Post', result_file }));
     await fs.writeFile(state, encodeState(runtime.state, key));
     const child = spawnSync(process.execPath, [fileURLToPath(new URL('./runtime.mjs', import.meta.url)), plan, state], {
       env: { ...process.env, MOONHUB_ACTION_STATE_KEY: key }, encoding: 'utf8',
@@ -1179,5 +1179,17 @@ test('post writes a conclusion matching its process exit status', async t => {
     assert.deepEqual(JSON.parse(await fs.readFile(result_file, 'utf8')), {
       conclusion: status === 0 ? 'success' : 'failure', outputs: {},
     });
+  }
+});
+
+test('Node phases discriminate script, action and post without a synthetic step', () => {
+  const common = { id: 'build' };
+  const script = { run: 'true', shell: 'bash', working_directory: '.' };
+  const action = { reference: {kind:'github', repository:'org/repo', path:'sub', revision:'v1'}, inputs:{} };
+  assert.deepEqual(decodeNodePhase('Post'), {phase:'post'});
+  assert.equal(decodeNodePhase(['Run', common, script]).step.run, 'true');
+  assert.equal(decodeNodePhase(['Action', common, action]).step.uses, 'org/repo/sub@v1');
+  for (const bad of [null, 'post', ['Post',common,script], ['Action',common,script], ['Run',common,action], ['Unknown', common, action], ['Run',{...common,uses:'other'},script]]) {
+    assert.throws(() => decodeNodePhase(bad));
   }
 });

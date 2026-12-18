@@ -52,6 +52,14 @@ async fn ensure_runner_image(options : Options) -> Unit raise ProviderError {
   }
   if @platform.windows() {
     verify_windows_container(options)
+  } else {
+    probe_image(options, None) catch {
+      CleanupFailure => raise CleanupFailure
+      _ =>
+        raise InvalidConfiguration(
+          "runner image lacks required assignment capabilities",
+        )
+    }
   }
 }
 
@@ -79,37 +87,37 @@ async fn verify_windows_container(
   // enabled/usable. Verify the real isolation path before advertising ready.
   @async.with_timeout(90000, () => {
     create_workspace(options, workspace, name)
-    let code = @process.run(
-      options.docker,
-      [
-        "run",
-        "--rm",
-        "--name",
-        name,
-        "--isolation",
-        isolation,
-        "--network",
-        "none",
-        "--user",
-        "ContainerUser",
-        "--memory",
-        options.memory,
-        "--cpu-count",
-        options.cpus,
-        "--mount",
-        "type=volume,src=\{workspace},dst=C:\\workspace",
-        "--entrypoint",
-        "cmd.exe",
-        options.runner_image,
-        "/d",
-        "/s",
-        "/c",
-        "mkdir C:\\workspace\\moonhub-preflight && echo ready>C:\\workspace\\moonhub-preflight\\ready && type C:\\workspace\\moonhub-preflight\\ready >nul && rmdir /s /q C:\\workspace\\moonhub-preflight",
-      ],
-      inherit_env=false,
-      extra_env=docker_environment(options),
-    )
-    guard code == 0 else {
+    let (code, output) = docker_control(options, [
+      "run",
+      "--rm",
+      "--name",
+      name,
+      "--isolation",
+      isolation,
+      "--network",
+      "none",
+      "--user",
+      "ContainerUser",
+      "--memory",
+      options.memory,
+      "--cpu-count",
+      options.cpus,
+      "--mount",
+      "type=volume,src=\{workspace},dst=C:\\workspace",
+      "--entrypoint",
+      "cmd.exe",
+      options.runner_image,
+      "/d",
+      "/s",
+      "/c",
+      "mkdir C:\\workspace\\moonhub-preflight && echo ready>C:\\workspace\\moonhub-preflight\\ready && type C:\\workspace\\moonhub-preflight\\ready >nul && rmdir /s /q C:\\workspace\\moonhub-preflight && C:\\moonhub\\bin\\moonhub-runner.exe execute --probe-environment",
+    ])
+    let actual : @environment.Probe = @json.from_json(@json.parse(output))
+    guard code == 0 &&
+      actual.assignment_version == @protocol.assignment_version &&
+      @protocol.capabilities(containers=false).all(c => {
+        actual.capabilities.contains(c)
+      }) else {
       raise InvalidConfiguration(
         "Windows container preflight failed; verify Docker, Hyper-V and the task image.",
       )
@@ -255,16 +263,7 @@ fn validate_assignment(
   assignment : @protocol.Assignment,
   runner_os~ : String = if @platform.windows() { "windows" } else { "linux" },
 ) -> Unit raise ProviderError {
-  guard [
-      @protocol.version, @protocol.action_assignment_version, @protocol.toolchain_assignment_version,
-      @protocol.secret_assignment_version, @protocol.remote_assignment_version, @protocol.scheduling_assignment_version,
-      @protocol.dataflow_assignment_version, @protocol.dispatch_assignment_version,
-      @protocol.variable_assignment_version, @protocol.oidc_assignment_version, @protocol.environment_assignment_version,
-      @protocol.release_assignment_version, @protocol.profile_assignment_version,
-      @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-      @protocol.container_assignment_version, @protocol.source_assignment_version,
-      @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-    ].contains(assignment.version) &&
+  guard assignment.version == @protocol.assignment_version &&
     assignment.has_valid_numbers() &&
     assignment.state == "leased" &&
     @platform.job_os(assignment.job.runs_on) == runner_os &&
@@ -274,21 +273,6 @@ fn validate_assignment(
       api_permissions=assignment.job.api_permissions,
     )
     is Some(_) &&
-    assignment.job.api_permissions <=
-    (if assignment.version >= @protocol.job_api_assignment_version {
-      31
-    } else {
-      7
-    }) &&
-    (
-      assignment.job.api_permissions == 0 ||
-      [
-        @protocol.release_assignment_version, @protocol.profile_assignment_version,
-        @protocol.compatibility_assignment_version, @protocol.run_attempt_assignment_version,
-        @protocol.container_assignment_version, @protocol.source_assignment_version,
-        @protocol.job_api_assignment_version, @protocol.report_assignment_version,
-      ].contains(assignment.version)
-    ) &&
     assignment.job.timeout_minutes >= 1 &&
     assignment.job.timeout_minutes <= 360 &&
     assignment.job.steps.length() > 0 &&
@@ -296,19 +280,9 @@ fn validate_assignment(
     raise InvalidConfiguration("claim returned an invalid assignment")
   }
   if assignment.environment is Some(environment) {
-    guard [
-        @protocol.profile_assignment_version, @protocol.compatibility_assignment_version,
-        @protocol.run_attempt_assignment_version, @protocol.container_assignment_version,
-        @protocol.source_assignment_version, @protocol.job_api_assignment_version,
-        @protocol.report_assignment_version,
-      ].contains(assignment.version) &&
-      runner_os == "linux" &&
+    guard runner_os == "linux" &&
       @environment.validate_definition(environment) is None else {
       raise InvalidConfiguration("claim returned an invalid pinned environment")
-    }
-  } else {
-    guard assignment.version != @protocol.profile_assignment_version else {
-      raise InvalidConfiguration("claim omitted its pinned environment")
     }
   }
 }

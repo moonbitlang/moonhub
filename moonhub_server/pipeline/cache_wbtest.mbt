@@ -194,6 +194,11 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
         environments: None,
         version: 1,
         runner_os: None,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
         request_id: "2".repeat(32),
         attempt_token: lease,
       })

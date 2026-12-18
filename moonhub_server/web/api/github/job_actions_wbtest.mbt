@@ -58,6 +58,11 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
       let a = c
         .claim("a".repeat(64), {
           version: 1,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: ("c" + i.to_string()).repeat(16),
           attempt_token: lease,
           runner_os: None,
@@ -71,7 +76,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           execution_id: "d".repeat(32),
         }).token
       if i < 2 {
-        assert_eq(a.version, 19)
+        assert_eq(a.version, 20)
       }
       for prefix in ["/api/v3"] {
         let (status, _) = @web_testkit.api_request(
@@ -459,6 +464,11 @@ async test "workflow job API returns matrix names and real failures to an action
       let assignment = c
         .claim(provider, {
           version: 1,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: @identity.random_hex(16),
           attempt_token: lease,
           runner_os: None,

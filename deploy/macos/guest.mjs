@@ -110,15 +110,15 @@ export async function collectExecution(child, token, timeoutMs) {
   }
 }
 
-export function macGuestHealth(administrator, product_version) {
+export function macGuestHealth(administrator, product_version, probe) {
   return { version: 1, os: 'macos', arch: 'arm64', clean: true,
-    runtime: 1, administrator, product_version };
+    assignment_version: probe.assignment_version, capabilities: probe.capabilities, runtime: 1, administrator, product_version };
 }
 
 async function main() {
   const { uid, gid, administrator } = await identity();
   if (process.argv[2] === 'health') {
-    execFileSync('/usr/local/bin/moonhub-runner', ['--help'], { stdio: 'ignore' });
+    const probe = JSON.parse(execFileSync('/usr/local/bin/moonhub-runner', ['execute', '--probe-environment'], { encoding: 'utf8' }));
     assert.deepEqual(await fs.readdir(root), []);
     const product_version = execFileSync('/usr/bin/sw_vers', ['-productVersion'], {
       encoding: 'utf8',
@@ -132,7 +132,7 @@ async function main() {
         '0',
       );
     }
-    console.log(JSON.stringify(macGuestHealth(administrator, product_version)));
+    console.log(JSON.stringify(macGuestHealth(administrator, product_version, probe)));
     return;
   }
   assert.equal(process.argv[2], 'execute');

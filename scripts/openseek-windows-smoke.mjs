@@ -27,8 +27,20 @@ const suffix=randomBytes(8).toString('hex'),volume='moonhub-windows-ci-'+suffix,
 const transport=acceptanceGitSource('moonbitlang/openseek',source);
 const gateway=JSON.parse(docker('network','inspect','nat'))[0].IPAM.Config.find(v=>v.Gateway)?.Gateway;assert.match(gateway,/^[\d.]+$/);
 const token=randomBytes(32).toString('hex'),now=Date.now();
-const steps=job.steps.map((s,i)=>({id:s.id || 'step_'+(i+1),name:s.name || s.uses || s.run,remote:!!s.uses,uses:s.uses || '',run:s.run || '',shell:s.shell || '',working_directory:s['working-directory'] || '.',env:s.env || {},env_overrides:Object.keys(s.env || {}),inputs:Object.fromEntries(Object.entries(s.with || {}).map(([k,v])=>[k,String(v)])),secret_env:{},templates:{},moonbit_version:'',timeout_minutes:s['timeout-minutes'] || 0}));
-const assignment={version:11,attempt_id:'1',run_id:'1',job_id:'1',repository:'moonbitlang/openseek',commit_sha:sha,lease_until_ms:String(now+60000),server_time_ms:String(now),state:'leased',job:{variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{event_name:'pull_request',ref:'refs/pull/1/merge',workflow:workflow.name,actor:'acceptance'},contents_read:true,id_token_write:false,matrix:{},strategy:{},id:'tui-windows',name:job.name,runs_on:['self-hosted','windows','x64','windows-2025'],timeout_minutes:job['timeout-minutes'] || 360,steps}};
+const steps = job.steps.map((step, index) => {
+  const script = {run:step.run, shell:step.shell || '', working_directory:step['working-directory'] || job.defaults?.run?.['working-directory'] || '.'};
+  let kind = ['Run', script];
+  if (step.uses) {
+    const [location, revision] = step.uses.split('@');
+    const [owner, repo, ...path] = location.split('/');
+    const reference = location.startsWith('./') ? {kind:'local',path:location.slice(2)} :
+      {kind:'github',repository:owner+'/'+repo,path:path.join('/') || null,revision};
+    kind = ['Action',{reference, inputs:Object.fromEntries(Object.entries(step.with || {}).map(([key,value])=>[key,String(value)]))}];
+  }
+  return {id:step.id || 'step_'+(index+1), name:step.name || step.uses || step.run, kind,
+    env:step.env || {},env_overrides:Object.keys(step.env || {}),secret_env:{},templates:{},timeout_minutes:step['timeout-minutes'] || 0};
+});
+const assignment={version:20,attempt_id:'1',run_id:'1',job_id:'1',repository:'moonbitlang/openseek',commit_sha:sha,lease_until_ms:String(now+60000),server_time_ms:String(now),state:'leased',job:{ api_permissions:0,actions_runtime:true, reports:false, variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{event_name:'pull_request',ref:'refs/pull/1/merge',workflow:workflow.name,actor:'acceptance'},contents_read:true,id_token_write:false,matrix:{},strategy:{},id:'tui-windows',name:job.name,runs_on:['self-hosted','windows','x64','windows-2025'],timeout_minutes:job['timeout-minutes'] || 360,steps}};
 let execution='',sequence=0,conclusion='',failure;const states=new Map(),grants=[transport.token];
 const server=http.createServer(async(req,res)=>{
  try{

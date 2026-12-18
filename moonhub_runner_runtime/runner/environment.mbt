@@ -82,6 +82,8 @@ async fn check_runner_environment(labels : Array[String]) -> Unit {
 pub async fn environment_probe() -> @environment.Probe {
   {
     environment_protocol: 1,
+    assignment_version: @protocol.assignment_version,
+    capabilities: @protocol.capabilities(containers=@platform.os() == "linux"),
     os_release: if @platform.os() == "linux" {
       @fs.read_file("/etc/os-release").text()
     } else {

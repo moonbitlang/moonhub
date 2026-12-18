@@ -65,7 +65,7 @@ test "env references resolve once after workflow job step precedence" {
   )
   assert_eq(first.env.get("STATIC"), Some("literal"))
   assert_eq(resolved.jobs[0].steps[1].env.get("LEVEL"), Some("feature/one"))
-  assert_eq(first.run, "echo test")
+  assert_true(first.kind is Run(script) && script.run == "echo test")
 }
 
 ///|
@@ -130,7 +130,9 @@ test "metadata interpolation is not recursive and missing MR fields are empty" {
   let hostile = "feature/$(touch-injected);`echo-danger`-${{ secrets.TOKEN }}"
   let resolved = resolve_context(workflow, { ..mr_context, head_ref: hostile, })
   assert_eq(resolved.jobs[0].steps[0].env.get("HEAD"), Some(hostile))
-  assert_eq(resolved.jobs[0].steps[0].run, "echo hello")
+  assert_true(
+    resolved.jobs[0].steps[0].kind is Run(script) && script.run == "echo hello",
+  )
   for event in ["push", "workflow_dispatch"] {
     let resolved = resolve_context(workflow, {
       ..mr_context,

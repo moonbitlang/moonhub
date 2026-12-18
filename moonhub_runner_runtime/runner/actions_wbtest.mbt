@@ -45,17 +45,18 @@ async test "native action execution preserves environment secrets output state a
     let bytes = @fs.read_file(archive).binary()
     let fixture = {
       ..test_step("action", "", shell=""),
-      uses: "./.github/actions/fixture",
-      remote: true,
-      inputs: {
-        "access-token": "",
-        "ref-label": "${{ secrets.NOT_RECURSIVE }}",
-      },
+      kind: Action({
+        reference: @actions.parse_reference("./.github/actions/fixture"),
+        inputs: {
+          "access-token": "",
+          "ref-label": "${{ secrets.NOT_RECURSIVE }}",
+        },
+      }),
       env: { "EXPORTED": "workflow" },
       secret_env: { "INPUT_ACCESS-TOKEN": "ACCESS_TOKEN" },
     }
     let assignment = {
-      ..test_assignment([
+      ..action_assignment([
         fixture,
         {
           ..test_step(
@@ -65,7 +66,7 @@ async test "native action execution preserves environment secrets output state a
           env: { "EXPORTED": "workflow" },
         },
       ]),
-      version: @protocol.remote_assignment_version,
+      version: @protocol.assignment_version,
     }
     let server = fake_server()
     let (code, node) = @process.collect_output_merged("node", [
@@ -122,7 +123,7 @@ async test "native action execution preserves environment secrets output state a
 async test "native runtime continues status cleanup after failure and reports skipped steps" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let assignment = {
-      ..test_assignment([
+      ..action_assignment([
         test_step("fail", "exit 7"),
         test_step("skipped", "touch must-not-run"),
         {
@@ -134,7 +135,7 @@ async test "native runtime continues status cleanup after failure and reports sk
           templates: { "if": "always()" },
         },
       ]),
-      version: @protocol.remote_assignment_version,
+      version: @protocol.assignment_version,
     }
     let server = fake_server()
     let (code, node) = @process.collect_output_merged("node", [
@@ -162,13 +163,13 @@ async test "native runtime continues status cleanup after failure and reports sk
 async test "native cancellation stops action runtime child process groups" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let assignment = {
-      ..test_assignment([
+      ..action_assignment([
         {
           ..test_step("sleep", "sleep 20; touch survivor"),
           templates: { "if": "always()" },
         },
       ]),
-      version: @protocol.remote_assignment_version,
+      version: @protocol.assignment_version,
     }
     let server = fake_server(cancel_after=2)
     let (code, node) = @process.collect_output_merged("node", [
@@ -200,9 +201,9 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
     )
     let bytes = @fs.read_file(archive).binary()
     let assignment = {
-      ..test_assignment([
+      ..action_assignment([
         setup_step("setup", "nightly"),
-        { ..test_step("checkout", "", shell=""), uses: "moonhub/checkout@v1", },
+        { ..test_step("checkout", "", shell=""), kind: Checkout, },
         {
           ..test_step(
             "after",
@@ -215,7 +216,7 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
           templates: { "if": "success()" },
         },
       ]),
-      version: @protocol.remote_assignment_version,
+      version: @protocol.assignment_version,
     }
     let server = fake_server()
     let (code, node) = @process.collect_output_merged("node", [
@@ -241,11 +242,13 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
 async test "a source grant rejection does not fail skipped checkout or an unrelated action" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let assignment = {
-      ..test_assignment([
+      ..action_assignment([
         {
           ..test_step("checkout", "", shell=""),
-          uses: "actions/checkout@v5",
-          remote: true,
+          kind: Action({
+            reference: @actions.parse_reference("actions/checkout@v5"),
+            inputs: Map([]),
+          }),
           templates: { "if": "false" },
         },
         test_step(
@@ -256,9 +259,15 @@ async test "a source grant rejection does not fail skipped checkout or an unrela
             #|printf '%s\n' 'console.log("local action ran")' > fixture/main.cjs
           ),
         ),
-        { ..test_step("local", "", shell=""), uses: "./fixture", remote: true, },
+        {
+          ..test_step("local", "", shell=""),
+          kind: Action({
+            reference: @actions.parse_reference("./fixture"),
+            inputs: Map([]),
+          }),
+        },
       ]),
-      version: @protocol.remote_assignment_version,
+      version: @protocol.assignment_version,
     }
     let server = fake_server()
     let (code, node) = @process.collect_output_merged("node", [
@@ -292,12 +301,12 @@ async test "a source grant rejection does not fail skipped checkout or an unrela
 ///|
 async test "contents none jobs do not fetch source or expose a source token" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
-    let base = test_assignment([
+    let base = action_assignment([
       test_step("check", "test -z \"$TOKEN\"; echo no-source"),
     ])
     let assignment = {
       ..base,
-      version: @protocol.remote_assignment_version,
+      version: @protocol.assignment_version,
       job: {
         ..base.job,
         contents_read: false,
@@ -380,7 +389,7 @@ test "runner environment checks prevent mislabeled distro versions and architect
 ///|
 async test "version six passes typed matrix and strategy through the native runtime" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
-    let base = test_assignment([
+    let base = action_assignment([
       {
         ..test_step(
           "matrix", "test \"$TARGET\" = native; test \"$INDEX\" = 0; test \"$JOB\" = build",
@@ -394,7 +403,7 @@ async test "version six passes typed matrix and strategy through the native runt
     ])
     let assignment = {
       ..base,
-      version: @protocol.scheduling_assignment_version,
+      version: @protocol.assignment_version,
       job: {
         ..base.job,
         id: "build",
@@ -421,10 +430,10 @@ async test "version six passes typed matrix and strategy through the native runt
 ///|
 async test "typed scheduling plans cannot be smuggled through assignment version five" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
-    let base = test_assignment([test_step("check", "echo must-not-run")])
+    let base = action_assignment([test_step("check", "echo must-not-run")])
     let assignment = {
       ..base,
-      version: @protocol.remote_assignment_version,
+      version: 5,
       job: { ..base.job, matrix: { "os": Json::string("linux") }, },
     }
     try
@@ -448,10 +457,10 @@ async test "rejected dataflow outputs report failure without replaying execution
     for rejection in [400, 409, 0] {
       let workspace = root + "/rejected-" + rejection.to_string()
       @fs.mkdir(workspace)
-      let base = test_assignment([])
+      let base = action_assignment([])
       let assignment = {
         ..base,
-        version: @protocol.dataflow_assignment_version,
+        version: @protocol.assignment_version,
         job: {
           ..base.job,
           steps: [test_step("once", "printf x >> executed")],
@@ -476,8 +485,6 @@ async test "rejected dataflow outputs report failure without replaying execution
             }
             assert_true(request.outputs.is_empty())
             assert_eq(request.conclusion, "failure")
-            guard body is Object(fields) else { fail("invalid completion") }
-            ignore(fields.remove("outputs"))
           }
           server.post(operation, body, until)
         },
@@ -558,7 +565,7 @@ async test "implicit checkout uses the server archive and preserves source tags"
       0,
     )
     let assignment = {
-      ..test_assignment([
+      ..action_assignment([
         test_step(
           "verify",
           (
@@ -574,7 +581,7 @@ async test "implicit checkout uses the server archive and preserves source tags"
           ),
         ),
       ]),
-      version: @protocol.remote_assignment_version,
+      version: @protocol.assignment_version,
       commit_sha: stdout.text().trim().to_owned(),
     }
     let server = fake_server()
@@ -599,4 +606,10 @@ async test "implicit checkout uses the server archive and preserves source tags"
     )
     assert_true(@fs.exists(workspace + "/repository/verified"))
   })
+}
+
+///|
+fn action_assignment(steps : Array[@protocol.StepPlan]) -> @protocol.Assignment {
+  let base = test_assignment(steps)
+  { ..base, job: { ..base.job, actions_runtime: true, reports: true, }, }
 }

@@ -115,6 +115,11 @@ fn claim_request(
     environments: None,
     runner_os: None,
     version: 1,
+    assignment_version: 20,
+    capabilities: [
+      "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+      "secrets", "reports", "containers",
+    ],
     request_id: id.repeat(32),
     attempt_token: secret,
   }

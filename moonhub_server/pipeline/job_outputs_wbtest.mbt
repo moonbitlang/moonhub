@@ -70,7 +70,7 @@ async test "job outputs publish atomically filter delivered secrets and bind ide
   with_protocol_fixture(
     (c, pool, _, run, _, _) => {
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      assert_eq(a.version, @protocol.report_assignment_version)
+      assert_eq(a.version, @protocol.assignment_version)
       assert_eq(a.job.id, "prepare")
       let id = @protocol.parse_decimal(a.attempt_id).unwrap()
       pool.with_client(client => {
@@ -477,6 +477,11 @@ async test "run output quota is enforced transactionally across matrix jobs" {
             environments: None,
             version: 1,
             runner_os: None,
+            assignment_version: 20,
+            capabilities: [
+              "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+              "secrets", "reports", "containers",
+            ],
             request_id: @identity.random_hex(16),
             attempt_token: token,
           })
@@ -563,11 +568,16 @@ async test "legacy definition 3 assignments keep their wire version empty datafl
           environments: None,
           version: 1,
           runner_os: None,
+          assignment_version: 20,
+          capabilities: [
+            "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+            "secrets", "reports", "containers",
+          ],
           request_id: @identity.random_hex(16),
           attempt_token: token,
         })
         .unwrap()
-      assert_eq(a.version, @protocol.scheduling_assignment_version)
+      assert_eq(a.version, @protocol.assignment_version)
       assert_true(a.job.outputs.is_empty())
       assert_true(a.job.needs.is_empty())
       let request = complete_output_job(c, a, token, Map([]))
@@ -646,7 +656,7 @@ async test "failed job reruns retain public identity event outputs and immutable
         .claim(provider_secret, claim_request(id="3", secret="d".repeat(64)))
         .unwrap()
       assert_eq(retry.job.id, "build")
-      assert_eq(retry.version, @protocol.report_assignment_version)
+      assert_eq(retry.version, @protocol.assignment_version)
       assert_eq(retry.job.context.run_id, Some(run.public_id.to_string()))
       assert_eq(retry.job.context.run_attempt, Some("2"))
       assert_true(

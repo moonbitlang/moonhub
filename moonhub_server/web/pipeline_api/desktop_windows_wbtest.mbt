@@ -127,6 +127,11 @@ async test "original Desktop Windows workflow packages uploads and restores with
               environments: None,
               version: 1,
               runner_os: Some("windows"),
+              assignment_version: 20,
+              capabilities: [
+                "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+                "secrets", "reports", "containers",
+              ],
               request_id: @identity.random_hex(16),
               attempt_token: token,
             })
@@ -184,7 +189,7 @@ async test "original Desktop Windows workflow packages uploads and restores with
           "server": "http://127.0.0.1:" + listener.addr.port().to_string(),
           "token": next_token,
           "source": source,
-          "assignment_version": @protocol.report_assignment_version,
+          "assignment_version": @protocol.assignment_version,
         }
         let path = root + "/config.json"
         @fs.write_file(path, config.stringify(), permission=0o600)
@@ -206,12 +211,17 @@ async test "original Desktop Windows workflow packages uploads and restores with
               environments: None,
               version: 1,
               runner_os: Some("windows"),
+              assignment_version: 20,
+              capabilities: [
+                "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+                "secrets", "reports", "containers",
+              ],
               request_id: @identity.random_hex(16),
               attempt_token: token,
             })
             .unwrap()
           assert_eq(assignment.job.id, job.id)
-          assert_eq(assignment.version, @protocol.report_assignment_version)
+          assert_eq(assignment.version, @protocol.assignment_version)
           let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
           ignore(
             c.runtime.start(id, token, 1, execution_id=@identity.random_hex(16)),

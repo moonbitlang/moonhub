@@ -9,16 +9,10 @@ fn test_step(
   {
     id,
     name: id,
-    run,
-    uses: "",
-    moonbit_version: "",
-    remote: false,
-    inputs: Map([]),
+    kind: Run({ run, shell, working_directory: directory, }),
     templates: Map([]),
     env_overrides: [],
     secret_env: Map([]),
-    shell,
-    working_directory: directory,
     env,
     timeout_minutes: 0,
   }
@@ -28,7 +22,7 @@ fn test_step(
 fn test_assignment(steps : Array[@protocol.StepPlan]) -> @protocol.Assignment {
   {
     environment: None,
-    version: 1,
+    version: @protocol.assignment_version,
     attempt_id: "1",
     run_id: "1",
     job_id: "1",
@@ -44,6 +38,8 @@ fn test_assignment(steps : Array[@protocol.StepPlan]) -> @protocol.Assignment {
       outputs: Map([]),
       needs: Map([]),
       context: Default::default(),
+      actions_runtime: false,
+      reports: false,
       contents_read: true,
       id_token_write: false,
       api_permissions: 0,
@@ -101,7 +97,7 @@ fn fake_server(
   available~ : Bool = true,
   remaining_ms~ : Int64 = 60000L,
   job_ms~ : Int64 = 60000L,
-  dataflow~ : Bool = false,
+  dataflow~ : Bool = true,
 ) -> FakeServer {
   {
     logs: [],
@@ -198,7 +194,7 @@ async test "malformed assignment strings are rejected before execution" {
         { ..assignment, server_time_ms: "-1", },
         {
           ..assignment,
-          version: @protocol.variable_assignment_version,
+          version: 19,
           job: {
             ..assignment.job,
             runs_on: ["self-hosted", "windows", "x64", "windows-2025"],
@@ -206,18 +202,18 @@ async test "malformed assignment strings are rejected before execution" {
         },
         {
           ..assignment,
-          version: @protocol.variable_assignment_version,
+          version: 19,
           job: { ..assignment.job, id_token_write: true, },
         },
         { ..assignment, lease_until_ms: "60001", },
         {
           ..assignment,
-          version: @protocol.scheduling_assignment_version,
+          version: 19,
           job: { ..assignment.job, outputs: { "value": "literal" }, },
         },
         {
           ..assignment,
-          version: @protocol.dataflow_assignment_version,
+          version: @protocol.assignment_version,
           job: {
             ..assignment.job,
             needs: {
@@ -230,12 +226,12 @@ async test "malformed assignment strings are rejected before execution" {
         },
         {
           ..assignment,
-          version: @protocol.dataflow_assignment_version,
+          version: 19,
           job: { ..assignment.job, dispatch_inputs: { "enabled": true }, },
         },
         {
           ..assignment,
-          version: @protocol.dispatch_assignment_version,
+          version: @protocol.assignment_version,
           job: {
             ..assignment.job,
             dispatch_inputs: { "nested": { "invalid": true } },
@@ -243,7 +239,7 @@ async test "malformed assignment strings are rejected before execution" {
         },
         {
           ..assignment,
-          version: @protocol.dispatch_assignment_version,
+          version: @protocol.assignment_version,
           job: {
             ..assignment.job,
             dispatch_inputs: { "large": Json::string("x".repeat(65535)) },
@@ -251,7 +247,7 @@ async test "malformed assignment strings are rejected before execution" {
         },
         {
           ..assignment,
-          version: @protocol.dispatch_assignment_version,
+          version: @protocol.assignment_version,
           job: {
             ..assignment.job,
             event: { "large": Json::string("x".repeat(196608)) },
@@ -259,32 +255,32 @@ async test "malformed assignment strings are rejected before execution" {
         },
         {
           ..assignment,
-          version: @protocol.dispatch_assignment_version,
+          version: 19,
           job: { ..assignment.job, variables: { "REGION": "east" }, },
         },
         {
           ..assignment,
-          version: @protocol.variable_assignment_version,
+          version: @protocol.assignment_version,
           job: { ..assignment.job, variables: { "lower": "east" }, },
         },
         {
           ..assignment,
-          version: @protocol.variable_assignment_version,
+          version: @protocol.assignment_version,
           job: { ..assignment.job, variables: { "GITHUB_TOKEN": "east" }, },
         },
         {
           ..assignment,
-          version: @protocol.variable_assignment_version,
+          version: @protocol.assignment_version,
           job: { ..assignment.job, variables: { "VALUE": "nul\u{0000}" }, },
         },
         {
           ..assignment,
-          version: @protocol.variable_assignment_version,
+          version: @protocol.assignment_version,
           job: { ..assignment.job, variables: { "VALUE": "x".repeat(49153) }, },
         },
         {
           ..assignment,
-          version: @protocol.variable_assignment_version,
+          version: @protocol.assignment_version,
           job: {
             ..assignment.job,
             variables: Map::from_iter(
@@ -294,7 +290,7 @@ async test "malformed assignment strings are rejected before execution" {
         },
         {
           ..assignment,
-          version: @protocol.variable_assignment_version,
+          version: @protocol.assignment_version,
           job: {
             ..assignment.job,
             variables: Map::from_iter(
@@ -682,7 +678,7 @@ async test "checkout materializes pinned source at its own step and logs a succe
     let mut fetched = 0
     let checkout : @protocol.StepPlan = {
       ..test_step("checkout", "", shell=""),
-      uses: "moonhub/checkout@v1",
+      kind: Checkout,
     }
     let assignment = {
       ..test_assignment([
@@ -692,7 +688,7 @@ async test "checkout materializes pinned source at its own step and logs a succe
           "after", "test -f README.md; grep -q pinned README.md; test ! -d .git",
         ),
       ]),
-      version: @protocol.action_assignment_version,
+      version: @protocol.assignment_version,
     }
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
@@ -721,11 +717,11 @@ async test "checkout failure is attributed to the action and prevents subsequent
     let server = fake_server()
     let checkout : @protocol.StepPlan = {
       ..test_step("checkout", "", shell=""),
-      uses: "actions/checkout@v4",
+      kind: Checkout,
     }
     let assignment = {
       ..test_assignment([checkout, test_step("after", "touch executed")]),
-      version: @protocol.action_assignment_version,
+      version: @protocol.assignment_version,
     }
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
@@ -751,8 +747,8 @@ async test "implicit checkout service errors preserve coordinator diagnostics" {
       let workspace = workspace + "/source-error-" + code.to_string()
       @fs.mkdir(workspace)
       let assignment = {
-        ..test_assignment([test_step("run", "touch executed")]),
-        version: @protocol.source_assignment_version,
+        ..action_assignment([test_step("run", "touch executed")]),
+        version: @protocol.assignment_version,
       }
       let report = execute_assignment(
         validate_assignment(assignment, test_options(launcher, workspace)),
@@ -772,8 +768,8 @@ async test "implicit checkout service errors preserve coordinator diagnostics" {
     let workspace = workspace + "/source-error-diagnostic"
     @fs.mkdir(workspace)
     let assignment = {
-      ..test_assignment([test_step("run", "touch executed")]),
-      version: @protocol.source_assignment_version,
+      ..action_assignment([test_step("run", "touch executed")]),
+      version: @protocol.assignment_version,
     }
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
@@ -802,18 +798,13 @@ async test "runner rejects unknown mixed repeated or legacy-version actions befo
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let base : @protocol.StepPlan = {
       ..test_step("checkout", "", shell=""),
-      uses: "actions/checkout@v4",
+      kind: Checkout,
     }
-    for
-      step in [
-        { ..base, uses: "other/action@v1", },
-        { ..base, run: "touch executed", },
-        { ..base, env: { "X": "ignored" }, },
-      ] {
+    for step in [{ ..base, env: { "X": "ignored" }, }] {
       let server = fake_server()
       let assignment = {
         ..test_assignment([step]),
-        version: @protocol.action_assignment_version,
+        version: @protocol.assignment_version,
       }
       try
         ignore(
@@ -832,10 +823,10 @@ async test "runner rejects unknown mixed repeated or legacy-version actions befo
     }
     for
       assignment in [
-        test_assignment([base]),
+        { ..test_assignment([base]), version: 1, },
         {
           ..test_assignment([base, { ..base, id: "second", }]),
-          version: @protocol.action_assignment_version,
+          version: @protocol.assignment_version,
         },
       ] {
       let server = fake_server()

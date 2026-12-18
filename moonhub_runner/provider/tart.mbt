@@ -6,6 +6,8 @@ priv struct MacGuestHealth {
   arch : String
   clean : Bool
   administrator : Bool?
+  assignment_version : Int32
+  capabilities : Array[String]
   runtime : Int32
   product_version : String?
 }
@@ -20,6 +22,10 @@ fn MacGuestHealth::validate(result : Json, managed~ : Bool) -> Unit raise {
     health.arch == "arm64" &&
     health.clean &&
     health.administrator.unwrap_or(false) == managed &&
+    health.assignment_version == @protocol.assignment_version &&
+    @protocol.capabilities(containers=false).all(c => {
+      health.capabilities.contains(c)
+    }) &&
     health.runtime == 1 else {
     raise InvalidConfiguration("Mac guest is not a clean execution environment")
   }

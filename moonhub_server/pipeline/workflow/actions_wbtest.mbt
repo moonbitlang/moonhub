@@ -6,14 +6,14 @@ test "downloaded action inputs retain scalar types secret policy and environment
     ) +
     "\n        with: {node-version: 24, check-latest: false, token: '${{ secrets.ACCESS_TOKEN }}'}\n        env: {PUBLIC: yes}"
   let step = parse(source).jobs[0].steps[0]
-  assert_true(step.remote)
-  assert_eq(step.inputs.get("node-version"), Some("24"))
-  assert_eq(step.inputs.get("check-latest"), Some("false"))
+  guard step.kind is Action(action) else { fail("expected action") }
+  assert_eq(action.inputs.get("node-version"), Some("24"))
+  assert_eq(action.inputs.get("check-latest"), Some("false"))
   assert_eq(step.secret_env.get("INPUT_TOKEN"), Some("ACCESS_TOKEN"))
-  assert_eq(step.inputs.get("token"), Some(""))
+  assert_eq(action.inputs.get("token"), Some(""))
   assert_eq(step.env.get("PUBLIC"), Some("yes"))
   let decoded : Step = @json.from_json(ToJson::to_json(step))
-  assert_true(decoded.remote)
+  assert_true(decoded.kind is Action(_))
   assert_eq(decoded.secret_env, step.secret_env)
   for
     action in [
@@ -22,7 +22,8 @@ test "downloaded action inputs retain scalar types secret policy and environment
     assert_true(
       parse(
         basic_workflow.replace_all(old="run: echo hello", new="uses: " + action),
-      ).jobs[0].steps[0].remote,
+      ).jobs[0].steps[0].kind
+      is Action(_),
     )
   }
 }
@@ -71,7 +72,9 @@ test "Windows jobs preserve platform selection and PowerShell defaults" {
     #|      - run: Write-Output 'hello'
   let workflow = parse(source)
   assert_eq(workflow.jobs[0].runs_on, ["self-hosted", "windows", "x64"])
-  assert_eq(workflow.jobs[0].steps[0].shell, Some("pwsh"))
+  assert_true(
+    workflow.jobs[0].steps[0].kind is Run(script) && script.shell == "pwsh",
+  )
 }
 
 ///|
@@ -124,7 +127,10 @@ test "PowerShell syntax and defaults are validated before conditional platform s
       source.replace_all(old="[self-hosted, linux]", new="self-hosted") +
       "\n        shell: pwsh",
     ] {
-    assert_eq(parse(workflow).jobs[0].steps[0].shell, Some("pwsh"))
+    assert_true(
+      parse(workflow).jobs[0].steps[0].kind is Run(script) &&
+      script.shell == "pwsh",
+    )
     assert_true(parse(workflow).jobs[0].compatibility_runtime)
     let windows = workflow
       .replace_all(old="[self-hosted, linux]", new="[self-hosted, windows]")
@@ -132,14 +138,20 @@ test "PowerShell syntax and defaults are validated before conditional platform s
         old="runs-on: self-hosted",
         new="runs-on: [self-hosted, windows]",
       )
-    assert_eq(parse(windows).jobs[0].steps[0].shell, Some("pwsh"))
+    assert_true(
+      parse(windows).jobs[0].steps[0].kind is Run(script) &&
+      script.shell == "pwsh",
+    )
   }
   let overridden = source.replace_all(
       old="jobs:",
       new="defaults:\n  run: {shell: pwsh}\njobs:",
     ) +
     "\n        shell: bash"
-  assert_eq(parse(overridden).jobs[0].steps[0].shell, Some("bash"))
+  assert_true(
+    parse(overridden).jobs[0].steps[0].kind is Run(script) &&
+    script.shell == "bash",
+  )
 }
 
 ///|
@@ -155,8 +167,8 @@ test "macOS selection is explicit and cannot mix operating systems" {
       "runner labels",
     )
   }
-  assert_eq(
-    parse(source + "\n        shell: pwsh").jobs[0].steps[0].shell,
-    Some("pwsh"),
+  assert_true(
+    parse(source + "\n        shell: pwsh").jobs[0].steps[0].kind is Run(script) &&
+    script.shell == "pwsh",
   )
 }

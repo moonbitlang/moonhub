@@ -83,7 +83,7 @@ else if (args[0] === 'ec2') {
   if(args.includes('--probe-environment')) {
     assert.ok(args.includes('none') && args.includes('10001:10001'));
     const debian=args.some(arg=>arg.endsWith('@sha256:'+'a'.repeat(64)));
-    result=JSON.stringify({environment_protocol:1,architecture:'x64',os_release:debian && ${JSON.stringify(environmentMode)}!=='mismatch'?'ID=debian\\nVERSION_ID=12':'ID=ubuntu\\nVERSION_ID=24.04'});
+    result=JSON.stringify({assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'],environment_protocol:1,architecture:'x64',os_release:debian && ${JSON.stringify(environmentMode)}!=='mismatch'?'ID=debian\\nVERSION_ID=12':'ID=ubuntu\\nVERSION_ID=24.04'});
     save(); console.log(result); process.exit(0);
   }
   const manifestMount = args.find(arg => arg.startsWith('type=bind,src='));
@@ -168,10 +168,10 @@ if (result !== null) console.log(typeof result === 'string' ? result : JSON.stri
         else {
           claims++; queued = 0;
           const now = Date.now();
-          result = {version:1,assignment:claims <= 2 ? {version:1,attempt_id:String(claims),run_id:'1',job_id:String(claims),repository:'alice/demo',commit_sha:'a'.repeat(40),lease_until_ms:String(now + 60000),server_time_ms:String(now),state:'leased',job:{id:'build',name:'Build',runs_on:['self-hosted','linux'],timeout_minutes:1,steps:[{id:'check',name:'Check',run:'true',shell:'bash',working_directory:'.',env:{},timeout_minutes:0}]}} : null};
+          result = {version:1,assignment:claims <= 2 ? {version:20,attempt_id:String(claims),run_id:'1',job_id:String(claims),repository:'alice/demo',commit_sha:'a'.repeat(40),lease_until_ms:String(now + 60000),server_time_ms:String(now),state:'leased',job:{ api_permissions:0,id_token_write:false,contents_read:true,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false, id:'build',name:'Build',runs_on:['self-hosted','linux'],timeout_minutes:1,steps:[{id:'check',name:'Check',kind:['Run',{run:'true',shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{},env:{},timeout_minutes:0}]}} : null};
           if(environmentMode) {
             assert.deepEqual(body.environments,['11','12']);
-            if(result.assignment){result.assignment.version=13;result.assignment.environment=environments[claims-1].environment;}
+            if(result.assignment){result.assignment.environment=environments[claims-1].environment;}
           }
           if (claims === 1 && !failCleanup) {config = {...config,cpus:'1'}; revision = '2';}
           if (claimRace && claims <= 2) {
