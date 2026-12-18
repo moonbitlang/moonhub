@@ -203,7 +203,7 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
         attempt_token: lease,
       })
       .unwrap()
-    let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(c.runtime.start(id, lease, 1, execution_id="f".repeat(32)))
     let other = c.results.artifact_runtime(id, lease, {
       version: 1,
@@ -377,7 +377,7 @@ async test "cache capabilities cannot overwrite committed bytes and completed pr
       state: "running",
       exit_code: 0,
     }
-    let producer = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let producer = @runtime.parse_attempt_id(a.attempt_id)
     ignore(c.runtime.update_step(producer, attempt_secret, step))
     ignore(
       c.runtime.update_step(producer, attempt_secret, {
@@ -387,7 +387,7 @@ async test "cache capabilities cannot overwrite committed bytes and completed pr
     )
     ignore(
       c.runtime.complete(
-        @protocol.parse_decimal(a.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(a.attempt_id),
         attempt_secret,
         completion(),
       ),
@@ -396,7 +396,7 @@ async test "cache capabilities cannot overwrite committed bytes and completed pr
     let next = c.runtime
       .claim(provider_secret, claim_request(id="2", secret=lease))
       .unwrap()
-    let attempt = @protocol.parse_decimal(next.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(next.attempt_id)
     ignore(c.runtime.start(attempt, lease, 1, execution_id="f".repeat(32)))
     let fresh = c.results.artifact_runtime(attempt, lease, {
       version: 1,

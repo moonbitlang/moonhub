@@ -277,7 +277,7 @@ async test "worker identities share grants but claim independently and drain ato
     } noraise {
       _ => fail("worker skipped active task")
     }
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     ignore(c.runtime.start(id, "e".repeat(64), 1))
     ignore(
       c.runtime.complete(id, "e".repeat(64), {
@@ -757,11 +757,11 @@ async test "ASG claims honor a lower worker limit while active jobs finish" {
       first_attempt.attempt_id,
     )
 
-    let first_id = @protocol.parse_decimal(first_attempt.attempt_id).unwrap()
+    let first_id = @runtime.parse_attempt_id(first_attempt.attempt_id)
     ignore(runtime.start(first_id, first.attempt_token, 1))
     ignore(runtime.complete(first_id, first.attempt_token, completion()))
     assert_true(runtime.claim(worker_tokens[2], waiting) is None)
-    let second_id = @protocol.parse_decimal(second_attempt.attempt_id).unwrap()
+    let second_id = @runtime.parse_attempt_id(second_attempt.attempt_id)
     ignore(runtime.start(second_id, second.attempt_token, 1))
     ignore(runtime.complete(second_id, second.attempt_token, completion()))
     assert_true(runtime.claim(worker_tokens[2], waiting) is Some(_))

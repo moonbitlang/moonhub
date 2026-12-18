@@ -155,7 +155,7 @@ async fn with_artifact_http(
 ///|
 async test "artifact HTTP mounts validate credentials Twirp fields and Azure block operations" {
   with_artifact_http((port, c, pool, _, a, lease) => {
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     let execution = "e".repeat(32)
     ignore(c.runtime.start(id, lease, 1, execution_id=execution))
     @async.with_task_group(group => {
@@ -303,7 +303,7 @@ async fn upstream_service_smoke(enabled : String, script_name : String) -> Unit 
         })
         .unwrap()
       }
-      let attempt = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let attempt = @runtime.parse_attempt_id(a.attempt_id)
       let execution = @identity.random_hex(16)
       ignore(c.runtime.start(attempt, token, 1, execution_id=execution))
       let grant = c.results.artifact_runtime(attempt, token, {
@@ -422,7 +422,7 @@ async test "production artifact mounts keep browser downloads repository authori
         attempt_token: "b".repeat(64),
       })
       .unwrap()
-    let attempt = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(a.attempt_id)
     ignore(
       c.runtime.start(attempt, "b".repeat(64), 1, execution_id="e".repeat(32)),
     )
@@ -692,7 +692,7 @@ async test "upstream Cache v4 actions save in post and restore exact prefix and 
 ///|
 async test "Cache HTTP authenticates RPCs handles single PUT replay and accepts Azure SDK sized blocks" {
   with_artifact_http((port, c, _, _, a, lease) => {
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     ignore(c.runtime.start(id, lease, 1, execution_id="e".repeat(32)))
     let origin = "http://127.0.0.1:\{port}"
     let grant = c.results.artifact_runtime(id, lease, {
@@ -811,7 +811,7 @@ async test "Cache HTTP authenticates RPCs handles single PUT replay and accepts 
 async test "artifact upload rejects an expired attempt with an otherwise valid capability" {
   let now = Ref(@env.now().reinterpret_as_int64())
   with_artifact_http(clock=() => now.val, (port, c, _, _, a, lease) => {
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     let execution = "e".repeat(32)
     ignore(c.runtime.start(id, lease, 1, execution_id=execution))
     let origin = "http://127.0.0.1:\{port}"

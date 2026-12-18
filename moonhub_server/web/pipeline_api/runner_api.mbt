@@ -1,4 +1,14 @@
 ///|
+priv enum AttemptOperation {
+  Start
+  Heartbeat
+  Logs
+  Steps
+  Reports
+  Complete
+}
+
+///|
 #derive(FromJson(fields(reference(rename="ref"))))
 priv struct DependencyRequest {
   repository : String
@@ -22,6 +32,11 @@ priv struct DependencyResolution {
 ///|
 priv suberror PayloadTooLarge {
   PayloadTooLarge
+}
+
+///|
+fn attempt_param(req : @moonback.Request) -> @runtime.AttemptId raise {
+  @runtime.parse_attempt_id(@web_context.required_param(req, "id", "attempt"))
 }
 
 ///|
@@ -144,9 +159,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
   ctx.post(
     "/attempts/:id/source-runtime",
     json_handler(req => {
-      let id = @web_context.positive_resource_number(
-        @web_context.required_param(req, "id", "attempt"),
-      )
+      let id = attempt_param(req)
       let request : @protocol.ExecutionRequest = @json.from_json(
         request_json(req, ["version", "execution_id"]),
       )
@@ -158,9 +171,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
   ctx.post(
     "/attempts/:id/dependency-runtime",
     json_handler(req => {
-      let id = @web_context.positive_resource_number(
-        @web_context.required_param(req, "id", "attempt"),
-      )
+      let id = attempt_param(req)
       let request : @protocol.ExecutionRequest = @json.from_json(
         request_json(req, ["version", "execution_id"]),
       )
@@ -357,13 +368,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
     let implicit_checkout = req.query().get("format") == Some("archive")
     let mut streaming = false
     try {
-      guard @protocol.parse_decimal(
-          req.params.get("id").unwrap_or("").to_owned(),
-        )
-        is Some(id) &&
-        id > 0L else {
-        raise @domain.BadRequest(message="invalid attempt id")
-      }
+      let id = attempt_param(req)
       let token = bearer_token(req)
       coordinator.authenticate_attempt(id, token)
       guard root is Some(root) else {
@@ -409,9 +414,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
   ctx.post(
     "/attempts/:id/api-runtime",
     json_handler(req => {
-      let id = @web_context.positive_resource_number(
-        @web_context.required_param(req, "id", "attempt"),
-      )
+      let id = attempt_param(req)
       let request : @protocol.ExecutionRequest = @json.from_json(
         @json.parse(@utf8.decode(@web_context.read_bounded_body(req, 4096))),
       )
@@ -421,9 +424,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
   ctx.post(
     "/attempts/:id/artifact-runtime",
     json_handler(req => {
-      let id = @web_context.positive_resource_number(
-        @web_context.required_param(req, "id", "attempt"),
-      )
+      let id = attempt_param(req)
       let token = bearer_token(req)
       let payload = request_json(req, ["version", "execution_id", "origin"])
       let request : @protocol.ArtifactRuntimeRequest = @json.from_json(payload) catch {
@@ -436,9 +437,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
   ctx.post(
     "/attempts/:id/oidc-runtime",
     json_handler(req => {
-      let id = @web_context.positive_resource_number(
-        @web_context.required_param(req, "id", "attempt"),
-      )
+      let id = attempt_param(req)
       let token = bearer_token(req)
       let payload = request_json(req, ["version", "execution_id"])
       let request : @protocol.ExecutionRequest = @json.from_json(payload) catch {
@@ -465,9 +464,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
   ctx.post(
     "/attempts/:id/secrets",
     json_handler(req => {
-      let id = @web_context.positive_resource_number(
-        @web_context.required_param(req, "id", "attempt"),
-      )
+      let id = attempt_param(req)
       let token = bearer_token(req)
       coordinator.authenticate_attempt(id, token)
       let payload = request_json(req, ["version", "execution_id", "step_id"])
@@ -477,29 +474,27 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       ToJson::to_json(coordinator.step_secrets(id, token, request))
     }),
   )
-  for
-    operation in ["start", "heartbeat", "logs", "steps", "reports", "complete"] {
+  let operations : Array[(String, AttemptOperation)] = [
+    ("start", Start),
+    ("heartbeat", Heartbeat),
+    ("logs", Logs),
+    ("steps", Steps),
+    ("reports", Reports),
+    ("complete", Complete),
+  ]
+  for (path, operation) in operations {
     ctx.post(
-      "/attempts/:id/\{operation}",
+      "/attempts/:id/\{path}",
       json_handler(req => {
-        guard @protocol.parse_decimal(
-            req.params.get("id").unwrap_or("").to_owned(),
-          )
-          is Some(id) &&
-          id > 0L else {
-          raise @domain.BadRequest(message="invalid attempt id")
-        }
+        let id = attempt_param(req)
         let token = bearer_token(req)
         coordinator.authenticate_attempt(id, token)
         let state = match operation {
-          "start" => {
+          Start => {
             let json = request_json(req, ["version", "execution_id"])
             if json is Object(fields) && fields.contains("execution_id") {
               let request : @protocol.ExecutionRequest = @json.from_json(json) catch {
                 _ => raise @domain.BadRequest(message="invalid start request")
-              }
-              guard !request.execution_id.is_empty() else {
-                raise @domain.BadRequest(message="execution id is empty")
               }
               coordinator.start(
                 id,
@@ -514,14 +509,14 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
               coordinator.start(id, token, request.version)
             }
           }
-          "heartbeat" => {
+          Heartbeat => {
             let json = request_json(req, ["version"])
             let request : @protocol.VersionRequest = @json.from_json(json) catch {
               _ => raise @domain.BadRequest(message="invalid version request")
             }
             coordinator.heartbeat(id, token, request.version)
           }
-          "steps" => {
+          Steps => {
             let json = request_json(req, [
               "version", "step_id", "state", "exit_code",
             ])
@@ -530,7 +525,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
             }
             coordinator.update_step(id, token, request)
           }
-          "reports" => {
+          Reports => {
             let json = request_json(
               req,
               ["version", "execution_id", "report"],
@@ -541,7 +536,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
             }
             coordinator.write_report(id, token, request)
           }
-          "logs" => {
+          Logs => {
             let json = request_json(req, [
               "version", "sequence", "step_id", "stream", "text",
             ])
@@ -550,7 +545,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
             }
             coordinator.append_log(id, token, request)
           }
-          _ => {
+          Complete => {
             let json = request_json(req, [
               "version", "conclusion", "last_log_sequence", "outputs",
             ])

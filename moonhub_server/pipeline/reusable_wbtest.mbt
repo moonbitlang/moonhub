@@ -132,7 +132,7 @@ async test "reusable callee inputs permissions outputs and source survive branch
     })
     ignore(
       restarted.runtime.complete(
-        @protocol.parse_decimal(child.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(child.attempt_id),
         attempt_secret,
         request,
       ),
@@ -303,7 +303,7 @@ async test "reusable concurrency holds cancellation until callee execution is fe
     (c, pool, root, run, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let child = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(child.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(child.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       let next = create_run(
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
@@ -488,7 +488,7 @@ async test "callee concurrency resolves typed callee inputs and run cancellation
       })
       let actor = @identity.active_user_by_name(pool, "alice")
       let child = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(child.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(child.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       c.runtime.cancel_run(actor, protocol_repo, run.number)
       assert_true(
@@ -662,7 +662,7 @@ async test "reusable aggregate outputs suppress reconstructed delivered secrets"
   with_reusable_fixture(
     (c, _, _, _, _) => {
       let child = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(child.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(child.attempt_id)
       ignore(
         c.runtime.start(id, attempt_secret, 1, execution_id="1".repeat(32)),
       )

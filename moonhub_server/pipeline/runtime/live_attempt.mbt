@@ -63,3 +63,10 @@ pub async fn live_attempt(
     job_definition_json: row.get_name("job_definition_json"),
   }
 }
+
+///|
+pub fn parse_attempt_id(value : String) -> AttemptId raise {
+  AttemptId::parse(value) catch {
+    _ => raise @domain.BadRequest(message="invalid attempt id")
+  }
+}

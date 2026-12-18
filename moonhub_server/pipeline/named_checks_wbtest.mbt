@@ -48,7 +48,7 @@ async test "named merge results ignore optional failures but block missing ambig
         let c = merge_check_provider(pool)
         for _ in 0..<2 {
           let (a, lease) = claim_dag_attempt(c, provider_secret)
-          let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+          let id = @runtime.parse_attempt_id(a.attempt_id)
           ignore(c.runtime.start(id, lease, 1, execution_id="a".repeat(32)))
           if kind == "check" && a.job.id == "required" {
             let token = c.runtime.api_runtime(id, lease, {

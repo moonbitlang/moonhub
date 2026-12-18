@@ -121,7 +121,7 @@ async test "single-use CI claims require the outside controller and remain consu
       applied_revision: "2",
     })
     assert_true(busy.draining)
-    let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(c.runtime.start(id, "d".repeat(64), 1))
     ignore(c.runtime.complete(id, "d".repeat(64), completion()))
     ignore(c.runtime.register_worker("b".repeat(64), registration))

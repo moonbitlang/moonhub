@@ -179,7 +179,7 @@ async test "saving provider labels unblocks queued work and cancels incompatible
         assert_eq(updated.code, 303)
         let assignment = coordinator.claim(provider_token, claim).unwrap()
         assert_eq(assignment.run_id, run.id.to_string())
-        let attempt_id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        let attempt_id = @runtime.parse_attempt_id(assignment.attempt_id)
         ignore(coordinator.start(attempt_id, claim.attempt_token, 1))
         let (removed, _) = @web_testkit.http_post_path_with_cookie(
           port,

@@ -206,7 +206,7 @@ async test "profiles match one complete environment and share worker capacity" {
     ])
     assert_false(
       c.runtime.heartbeat(
-        @protocol.parse_decimal(first.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(first.attempt_id),
         "e".repeat(64),
         1,
       ).cancel_requested,
@@ -257,7 +257,7 @@ async test "generic jobs pin the default image and reruns cannot silently switch
     }
     let first = c.runtime.claim("c".repeat(64), claim).unwrap()
     assert_eq(first.environment, Some(debian))
-    let attempt = @protocol.parse_decimal(first.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(first.attempt_id)
     ignore(c.runtime.start(attempt, "e".repeat(64), 1))
     ignore(c.runtime.complete(attempt, "e".repeat(64), completion()))
     let rerun = rerun_run(pool, root, actor, repo, original.number)
@@ -411,7 +411,7 @@ async test "environment edits do not alter leased tasks and new jobs use the new
       c.runtime.claim("c".repeat(64), request).unwrap().environment,
       Some(debian),
     )
-    let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
     assert_false(c.runtime.start(attempt, "e".repeat(64), 1).cancel_requested)
     ignore(c.runtime.complete(attempt, "e".repeat(64), completion()))
     assert_eq(
@@ -497,7 +497,7 @@ async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs
     }
     let assigned = c.runtime.claim("c".repeat(64), claim).unwrap()
     assert_eq(assigned.job.id, "standard")
-    let attempt = @protocol.parse_decimal(assigned.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(assigned.attempt_id)
     ignore(c.runtime.start(attempt, "e".repeat(64), 1))
     ignore(c.runtime.complete(attempt, "e".repeat(64), completion()))
 
@@ -602,7 +602,7 @@ async test "version 2 prepares saved history on demand and deleting its current 
         environments: ready.environments,
       })
       .unwrap()
-    let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(c.runtime.start(attempt, "e".repeat(64), 1))
     ignore(c.runtime.complete(attempt, "e".repeat(64), completion()))
     let updated = {
@@ -704,7 +704,7 @@ async test "version 2 prepares saved history on demand and deleting its current 
     c.runtime.set_provider_paused(admin, provider.id, false)
     let replay = c.runtime.claim("c".repeat(64), request).unwrap()
     assert_eq(replay.environment, Some(old))
-    let replay_attempt = @protocol.parse_decimal(replay.attempt_id).unwrap()
+    let replay_attempt = @runtime.parse_attempt_id(replay.attempt_id)
     ignore(c.runtime.start(replay_attempt, "f".repeat(64), 1))
     ignore(c.runtime.complete(replay_attempt, "f".repeat(64), completion()))
     c.runtime.save_provider_environments(admin, provider.id, 3L, [], "")
@@ -845,7 +845,7 @@ async test "historical cursors rotate by environment ID while claims retain queu
           environments: Some(profiles.map(profile => profile.id)),
         })
         .unwrap()
-      let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(c.runtime.start(attempt, secret, 1))
       ignore(c.runtime.complete(attempt, secret, completion()))
       c.runtime.save_provider_environments(
@@ -939,7 +939,7 @@ async test "historical cursors rotate by environment ID while claims retain queu
         })
         .unwrap()
       assert_eq(assignment.run_id, run.id.to_string())
-      let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(c.runtime.start(attempt, secret, 1))
       ignore(c.runtime.complete(attempt, secret, completion()))
       ignore(

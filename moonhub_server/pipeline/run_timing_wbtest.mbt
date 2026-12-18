@@ -39,7 +39,7 @@ async test "run finish records cancellation after an hour waiting and survives r
       services.runtime.cancel_run(actor, protocol_repo, run.number)
       ignore(
         services.runtime.complete(
-          @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(assignment.attempt_id),
           attempt_secret,
           completion(),
         ),

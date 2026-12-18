@@ -551,12 +551,7 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
           .iter()
           .find_first(item => item.id == job.id.to_string())
           .unwrap(),
-          report: coordinator.read_report(
-            actor,
-            scope.repo,
-            number,
-            attempt_id.0,
-          ),
+          report: coordinator.read_report(actor, scope.repo, number, attempt_id),
           logs: Some(
             coordinator.read_log_page(actor, scope.repo, number, attempt_id),
           ),

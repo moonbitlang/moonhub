@@ -334,7 +334,36 @@ async test "drafts conflicts and changes requested block merges" {
     assert_true(
       merge_blocker(pool, scope, mr, merge_revision(pool, mr)).contains("Draft"),
     )
-    edit_merge_request(pool, scope, alice, mr, Activate(MarkReady))
+    try
+      ignore(
+        activate_merge_request(
+          pool,
+          scope,
+          git_dir,
+          alice,
+          mr,
+          @ids.MergeEditVersion::new(mr.edit_version.0 + 1L),
+          MarkReady,
+        ),
+      )
+    catch {
+      @domain.StaleVersion(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("stale metadata activated a draft")
+    }
+    assert_true(require_merge_request(pool, scope, mr.number).draft)
+    ignore(
+      activate_merge_request(
+        pool,
+        scope,
+        scope.repo.git_dir(root),
+        alice,
+        mr,
+        mr.edit_version,
+        MarkReady,
+      ),
+    )
     let mr = require_merge_request(pool, scope, mr.number)
     submit_merge_review(
       pool,
@@ -687,12 +716,17 @@ async test "draft and reopen cannot erase requests for changes" {
     )
     submit_merge_review(pool, admin, mr, 1L, RequestChanges("Needs changes"))
     edit_merge_request(pool, scope, alice, mr, Draft)
-    edit_merge_request(
-      pool,
-      scope,
-      alice,
-      require_merge_request(pool, scope, mr.number),
-      Activate(MarkReady),
+    let current = require_merge_request(pool, scope, mr.number)
+    ignore(
+      activate_merge_request(
+        pool,
+        scope,
+        scope.repo.git_dir(root),
+        alice,
+        current,
+        current.edit_version,
+        MarkReady,
+      ),
     )
     edit_merge_request(
       pool,
@@ -701,12 +735,17 @@ async test "draft and reopen cannot erase requests for changes" {
       require_merge_request(pool, scope, mr.number),
       Close,
     )
-    edit_merge_request(
-      pool,
-      scope,
-      alice,
-      require_merge_request(pool, scope, mr.number),
-      Activate(Reopen),
+    let current = require_merge_request(pool, scope, mr.number)
+    ignore(
+      activate_merge_request(
+        pool,
+        scope,
+        scope.repo.git_dir(root),
+        alice,
+        current,
+        current.edit_version,
+        Reopen,
+      ),
     )
     let latest = require_merge_request(pool, scope, mr.number)
     assert_true(

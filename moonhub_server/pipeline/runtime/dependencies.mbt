@@ -141,7 +141,7 @@ pub async fn dependency_grants(
 ///|
 pub async fn Coordinator::dependency_runtime(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   request : @protocol.ExecutionRequest,
 ) -> @protocol.ApiRuntime {
@@ -151,7 +151,7 @@ pub async fn Coordinator::dependency_runtime(
     c.with_transaction(tx => {
       let row = live_attempt(
         tx.reader(),
-        AttemptId::new(id),
+        id,
         request.execution_id,
         (self.clock)(),
       )

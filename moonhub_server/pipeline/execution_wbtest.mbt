@@ -139,14 +139,14 @@ async test "claim advances a multi-job DAG after each successful attempt" {
     assert_eq(build.job.id, "build")
     ignore(
       coordinator.runtime.start(
-        @protocol.parse_decimal(build.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(build.attempt_id),
         build_token,
         1,
       ),
     )
     ignore(
       coordinator.runtime.complete(
-        @protocol.parse_decimal(build.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(build.attempt_id),
         build_token,
         completion(),
       ),
@@ -157,14 +157,14 @@ async test "claim advances a multi-job DAG after each successful attempt" {
     assert_eq(test_assignment.job.id, "test")
     ignore(
       coordinator.runtime.start(
-        @protocol.parse_decimal(test_assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(test_assignment.attempt_id),
         test_token,
         1,
       ),
     )
     ignore(
       coordinator.runtime.complete(
-        @protocol.parse_decimal(test_assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(test_assignment.attempt_id),
         test_token,
         completion(),
       ),
@@ -175,14 +175,14 @@ async test "claim advances a multi-job DAG after each successful attempt" {
     assert_eq(deploy_assignment.job.id, "deploy")
     ignore(
       coordinator.runtime.start(
-        @protocol.parse_decimal(deploy_assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(deploy_assignment.attempt_id),
         deploy_token,
         1,
       ),
     )
     ignore(
       coordinator.runtime.complete(
-        @protocol.parse_decimal(deploy_assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(deploy_assignment.attempt_id),
         deploy_token,
         completion(),
       ),
@@ -228,14 +228,14 @@ async test "failed DAG dependencies skip all downstream jobs" {
       .unwrap()
     ignore(
       coordinator.runtime.start(
-        @protocol.parse_decimal(build.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(build.attempt_id),
         build_token,
         1,
       ),
     )
     ignore(
       coordinator.runtime.complete(
-        @protocol.parse_decimal(build.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(build.attempt_id),
         build_token,
         completion(conclusion="failure"),
       ),
@@ -360,9 +360,9 @@ async test "provider ensure is idempotent and refuses credential replacement" {
 ///|
 async test "bound executions reject other instances and cannot complete before steps succeed" {
   with_protocol_fixture((coordinator, pool, _, run, _, _) => {
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     let nonce = "e".repeat(32)
     assert_eq(
       coordinator.runtime.start(id, attempt_secret, 1, execution_id=nonce).execution_id,
@@ -372,9 +372,9 @@ async test "bound executions reject other instances and cannot complete before s
       coordinator.runtime.start(id, attempt_secret, 1, execution_id=nonce).execution_id,
       nonce,
     )
-    for execution_id in ["", "f".repeat(32)] {
+    for execution_id in [None, Some("f".repeat(32))] {
       try
-        ignore(coordinator.runtime.start(id, attempt_secret, 1, execution_id~))
+        ignore(coordinator.runtime.start(id, attempt_secret, 1, execution_id?))
       catch {
         @runtime.Conflict(_) => ()
         err => raise err
@@ -462,7 +462,7 @@ async test "claim allocation is idempotent across coordinator restarts and does 
     try
       ignore(
         restarted.runtime.start(
-          @protocol.parse_decimal(first.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(first.attempt_id),
           provider_secret,
           1,
         ),
@@ -561,9 +561,9 @@ async test "only one provider claims a job and provider scope and labels are enf
 ///|
 async test "logs are ordered bounded idempotent and mask attempt credentials across chunks" {
   with_protocol_fixture((coordinator, pool, _, run, _, _) => {
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     try
       ignore(
         coordinator.runtime.append_log(
@@ -584,12 +584,7 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
     ignore(coordinator.runtime.append_log(id, attempt_secret, first))
     let reader = @identity.active_user_by_name(pool, "alice")
     assert_eq(
-      coordinator.runtime.read_log_page(
-        reader,
-        protocol_repo,
-        run.number,
-        @runtime.AttemptId::new(id),
-      ).chunks
+      coordinator.runtime.read_log_page(reader, protocol_repo, run.number, id).chunks
       .map(chunk => chunk.text)
       .join(""),
       "token=",
@@ -633,7 +628,7 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
         reader,
         protocol_repo,
         run.number,
-        @runtime.AttemptId::new(id),
+        id,
       ).chunks
     assert_eq(chunks.map(chunk => chunk.text).join(""), "token=***\n")
     assert_true(
@@ -641,7 +636,7 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
         reader,
         protocol_repo,
         run.number,
-        @runtime.AttemptId::new(id),
+        id,
         after=@protocol.parse_decimal(chunks.last().unwrap().id).unwrap(),
       ).chunks.is_empty(),
     )
@@ -691,7 +686,7 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
           @identity.active_user_by_name(pool, "bob"),
           protocol_repo,
           run.number,
-          @runtime.AttemptId::new(id),
+          id,
         ).chunks,
       )
     catch {
@@ -706,9 +701,9 @@ async test "logs are ordered bounded idempotent and mask attempt credentials acr
 ///|
 async test "expired attempts become lost and never revive or overwrite a fresh attempt" {
   with_protocol_fixture((coordinator, pool, root, run, _, clock) => {
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     let lease = clock.val + @protocol.lease_ms
     clock.val += 30000L
     assert_eq(
@@ -766,7 +761,7 @@ async test "expired attempts become lost and never revive or overwrite a fresh a
     try
       ignore(
         coordinator.runtime.start(
-          @protocol.parse_decimal(fresh.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(fresh.attempt_id),
           attempt_secret,
           1,
         ),
@@ -786,9 +781,9 @@ async test "expired attempts become lost and never revive or overwrite a fresh a
 ///|
 async test "job deadline is fixed at first start and heartbeats cannot extend it" {
   with_protocol_fixture((coordinator, pool, _, run, _, clock) => {
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     let start = coordinator.runtime.start(id, attempt_secret, 1)
     clock.val += 30000L
     let again = coordinator.runtime.start(id, attempt_secret, 1)
@@ -818,9 +813,9 @@ async test "job deadline is fixed at first start and heartbeats cannot extend it
 async test "cancellation is durable wins completion races and cannot renew forever" {
   with_protocol_fixture((coordinator, pool, _, run, _, clock) => {
     let actor = @identity.active_user_by_name(pool, "alice")
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     coordinator.runtime.cancel_run(actor, protocol_repo, run.number)
     let first = coordinator.runtime.heartbeat(id, attempt_secret, 1)
@@ -868,9 +863,9 @@ async test "queued cancellation creates no attempt and cancellation before start
     let next = create_run(
       pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
     )
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     coordinator.runtime.cancel_run(actor, protocol_repo, next.number)
     let start = coordinator.runtime.start(id, attempt_secret, 1)
     assert_true(start.cancel_requested)
@@ -898,9 +893,9 @@ async test "provider pause preserves active work but revocation requests cancell
       coordinator.runtime.claim(provider_secret, claim_request()) is None,
     )
     coordinator.runtime.set_provider_paused(admin, provider.id, false)
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     coordinator.runtime.set_provider_paused(admin, provider.id, true)
     assert_true(
@@ -933,9 +928,9 @@ async test "provider pause preserves active work but revocation requests cancell
 async test "revoked repository grant and revoked actor both stop active attempts" {
   for revoke_actor in [false, true] {
     with_protocol_fixture((coordinator, pool, _, run, provider, clock) => {
-      let id = @protocol.parse_decimal(
+      let id = @runtime.parse_attempt_id(
         coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-      ).unwrap()
+      )
       ignore(coordinator.runtime.start(id, attempt_secret, 1))
       if revoke_actor {
         pool.with_client(client => {
@@ -974,9 +969,9 @@ async test "revoked repository grant and revoked actor both stop active attempts
 ///|
 async test "log quotas and request versions reject updates without mutating state" {
   with_protocol_fixture((coordinator, _, _, _, _, _) => {
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     try ignore(coordinator.runtime.start(id, attempt_secret, 2)) catch {
       @domain.BadRequest(_) => ()
       err => raise err
@@ -1071,14 +1066,14 @@ async test "claim logs and cancellation survive closing and reopening the durabl
       .unwrap()
     ignore(
       coordinator.runtime.start(
-        @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(assignment.attempt_id),
         attempt_secret,
         1,
       ),
     )
     ignore(
       coordinator.runtime.append_log(
-        @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(assignment.attempt_id),
         attempt_secret,
         log_request(1L, "one\n"),
       ),
@@ -1091,7 +1086,7 @@ async test "claim logs and cancellation survive closing and reopening the durabl
       let first = test_services(disk, clock=() => clock.val)
       ignore(
         first.runtime.append_log(
-          @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(assignment.attempt_id),
           attempt_secret,
           log_request(2L, "two\n"),
         ),
@@ -1109,13 +1104,13 @@ async test "claim logs and cancellation survive closing and reopening the durabl
         .claim(provider_secret, claim_request())
         .unwrap()
       assert_eq(
-        @protocol.parse_decimal(retry.attempt_id).unwrap(),
-        @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(retry.attempt_id),
+        @runtime.parse_attempt_id(assignment.attempt_id),
       )
       assert_eq(retry.state, "running")
       ignore(
         restored.runtime.append_log(
-          @protocol.parse_decimal(retry.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(retry.attempt_id),
           attempt_secret,
           log_request(2L, "two\n"),
         ),
@@ -1126,9 +1121,7 @@ async test "claim logs and cancellation survive closing and reopening the durabl
           actor,
           protocol_repo,
           run.number,
-          @runtime.AttemptId::new(
-            @protocol.parse_decimal(retry.attempt_id).unwrap(),
-          ),
+          @runtime.parse_attempt_id(retry.attempt_id),
         ).chunks
         .map(chunk => chunk.text)
         .join(""),
@@ -1138,14 +1131,14 @@ async test "claim logs and cancellation survive closing and reopening the durabl
       let third = test_services(reopened, clock=() => clock.val)
       assert_true(
         third.runtime.heartbeat(
-          @protocol.parse_decimal(retry.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(retry.attempt_id),
           attempt_secret,
           1,
         ).cancel_requested,
       )
       assert_eq(
         third.runtime.complete(
-          @protocol.parse_decimal(retry.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(retry.attempt_id),
           attempt_secret,
           completion(conclusion="cancelled", last=2L),
         ).conclusion,
@@ -1246,14 +1239,14 @@ async test "provider does not match missing labels and starts the root of a mult
     assert_eq(root_assignment.job.id, "build")
     ignore(
       coordinator.runtime.start(
-        @protocol.parse_decimal(root_assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(root_assignment.attempt_id),
         "c".repeat(64),
         1,
       ),
     )
     ignore(
       coordinator.runtime.complete(
-        @protocol.parse_decimal(root_assignment.attempt_id).unwrap(),
+        @runtime.parse_attempt_id(root_assignment.attempt_id),
         "c".repeat(64),
         completion(),
       ),
@@ -1285,9 +1278,9 @@ async test "claim credentials cannot be promoted or reused and foreign attempts 
     } noraise {
       _ => fail("reused provider credential for attempt")
     }
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     try
       ignore(
         coordinator.runtime.create_provider(
@@ -1315,7 +1308,7 @@ async test "claim credentials cannot be promoted or reused and foreign attempts 
           actor,
           protocol_repo,
           other.number,
-          @runtime.AttemptId::new(id),
+          id,
         ).chunks,
       )
     catch {
@@ -1333,24 +1326,14 @@ async test "claim credentials cannot be promoted or reused and foreign attempts 
       ),
     )
     assert_eq(
-      coordinator.runtime.read_log_page(
-        actor,
-        protocol_repo,
-        run.number,
-        @runtime.AttemptId::new(id),
-      ).chunks[0].text,
+      coordinator.runtime.read_log_page(actor, protocol_repo, run.number, id).chunks[0].text,
       "",
     )
     ignore(
       coordinator.runtime.complete(id, attempt_secret, completion(last=1L)),
     )
     assert_eq(
-      coordinator.runtime.read_log_page(
-        actor,
-        protocol_repo,
-        run.number,
-        @runtime.AttemptId::new(id),
-      ).chunks
+      coordinator.runtime.read_log_page(actor, protocol_repo, run.number, id).chunks
       .map(chunk => chunk.text)
       .join(""),
       "***",
@@ -1403,7 +1386,7 @@ async test "MoonBit setup assignments and reruns retain the snapshotted toolchai
     assert_true(
       decoded.job.steps[1].kind is SetupMoonBit(v) && v.0 == "0.10.17+093cb8f9c",
     )
-    let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(coordinator.runtime.start(id, token, 1))
     ignore(coordinator.runtime.complete(id, token, completion()))
     let rerun = rerun_run(pool, root, actor, repo, run.number)
@@ -1437,7 +1420,7 @@ async test "action assignments preserve templates and allow cleanup after failur
         .unwrap()
       assert_eq(assignment.version, @protocol.assignment_version)
       assert_eq(assignment.job.steps[1].templates.get("if"), Some("always()"))
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(
         coordinator.runtime.start(
           id,
@@ -1505,7 +1488,7 @@ async test "condition skips complete successfully but pending or failed steps ca
       let assignment = coordinator.runtime
         .claim(provider_secret, claim_request())
         .unwrap()
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(
         coordinator.runtime.start(
           id,

@@ -98,7 +98,7 @@ fn parse_protocol_int64(value : String, message : String) -> Int64 raise {
 ///|
 async fn attempt_row(
   tx : @database.DbTransaction,
-  id : Int64,
+  id : AttemptId,
   token : String,
 ) -> @database.DbRow {
   check_token(token)
@@ -115,7 +115,7 @@ async fn attempt_row(
 ///|
 pub async fn Coordinator::authenticate_attempt(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
 ) -> Unit {
   check_token(token)
@@ -184,7 +184,7 @@ pub let running_attempt_sql : String =
 ///|
 async fn load_live_attempt(
   tx : @database.DbTransaction,
-  id : Int64,
+  id : AttemptId,
   token : String,
   now : Int64,
 ) -> @database.DbRow {
@@ -223,7 +223,7 @@ fn lease_state(
   {
     version: @protocol.version,
     execution_id: (row.get_name("execution_id") : String?).unwrap_or(""),
-    attempt_id: (row.get_name("id") : Int64).to_string(),
+    attempt_id: (row.get_name("id") : AttemptId).to_string(),
     state: row.get_name("status"),
     lease_until_ms: (row.get_name("lease_until_ms") : Int64?)
     .unwrap_or(0L)
@@ -253,7 +253,7 @@ async fn renew_lease(
     cancel_at + @protocol.cancel_grace_ms < until {
     until = cancel_at + @protocol.cancel_grace_ms
   }
-  let id : Int64 = row.get_name("id")
+  let id : AttemptId = row.get_name("id")
   ignore(
     tx.execute("UPDATE pipeline_provider SET last_seen_ms = ? WHERE id = ?", params=[
       now,
@@ -482,7 +482,7 @@ pub async fn Coordinator::claim(
         guard (previous.get_name("token_hash") : String?) == Some(hash) else {
           raise Conflict("claim request was reused with different credentials")
         }
-        let id : Int64 = previous.get_name("id")
+        let id : AttemptId = previous.get_name("id")
         let row = load_live_attempt(tx, id, request.attempt_token, now)
         guard (row.get_name("cancel_at_ms") : Int64?) is None else {
           raise Conflict("claim has been cancelled")
@@ -629,7 +629,7 @@ pub async fn Coordinator::claim(
           1 else {
           raise Conflict("job was already claimed")
         }
-        let id : Int64 = tx
+        let id : AttemptId = tx
           .query_one(
             "INSERT INTO pipeline_job_attempt (job_id, number, status, provider_id, request_id, token_hash, lease_until_ms) SELECT ?, COALESCE(MAX(number), 0) + 1, 'leased', ?, ?, ?, ? FROM pipeline_job_attempt WHERE job_id = ? RETURNING id",
             params=[
@@ -716,7 +716,7 @@ pub async fn Coordinator::claim(
       Some({
         environment,
         version: @protocol.assignment_version,
-        attempt_id: (row.get_name("id") : Int64).to_string(),
+        attempt_id: (row.get_name("id") : AttemptId).to_string(),
         run_id: (row.get_name("run_id") : RunId).to_string(),
         job_id: (row.get_name("job_id") : JobId).to_string(),
         repository: "\{owner}/\{name}",
@@ -757,20 +757,17 @@ pub async fn Coordinator::claim(
 ///|
 pub async fn Coordinator::start(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   version : Int32,
-  execution_id~ : String = "",
+  execution_id? : String,
 ) -> @protocol.LeaseState {
   check_version(version)
-  guard execution_id.is_empty() ||
-    (
-      execution_id.length() == 32 &&
-      execution_id
-      .iter()
-      .all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f'))
-    ) else {
-    raise @domain.BadRequest(message="invalid execution id")
+  if execution_id is Some(value) {
+    guard value.length() == 32 &&
+      value.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
+      raise @domain.BadRequest(message="invalid execution id")
+    }
   }
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
@@ -780,10 +777,10 @@ pub async fn Coordinator::start(
       let row = load_live_attempt(tx, id, token, now)
       let bound : String? = row.get_name("execution_id")
       if (row.get_name("status") : String) == "running" || bound is Some(_) {
-        guard bound.unwrap_or("") == execution_id else {
+        guard bound == execution_id else {
           raise Conflict("attempt belongs to a different execution instance")
         }
-      } else if !execution_id.is_empty() {
+      } else if execution_id is Some(execution_id) {
         let _ = tx.execute(
           "UPDATE pipeline_job_attempt SET execution_id = ? WHERE id = ?",
           params=[execution_id, id],
@@ -817,7 +814,7 @@ pub async fn Coordinator::start(
 ///|
 pub async fn Coordinator::heartbeat(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   version : Int32,
 ) -> @protocol.LeaseState {
@@ -841,7 +838,7 @@ pub async fn Coordinator::heartbeat(
 ///|
 pub async fn Coordinator::complete(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   request : @protocol.CompleteRequest,
 ) -> @protocol.LeaseState {

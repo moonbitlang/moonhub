@@ -69,7 +69,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           environments: None,
         })
         .unwrap()
-      let id = @common.number(a.attempt_id)
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.start(id, lease, 1, execution_id="d".repeat(32)))
       let token = c.api_runtime(id, lease, {
           version: 1,
@@ -475,7 +475,7 @@ async test "workflow job API returns matrix names and real failures to an action
           environments: None,
         })
         .unwrap()
-      let id = @common.number(assignment.attempt_id)
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(c.start(id, lease, 1, execution_id=execution))
       if index < 2 {
         if index == 0 {

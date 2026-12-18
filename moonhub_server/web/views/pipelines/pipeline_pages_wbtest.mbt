@@ -146,7 +146,7 @@ async test "pipeline polling uses browser authorization cursors and final log co
             attempt_token: token,
           })
           .unwrap()
-        let attempt = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
         ignore(coordinator.start(attempt, token, 1))
         ignore(
           coordinator.append_log(attempt, token, {

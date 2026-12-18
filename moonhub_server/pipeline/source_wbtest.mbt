@@ -5,9 +5,9 @@ async test "checkout requires a live authorized attempt and denies stale source 
       "leased", "expired", "completed", "cancelled", "revoked", "grant", "actor",
     ] {
     with_protocol_fixture((coordinator, pool, root, run, provider, clock) => {
-      let id = @protocol.parse_decimal(
+      let id = @runtime.parse_attempt_id(
         coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-      ).unwrap()
+      )
       if reason != "leased" {
         ignore(coordinator.runtime.start(id, attempt_secret, 1))
         let archive = coordinator.runtime.read_source(root, id, attempt_secret)
@@ -183,9 +183,9 @@ async test "implicit source archive preserves pinned substitutions across reruns
     )
     ignore(@gitops.merge_git(dir, ["tag", "-d", "v1.2.3"]))
     ignore(@gitops.merge_git(dir, ["tag", "v2.0.0", sha]))
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     try
       ignore(coordinator.runtime.read_source(root, id, attempt_secret))
@@ -225,11 +225,11 @@ async test "implicit source archive preserves pinned substitutions across reruns
     let rerun = rerun_run(pool, root, actor, protocol_repo, run.number)
     assert_eq(rerun.commit_sha, run.commit_sha)
     let retry_secret = "c".repeat(64)
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime
       .claim(provider_secret, claim_request(id="2", secret=retry_secret))
       .unwrap().attempt_id,
-    ).unwrap()
+    )
     ignore(coordinator.runtime.start(id, retry_secret, 1))
     let output : Array[Byte] = []
     coordinator.runtime.stream_source_archive(root, id, retry_secret, bytes => {
@@ -380,7 +380,7 @@ async test "dispatch skips archive storage for source trees checkout rejects" {
     let claim = coordinator.runtime
       .claim(provider_secret, claim_request())
       .unwrap()
-    let id = @protocol.parse_decimal(claim.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(claim.attempt_id)
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     try
       coordinator.runtime.stream_source_archive(root, id, attempt_secret, _ => {
@@ -446,7 +446,7 @@ async test "saved archive survives an explicit describe abbreviation collision" 
     let claim = coordinator.runtime
       .claim(provider_secret, claim_request())
       .unwrap()
-    let id = @protocol.parse_decimal(claim.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(claim.attempt_id)
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     let scratch = @fs.tmpdir(prefix="moonhub-source-abbrev-test-")
     defer @fs.rmdir(scratch, recursive=true)
@@ -514,7 +514,7 @@ async test "first implicit checkout uses legacy archive metadata" {
     let claim = coordinator.runtime
       .claim(provider_secret, claim_request())
       .unwrap()
-    let id = @protocol.parse_decimal(claim.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(claim.attempt_id)
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     let scratch = @fs.tmpdir(prefix="moonhub-source-legacy-test-")
     defer @fs.rmdir(scratch, recursive=true)
@@ -581,9 +581,9 @@ async test "implicit archive streams repeated files beyond the bundle download l
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
       ),
     )
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     let mut size = 0L
     @test_support.measure_transfer(pool, archive=true, chunks => {
@@ -604,7 +604,7 @@ async test "contents none denies both archive and Git source credentials" {
         .claim(provider_secret, claim_request())
         .unwrap()
       assert_false(assignment.job.permissions.allows(Source))
-      let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(
         coordinator.runtime.start(
           id,
@@ -655,9 +655,9 @@ async test "archive records revoked access before sending a second chunk" {
       .trim()
       .to_owned()
     ignore(@gitops.merge_git(dir, ["update-ref", reference, object]))
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       c.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     ignore(c.runtime.start(id, attempt_secret, 1))
     let mut chunks = 0
     try

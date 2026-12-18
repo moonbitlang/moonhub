@@ -48,7 +48,7 @@ async fn artifact_test_start(
   c : PipelineFixture,
 ) -> (@protocol.Assignment, @protocol.ArtifactRuntime) {
   let assignment = c.runtime.claim(provider_secret, claim_request()).unwrap()
-  let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+  let id = @runtime.parse_attempt_id(assignment.attempt_id)
   ignore(c.runtime.start(id, attempt_secret, 1, execution_id="e".repeat(32)))
   let grant = c.results.artifact_runtime(id, attempt_secret, {
     version: 1,
@@ -233,7 +233,7 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
 async test "artifact runtime credentials are execution fenced and separate from lease credentials" {
   with_protocol_fixture((c, pool, _, _, provider, clock) => {
     let (a, grant) = artifact_test_start(c)
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     let request = artifact_test_request(a, {})
     for token in [provider_secret, attempt_secret, grant.token + "x"] {
       try
@@ -350,7 +350,7 @@ async test "later jobs download same-run artifacts while old credentials and oth
         }),
       ),
     )
-    let attempt = @protocol.parse_decimal(build.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(build.attempt_id)
     ignore(
       c.runtime.update_step(attempt, attempt_secret, {
         version: 1,
@@ -385,7 +385,7 @@ async test "later jobs download same-run artifacts while old credentials and oth
     let next = c.runtime
       .claim(provider_secret, claim_request(id="2", secret="d".repeat(64)))
       .unwrap()
-    let next_id = @protocol.parse_decimal(next.attempt_id).unwrap()
+    let next_id = @runtime.parse_attempt_id(next.attempt_id)
     ignore(
       c.runtime.start(next_id, "d".repeat(64), 1, execution_id="f".repeat(32)),
     )
@@ -437,7 +437,7 @@ async test "later jobs download same-run artifacts while old credentials and oth
       .claim(other_provider, claim_request(id="3", secret="c".repeat(64)))
       .unwrap()
     assert_eq(other.run_id, other_run.id.to_string())
-    let other_id = @protocol.parse_decimal(other.attempt_id).unwrap()
+    let other_id = @runtime.parse_attempt_id(other.attempt_id)
     ignore(
       c.runtime.start(other_id, "c".repeat(64), 1, execution_id="1".repeat(32)),
     )
@@ -734,7 +734,7 @@ async test "artifact capabilities expire independently and cancellation fences a
       ),
       { "artifacts": [] },
     )
-    let attempt = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(a.attempt_id)
     let another = c.results.artifact_runtime(attempt, attempt_secret, {
       version: 1,
       execution_id: "e".repeat(32),

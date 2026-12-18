@@ -6,7 +6,7 @@ async test "workflow concurrency retains a holder replaces pending work and surv
     (c, pool, root, first, _, clock) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       let pending = create_run(
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
@@ -55,7 +55,7 @@ async test "cancel in progress fences old execution before admitting its success
     (c, pool, root, _, _, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       let next = create_run(
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
@@ -162,14 +162,14 @@ async test "matrix max parallel is atomic across providers and needs waits for e
         c.runtime.claim("c".repeat(64), claim_request(secret="d".repeat(64)))
         is None,
       )
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       ignore(c.runtime.complete(id, attempt_secret, completion()))
       let second = c.runtime
         .claim("c".repeat(64), claim_request(id="2", secret="e".repeat(64)))
         .unwrap()
       assert_eq(second.job.matrix.get("target"), Some(Json::string("js")))
-      let id = @protocol.parse_decimal(second.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(second.attempt_id)
       ignore(c.runtime.start(id, "e".repeat(64), 1))
       ignore(c.runtime.complete(id, "e".repeat(64), completion()))
       let third = c.runtime
@@ -184,7 +184,7 @@ async test "matrix max parallel is atomic across providers and needs waits for e
         .unwrap().state
         is Waiting,
       )
-      let id = @protocol.parse_decimal(third.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(third.attempt_id)
       ignore(c.runtime.start(id, "f".repeat(64), 1))
       ignore(c.runtime.complete(id, "f".repeat(64), completion()))
       assert_eq(
@@ -209,7 +209,7 @@ async test "matrix fail fast cancels only siblings and failure does not turn int
     with_protocol_fixture(
       (c, pool, _, run, _, _) => {
         let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-        let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+        let id = @runtime.parse_attempt_id(a.attempt_id)
         ignore(c.runtime.start(id, attempt_secret, 1))
         ignore(
           c.runtime.complete(
@@ -237,7 +237,7 @@ async test "matrix fail fast cancels only siblings and failure does not turn int
           .unwrap()
         assert_eq(next.job.id, if fail_fast { "unrelated" } else { "build" })
         if fail_fast {
-          let id = @protocol.parse_decimal(next.attempt_id).unwrap()
+          let id = @runtime.parse_attempt_id(next.attempt_id)
           ignore(c.runtime.start(id, "c".repeat(64), 1))
           ignore(c.runtime.complete(id, "c".repeat(64), completion()))
           assert_true(
@@ -270,11 +270,11 @@ async test "matrix fail fast cancels a running sibling and does not strand group
         ),
       )
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let aid = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let aid = @runtime.parse_attempt_id(a.attempt_id)
       let b = c.runtime
         .claim("c".repeat(64), claim_request(secret="d".repeat(64)))
         .unwrap()
-      let bid = @protocol.parse_decimal(b.attempt_id).unwrap()
+      let bid = @runtime.parse_attempt_id(b.attempt_id)
       ignore(c.runtime.start(aid, attempt_secret, 1))
       ignore(c.runtime.start(bid, "d".repeat(64), 1))
       ignore(
@@ -426,7 +426,7 @@ async test "ASG sees the next run after workflow concurrency is released" {
       }
       assert_eq(c.runtime.sync_provider("9".repeat(64), sync).queued_jobs, 1)
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       let next = create_run(
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
@@ -472,7 +472,7 @@ async test "older unrelated runs do not block a newly admitted workflow" {
     (c, pool, root, _, _, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       ignore(
         @test_support.workflow_commit(
@@ -678,7 +678,7 @@ async test "a waiting job takes the released group before a newly unlocked depen
           )
           .unwrap()
         assert_eq(assignment.job.id, key)
-        let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
+        let id = @runtime.parse_attempt_id(assignment.attempt_id)
         ignore(c.runtime.start(id, secret, 1))
         ignore(c.runtime.complete(id, secret, completion()))
       }

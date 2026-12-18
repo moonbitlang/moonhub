@@ -301,12 +301,17 @@ async test "MR edits replace closing directives and failed or closed MRs leave i
     )
     edit_merge_request(pool, scope, alice, mr, Close)
     assert_eq(require_issue(pool, scope, original).status, "open")
-    edit_merge_request(
-      pool,
-      scope,
-      alice,
-      require_merge_request(pool, scope, mr.number),
-      Activate(Reopen),
+    let current = require_merge_request(pool, scope, mr.number)
+    ignore(
+      activate_merge_request(
+        pool,
+        scope,
+        scope.repo.git_dir(root),
+        alice,
+        current,
+        current.edit_version,
+        Reopen,
+      ),
     )
     let current = require_merge_request(pool, scope, mr.number)
     edit_merge_request(

@@ -33,7 +33,7 @@ fn base64url(bytes : Bytes) -> String {
 ///|
 pub async fn Service::artifact_runtime(
   self : Service,
-  id : Int64,
+  id : @runtime.AttemptId,
   token : String,
   request : @protocol.ArtifactRuntimeRequest,
 ) -> @protocol.ArtifactRuntime {
@@ -60,7 +60,7 @@ pub async fn Service::artifact_runtime(
       let now = (self.clock)()
       let row = @runtime.live_attempt(
         tx.reader(),
-        @runtime.AttemptId::new(id),
+        id,
         request.execution_id,
         now,
       )

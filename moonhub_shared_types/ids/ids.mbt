@@ -4,11 +4,18 @@ pub fn decimal(
   path : @json.JsonPath,
 ) -> Int64 raise @json.JsonDecodeError {
   let text : String = @json.FromJson::from_json(json, path)
+  parse_decimal(text) catch {
+    _ => raise path.error("expected canonical nonnegative decimal")
+  }
+}
+
+///|
+fn parse_decimal(text : String) -> Int64 raise Failure {
   let value = @string.parse_int64(text) catch {
-    _ => raise path.error("invalid decimal")
+    _ => raise Failure::Failure("invalid decimal")
   }
   guard value >= 0L && value.to_string() == text else {
-    raise path.error("expected canonical nonnegative decimal")
+    raise Failure::Failure("expected canonical nonnegative decimal")
   }
   value
 }
@@ -23,6 +30,11 @@ pub struct Id[Tag](Int64)
 pub fn[Tag] Id::new(value : Int64) -> Id[Tag] raise Failure {
   guard value > 0L else { raise Failure::Failure("expected positive Id") }
   Id(value)
+}
+
+///|
+pub fn[Tag] Id::parse(text : String) -> Id[Tag] raise Failure {
+  Id::new(parse_decimal(text))
 }
 
 ///|

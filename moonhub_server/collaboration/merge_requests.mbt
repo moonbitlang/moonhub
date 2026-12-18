@@ -303,14 +303,17 @@ pub async fn update_merge_request(
   require_merge_editor(pool, scope, actor, current, expected)
   if target == current.target {
     if title != current.title || description != current.description {
-      edit_merge_request(
-        pool,
-        scope,
-        actor,
-        current,
-        Edit(title, description),
-        expected~,
-      )
+      pool.with_client(client => {
+        client.with_transaction(tx => {
+          write_merge_request_edit(
+            tx,
+            scope,
+            actor,
+            current,
+            Modify(Edit(title, description)),
+          )
+        })
+      })
     }
     return
   }
@@ -408,6 +411,11 @@ pub(all) enum MergeEdit {
   Edit(String, String)
   Close
   Draft
+}
+
+///|
+priv enum MergeWrite {
+  Modify(MergeEdit)
   Activate(MergeActivation)
 }
 
@@ -464,7 +472,7 @@ pub async fn edit_merge_request(
           dequeued=true,
         )
       }
-      write_merge_request_edit(tx, scope, actor, mr, action)
+      write_merge_request_edit(tx, scope, actor, mr, Modify(action))
     })
   })
 }
@@ -519,10 +527,10 @@ async fn write_merge_request_edit(
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  action : MergeEdit,
+  action : MergeWrite,
 ) -> Unit {
   match action {
-    Edit(title, description) => {
+    Modify(Edit(title, description)) => {
       let title = title.trim().to_owned()
       guard !title.is_empty() &&
         title.length() <= 200 &&
@@ -541,7 +549,7 @@ async fn write_merge_request_edit(
         description,
       )
     }
-    Draft | Activate(MarkReady) => {
+    Modify(Draft) | Activate(MarkReady) => {
       guard mr.status == "open" && mr.draft == (action is Activate(MarkReady)) else {
         raise @domain.BadRequest(
           message="merge request is not in the expected draft state",
@@ -549,11 +557,12 @@ async fn write_merge_request_edit(
       }
       let _ = tx.execute(
         "UPDATE merge_request SET draft = ?, updated_at = datetime('now') WHERE id = ?",
-        params=[action is Draft, mr.id],
+        params=[action is Modify(Draft), mr.id],
       )
     }
-    Close | Activate(Reopen) => {
-      guard mr.status == (if action is Close { "open" } else { "closed" }) else {
+    Modify(Close) | Activate(Reopen) => {
+      guard mr.status ==
+        (if action is Modify(Close) { "open" } else { "closed" }) else {
         raise @domain.BadRequest(
           message="merge request is not in the expected open or closed state",
         )
@@ -571,12 +580,7 @@ async fn write_merge_request_edit(
       }
       let _ = tx.execute(
         "UPDATE merge_request SET status = ?, updated_at = datetime('now') WHERE id = ?",
-        params=[if action is Close { "closed" } else { "open" }, mr.id],
-      )
-      // Reopening or changing draft status must not reactivate old approvals.
-      let _ = tx.execute(
-        "DELETE FROM merge_review WHERE merge_request_id = ? AND decision = 'approved'",
-        params=[mr.id],
+        params=[if action is Modify(Close) { "closed" } else { "open" }, mr.id],
       )
     }
   }
@@ -584,13 +588,11 @@ async fn write_merge_request_edit(
     "UPDATE merge_request SET edit_version = edit_version + 1 WHERE id = ?",
     params=[mr.id],
   )
-  if action is (Draft | Activate(MarkReady)) {
+  if !(action is Modify(Edit(_, _))) {
     let _ = tx.execute(
       "DELETE FROM merge_review WHERE merge_request_id = ? AND decision = 'approved'",
       params=[mr.id],
     )
-  }
-  if !(action is Edit(_, _)) {
     ignore(
       tx.execute(
         "UPDATE merge_request SET check_generation = check_generation + 1, checks_poll_after = 0 WHERE id = ?",
@@ -611,9 +613,9 @@ async fn write_merge_request_edit(
     mr,
     Some(actor.id),
     match action {
-      Edit(_, _) => "edit"
-      Close => "close"
-      Draft => "draft"
+      Modify(Edit(_, _)) => "edit"
+      Modify(Close) => "close"
+      Modify(Draft) => "draft"
       Activate(MarkReady) => "ready"
       Activate(Reopen) => "reopen"
     },

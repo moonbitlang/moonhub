@@ -175,7 +175,7 @@ async test "release and manual workflow choices coexist and the release run snap
     assert_false(
       ToJson::to_json(assignment).stringify().contains("fixture-credential"),
     )
-    let id = @common.number(assignment.attempt_id)
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(c.start(id, attempt, 1, execution_id=execution))
     ignore(
       c.update_step(id, attempt, {

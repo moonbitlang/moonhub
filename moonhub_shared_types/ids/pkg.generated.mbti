@@ -27,6 +27,7 @@ pub enum EditTag {
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct Id[Tag](Int64)
 pub fn[Tag] Id::new(Int64) -> Self[Tag] raise Failure
+pub fn[Tag] Id::parse(String) -> Self[Tag] raise Failure
 pub fn[Tag] Id::to_string(Self[Tag]) -> String
 pub impl[Tag] Show for Id[Tag]
 pub impl[Tag] @json.FromJson for Id[Tag]

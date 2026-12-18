@@ -1,7 +1,7 @@
 ///|
 async fn source_status(
   port : Int32,
-  id : Int64,
+  id : @runtime.AttemptId,
   token : String,
   implicit_checkout~ : Bool = false,
 ) -> Int32 {
@@ -130,7 +130,7 @@ async test "pull request automatically runs built-in checkout against its merged
         assert_eq(
           source_status(
             listener.addr.port(),
-            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+            @runtime.parse_attempt_id(assignment.attempt_id),
             provider_token,
           ),
           401,
@@ -138,7 +138,7 @@ async test "pull request automatically runs built-in checkout against its merged
         assert_eq(
           source_status(
             listener.addr.port(),
-            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+            @runtime.parse_attempt_id(assignment.attempt_id),
             attempt_token,
           ),
           409,
@@ -166,9 +166,7 @@ async test "pull request automatically runs built-in checkout against its merged
                   actor,
                   repo,
                   run.number,
-                  @runtime.AttemptId::new(
-                    @protocol.parse_decimal(assignment.attempt_id).unwrap(),
-                  ),
+                  @runtime.parse_attempt_id(assignment.attempt_id),
                 ).chunks.is_empty() {
             @async.sleep(10)
           }
@@ -179,7 +177,7 @@ async test "pull request automatically runs built-in checkout against its merged
         assert_eq(
           source_status(
             listener.addr.port(),
-            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+            @runtime.parse_attempt_id(assignment.attempt_id),
             attempt_token,
             implicit_checkout=true,
           ),
@@ -190,7 +188,7 @@ async test "pull request automatically runs built-in checkout against its merged
         assert_eq(
           source_status(
             listener.addr.port(),
-            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+            @runtime.parse_attempt_id(assignment.attempt_id),
             attempt_token,
             implicit_checkout=true,
           ),
@@ -217,9 +215,7 @@ async test "pull request automatically runs built-in checkout against its merged
             actor,
             repo,
             run.number,
-            @runtime.AttemptId::new(
-              @protocol.parse_decimal(assignment.attempt_id).unwrap(),
-            ),
+            @runtime.parse_attempt_id(assignment.attempt_id),
           ).chunks
           .map(chunk => chunk.text)
           .join("")
@@ -234,7 +230,7 @@ async test "pull request automatically runs built-in checkout against its merged
           actor,
           repo,
           run.number,
-          @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(assignment.attempt_id),
         )
         assert_eq(steps.length(), 2)
         assert_eq(steps[0].state, "success")
@@ -365,7 +361,7 @@ async test "duplicate runner is fenced while original receives remote cancellati
             actor,
             repo,
             run.number,
-            @protocol.parse_decimal(assignment.attempt_id).unwrap(),
+            @runtime.parse_attempt_id(assignment.attempt_id),
           )[0].state,
           "cancelled",
         )

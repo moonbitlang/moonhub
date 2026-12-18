@@ -33,7 +33,7 @@ async test "OIDC signs verifiable JWTs from immutable snapshots with separate ma
     let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
     assert_eq(a.version, @protocol.assignment_version)
     assert_true(a.job.permissions.allows(IdTokenWrite))
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     ignore(c.runtime.start(id, attempt_secret, 1, execution_id="e".repeat(32)))
     let grant = c.oidc.oidc_runtime(id, attempt_secret, {
       version: 1,
@@ -81,12 +81,7 @@ async test "OIDC signs verifiable JWTs from immutable snapshots with separate ma
       ),
     )
     let reader = @identity.active_user_by_name(pool, "alice")
-    let text = c.runtime.read_log_page(
-        reader,
-        protocol_repo,
-        run.number,
-        @runtime.AttemptId::new(id),
-      ).chunks
+    let text = c.runtime.read_log_page(reader, protocol_repo, run.number, id).chunks
       .map(chunk => chunk.text)
       .join("")
     assert_true(!text.contains(jwt) && !text.contains(grant.token))
@@ -99,7 +94,13 @@ async test "OIDC signs verifiable JWTs from immutable snapshots with separate ma
       }
     }
     try
-      ignore(c.oidc.oidc_token(id + 1L, grant.token, "sts.amazonaws.com"))
+      ignore(
+        c.oidc.oidc_token(
+          @runtime.AttemptId::new(id.0 + 1L),
+          grant.token,
+          "sts.amazonaws.com",
+        ),
+      )
     catch {
       @domain.Unauthorized(_) => ()
       err => raise err
@@ -142,7 +143,7 @@ async test "OIDC signs verifiable JWTs from immutable snapshots with separate ma
 async test "OIDC checks permission execution binding cancellation expiration and provider revocation" {
   with_oidc_fixture((c, pool, _, _, provider, clock) => {
     let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     try
       ignore(
         c.oidc.oidc_runtime(id, attempt_secret, {
@@ -222,7 +223,7 @@ async test "OIDC checks permission execution binding cancellation expiration and
   with_oidc_fixture(
     (c, _, _, _, _, _) => {
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(
         c.runtime.start(id, attempt_secret, 1, execution_id="e".repeat(32)),
       )
@@ -248,7 +249,7 @@ async test "OIDC checks permission execution binding cancellation expiration and
 async test "OIDC request budgets persist across expired grants and actor access is rechecked" {
   with_oidc_fixture((c, pool, _, _, _, clock) => {
     let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
-    let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(a.attempt_id)
     ignore(c.runtime.start(id, attempt_secret, 1, execution_id="e".repeat(32)))
     let grant = c.oidc.oidc_runtime(id, attempt_secret, {
       version: 1,
@@ -311,7 +312,7 @@ async test "OIDC pull request identity never receives its target branch subject"
       let issuer = @oidc.OidcIssuer::load(path)
       let c = test_services(pool, oidc=issuer)
       let (a, token) = claim_dag_attempt(c, provider_secret)
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.runtime.start(id, token, 1, execution_id="e".repeat(32)))
       let grant = c.oidc.oidc_runtime(id, token, {
         version: 1,

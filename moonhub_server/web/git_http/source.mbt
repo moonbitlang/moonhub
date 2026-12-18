@@ -59,7 +59,7 @@ async fn serve_source_git(
   let mut started = false
   try {
     let attempt = req.params["attempt"]
-    let id = @web_context.positive_resource_number(attempt.to_owned())
+    let id = @runtime.parse_attempt_id(attempt.to_owned())
     let name = req.params["repo"]
     guard name.has_suffix(".git") else {
       raise @domain.NotFound(message="Git source not found")

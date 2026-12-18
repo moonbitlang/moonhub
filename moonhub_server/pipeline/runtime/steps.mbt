@@ -110,7 +110,7 @@ test "server-only and invalid step reports" {
 ///|
 pub async fn Coordinator::update_step(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   request : @protocol.StepRequest,
 ) -> @protocol.LeaseState {
@@ -189,7 +189,7 @@ pub async fn Coordinator::read_steps(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
   number : RunNumber,
-  id : Int64,
+  id : AttemptId,
 ) -> Array[@protocol.StepState] {
   let run = get_run(self.pool, actor, repo, number)
   self.pool.with_client(client => {

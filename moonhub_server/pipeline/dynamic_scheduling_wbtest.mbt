@@ -39,7 +39,7 @@ async test "dynamic matrices persist expansion and effective failures across res
       })
       ignore(
         c.runtime.complete(
-          @protocol.parse_decimal(producer.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(producer.attempt_id),
           attempt_secret,
           completion,
         ),
@@ -239,7 +239,7 @@ async test "workflow queue max persists FIFO and cancels the 101st waiter" {
       let holder = c.runtime.claim(provider_secret, claim_request()).unwrap()
       ignore(
         c.runtime.start(
-          @protocol.parse_decimal(holder.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(holder.attempt_id),
           attempt_secret,
           1,
         ),
@@ -265,7 +265,7 @@ async test "workflow queue max persists FIFO and cancels the 101st waiter" {
       let restarted = test_services(pool, clock=() => clock.val)
       ignore(
         restarted.runtime.complete(
-          @protocol.parse_decimal(holder.attempt_id).unwrap(),
+          @runtime.parse_attempt_id(holder.attempt_id),
           attempt_secret,
           completion(),
         ),
@@ -297,7 +297,7 @@ async test "job concurrency cancellation retains its slot until the worker is fe
     (c, pool, root, _, _, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let holder = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(holder.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(holder.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       let next = create_run(
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
@@ -403,7 +403,7 @@ async test "job concurrency pending replacement uses the shared namespace and re
     (c, pool, root, _, _, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let holder = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      let id = @protocol.parse_decimal(holder.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(holder.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       let replaced = create_run(
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
@@ -464,7 +464,7 @@ async test "job FIFO admission survives restart while unrelated work remains eli
       )
       let first = c.runtime.claim(provider_secret, claim_request()).unwrap()
       assert_eq(first.job.id, "first")
-      let id = @protocol.parse_decimal(first.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(first.attempt_id)
       ignore(c.runtime.start(id, attempt_secret, 1))
       let independent = c.runtime
         .claim("c".repeat(64), claim_request(id="2", secret="d".repeat(64)))

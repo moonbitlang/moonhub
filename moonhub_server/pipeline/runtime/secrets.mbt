@@ -203,7 +203,7 @@ async fn validate_secret_policy(
 ///|
 pub async fn Coordinator::step_secrets(
   self : Coordinator,
-  id : Int64,
+  id : AttemptId,
   token : String,
   request : @protocol.SecretRequest,
 ) -> @protocol.SecretResponse {

@@ -1,7 +1,20 @@
 ///|
-#derive(Eq)
-priv enum MergeForm {
-  InlineComment
+fn form_edit_version(form : Map[String, String]) -> @ids.MergeEditVersion raise {
+  @ids.MergeEditVersion::new(
+    @web_context.positive_resource_number(
+      form.get("edit_version").unwrap_or(""),
+    ),
+  )
+}
+
+///|
+priv enum MergeForm[Inline] {
+  InlineComment(Inline)
+  Direct(MergeFormAction)
+}
+
+///|
+priv enum MergeFormAction {
   Reply
   ResolveDiscussion
   ReopenDiscussion
@@ -1044,27 +1057,27 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let number = @web_context.positive_resource_number(
       @web_context.required_param(req, "number", "merge request"),
     )
-    let action : MergeForm = match
+    let action : MergeForm[Unit] = match
       @web_context.required_param(req, "action", "action") {
-      "inline-comment" => InlineComment
-      "reply" => Reply
-      "resolve-discussion" => ResolveDiscussion
-      "reopen-discussion" => ReopenDiscussion
-      "delete-comment" => DeleteComment
-      "restore-comment" => RestoreComment
-      "edit-header" => EditHeader
-      "retarget" => Retarget
-      "edit-body" => EditBody
-      "request-review" => RequestReview
-      "dequeue" => Dequeue
-      "review" => Review
-      "merge" => Merge
-      "jump-queue" => JumpQueue
-      "approve-checks" => ApproveChecks
-      "ready" => Ready
-      "reopen" => Reopen
-      "close" => Close
-      "draft" => Draft
+      "inline-comment" => InlineComment(())
+      "reply" => Direct(Reply)
+      "resolve-discussion" => Direct(ResolveDiscussion)
+      "reopen-discussion" => Direct(ReopenDiscussion)
+      "delete-comment" => Direct(DeleteComment)
+      "restore-comment" => Direct(RestoreComment)
+      "edit-header" => Direct(EditHeader)
+      "retarget" => Direct(Retarget)
+      "edit-body" => Direct(EditBody)
+      "request-review" => Direct(RequestReview)
+      "dequeue" => Direct(Dequeue)
+      "review" => Direct(Review)
+      "merge" => Direct(Merge)
+      "jump-queue" => Direct(JumpQueue)
+      "approve-checks" => Direct(ApproveChecks)
+      "ready" => Direct(Ready)
+      "reopen" => Direct(Reopen)
+      "close" => Direct(Close)
+      "draft" => Direct(Draft)
       _ => raise @domain.BadRequest(message="invalid merge request action")
     }
     let form = @web_context.protected_form(
@@ -1080,276 +1093,265 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let mut inline_error : String? = None
     let mut retargeted = false
     try {
-      let prepared = if action == InlineComment {
-        let (reader, git_dir) = @repository.open_repository_read(
-          pool,
-          root,
-          Some(actor),
-          scope,
-        )
-        defer reader.close()
-        let mr = @collaboration.require_merge_request(pool, scope, number)
-        let start_line = @web_context.positive_resource_number(
-          form.get("start_line").unwrap_or(""),
-        )
-        Some(
-          @collaboration.prepare_anchored_merge_discussion(
+      let prepared : MergeForm[@collaboration.PreparedDiscussion] = match
+        action {
+        Direct(operation) => Direct(operation)
+        InlineComment(_) => {
+          let (reader, git_dir) = @repository.open_repository_read(
             pool,
+            root,
+            Some(actor),
             scope,
-            actor,
-            mr,
-            git_dir,
-            @web_context.positive_resource_number(
-              form.get("version").unwrap_or(""),
+          )
+          defer reader.close()
+          let mr = @collaboration.require_merge_request(pool, scope, number)
+          let start_line = @web_context.positive_resource_number(
+            form.get("start_line").unwrap_or(""),
+          )
+          InlineComment(
+            @collaboration.prepare_anchored_merge_discussion(
+              pool,
+              scope,
+              actor,
+              mr,
+              git_dir,
+              @web_context.positive_resource_number(
+                form.get("version").unwrap_or(""),
+              ),
+              form.get("commit").filter(value => !value.is_empty()),
+              form.get("path").unwrap_or(""),
+              form.get("side").unwrap_or(""),
+              start_line,
+              form
+              .get("end_line")
+              .map(@web_context.positive_resource_number)
+              .unwrap_or(start_line),
+              form.get("body").unwrap_or(""),
+              structured?=@web_context.diff_selection(form).map(selection => {
+                (diff_executor, selection)
+              }),
             ),
-            form.get("commit").filter(value => !value.is_empty()),
-            form.get("path").unwrap_or(""),
-            form.get("side").unwrap_or(""),
-            start_line,
-            form
-            .get("end_line")
-            .map(@web_context.positive_resource_number)
-            .unwrap_or(start_line),
-            form.get("body").unwrap_or(""),
-            structured?=@web_context.diff_selection(form).map(selection => {
-              (diff_executor, selection)
-            }),
-          ),
-        )
-      } else {
-        None
+          )
+        }
       }
       @repository.with_repository_write(pool, root, actor, scope, (
         scope,
         git_dir,
       ) => {
         let mr = @collaboration.require_merge_request(pool, scope, number)
-        if prepared is Some(prepared) {
-          let created = @collaboration.create_prepared_merge_discussion(
-            pool, scope, actor, mr, prepared,
-          )
-          discussion = Some(created)
-          reply_id = Some(created)
-        } else if action == Reply {
-          reply_id = Some(
-            @collaboration.reply_merge_discussion(
-              pool,
-              scope,
-              actor,
-              mr,
-              @web_context.positive_resource_number(
-                form.get("discussion").unwrap_or(""),
-              ),
-              form.get("body").unwrap_or(""),
-            ),
-          )
-          let thread = @collaboration.merge_discussion(
-            pool,
-            scope,
-            actor,
-            mr,
-            discussion.unwrap(),
-          )
-          reply_page = (thread.reply_count - 1L) / 50L + 1L
-        } else if action == ResolveDiscussion || action == ReopenDiscussion {
-          let state_version = @ids.DiscussionStateVersion::new(
-            @web_context.positive_resource_number(
-              form.get("state_version").unwrap_or(""),
-            ),
-          )
-          @collaboration.set_merge_discussion_resolved(
-            pool,
-            scope,
-            actor,
-            mr,
-            @web_context.positive_resource_number(
-              form.get("discussion").unwrap_or(""),
-            ),
-            if action == ResolveDiscussion {
-              Resolve(state_version)
-            } else {
-              Reopen(state_version)
-            },
-          )
-        } else if action == DeleteComment || action == RestoreComment {
-          let comment = @web_context.positive_resource_number(
-            form.get("comment").unwrap_or(""),
-          )
-          if discussion is Some(id) {
-            reply_page = @collaboration.merge_discussion_comment_page(
-              pool, scope, actor, mr, id, comment,
+        match prepared {
+          InlineComment(prepared) => {
+            let created = @collaboration.create_prepared_merge_discussion(
+              pool, scope, actor, mr, prepared,
             )
-            reply_id = Some(comment)
+            discussion = Some(created)
+            reply_id = Some(created)
           }
-          @collaboration.set_merge_comment_deleted(
-            pool,
-            scope,
-            actor,
-            mr,
-            @web_context.positive_resource_number(
-              form.get("comment").unwrap_or(""),
-            ),
-            @web_context.positive_resource_number(
-              form.get("version").unwrap_or(""),
-            ),
-            action == DeleteComment,
-          )
-        } else if action == EditHeader || action == Retarget {
-          let target = form.get("target").unwrap_or(mr.target)
-          retargeted = target != mr.target
-          if retargeted && req.query().get("version") is Some(value) {
-            guard @web_context.positive_resource_number(value) == mr.version else {
-              raise @domain.BadRequest(
-                message="Select the latest version to change the target branch.",
-              )
+          Direct(Reply) => {
+            guard discussion is Some(id) else {
+              raise @domain.BadRequest(message="missing discussion")
             }
-          }
-          @collaboration.update_merge_request(
-            pool,
-            scope,
-            git_dir,
-            actor,
-            mr,
-            if action == EditHeader {
-              form.get("title").unwrap_or("")
-            } else {
-              mr.title
-            },
-            mr.description,
-            target,
-            @ids.MergeEditVersion::new(
-              @web_context.positive_resource_number(
-                form.get("edit_version").unwrap_or(""),
+            reply_id = Some(
+              @collaboration.reply_merge_discussion(
+                pool,
+                scope,
+                actor,
+                mr,
+                id,
+                form.get("body").unwrap_or(""),
               ),
-            ),
-            authorize_checks=true,
-          )
-        } else if action == EditBody {
-          @collaboration.edit_merge_request(
-            pool,
-            scope,
-            actor,
-            mr,
-            Edit(mr.title, form.get("description").unwrap_or("")),
-            expected=@ids.MergeEditVersion::new(
-              @web_context.positive_resource_number(
-                form.get("edit_version").unwrap_or(""),
-              ),
-            ),
-          )
-        } else if action == RequestReview {
-          @collaboration.request_merge_review(
-            pool,
-            actor,
-            scope,
-            mr,
-            @domain.UserId::new(
-              @web_context.positive_resource_number(
-                form.get("reviewer").unwrap_or(""),
-              ),
-            ),
-            @web_context.positive_resource_number(
-              form.get("version").unwrap_or(""),
-            ),
-          )
-        } else if action == Dequeue {
-          @collaboration.dequeue_merge(
-            pool,
-            scope,
-            git_dir,
-            actor,
-            number,
-            @web_context.positive_resource_number(
-              form.get("queue_entry").unwrap_or(""),
-            ),
-          )
-        } else if action == Review ||
-          action == Merge ||
-          action == JumpQueue ||
-          action == ApproveChecks {
-          let version = @web_context.positive_resource_number(
-            form.get("version").unwrap_or(""),
-          )
-          if action != Review ||
-            form.get("decision").unwrap_or("comment") != "comment" {
-            @collaboration.require_current_merge_comparison(
-              pool, git_dir, mr, version,
             )
+            let thread = @collaboration.merge_discussion(
+              pool, scope, actor, mr, id,
+            )
+            reply_page = (thread.reply_count - 1L) / 50L + 1L
           }
-          if action == Merge || action == JumpQueue {
-            @collaboration.enqueue_merge(
+          Direct(ResolveDiscussion | ReopenDiscussion) => {
+            guard discussion is Some(id) else {
+              raise @domain.BadRequest(message="missing discussion")
+            }
+            let state_version = @ids.DiscussionStateVersion::new(
+              @web_context.positive_resource_number(
+                form.get("state_version").unwrap_or(""),
+              ),
+            )
+            @collaboration.set_merge_discussion_resolved(
               pool,
               scope,
               actor,
               mr,
-              version,
-              jump_queue=action == JumpQueue,
-              authorize_queue_checks=true,
-              edit_version=form
-                .get("edit_version")
-                .map(@web_context.positive_resource_number)
-                .map(@ids.MergeEditVersion::new),
-            )
-          } else if action == ApproveChecks {
-            @collaboration.approve_merge_checks(pool, scope, actor, mr, version)
-          } else {
-            let body = form.get("body").unwrap_or("")
-            @collaboration.submit_merge_review(
-              pool,
-              actor,
-              mr,
-              version,
-              match form.get("decision").unwrap_or("comment") {
-                "approved" => Approve(body)
-                "changes_requested" => RequestChanges(body)
-                "withdrawn" => Withdraw(body)
-                "comment" => Comment(body)
-                _ => raise @domain.BadRequest(message="invalid review decision")
+              id,
+              if action is Direct(ResolveDiscussion) {
+                Resolve(state_version)
+              } else {
+                Reopen(state_version)
               },
             )
           }
-        } else {
-          let expected = @ids.MergeEditVersion::new(
-            @web_context.positive_resource_number(
-              form.get("edit_version").unwrap_or(""),
-            ),
-          )
-          if action == Ready || action == Reopen {
+          Direct(DeleteComment | RestoreComment) => {
+            let comment = @web_context.positive_resource_number(
+              form.get("comment").unwrap_or(""),
+            )
+            if discussion is Some(id) {
+              reply_page = @collaboration.merge_discussion_comment_page(
+                pool, scope, actor, mr, id, comment,
+              )
+              reply_id = Some(comment)
+            }
+            @collaboration.set_merge_comment_deleted(
+              pool,
+              scope,
+              actor,
+              mr,
+              comment,
+              @web_context.positive_resource_number(
+                form.get("version").unwrap_or(""),
+              ),
+              action is Direct(DeleteComment),
+            )
+          }
+          Direct(EditHeader | Retarget) => {
+            let target = form.get("target").unwrap_or(mr.target)
+            retargeted = target != mr.target
+            if retargeted && req.query().get("version") is Some(value) {
+              guard @web_context.positive_resource_number(value) == mr.version else {
+                raise @domain.BadRequest(
+                  message="Select the latest version to change the target branch.",
+                )
+              }
+            }
+            @collaboration.update_merge_request(
+              pool,
+              scope,
+              git_dir,
+              actor,
+              mr,
+              if action is Direct(EditHeader) {
+                form.get("title").unwrap_or("")
+              } else {
+                mr.title
+              },
+              mr.description,
+              target,
+              form_edit_version(form),
+              authorize_checks=true,
+            )
+          }
+          Direct(EditBody) =>
+            @collaboration.edit_merge_request(
+              pool,
+              scope,
+              actor,
+              mr,
+              Edit(mr.title, form.get("description").unwrap_or("")),
+              expected=form_edit_version(form),
+            )
+          Direct(RequestReview) =>
+            @collaboration.request_merge_review(
+              pool,
+              actor,
+              scope,
+              mr,
+              @domain.UserId::new(
+                @web_context.positive_resource_number(
+                  form.get("reviewer").unwrap_or(""),
+                ),
+              ),
+              @web_context.positive_resource_number(
+                form.get("version").unwrap_or(""),
+              ),
+            )
+          Direct(Dequeue) =>
+            @collaboration.dequeue_merge(
+              pool,
+              scope,
+              git_dir,
+              actor,
+              number,
+              @web_context.positive_resource_number(
+                form.get("queue_entry").unwrap_or(""),
+              ),
+            )
+          Direct(Review) => {
+            let version = @web_context.positive_resource_number(
+              form.get("version").unwrap_or(""),
+            )
+            let body = form.get("body").unwrap_or("")
+            let review : @collaboration.MergeReview = match
+              form.get("decision").unwrap_or("comment") {
+              "approved" => Approve(body)
+              "changes_requested" => RequestChanges(body)
+              "withdrawn" => Withdraw(body)
+              "comment" => Comment(body)
+              _ => raise @domain.BadRequest(message="invalid review decision")
+            }
+            if !(review is Comment(_)) {
+              @collaboration.require_current_merge_comparison(
+                pool, git_dir, mr, version,
+              )
+            }
+            @collaboration.submit_merge_review(pool, actor, mr, version, review)
+          }
+          Direct(Merge | JumpQueue | ApproveChecks) => {
+            let version = @web_context.positive_resource_number(
+              form.get("version").unwrap_or(""),
+            )
+            @collaboration.require_current_merge_comparison(
+              pool, git_dir, mr, version,
+            )
+            if action is Direct(ApproveChecks) {
+              @collaboration.approve_merge_checks(
+                pool, scope, actor, mr, version,
+              )
+            } else {
+              @collaboration.enqueue_merge(
+                pool,
+                scope,
+                actor,
+                mr,
+                version,
+                jump_queue=action is Direct(JumpQueue),
+                authorize_queue_checks=true,
+                edit_version=form
+                  .get("edit_version")
+                  .map(@web_context.positive_resource_number)
+                  .map(@ids.MergeEditVersion::new),
+              )
+            }
+          }
+          Direct(Ready | Reopen) => {
             let updated = @collaboration.activate_merge_request(
               pool,
               scope,
               git_dir,
               actor,
               mr,
-              expected,
-              if action == Reopen {
+              form_edit_version(form),
+              if action is Direct(Reopen) {
                 Reopen
               } else {
                 MarkReady
               },
             )
             @collaboration.prepare_merge_checks(pool, scope, updated, actor~)
-          } else {
+          }
+          Direct(Close | Draft) =>
             @collaboration.edit_merge_request(
               pool,
               scope,
               actor,
               mr,
-              match action {
-                Close => Close
-                Draft => Draft
-                _ =>
-                  raise @domain.BadRequest(
-                    message="invalid merge request action",
-                  )
+              if action is Direct(Close) {
+                Close
+              } else {
+                Draft
               },
-              expected~,
+              expected=form_edit_version(form),
             )
-          }
         }
       })
     } catch {
-      @domain.Forbidden(message~) if action == Review => {
+      @domain.Forbidden(message~) if action is Direct(Review) => {
         send_merge_detail(
           req,
           res,
@@ -1368,8 +1370,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       @domain.BadRequest(message~)
       | @domain.StaleVersion(message~)
       | @gitops.Failure(message~) if action
-        is (Merge | ApproveChecks | Review | Ready | Reopen) => {
-        let review_body = if action == Review {
+        is Direct(Merge | ApproveChecks | Review | Ready | Reopen) => {
+        let review_body = if action is Direct(Review) {
           Some(form.get("body").unwrap_or(""))
         } else {
           None
@@ -1384,7 +1386,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           review_body,
           None,
           "",
-          if action == Review {
+          if action is Direct(Review) {
             form
           } else {
             Map([])
@@ -1394,9 +1396,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         return
       }
       @domain.BadRequest(message~) | @domain.StaleVersion(message~) if action
-        is (Reply | ResolveDiscussion | ReopenDiscussion) &&
+        is Direct(Reply | ResolveDiscussion | ReopenDiscussion) &&
         discussion is Some(id) => {
-        let reply_body = if action == Reply {
+        let reply_body = if action is Direct(Reply) {
           Some(form.get("body").unwrap_or(""))
         } else {
           None
@@ -1419,7 +1421,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       @domain.BadRequest(message~)
       | @domain.StaleVersion(message~)
       | @gitops.Failure(message~) if action
-        is (EditHeader | EditBody | Retarget) => {
+        is Direct(EditHeader | EditBody | Retarget) => {
         send_merge_detail(
           req,
           res,
@@ -1429,7 +1431,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           Some(message),
           None,
           None,
-          if action == EditBody {
+          if action is Direct(EditBody) {
             "body"
           } else {
             "header"
@@ -1439,8 +1441,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         )
         return
       }
-      @domain.BadRequest(message~) | @domain.StaleVersion(message~) if action ==
-        InlineComment => inline_error = Some(message)
+      @domain.BadRequest(message~) | @domain.StaleVersion(message~) if action
+        is InlineComment(_) => inline_error = Some(message)
       err => raise err
     }
     if inline_error is Some(_) {
@@ -1512,12 +1514,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         } else {
           "?\{view}discussion=\{id}#discussion-\{id}"
         }
-      } else if action == ApproveChecks {
+      } else if action is Direct(ApproveChecks) {
         let version = @web_context.positive_resource_number(
           form.get("version").unwrap_or(""),
         )
         "?tab=discussion&version=\{version}#pr-checks"
-      } else if action == EditHeader || action == EditBody {
+      } else if action is Direct(EditHeader) || action is Direct(EditBody) {
         let tab = req.query().get("tab").unwrap_or("discussion")
         let query = if retargeted {
           "?tab=" + @web_context.url_escape_path(tab)
@@ -1535,7 +1537,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           .map(v => "&commit=" + @web_context.url_escape_path(v))
           .unwrap_or("")
         }
-        query + (if action == EditBody { "#pr-body" } else { "" })
+        query + (if action is Direct(EditBody) { "#pr-body" } else { "" })
       } else {
         ""
       })

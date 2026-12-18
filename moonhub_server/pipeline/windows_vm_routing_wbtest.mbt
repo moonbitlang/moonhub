@@ -137,7 +137,7 @@ async test "Windows VM claims require isolation and route standard labels when e
     let standard = { ..request, attempt_token: "5".repeat(64), }
     let taken = c.claim("1".repeat(64), standard).unwrap()
     assert_false(taken.job.runs_on.contains("windows-vm"))
-    let attempt = @protocol.parse_decimal(taken.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(taken.attempt_id)
     ignore(c.start(attempt, standard.attempt_token, 1))
     ignore(c.complete(attempt, standard.attempt_token, completion()))
     assert_true(
@@ -161,7 +161,7 @@ async test "Windows VM claims require isolation and route standard labels when e
       explicit.attempt_id,
     )
     assert_true(c.sync_worker(vm_worker, { ..ready, state: "busy", }).draining)
-    let attempt = @protocol.parse_decimal(explicit.attempt_id).unwrap()
+    let attempt = @runtime.parse_attempt_id(explicit.attempt_id)
     ignore(c.start(attempt, request.attempt_token, 1))
     ignore(c.complete(attempt, request.attempt_token, completion()))
 

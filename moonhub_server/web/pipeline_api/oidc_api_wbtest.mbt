@@ -35,7 +35,7 @@ async test "OIDC HTTP discovery keys and scoped token exchange enforce execution
         key.get("kty") == Some(Json::string("RSA")) &&
         !key.contains("d"),
       )
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       let path = "/attempts/" + a.attempt_id + "/oidc-runtime"
       let request : @protocol.ExecutionRequest = {
         version: 1,
@@ -177,7 +177,7 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
             client
             .query_all(
               "SELECT content FROM pipeline_log_chunk WHERE attempt_id=?",
-              params=[@protocol.parse_decimal(assignment.attempt_id).unwrap()],
+              params=[@runtime.parse_attempt_id(assignment.attempt_id)],
             )
             .map(row => (row.get_name("content") : String))
             .join("")
@@ -194,7 +194,7 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
               client
               .query_all(
                 "SELECT outputs_json FROM pipeline_job_output WHERE attempt_id=?",
-                params=[@protocol.parse_decimal(assignment.attempt_id).unwrap()],
+                params=[@runtime.parse_attempt_id(assignment.attempt_id)],
               )
               .map(row => @json.parse((row.get_name("outputs_json") : String)))
             })
@@ -236,7 +236,7 @@ async test "OIDC upstream AWS Action exchanges a verifiable identity through rea
   }
   with_artifact_http(
     (port, c, pool, root, a, lease) => {
-      let id = @protocol.parse_decimal(a.attempt_id).unwrap()
+      let id = @runtime.parse_attempt_id(a.attempt_id)
       ignore(c.runtime.start(id, lease, 1, execution_id="e".repeat(32)))
       let grant = c.oidc.oidc_runtime(id, lease, {
         version: 1,

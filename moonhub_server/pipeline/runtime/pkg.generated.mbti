@@ -52,6 +52,8 @@ pub async fn live_attempt(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], St
 
 pub async fn merge_check_context(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> MergeCheckContext?
 
+pub fn parse_attempt_id(String) -> @ids.Id[@ids.AttemptTag] raise
+
 pub fn push_event(String, String, String, String) -> Map[String, @json.Json]
 
 pub fn release_event(String, String, @repository.PublishedRelease, published~ : Bool) -> Map[String, @json.Json]
@@ -139,22 +141,22 @@ pub struct CommitWorkflowRun {
 pub struct Coordinator {
   // private fields
 }
-pub async fn Coordinator::api_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
-pub async fn Coordinator::append_log(Self, Int64, String, @protocol.LogRequest) -> @protocol.LeaseState
+pub async fn Coordinator::api_runtime(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
+pub async fn Coordinator::append_log(Self, @ids.Id[@ids.AttemptTag], String, @protocol.LogRequest) -> @protocol.LeaseState
 pub async fn Coordinator::arm_ci_worker(Self, String, String, Int64, Int64) -> Unit
-pub async fn Coordinator::authenticate_attempt(Self, Int64, String) -> Unit
+pub async fn Coordinator::authenticate_attempt(Self, @ids.Id[@ids.AttemptTag], String) -> Unit
 pub async fn Coordinator::authenticate_job_api(Self, String, @moonhub_domain.RepoId, String) -> @moonhub_domain.CurrentUser
 pub async fn Coordinator::cancel_run(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Unit
 pub async fn Coordinator::claim(Self, String, @protocol.ClaimRequest) -> @protocol.Assignment?
-pub async fn Coordinator::complete(Self, Int64, String, @protocol.CompleteRequest) -> @protocol.LeaseState
+pub async fn Coordinator::complete(Self, @ids.Id[@ids.AttemptTag], String, @protocol.CompleteRequest) -> @protocol.LeaseState
 pub async fn Coordinator::create_provider(Self, @moonhub_domain.CurrentUser, String, String, Array[String], Array[@moonhub_domain.RepoId], scope? : ProviderScope) -> Provider
 pub async fn Coordinator::delete_deployment_environment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64, expected_environment_id? : Int64) -> Unit
-pub async fn Coordinator::dependency_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
+pub async fn Coordinator::dependency_runtime(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::dependency_source(Self, String, String, String, String, Bool) -> (String, Bytes)
 pub async fn Coordinator::drain_worker(Self, String, Int64) -> Unit
 pub async fn Coordinator::ensure_provider(Self, @moonhub_domain.CurrentUser, String, String, Array[String], Array[@moonhub_domain.RepoId], scope? : ProviderScope?, preserve_existing? : Bool) -> Provider
 pub async fn Coordinator::expire_attempts(Self) -> Int32
-pub async fn Coordinator::heartbeat(Self, Int64, String, Int32) -> @protocol.LeaseState
+pub async fn Coordinator::heartbeat(Self, @ids.Id[@ids.AttemptTag], String, Int32) -> @protocol.LeaseState
 pub async fn Coordinator::job_api_access(Self, String, @moonhub_domain.RepoId, String) -> (@moonhub_domain.CurrentUser, LiveAttempt)
 pub async fn Coordinator::job_api_access_hash(Self, String, @moonhub_domain.RepoId, String) -> (@moonhub_domain.CurrentUser, LiveAttempt)
 pub async fn Coordinator::job_environments(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Map[String, @environment.Definition]
@@ -165,9 +167,9 @@ pub async fn Coordinator::provider_control(Self, @moonhub_domain.CurrentUser, In
 pub async fn Coordinator::queue_reasons(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Map[String, QueueReason]
 pub async fn Coordinator::read_display(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> RunDisplay
 pub async fn Coordinator::read_log_page(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag], after? : Int64) -> @v1.LogPage
-pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], Int64) -> @protocol.JobReport
-pub async fn Coordinator::read_source(Self, String, Int64, String) -> Bytes
-pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], Int64) -> Array[@protocol.StepState]
+pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag]) -> @protocol.JobReport
+pub async fn Coordinator::read_source(Self, String, @ids.Id[@ids.AttemptTag], String) -> Bytes
+pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag]) -> Array[@protocol.StepState]
 pub async fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView
 pub async fn Coordinator::require_active_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Provider
@@ -183,18 +185,18 @@ pub async fn Coordinator::save_runner_group(Self, @moonhub_domain.CurrentUser, S
 pub async fn Coordinator::set_provider_labels(Self, @moonhub_domain.CurrentUser, Int64, Array[String]) -> Unit
 pub async fn Coordinator::set_provider_paused(Self, @moonhub_domain.CurrentUser, Int64, Bool) -> Unit
 pub async fn Coordinator::set_provider_scope(Self, @moonhub_domain.CurrentUser, Int64, ProviderScope, Array[@moonhub_domain.RepoId]) -> Unit
-pub async fn Coordinator::source_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
-pub async fn Coordinator::start(Self, Int64, String, Int32, execution_id? : String) -> @protocol.LeaseState
+pub async fn Coordinator::source_runtime(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
+pub async fn Coordinator::start(Self, @ids.Id[@ids.AttemptTag], String, Int32, execution_id? : String) -> @protocol.LeaseState
 pub fn Coordinator::start_lease_worker(Self, @async.TaskGroup[Unit]) -> Unit
-pub async fn Coordinator::step_secrets(Self, Int64, String, @protocol.SecretRequest) -> @protocol.SecretResponse
+pub async fn Coordinator::step_secrets(Self, @ids.Id[@ids.AttemptTag], String, @protocol.SecretRequest) -> @protocol.SecretResponse
 pub async fn Coordinator::stream_dependency_lfs(Self, String, String, String, String, async (String, Int64, async (async (Bytes) -> Unit) -> Unit) -> Unit) -> Unit
-pub async fn Coordinator::stream_source_archive(Self, String, Int64, String, async (Bytes) -> Unit) -> Unit
+pub async fn Coordinator::stream_source_archive(Self, String, @ids.Id[@ids.AttemptTag], String, async (Bytes) -> Unit) -> Unit
 pub async fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot
-pub async fn Coordinator::update_step(Self, Int64, String, @protocol.StepRequest) -> @protocol.LeaseState
-pub async fn Coordinator::with_source_git(Self, String, Int64, String, @moonhub_domain.RepoId, String?, async (String, String, String?, Map[String, String], async () -> Unit) -> Unit) -> Unit
+pub async fn Coordinator::update_step(Self, @ids.Id[@ids.AttemptTag], String, @protocol.StepRequest) -> @protocol.LeaseState
+pub async fn Coordinator::with_source_git(Self, String, @ids.Id[@ids.AttemptTag], String, @moonhub_domain.RepoId, String?, async (String, String, String?, Map[String, String], async () -> Unit) -> Unit) -> Unit
 pub async fn Coordinator::write_check_run(Self, String, @moonhub_domain.RepoId, CheckRunWrite, id? : Int64) -> CheckRun
-pub async fn Coordinator::write_report(Self, Int64, String, @protocol.ReportRequest) -> @protocol.LeaseState
+pub async fn Coordinator::write_report(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ReportRequest) -> @protocol.LeaseState
 
 #derive(@debug.Debug, @json.ToJson)
 pub struct DeploymentEnvironment {

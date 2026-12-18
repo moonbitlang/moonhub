@@ -30,7 +30,7 @@ async test "provider label replacement changes matching without replacing creden
     let assigned = coordinator.runtime
       .claim(provider_secret, claim_request())
       .unwrap()
-    let id = @protocol.parse_decimal(assigned.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assigned.attempt_id)
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     coordinator.runtime.set_provider_labels(admin, provider.id, [
       "self-hosted", "linux",
@@ -77,9 +77,9 @@ async test "removing an unrelated label leaves matching running work unchanged" 
     coordinator.runtime.set_provider_labels(admin, provider.id, [
       "self-hosted", "linux", "unused",
     ])
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     coordinator.runtime.set_provider_labels(admin, provider.id, [
       "self-hosted", "linux",
@@ -113,7 +113,7 @@ async test "label removal cancels leased work and reconciliation releases the pr
       .claim(provider_secret, claim_request())
       .unwrap()
     assert_eq(assigned.run_id, run.id.to_string())
-    let id = @protocol.parse_decimal(assigned.attempt_id).unwrap()
+    let id = @runtime.parse_attempt_id(assigned.attempt_id)
     coordinator.runtime.set_provider_labels(admin, provider.id, [
       "self-hosted", "linux",
     ])
@@ -144,9 +144,9 @@ async test "label removal cancels leased work and reconciliation releases the pr
 async test "editing one provider does not cancel another provider's running attempt" {
   with_protocol_fixture((coordinator, pool, _, _, provider, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
-    let id = @protocol.parse_decimal(
+    let id = @runtime.parse_attempt_id(
       coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    ).unwrap()
+    )
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     let other = coordinator.runtime.create_provider(
       admin,
