@@ -1,6 +1,6 @@
 import {
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/ui" @web_ui,

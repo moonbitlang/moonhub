@@ -2,9 +2,9 @@
 package "hackwaly/moonhub_server/attachments"
 
 import {
+  "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/repository",
-  "hackwaly/moonhub_shared/domain",
   "moonbitlang/async",
 }
 
@@ -17,17 +17,17 @@ pub fn image_links(String) -> Array[ImageLink]
 
 pub fn markdown(Attachment) -> String
 
-pub async fn prepare_markdown(@database.Database, String, @repository.RepositoryScope, @domain.CurrentUser, String) -> String
+pub async fn prepare_markdown(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String) -> String
 
-pub async fn read(@database.Database, String, @repository.RepositoryScope, @domain.CurrentUser, String) -> Download
+pub async fn read(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String) -> Download
 
 pub async fn replace_references(@database.DbTransaction, Int64, Int64, ReferenceTarget, String) -> Unit
 
 pub fn start_cleanup_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 
-pub async fn upload(@database.Database, String, @repository.RepositoryScope, @domain.CurrentUser, String, Bytes) -> Attachment
+pub async fn upload(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, Bytes) -> Attachment
 
-pub fn url(@domain.RepoId, String) -> String
+pub fn url(@moonhub_domain.RepoId, String) -> String
 
 pub fn valid_id(String) -> Bool
 

@@ -58,7 +58,7 @@ test('the actual Git hook checks each module, formats, and updates module interf
   const f = fixture(t);
   const result = f.commit();
   assert.equal(result.status, 0, result.stderr);
-  const modules = ['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol'];
+  const modules = ['moonhub_server', 'moonhub', 'moonhub_core', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol'];
   assert.deepEqual(f.commands().map(entry => entry.args), [
     ...modules.map(module => ['-C', module, 'check', '--deny-warn']),
     ['fmt'],
@@ -71,12 +71,12 @@ test('the actual Git hook checks each module, formats, and updates module interf
 for (const [fail, expected, module] of [
   ['check', [['-C', 'moonhub_server', 'check', '--deny-warn']], 'moonhub_server'],
   ['fmt', [
-    ...['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']
+    ...['moonhub_server', 'moonhub', 'moonhub_core', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']
       .map(module => ['-C', module, 'check', '--deny-warn']),
     ['fmt'],
   ], ''],
   ['info', [
-    ...['moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']
+    ...['moonhub_server', 'moonhub', 'moonhub_core', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']
       .map(module => ['-C', module, 'check', '--deny-warn']),
     ['fmt'],
     ['-C', 'moonhub_server', 'info'],
@@ -99,7 +99,7 @@ for (const mutate of ['fmt', 'info']) {
     const result = f.commit();
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /review and stage/);
-    assert.equal(f.commands().length, 13);
+    assert.equal(f.commands().length, 21);
     assert.equal(f.git('diff', '--cached', '--binary'), staged);
     if (mutate === 'info') {
       assert.match(f.git('ls-files', '--others', '--exclude-standard'), /pkg\.generated\.mbti/);
@@ -133,5 +133,5 @@ test('untracked non-MoonBit notes do not prevent committing', t => {
   const f = fixture(t);
   fs.writeFileSync(path.join(f.repo, 'notes.txt'), 'untracked notes\n');
   assert.equal(f.commit().status, 0);
-  assert.equal(f.commands().length, 13);
+  assert.equal(f.commands().length, 21);
 });

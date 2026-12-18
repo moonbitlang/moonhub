@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "hackwaly/moonhub_shared/domain"
+package "hackwaly/moonhub_domain"
 
 // Values
 pub const MAX_ATTACHMENT_BYTES : Int32 = 26_214_400

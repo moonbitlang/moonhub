@@ -3,14 +3,20 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-const modules = {
-  server: { name: 'hackwaly/moonhub_server', directory: 'moonhub_server' },
-  cli: { name: 'hackwaly/moonhub', directory: 'moonhub' },
-  shared: { name: 'hackwaly/moonhub_shared', directory: 'moonhub_shared' },
-  runner: { name: 'hackwaly/moonhub_runner', directory: 'moonhub_runner' },
-  runner_runtime: { name: 'hackwaly/moonhub_runner_runtime', directory: 'moonhub_runner_runtime' },
-  runner_protocol: { name: 'hackwaly/moonhub_runner_protocol', directory: 'moonhub_runner_protocol' },
-};
+const { modules, directories, dependencies } = require('./workspace-modules.cjs');
+const { readFileSync } = require('node:fs');
+const read = file => readFileSync(path.join(root, file), 'utf8');
+assert.deepEqual(Array.from(read('moon.work').matchAll(/"\.\/([^"]+)"/g), m => m[1]), directories);
+const versions = new Map();
+for (const [key, { directory, name }] of Object.entries(modules)) {
+  const manifest = read(directory + '/moon.mod');
+  assert.equal(manifest.match(/^name = "([^"]+)"/m)?.[1], name);
+  for (const [, dependency, version] of manifest.matchAll(/"(hackwaly\/moonhub[^@"]*)@([^"]+)"/g)) {
+    assert.ok(dependencies[key].some(k => modules[k].name === dependency), directory + ' cannot import ' + dependency);
+    assert.equal(versions.get(dependency), version, directory + ' requires earlier matching ' + dependency);
+  }
+  versions.set(name, manifest.match(/^version = "([^"]+)"/m)[1]);
+}
 
 function packageGraph(directory, target = 'native') {
   const graph = JSON.parse(execFileSync('moon', ['tree', '--package', '--json', '--target', target], {
@@ -169,7 +175,11 @@ const packageRules = {
     },
   },
   cli: { allowed: ['cli', 'cmd/moonhub'], edges: { cli: ['dispatch', 'api/v1', 'domain', 'diff/protocol'], 'cmd/moonhub': ['cli'] } },
-  shared: { allowed: ['api/v1', 'dispatch', 'diff/protocol', 'domain', 'environment', 'filelock'], edges: { 'api/v1': ['environment'], environment: [], dispatch: [], 'diff/protocol': [], domain: [], filelock: [] } },
+  core: { allowed: ['dispatch', 'environment', 'ids', ''], edges: {} },
+  domain: { allowed: [''], edges: {} },
+  api: { allowed: ['v1'], edges: {} },
+  diff_protocol: { allowed: [''], edges: {} },
+  io: { allowed: ['filelock', 'client'], edges: {} },
 };
 
 const failures = [];
@@ -192,13 +202,14 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     if (production && local.has(edge.to) && ['test_support', 'web/testkit'].includes(target.rel) && from !== 'web/testkit') {
       failures.push(`${moduleName}/${from || '(root)'} must not import test fixtures in production`);
     }
-    if (moduleKey === 'shared' && ['api/v1', 'dispatch', 'environment'].includes(from) &&
-        target.module !== 'moonbitlang/core' &&
-        !(from === 'api/v1' && target.module === modules.shared.name && target.rel === 'environment')) {
-      failures.push(`moonhub_shared/${from} must not import ${edge.to}`);
-    }
-    if (moduleKey === 'shared' && from === 'filelock' && !['moonbitlang/async', 'moonbitlang/core'].includes(target.module)) {
-      failures.push('moonhub_shared/filelock must depend only on async and core packages');
+    const external = {
+      core: [], api: [], runner_protocol: [], domain: ['moonbit-community/email'],
+      diff_protocol: ['moonbit-community/moondiff'], io: ['moonbitlang/async'],
+    };
+    if (external[moduleKey] && target.module !== 'moonbitlang/core' && target.module !== moduleName &&
+        !dependencies[moduleKey].some(key => modules[key].name === target.module) &&
+        !external[moduleKey].includes(target.module)) {
+      failures.push(`${moduleName}/${from} must not import ${edge.to}`);
     }
     if (moduleKey === 'server' && ['pipeline/runtime', 'pipeline/results', 'pipeline/oidc'].includes(from) && local.has(edge.to) && target.rel === 'pipeline') {
       failures.push(`${from} must not depend on Pipeline orchestration, including in tests`);
@@ -216,7 +227,7 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     }
     if (moduleKey === 'server' && from === 'web/api/common' && production &&
         !['moonbitlang/core', 'moonbitlang/moonback', 'moonbitlang/async'].includes(target.module) &&
-        !(target.module === modules.shared.name && target.rel === 'domain')) {
+        !(target.module === modules.domain.name && target.rel === '')) {
       failures.push('web/api/common must depend only on shared domain, Moonback, async and core');
     }
     if (moduleKey === 'server' && ['web/api/native', 'web/api/github'].includes(from) &&
@@ -246,7 +257,8 @@ for (const edge of browser.edges) {
   if (edge.from !== client || !edge.kinds.includes('source')) continue;
   const target = browser.nodes[edge.to];
   if (Object.values(modules).some(module => module.name === target.module) &&
-      !packageRules.server.edges['web/client'].includes(target.rel)) {
+      !(target.module === modules.server.name && target.rel === 'web/spa') &&
+      ![modules.domain.name, modules.diff_protocol.name].includes(target.module)) {
     failures.push(`web/client must not import ${target.module}/${target.rel}`);
   }
 }
@@ -264,7 +276,6 @@ function assertNoModuleImport(sourceKey, forbiddenKeys) {
 }
 
 assertNoModuleImport('cli', ['server', 'runner', 'runner_runtime', 'runner_protocol']);
-assertNoModuleImport('shared', ['server', 'cli', 'runner', 'runner_runtime', 'runner_protocol']);
 assertNoModuleImport('runner_protocol', ['server', 'cli', 'runner']);
 assertNoModuleImport('runner_runtime', ['server', 'cli', 'runner']);
 assertNoModuleImport('runner', ['server', 'cli']);

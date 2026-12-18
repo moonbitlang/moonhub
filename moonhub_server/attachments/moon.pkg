@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/encoding/utf8",
-  "hackwaly/moonhub_shared/filelock",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_io/filelock",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",

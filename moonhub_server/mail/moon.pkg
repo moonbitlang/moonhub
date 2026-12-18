@@ -3,7 +3,7 @@ import {
   "moonbitlang/async",
   "moonbit-community/email/core",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
   "moonbitlang/async/fs",
   "moonbitlang/async/os_error",

@@ -1,8 +1,8 @@
 import {
-  "hackwaly/moonhub_shared/diff/protocol" @diff_protocol,
+  "hackwaly/moonhub_diff_protocol" @diff_protocol,
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/collaboration",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/web/assets" @web_assets,

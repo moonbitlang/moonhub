@@ -112,7 +112,7 @@ pub fn ArtifactRuntimeRequest::to_json(Self) -> @json.Json
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Assignment {
-  environment : @hackwaly/moonhub_shared/environment.Definition?
+  environment : @hackwaly/moonhub_core/environment.Definition?
   version : Int32
   attempt_id : String
   run_id : String

@@ -1,5 +1,5 @@
 import {
-  "hackwaly/moonhub_shared/filelock",
+  "hackwaly/moonhub_io/filelock",
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_runner_runtime/runner/platform",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",

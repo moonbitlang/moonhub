@@ -1,5 +1,5 @@
 import {
-  "hackwaly/moonhub_shared/environment" @shared_env,
+  "hackwaly/moonhub_core/environment" @shared_env,
   "moonbitlang/core/json",
   "moonbitlang/core/debug",
 }

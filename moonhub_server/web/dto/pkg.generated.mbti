@@ -2,11 +2,11 @@
 package "hackwaly/moonhub_server/web/dto"
 
 import {
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_core/environment",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/ssh",
-  "hackwaly/moonhub_shared/api/v1",
-  "hackwaly/moonhub_shared/environment",
 }
 
 // Values

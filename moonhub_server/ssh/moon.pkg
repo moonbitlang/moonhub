@@ -5,7 +5,7 @@ import {
   "hackwaly/moonhub_server/collaboration",
   "moonbitlang/x/crypto",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/git_transport",
   "moonbitlang/core/env",
   "moonbitlang/async/fs",

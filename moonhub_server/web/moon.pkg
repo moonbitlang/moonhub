@@ -13,7 +13,7 @@ import {
   "hackwaly/moonhub_server/webhooks",
   "hackwaly/moonhub_server/config",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/mail",
   "hackwaly/moonhub_server/pipeline",

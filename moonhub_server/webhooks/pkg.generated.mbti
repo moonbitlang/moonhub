@@ -2,35 +2,35 @@
 package "hackwaly/moonhub_server/webhooks"
 
 import {
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/repository",
-  "hackwaly/moonhub_shared/api/v1",
-  "hackwaly/moonhub_shared/domain",
   "moonbitlang/async",
 }
 
 // Values
-pub async fn delete_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Unit
+pub async fn delete_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> Unit
 
 pub async fn deliver_next(@database.Database, Policy) -> Bool
 
-pub async fn deliveries(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, page? : Int64, lookahead? : Bool) -> Array[Delivery]
+pub async fn deliveries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, page? : Int64, lookahead? : Bool) -> Array[Delivery]
 
-pub async fn delivery_detail(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> @v1.DeliveryDetail
+pub async fn delivery_detail(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> @v1.DeliveryDetail
 
 pub let event_kinds : Array[String]
 
-pub async fn get_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Hook
+pub async fn get_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Hook
 
-pub async fn list_hooks(@database.Database, @domain.CurrentUser, @domain.RepoId) -> Array[Hook]
+pub async fn list_hooks(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[Hook]
 
-pub async fn ping(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> Unit
+pub async fn ping(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Unit
 
-pub async fn redeliver(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64) -> Unit
+pub async fn redeliver(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> Unit
 
-pub async fn require_manager(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope
+pub async fn require_manager(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
-pub async fn save_hook(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64, Int64, String, String, Array[String], Bool, Policy) -> Int64
+pub async fn save_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, String, String, Array[String], Bool, Policy) -> Int64
 
 pub fn signature(String, String) -> String
 

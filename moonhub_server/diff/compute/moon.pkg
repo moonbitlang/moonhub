@@ -1,5 +1,5 @@
 import {
-  "hackwaly/moonhub_shared/diff/protocol",
+  "hackwaly/moonhub_diff_protocol" @protocol,
   "moonbit-community/moondiff/mbtdiff",
   "moonbit-community/moondiff/linediff",
   "moonbit-community/moondiff/model",

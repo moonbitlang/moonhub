@@ -2,7 +2,7 @@ import {
   "moonbitlang/x/bcrypt",
   "moonbitlang/x/crypto",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
   "moonbitstack/moondb",
   "moonbitlang/core/encoding/utf8",

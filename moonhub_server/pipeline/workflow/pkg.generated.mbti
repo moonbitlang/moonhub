@@ -2,9 +2,9 @@
 package "hackwaly/moonhub_server/pipeline/workflow"
 
 import {
+  "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_runner_protocol/pipeline/actions",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
-  "hackwaly/moonhub_shared/api/v1",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/x/time",

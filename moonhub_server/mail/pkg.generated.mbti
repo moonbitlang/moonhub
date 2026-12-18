@@ -2,8 +2,8 @@
 package "hackwaly/moonhub_server/mail"
 
 import {
+  "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_shared/domain",
   "moonbit-community/email/transport",
   "moonbitlang/async",
   "moonbitlang/core/debug",
@@ -24,7 +24,7 @@ pub async fn mark_email_failed(@database.Database, EmailOutboxMessage, String) -
 
 pub async fn run_mail_worker(@database.Database, String) -> Unit
 
-pub async fn save_mail_settings(@database.Database, @domain.CurrentUser, Map[String, String], MailSettings) -> Unit
+pub async fn save_mail_settings(@database.Database, @moonhub_domain.CurrentUser, Map[String, String], MailSettings) -> Unit
 
 pub fn start_mail_worker(@database.Database, @async.TaskGroup[Unit]) -> Unit
 

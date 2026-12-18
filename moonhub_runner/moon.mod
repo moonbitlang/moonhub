@@ -15,7 +15,7 @@ description = "MoonHub CI runner and provider runtime"
 import {
   "moonbitlang/async@0.22.9",
   "moonbitlang/x@0.5.9",
-  "hackwaly/moonhub_shared@0.2.1",
+  "hackwaly/moonhub_io@0.1.0",
   "hackwaly/moonhub_runner_protocol@0.2.0",
   "hackwaly/moonhub_runner_runtime@0.1.1",
 }

@@ -1,8 +1,8 @@
 import {
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_server/collaboration",
-  "hackwaly/moonhub_shared/api/v1",
-  "hackwaly/moonhub_shared/domain",
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/ssh",
   "hackwaly/moonhub_server/pipeline/runtime",
 }
