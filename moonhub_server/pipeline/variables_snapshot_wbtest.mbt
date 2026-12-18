@@ -114,58 +114,6 @@ async test "repository variables snapshot atomically and survive edits deletion 
 }
 
 ///|
-async test "legacy definition five reruns do not capture newly configured repository variables" {
-  @test_support.with_repository_test_data((pool, root) => {
-    let actor = @identity.active_user_by_name(pool, "alice")
-    let scope = @repository.repository_scope(pool, actor, protocol_repo)
-    let dir = protocol_repo.git_dir(root)
-    let source = @test_support.single_job_workflow
-    let sha = @test_support.workflow_commit(dir, source)
-    let pin = "refs/moonhub/pipelines/legacy-v5-variables"
-    ignore(@gitops.merge_git(dir, ["update-ref", pin, sha]))
-    let legacy_context = @workflow.parse_run_context(
-      "{\"repository\":\"alice/demo\",\"sha\":\"" +
-      sha +
-      "\",\"event_name\":\"workflow_dispatch\",\"head_ref\":\"\",\"base_ref\":\"\",\"inputs\":{}}",
-    )
-    assert_true(legacy_context.variables.is_empty())
-    let run = pool.with_client(client => {
-      client.with_transaction(tx => {
-        insert_run_snapshot(
-          tx,
-          scope.id,
-          actor.id,
-          ".github/workflows/build.yml",
-          "Legacy dispatch",
-          "pipeline",
-          sha,
-          pin,
-          source,
-          @workflow.parse(source),
-          definition_version=5,
-          context=Some(legacy_context),
-        )
-      })
-    })
-    let _ = @runtime.save_variable(
-      pool, actor, protocol_repo, "NOW_AVAILABLE", "new", 0L,
-    )
-    let c = merge_check_provider(pool)
-    let (a, token) = claim_dag_attempt(c, provider_secret)
-    assert_eq(a.version, @protocol.assignment_version)
-    assert_true(a.job.variables.is_empty())
-    ignore(complete_output_job(c, a, token, Map([])))
-    let again = rerun_run(pool, root, actor, protocol_repo, run.number)
-    assert_eq(again.definition_version, 5)
-    assert_true(again.context.unwrap().variables.is_empty())
-    let (a, _) = claim_dag_attempt(c, provider_secret)
-    assert_eq(a.version, @protocol.assignment_version)
-    assert_eq(a.job.context.variables_context, Some("false"))
-    assert_true(a.job.variables.is_empty())
-  })
-}
-
-///|
 async test "authorized MR checks capture public repository variables" {
   with_merge_check_fixture(
     (pool, root, _, actor, _) => {

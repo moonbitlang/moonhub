@@ -19,45 +19,100 @@ priv struct TitleGithub {
 }
 
 ///|
+pub(all) enum RunTrigger {
+  Manual
+  Schedule
+  Push(Int64)
+  Release(Int64)
+  WorkflowEvent(Int64)
+  MergeCheck(Int64)
+  MergeGroup(Int64)
+}
+
+///|
+pub(all) enum JobSelection {
+  AllJobs
+  FailedJobs
+}
+
+///|
+pub(all) enum RunnerSelection {
+  CurrentRunner
+  SavedRunner
+}
+
+///|
+pub(all) struct RerunRequest {
+  source_run : Int64
+  check : Int64?
+  jobs : JobSelection
+  runner : RunnerSelection
+}
+
+///|
+pub(all) enum RunOrigin {
+  Initial(RunTrigger)
+  Rerun(RerunRequest)
+}
+
+///|
+pub(all) struct RunSnapshotRequest {
+  repository_id : Int64
+  actor_id : Int64
+  workflow_path : String
+  workflow_name : String
+  branch : String
+  sha : String
+  pin : String
+  source : String
+  definition : @workflow.Workflow
+  context : @workflow.RunContext?
+  origin : RunOrigin
+}
+
+///|
 pub async fn insert_run_snapshot(
   tx : @database.DbTransaction,
-  repository_id : Int64,
-  actor_id : Int64,
-  workflow_path : String,
-  workflow_name : String,
-  branch : String,
-  sha : String,
-  pin : String,
-  source : String,
-  definition : @workflow.Workflow,
-  definition_version~ : Int32 = @workflow.format_version,
-  context~ : @workflow.RunContext? = None,
-  event_id~ : Int64 = 0L,
-  workflow_event_id~ : Int64 = 0L,
-  merge_check_id~ : Int64 = 0L,
-  merge_group_id~ : Int64 = 0L,
-  capture_variables~ : Bool = true,
-  rerun_source~ : Int64 = 0L,
-  failed_only~ : Bool = false,
-  use_saved_runner~ : Bool = false,
+  request : RunSnapshotRequest,
   now? : Int64,
 ) -> Run {
+  let {
+    repository_id,
+    actor_id,
+    workflow_path,
+    workflow_name,
+    branch,
+    sha,
+    pin,
+    source,
+    definition,
+    context,
+    origin,
+  } = request
   let now = now.unwrap_or_else(() => @env.now().reinterpret_as_int64())
-  let context = if definition_version >= 6 &&
-    capture_variables &&
-    context is Some(context) {
-    Some({ ..context, variables: snapshot_variables(tx, repository_id), })
-  } else {
-    context
+  let event_id = match origin {
+    Initial(Push(id)) | Initial(Release(id)) => id
+    _ => 0L
   }
-  let context = if definition_version >= 9 &&
-    capture_variables &&
-    context is Some(saved) {
+  let workflow_event_id = if origin is Initial(WorkflowEvent(id)) {
+    id
+  } else {
+    0L
+  }
+  let merge_group_id = if origin is Initial(MergeGroup(id)) { id } else { 0L }
+  let merge_check_id = match origin {
+    Initial(MergeCheck(id)) => id
+    Rerun(rerun) => rerun.check.unwrap_or(0L)
+    _ => 0L
+  }
+  let rerun_source = if origin is Rerun(rerun) { rerun.source_run } else { 0L }
+  let context = if origin is Initial(_) && context is Some(saved) {
+    let saved = { ..saved, variables: snapshot_variables(tx, repository_id), }
     Some(capture_run_event(tx, saved, branch, event_id, merge_check_id))
   } else {
     context
   }
-  let (public_id, run_attempt, workflow_run_number) = if rerun_source == 0L {
+  let (public_id, run_attempt, workflow_run_number) = if origin is Initial(_) {
     let workflow_run_number : Int64 = tx
       .query_one(
         "INSERT INTO pipeline_workflow_run_sequence(repository_id,workflow_path,last_number) VALUES(?,?,1) ON CONFLICT(repository_id,workflow_path) DO UPDATE SET last_number=pipeline_workflow_run_sequence.last_number+1 RETURNING last_number",
@@ -67,7 +122,7 @@ pub async fn insert_run_snapshot(
     (0L, 1L, Some(workflow_run_number))
   } else {
     let prior = tx.query_one(
-      "SELECT COALESCE(public_run_id,id) AS public_id,workflow_run_number FROM pipeline_run WHERE id=? AND repository_id=? AND commit_sha=? AND status='completed'",
+      "SELECT COALESCE(public_run_id,id) AS public_id,workflow_run_number FROM pipeline_current_run WHERE id=? AND repository_id=? AND commit_sha=? AND status='completed'",
       params=[rerun_source, repository_id, sha],
     )
     let public_id : Int64 = prior.get_name("public_id")
@@ -138,7 +193,7 @@ pub async fn insert_run_snapshot(
       branch,
       sha,
       pin,
-      definition_version.to_int64(),
+      @workflow.format_version.to_int64(),
       source,
       ToJson::to_json(definition).stringify(),
       event_id,
@@ -152,7 +207,7 @@ pub async fn insert_run_snapshot(
     ],
   )
   let run = Run::from_row(row)
-  if use_saved_runner {
+  if origin is Rerun({ runner: SavedRunner, .. }) {
     ignore(
       tx.execute(
         (
@@ -183,11 +238,7 @@ pub async fn insert_run_snapshot(
         run.id,
         job.id,
         ordinal.to_int64(),
-        if definition_version >= 4 || !job.needs.is_empty() {
-          "waiting"
-        } else {
-          "queued"
-        },
+        "waiting",
         job.matrix_group,
         job.max_parallel.to_int64(),
         job.fail_fast,
@@ -223,7 +274,7 @@ pub async fn insert_run_snapshot(
       )
     }
   }
-  if failed_only {
+  if origin is Rerun({ jobs: FailedJobs, .. }) {
     ignore(
       tx.execute(
         "INSERT INTO pipeline_run_reuse_source(run_id,source_run_id) VALUES(?,?)",
@@ -233,11 +284,10 @@ pub async fn insert_run_snapshot(
     reuse_successful_jobs(tx, run.id, rerun_source)
   }
   schedule_run(tx, run, now)
-  if definition_version >= 4 {
-    advance_run_and_successors(tx, run.id, now)
-    return Run::from_row(
-      tx.query_one("SELECT * FROM pipeline_run WHERE id=?", params=[run.id]),
-    )
-  }
-  run
+  advance_run_and_successors(tx, run.id, now)
+  Run::from_row(
+    tx.query_one("SELECT * FROM pipeline_current_run WHERE id=?", params=[
+      run.id,
+    ]),
+  )
 }

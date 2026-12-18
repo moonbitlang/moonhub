@@ -171,11 +171,11 @@ async test "MR context uses merged candidate and reruns use saved context not li
       })
       assert_eq(
         (saved_cache.get_name("scope") : String),
-        "refs/pull/" + mr.id.to_string() + "/merge",
+        "v10:refs/pull/" + mr.id.to_string() + "/merge",
       )
       assert_eq(
         (saved_cache.get_name("base_scope") : String),
-        "refs/heads/master",
+        "v10:refs/heads/master",
       )
       let env = run.definition.jobs[0].steps[0].env
       assert_eq(env.get("SHA"), Some(run.commit_sha))
@@ -235,47 +235,48 @@ async test "MR context uses merged candidate and reruns use saved context not li
 }
 
 ///|
-async test "legacy contextless snapshot can still be read claimed and rerun" {
+async test "old snapshots are invisible and cannot be rerun, claimed or reused" {
   @test_support.with_repository_test_data((pool, root) => {
     let actor = @identity.active_user_by_name(pool, "alice")
-    let repo = protocol_repo
-    let scope = @repository.repository_scope(pool, actor, repo)
-    let dir = repo.git_dir(root)
-    let sha = @test_support.workflow_commit(
-      dir, @test_support.single_job_workflow,
-    )
-    let pin = "refs/moonhub/pipelines/legacy-contextless"
-    ignore(@gitops.merge_git(dir, ["update-ref", pin, sha]))
-    let run = pool.with_client(client => {
-      client.with_transaction(tx => {
-        insert_run_snapshot(
-          tx,
-          scope.id,
-          actor.id,
-          ".github/workflows/build.yml",
-          "Legacy",
-          "pipeline",
-          sha,
-          pin,
-          @test_support.single_job_workflow,
-          @workflow.parse(@test_support.single_job_workflow),
-          definition_version=1,
+    let scope = @repository.repository_scope(pool, actor, protocol_repo)
+    pool.with_client(client => {
+      for version in 1L..<10L {
+        let id : Int64 = client
+          .query_one(
+            "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json) VALUES(?,?,?,'.github/workflows/build.yml','Build','main',repeat('a',40),?,?,'old','{}') RETURNING id",
+            params=[
+              scope.id,
+              version,
+              actor.id,
+              "refs/moonhub/pipelines/legacy-" + version.to_string(),
+              version,
+            ],
+          )
+          .get_name("id")
+        let _ = client.execute(
+          "INSERT INTO pipeline_job(run_id,job_key,ordinal,status) VALUES(?,'test',0,'queued')",
+          params=[id],
         )
-      })
+      }
     })
-    assert_true(@runtime.get_run(pool, actor, repo, run.number).context is None)
+    assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+    for version in 1L..<10L {
+      try ignore(@runtime.get_run(pool, actor, protocol_repo, version)) catch {
+        @domain.NotFound(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("visible legacy run")
+      }
+      try ignore(rerun_run(pool, root, actor, protocol_repo, version)) catch {
+        @domain.NotFound(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("legacy rerun accepted")
+      }
+    }
     let coordinator = merge_check_provider(pool)
-    finish_merge_check(coordinator)
-    let again = rerun_run(pool, root, actor, repo, run.number)
-    assert_true(again.context is None)
-    assert_eq(again.definition_version, 1)
-    let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
-    assert_eq(assignment.version, @protocol.assignment_version)
-    assert_eq(assignment.job.context.dispatch_context, Some("false"))
-    assert_eq(assignment.commit_sha, sha)
     assert_true(
-      assignment.job.steps[0].kind is Run(script) &&
-      script.run == "echo fixture",
+      coordinator.runtime.claim(provider_secret, claim_request()) is None,
     )
   })
 }

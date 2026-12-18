@@ -32,7 +32,9 @@ async fn advance_run_jobs(
     return
   }
   let run = Run::from_row(
-    tx.query_one("SELECT * FROM pipeline_run WHERE id=?", params=[run_id]),
+    tx.query_one("SELECT * FROM pipeline_current_run WHERE id=?", params=[
+      run_id,
+    ]),
   )
   // Expanded workflows are bounded to 256 jobs. A fixed point keeps
   // deeper branches from remaining waiting after an upstream failure.
@@ -81,59 +83,49 @@ async fn advance_run_jobs(
         changed = true
         continue
       }
-      let allowed = if run.definition_version >= 4 {
-        // A reusable call exposes its aggregate result to the caller. Its
-        // internal barrier edges do not become caller-visible dependencies.
-        let ancestors = tx.query_all(
-          "WITH RECURSIVE ancestors(job_key) AS (SELECT needs_job_key FROM pipeline_job_need WHERE run_id=? AND job_key=? UNION SELECT n.needs_job_key FROM pipeline_job_need n JOIN ancestors a ON a.job_key=n.job_key WHERE n.run_id=? AND substr(n.needs_job_key,1,length(n.job_key)+1) <> n.job_key || '/') SELECT j.conclusion FROM ancestors a JOIN pipeline_job j ON j.run_id=? AND j.job_key=a.job_key WHERE substr(j.job_key,1,length(?))=?",
-          params=[
-            run_id,
-            job_key,
-            run_id,
-            run_id,
-            job.context_prefix,
-            job.context_prefix,
-          ],
+      // A reusable call exposes its aggregate result to the caller. Its
+      // internal barrier edges do not become caller-visible dependencies.
+      let ancestors = tx.query_all(
+        "WITH RECURSIVE ancestors(job_key) AS (SELECT needs_job_key FROM pipeline_job_need WHERE run_id=? AND job_key=? UNION SELECT n.needs_job_key FROM pipeline_job_need n JOIN ancestors a ON a.job_key=n.job_key WHERE n.run_id=? AND substr(n.needs_job_key,1,length(n.job_key)+1) <> n.job_key || '/') SELECT j.conclusion FROM ancestors a JOIN pipeline_job j ON j.run_id=? AND j.job_key=a.job_key WHERE substr(j.job_key,1,length(?))=?",
+        params=[
+          run_id,
+          job_key,
+          run_id,
+          run_id,
+          job.context_prefix,
+          job.context_prefix,
+        ],
+      )
+      let success = ancestors.all(row => {
+        (row.get_name("conclusion") : String?) == Some("success")
+      })
+      let failure = ancestors.any(row => {
+        ["failure", "timed_out", "lost"].contains(
+          (row.get_name("conclusion") : String?).unwrap_or(""),
         )
-        let success = ancestors.all(row => {
-          (row.get_name("conclusion") : String?) == Some("success")
-        })
-        let failure = ancestors.any(row => {
-          ["failure", "timed_out", "lost"].contains(
-            (row.get_name("conclusion") : String?).unwrap_or(""),
-          )
-        })
-        let cancelled = ancestors.any(row => {
-          (row.get_name("conclusion") : String?) == Some("cancelled")
-        })
-        let github = run_job_github(tx, run)
-        let context = job_needs_context(tx, run_id, job)
-        Some(
-          @workflow.job_condition(
-            job.condition,
-            github.expression_fields(),
-            context,
-            inputs=job.call_inputs.unwrap_or(
-              run.context.map(ctx => ctx.inputs).unwrap_or(Map([])),
-            ),
-            variables=if run.definition_version >= 6 {
-              Some(run.context.map(ctx => ctx.variables).unwrap_or(Map([])))
-            } else {
-              None
-            },
-            success~,
-            failure~,
-            cancelled~,
+      })
+      let cancelled = ancestors.any(row => {
+        (row.get_name("conclusion") : String?) == Some("cancelled")
+      })
+      let github = run_job_github(tx, run)
+      let context = job_needs_context(tx, run_id, job)
+      let allowed = Some(
+        @workflow.job_condition(
+          job.condition,
+          github.expression_fields(),
+          context,
+          inputs=job.call_inputs.unwrap_or(
+            run.context.map(ctx => ctx.inputs).unwrap_or(Map([])),
           ),
-        ) catch {
-          @workflow.InvalidWorkflow(_) => None
-        }
-      } else {
-        Some(
-          needs.all(need => {
-            (need.get_name("conclusion") : String?) == Some("success")
-          }),
-        )
+          variables=Some(
+            run.context.map(ctx => ctx.variables).unwrap_or(Map([])),
+          ),
+          success~,
+          failure~,
+          cancelled~,
+        ),
+      ) catch {
+        @workflow.InvalidWorkflow(_) => None
       }
       let allowed = if allowed == Some(true) {
         try {
@@ -300,14 +292,14 @@ async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
   let upper : Int64 = if after == 0L {
     tx
     .query_one(
-      "SELECT COALESCE(MAX(id),0) AS last_id FROM pipeline_run WHERE status IN ('queued','running')",
+      "SELECT COALESCE(MAX(id),0) AS last_id FROM pipeline_current_run WHERE status IN ('queued','running')",
     )
     .get_name("last_id")
   } else {
     cursor.get_name("upper_id")
   }
   let runs = tx.query_all(
-    "SELECT id FROM pipeline_run WHERE status IN ('queued', 'running') AND id>? AND id<=? ORDER BY id LIMIT 100",
+    "SELECT id FROM pipeline_current_run WHERE status IN ('queued', 'running') AND id>? AND id<=? ORDER BY id LIMIT 100",
     params=[after, upper],
   )
   let last : Int64 = if runs.is_empty() {

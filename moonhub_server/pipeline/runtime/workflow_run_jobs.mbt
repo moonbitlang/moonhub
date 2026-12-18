@@ -22,7 +22,7 @@ pub async fn workflow_run_jobs(
   let (run, count, rows) = pool.with_client(client => {
     client.with_read_snapshot(tx => {
       let run = tx.query_opt(
-        "SELECT id,definition_json FROM pipeline_run WHERE repository_id=? AND COALESCE(public_run_id,id)=? ORDER BY run_attempt DESC LIMIT 1",
+        "SELECT id,definition_json FROM pipeline_current_run WHERE repository_id=? AND COALESCE(public_run_id,id)=? ORDER BY run_attempt DESC LIMIT 1",
         params=[scope.id, public_run_id],
       )
       guard run is Some(run) else {

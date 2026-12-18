@@ -40,7 +40,7 @@ async fn merge_result_rows(
 ) -> Array[@database.DbRow] {
   if kind == "job" {
     client.query_all(
-      "SELECT j.id AS job_id, j.job_key, json_extract(COALESCE(d.definition_json,(SELECT value FROM json_each(r.definition_json,'$.jobs') WHERE json_extract(value,'$.id')=j.job_key)),'$.name') AS name, j.status, COALESCE(j.conclusion,'') AS conclusion, COALESCE((SELECT MAX(a.finished_at_ms) FROM pipeline_job_attempt a WHERE a.job_id = j.id), r.finished_at_ms) AS finished_at_ms FROM pipeline_job j JOIN pipeline_run r ON r.id=j.run_id LEFT JOIN pipeline_job_definition d ON d.job_id=j.id WHERE j.run_id=? ORDER BY j.ordinal,j.id",
+      "SELECT j.id AS job_id, j.job_key, json_extract(COALESCE(d.definition_json,(SELECT value FROM json_each(r.definition_json,'$.jobs') WHERE json_extract(value,'$.id')=j.job_key)),'$.name') AS name, j.status, COALESCE(j.conclusion,'') AS conclusion, COALESCE((SELECT MAX(a.finished_at_ms) FROM pipeline_job_attempt a WHERE a.job_id = j.id), r.finished_at_ms) AS finished_at_ms FROM pipeline_job j JOIN pipeline_current_run r ON r.id=j.run_id LEFT JOIN pipeline_job_definition d ON d.job_id=j.id WHERE j.run_id=? ORDER BY j.ordinal,j.id",
       params=[run_id],
     )
   } else {
@@ -70,7 +70,7 @@ async fn named_results_readiness(
     // The current revision/generation and check's latest run identify the exact
     // candidate. Never accept an identically named result from a branch run.
     let run = client.query_opt(
-      "SELECT r.id,r.commit_sha,c.state,c.conclusion FROM merge_check c JOIN merge_request m ON m.id=c.merge_request_id LEFT JOIN pipeline_run r ON r.merge_check_id=c.id AND r.number=c.run_number AND r.repository_id=m.repository_id WHERE m.id=? AND c.version=m.current_version AND c.generation=m.check_generation AND c.workflow_path=?",
+      "SELECT r.id,r.commit_sha,c.state,c.conclusion FROM merge_check c JOIN merge_request m ON m.id=c.merge_request_id LEFT JOIN pipeline_current_run r ON r.merge_check_id=c.id AND r.number=c.run_number AND r.repository_id=m.repository_id WHERE m.id=? AND c.version=m.current_version AND c.generation=m.check_generation AND c.workflow_path=?",
       params=[mr.id, path],
     )
     if run is Some(row) &&

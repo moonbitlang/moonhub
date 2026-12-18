@@ -551,8 +551,8 @@ async fn Coordinator::archive_source(
           $| original.source_ref, r.definition_version, r.definition_json, j.job_key,
           $| expanded.definition_json AS job_definition_json
           $|FROM (\{running_attempt_sql}) live
-          $|JOIN team t ON t.id=live.team_id JOIN pipeline_run r ON r.id=live.run_id
-          $|JOIN pipeline_run original ON original.id=COALESCE(r.public_run_id,r.id)
+          $|JOIN team t ON t.id=live.team_id JOIN pipeline_current_run r ON r.id=live.run_id
+          $|JOIN pipeline_current_run original ON original.id=COALESCE(r.public_run_id,r.id)
           $|JOIN pipeline_job j ON j.id=live.job_id
           $|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
           $|WHERE live.id=?2 AND live.token_hash=?3

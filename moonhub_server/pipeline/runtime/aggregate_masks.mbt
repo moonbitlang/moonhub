@@ -5,7 +5,7 @@ async fn capture_call_masks(
   attempt_id : Int64,
 ) -> Unit {
   let run = tx.query_one(
-    "SELECT COALESCE(public_run_id,id) AS public_id,EXISTS (SELECT 1 FROM json_each(definition_json,'$.jobs') j WHERE json_type(j.value,'$.reusable_call')='object') AS has_calls FROM pipeline_run WHERE id=?",
+    "SELECT COALESCE(public_run_id,id) AS public_id,EXISTS (SELECT 1 FROM json_each(definition_json,'$.jobs') j WHERE json_type(j.value,'$.reusable_call')='object') AS has_calls FROM pipeline_current_run WHERE id=?",
     params=[run_id],
   )
   guard (run.get_name("has_calls") : Bool) else { return }

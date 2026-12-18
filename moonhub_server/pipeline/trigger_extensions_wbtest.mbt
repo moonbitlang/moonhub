@@ -53,7 +53,7 @@ async test "tag pushes peel annotated tags preserve event refs and isolate cache
           ])
           .get_name("scope") : String)
       }),
-      "refs/tags/v1",
+      "v10:refs/tags/v1",
     )
     let c = merge_check_provider(pool)
     let (a, _) = claim_dag_attempt(c, provider_secret)

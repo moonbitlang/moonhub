@@ -17,7 +17,7 @@ async function main() {
         AND to_regclass(format('%I.moonhub_schema', current_schema())) = 'moonhub_schema'::regclass
     `);
     if (rows.length !== 1 || !Number.isInteger(Number(rows[0].version)) ||
-        Number(rows[0].version) < 68 || Number(rows[0].version) > 78) {
+        Number(rows[0].version) < 68 || Number(rows[0].version) > 79) {
       throw new Error('Missing or unsupported schema version');
     }
     await db.query('COMMIT');

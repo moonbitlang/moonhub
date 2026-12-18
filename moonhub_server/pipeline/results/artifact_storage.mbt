@@ -521,7 +521,7 @@ pub async fn Service::user_artifact(
   @repository.authorize_repository(self.pool, actor, repo, Read)
   self.pool.with_client(client => {
     let row = client.query_opt(
-      "SELECT a.*, COALESCE(l.location,'legacy-fs') AS storage_location FROM pipeline_artifact a LEFT JOIN pipeline_artifact_location l ON l.artifact_id=a.id WHERE a.id=? AND a.run_id=? AND a.repository_id=? AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>?",
+      "SELECT a.*, COALESCE(l.location,'legacy-fs') AS storage_location FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id LEFT JOIN pipeline_artifact_location l ON l.artifact_id=a.id WHERE a.id=? AND a.run_id=? AND a.repository_id=? AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>?",
       params=[id, run_id, scope.id, (self.clock)()],
     )
     guard row is Some(row) else {

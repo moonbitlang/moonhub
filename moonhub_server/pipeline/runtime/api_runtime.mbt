@@ -11,7 +11,7 @@ pub async fn Coordinator::api_runtime(
     c.with_transaction(tx => {
       let now = (self.clock)()
       let row = live_attempt(tx.reader(), id, request.execution_id, now)
-      guard row.definition_version >= 8 && row.job().api_permissions != 0 else {
+      guard row.job().api_permissions != 0 else {
         raise @domain.Forbidden(message="job API permissions required")
       }
       let count : Int64 = tx
@@ -108,7 +108,7 @@ pub async fn Coordinator::job_api_access_hash(
       }
       if ["contents:write", "git:write"].contains(permission) {
         let run = tx.query_one(
-          "SELECT merge_check_id,context_json FROM pipeline_run WHERE id=?",
+          "SELECT merge_check_id,context_json FROM pipeline_current_run WHERE id=?",
           params=[row.run_id],
         )
         let context : @workflow.RunContext = @workflow.parse_run_context(

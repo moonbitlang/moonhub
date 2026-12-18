@@ -231,9 +231,10 @@ pub async fn Coordinator::step_secrets(
       guard step is Some(step) else {
         raise @domain.BadRequest(message="Unknown secret step.")
       }
-      let run = tx.query_one("SELECT * FROM pipeline_run WHERE id = ?", params=[
-        (row.get_name("run_id") : Int64),
-      ])
+      let run = tx.query_one(
+        "SELECT * FROM pipeline_current_run WHERE id = ?",
+        params=[(row.get_name("run_id") : Int64)],
+      )
       let context : @workflow.RunContext? = (
         run.get_name("context_json") : String?).map(@workflow.parse_run_context)
       guard (run.get_name("merge_check_id") : Int64?) is None else {

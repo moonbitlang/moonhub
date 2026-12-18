@@ -159,7 +159,7 @@ async fn queue_group_readiness(
       let path : String = rule.get_name("workflow_path")
       let kind : String = rule.get_name("kind")
       let run = client.query_opt(
-        "SELECT id, commit_sha, status AS state, conclusion, finished_at_ms FROM pipeline_run WHERE merge_group_id = ? AND workflow_path = ? AND commit_sha = ? AND repository_id = ?",
+        "SELECT id, commit_sha, status AS state, conclusion, finished_at_ms FROM pipeline_current_run WHERE merge_group_id = ? AND workflow_path = ? AND commit_sha = ? AND repository_id = ?",
         params=[group_id, path, sha, mr.repository_id],
       )
       let result = match run {

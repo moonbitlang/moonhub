@@ -34,7 +34,7 @@ try {
   assert.equal(different.status, 0, different.stderr);
   assert.notEqual(different.stdout, baseline.stdout, 'different schema matched');
   other.close();
-  for (const sql of ['UPDATE "user" SET id=11', 'UPDATE repository SET id=21', 'UPDATE moonhub_schema SET version=77', 'UPDATE moonhub_schema SET version=78']) {
+  for (const sql of ['UPDATE "user" SET id=11', 'UPDATE repository SET id=21', 'UPDATE moonhub_schema SET version=77', 'UPDATE moonhub_schema SET version=78', 'UPDATE moonhub_schema SET version=79']) {
     db.exec(sql);
     const changed = probe(config);
     assert.equal(changed.status, 0, changed.stderr);
@@ -43,7 +43,7 @@ try {
   }
   db.exec('INSERT INTO moonhub_schema VALUES (77)');
   assert.notEqual(probe(config).status, 0, 'ambiguous version passed upgrade preflight');
-  db.exec('DELETE FROM moonhub_schema WHERE version=76; UPDATE moonhub_schema SET version=79');
+  db.exec('DELETE FROM moonhub_schema WHERE version=76; UPDATE moonhub_schema SET version=80');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.exec(`CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);

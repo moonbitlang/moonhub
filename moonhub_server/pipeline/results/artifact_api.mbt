@@ -42,7 +42,7 @@ pub async fn Service::list_run_artifacts(
   }
   self.pool.with_client(c => {
     let run = c.query_opt(
-      "SELECT id FROM pipeline_run WHERE repository_id=? AND COALESCE(public_run_id,id)=? ORDER BY run_attempt DESC LIMIT 1",
+      "SELECT id FROM pipeline_current_run WHERE repository_id=? AND COALESCE(public_run_id,id)=? ORDER BY run_attempt DESC LIMIT 1",
       params=[scope.id, public_run],
     )
     guard run is Some(run) else {
@@ -57,7 +57,7 @@ pub async fn Service::list_run_artifacts(
       )
       .get_name("n")
     let items = c.query_all(
-      "SELECT a.*,COALESCE(r.public_run_id,r.id) public_id,r.commit_sha,strftime('%Y-%m-%dT%H:%M:%fZ',a.created_ms/1000.0,'unixepoch') created_iso,strftime('%Y-%m-%dT%H:%M:%fZ',a.expires_ms/1000.0,'unixepoch') expires_iso FROM pipeline_artifact a JOIN pipeline_run r ON r.id=a.run_id WHERE a.run_id=? AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>? AND (?='' OR a.name=?) ORDER BY a.id DESC LIMIT ? OFFSET ?",
+      "SELECT a.*,COALESCE(r.public_run_id,r.id) public_id,r.commit_sha,strftime('%Y-%m-%dT%H:%M:%fZ',a.created_ms/1000.0,'unixepoch') created_iso,strftime('%Y-%m-%dT%H:%M:%fZ',a.expires_ms/1000.0,'unixepoch') expires_iso FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id WHERE a.run_id=? AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>? AND (?='' OR a.name=?) ORDER BY a.id DESC LIMIT ? OFFSET ?",
       params=[run_id, now, name, name, per_page, (page - 1L) * per_page],
     )
     {
@@ -90,7 +90,7 @@ pub async fn Service::artifact_api_download(
     c.with_transaction(tx => {
       let now = (self.clock)()
       guard tx.query_opt(
-          "SELECT id FROM pipeline_artifact WHERE id=? AND repository_id=? AND kind='artifact' AND state='ready' AND expires_ms>?",
+          "SELECT a.id FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id WHERE a.id=? AND a.repository_id=? AND kind='artifact' AND state='ready' AND expires_ms>?",
           params=[id, attempt.repository_id, now],
         )
         is Some(_) else {
@@ -157,7 +157,7 @@ pub async fn Service::artifact_api_blob(
   }
   let (digest, run_id) = self.pool.with_client(c => {
     let row = c.query_opt(
-      "SELECT c.api_hash,a.run_id FROM pipeline_artifact_api_capability c JOIN pipeline_artifact a ON a.id=c.artifact_id WHERE c.token_hash=? AND c.artifact_id=? AND c.expires_ms>?",
+      "SELECT c.api_hash,a.run_id FROM pipeline_artifact_api_capability c JOIN pipeline_artifact a ON a.id=c.artifact_id JOIN pipeline_current_run r ON r.id=a.run_id WHERE c.token_hash=? AND c.artifact_id=? AND c.expires_ms>?",
       params=[@identity.hash_token(capability), id, (self.clock)()],
     )
     guard row is Some(row) else {

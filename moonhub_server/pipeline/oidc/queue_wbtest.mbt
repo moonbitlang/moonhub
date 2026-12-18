@@ -31,18 +31,17 @@ async fn with_signing_fixture(
     let definition = @workflow.parse(source)
     let run = pool.with_client(client => {
       client.with_transaction(tx => {
-        @runtime.insert_run_snapshot(
-          tx,
-          scope.id,
-          actor.id,
-          ".github/workflows/build.yml",
-          "OIDC",
-          "pipeline",
-          "a".repeat(40),
-          "refs/moonhub/pipelines/test",
+        @runtime.insert_run_snapshot(tx, {
+          repository_id: scope.id,
+          actor_id: actor.id,
+          workflow_path: ".github/workflows/build.yml",
+          workflow_name: "OIDC",
+          branch: "pipeline",
+          sha: "a".repeat(40),
+          pin: "refs/moonhub/pipelines/test",
           source,
           definition,
-          context=Some({
+          context: Some({
             repository: "alice/demo",
             sha: "a".repeat(40),
             event_name: "workflow_dispatch",
@@ -53,7 +52,8 @@ async fn with_signing_fixture(
             release_tag: None,
             event: None,
           }),
-        )
+          origin: Initial(Manual),
+        })
       })
     })
     f({ runtime, oidc: Service::new(pool, oidc=issuer, clock~), }, pool, run)

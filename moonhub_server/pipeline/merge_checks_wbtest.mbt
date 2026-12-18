@@ -2193,19 +2193,19 @@ async test "legacy MR run reruns preserve saved target workflow despite differen
               params=[mr.id],
             )
             .get_name("id")
-          insert_run_snapshot(
-            tx,
-            scope.id,
-            actor.id,
-            ".github/workflows/build.yml",
-            "Legacy",
-            "feature",
+          insert_run_snapshot(tx, {
+            repository_id: scope.id,
+            actor_id: actor.id,
+            workflow_path: ".github/workflows/build.yml",
+            workflow_name: "Legacy",
+            branch: "feature",
             sha,
-            "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate",
-            @test_support.single_job_workflow,
-            @workflow.parse(@test_support.single_job_workflow),
-            merge_check_id=check_id,
-          )
+            pin: "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate",
+            source: @test_support.single_job_workflow,
+            definition: @workflow.parse(@test_support.single_job_workflow),
+            context: None,
+            origin: Initial(MergeCheck(check_id)),
+          })
         })
       })
       let coordinator = merge_check_provider(pool)
@@ -2228,4 +2228,45 @@ async test "legacy MR run reruns preserve saved target workflow despite differen
     },
     source_workflow=Some(proposed),
   )
+}
+
+///|
+async test "schema 79 invalidates successful MR checks and requires current execution approval" {
+  with_merge_check_fixture((pool, root, scope, actor, mr) => {
+    pool.with_client(client => {
+      client.batch_execute(
+        (
+          #|UPDATE merge_check SET state='completed',conclusion='success';
+          #|DROP VIEW pipeline_current_run CASCADE;
+          #|UPDATE moonhub_schema SET version=78;
+        ),
+      )
+    })
+    @database.initialize_db(pool)
+    let current = @collaboration.require_merge_request(pool, scope, mr.number)
+    assert_eq(current.check_generation, mr.check_generation + 1L)
+    let revision = @collaboration.merge_revision(pool, current)
+    assert_true(
+      @collaboration.merge_blocker(pool, scope, current, revision).has_prefix(
+        "Required check",
+      ),
+    )
+    poll_merge_checks(pool, root)
+    assert_eq(
+      @collaboration.merge_checks(pool, current)[0].state,
+      "awaiting_approval",
+    )
+    assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
+    @collaboration.approve_merge_checks(
+      pool,
+      scope,
+      actor,
+      current,
+      current.version,
+    )
+    poll_merge_checks(pool, root)
+    let runs = @runtime.list_runs(pool, actor, protocol_repo)
+    assert_eq(runs.length(), 1)
+    assert_eq(runs[0].definition_version, 10)
+  })
 }

@@ -13,15 +13,19 @@ async test "display loader uses four data queries for one and 256 jobs" {
         client.with_transaction(tx => {
           insert_run_snapshot(
             tx,
-            1L,
-            1L,
-            ".github/workflows/build.yml",
-            "Budget",
-            "main",
-            "a".repeat(40),
-            "refs/moonhub/pipelines/budget" + count.to_string(),
-            source,
-            definition,
+            {
+              repository_id: 1L,
+              actor_id: 1L,
+              workflow_path: ".github/workflows/build.yml",
+              workflow_name: "Budget",
+              branch: "main",
+              sha: "a".repeat(40),
+              pin: "refs/moonhub/pipelines/budget" + count.to_string(),
+              source,
+              definition,
+              context: None,
+              origin: Initial(Manual),
+            },
             now=1000L,
           )
         })
@@ -61,15 +65,19 @@ async test "snapshot creation records immediate completion and concurrency cance
       client.with_transaction(tx => {
         let run = insert_run_snapshot(
           tx,
-          1L,
-          1L,
-          ".github/workflows/build.yml",
-          "Skip",
-          "main",
-          "a".repeat(40),
-          "refs/moonhub/pipelines/skip",
-          source,
-          @workflow.parse(source),
+          {
+            repository_id: 1L,
+            actor_id: 1L,
+            workflow_path: ".github/workflows/build.yml",
+            workflow_name: "Skip",
+            branch: "main",
+            sha: "a".repeat(40),
+            pin: "refs/moonhub/pipelines/skip",
+            source,
+            definition: @workflow.parse(source),
+            context: None,
+            origin: Initial(Manual),
+          },
           now=1234L,
         )
         assert_true(run.state is Completed)
@@ -90,29 +98,37 @@ async test "snapshot creation records immediate completion and concurrency cance
         let definition = @workflow.parse(source)
         let prior = insert_run_snapshot(
           tx,
-          1L,
-          1L,
-          ".github/workflows/build.yml",
-          "Cancel",
-          "main",
-          "a".repeat(40),
-          "refs/moonhub/pipelines/prior",
-          source,
-          definition,
+          {
+            repository_id: 1L,
+            actor_id: 1L,
+            workflow_path: ".github/workflows/build.yml",
+            workflow_name: "Cancel",
+            branch: "main",
+            sha: "a".repeat(40),
+            pin: "refs/moonhub/pipelines/prior",
+            source,
+            definition,
+            context: None,
+            origin: Initial(Manual),
+          },
           now=2000L,
         )
         ignore(
           insert_run_snapshot(
             tx,
-            1L,
-            1L,
-            ".github/workflows/build.yml",
-            "Cancel",
-            "main",
-            "a".repeat(40),
-            "refs/moonhub/pipelines/new",
-            source,
-            definition,
+            {
+              repository_id: 1L,
+              actor_id: 1L,
+              workflow_path: ".github/workflows/build.yml",
+              workflow_name: "Cancel",
+              branch: "main",
+              sha: "a".repeat(40),
+              pin: "refs/moonhub/pipelines/new",
+              source,
+              definition,
+              context: None,
+              origin: Initial(Manual),
+            },
             now=3602000L,
           ),
         )
@@ -149,29 +165,37 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
         let definition = @workflow.parse(source)
         let legacy = insert_run_snapshot(
           tx,
-          1L,
-          1L,
-          ".github/workflows/build.yml",
-          "Legacy",
-          "main",
-          "a".repeat(40),
-          "refs/moonhub/pipelines/legacy",
-          source,
-          definition,
+          {
+            repository_id: 1L,
+            actor_id: 1L,
+            workflow_path: ".github/workflows/build.yml",
+            workflow_name: "Legacy",
+            branch: "main",
+            sha: "a".repeat(40),
+            pin: "refs/moonhub/pipelines/legacy",
+            source,
+            definition,
+            context: None,
+            origin: Initial(Manual),
+          },
           now=1000L,
         )
         cancel_run_in_transaction(tx, legacy.id, now=Some(2000L))
         let active = insert_run_snapshot(
           tx,
-          1L,
-          1L,
-          ".github/workflows/build.yml",
-          "Active",
-          "main",
-          "a".repeat(40),
-          "refs/moonhub/pipelines/active",
-          source,
-          definition,
+          {
+            repository_id: 1L,
+            actor_id: 1L,
+            workflow_path: ".github/workflows/build.yml",
+            workflow_name: "Active",
+            branch: "main",
+            sha: "a".repeat(40),
+            pin: "refs/moonhub/pipelines/active",
+            source,
+            definition,
+            context: None,
+            origin: Initial(Manual),
+          },
           now=1000L,
         )
         (legacy, active)
@@ -240,12 +264,12 @@ async test "commit workflows select the newest branch runs and exclude merge che
           $|VALUES(1,1,'\{sha}','t','b');
           #|INSERT INTO merge_check(id,merge_request_id,version,generation,workflow_path) VALUES(1,1,1,1,'build');
           #|INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,merge_check_id)
-          $|VALUES(1,1,1,'build','Build','main','\{sha}','r1',3,'src','{}',NULL),
-          $|(1,2,1,'build','Build','main','\{sha}','r2',3,'src','{}',NULL),
-          $|(1,3,1,'build','Build','feature','\{sha}','r3',3,'src','{}',NULL),
-          $|(1,4,1,'lint','Lint','main','\{sha}','r4',3,'src','{}',NULL),
-          $|(1,5,1,'build','Build','main','\{sha}','r5',3,'src','{}',1),
-          $|(2,6,1,'lint','Lint','main','\{sha}','r6',3,'src','{}',NULL);
+          $|VALUES(1,1,1,'build','Build','main','\{sha}','r1',10,'src','{}',NULL),
+          $|(1,2,1,'build','Build','main','\{sha}','r2',10,'src','{}',NULL),
+          $|(1,3,1,'build','Build','feature','\{sha}','r3',10,'src','{}',NULL),
+          $|(1,4,1,'lint','Lint','main','\{sha}','r4',10,'src','{}',NULL),
+          $|(1,5,1,'build','Build','main','\{sha}','r5',10,'src','{}',1),
+          $|(2,6,1,'lint','Lint','main','\{sha}','r6',10,'src','{}',NULL);
         ),
       )
     })

@@ -258,7 +258,7 @@ async fn dependency_run(
 ) -> Int64 {
   tx
   .query_one(
-    "SELECT COALESCE(public_run_id,id) id FROM pipeline_run WHERE id=?",
+    "SELECT COALESCE(public_run_id,id) id FROM pipeline_current_run WHERE id=?",
     params=[row.run_id],
   )
   .get_name("id")
@@ -270,7 +270,7 @@ async fn require_trusted_dependency(
   row : LiveAttempt,
 ) -> Unit {
   let run = tx.query_one(
-    "SELECT merge_check_id,context_json FROM pipeline_run WHERE id=?",
+    "SELECT merge_check_id,context_json FROM pipeline_current_run WHERE id=?",
     params=[row.run_id],
   )
   let context : @workflow.RunContext = @workflow.parse_run_context(

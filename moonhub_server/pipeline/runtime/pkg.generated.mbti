@@ -29,7 +29,7 @@ pub async fn dependency_grants(@database.Database, @moonhub_domain.CurrentUser, 
 
 pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Run
 
-pub async fn insert_run_snapshot(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String, @workflow.Workflow, definition_version? : Int32, context? : @v1.RunContext?, event_id? : Int64, workflow_event_id? : Int64, merge_check_id? : Int64, merge_group_id? : Int64, capture_variables? : Bool, rerun_source? : Int64, failed_only? : Bool, use_saved_runner? : Bool, now? : Int64) -> Run
+pub async fn insert_run_snapshot(@database.DbTransaction, RunSnapshotRequest, now? : Int64) -> Run
 
 pub async fn job_deployments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[JobDeployment]
 
@@ -256,6 +256,11 @@ pub struct JobRun {
 }
 pub fn JobRun::to_repr(Self) -> @debug.Repr
 
+pub(all) enum JobSelection {
+  AllJobs
+  FailedJobs
+}
+
 pub struct LiveAttempt {
   id : Int64
   run_id : Int64
@@ -362,6 +367,13 @@ pub enum RerunEnvironmentChange {
   SavedUnavailable
 }
 
+pub(all) struct RerunRequest {
+  source_run : Int64
+  check : Int64?
+  jobs : JobSelection
+  runner : RunnerSelection
+}
+
 #derive(@debug.Debug)
 pub struct Run {
   id : Int64
@@ -401,6 +413,25 @@ pub struct RunDisplay {
   jobs : Array[JobDisplay]
 }
 
+pub(all) enum RunOrigin {
+  Initial(RunTrigger)
+  Rerun(RerunRequest)
+}
+
+pub(all) struct RunSnapshotRequest {
+  repository_id : Int64
+  actor_id : Int64
+  workflow_path : String
+  workflow_name : String
+  branch : String
+  sha : String
+  pin : String
+  source : String
+  definition : @workflow.Workflow
+  context : @v1.RunContext?
+  origin : RunOrigin
+}
+
 #derive(Eq, @debug.Debug)
 pub enum RunState {
   Queued
@@ -424,11 +455,26 @@ pub struct RunSummary {
   created_at : String
 }
 
+pub(all) enum RunTrigger {
+  Manual
+  Schedule
+  Push(Int64)
+  Release(Int64)
+  WorkflowEvent(Int64)
+  MergeCheck(Int64)
+  MergeGroup(Int64)
+}
+
 pub struct RunnerGroup {
   name : String
   revision : Int64
   providers : Array[Int64]
   repositories : Array[String]
+}
+
+pub(all) enum RunnerSelection {
+  CurrentRunner
+  SavedRunner
 }
 
 #derive(@debug.Debug, @json.ToJson)

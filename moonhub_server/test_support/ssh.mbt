@@ -171,6 +171,7 @@ pub async fn revert_pipeline_scheduling_schema(
 ) -> Unit {
   client.batch_execute(
     (
+      #|DROP VIEW IF EXISTS pipeline_current_run CASCADE;
       #|DROP TABLE pipeline_schedule_retry, pipeline_reconciliation;
       #|ALTER TABLE pipeline_schedule_config DROP COLUMN rule_snapshot, DROP COLUMN scan_revision, DROP COLUMN last_scan_ms;
     ),

@@ -37,7 +37,7 @@ pub async fn Coordinator::write_report(
     c.with_transaction(tx => {
       let now = (self.clock)()
       let live = live_attempt(tx.reader(), id, request.execution_id, now)
-      guard live.definition_version >= 9 && live.job().reports else {
+      guard live.job().reports else {
         raise @domain.Forbidden(
           message="reporting is unavailable for this snapshot",
         )

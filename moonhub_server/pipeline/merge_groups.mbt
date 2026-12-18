@@ -96,12 +96,11 @@ async fn publish_merge_group_workflows(
         pool.with_client(client => {
           client.with_transaction(tx => {
             ignore(
-              insert_run_snapshot(
-                tx,
-                scope.id,
-                actor.id,
-                path,
-                if definition.name.is_empty() {
+              insert_run_snapshot(tx, {
+                repository_id: scope.id,
+                actor_id: actor.id,
+                workflow_path: path,
+                workflow_name: if definition.name.is_empty() {
                   path
                 } else {
                   definition.name
@@ -111,9 +110,9 @@ async fn publish_merge_group_workflows(
                 pin,
                 source,
                 definition,
-                context=Some(context),
-                merge_group_id=id,
-              ),
+                context: Some(context),
+                origin: Initial(MergeGroup(id)),
+              }),
             )
           })
         })
@@ -136,7 +135,7 @@ async fn publish_merge_group_workflows(
 async fn cancel_obsolete_merge_groups(pool : @database.Database) -> Bool {
   pool.with_client(client => {
     let rows = client.query_all(
-      "SELECT p.id FROM pipeline_run p JOIN merge_queue_group g ON g.id = p.merge_group_id WHERE g.state IN ('obsolete', 'failed') AND p.status <> 'completed' AND p.cancel_requested = 0 ORDER BY p.id LIMIT 16",
+      "SELECT p.id FROM pipeline_current_run p JOIN merge_queue_group g ON g.id = p.merge_group_id WHERE g.state IN ('obsolete', 'failed') AND p.status <> 'completed' AND p.cancel_requested = 0 ORDER BY p.id LIMIT 16",
     )
     if rows.is_empty() {
       return false
