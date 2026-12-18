@@ -20,6 +20,8 @@ test('resource IDs, repository numbers and edit revisions cannot be interchanged
     ['AttemptId', 'RunId', 'AttemptTag', 'RunTag'],
     ['IssueNumber', 'RunNumber', 'IssueNumberTag', 'RunNumberTag'],
     ['RunId', 'RunNumber', 'RunTag', 'RunNumberTag'],
+    ['PublicRunId', 'RunId', 'PublicRunTag', 'RunTag'],
+    ['RunId', 'JobId', 'RunTag', 'JobTag'],
     ['UserId', 'IssueId', 'UserTag', 'IssueTag'],
     ['IssueEditVersion', 'MergeEditVersion', 'IssueEditTag', 'MergeEditTag'],
   ]) {

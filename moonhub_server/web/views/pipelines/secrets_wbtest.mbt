@@ -59,6 +59,17 @@ async test "repository secret pages protect forms preserve metadata and never ec
     assert_eq(status.code, 400)
     assert_true(!failed.contains("rejected-private-value"))
     assert_true(failed.contains("value=\"master\""))
+    let (invalid_version, retry) = @web_testkit.http_post_path_with_cookie(
+      port,
+      base + "/TOKEN",
+      "value=uncommitted-private-value&branch=draft-branch&workflow=.github%2Fworkflows%2Fdraft.yml&version=bad&csrf_token=" +
+      csrf,
+      alice,
+    )
+    assert_eq(invalid_version.code, 400)
+    assert_true(retry.contains("draft-branch"))
+    assert_true(retry.contains("draft.yml"))
+    assert_false(retry.contains("uncommitted-private-value"))
     let (conflict, latest) = @web_testkit.http_post_path_with_cookie(
       port,
       base + "/TOKEN",

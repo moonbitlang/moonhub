@@ -2,7 +2,7 @@
 pub struct MergeCheckResult {
   kind : String
   name : String
-  job_id : Int64?
+  job_id : @ids.JobId?
   state : String
   required : Bool
 }
@@ -71,7 +71,7 @@ pub async fn merge_check_details(
       let path : String = row.get_name("workflow_path")
       let raw_state : String = row.get_name("state")
       let candidate = (row.get_name("commit_sha") : String?).unwrap_or("")
-      let run_id : Int64? = row.get_name("run_id")
+      let run_id : @ids.RunId? = row.get_name("run_id")
       let deferred = raw_state == "completed" &&
         run_id is None &&
         (row.get_name("conclusion") : String) == "skipped"

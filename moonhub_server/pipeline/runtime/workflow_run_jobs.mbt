@@ -1,6 +1,6 @@
 ///|
 pub struct WorkflowRunJob {
-  id : Int64
+  id : @ids.JobId
   name : String
   status : String
   conclusion : String?
@@ -11,7 +11,7 @@ pub async fn workflow_run_jobs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
-  public_run_id : Int64,
+  public_run_id : @ids.PublicRunId,
   page~ : Int32,
   per_page~ : Int32,
 ) -> (Int64, Array[WorkflowRunJob]) {
@@ -28,7 +28,7 @@ pub async fn workflow_run_jobs(
       guard run is Some(run) else {
         raise @domain.NotFound(message="workflow run not found")
       }
-      let id : Int64 = run.get_name("id")
+      let id : @ids.RunId = run.get_name("id")
       let count : Int64 = tx
         .query_one("SELECT count(*) n FROM pipeline_job WHERE run_id=?", params=[
           id,

@@ -309,7 +309,7 @@ pub struct MergeCheckDetail {
 pub struct MergeCheckResult {
   kind : String
   name : String
-  job_id : Int64?
+  job_id : @ids.Id[@ids.JobTag]?
   state : String
   required : Bool
 }

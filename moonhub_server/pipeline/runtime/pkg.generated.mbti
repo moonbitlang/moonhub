@@ -84,7 +84,7 @@ pub async fn[A] with_source_archive(@database.Database, String, String, String, 
 
 pub async fn workflow_run_history(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run])
 
-pub async fn workflow_run_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, page~ : Int32, per_page~ : Int32) -> (Int64, Array[WorkflowRunJob])
+pub async fn workflow_run_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.PublicRunTag], page~ : Int32, per_page~ : Int32) -> (Int64, Array[WorkflowRunJob])
 
 // Errors
 pub(all) suberror ExecutionError {
@@ -562,7 +562,7 @@ pub enum WorkflowEventTag {
 }
 
 pub struct WorkflowRunJob {
-  id : Int64
+  id : @ids.Id[@ids.JobTag]
   name : String
   status : String
   conclusion : String?

@@ -133,7 +133,15 @@ pub let repository_variables_module : @moonback.Module = Module(ctx => {
                 error=Some(message),
               )
             }
-            (current.name, current.value, current.version)
+            (
+              current.name,
+              if reload {
+                current.value
+              } else {
+                value
+              },
+              current.version,
+            )
           } else {
             (name, value, version.unwrap_or(0L))
           }

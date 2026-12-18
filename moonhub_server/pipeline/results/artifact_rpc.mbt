@@ -100,8 +100,8 @@ fn artifact_name(name : String) -> String raise {
 ///|
 fn artifact_wire_row(row : @database.DbRow) -> ArtifactRecord raise {
   {
-    workflow_run_backend_id: (row.get_name("run_id") : Int64).to_string(),
-    workflow_job_run_backend_id: (row.get_name("attempt_id") : Int64).to_string(),
+    workflow_run_backend_id: (row.get_name("run_id") : @ids.RunId).to_string(),
+    workflow_job_run_backend_id: (row.get_name("attempt_id") : @ids.AttemptId).to_string(),
     database_id: (row.get_name("id") : Int64).to_string(),
     name: row.get_name("name"),
     size: (row.get_name("size") : Int64).to_string(),
@@ -284,7 +284,8 @@ pub async fn Service::artifact_rpc(
             params=[access.run_id, name, now],
           )
           guard row is Some(row) &&
-            requested_job == (row.get_name("attempt_id") : Int64).to_string() else {
+            requested_job ==
+            (row.get_name("attempt_id") : @ids.AttemptId).to_string() else {
             raise @domain.NotFound(message="artifact not found")
           }
           let id : Int64 = row.get_name("id")

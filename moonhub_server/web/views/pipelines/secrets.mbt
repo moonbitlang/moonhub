@@ -137,8 +137,16 @@ pub let repository_secrets_module : @moonback.Module = Module(ctx => {
             }
             (
               current.name,
-              current.branch,
-              current.workflow_path,
+              if reload {
+                current.branch
+              } else {
+                branch
+              },
+              if reload {
+                current.workflow_path
+              } else {
+                workflow
+              },
               current.version,
             )
           } else {

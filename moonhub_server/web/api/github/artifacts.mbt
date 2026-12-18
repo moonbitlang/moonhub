@@ -39,7 +39,7 @@ fn artifact_json(
     updated_at: artifact.created_at,
     expires_at: artifact.expires_at,
     workflow_run: ArtifactRun::{
-      id: artifact.public_run_id.to_double(),
+      id: artifact.public_run_id.0.to_double(),
       head_sha: artifact.head_sha,
     },
   }
