@@ -44,13 +44,15 @@ if (${JSON.stringify(mode)} === 'cleanup') {
   if (args[0] === 'ps' && args.at(-1).startsWith('name=^moonhub-pipeline-environment-') && fs.existsSync(${JSON.stringify(failedProbe)})) process.exit(1);
 }
 if (args[0] === 'volume' && args[1] === 'create') console.log(args.at(-1));
-if (args.includes('--probe-environment')) console.log(JSON.stringify({assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'],environment_protocol:1,
+if (args.includes('--probe-environment')) console.log(JSON.stringify({assignment_version:20,capabilities:
+  ${JSON.stringify(mode)} === 'success' && args.includes(${JSON.stringify(history[0].environment.image)}) ?
+    ['scripts','checkout'] : ['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'],environment_protocol:1,
   architecture:'x64', os_release:'ID=debian\\nVERSION_ID=12'}));
 else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify({reported:true,conclusion:'success',steps:[]}));}
 `, {mode:0o755});
   const calls = () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
   const attempts = () => calls().filter(({args}) => args[0] === 'image' && history.some(p => p.environment.image === args.at(-1)));
-  let failure, acknowledged = [], currentClaimed = false, historyClaimed = false, staleSent = false;
+  let failure, currentAfterHistory = false, acknowledged = [], currentClaimed = false, historyClaimed = false, staleSent = false;
   const requests = [];
   let syncs = 0, failedCandidate = false, changed = false, drained = false, acted = false;
   const server = http.createServer(async (req, res) => {
@@ -73,7 +75,7 @@ else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify(
         }
         if (mode === 'prepared' && body.historical_environment_after === '22' && !body.environments.includes('22')) failedCandidate = true;
         const after = BigInt(body.historical_environment_after);
-        const candidates = mode === 'prepared' ? history.slice(0,2) : history;
+        const candidates = mode === 'success' ? [history[0]] : mode === 'prepared' ? history.slice(0,2) : history;
         let candidate = candidates.find(p => BigInt(p.id) > after) || candidates[0];
         let echo = body.historical_environment_after;
         // Simulate an older background response arriving after cursor advancement.
@@ -86,6 +88,16 @@ else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify(
           historical_environment:historyClaimed || changed ? undefined : candidate};
       } else if (req.url.endsWith('/claims')) {
         assert.ok(body.environments.every(id => acknowledged.includes(id)), 'claim preceded readiness acknowledgement');
+        if (mode === 'success' && acknowledged.includes(history[0].id)) {
+          if (body.environments.includes(current.id)) {
+            assert.deepEqual(body.environments, [current.id]);
+            assert.ok(body.capabilities.includes('reports') && body.capabilities.includes('actions'));
+            currentAfterHistory = true;
+          } else {
+            assert.deepEqual(body.environments, [history[0].id]);
+            assert.deepEqual(body.capabilities, ['scripts', 'checkout']);
+          }
+        }
         let selected;
         if (!currentClaimed) {selected = current; currentClaimed = true;}
         else if (!historyClaimed && !changed) {
@@ -127,7 +139,7 @@ else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify(
           if (mode !== 'success' && mode !== 'cleanup') changed = true;
           if (mode === 'exit') child.kill('SIGTERM');
         }
-        if (mode === 'success' && executions.length === 2 && historyClaimed) break;
+        if (mode === 'success' && executions.length === 2 && historyClaimed && currentAfterHistory) break;
         if (acted && mode === 'cleanup' && exited) {
           assert.equal(historyClaimed, false, 'cleanup failure allowed a historical claim');
           assert.ok(!acknowledged.includes('21'), 'cleanup failure advertised historical readiness');
