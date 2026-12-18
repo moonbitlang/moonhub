@@ -44,7 +44,7 @@ async fn source_pull_request_head(
 ) -> String? {
   tx
   .query_opt(
-    "SELECT v.source_sha FROM pipeline_run r JOIN merge_check c ON c.id=r.merge_check_id JOIN merge_revision v ON v.merge_request_id=c.merge_request_id AND v.version=c.version WHERE r.id=?",
+    "SELECT v.source_sha FROM pipeline_current_run r JOIN merge_check c ON c.id=r.merge_check_id JOIN merge_revision v ON v.merge_request_id=c.merge_request_id AND v.version=c.version WHERE r.id=?",
     params=[run_id],
   )
   .map(row => row.get_name("source_sha"))
@@ -82,7 +82,7 @@ async fn Coordinator::source_git_snapshot(
         )
       }
       let run = tx.query_one(
-        "SELECT context_json FROM pipeline_run WHERE id=?",
+        "SELECT context_json FROM pipeline_current_run WHERE id=?",
         params=[attempt.run_id],
       )
       let saved : @workflow.RunContext? = (

@@ -43,7 +43,7 @@ let merge_check_execution_allowed : String =
 
 ///|
 let provider_job_candidates : String =
-  $|SELECT j.id, j.run_id FROM pipeline_job j JOIN pipeline_run r ON r.id = j.run_id
+  $|SELECT j.id, j.run_id FROM pipeline_job j JOIN pipeline_current_run r ON r.id = j.run_id
   $|JOIN pipeline_provider provider ON provider.id = ?
   $|JOIN repository repo ON repo.id = r.repository_id JOIN "user" u ON u.id = r.requested_by_user_id
   $|LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = repo.team_id
@@ -75,7 +75,7 @@ let attempt_select : String =
   #|  r.cancel_requested, r.definition_json, r.definition_version, r.commit_sha,
   #|  repo.name AS repo_name, t.name_key AS owner_name, pinned.environment_json, expanded.definition_json AS job_definition_json
   #|FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id
-  #|JOIN pipeline_run r ON r.id = j.run_id
+  #|JOIN pipeline_current_run r ON r.id = j.run_id
   #|JOIN repository repo ON repo.id = r.repository_id JOIN team t ON t.id = repo.team_id
   #|LEFT JOIN pipeline_job_environment pinned ON pinned.job_id=j.id
   #|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
@@ -121,7 +121,7 @@ pub async fn Coordinator::authenticate_attempt(
   check_token(token)
   self.pool.with_client(client => {
     guard client.query_opt(
-        "SELECT id FROM pipeline_job_attempt WHERE id = ? AND token_hash = ?",
+        "SELECT a.id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id JOIN pipeline_current_run r ON r.id=j.run_id WHERE a.id = ? AND a.token_hash = ?",
         params=[id, @identity.hash_token(token)],
       )
       is Some(_) else {
@@ -168,7 +168,7 @@ let attempt_allowed : String =
 ///|
 let attempt_from : String =
   #|FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id
-  #|JOIN pipeline_run r ON r.id=j.run_id JOIN repository repo ON repo.id=r.repository_id
+  #|JOIN pipeline_current_run r ON r.id=j.run_id JOIN repository repo ON repo.id=r.repository_id
 
 ///|
 /// Embed as a derived table with ?1 bound to the current time in milliseconds.
@@ -280,7 +280,7 @@ async fn finalize_run(
     return
   }
   let row = tx.query_one(
-    "SELECT cancel_requested FROM pipeline_run WHERE id = ?",
+    "SELECT cancel_requested FROM pipeline_current_run WHERE id = ?",
     params=[run_id],
   )
   let cancelled : Bool = row.get_name("cancel_requested")
@@ -303,7 +303,7 @@ async fn finalize_run(
     "success"
   }
   let _ = tx.execute(
-    "UPDATE pipeline_run SET status = 'completed', conclusion = ?, finished_at_ms = ?, updated_at = datetime('now') WHERE id = ? AND status <> 'completed'",
+    "UPDATE pipeline_current_run SET status = 'completed', conclusion = ?, finished_at_ms = ?, updated_at = datetime('now') WHERE id = ? AND status <> 'completed'",
     params=[conclusion, now, run_id],
   )
 }
@@ -320,14 +320,7 @@ async fn finish_attempt(
   let run_id : Int64 = row.get_name("run_id")
   capture_call_masks(tx, run_id, id)
   flush_log_tails(tx, id)
-  let _ = tx.execute(
-    "UPDATE pipeline_step SET state = ?, exit_code = -1, finished_at_ms = COALESCE(finished_at_ms, ?) WHERE attempt_id = ? AND state = 'running'",
-    params=[if conclusion == "success" { "lost" } else { conclusion }, now, id],
-  )
-  let _ = tx.execute(
-    "UPDATE pipeline_step SET state = 'skipped', finished_at_ms = COALESCE(finished_at_ms, ?) WHERE attempt_id = ? AND state = 'pending'",
-    params=[now, id],
-  )
+  finish_interrupted_steps(tx, id, conclusion, now)
   let _ = tx.execute(
     "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = ?, finished_at = datetime('now'), finished_at_ms = ? WHERE id = ? AND status <> 'completed'",
     params=[conclusion, now, id],
@@ -482,11 +475,11 @@ pub async fn Coordinator::claim(
       advance_all_runs(tx, now)
       let hash = @identity.hash_token(request.attempt_token)
       let previous = tx.query_opt(
-        "SELECT id, token_hash FROM pipeline_job_attempt WHERE provider_id = ? AND request_id = ? AND COALESCE(worker_id,0) = ?",
+        "SELECT a.id, CASE WHEN r.id IS NOT NULL THEN a.token_hash END AS token_hash FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id LEFT JOIN pipeline_current_run r ON r.id=j.run_id WHERE a.provider_id = ? AND a.request_id = ? AND COALESCE(a.worker_id,0) = ?",
         params=[provider_id, request.request_id, worker_id.unwrap_or(0L)],
       )
       let row = if previous is Some(previous) {
-        guard (previous.get_name("token_hash") : String) == hash else {
+        guard (previous.get_name("token_hash") : String?) == Some(hash) else {
           raise Conflict("claim request was reused with different credentials")
         }
         let id : Int64 = previous.get_name("id")
@@ -598,7 +591,7 @@ pub async fn Coordinator::claim(
               $|  AND j.id > ? ORDER BY j.id LIMIT 1
               $|) queued
               $|JOIN pipeline_job j ON j.id=queued.id
-              $|JOIN pipeline_run r ON r.id=queued.run_id
+              $|JOIN pipeline_current_run r ON r.id=queued.run_id
               $|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
             ),
             params=[
@@ -664,7 +657,7 @@ pub async fn Coordinator::claim(
           )
         }
         let _ = tx.execute(
-          "UPDATE pipeline_run SET status = 'running', updated_at = datetime('now') WHERE id = ?",
+          "UPDATE pipeline_current_run SET status = 'running', updated_at = datetime('now') WHERE id = ?",
           params=[run_id],
         )
         attempt_row(tx, id, request.attempt_token)
@@ -677,19 +670,14 @@ pub async fn Coordinator::claim(
       }
       let reports = job.reports
       let captured = tx.query_one(
-        "SELECT COALESCE(r.public_run_id,r.id) AS public_id,r.run_attempt,r.workflow_run_number,r.source_branch,r.workflow_name,r.context_json,(SELECT name_key FROM \"user\" WHERE id=r.requested_by_user_id) AS actor_name,m.number AS mr_number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id = ?",
+        "SELECT COALESCE(r.public_run_id,r.id) AS public_id,r.run_attempt,r.workflow_run_number,r.source_branch,r.workflow_name,r.context_json,(SELECT name_key FROM \"user\" WHERE id=r.requested_by_user_id) AS actor_name,m.number AS mr_number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id = ?",
         params=[(row.get_name("run_id") : Int64)],
       )
       let saved : @workflow.RunContext? = (
         captured.get_name("context_json") : String?).map(
         @workflow.parse_run_context,
       )
-      let definition_version : Int64 = row.get_name("definition_version")
       let run_attempt : Int64 = captured.get_name("run_attempt")
-      let extended = run_attempt > 1L ||
-        job.containers is Some(_) ||
-        job.source_access ||
-        reports
       let reference = run_event_ref(
         saved,
         captured.get_name("source_branch"),
@@ -701,33 +689,11 @@ pub async fn Coordinator::claim(
         run_number: (captured.get_name("workflow_run_number") : Int64?).map(n => {
           n.to_string()
         }),
-        actor: if definition_version >= 7L {
-          Some(captured.get_name("actor_name"))
-        } else {
-          None
-        },
-        dispatch_context: if extended {
-          Some((definition_version >= 5L).to_string())
-        } else if saved is Some({ event_name: "merge_group", .. }) {
-          Some("true")
-        } else {
-          None
-        },
-        variables_context: if extended {
-          Some((definition_version >= 6L).to_string())
-        } else {
-          None
-        },
-        run_id: if extended {
-          Some((captured.get_name("public_id") : Int64).to_string())
-        } else {
-          None
-        },
-        run_attempt: if extended {
-          Some(run_attempt.to_string())
-        } else {
-          None
-        },
+        actor: Some(captured.get_name("actor_name")),
+        dispatch_context: Some("true"),
+        variables_context: Some("true"),
+        run_id: Some((captured.get_name("public_id") : Int64).to_string()),
+        run_attempt: Some(run_attempt.to_string()),
         dependency_access: Some(job.source_access.to_string()),
         container_plan: job.containers,
         extensions: Map([]),
@@ -735,29 +701,16 @@ pub async fn Coordinator::claim(
         head_ref: saved.map(c => c.head_ref),
         base_ref: saved.map(c => c.base_ref),
       }
-      let mut variables : Map[String, String] = Map([])
-      let mut dispatch_inputs : Map[String, Json] = Map([])
-      let mut event : Map[String, Json] = Map([])
-      if saved is Some(saved) {
-        if (row.get_name("definition_version") : Int64) >= 6L {
-          variables = deployment_variables(
-            tx,
-            row.get_name("job_id"),
-            saved.variables,
-          )
-        }
-        if saved.event_name == "merge_group" ||
-          (row.get_name("definition_version") : Int64) >= 5L {
-          dispatch_inputs = job.call_inputs.unwrap_or(saved.inputs)
-          event = run_event_context(saved, event_ref=reference)
-        }
-      }
-      let api_permissions = if (row.get_name("definition_version") : Int64) >=
-        8L {
-        job.api_permissions
+      let (variables, dispatch_inputs, event) = if saved is Some(saved) {
+        (
+          deployment_variables(tx, row.get_name("job_id"), saved.variables),
+          job.call_inputs.unwrap_or(saved.inputs),
+          run_event_context(saved, event_ref=reference),
+        )
       } else {
-        0
+        (Map([]), Map([]), Map([]))
       }
+      let api_permissions = job.api_permissions
       let environment : @environment.Definition? = (
         row.get_name("environment_json") : String?).map(text => {
         @json.from_json(@json.parse(text))
@@ -779,21 +732,12 @@ pub async fn Coordinator::claim(
           variables,
           dispatch_inputs,
           event,
-          outputs: if (row.get_name("definition_version") : Int64) >= 4L {
-            job.outputs
-          } else {
-            Map([])
-          },
-          needs: if (row.get_name("definition_version") : Int64) >= 4L {
-            job_needs_context(tx, (row.get_name("run_id") : Int64), job)
-          } else {
-            Map([])
-          },
+          outputs: job.outputs,
+          needs: job_needs_context(tx, (row.get_name("run_id") : Int64), job),
           context,
           contents_read: job.contents_read,
           api_permissions,
-          id_token_write: (row.get_name("definition_version") : Int64) >= 7L &&
-          job.id_token_write,
+          id_token_write: job.id_token_write,
           matrix: job.matrix,
           strategy: job.strategy,
           id: if job.matrix_group.is_empty() {
@@ -949,11 +893,7 @@ pub async fn Coordinator::complete(
       if request.conclusion == "success" &&
         (row.get_name("execution_id") : String?) is Some(_) {
         guard tx.query_opt(
-            if (row.get_name("definition_version") : Int64) >= 2L {
-              "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND state NOT IN ('success', 'skipped') LIMIT 1"
-            } else {
-              "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND state <> 'success' LIMIT 1"
-            },
+            "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND state NOT IN ('success', 'skipped') LIMIT 1",
             params=[id],
           )
           is None else {
@@ -1010,7 +950,7 @@ pub fn Coordinator::start_lease_worker(
     for ;; {
       self.pool.with_client(client => {
         guard client.query_opt(
-            "SELECT id FROM pipeline_run WHERE status IN ('queued','running') LIMIT 1",
+            "SELECT id FROM pipeline_current_run WHERE status IN ('queued','running') LIMIT 1",
           )
           is Some(_) else {
           return

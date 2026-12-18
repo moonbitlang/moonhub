@@ -118,7 +118,7 @@ pub async fn merge_queue_items(
           let (state, candidate_sha, run_numbers) = match group {
             Some(group) => {
               let runs = tx.query_all(
-                "SELECT number FROM pipeline_run WHERE merge_group_id = ? ORDER BY number",
+                "SELECT number FROM pipeline_current_run WHERE merge_group_id = ? ORDER BY number",
                 params=[(group.get_name("id") : Int64)],
               )
               (

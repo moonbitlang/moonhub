@@ -5,7 +5,7 @@ pub async fn request_merge_check_run_cancellation(
 ) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE pipeline_run SET cancel_requested = 1, updated_at = datetime('now') WHERE merge_check_id IN (SELECT id FROM merge_check WHERE merge_request_id = ?) AND status <> 'completed' AND cancel_requested = 0",
+      "UPDATE pipeline_current_run SET cancel_requested = 1, updated_at = datetime('now') WHERE merge_check_id IN (SELECT id FROM merge_check WHERE merge_request_id = ?) AND status <> 'completed' AND cancel_requested = 0",
       params=[merge_request_id],
     ),
   )
@@ -26,7 +26,7 @@ async fn cancel_obsolete_merge_checks(
         let id : Int64 = row.get_name("id")
         for
           run in tx.query_all(
-            "SELECT id FROM pipeline_run WHERE merge_check_id = ? AND status <> 'completed'",
+            "SELECT id FROM pipeline_current_run WHERE merge_check_id = ? AND status <> 'completed'",
             params=[id],
           ) {
           @runtime.cancel_run_in_transaction(tx, run.get_name("id"))
@@ -228,24 +228,23 @@ async fn try_create_merge_check_run(
             return false
           }
           ignore(
-            insert_run_snapshot(
-              tx,
-              scope.id,
-              actor.id,
+            insert_run_snapshot(tx, {
+              repository_id: scope.id,
+              actor_id: actor.id,
               workflow_path,
-              if definition.name.is_empty() {
+              workflow_name: if definition.name.is_empty() {
                 workflow_path
               } else {
                 definition.name
               },
-              mr.source,
+              branch: mr.source,
               sha,
               pin,
               source,
               definition,
-              context=Some(context),
-              merge_check_id=check_id,
-            ),
+              context: Some(context),
+              origin: Initial(MergeCheck(check_id)),
+            }),
           )
           true
         })
@@ -296,7 +295,7 @@ pub async fn run_next_merge_check(
         #|  AND ((m.status = 'open' AND m.draft = 0) OR EXISTS (
         #|    SELECT 1 FROM merge_check c WHERE c.merge_request_id = m.id
         #|      AND (c.state IN ('pending', 'queued', 'running', 'awaiting_approval') OR EXISTS (
-        #|        SELECT 1 FROM pipeline_run p WHERE p.merge_check_id = c.id AND p.status <> 'completed' AND p.cancel_requested = 1
+        #|        SELECT 1 FROM pipeline_current_run p WHERE p.merge_check_id = c.id AND p.status <> 'completed' AND p.cancel_requested = 1
         #|      ))
         #|  ))
         #|ORDER BY m.checks_poll_after, m.id LIMIT 1
@@ -319,7 +318,7 @@ pub async fn run_next_merge_check(
       is Some(attempt) else {
       return None
     }
-    let pending_cancellations = "SELECT p.id FROM merge_check c JOIN pipeline_run p ON p.merge_check_id = c.id WHERE c.merge_request_id = ? AND p.status <> 'completed' AND p.cancel_requested = 1"
+    let pending_cancellations = "SELECT p.id FROM merge_check c JOIN pipeline_current_run p ON p.merge_check_id = c.id WHERE c.merge_request_id = ? AND p.status <> 'completed' AND p.cancel_requested = 1"
     if client.query_opt(pending_cancellations + " LIMIT 1", params=[id])
       is Some(_) {
       client.with_transaction(tx => {
@@ -531,7 +530,7 @@ async fn require_rerunnable_merge_check(
     #|  c.automatic = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path) AS enabled
     #|FROM merge_check c
     #|JOIN merge_request m ON m.id = c.merge_request_id
-    #|JOIN pipeline_run p ON p.repository_id = m.repository_id AND p.number = c.run_number AND p.merge_check_id = c.id
+    #|JOIN pipeline_current_run p ON p.repository_id = m.repository_id AND p.number = c.run_number AND p.merge_check_id = c.id
     #|WHERE c.id = ? AND m.repository_id = ?
   let row = tx.query_opt(query, params=[check_id, repository_id])
   guard row is Some(row) else {

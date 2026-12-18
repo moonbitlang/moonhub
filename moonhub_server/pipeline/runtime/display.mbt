@@ -66,7 +66,7 @@ async fn load_display_rows(
   Array[@database.DbRow],
 ) {
   let runs = query(
-    "SELECT r.*,u.name_key AS actor_name,(SELECT MIN(a.started_at_ms) FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id WHERE j.run_id=r.id) AS started_at_ms FROM pipeline_run r JOIN \"user\" u ON u.id=r.requested_by_user_id WHERE r.repository_id=? AND r.number=?",
+    "SELECT r.*,u.name_key AS actor_name,(SELECT MIN(a.started_at_ms) FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id WHERE j.run_id=r.id) AS started_at_ms FROM pipeline_current_run r JOIN \"user\" u ON u.id=r.requested_by_user_id WHERE r.repository_id=? AND r.number=?",
     [repository_id, number],
   )
   guard runs.length() == 1 else {

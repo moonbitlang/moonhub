@@ -41,7 +41,7 @@ async fn oidc_live(
   now : Int64,
 ) -> @runtime.LiveAttempt {
   let row = @runtime.live_attempt(tx.reader(), attempt, execution, now)
-  guard row.definition_version >= 7 && row.job().id_token_write else {
+  guard row.job().id_token_write else {
     raise @domain.Unauthorized(message="job does not grant id-token: write")
   }
   row
@@ -154,7 +154,7 @@ async fn Service::oidc_claims(
         )
       }
       let run = tx.query_one(
-        "SELECT r.*, m.number AS mr_number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
+        "SELECT r.*, m.number AS mr_number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
         params=[row.run_id],
       )
       let context : @workflow.RunContext = @workflow.parse_run_context(

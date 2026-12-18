@@ -24,7 +24,7 @@ pub async fn list_trigger_events(
     let runs : Map[Int64, Array[Run]] = Map([])
     for
       row in client.query_all(
-        "SELECT p.* FROM pipeline_run p WHERE p.repository_id = ? AND p.trigger_event_id IN (SELECT id FROM repository_ref_event WHERE repository_id = ? ORDER BY id DESC LIMIT 10) ORDER BY p.number",
+        "SELECT p.* FROM pipeline_current_run p WHERE p.repository_id = ? AND p.trigger_event_id IN (SELECT id FROM repository_ref_event WHERE repository_id = ? ORDER BY id DESC LIMIT 10) ORDER BY p.number",
         params=[scope.id, scope.id],
       ) {
       let id : Int64 = row.get_name("trigger_event_id")

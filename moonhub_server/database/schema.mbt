@@ -1,5 +1,5 @@
 ///|
-pub let database_schema_version : Int64 = 78L
+pub let database_schema_version : Int64 = 79L
 
 ///|
 async fn database_asset_path(path : String) -> String {

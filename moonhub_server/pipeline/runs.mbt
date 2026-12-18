@@ -256,19 +256,25 @@ async fn create_run_event(
                 )
               }
             }
-            let run = insert_run_snapshot(
-              tx,
-              scope.id,
-              actor.id,
+            let run = insert_run_snapshot(tx, {
+              repository_id: scope.id,
+              actor_id: actor.id,
               workflow_path,
-              name,
+              workflow_name: name,
               branch,
               sha,
               pin,
               source,
               definition,
-              context=Some(context),
-            )
+              context: Some(context),
+              origin: Initial(
+                if scheduled_minute >= 0L {
+                  Schedule
+                } else {
+                  Manual
+                },
+              ),
+            })
             if scheduled_minute >= 0L {
               ignore(
                 tx.execute(
@@ -319,7 +325,7 @@ pub async fn rerun_run(
       client.with_read_snapshot(tx => {
         let merge_check_id : Int64 = tx
           .query_one(
-            "SELECT COALESCE(merge_check_id, 0) AS check_id FROM pipeline_run WHERE id = ?",
+            "SELECT COALESCE(merge_check_id, 0) AS check_id FROM pipeline_current_run WHERE id = ?",
             params=[previous.id],
           )
           .get_name("check_id")
@@ -406,25 +412,36 @@ pub async fn rerun_run(
               )
           }
         }
-        let rerun = insert_run_snapshot(
-          tx,
-          scope.id,
-          actor.id,
-          previous.workflow_path,
-          previous.workflow_name,
-          previous.source_branch,
-          previous.commit_sha,
+        let rerun = insert_run_snapshot(tx, {
+          repository_id: scope.id,
+          actor_id: actor.id,
+          workflow_path: previous.workflow_path,
+          workflow_name: previous.workflow_name,
+          branch: previous.source_branch,
+          sha: previous.commit_sha,
           pin,
-          previous.workflow_source,
-          previous.definition,
-          definition_version=previous.definition_version,
-          context=previous.context,
-          merge_check_id~,
-          cache_scope_source=previous.id,
-          capture_variables=false,
-          failed_only~,
-          use_saved_runner~,
-        )
+          source: previous.workflow_source,
+          definition: previous.definition,
+          context: previous.context,
+          origin: Rerun({
+            source_run: previous.id,
+            check: if merge_check_id == 0L {
+              None
+            } else {
+              Some(merge_check_id)
+            },
+            jobs: if failed_only {
+              FailedJobs
+            } else {
+              AllJobs
+            },
+            runner: if use_saved_runner {
+              SavedRunner
+            } else {
+              CurrentRunner
+            },
+          }),
+        })
         if merge_check_id == 0L {
           ignore(
             tx.execute(

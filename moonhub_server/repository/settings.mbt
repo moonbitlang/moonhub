@@ -91,7 +91,7 @@ async fn require_repository_idle(
   id : Int64,
 ) -> Unit {
   guard client.query_opt(
-      "SELECT id FROM pipeline_run WHERE repository_id=? AND status<>'completed' LIMIT 1",
+      "SELECT id FROM pipeline_current_run WHERE repository_id=? AND status<>'completed' LIMIT 1",
       params=[id],
     )
     is None else {

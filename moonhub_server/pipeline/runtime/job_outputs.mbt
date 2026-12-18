@@ -144,7 +144,7 @@ fn RunEvent::new(
 async fn run_job_github(tx : @database.DbTransaction, run : Run) -> JobGithub {
   let mr_number : Int64? = tx
     .query_one(
-      "SELECT m.number FROM pipeline_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
+      "SELECT m.number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
       params=[run.id],
     )
     .get_name("number")
@@ -162,11 +162,7 @@ async fn run_job_github(tx : @database.DbTransaction, run : Run) -> JobGithub {
     run_id: run.public_id.to_string(),
     run_attempt: run.run_attempt.to_string(),
     run_number: run.workflow_run_number.map(n => n.to_string()),
-    event: if run.definition_version >= 5 {
-      run.context.map(c => run_event_context(c, event_ref~))
-    } else {
-      None
-    },
+    event: run.context.map(c => run_event_context(c, event_ref~)),
   }
 }
 
@@ -251,8 +247,7 @@ async fn publish_job_outputs(
   if values.is_empty() || !["success", "failure"].contains(conclusion) {
     return
   }
-  guard (row.get_name("definition_version") : Int64) >= 4L &&
-    (row.get_name("execution_id") : String?) is Some(_) else {
+  guard (row.get_name("execution_id") : String?) is Some(_) else {
     raise @domain.BadRequest(
       message="job outputs require an execution-bound dataflow assignment",
     )

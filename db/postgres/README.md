@@ -28,7 +28,7 @@ to this directory. In the JSON, set `root_certificate` to
 
 ## Upgrade and recovery
 
-Follow the [schema 78 upgrade procedure](../README.md) before starting Web.
+Follow the [schema 79 upgrade procedure](../README.md) before starting Web.
 Write transactions use a transaction-scoped advisory lock shared by MoonHub
 and deployment commands. Read-only snapshots skip that lock. The pool needs
 a spare connection to serve reads while a write is in progress.

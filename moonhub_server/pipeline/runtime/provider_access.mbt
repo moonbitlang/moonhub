@@ -11,7 +11,7 @@ async fn cancel_unscoped_attempts(
         #|WHERE provider_id = ? AND status <> 'completed'
         #|AND EXISTS (SELECT 1 FROM pipeline_provider p WHERE p.id = pipeline_job_attempt.provider_id AND p.repository_scope = 'selected')
         #|AND NOT EXISTS (SELECT 1 FROM pipeline_provider_repository g JOIN pipeline_job j ON j.id = pipeline_job_attempt.job_id
-        #|  JOIN pipeline_run r ON r.id = j.run_id WHERE g.provider_id = pipeline_job_attempt.provider_id AND g.repository_id = r.repository_id)
+        #|  JOIN pipeline_current_run r ON r.id = j.run_id WHERE g.provider_id = pipeline_job_attempt.provider_id AND g.repository_id = r.repository_id)
       ),
       params=[now, provider_id],
     ),

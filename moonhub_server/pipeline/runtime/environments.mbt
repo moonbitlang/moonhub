@@ -14,7 +14,7 @@ pub async fn rerun_environment_change(
   let query =
     #|WITH pinned_jobs AS (
     #|  SELECT j.id, j.requires_containers, r.repository_id, saved.environment_json
-    #|  FROM pipeline_job j JOIN pipeline_run r ON r.id=j.run_id
+    #|  FROM pipeline_job j JOIN pipeline_current_run r ON r.id=j.run_id
     #|  JOIN pipeline_job_saved_runner_image saved ON saved.job_id=j.id
     #|  WHERE j.run_id=?
     #|), candidates AS (
@@ -77,7 +77,7 @@ pub async fn Coordinator::rerun_environment_changes(
       let changes : Map[Int64, RerunEnvironmentChange] = Map([])
       for
         row in tx.query_all(
-          "SELECT id, number FROM pipeline_run WHERE repository_id=? AND merge_check_id IS NOT NULL AND status='completed' AND number IN (SELECT CAST(value AS BIGINT) FROM json_each(?))",
+          "SELECT id, number FROM pipeline_current_run WHERE repository_id=? AND merge_check_id IS NOT NULL AND status='completed' AND number IN (SELECT CAST(value AS BIGINT) FROM json_each(?))",
           params=[scope.id, ToJson::to_json(numbers).stringify()],
         ) {
         changes[row.get_name("number")] = rerun_environment_change(

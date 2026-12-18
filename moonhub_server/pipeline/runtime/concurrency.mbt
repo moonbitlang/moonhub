@@ -8,11 +8,7 @@ async fn schedule_run(
   let (key, cancel) = policy.resolve(
     run_job_github(tx, run).expression_fields(),
     inputs=run.context.map(ctx => ctx.inputs).unwrap_or(Map([])),
-    variables=if run.definition_version >= 6 {
-      Some(run.context.map(ctx => ctx.variables).unwrap_or(Map([])))
-    } else {
-      None
-    },
+    variables=Some(run.context.map(ctx => ctx.variables).unwrap_or(Map([]))),
   ) catch {
     @workflow.InvalidWorkflow(message) => raise @domain.BadRequest(message~)
     err => raise err

@@ -68,7 +68,20 @@ pub async fn snapshot_cache_scope(
   ignore(
     tx.execute(
       "INSERT INTO pipeline_cache_scope(run_id,scope,base_scope,default_scope) VALUES(?,?,?,?)",
-      params=[run.id, scope, base, default_scope],
+      params=[
+        run.id,
+        "v10:" + scope,
+        if base.is_empty() {
+          ""
+        } else {
+          "v10:" + base
+        },
+        if default_scope.is_empty() {
+          ""
+        } else {
+          "v10:" + default_scope
+        },
+      ],
     ),
   )
 }

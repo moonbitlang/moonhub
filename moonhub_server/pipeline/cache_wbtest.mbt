@@ -248,9 +248,9 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
       ignore(
         client.execute("INSERT INTO pipeline_cache_scope VALUES(?,?,?,?)", params=[
           next.id,
-          "refs/pull/77/merge",
-          "refs/heads/pipeline",
-          "refs/heads/pipeline",
+          "v10:refs/pull/77/merge",
+          "v10:refs/heads/pipeline",
+          "v10:refs/heads/pipeline",
         ]),
       )
     })
@@ -296,9 +296,9 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
       ignore(
         client.execute("INSERT INTO pipeline_cache_scope VALUES(?,?,?,?)", params=[
           next.id,
-          "refs/pull/78/merge",
-          "refs/heads/pipeline",
-          "refs/heads/pipeline",
+          "v10:refs/pull/78/merge",
+          "v10:refs/heads/pipeline",
+          "v10:refs/heads/pipeline",
         ]),
       )
     })
@@ -325,7 +325,7 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
           run.id,
         ])
         .get_name("scope")
-      assert_eq(scope, "refs/heads/pipeline")
+      assert_eq(scope, "v10:refs/heads/pipeline")
     })
   })
 }
