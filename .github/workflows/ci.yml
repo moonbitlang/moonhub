@@ -118,7 +118,8 @@ jobs:
           docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
             --build-arg UBUNTU_VERSION=22.04 --target runner -t moonhub-runner-tools:ubuntu-22.04 .
           probe=$(docker run --rm --network none moonhub-runner-tools:ubuntu-22.04 --probe-environment)
-          jq -e '.architecture == "x64" and (.os_release | split("\n") |
+          jq -e '.assignment_version == 20 and (.capabilities | contains(["scripts", "actions", "checkout"])) and
+            .architecture == "x64" and (.os_release | split("\n") |
             index("ID=ubuntu") != null and index("VERSION_ID=\"22.04\"") != null)' <<< "$probe"
           images=(moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04)
           if [[ "${{ inputs.update-runners }}" == true ]]; then

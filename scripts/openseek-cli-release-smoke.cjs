@@ -69,10 +69,11 @@ async function main(source, image) {
     return token;
   }
 
-  async function claim(provider) {
+  async function claim(provider, probe) {
     const token = randomBytes(32).toString('hex');
     const response = await request('/-/runner-api/v1/claims', {
-      token: provider, body: { version: 1, assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: token },
+      token: provider, body: { version: 1, assignment_version: probe.assignment_version, capabilities: probe.capabilities,
+        request_id: randomBytes(16).toString('hex'), attempt_token: token },
     });
     return { assignment: (await response.json()).assignment, token };
   }
@@ -80,6 +81,7 @@ async function main(source, image) {
   try {
     const probe = JSON.parse(docker(['run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
       image, '--probe-environment']));
+    assert.equal(probe.assignment_version, 20);
     assert.equal(probe.architecture, 'x64');
     assert.match(probe.os_release, /^ID=ubuntu$/m);
     assert.match(probe.os_release, /^VERSION_ID="?22\.04"?$/m);
@@ -147,11 +149,12 @@ async function main(source, image) {
       assert.equal(updates.jobs.length, 1);
       assert.equal(updates.jobs[0].reason,
         'No authorized provider matches all required job labels.');
-      assert.equal((await claim(otherUbuntu)).assignment, null);
+      assert.equal((await claim(otherUbuntu, probe)).assignment, null);
 
       const ubuntu = register('ubuntu-2204-x64', labels);
-      const { assignment, token } = await claim(ubuntu);
+      const { assignment, token } = await claim(ubuntu, probe);
       assert.ok(assignment, 'Ubuntu 22.04 x64 provider did not get the selected job');
+      assert.equal(assignment.version, probe.assignment_version);
       assert.equal(assignment.job_id, updates.jobs[0].id);
       assert.equal(assignment.job.id, 'build');
       assert.equal(assignment.job.matrix.platform, platform);
