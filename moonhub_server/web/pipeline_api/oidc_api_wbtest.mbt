@@ -218,7 +218,7 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
                 attempt_token: token,
               })
               .unwrap()
-            assert_false(assignment.job.id_token_write)
+            assert_false(assignment.job.permissions.allows(IdTokenWrite))
           }
         }
       })

@@ -566,12 +566,6 @@ fn parse_job(
     deployment_environment,
     deployment_url,
     reports: true,
-    source_access: steps.any(step => {
-      step.kind is Action({ reference: GitHub(_, _, _) | Local(_), .. })
-    }) ||
-    permissions.allows(ContentsWrite) ||
-    permissions.allows(PullRequestsWrite) ||
-    permissions.allows(ChecksWrite),
     containers: if containers is None &&
       (
         runs_on.contains("linux-ci") ||
@@ -581,26 +575,6 @@ fn parse_job(
     } else {
       containers
     },
-    // Require the updated runtime for literal numeric index expressions.
-    // Persist this decision; old snapshots decode it as false on rerun.
-    compatibility_runtime: outputs.values().any(needs_index_runtime) ||
-    steps.any(step => {
-      step.templates
-      .iter()
-      .any(entry => {
-        let (field, value) = entry
-        needs_index_runtime(
-          if ["if", "continue-on-error"].contains(field) &&
-            !value.contains("${{") {
-            "${{" + value + "}}"
-          } else {
-            value
-          },
-        )
-      }) ||
-      step.kind is Run({ shell: "cmd", .. }) ||
-      (step.kind is Run({ shell: "pwsh", .. }) && !runs_on.contains("windows"))
-    }),
     id,
     name: yaml_as_optional_string(fields.get("name"), "\{ctx}.name").unwrap_or(
       id,
@@ -618,9 +592,7 @@ fn parse_job(
     matrix_group: "",
     fail_fast: false,
     max_parallel: 256,
-    contents_read: permissions.allows(Source),
-    id_token_write: permissions.allows(IdTokenWrite),
-    api_permissions: permissions.api_mask(),
+    permissions,
     timeout_minutes: parse_timeout(
       fields.get("timeout-minutes"),
       "\{ctx}.timeout-minutes",

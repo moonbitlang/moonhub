@@ -37,15 +37,7 @@ test "dynamic matrix templates round trip and enforce global expansion budgets" 
     remaining_steps=1,
     remaining_bytes=65536,
   )
-  let (_, legacy_jobs) = expand_dynamic_matrix(
-    { ..template, reports: false, source_access: false, },
-    context,
-    remaining_jobs=1,
-    remaining_steps=1,
-    remaining_bytes=65536,
-  )
-  assert_false(legacy_jobs[0].reports)
-  assert_false(legacy_jobs[0].source_access)
+  assert_false(jobs[0].requires_dependencies())
   assert_eq(jobs.length(), 1)
   assert_eq(jobs[0].id, "build[1]")
   assert_eq(jobs[0].runs_on, ["self-hosted", "linux"])
@@ -79,10 +71,16 @@ test "queue max rejects incompatible cancellation and malformed queue policy" {
     expect_invalid("concurrency: " + policy + "\n" + basic_workflow, "queue")
     expect_invalid(basic_workflow + "\n    concurrency: " + policy, "queue")
   }
-  let old : Concurrency = @json.from_json(
-    ({ "group": "legacy", "cancel_in_progress": "false" } : Json),
+  assert_true(
+    (Some(
+      (
+        @json.from_json({ "group": "legacy", "cancel_in_progress": "false" }) :
+        Concurrency),
+    ) catch {
+      _ => None
+    })
+    is None,
   )
-  assert_false(old.queue_max)
 }
 
 ///|
@@ -175,7 +173,7 @@ async test "scheduler and runner share extended scheduling expression cases" {
 }
 
 ///|
-test "legacy dynamic checkout matrices retain the saved source capability" {
+test "dynamic checkout matrices require dependencies" {
   let workflow = parse(
     (
       #|on: workflow_dispatch
@@ -191,7 +189,7 @@ test "legacy dynamic checkout matrices retain the saved source capability" {
     ),
   )
   let template = workflow.jobs[1]
-  assert_true(template.source_access)
+  assert_true(template.requires_dependencies())
   let context : Map[String, Json] = {
     "needs": {
       "plan": { "outputs": { "matrix": "{\"include\":[{\"name\":\"test\"}]}" } },
@@ -207,13 +205,5 @@ test "legacy dynamic checkout matrices retain the saved source capability" {
     remaining_steps=1,
     remaining_bytes=65536,
   )
-  assert_true(current[0].source_access)
-  let (_, legacy) = expand_dynamic_matrix(
-    { ..template, source_access: false, },
-    context,
-    remaining_jobs=1,
-    remaining_steps=1,
-    remaining_bytes=65536,
-  )
-  assert_false(legacy[0].source_access)
+  assert_true(current[0].requires_dependencies())
 }

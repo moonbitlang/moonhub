@@ -1,6 +1,6 @@
 ///|
 // Implicit source checkout never grants an API credential.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum ContentsPermission {
   Denied
   SourceOnly
@@ -21,7 +21,7 @@ pub(all) enum JobPermission {
 }
 
 ///|
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct JobPermissions {
   contents : ContentsPermission
   actions_read : Bool
@@ -78,25 +78,21 @@ pub fn JobPermissions::api_mask(self : JobPermissions) -> Int32 {
 }
 
 ///|
-pub fn JobPermissions::decode(
-  contents_read~ : Bool,
-  id_token_write~ : Bool,
-  api_permissions~ : Int32,
-) -> JobPermissions? {
-  guard api_permissions >= 0 && api_permissions <= 31 else { return None }
-  let contents : ContentsPermission = match
-    (contents_read, api_permissions.land(3)) {
-    (false, 0) => Denied
-    (true, 0) => SourceOnly
-    (true, 1) => Read
-    (true, 3) => Write
-    _ => return None
-  }
-  Some({
-    contents,
-    actions_read: api_permissions.land(4) != 0,
-    pull_requests_write: api_permissions.land(8) != 0,
-    checks_write: api_permissions.land(16) != 0,
-    id_token_write,
+pub fn JobPermissions::requires_dependencies(
+  self : JobPermissions,
+  steps : Array[StepKind],
+) -> Bool {
+  self.allows(ContentsWrite) ||
+  self.allows(PullRequestsWrite) ||
+  self.allows(ChecksWrite) ||
+  steps.any(step => {
+    step is Action({ reference: GitHub(_, _, _) | Local(_), .. })
   })
+}
+
+///|
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) enum DependencyAccess {
+  Denied
+  RepositoryGrants
 }

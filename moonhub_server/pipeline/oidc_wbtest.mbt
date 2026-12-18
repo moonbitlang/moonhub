@@ -32,7 +32,7 @@ async test "OIDC signs verifiable JWTs from immutable snapshots with separate ma
   with_oidc_fixture((c, pool, _, run, _, clock) => {
     let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
     assert_eq(a.version, @protocol.assignment_version)
-    assert_true(a.job.id_token_write)
+    assert_true(a.job.permissions.allows(IdTokenWrite))
     let id = @protocol.parse_decimal(a.attempt_id).unwrap()
     ignore(c.runtime.start(id, attempt_secret, 1, execution_id="e".repeat(32)))
     let grant = c.oidc.oidc_runtime(id, attempt_secret, {
@@ -350,8 +350,11 @@ async test "ordinary jobs without OIDC retain the current report execution contr
       assert_eq(run.definition_version, @workflow.format_version)
       let a = c.runtime.claim(provider_secret, claim_request()).unwrap()
       assert_eq(a.version, @protocol.assignment_version)
-      assert_false(a.job.id_token_write)
-      assert_eq(a.job.contents_read, run.definition.jobs[0].contents_read)
+      assert_false(a.job.permissions.allows(IdTokenWrite))
+      assert_eq(
+        a.job.permissions.allows(Source),
+        run.definition.jobs[0].permissions.allows(Source),
+      )
       assert_eq(a.job.context.actor, Some("alice"))
     },
     permission=false,

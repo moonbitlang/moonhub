@@ -125,8 +125,8 @@ async test "reusable callee inputs permissions outputs and source survive branch
       child.job.steps[0].kind is Run(script) && script.run == "echo original",
     )
     assert_eq(child.job.steps[0].env.get("SHA"), Some(run.commit_sha))
-    assert_eq(child.job.api_permissions, 1)
-    assert_false(child.job.id_token_write)
+    assert_eq(child.job.permissions.api_mask(), 1)
+    assert_false(child.job.permissions.allows(IdTokenWrite))
     let request = complete_output_job(restarted, child, attempt_secret, {
       "version": "1.2.3",
     })
@@ -442,8 +442,8 @@ async test "nested reusable inputs outputs and permissions remain scoped to each
         child.job.dispatch_inputs.get("label"),
         Some(Json::string("pinned")),
       )
-      assert_eq(child.job.api_permissions, 1)
-      assert_false(child.job.id_token_write)
+      assert_eq(child.job.permissions.api_mask(), 1)
+      assert_false(child.job.permissions.allows(IdTokenWrite))
       ignore(
         complete_output_job(c, child, attempt_secret, { "version": "nested" }),
       )

@@ -155,9 +155,9 @@ pub async fn Coordinator::dependency_runtime(
         request.execution_id,
         (self.clock)(),
       )
-      guard row.job().source_access else {
+      guard row.job().requires_dependencies() else {
         raise @domain.Forbidden(
-          message="dependency runtime requires assignment v17",
+          message="job does not require dependency access",
         )
       }
       let count : Int64 = tx
@@ -218,7 +218,7 @@ async fn Coordinator::dependency_attempt(
     grant.get_name("execution_id"),
     (self.clock)(),
   )
-  guard row.job().source_access else {
+  guard row.job().requires_dependencies() else {
     raise @domain.Forbidden(message="dependency runtime not authorized")
   }
   if !count_request {
@@ -305,7 +305,7 @@ async fn Coordinator::dependency_scope(
       let row = self.dependency_attempt(tx, token, count_request~)
       let run = dependency_run(tx, row)
       if kind == "moonhub" {
-        guard row.job().contents_read else {
+        guard row.job().permissions.allows(Source) else {
           raise @domain.Forbidden(
             message="job permissions deny contents access",
           )

@@ -35,7 +35,6 @@ pub(all) struct ExecutionContext {
   variables_context : String?
   run_id : String?
   run_attempt : String?
-  dependency_access : String?
   container_plan : @actions.ContainerPlan?
   event_name : String?
   head_ref : String?
@@ -69,9 +68,6 @@ pub impl ToJson for ExecutionContext with fn to_json(self) {
   }
   if self.run_attempt is Some(value) {
     fields["run_attempt"] = value
-  }
-  if self.dependency_access is Some(value) {
-    fields["dependency_access"] = value
   }
   if self.container_plan is Some(value) {
     fields["container_plan"] = ToJson::to_json(value).stringify()
@@ -113,7 +109,6 @@ pub impl @json.FromJson for ExecutionContext with fn from_json(json, path) {
     variables_context: fields.remove_and_get("variables_context"),
     run_id: fields.remove_and_get("run_id"),
     run_attempt: fields.remove_and_get("run_attempt"),
-    dependency_access: fields.remove_and_get("dependency_access"),
     container_plan,
     event_name: fields.remove_and_get("event_name"),
     head_ref: fields.remove_and_get("head_ref"),

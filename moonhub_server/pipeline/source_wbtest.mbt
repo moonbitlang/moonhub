@@ -603,7 +603,7 @@ async test "contents none denies both archive and Git source credentials" {
       let assignment = coordinator.runtime
         .claim(provider_secret, claim_request())
         .unwrap()
-      assert_false(assignment.job.contents_read)
+      assert_false(assignment.job.permissions.allows(Source))
       let id = @protocol.parse_decimal(assignment.attempt_id).unwrap()
       ignore(
         coordinator.runtime.start(

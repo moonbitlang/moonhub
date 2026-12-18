@@ -112,16 +112,22 @@ test "job outputs reject secret references unknown contexts and invalid output n
       _ => fail("accepted invalid job outputs")
     }
   }
-  let old : Job = @json.from_json(
-    @json.parse(
+  assert_true(
+    (Some(
       (
-        #|{"id":"old","name":"Old","needs":[],"runs_on":["self-hosted","linux"],"timeout_minutes":1,"steps":[]}
-      ),
-    ),
+        @json.from_json({
+          "id": "old",
+          "name": "Old",
+          "needs": [],
+          "runs_on": ["self-hosted", "linux"],
+          "timeout_minutes": 1,
+          "steps": [],
+        }) : Job),
+    ) catch {
+      _ => None
+    })
+    is None,
   )
-  assert_eq(old.condition, "success()")
-  assert_false(old.compatibility_runtime)
-  assert_true(old.outputs.is_empty())
 }
 
 ///|

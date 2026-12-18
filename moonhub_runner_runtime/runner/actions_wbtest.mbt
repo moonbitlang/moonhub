@@ -309,9 +309,13 @@ async test "contents none jobs do not fetch source or expose a source token" {
       version: @protocol.assignment_version,
       job: {
         ..base.job,
-        contents_read: false,
-        id_token_write: false,
-        api_permissions: 0,
+        permissions: {
+          contents: Denied,
+          actions_read: false,
+          checks_write: false,
+          pull_requests_write: false,
+          id_token_write: false,
+        },
         steps: [
           {
             ..base.job.steps[0],

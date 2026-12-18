@@ -273,12 +273,6 @@ fn validate_assignment(
     assignment.has_valid_numbers() &&
     assignment.state == "leased" &&
     @platform.job_os(assignment.job.runs_on) == runner_os &&
-    @protocol.JobPermissions::decode(
-      contents_read=assignment.job.contents_read,
-      id_token_write=assignment.job.id_token_write,
-      api_permissions=assignment.job.api_permissions,
-    )
-    is Some(_) &&
     assignment.job.timeout_minutes >= 1 &&
     assignment.job.timeout_minutes <= 360 &&
     assignment.job.steps.length() > 0 &&

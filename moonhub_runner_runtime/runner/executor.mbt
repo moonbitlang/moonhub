@@ -552,7 +552,7 @@ async fn Runtime::execute_steps(
           error=Stopped("timed_out"),
         )
       } else if step.kind is Checkout {
-        guard self.assignment.job.contents_read else {
+        guard self.assignment.job.permissions.allows(Source) else {
           raise InvalidConfiguration("job permissions deny contents access")
         }
         @async.with_timeout(
@@ -895,7 +895,7 @@ async fn execute_assignment(
       }
       @async.any([
         () => {
-          let implicit_checkout = assignment.job.contents_read &&
+          let implicit_checkout = assignment.job.permissions.allows(Source) &&
             !assignment.job.steps.any(step => step.kind.is_checkout())
           if implicit_checkout &&
             (implicit_source is Some(_) || source is Some(_)) {

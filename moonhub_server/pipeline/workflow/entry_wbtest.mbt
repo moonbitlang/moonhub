@@ -10,7 +10,7 @@ async test "original openseek Tools SDK workflow parses without rewriting" {
   assert_eq(workflow.jobs[0].runs_on, [
     "self-hosted", "linux", "x64", "ubuntu-24.04",
   ])
-  assert_true(workflow.jobs[0].contents_read)
+  assert_true(workflow.jobs[0].permissions.allows(Source))
   assert_true(
     workflow.jobs[0].steps[0].kind is Action(a) &&
     a.reference.render() == "actions/checkout@v5",
@@ -143,38 +143,46 @@ test "filters combine branches paths ordered negation and ignores" {
 ///|
 test "contents permissions inherit and override without granting other scopes" {
   let restricted = "permissions: {}\n" + basic_workflow
-  assert_false(parse(restricted).jobs[0].contents_read)
+  assert_false(parse(restricted).jobs[0].permissions.allows(Source))
   assert_true(
-    parse(restricted + "\n    permissions: {contents: read}").jobs[0].contents_read,
+    parse(restricted + "\n    permissions: {contents: read}").jobs[0].permissions.allows(
+      Source,
+    ),
   )
   assert_false(
     parse(
       "permissions: {contents: read}\n" +
       basic_workflow +
       "\n    permissions: {contents: none}",
-    ).jobs[0].contents_read,
+    ).jobs[0].permissions.allows(Source),
   )
-  assert_true(parse(basic_workflow).jobs[0].contents_read)
+  assert_true(parse(basic_workflow).jobs[0].permissions.allows(Source))
   assert_eq(
-    parse("permissions: {contents: read}\n" + basic_workflow).jobs[0].api_permissions,
+    parse("permissions: {contents: read}\n" + basic_workflow).jobs[0].permissions.api_mask(),
     1,
   )
   assert_eq(
-    parse("permissions: {contents: write}\n" + basic_workflow).jobs[0].api_permissions,
+    parse("permissions: {contents: write}\n" + basic_workflow).jobs[0].permissions.api_mask(),
     3,
   )
-  assert_eq(parse(basic_workflow).jobs[0].api_permissions, 0)
+  assert_eq(parse(basic_workflow).jobs[0].permissions.api_mask(), 0)
   for permission in ["read-all", "write-all", "{id-token: read}"] {
     expect_invalid(
       "permissions: " + permission + "\n" + basic_workflow,
       "permissions",
     )
   }
-  let old = ToJson::to_json(parse(basic_workflow))
-    .stringify()
-    .replace_all(old="\"contents_read\":true,", new="")
-  let restored : Workflow = @json.from_json(@json.parse(old))
-  assert_true(restored.jobs[0].contents_read)
+  let job = parse(basic_workflow).jobs[0]
+  guard ToJson::to_json(job) is Object(fields) else { fail("job object") }
+  fields.remove("permissions")
+  fields["api_permissions"] = Json::number(1)
+  assert_true(
+    (Some((@json.from_json(Json::object(fields)) : Job)) catch { _ => None })
+    is None,
+  )
+  let child = parse("permissions: {checks: write}\n" + basic_workflow).jobs[0]
+  assert_true(child.requires_dependencies())
+  assert_false(child.limit_permissions(job).requires_dependencies())
 }
 
 ///|
@@ -195,11 +203,11 @@ test "job metadata check and actions scopes inherit replace and reject unsupport
   let source = "permissions: {pull-requests: write, checks: write, actions: read}\n" +
     basic_workflow
   let job = parse(source).jobs[0]
-  assert_eq(job.api_permissions, 28)
-  assert_false(job.contents_read)
-  assert_true(job.source_access)
+  assert_eq(job.permissions.api_mask(), 28)
+  assert_false(job.permissions.allows(Source))
+  assert_true(job.requires_dependencies())
   assert_eq(
-    parse(source + "\n    permissions: {checks: write}").jobs[0].api_permissions,
+    parse(source + "\n    permissions: {checks: write}").jobs[0].permissions.api_mask(),
     16,
   )
   for key in ["pull-requests", "checks"] {
@@ -216,6 +224,8 @@ test "older job snapshots do not acquire reporting on decode" {
   assert_true(job.reports)
   guard ToJson::to_json(job) is Object(fields) else { fail("job object") }
   fields.remove("reports")
-  let old : Job = @json.from_json(Json::object(fields))
-  assert_false(old.reports)
+  assert_true(
+    (Some((@json.from_json(Json::object(fields)) : Job)) catch { _ => None })
+    is None,
+  )
 }

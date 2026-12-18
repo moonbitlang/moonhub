@@ -60,8 +60,8 @@ async test "Windows environment protocol retains OIDC dispatch and output contra
         })
         .unwrap()
       assert_eq(assignment.version, @protocol.assignment_version)
-      assert_true(assignment.job.id_token_write)
-      assert_true(assignment.job.contents_read)
+      assert_true(assignment.job.permissions.allows(IdTokenWrite))
+      assert_true(assignment.job.permissions.allows(Source))
       assert_eq(
         assignment.job.dispatch_inputs.get("enabled"),
         Some(Json::boolean(true)),

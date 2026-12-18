@@ -15,7 +15,7 @@ pub async fn Coordinator::source_runtime(
         request.execution_id,
         (self.clock)(),
       )
-      guard attempt.job().contents_read else {
+      guard attempt.job().permissions.allows(Source) else {
         raise @domain.Forbidden(message="job permissions deny contents access")
       }
       if tx.query_opt(
@@ -76,7 +76,7 @@ async fn Coordinator::source_git_snapshot(
       )
       guard attempt.owner_name == repo.owner &&
         attempt.repo_name == repo.name &&
-        attempt.job().contents_read else {
+        attempt.job().permissions.allows(Source) else {
         raise @domain.Forbidden(
           message="Git source is outside the authorized snapshot",
         )

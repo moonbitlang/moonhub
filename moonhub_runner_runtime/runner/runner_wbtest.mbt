@@ -40,9 +40,14 @@ fn test_assignment(steps : Array[@protocol.StepPlan]) -> @protocol.Assignment {
       context: Default::default(),
       actions_runtime: false,
       reports: false,
-      contents_read: true,
-      id_token_write: false,
-      api_permissions: 0,
+      dependencies: Denied,
+      permissions: {
+        contents: SourceOnly,
+        actions_read: false,
+        checks_write: false,
+        pull_requests_write: false,
+        id_token_write: false,
+      },
       matrix: Map([]),
       strategy: Default::default(),
       id: "build",
@@ -203,7 +208,10 @@ async test "malformed assignment strings are rejected before execution" {
         {
           ..assignment,
           version: 19,
-          job: { ..assignment.job, id_token_write: true, },
+          job: {
+            ..assignment.job,
+            permissions: { ..assignment.job.permissions, id_token_write: true, },
+          },
         },
         { ..assignment, lease_until_ms: "60001", },
         {

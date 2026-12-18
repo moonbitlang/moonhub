@@ -51,9 +51,9 @@ test "reusable snapshots retain typed declarations cap permissions and namespace
   let children = instantiate_reusable(decoded.jobs[0], inputs)
   assert_eq(children[0].id, "call/build")
   assert_eq(children[0].context_prefix, "call/")
-  assert_eq(children[0].api_permissions, 1)
-  assert_true(children[0].contents_read)
-  assert_false(children[0].id_token_write)
+  assert_eq(children[0].permissions.api_mask(), 1)
+  assert_true(children[0].permissions.allows(Source))
+  assert_false(children[0].permissions.allows(IdTokenWrite))
   assert_eq(
     reusable_outputs(
       decoded.jobs[0],

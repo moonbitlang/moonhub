@@ -74,7 +74,7 @@ fn Runtime::action_config(
     phase,
     node20: self.action_node20,
     reports_enabled: self.assignment.job.reports,
-    api_permissions: self.assignment.job.api_permissions,
+    api_permissions: self.assignment.job.permissions.api_mask(),
     container_isolation: self.options.mode == LinuxCI &&
     self.assignment.job.context.container_plan is Some(_),
     container_id: self.execution_id,
@@ -83,7 +83,7 @@ fn Runtime::action_config(
     workspace: self.options.workspace,
     temp: self.action_temp,
     repository: self.assignment.repository,
-    contents_read: self.assignment.job.contents_read,
+    contents_read: self.assignment.job.permissions.allows(Source),
     matrix: self.assignment.job.matrix,
     strategy: self.assignment.job.strategy,
     needs: self.assignment.job.needs,
@@ -195,7 +195,7 @@ async fn Runtime::execute_action_runtime(
     env["MOONHUB_ACTION_ARTIFACT_TOKEN"] = grant.token
     env["MOONHUB_ACTION_ARTIFACT_URL"] = grant.results_url
   }
-  if self.assignment.job.id_token_write {
+  if self.assignment.job.permissions.allows(IdTokenWrite) {
     guard self.oidc is Some(fetch) else {
       raise InvalidConfiguration("OIDC service unavailable")
     }
@@ -217,7 +217,7 @@ async fn Runtime::execute_action_runtime(
     env["MOONHUB_ACTION_OIDC_TOKEN"] = grant.token
     env["MOONHUB_ACTION_OIDC_URL"] = grant.request_url
   }
-  if self.assignment.job.context.dependency_access == Some("true") {
+  if self.assignment.job.dependencies == RepositoryGrants {
     guard self.dependencies is Some(fetch) else {
       raise InvalidConfiguration("dependency service unavailable")
     }
@@ -234,7 +234,7 @@ async fn Runtime::execute_action_runtime(
       "/-/runner-api/v1/dependencies"
   }
   if phase is Action(_, _) &&
-    self.assignment.job.contents_read &&
+    self.assignment.job.permissions.allows(Source) &&
     self.source_runtime is Some(fetch) {
     let grant = Some(
       @async.with_timeout(Int32::min(timeout, 10000), () => {
@@ -273,7 +273,7 @@ async fn Runtime::execute_action_runtime(
       }
     }
   }
-  if self.assignment.job.api_permissions != 0 {
+  if self.assignment.job.permissions.api_mask() != 0 {
     guard self.api is Some(fetch) else {
       raise InvalidConfiguration("job API service unavailable")
     }

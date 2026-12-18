@@ -30,7 +30,6 @@ test "mixed OS plans retain conditional shells and cmd defaults" {
     basic_workflow.replace_all(old="[self-hosted, linux]", new="windows-2022"),
   )
   assert_true(cmd.jobs[0].steps[0].kind is Run(script) && script.shell == "cmd")
-  assert_true(cmd.jobs[0].compatibility_runtime)
 }
 
 ///|

@@ -96,7 +96,7 @@ else if (args[0] === 'run') {process.stdin.resume(); console.log(JSON.stringify(
         result = {version:1, assignment:selected ? {version:20, attempt_id:selected.id,
           run_id:'1', job_id:selected.id, repository:'alice/demo', commit_sha:'a'.repeat(40),
           lease_until_ms:String(now + 60000), server_time_ms:String(now), state:'leased',
-          environment:selected.environment, job:{ api_permissions:0,id_token_write:false,contents_read:true,variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false, id:'build', name:'Build', runs_on:['self-hosted','linux'],
+          environment:selected.environment, job:{ dependencies:'Denied',permissions:{contents:'SourceOnly',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},actions_runtime:false, reports:false, id:'build', name:'Build', runs_on:['self-hosted','linux'],
             timeout_minutes:1, steps:[{id:'check', name:'Check', kind:['Run',{run:'true',shell:'bash',working_directory:'.'}],templates:{},env_overrides:[],secret_env:{}, env:{}, timeout_minutes:0}]}} : null};
       } else throw Error('Unexpected worker route');
       res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(result));
