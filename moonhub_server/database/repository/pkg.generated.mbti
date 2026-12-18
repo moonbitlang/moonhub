@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/repository"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn record_audit(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

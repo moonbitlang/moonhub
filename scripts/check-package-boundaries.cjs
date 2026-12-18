@@ -38,6 +38,7 @@ const packages = Object.fromEntries(Object.entries(modules).map(([key, value]) =
 const packageRules = {
   server: {
     allowed: [
+      'database/webhooks', 'database/repository',
       '', 'attachments', 'cmd/moonhub-diff-worker', 'collaboration', 'config', 'database',
       'diff/compute', 'git_transport', 'gitops', 'identity', 'mail', 'pipeline',
       'pipeline/oidc', 'pipeline/results', 'pipeline/runtime', 'pipeline/workflow',
@@ -58,6 +59,8 @@ const packageRules = {
       'cmd/moonhub-diff-worker': ['diff/protocol', 'diff/compute'],
       collaboration: ['domain', 'database', 'identity', 'gitops', 'repository', 'attachments'],
       database: ['domain', 'mail', 'repository'],
+      'database/webhooks': ['database'],
+      'database/repository': ['database'],
       diff: [],
       'diff/compute': ['diff/protocol'],
       git_transport: ['collaboration', 'database', 'domain', 'identity', 'repository'],
@@ -93,7 +96,7 @@ const packageRules = {
         'web/views/releases', 'web/views/repositories', 'web/views/settings', 'webhooks',
       ],
       ssh: ['domain', 'database', 'identity', 'gitops', 'git_transport', 'repository', 'collaboration'],
-      webhooks: ['domain', 'database', 'identity', 'repository', 'gitops'],
+      webhooks: ['database/webhooks', 'database/repository', 'domain', 'database', 'identity', 'repository', 'gitops'],
       'web/views/releases': ['releases', 'domain', 'repository', 'web/context', 'web/ui'],
       'web/git_http': ['database', 'domain', 'git_transport', 'identity', 'pipeline/runtime', 'repository', 'web/context'],
       'web/api/native': [

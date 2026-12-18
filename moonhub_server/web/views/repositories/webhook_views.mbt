@@ -19,7 +19,7 @@ fn render_webhooks(
         b <+ "<ul class=\"ssh-key-list\" aria-label=\"Repository webhooks\">"
         for hook in hooks {
           b <+
-            "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2><a href=\"\{base}/\{hook.id.to_string()}\">\{hook.url}</a></h2><span class=\"ssh-key-state\">\{if hook.active {"Active"} else {"Disabled"}}</span></div><p class=\"muted\">\{hook.events.replace(old=",",new=", ")}</p><div class=\"ssh-form-actions\"><a href=\"\{base}/\{hook.id.to_string()}\">Edit</a><a href=\"\{base}/\{hook.id.to_string()}/deliveries\">Deliveries</a></div></div></li>"
+            "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2><a href=\"\{base}/\{hook.id.to_string()}\">\{hook.url}</a></h2><span class=\"ssh-key-state\">\{if hook.active {"Active"} else {"Disabled"}}</span></div><p class=\"muted\">\{hook.events.map(e=>e.name()).join(", ")}</p><div class=\"ssh-form-actions\"><a href=\"\{base}/\{hook.id.to_string()}\">Edit</a><a href=\"\{base}/\{hook.id.to_string()}/deliveries\">Deliveries</a></div></div></li>"
         }
         b <+ "</ul>"
       }
@@ -60,11 +60,11 @@ fn render_webhook_form(
         "><p class=\"muted\">Use 16–256 characters without spaces.\{if hook.id==0L {""} else {" Leave blank to keep the current secret."}} Verify X-MoonHub-Signature-256 against the exact request body.</p></div><fieldset><legend>Events</legend>"
       for kind in @webhooks.event_kinds {
         b <+
-          "<label class=\"checkbox-field\"><input type=\"checkbox\" name=\"event_\{kind}\" value=\"1\""
-        if hook.events.split(",").any(value => value == kind) {
+          "<label class=\"checkbox-field\"><input type=\"checkbox\" name=\"event_\{kind.name()}\" value=\"1\""
+        if hook.events.contains(kind) {
           b <+ " checked"
         }
-        b <+ "><span>\{kind}</span></label>"
+        b <+ "><span>\{kind.name()}</span></label>"
       }
       b <+
         "</fieldset><label class=\"checkbox-field\"><input type=\"checkbox\" name=\"active\" value=\"1\""

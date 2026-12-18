@@ -13,7 +13,7 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
       0L,
       "https://example.com/hook",
       "0123456789abcdef",
-      ["issue"],
+      [Issue],
       true,
       policy,
     )
@@ -57,7 +57,7 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
         1L,
         "https://example.com/new",
         "",
-        ["push"],
+        [Push],
         true,
         policy,
       ),
@@ -73,7 +73,7 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
           1L,
           "https://example.com/new",
           "",
-          ["push"],
+          [Push],
           true,
           policy,
         ),
@@ -151,7 +151,7 @@ async test "signed HTTP delivery retry redelivery and redirect rejection" {
         0L,
         origin + "/hook",
         "0123456789abcdef",
-        ["push"],
+        [Push],
         true,
         policy,
       )
@@ -220,7 +220,7 @@ async test "expired leases retry and revoked owners cancel without network" {
       0L,
       "https://example.com/hook",
       "0123456789abcdef",
-      ["push"],
+      [Push],
       true,
       Policy::new(),
     )
@@ -276,7 +276,7 @@ async test "push events include contributors tags deletes and crash recovery ind
       0L,
       "https://example.com/hook",
       "0123456789abcdef",
-      ["push"],
+      [Push],
       true,
       Policy::new(),
     )
@@ -385,7 +385,7 @@ async test "MR discussion reviews merge pushes and pipeline completion emit tran
       0L,
       "https://example.com/hook",
       "0123456789abcdef",
-      ["push", "merge_request", "review", "workflow_run"],
+      [Push, MergeRequest, Review, WorkflowRun],
       true,
       Policy::new(),
     )
@@ -493,7 +493,7 @@ async test "deploy key pushes retain machine identity and never authorize CI" {
       0L,
       "https://example.com/hook",
       "0123456789abcdef",
-      ["push"],
+      [Push],
       true,
       Policy::new(),
     )
@@ -554,7 +554,7 @@ async test "rolled back business events never escape and changed hooks invalidat
       0L,
       "https://example.com/hook",
       "0123456789abcdef",
-      ["issue"],
+      [Issue],
       true,
       policy,
     )
@@ -595,7 +595,7 @@ async test "rolled back business events never escape and changed hooks invalidat
         1L,
         "https://example.com/changed",
         "",
-        ["issue"],
+        [Issue],
         false,
         policy,
       ),
@@ -608,4 +608,14 @@ async test "rolled back business events never escape and changed hooks invalidat
     }
     assert_eq(deliveries(pool, actor, repo, id)[0].status, "cancelled")
   })
+}
+
+///|
+test "subscription order is canonical and duplicate choices collapse" {
+  let events = parse_events(["ping", "push", "review", "push"])
+  assert_eq(events.map(e => e.name()).join(" "), "push review ping")
+  assert_eq(
+    event_kinds.map(e => e.name()).join(" "),
+    "push issue merge_request merge_group review workflow_run ping",
+  )
 }

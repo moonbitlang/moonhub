@@ -3,7 +3,7 @@ fn hook_response(hook : @webhooks.Hook) -> @v1.Hook raise {
   {
     id: @v1.ResourceId::new(hook.id),
     url: hook.url,
-    events: hook.events.split(",").map(v => v.to_owned()).collect(),
+    events: hook.events.map(e => e.name()),
     active: hook.active,
     version: @v1.Version::new(hook.version),
   }
@@ -60,7 +60,7 @@ let webhooks_api_module : @moonback.Module = Module(ctx => {
           expected,
           url,
           secret.unwrap_or(""),
-          events,
+          @webhooks.parse_events(events),
           active.unwrap_or(true),
           policy,
         )
