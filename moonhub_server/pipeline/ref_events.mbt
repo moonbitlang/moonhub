@@ -1,15 +1,4 @@
 ///|
-#derive(ToJson(fields(reference(rename="ref"))))
-priv struct RefEvent {
-  repository : @database.EventRepository
-  reference : String
-  action : String?
-  release : @repository.PublishedRelease?
-  before : String?
-  after : String?
-}
-
-///|
 pub async fn run_next_ref_event(
   pool : @database.Database,
   root : String,
@@ -191,30 +180,21 @@ pub async fn run_next_ref_event(
               continue
             }
           }
-          let snapshot : RefEvent = {
-            repository: { full_name: scope.repo.path(), },
-            reference,
-            release,
-            action: release.map(_ => {
-              if trigger.release_types.contains("published") {
-                "published"
-              } else {
-                "released"
-              }
-            }),
-            before: if release is None {
-              Some(row.get_name("old_sha"))
-            } else {
-              None
-            },
-            after: if release is None {
-              Some(row.get_name("new_sha"))
-            } else {
-              None
-            },
-          }
-          guard ToJson::to_json(snapshot) is Object(event) else {
-            abort("expected event")
+          let event = match release {
+            Some(value) =>
+              @runtime.release_event(
+                scope.repo.path(),
+                reference,
+                value,
+                published=trigger.release_types.contains("published"),
+              )
+            None =>
+              @runtime.push_event(
+                scope.repo.path(),
+                reference,
+                row.get_name("old_sha"),
+                row.get_name("new_sha"),
+              )
           }
           let context : @workflow.RunContext = {
             repository: scope.repo.owner + "/" + scope.repo.name,

@@ -56,10 +56,58 @@ fn run_event_context(
   if context.event is Some(event) {
     return event
   }
-  guard ToJson::to_json(RunEvent::new(context, event_ref)) is Object(event) else {
-    abort("expected event")
-  }
+  RunEvent::new(context, event_ref).snapshot()
+}
+
+///|
+fn RunEvent::snapshot(self : RunEvent) -> Map[String, Json] {
+  guard ToJson::to_json(self) is Object(event) else { abort("expected event") }
   event
+}
+
+///|
+fn RunEvent::base(repository : String, reference : String) -> RunEvent {
+  {
+    repository: { full_name: repository, },
+    reference,
+    inputs: None,
+    action: None,
+    release: None,
+    before: None,
+    after: None,
+    number: None,
+    pull_request: None,
+  }
+}
+
+///|
+pub fn push_event(
+  repository : String,
+  reference : String,
+  before : String,
+  after : String,
+) -> Map[String, Json] {
+  let event = {
+    ..RunEvent::base(repository, reference),
+    before: Some(before),
+    after: Some(after),
+  }
+  event.snapshot()
+}
+
+///|
+pub fn release_event(
+  repository : String,
+  reference : String,
+  release : @repository.PublishedRelease,
+  published~ : Bool,
+) -> Map[String, Json] {
+  let event = {
+    ..RunEvent::base(repository, reference),
+    release: Some(release),
+    action: Some(if published { "published" } else { "released" }),
+  }
+  event.snapshot()
 }
 
 ///|
@@ -80,12 +128,7 @@ fn RunEvent::new(
     None
   }
   {
-    before: None,
-    after: None,
-    number: None,
-    pull_request: None,
-    repository: { full_name: context.repository, },
-    reference: event_ref,
+    ..RunEvent::base(context.repository, event_ref),
     inputs,
     action: context.release_tag.map(_ => "released"),
     release: context.release_tag.map(tag => @repository.PublishedRelease::{

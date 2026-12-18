@@ -51,6 +51,10 @@ pub async fn live_attempt(@database.DbReadSnapshot, Int64, String, Int64) -> Liv
 
 pub async fn merge_check_context(@database.Database, @domain.CurrentUser, @domain.RepoId, Int64) -> MergeCheckContext?
 
+pub fn push_event(String, String, String, String) -> Map[String, @json.Json]
+
+pub fn release_event(String, String, @repository.PublishedRelease, published~ : Bool) -> Map[String, @json.Json]
+
 pub async fn require_run_author(@database.Database, @domain.CurrentUser, @domain.RepoId) -> @repository.RepositoryScope
 
 pub async fn rerun_environment_change(@database.DbReadSnapshot, Int64) -> RerunEnvironmentChange

@@ -64,11 +64,10 @@ async fn capture_run_event(
       }),
     }
   }
-  let encoded = ToJson::to_json(event)
-  guard @utf8.encode(encoded.stringify()).length() <= 196608 else {
+  let fields = event.snapshot()
+  guard @utf8.encode(Json::object(fields).stringify()).length() <= 196608 else {
     raise @domain.BadRequest(message="event snapshot exceeds 192 KiB")
   }
-  guard encoded is Object(fields) else { abort("expected event") }
   { ..context, event: Some(fields), }
 }
 
