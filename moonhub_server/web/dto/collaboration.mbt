@@ -71,15 +71,10 @@ pub fn merge_checks_response(
   checks : Array[@collaboration.MergeCheck],
   readiness : @collaboration.MergeReadiness,
 ) -> @v1.MergeChecksResponse raise {
-  let status : @v1.MergeReadiness = match readiness {
-    Ready => Ready
-    Waiting(code, message) => Waiting(code~, message~)
-    Blocked(code, message) => Blocked(code~, message~)
-  }
   {
     version: @v1.RevisionVersion::new(version),
     checks: checks.map(check_response),
-    merge_readiness: status,
+    merge_readiness: readiness,
   }
 }
 

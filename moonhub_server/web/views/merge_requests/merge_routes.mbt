@@ -1608,7 +1608,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             approvals,
             allow_self_approval: form.get("allow_self_approval") == Some("on"),
             merge_queue: if form.get("merge_queue") == Some("on") {
-              let defaults = @collaboration.default_merge_queue_policy()
+              let defaults = @collaboration.MergeQueuePolicy::default()
               Set({
                 merge_method: form
                 .get("queue_merge_method")
@@ -1616,22 +1616,27 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 build_concurrency: form
                 .get("queue_build_concurrency")
                 .map(@web_context.positive_resource_number)
+                .map(@v1.Count::new)
                 .unwrap_or(defaults.build_concurrency),
                 timeout_minutes: form
                 .get("queue_timeout_minutes")
                 .map(@web_context.positive_resource_number)
+                .map(@v1.Count::new)
                 .unwrap_or(defaults.timeout_minutes),
                 minimum_batch: form
                 .get("queue_minimum_batch")
                 .map(@web_context.positive_resource_number)
+                .map(@v1.Count::new)
                 .unwrap_or(defaults.minimum_batch),
                 maximum_batch: form
                 .get("queue_maximum_batch")
                 .map(@web_context.positive_resource_number)
+                .map(@v1.Count::new)
                 .unwrap_or(defaults.maximum_batch),
                 batch_wait_minutes: form
                 .get("queue_batch_wait_minutes")
                 .map(@web_context.positive_resource_number)
+                .map(@v1.Count::new)
                 .unwrap_or(defaults.batch_wait_minutes),
                 only_passing: form.get("queue_only_passing") == Some("on"),
               })
@@ -1640,7 +1645,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             },
             checks: @domain.split_lines(form.get("checks").unwrap_or(""))
             .map(path => path.trim().to_owned())
-            .filter(path => !path.is_empty()),
+            .filter(path => !path.is_empty())
+            .map(@collaboration.parse_required_check),
           })
         },
       )

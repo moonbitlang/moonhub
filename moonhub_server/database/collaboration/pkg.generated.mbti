@@ -1,0 +1,702 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/collaboration"
+
+import {
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/gitops/model",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn active_entry(@database.DbClient, Int64, Int64) -> Unit?
+
+pub async fn active_user(@database.DbClient, @ids.Id[@ids.UserTag]) -> Unit?
+
+pub async fn activity(@database.DbClient, Int64, Int64) -> Array[Activity]
+
+pub async fn actor_name(@database.DbClient, @ids.Id[@ids.UserTag]) -> ActorName?
+
+pub async fn advance_checks(@database.DbTransaction, Int64) -> Int32
+
+pub async fn advance_edit(@database.DbTransaction, Int64) -> Int32
+
+pub async fn allow_self(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Unit?
+
+pub async fn anchor(@database.DbTransaction, @model.DiffAnchor, Int64, Int64) -> Int32
+
+pub async fn anchor_counts(@database.DbClient, Int64, String, String) -> Array[Anchors]
+
+pub async fn approvals(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Approvals?
+
+pub async fn approve_execution(@database.DbTransaction, Int64, Int64, String, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn approved_execution(@database.DbTransaction, Int64, Int64, Int64, String) -> Approval?
+
+pub async fn approved_source(@database.DbReadSnapshot, Int64, Int64, Int64, String) -> Unit?
+
+pub async fn assignees(@database.DbClient, Int64) -> Array[Person]
+
+pub async fn batch_entries(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, Int64) -> Array[BatchEntry]
+
+pub async fn can_review(@database.DbTransaction, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag]) -> Unit?
+
+pub async fn candidate_run(@database.DbClient, Int64, String, String, @ids.Id[@ids.RepositoryTag]) -> Run?
+
+pub async fn check_generation(@database.DbTransaction, Int64) -> Int64
+
+pub async fn check_paths(@database.DbTransaction, Int64, Int64, Int64) -> Array[Workflow]
+
+pub async fn check_review_version(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
+
+pub async fn check_runs(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunTag], String) -> Array[ResultEntry]
+
+pub async fn cleanup_group(@database.DbClient) -> Cleanup?
+
+pub async fn clear_batch(@database.DbTransaction, Int64) -> Int32
+
+pub async fn clear_checks(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn clear_reviews(@database.DbTransaction, Int64) -> Int32
+
+pub async fn close_issue(@database.DbTransaction, Int64) -> Int32
+
+pub async fn closing_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Identifier?
+
+pub async fn comment(@database.DbTransaction, Int64, Int64) -> Comment?
+
+pub async fn comment_position(@database.DbClient, Int64, Int64, Int64) -> Position?
+
+pub async fn commit_merges(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Array[Number]
+
+pub async fn comparison_scopes(@database.DbClient, Int64) -> Array[Scope]
+
+pub async fn comparison_work(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[Work]
+
+pub async fn complete_cleanup(@database.DbClient, Int64) -> Int32
+
+pub async fn conflicting_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> Unit?
+
+pub async fn conversation(@database.DbClient, Int64, Int64, Int64, String, Bool) -> Array[Activity]
+
+pub async fn count_comments(@database.DbClient, Int64, String) -> Int64
+
+pub async fn count_unresolved(@database.DbClient, Int64) -> Int64
+
+pub async fn counts(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Counts
+
+pub async fn current_run(@database.DbClient, Int64, String) -> Run?
+
+pub async fn deactivate(@database.DbTransaction, Int64) -> Int32
+
+pub async fn decisions(@database.DbClient, Int64, Int64, Int64, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag], String) -> Array[Decision]
+
+pub async fn defer_queue(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn delay_cleanup(@database.DbClient, Int64) -> Int32
+
+pub async fn delay_comparison(@database.DbTransaction, Int64) -> Int32
+
+pub async fn delete_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn delete_work(@database.DbTransaction, Int64) -> Int32
+
+pub async fn details(@database.DbClient, Int64, Int64, Bool) -> Array[Details]
+
+pub async fn discard_merge(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
+
+pub async fn discussion_state(@database.DbTransaction, Int64, Int64) -> DiscussionState?
+
+pub async fn discussion_version(@database.DbTransaction, Int64, Int64) -> DiscussionVersion?
+
+pub async fn discussions_for_file(@database.DbClient, Int64, Int64, String, String, String, String) -> Array[Identifier]
+
+pub async fn due_comparisons(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[MergeRequest]
+
+pub async fn edit_issue(@database.DbTransaction, String, String, @ids.Id[@ids.UserTag]?, @ids.Id[@ids.IssueTag]) -> Int32
+
+pub async fn edit_merge(@database.DbTransaction, String, String, Int64) -> Int32
+
+pub async fn eligible_assignee(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Unit?
+
+pub async fn email_enabled(@database.DbClient, @ids.Id[@ids.UserTag]) -> Bool
+
+pub async fn enabled(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Unit?
+
+pub async fn enqueue_job(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64) -> Int32
+
+pub async fn enqueue_merge(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn existing_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String) -> Unit?
+
+pub async fn fail_checks(@database.DbTransaction, Int64) -> Int32
+
+pub async fn fail_group(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn fail_job(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn fail_queued_job(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn file_comments(@database.DbClient, Int64, Int64) -> Array[Activity]
+
+pub async fn find_issue(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue?
+
+pub async fn find_merge(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64) -> MergeRequest?
+
+pub async fn find_notification(@database.DbClient, Int64, @ids.Id[@ids.UserTag]) -> Unit?
+
+pub async fn find_policy(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> @v1.MergeQueuePolicy?
+
+pub async fn find_version(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
+
+pub async fn finish_comparison(@database.DbTransaction, Int64, String, Int64) -> Int32
+
+pub async fn group_inbox(@database.DbClient, @ids.Id[@ids.UserTag], String, Int64) -> Array[Inbox]
+
+pub async fn inbox(@database.DbClient, @ids.Id[@ids.UserTag], Int64, String) -> Array[Inbox]
+
+pub async fn incomplete_check(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag], String) -> Incomplete?
+
+pub async fn insert_activity(@database.DbTransaction, Int64, Int64, String, String, Int64) -> Int64
+
+pub async fn insert_check(@database.DbTransaction, Int64, Int64, Int64, String, Bool) -> Int32
+
+pub async fn insert_group(@database.DbClient, Int64, String, String, String, String, Int64) -> Int32
+
+pub async fn insert_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag], @ids.Id[@ids.UserTag], String, String, @ids.Id[@ids.UserTag]?) -> Identifier
+
+pub async fn insert_issue_comment(@database.DbTransaction, @ids.Id[@ids.IssueTag], @ids.Id[@ids.UserTag], String) -> Int64
+
+pub async fn insert_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, String, String, String, Bool, @ids.Id[@ids.IssueTag]?) -> Int64
+
+pub async fn insert_reply(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, Int64, Int64) -> Int64
+
+pub async fn insert_revision(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String) -> Int32
+
+pub async fn insert_root(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, Int64) -> Int64
+
+pub async fn insert_work(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn issue_access(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag]) -> Unit?
+
+pub async fn issue_activity(@database.DbClient, @ids.Id[@ids.IssueTag], Bool, Int64) -> Array[IssueActivity]
+
+pub async fn issue_merges(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueTag]) -> Array[MergeRequest]
+
+pub async fn issues(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, Bool, @ids.Id[@ids.UserTag], String, Int64) -> Array[Issue]
+
+pub async fn job(@database.DbClient, Int64) -> JobState?
+
+pub async fn job_result(@database.DbClient, Int64) -> Saved?
+
+pub async fn jobs(@database.DbClient, @ids.Id[@ids.RunTag]) -> Array[ResultEntry]
+
+pub async fn leave_queue(@database.DbTransaction, Int64) -> Int32
+
+pub async fn list_discussions(@database.DbClient, Int64, String, Bool, Int64, String, String, String, Int64) -> Array[Discussion]
+
+pub async fn list_merges(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64) -> Array[MergeRequest]
+
+pub async fn list_rules(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag]) -> Array[Rule]
+
+pub async fn lock_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue?
+
+pub async fn lock_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> MergeRequest
+
+pub async fn lock_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Rule?
+
+pub async fn mark_merged(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn mark_read(@database.DbClient, @ids.Id[@ids.UserTag], Int64) -> Int32
+
+pub async fn merge_checks(@database.DbClient, Int64, Int64) -> Array[Check]
+
+pub async fn merge_group(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn merge_meta(@database.DbClient, @ids.Id[@ids.RepositoryTag], Array[Int64]) -> Array[Meta]
+
+pub async fn named_results(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.RequiredCheck]
+
+pub async fn next_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> NextIssue
+
+pub async fn next_job(@database.DbClient) -> Job?
+
+pub async fn next_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> NextMerge
+
+pub async fn next_queue(@database.DbClient) -> NextQueue?
+
+pub async fn obsolete_groups(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int32
+
+pub async fn one_discussion(@database.DbClient, Int64, Int64) -> Array[Discussion]
+
+pub async fn open_issue(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn open_notification(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Inbox?
+
+pub async fn poll_branch(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn poll_checks(@database.DbTransaction, Int64) -> Int32
+
+pub async fn poll_merge(@database.DbTransaction, Int64) -> Int32
+
+pub async fn poll_queue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn priority(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int64
+
+pub async fn protected_branch(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Unit?
+
+pub async fn put_check(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @v1.RequiredCheck) -> Unit
+
+pub async fn put_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, Bool, @v1.MergeQueuePolicy?) -> Int32
+
+pub async fn queue_checks(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.RequiredCheck]
+
+pub async fn queue_enabled(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Unit?
+
+pub async fn queue_group(@database.DbClient, Int64) -> QueueGroup?
+
+pub async fn queue_items(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.QueueItem]
+
+pub async fn queued(@database.DbClient, Int64) -> Identifier?
+
+pub async fn read_notification(@database.DbTransaction, Int64) -> Int32
+
+pub async fn read_thread(@database.DbClient, @ids.Id[@ids.UserTag], Int64, Int64) -> Int32
+
+pub async fn recent_replies(@database.DbClient, Array[Int64]) -> Array[Activity]
+
+pub async fn record_close(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
+
+pub async fn record_edit(@database.DbTransaction, @ids.Id[@ids.IssueTag], @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn record_issue_activity(@database.DbTransaction, @ids.Id[@ids.IssueTag], @ids.Id[@ids.UserTag], String, String) -> Int32
+
+pub async fn recovery_entries(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Array[Recovery]
+
+pub async fn ref_actor(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], String, String) -> RefActor?
+
+pub async fn refresh_checks(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn reopen_conflict(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> Unit?
+
+pub async fn replace_comment(@database.DbTransaction, String, String, Int64, Int64) -> Int32
+
+pub async fn replies(@database.DbClient, Int64, Int64) -> Array[Activity]
+
+pub async fn request_check(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64, Int64, Int64, String, Bool) -> Int32
+
+pub async fn request_comparison(@database.DbClient, Int64) -> Int32
+
+pub async fn request_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag], Int64) -> Int32
+
+pub async fn request_review_event(@database.DbTransaction, Int64) -> Int32
+
+pub async fn requests(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64) -> Array[@v1.Reviewer]
+
+pub async fn required_paths(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Array[Workflow]
+
+pub async fn required_results(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.RequiredCheck]
+
+pub async fn reset_batch(@database.DbTransaction, Int64) -> Int32
+
+pub async fn reset_job(@database.DbTransaction, Int64) -> Int32
+
+pub async fn resolve(@database.DbTransaction, Bool, @ids.Id[@ids.UserTag], Int64, Int64, @ids.Version[@ids.DiscussionStateTag]) -> Int32
+
+pub async fn retarget(@database.DbTransaction, String, String, String, Int64, Bool, Int64, @ids.Version[@ids.MergeEditTag], Int64) -> Int32
+
+pub async fn retry_comparison(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn review_access(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Unit?
+
+pub async fn review_count(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int64
+
+pub async fn reviewers(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Array[Person]
+
+pub async fn revision(@database.DbClient, Int64, Int64) -> Revision?
+
+pub async fn roots(@database.DbClient, Array[Int64]) -> Array[Activity]
+
+pub async fn run_job(@database.DbClient, Int64) -> Int32
+
+pub async fn save_result(@database.DbClient, String, Int64) -> Int32
+
+pub async fn selected_discussions(@database.DbClient, Int64, Array[Int64]) -> Array[Discussion]
+
+pub async fn self_allowed(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Unit?
+
+pub async fn set_draft(@database.DbTransaction, Bool, Int64) -> Int32
+
+pub async fn set_email(@database.DbClient, @ids.Id[@ids.UserTag], Bool) -> Int32
+
+pub async fn set_issue_status(@database.DbTransaction, String, @ids.Id[@ids.IssueTag]) -> Int32
+
+pub async fn set_merge_status(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn set_revision(@database.DbTransaction, Int64, Bool, Int64) -> Int32
+
+pub async fn start_batch(@database.DbTransaction, String, Int64, Int64, Bool, Int64) -> Int32
+
+pub async fn start_job(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn submit_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64, String) -> Int32
+
+pub async fn subscribe(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Bool) -> Int32
+
+pub async fn subscription(@database.DbClient, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Subscription?
+
+pub async fn succeed_job(@database.DbTransaction, Int64) -> Int32
+
+pub async fn thread(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64) -> Thread?
+
+pub async fn thread_history(@database.DbClient, @ids.Id[@ids.UserTag], Array[Int64]) -> Array[Inbox]
+
+pub async fn thread_status(@database.DbClient, @ids.Id[@ids.UserTag], Array[Int64]) -> Array[ThreadStatus]
+
+pub async fn touch_issue(@database.DbTransaction, @ids.Id[@ids.IssueTag]) -> Int32
+
+pub async fn unread(@database.DbClient, @ids.Id[@ids.UserTag]) -> Int64
+
+pub async fn unview_file(@database.DbClient, @ids.Id[@ids.UserTag], Int64, String) -> Int32
+
+pub async fn updated_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue
+
+pub async fn view_file(@database.DbClient, @ids.Id[@ids.UserTag], Int64, String) -> Int32
+
+pub async fn viewed(@database.DbClient, @ids.Id[@ids.UserTag], Int64, Array[String]) -> Array[File]
+
+pub async fn wait_done(@database.DbClient, Int64, Int64) -> Bool
+
+// Errors
+
+// Types and methods
+pub struct Activity {
+  id : Int64
+  actor_id : @ids.Id[@ids.UserTag]?
+  actor : String
+  kind : String
+  body : String
+  created_at : String
+  version : Int64
+  discussion_id : Int64?
+}
+
+pub struct ActorName {
+  name_key : String
+}
+
+pub struct Anchors {
+  old_path : String
+  new_path : String
+  n : Int64
+}
+
+pub struct Approval {
+  requested_by_user_id : @ids.Id[@ids.UserTag]
+}
+
+pub struct Approvals {
+  required_approvals : Int64
+}
+
+pub struct BatchEntry {
+  id : Int64
+  number : Int64
+  actor_id : @ids.Id[@ids.UserTag]
+  version : Int64
+}
+
+pub struct Check {
+  workflow_path : String
+  automatic : Bool
+  state : String
+  conclusion : String
+  run_number : @ids.Id[@ids.RunNumberTag]?
+  last_error : String
+}
+
+pub struct Cleanup {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  owner : String
+  name : String
+  head_ref : String
+  head_sha : String
+}
+
+pub struct Comment {
+  actor_id : @ids.Id[@ids.UserTag]?
+  kind : String
+  version : Int64
+  body : String
+}
+
+pub struct Counts {
+  issues : Int64
+  pull_requests : Int64
+}
+
+pub struct Decision {
+  decision : String
+}
+
+pub struct Details {
+  workflow_path : String
+  state : String
+  commit_sha : String?
+  run_id : @ids.Id[@ids.RunTag]?
+  conclusion : String
+  workflow_name : String?
+  linked_run_number : @ids.Id[@ids.RunNumberTag]?
+  last_error : String
+  automatic : Bool
+}
+
+pub struct Discussion {
+  id : Int64
+  version : Int64
+  resolved : Bool
+  state_version : @ids.Version[@ids.DiscussionStateTag]
+  state_actor : String
+  changed_at : String
+  author_id : @ids.Id[@ids.UserTag]?
+  reply_count : Int64
+  anchor : @model.DiffAnchor?
+}
+
+pub struct DiscussionState {
+  author_id : @ids.Id[@ids.UserTag]?
+  resolved : Bool
+  state_version : @ids.Version[@ids.DiscussionStateTag]
+}
+
+pub struct DiscussionVersion {
+  version : Int64
+}
+
+pub struct File {
+  file_id : String
+}
+
+pub struct Identifier {
+  id : Int64
+}
+
+pub struct Inbox {
+  id : Int64
+  thread_id : Int64
+  owner : String
+  repository_name : String
+  number : Int64
+  title : String
+  is_issue : Bool
+  kind : String
+  actor : String
+  version : Int64
+  discussion_id : Int64?
+  comment_id : Int64?
+  is_read : Bool
+  created_at : String
+}
+
+pub struct Incomplete {
+  workflow_path : String
+  state : String
+}
+
+pub struct Issue {
+  id : @ids.Id[@ids.IssueTag]
+  number : @ids.Id[@ids.IssueNumberTag]
+  author_id : @ids.Id[@ids.UserTag]
+  author : String
+  assignee_id : @ids.Id[@ids.UserTag]?
+  assignee : String
+  title : String
+  description : String
+  status : String
+  edit_version : @ids.Version[@ids.IssueEditTag]
+  created_at : String
+  updated_at : String
+}
+
+pub struct IssueActivity {
+  actor : String
+  kind : String
+  body : String
+  created_at : String
+}
+
+pub struct Job {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  owner : String
+  name : String
+  number : Int64
+}
+
+pub struct JobState {
+  actor_id : @ids.Id[@ids.UserTag]
+  version : Int64
+  result_sha : String
+}
+
+pub(all) struct MergeRequest {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  number : Int64
+  author_id : @ids.Id[@ids.UserTag]
+  author : String
+  title : String
+  description : String
+  created_at : String
+  source : String
+  target : String
+  draft : Bool
+  status : String
+  version : Int64
+  merged_sha : String
+  job_status : String
+  job_error : String
+  issue_number : Int64
+  edit_version : @ids.Version[@ids.MergeEditTag]
+  check_generation : Int64
+  comparison_requested : Int64
+  comparison_processed : Int64
+  comparison_state : String
+}
+
+pub struct Meta {
+  id : Int64
+  updated_at : String
+  approvals : Int64
+  requested : Int64
+  checks : String
+}
+
+pub struct NextIssue {
+  number : @ids.Id[@ids.IssueNumberTag]
+}
+
+pub struct NextMerge {
+  number : Int64
+}
+
+pub struct NextQueue {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  owner : String
+  name : String
+  target_branch : String
+}
+
+pub struct Number {
+  number : Int64
+}
+
+pub struct Person {
+  id : Int64
+  display_name : String
+  name_key : String
+}
+
+pub struct Position {
+  preceding : Int64
+}
+
+pub struct QueueGroup {
+  id : Int64
+  state : String
+  head_sha : String
+  parent_sha : String
+  expired : Bool
+  deadline : Int64
+  last_error : String
+}
+
+pub struct Recovery {
+  id : Int64
+  number : Int64
+  actor_id : @ids.Id[@ids.UserTag]
+  result_sha : String
+  batch_base_sha : String
+}
+
+pub struct RefActor {
+  actor_id : @ids.Id[@ids.UserTag]
+}
+
+pub struct ResultEntry {
+  job_id : @ids.Id[@ids.JobTag]
+  job_key : String
+  name : String?
+  status : String
+  conclusion : String
+  finished_at_ms : Int64?
+}
+
+pub struct Revision {
+  version : Int64
+  target_branch : String
+  source_sha : String
+  target_sha : String
+  base_sha : String
+  merge_tree : String
+  block_reason : String
+}
+
+pub struct Rule {
+  branch : String
+  required_approvals : Int64
+  allow_self_approval : Bool
+  merge_queue : @v1.MergeQueuePolicy?
+}
+
+pub struct Run {
+  id : @ids.Id[@ids.RunTag]?
+  commit_sha : String?
+  state : String
+  conclusion : String?
+  finished_at_ms : Int64?
+}
+
+pub struct Saved {
+  result_sha : String
+}
+
+pub struct Scope {
+  id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  owner : String
+  name : String
+}
+
+pub struct Subscription {
+  id : Int64
+  subscribed : Bool
+}
+
+pub struct Thread {
+  owner : String
+  repository_name : String
+  number : Int64
+  is_issue : Bool
+}
+
+pub struct ThreadStatus {
+  id : Int64
+  status : String
+  unread : Int64
+}
+
+pub struct Work {
+  merge_request_id : Int64
+}
+
+pub struct Workflow {
+  workflow_path : String
+}
+
+// Type aliases
+
+// Traits

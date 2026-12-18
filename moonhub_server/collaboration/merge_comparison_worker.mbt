@@ -34,12 +34,7 @@ async fn finish_comparison(
   mr : MergeRequest,
   state : String,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "UPDATE merge_request SET comparison_processed = ?, comparison_state = ?, comparison_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 60, workflow_event_pending = CASE WHEN ? = 'current' THEN 0 ELSE workflow_event_pending END, checks_poll_after = CASE WHEN comparison_state <> ? OR comparison_requested <> comparison_processed THEN 0 ELSE checks_poll_after END WHERE id = ?",
-      params=[mr.comparison_requested, state, state, state, mr.id],
-    ),
-  )
+  ignore(@store.finish_comparison(tx, mr.comparison_requested, state, mr.id))
 }
 
 ///|
@@ -47,12 +42,7 @@ async fn retry_comparison(
   tx : @database.DbTransaction,
   mr : MergeRequest,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "UPDATE merge_request SET comparison_poll_after = 0 WHERE id = ? AND comparison_requested = ? AND status = 'open'",
-      params=[mr.id, mr.comparison_requested],
-    ),
-  )
+  ignore(@store.retry_comparison(tx, mr.id, mr.comparison_requested))
 }
 
 ///|
@@ -80,12 +70,7 @@ async fn remove_comparison_refs(
   pool.with_client(client => {
     client.with_transaction(tx => {
       for id in ids {
-        ignore(
-          tx.execute(
-            "DELETE FROM merge_comparison_work WHERE merge_request_id = ?",
-            params=[id],
-          ),
-        )
+        ignore(@store.delete_work(tx, id))
       }
     })
   })
@@ -99,21 +84,11 @@ async fn capture_comparisons(
 ) -> Array[ComparisonInput] {
   @repository.recover_comparison_refs_locked(pool, scope)
   let abandoned : Array[Int64] = pool.with_client(client => {
-    client
-    .query_all(
-      "SELECT merge_request_id FROM merge_comparison_work WHERE repository_id = ?",
-      params=[scope.id],
-    )
-    .map(row => row.get_name("merge_request_id"))
+    @store.comparison_work(client, scope.id).map(row => row.merge_request_id)
   })
   remove_comparison_refs(pool, dir, abandoned)
   let requests = pool.with_client(client => {
-    client
-    .query_all(
-      "\{merge_request_select} WHERE m.repository_id = ? AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS BIGINT) AND COALESCE(j.status, '') NOT IN ('pending', 'running') ORDER BY (m.comparison_requested > m.comparison_processed) DESC, m.comparison_poll_after, m.id LIMIT 8",
-      params=[scope.id],
-    )
-    .map(MergeRequest::from_row)
+    @store.due_comparisons(client, scope.id)
   })
   if requests.is_empty() {
     return []
@@ -121,12 +96,7 @@ async fn capture_comparisons(
   pool.with_client(client => {
     client.with_transaction(tx => {
       for mr in requests {
-        ignore(
-          tx.execute(
-            "UPDATE merge_request SET comparison_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = ?",
-            params=[mr.id],
-          ),
-        )
+        ignore(@store.delay_comparison(tx, mr.id))
       }
     })
   })
@@ -154,12 +124,7 @@ async fn capture_comparisons(
     pool.with_client(client => {
       client.with_transaction(tx => {
         for input in pinned {
-          ignore(
-            tx.execute("INSERT INTO merge_comparison_work VALUES (?, ?)", params=[
-              input.mr.id,
-              scope.id,
-            ]),
-          )
+          ignore(@store.insert_work(tx, input.mr.id, scope.id))
         }
       })
     })
@@ -252,12 +217,7 @@ async fn publish_comparisons(
         // A restored branch can reuse the same version. Fence its old runs
         // before publishing either unavailability or recovery from it.
         if state != "current" || mr.comparison_state != "current" {
-          ignore(
-            tx.execute(
-              "UPDATE merge_check SET state = 'error', last_error = 'Branch comparison unavailable. Approve checks again after it is restored.' WHERE merge_request_id = ? AND state IN ('pending', 'awaiting_approval')",
-              params=[mr.id],
-            ),
-          )
+          ignore(@store.fail_checks(tx, mr.id))
           request_run_cancellation(tx, mr.id)
         }
         if revision is Some(revision) {
@@ -344,29 +304,12 @@ pub async fn refresh_next_merge_request(
 ) -> Bool {
   for after = 0L {
     let scopes = pool.with_client(client => {
-      client
-      .query_all(
-        (
-          #|WITH due AS (
-          #|  SELECT m.repository_id FROM merge_request m
-          #|  LEFT JOIN merge_job j ON j.merge_request_id = m.id
-          #|  WHERE m.repository_id > ? AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS BIGINT)
-          #|    AND COALESCE(j.status, '') NOT IN ('pending', 'running')
-          #|  UNION SELECT repository_id FROM merge_comparison_ref_intent WHERE repository_id > ?
-          #|  UNION SELECT repository_id FROM merge_comparison_work WHERE repository_id > ?
-          #|)
-          #|SELECT r.id, r.team_id, r.name, t.name_key AS owner FROM due
-          #|JOIN repository r ON r.id = due.repository_id JOIN team t ON t.id = r.team_id
-          #|WHERE r.ready = 1 ORDER BY r.id LIMIT 16
-        ),
-        params=[after, after, after],
-      )
-      .map(row => {
+      @store.comparison_scopes(client, after).map(row => {
         (
           {
-            id: row.get_name("id"),
-            team_id: row.get_name("team_id"),
-            repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
+            id: row.id,
+            team_id: row.team_id,
+            repo: { owner: row.owner, name: row.name, },
           } : @repository.RepositoryScope)
       })
     })

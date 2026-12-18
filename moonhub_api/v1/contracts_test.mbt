@@ -225,3 +225,15 @@ test "branch checks retain structured names and reject ambiguous selectors" {
     assert_true((decode(item) : @v1.RequiredCheck?) is None)
   }
 }
+
+///|
+test "queue entries expose active states only" {
+  for value in ["queued", "pending", "checking"] {
+    let state = @v1.QueueState::parse(value)
+    assert_eq(ToJson::to_json(state), Json::string(value))
+    assert_eq(decode(Json::string(value)), Some(state))
+  }
+  for value in ["obsolete", "merged", "failed", ""] {
+    assert_true((decode(Json::string(value)) : @v1.QueueState?) is None)
+  }
+}

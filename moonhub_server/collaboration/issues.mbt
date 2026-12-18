@@ -16,11 +16,7 @@ async fn validate_issue_assignee(
   id : @domain.UserId?,
 ) -> Unit {
   guard id is Some(id) else { return }
-  guard tx.query_opt(
-      "SELECT u.id FROM \"user\" AS u JOIN team_member AS tm ON tm.user_id = u.id WHERE tm.team_id = ? AND u.id = ? AND u.status = 'active'",
-      params=[scope.team_id, id],
-    )
-    is Some(_) else {
+  guard @store.eligible_assignee(tx, scope.team_id, id) is Some(_) else {
     raise @domain.BadRequest(
       message="assignee must be an active member of this team",
     )
@@ -66,17 +62,7 @@ async fn can_change_issue_tx(
   author_id : @domain.UserId,
   team_id : Int64,
 ) -> Bool {
-  tx.query_opt(
-    (
-      #|SELECT u.id
-      #|FROM "user" AS u
-      #|LEFT JOIN team_member AS m ON m.team_id = ? AND m.user_id = u.id
-      #|WHERE u.id = ? AND u.status = 'active'
-      #|  AND (u.id = ? OR u.is_site_admin = 1 OR m.role IN ('owner', 'admin'))
-    ),
-    params=[team_id, actor_id, author_id],
-  )
-  is Some(_)
+  @store.issue_access(tx, team_id, actor_id, author_id) is Some(_)
 }
 
 ///|
@@ -95,16 +81,18 @@ pub async fn create_issue(
       authorize_issue_write(tx, scope, actor, delegated_token)
       validate_issue_content(title, description)
       validate_issue_assignee(tx, scope, assignee)
-      let row = tx.query_one(
-        "SELECT COALESCE(MAX(number), 0) + 1 AS number FROM issue WHERE repository_id = ?",
-        params=[scope.id],
+      let row = @store.next_issue(tx, scope.id)
+      let number : IssueNumber = row.number
+      let row = @store.insert_issue(
+        tx,
+        scope.id,
+        number,
+        actor.id,
+        title,
+        description,
+        assignee,
       )
-      let number : IssueNumber = row.get_name("number")
-      let row = tx.query_one(
-        "INSERT INTO issue (repository_id, number, author_id, title, description, assignee_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-        params=[scope.id, number, actor.id, title, description, assignee],
-      )
-      let id : Int64 = row.get_name("id")
+      let id : Int64 = row.id
       @attachments.replace_references(
         tx,
         scope.id,
@@ -112,12 +100,7 @@ pub async fn create_issue(
         Issue(id),
         description,
       )
-      ignore(
-        tx.execute(
-          "INSERT INTO issue_activity (issue_id, actor_id, kind) VALUES (?, ?, 'opened')",
-          params=[id, actor.id],
-        ),
-      )
+      ignore(@store.open_issue(tx, id, actor.id))
       number
     })
   })
@@ -156,12 +139,10 @@ pub async fn mutate_issue(
   pool.with_client(client => {
     client.with_transaction(tx => {
       authorize_issue_write(tx, scope, actor, delegated_token)
-      let query = "\{issue_select} WHERE i.repository_id = ? AND i.number = ?"
-      guard tx.query_opt(query + " FOR UPDATE OF i", params=[scope.id, number])
-        is Some(row) else {
+      guard @store.lock_issue(tx, scope.id, number) is Some(row) else {
         raise @domain.NotFound(message="issue not found")
       }
-      let issue = Issue::from_row(row)
+      let issue = row
       let action = match mutation {
         Comment(_) => "comment"
         Edit(_, _) => "edit"
@@ -175,12 +156,12 @@ pub async fn mutate_issue(
               message="comment must contain 1-20000 characters",
             )
           }
-          let comment_id : Int64 = tx
-            .query_one(
-              "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, 'comment', ?) RETURNING id",
-              params=[issue.id, actor.id, body],
-            )
-            .get_name("id")
+          let comment_id : Int64 = @store.insert_issue_comment(
+            tx,
+            issue.id,
+            actor.id,
+            body,
+          )
           @attachments.replace_references(
             tx,
             scope.id,
@@ -188,10 +169,7 @@ pub async fn mutate_issue(
             IssueComment(comment_id),
             body,
           )
-          let _ = tx.execute(
-            "UPDATE issue SET updated_at = datetime('now') WHERE id = ?",
-            params=[issue.id],
-          )
+          let _ = @store.touch_issue(tx, issue.id)
         }
         Edit(expected, _) | Close(expected) | Reopen(expected) => {
           guard can_change_issue_tx(
@@ -215,9 +193,12 @@ pub async fn mutate_issue(
             let assignee = changes.assignee.apply(issue.assignee_id)
             validate_issue_content(title, description)
             validate_issue_assignee(tx, scope, assignee)
-            let _ = tx.execute(
-              "UPDATE issue SET title = ?, description = ?, assignee_id = ?, edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ?",
-              params=[title, description, assignee, issue.id],
+            let _ = @store.edit_issue(
+              tx,
+              title,
+              description,
+              assignee,
+              issue.id,
             )
             @attachments.replace_references(
               tx,
@@ -227,34 +208,26 @@ pub async fn mutate_issue(
               description,
             )
             if assignee != issue.assignee_id && assignee is Some(_) {
-              let _ = tx.execute(
-                "INSERT INTO issue_activity (issue_id, actor_id, kind) VALUES (?, ?, 'assigned')",
-                params=[issue.id, actor.id],
-              )
+              let _ = @store.record_edit(tx, issue.id, actor.id)
             }
           } else {
             let status = if mutation is Close(_) { "closed" } else { "open" }
-            let _ = tx.execute(
-              "UPDATE issue SET status = ?, closed_at = CASE WHEN ? = 'closed' THEN datetime('now') ELSE NULL END, edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ?",
-              params=[status, status, issue.id],
-            )
+            let _ = @store.set_issue_status(tx, status, issue.id)
           }
-          let _ = tx.execute(
-            "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, ?, ?)",
-            params=[
-              issue.id,
-              actor.id,
-              action,
-              if mutation is Edit(_, _) {
-                "Updated title, description or assignee."
-              } else {
-                ""
-              },
-            ],
+          let _ = @store.record_issue_activity(
+            tx,
+            issue.id,
+            actor.id,
+            action,
+            if mutation is Edit(_, _) {
+              "Updated title, description or assignee."
+            } else {
+              ""
+            },
           )
         }
       }
-      Issue::from_row(tx.query_one(query, params=[scope.id, number]))
+      @store.updated_issue(tx, scope.id, number)
     })
   })
 }

@@ -47,6 +47,8 @@ pub async fn delete_mirror(@database.DbTransaction, Int64) -> Int32
 
 pub async fn delete_repository(@database.DbTransaction, Int64) -> Int32
 
+pub async fn deleted_body(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, Int64) -> String
+
 pub async fn deploy_key(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
 pub async fn details(@database.DbClient, String, String) -> Details?
@@ -188,6 +190,8 @@ pub async fn queue_git_cleanup(@database.DbTransaction, Int64, String, String, S
 pub async fn queue_mirror_cleanup(@database.DbTransaction, String, String, Int64) -> Int32
 
 pub async fn record_audit(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String) -> Unit
+
+pub async fn record_comment_change(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, Int64, Int64, Bool, String) -> Unit
 
 pub async fn recover_mirror_ref(@database.DbClient, String, Int64) -> Int32
 

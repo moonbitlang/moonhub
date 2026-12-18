@@ -19,30 +19,6 @@ pub async fn create_repository(
 }
 
 ///|
-fn policy(options : @v1.MergeQueueOptions) -> @collaboration.MergeQueuePolicy {
-  let defaults = @collaboration.default_merge_queue_policy()
-  {
-    merge_method: options.merge_method.unwrap_or(defaults.merge_method),
-    only_passing: options.only_passing.unwrap_or(defaults.only_passing),
-    build_concurrency: options.build_concurrency
-    .map(n => n.0)
-    .unwrap_or(defaults.build_concurrency),
-    timeout_minutes: options.timeout_minutes
-    .map(n => n.0)
-    .unwrap_or(defaults.timeout_minutes),
-    minimum_batch: options.minimum_batch
-    .map(n => n.0)
-    .unwrap_or(defaults.minimum_batch),
-    maximum_batch: options.maximum_batch
-    .map(n => n.0)
-    .unwrap_or(defaults.maximum_batch),
-    batch_wait_minutes: options.batch_wait_minutes
-    .map(n => n.0)
-    .unwrap_or(defaults.batch_wait_minutes),
-  }
-}
-
-///|
 pub async fn protect_branch(
   pool : @database.Database,
   root : String,
@@ -64,8 +40,11 @@ pub async fn protect_branch(
         Protect({
           approvals: rule.required_approvals.0,
           allow_self_approval: rule.allow_self_approval,
-          checks: rule.required_checks.map(@v1.RequiredCheck::selector),
-          merge_queue: @v1.patch(rule.merge_queue, policy),
+          checks: rule.required_checks,
+          merge_queue: @v1.patch(
+            rule.merge_queue,
+            @v1.MergeQueueOptions::policy,
+          ),
         })
     },
     write_token=token,

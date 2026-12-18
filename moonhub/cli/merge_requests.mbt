@@ -693,7 +693,7 @@ async fn run_mr(
       if !json {
         for item in queue.items {
           println(
-            "\{item.id.0}\t!\{item.number.0}\t\{terminal_text(item.state)}\t\{terminal_text(item.title)}\t\{terminal_text(item.candidate_sha)}",
+            "\{item.id.0}\t!\{item.number.0}\t\{item.state.to_string()}\t\{terminal_text(item.title)}\t\{terminal_text(item.candidate_sha)}",
           )
         }
         return 0

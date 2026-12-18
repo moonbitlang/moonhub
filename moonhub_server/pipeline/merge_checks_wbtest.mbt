@@ -106,7 +106,9 @@ async fn with_merge_check_fixture(
         "master",
         Protect({
           approvals: 0L,
-          checks: [".github/workflows/build.yml"],
+          checks: [
+            @collaboration.parse_required_check(".github/workflows/build.yml"),
+          ],
           allow_self_approval: false,
           merge_queue: Clear,
         }),
@@ -371,7 +373,9 @@ async test "retargeting cancels old execution and rebuilds required checks with 
       "release",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/build.yml"],
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/build.yml"),
+        ],
         allow_self_approval: false,
         merge_queue: Clear,
       }),
@@ -464,7 +468,9 @@ async test "retargeting selects the new target required workflows and reports mi
       "release",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/release.yml"],
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/release.yml"),
+        ],
         allow_self_approval: false,
         merge_queue: Clear,
       }),
@@ -1458,7 +1464,9 @@ async test "MR draft close and policy changes fence queued checks immediately" {
       "master",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/other.yml"],
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/other.yml"),
+        ],
         allow_self_approval: false,
         merge_queue: Clear,
       }),
@@ -1592,7 +1600,9 @@ async test "MR required workflows fail closed when config is absent and manager 
       "master",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/missing.yml"],
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/missing.yml"),
+        ],
         allow_self_approval: false,
         merge_queue: Clear,
       }),
@@ -1797,7 +1807,9 @@ async test "oversized workflow records a preparation error without starving requ
       "master",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/build.yml"],
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/build.yml"),
+        ],
         allow_self_approval: false,
         merge_queue: Clear,
       }),

@@ -37,31 +37,22 @@ async fn require_discussion_access(
 }
 
 ///|
-fn MergeActivity::from_discussion_row(
-  row : @database.DbRow,
-) -> MergeActivity raise {
+fn MergeActivity::from_activity(row : @store.Activity) -> MergeActivity {
   {
-    id: row.get_name("id"),
-    actor_id: row.get_name("actor_id"),
-    actor: row.get_name("actor"),
-    kind: row.get_name("kind"),
-    body: if (row.get_name("kind") : String) == "comment_deleted" {
+    id: row.id,
+    actor_id: row.actor_id,
+    actor: row.actor,
+    kind: row.kind,
+    body: if (row.kind : String) == "comment_deleted" {
       ""
     } else {
-      row.get_name("body")
+      row.body
     },
-    created_at: row.get_name("created_at"),
-    version: row.get_name("version"),
-    discussion_id: row.get_name("discussion_id"),
+    created_at: row.created_at,
+    version: row.version,
+    discussion_id: row.discussion_id,
   }
 }
-
-///|
-let discussion_select : String =
-  #|SELECT d.*, COALESCE(u.display_name, '') AS state_actor,
-  #|COALESCE(d.state_changed_at, '') AS changed_at,
-  #|(SELECT COUNT(*) FROM merge_activity a WHERE a.discussion_id = d.id AND a.id <> d.id AND a.kind IN ('comment', 'comment_deleted')) AS reply_count
-  #|FROM merge_discussion d LEFT JOIN "user" u ON u.id = d.state_actor_id
 
 ///|
 async fn load_merge_discussions(
@@ -92,35 +83,26 @@ async fn load_merge_discussions(
   )
   pool.with_client(client => {
     let rows = if selected is Some(id) {
-      client.query_all(
-        "\{discussion_select} WHERE d.merge_request_id = ? AND d.id = ?",
-        params=[mr.id, id],
-      )
+      @store.one_discussion(client, mr.id, id)
     } else if timeline_roots is Some(ids) {
       if ids.is_empty() {
         return []
       }
-      let list = ids.map(id => id.to_string()).join(",")
-      client.query_all(
-        "\{discussion_select} WHERE d.merge_request_id = ? AND d.id IN (\{list})",
-        params=[mr.id],
-      )
+
+      @store.selected_discussions(client, mr.id, ids)
     } else {
-      client.query_all(
-        "\{discussion_select} WHERE d.merge_request_id = ? AND (? = 'all' OR d.resolved = ?) AND (CAST(? AS BIGINT) = 0 OR (d.version = ? AND json_extract(d.anchor, '$.base_sha') = ? AND json_extract(d.anchor, '$.head_sha') = ? AND json_extract(d.anchor, '$.commit_sha') = ?)) ORDER BY d.id DESC LIMIT 51 OFFSET ?",
-        params=[
-          mr.id,
-          filter,
-          filter == "resolved",
-          anchor_version,
-          anchor_version,
-          comparison.map(c => c.base_sha).unwrap_or(""),
-          comparison.map(c => c.head_sha).unwrap_or(""),
-          comparison
-          .map(c => c.commit.map(commit => commit.hash).unwrap_or(""))
-          .unwrap_or(""),
-          (page - 1L) * 50L,
-        ],
+      @store.list_discussions(
+        client,
+        mr.id,
+        filter,
+        filter == "resolved",
+        anchor_version,
+        comparison.map(c => c.base_sha).unwrap_or(""),
+        comparison.map(c => c.head_sha).unwrap_or(""),
+        comparison
+        .map(c => c.commit.map(commit => commit.hash).unwrap_or(""))
+        .unwrap_or(""),
+        (page - 1L) * 50L,
       )
     }
     if rows.is_empty() {
@@ -129,54 +111,43 @@ async fn load_merge_discussions(
       }
       return []
     }
-    let ids = rows
-      .map(row => (row.get_name("id") : Int64).to_string())
-      .join(",")
-    let roots = client.query_all(
-      "SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.id IN (\{ids})",
-    )
+    let ids = rows.map(row => row.id)
+    let roots = @store.roots(client, ids)
     let root_map : Map[Int64, MergeActivity] = Map([])
     for row in roots {
-      let root = MergeActivity::from_discussion_row(row)
+      let root = MergeActivity::from_activity(row)
       root_map[root.id] = root
     }
     // Overview batches three recent replies per thread; detail pages fifty replies.
     let replies = if selected is Some(id) {
-      client.query_all(
-        "SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.discussion_id = ? AND a.id <> ? AND a.kind IN ('comment', 'comment_deleted') ORDER BY a.id LIMIT 50 OFFSET ?",
-        params=[id, id, (page - 1L) * 50L],
-      )
+      @store.replies(client, id, (page - 1L) * 50L)
     } else {
-      client.query_all(
-        "WITH ranked AS (SELECT a.*, ROW_NUMBER() OVER (PARTITION BY a.discussion_id ORDER BY a.id DESC) AS position FROM merge_activity a WHERE a.discussion_id IN (\{ids}) AND a.id <> a.discussion_id AND a.kind IN ('comment', 'comment_deleted')) SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM ranked a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.position <= 3 ORDER BY a.id",
-      )
+      @store.recent_replies(client, ids)
     }
     let reply_map : Map[Int64, Array[MergeActivity]] = Map([])
     for row in replies {
-      let reply = MergeActivity::from_discussion_row(row)
+      let reply = MergeActivity::from_activity(row)
       reply_map.get_or_init(reply.discussion_id.unwrap(), () => []).push(reply)
     }
     rows.map(row => {
-      let id : Int64 = row.get_name("id")
+      let id : Int64 = row.id
       {
         id,
-        version: row.get_name("version"),
-        resolved: row.get_name("resolved"),
-        state_version: row.get_name("state_version"),
-        state_actor: row.get_name("state_actor"),
-        state_changed_at: row.get_name("changed_at"),
+        version: row.version,
+        resolved: row.resolved,
+        state_version: row.state_version,
+        state_actor: row.state_actor,
+        state_changed_at: row.changed_at,
         can_resolve: contributor &&
         (
           manager ||
           actor.id == mr.author_id ||
-          Some(actor.id) == (row.get_name("author_id") : @domain.UserId?)
+          Some(actor.id) == (row.author_id : @domain.UserId?)
         ),
         root: root_map.get(id).unwrap(),
         replies: reply_map.get(id).unwrap_or([]),
-        reply_count: row.get_name("reply_count"),
-        anchor: (row.get_name("anchor") : String?).map(value => {
-          @json.from_json(@json.parse(value))
-        }),
+        reply_count: row.reply_count,
+        anchor: row.anchor,
       }
     })
   })
@@ -237,14 +208,7 @@ pub async fn merge_conversation_count(
 ) -> Int64 {
   // Match String::trim's Unicode White_Space set for stored review bodies.
   let whitespace = "\t\n\u{B}\u{C}\r \u{85}\u{A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}"
-  pool.with_client(client => {
-    client
-    .query_one(
-      "SELECT COUNT(*) AS count FROM merge_activity WHERE merge_request_id = ? AND (kind = 'comment' OR (kind IN ('approved', 'changes_requested', 'withdrawn') AND trim(body, ?) <> ''))",
-      params=[mr.id, whitespace],
-    )
-    .get_name("count")
-  })
+  pool.with_client(client => @store.count_comments(client, mr.id, whitespace))
 }
 
 ///|
@@ -260,31 +224,17 @@ pub async fn merge_conversation(
 ) -> Array[(MergeActivity, MergeDiscussion?)] {
   require_discussion_access(pool, scope, actor, mr, false)
   // Replies live inside their root. Opened is represented by the opening card.
-  let sql =
-    #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
-    #|FROM merge_activity a LEFT JOIN "user" u ON u.id = a.actor_id
-    #|LEFT JOIN merge_discussion d ON d.id = a.id
-    #|WHERE a.merge_request_id = ? AND a.kind <> 'opened'
-    #|AND (a.discussion_id IS NULL OR a.discussion_id = a.id)
-    #|AND (CAST(? AS BIGINT) = 0 OR a.id < ?)
-    #|AND (CAST(? AS BIGINT) = 0 OR a.id <= ?)
-    #|AND (? = 'all' OR d.resolved = ? OR a.id = ?)
-    #|ORDER BY a.id DESC LIMIT 51
   let cursor = before.unwrap_or(0L)
   let target = selected.unwrap_or(0L)
   let entries = pool.with_client(client => {
-    client
-    .query_all(sql, params=[
+    @store.conversation(
+      client,
       mr.id,
       cursor,
-      cursor,
-      target,
       target,
       filter,
       filter == "resolved",
-      target,
-    ])
-    .map(MergeActivity::from_discussion_row)
+    ).map(MergeActivity::from_activity)
   })
   let roots = entries.filter_map(item => {
     item.discussion_id.filter(id => id == item.id && Some(id) != selected)
@@ -319,14 +269,7 @@ pub async fn unresolved_merge_discussions(
   mr : MergeRequest,
 ) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, false)
-  pool.with_client(client => {
-    client
-    .query_one(
-      "SELECT COUNT(*) AS count FROM merge_discussion WHERE merge_request_id = ? AND resolved = 0",
-      params=[mr.id],
-    )
-    .get_name("count")
-  })
+  pool.with_client(client => @store.count_unresolved(client, mr.id))
 }
 
 ///|
@@ -346,20 +289,19 @@ pub async fn reply_merge_discussion(
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let row = tx.query_opt(
-        "SELECT version FROM merge_discussion WHERE id = ? AND merge_request_id = ?",
-        params=[id, mr.id],
-      )
+      let row = @store.discussion_version(tx, id, mr.id)
       guard row is Some(row) else {
         raise @domain.NotFound(message="discussion not found")
       }
-      let version : Int64 = row.get_name("version")
-      let comment_id : Int64 = tx
-        .query_one(
-          "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version, discussion_id) VALUES (?, ?, 'comment', ?, ?, ?) RETURNING id",
-          params=[mr.id, actor.id, body, version, id],
-        )
-        .get_name("id")
+      let version : Int64 = row.version
+      let comment_id : Int64 = @store.insert_reply(
+        tx,
+        mr.id,
+        actor.id,
+        body,
+        version,
+        id,
+      )
       @attachments.replace_references(
         tx,
         scope.id,
@@ -403,35 +345,26 @@ pub async fn set_merge_discussion_resolved(
         raise @domain.NotFound(message="merge request not found")
       }
       let manager = @identity.can_manage_team_tx(tx, actor, current.team_id)
-      let row = tx.query_opt(
-        "SELECT author_id, resolved, state_version FROM merge_discussion WHERE id = ? AND merge_request_id = ? FOR UPDATE",
-        params=[id, mr.id],
-      )
+      let row = @store.discussion_state(tx, id, mr.id)
       guard row is Some(row) else {
         raise @domain.NotFound(message="discussion not found")
       }
       guard manager ||
         actor.id == mr.author_id ||
-        Some(actor.id) == (row.get_name("author_id") : @domain.UserId?) else {
+        Some(actor.id) == (row.author_id : @domain.UserId?) else {
         raise @domain.Forbidden(
           message="only the discussion author, MR author or a team administrator may resolve or reopen this discussion",
         )
       }
-      guard (row.get_name("state_version") : @ids.DiscussionStateVersion) ==
-        state_version else {
+      guard (row.state_version : @ids.DiscussionStateVersion) == state_version else {
         raise @domain.StaleVersion(
           message="discussion state changed; reload before saving",
         )
       }
-      if (row.get_name("resolved") : Bool) == resolved {
+      if (row.resolved : Bool) == resolved {
         return
       }
-      ignore(
-        tx.execute(
-          "UPDATE merge_discussion SET resolved = ?, state_version = state_version + 1, state_actor_id = ?, state_changed_at = datetime('now') WHERE id = ? AND merge_request_id = ? AND state_version = ?",
-          params=[resolved, actor.id, id, mr.id, state_version],
-        ),
-      )
+      ignore(@store.resolve(tx, resolved, actor.id, id, mr.id, state_version))
     })
   })
 }
@@ -449,14 +382,11 @@ pub async fn merge_discussion_comment_page(
 ) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, false)
   pool.with_client(client => {
-    let row = client.query_opt(
-      "SELECT c.id, (SELECT COUNT(*) FROM merge_activity a WHERE a.discussion_id = c.discussion_id AND a.id <> a.discussion_id AND a.id < c.id AND a.kind IN ('comment', 'comment_deleted')) AS preceding FROM merge_activity c JOIN merge_discussion d ON d.id = c.discussion_id WHERE d.id = ? AND d.merge_request_id = ? AND c.merge_request_id = d.merge_request_id AND c.id = ? AND (c.id = d.id OR c.kind IN ('comment', 'comment_deleted'))",
-      params=[discussion, mr.id, comment],
-    )
+    let row = @store.comment_position(client, discussion, mr.id, comment)
     guard row is Some(row) else {
       raise @domain.NotFound(message="discussion comment not found")
     }
-    (row.get_name("preceding") : Int64) / 50L + 1L
+    (row.preceding : Int64) / 50L + 1L
   })
 }
 
@@ -541,18 +471,8 @@ pub async fn create_prepared_merge_discussion(
   // Root trigger, anchor and notifications commit atomically.
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let id : Int64 = tx
-        .query_one(
-          "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'comment', ?, ?) RETURNING id",
-          params=[mr.id, actor.id, body, version],
-        )
-        .get_name("id")
-      ignore(
-        tx.execute(
-          "UPDATE merge_discussion SET anchor = ? WHERE id = ? AND merge_request_id = ?",
-          params=[Json(anchor).stringify(), id, mr.id],
-        ),
-      )
+      let id : Int64 = @store.insert_root(tx, mr.id, actor.id, body, version)
+      ignore(@store.anchor(tx, anchor, id, mr.id))
       @attachments.replace_references(
         tx,
         scope.id,

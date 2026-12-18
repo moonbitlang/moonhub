@@ -27,37 +27,23 @@ pub async fn inbox_groups(
     inbox_items(pool, actor, filter, page)
   } else {
     pool.with_client(client => {
-      client
-      .query_all(
-        "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS position FROM collaboration_notification_visible WHERE user_id = ? AND (? = 'all' OR read_at IS NULL)) SELECT *, issue_id IS NOT NULL AS is_issue, read_at IS NOT NULL AS is_read FROM ranked WHERE position = 1 ORDER BY id DESC LIMIT 51 OFFSET ?",
-        params=[actor.id, filter, (page - 1L) * 50L],
+      @store.group_inbox(client, actor.id, filter, (page - 1L) * 50L).map(
+        InboxItem::from_record,
       )
-      .map(InboxItem::from_row)
     })
   }
   if items.is_empty() {
     return []
   }
-  let ids = items.map(item => item.thread_id.to_string()).join(",")
+  let ids = items.map(item => item.thread_id)
   pool.with_client(client => {
     let metadata : Map[Int64, (String, Int64)] = Map([])
-    for
-      row in client.query_all(
-        "SELECT t.id, COALESCE(i.status, m.status) AS status, (SELECT COUNT(*) FROM collaboration_notification_visible v WHERE v.thread_id = t.id AND v.user_id = ? AND v.read_at IS NULL) AS unread FROM collaboration_thread t LEFT JOIN issue i ON i.id = t.issue_id LEFT JOIN merge_request m ON m.id = t.merge_request_id WHERE t.id IN (\{ids})",
-        params=[actor.id],
-      ) {
-      metadata.set(
-        row.get_name("id"),
-        (row.get_name("status"), row.get_name("unread")),
-      )
+    for row in @store.thread_status(client, actor.id, ids) {
+      metadata.set(row.id, (row.status, row.unread))
     }
     let history : Map[Int64, Array[InboxItem]] = Map([])
-    for
-      row in client.query_all(
-        "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS position FROM collaboration_notification_visible WHERE user_id = ? AND thread_id IN (\{ids})) SELECT *, issue_id IS NOT NULL AS is_issue, read_at IS NOT NULL AS is_read FROM ranked WHERE position <= 10 ORDER BY id DESC",
-        params=[actor.id],
-      ) {
-      let item = InboxItem::from_row(row)
+    for row in @store.thread_history(client, actor.id, ids) {
+      let item = InboxItem::from_record(row)
       let events = history.get_or_init(item.thread_id, () => [])
       events.push(item)
     }
@@ -81,18 +67,9 @@ pub async fn mark_thread_notifications_read(
   through : Int64,
 ) -> Unit {
   pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT id FROM collaboration_notification_visible WHERE thread_id = ? AND user_id = ? LIMIT 1",
-        params=[thread, actor.id],
-      )
-      is Some(_) else {
+    guard @store.find_notification(client, thread, actor.id) is Some(_) else {
       raise @domain.NotFound(message="notification thread not found")
     }
-    ignore(
-      client.execute(
-        "UPDATE collaboration_notification SET read_at = COALESCE(read_at, datetime('now')) WHERE user_id = ? AND id <= ? AND id IN (SELECT id FROM collaboration_notification_visible WHERE thread_id = ? AND user_id = ?)",
-        params=[actor.id, through, thread, actor.id],
-      ),
-    )
+    ignore(@store.read_thread(client, actor.id, through, thread))
   })
 }

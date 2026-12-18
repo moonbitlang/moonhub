@@ -1,0 +1,10 @@
+import {
+  "hackwaly/moonhub_server/gitops/model",
+  "moonbitlang/core/json",
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_domain" @domain,
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+supported_targets = "native"

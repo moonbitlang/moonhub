@@ -302,7 +302,7 @@ fn render_merge_box(
   let queue_url = @web_ui.repo_link(repo) +
     "/merge-queue?branch=" +
     @web_context.url_escape_path(mr.target)
-  let entry = queue_items.iter().find_first(item => item.number == mr.number)
+  let entry = queue_items.iter().find_first(item => item.number.0 == mr.number)
   let version = revision.map(value => value.version).unwrap_or(0L)
   let historical = version != mr.version
   let checks_query = if version > 0L {

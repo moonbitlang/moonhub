@@ -834,7 +834,9 @@ async test "MCP merge requests preserve version guards discussions and execution
       "master",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/build.yml"],
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/build.yml"),
+        ],
         allow_self_approval: false,
         merge_queue: Clear,
       }),

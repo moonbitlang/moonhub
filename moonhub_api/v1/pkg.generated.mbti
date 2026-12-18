@@ -747,8 +747,9 @@ pub(all) struct MergeQueueOptions {
   batch_wait_minutes : QueueNumber?
   only_passing : Bool?
 }
+pub fn MergeQueueOptions::policy(Self) -> MergeQueuePolicy
 
-#derive(@json.FromJson, @json.ToJson)
+#derive(Eq, @json.FromJson, @json.ToJson)
 pub(all) struct MergeQueuePolicy {
   merge_method : String
   build_concurrency : Count
@@ -758,6 +759,8 @@ pub(all) struct MergeQueuePolicy {
   batch_wait_minutes : Count
   only_passing : Bool
 }
+pub fn MergeQueuePolicy::default() -> Self
+pub fn MergeQueuePolicy::valid(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MergeReadiness {
@@ -916,14 +919,25 @@ pub(all) struct QueueItem {
   id : @ids.Id[@ids.ResourceTag]
   number : @ids.Id[@ids.ResourceNumberTag]
   title : String
-  state : String
+  state : QueueState
   candidate_sha : String
-  run_numbers : Array[@ids.Id[@ids.ResourceNumberTag]]
+  run_numbers : Array[@ids.Id[@ids.RunNumberTag]]
 }
 
 pub struct QueueNumber(Int64)
 pub impl @json.FromJson for QueueNumber
 pub impl @json.ToJson for QueueNumber
+
+#derive(Eq, @debug.Debug)
+pub(all) enum QueueState {
+  Queued
+  Pending
+  Checking
+}
+pub fn QueueState::parse(String) -> Self raise Failure
+pub fn QueueState::to_string(Self) -> String
+pub impl @json.FromJson for QueueState
+pub impl @json.ToJson for QueueState
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Release {
@@ -1043,6 +1057,7 @@ pub(all) enum RequiredCheck {
   Job(String, String)
   Check(String, String)
 }
+pub fn RequiredCheck::parts(Self) -> (String, String, String)
 pub fn RequiredCheck::selector(Self) -> String
 pub impl @json.FromJson for RequiredCheck
 pub impl @json.ToJson for RequiredCheck

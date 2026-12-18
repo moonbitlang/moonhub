@@ -35,14 +35,17 @@ async test "named merge results ignore optional failures but block missing ambig
           "master",
           Protect({
             approvals: 0L,
-            checks: [selector],
+            checks: [@collaboration.parse_required_check(selector)],
             allow_self_approval: false,
             merge_queue: Clear,
           }),
         )
-        assert_eq(@collaboration.required_merge_checks(pool, scope, "master"), [
-          selector,
-        ])
+        assert_eq(
+          @collaboration.required_merge_checks(pool, scope, "master").map(check => {
+            check.selector()
+          }),
+          [selector],
+        )
         @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
         poll_merge_checks(pool, root)
         let c = merge_check_provider(pool)

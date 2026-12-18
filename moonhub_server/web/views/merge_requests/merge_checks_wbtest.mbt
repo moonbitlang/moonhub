@@ -158,9 +158,12 @@ async test "MR workflow settings and execution approval require current authoriz
       ).0.code,
       303,
     )
-    assert_eq(@collaboration.required_merge_checks(pool, scope, "master"), [
-      ".github/workflows/build.yml::check::coverage",
-    ])
+    assert_eq(
+      @collaboration.required_merge_checks(pool, scope, "master").map(check => {
+        check.selector()
+      }),
+      [".github/workflows/build.yml::check::coverage"],
+    )
     let rules = @collaboration.branch_rules(pool, scope)
     assert_eq(rules.length(), 1)
     assert_true(rules[0].allow_self_approval)
@@ -181,9 +184,12 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_true(rule_form.contains("required checks must be unique YAML paths"))
     assert_true(rule_form.contains("ci/build.yml</textarea>"))
     assert_true(rule_form.contains("<details class=\"mr-edit\" open=\"\">"))
-    assert_eq(@collaboration.required_merge_checks(pool, scope, "master"), [
-      ".github/workflows/build.yml::check::coverage",
-    ])
+    assert_eq(
+      @collaboration.required_merge_checks(pool, scope, "master").map(check => {
+        check.selector()
+      }),
+      [".github/workflows/build.yml::check::coverage"],
+    )
     let (_, create_page) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo/merge-requests/new", bob,
     )
@@ -477,9 +483,12 @@ async test "MR workflow settings and execution approval require current authoriz
       ).0.code,
       400,
     )
-    assert_eq(@collaboration.required_merge_checks(pool, scope, "master"), [
-      ".github/workflows/build.yml::check::coverage",
-    ])
+    assert_eq(
+      @collaboration.required_merge_checks(pool, scope, "master").map(check => {
+        check.selector()
+      }),
+      [".github/workflows/build.yml::check::coverage"],
+    )
   })
 }
 
@@ -551,7 +560,9 @@ async test "Conversation retains preparation failures without runs and checks ac
       "master",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/missing.yml"],
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/missing.yml"),
+        ],
         allow_self_approval: false,
         merge_queue: Clear,
       }),

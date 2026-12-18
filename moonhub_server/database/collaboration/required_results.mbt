@@ -1,0 +1,105 @@
+///|
+pub async fn required_results(
+  tx : @database.DbReadSnapshot,
+  repository : @domain.RepositoryId,
+  branch : String,
+) -> Array[@v1.RequiredCheck] {
+  tx
+  .query_all(
+    "SELECT workflow_path, '' AS kind, '' AS name FROM branch_required_check WHERE repository_id=? AND branch=? AND whole_workflow=1 UNION ALL SELECT workflow_path, kind, name FROM branch_required_result WHERE repository_id=? AND branch=? ORDER BY workflow_path,kind,name",
+    params=[repository, branch, repository, branch],
+  )
+  .map(decode_requirement)
+}
+
+///|
+pub struct ResultEntry {
+  job_id : @ids.JobId
+  job_key : String
+  name : String?
+  status : String
+  conclusion : String
+  finished_at_ms : Int64?
+}
+
+///|
+fn decode_resultentry(row : @database.DbRow) -> ResultEntry raise {
+  {
+    job_id: row.get_name("job_id"),
+    job_key: row.get_name("job_key"),
+    name: row.get_name("name"),
+    status: row.get_name("status"),
+    conclusion: row.get_name("conclusion"),
+    finished_at_ms: row.get_name("finished_at_ms"),
+  }
+}
+
+///|
+pub async fn jobs(
+  client : @database.DbClient,
+  run_id : @ids.RunId,
+) -> Array[ResultEntry] {
+  client
+  .query_all(
+    "SELECT j.id AS job_id, j.job_key, json_extract(COALESCE(d.definition_json,(SELECT value FROM json_each(r.definition_json,'$.jobs') WHERE json_extract(value,'$.id')=j.job_key)),'$.name') AS name, j.status, COALESCE(j.conclusion,'') AS conclusion, COALESCE((SELECT MAX(a.finished_at_ms) FROM pipeline_job_attempt a WHERE a.job_id = j.id), r.finished_at_ms) AS finished_at_ms FROM pipeline_job j JOIN pipeline_current_run r ON r.id=j.run_id LEFT JOIN pipeline_job_definition d ON d.job_id=j.id WHERE j.run_id=? ORDER BY j.ordinal,j.id",
+    params=[run_id],
+  )
+  .map(decode_resultentry)
+}
+
+///|
+pub async fn check_runs(
+  client : @database.DbClient,
+  repository : @domain.RepositoryId,
+  run_id : @ids.RunId,
+  candidate : String,
+) -> Array[ResultEntry] {
+  client
+  .query_all(
+    "SELECT a.job_id, '' AS job_key, k.name, CASE WHEN a.status='completed' AND a.conclusion IN ('cancelled','lost','timed_out') THEN a.conclusion WHEN a.status<>'completed' AND k.status='completed' THEN 'pending' ELSE k.status END AS status, k.conclusion, a.finished_at_ms FROM pipeline_check_run k JOIN pipeline_job_attempt a ON a.id=k.attempt_id WHERE k.repository_id=? AND k.run_id=? AND k.head_sha=? AND a.number=(SELECT MAX(n.number) FROM pipeline_job_attempt n WHERE n.job_id=a.job_id) ORDER BY k.id",
+    params=[repository, run_id, candidate],
+  )
+  .map(decode_resultentry)
+}
+
+///|
+pub async fn named_results(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  target : String,
+) -> Array[@v1.RequiredCheck] {
+  client
+  .query_all(
+    "SELECT * FROM branch_required_result WHERE repository_id=? AND branch=? ORDER BY workflow_path,kind,name",
+    params=[repository_id, target],
+  )
+  .map(decode_requirement)
+}
+
+///|
+pub async fn current_run(
+  client : @database.DbClient,
+  merge_id : Int64,
+  path : String,
+) -> Run? {
+  client
+  .query_opt(
+    "SELECT r.id,r.commit_sha,c.state,c.conclusion, NULL AS finished_at_ms FROM merge_check c JOIN merge_request m ON m.id=c.merge_request_id LEFT JOIN pipeline_current_run r ON r.merge_check_id=c.id AND r.number=c.run_number AND r.repository_id=m.repository_id WHERE m.id=? AND c.version=m.current_version AND c.generation=m.check_generation AND c.workflow_path=?",
+    params=[merge_id, path],
+  )
+  .map(decode_run)
+}
+
+///|
+pub async fn enabled(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  target : String,
+) -> Unit? {
+  client
+  .query_opt(
+    "SELECT 1 AS enabled FROM branch_rule WHERE repository_id = ? AND branch = ? AND merge_queue = 1",
+    params=[repository_id, target],
+  )
+  .map(_ => ())
+}

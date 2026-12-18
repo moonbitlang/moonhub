@@ -35,10 +35,10 @@ async fn wait_for_tool(
           )
           match readiness {
             Ready => "ready"
-            Waiting(_, _) => "waiting"
-            Blocked("stale_version", message) =>
+            Waiting(..) => "waiting"
+            Blocked(code="stale_version", message~) =>
               raise @domain.StaleVersion(message~)
-            Blocked(_, _) => "blocked"
+            Blocked(..) => "blocked"
           }
         }
         Run(id) => {
