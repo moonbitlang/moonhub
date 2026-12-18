@@ -394,13 +394,15 @@ test('one approved job publishes tested images, verifies deployment and publishe
   assert.match(releaseWorkflow, /needs: candidate[\s\S]*update-runners: \$\{\{ needs\.candidate\.outputs\.update-runners == 'true' \}\}/);
   assert.match(releaseWorkflow, /AWS_RUNNER_IMAGE_ROLE_ARN[\s\S]*needs\.candidate\.outputs\.update-runners == 'true'/);
   assert.match(releaseWorkflow, /environment: production[\s\S]*artifact-ids: \$\{\{ needs\.checks\.outputs\.windows-artifact \}\}[\s\S]*windows-vm-runner\.zip[\s\S]*release-images\.tar\.gz[\s\S]*runner_release\.py build[\s\S]*RUNNER_MANIFEST_SHA:[\s\S]*github-deploy\.cjs/);
+  assert.match(releaseWorkflow, /name: Require verified production health[\s\S]*test "\$DEPLOYED" = true[\s\S]*role-session-name: moonhub-runner-cleanup-[\s\S]*name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.deployed == 'true'[\s\S]*runner_release\.py cleanup/);
+  assert.match(releaseWorkflow, /name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.deployed == 'true'[\s\S]*continue-on-error: true[\s\S]*runner_release\.py cleanup[\s\S]*name: Report runner cleanup failure/);
   assert.match(ci, /name: tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}[\s\S]*?windows-vm-runner\.zip[\s\S]*windows-vm-runner\.sha256/);
   assert.match(ci, /windows-runner-bundle:[\s\S]*if: inputs\.update-runners[\s\S]*tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}/);
   assert.match(ci, /inputs\.update-runners && \(github\.event_name != 'pull_request'/);
   assert.equal((releaseWorkflow.match(/^    environment:/gm) || []).length, 1);
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*REFRESH_RUNNER_IMAGES:[\s\S]*run: node scripts\/github-release\.cjs begin/);
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*run: node scripts\/github-release\.cjs finish/);
-  assert.doesNotMatch(releaseWorkflow + ci, /compare\/|branches\/development|continue-on-error/);
+  assert.doesNotMatch(releaseWorkflow + ci, /compare\/|branches\/development/);
   assert.doesNotMatch(ci + development, /secrets\.(MOONCAKES_CREDENTIALS|RELEASE_APP_PRIVATE_KEY)|id-token: write/);
   assert.match(ci, /workflow_call:[\s\S]*jobs\.docker-ssh\.outputs\.image-artifact/);
   assert.match(ci, /Validate the tested Ubuntu runner bundles[\s\S]*package-linux-runner-release\.sh[\s\S]*Package tested release images[\s\S]*docker save[\s\S]*actions\/upload-artifact@[\s\S]*if-no-files-found: error/);
