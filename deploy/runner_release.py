@@ -340,14 +340,14 @@ def clean_runner_resources(bucket, pools, manifest, account, region):
                     rf'arn:aws:imagebuilder:{re.escape(region)}:{account}:image/{re.escape(resource)}/1\.0\.0/[1-9][0-9]*',
                     build_arn):
                 continue
-            aws('imagebuilder', 'delete-image', '--image-build-version-arn', build_arn,
-                missing=('ResourceNotFoundException',))
-            deleted_builds.add(build_arn)
             for ami_id in output_ids:
                 if ami_id in cutoff_images:
                     deregister_runner_ami(next(image for image in managed_images if image['ImageId'] == ami_id),
                                           deletable_snapshots)
             deleted_amis.update(output_ids & cutoff_images)
+            aws('imagebuilder', 'delete-image', '--image-build-version-arn', build_arn,
+                missing=('ResourceNotFoundException',))
+            deleted_builds.add(build_arn)
 
     for resource in resources:
         remaining = aws('imagebuilder', 'list-image-build-versions', '--image-version-arn',
