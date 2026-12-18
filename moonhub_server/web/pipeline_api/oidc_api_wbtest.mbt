@@ -37,7 +37,7 @@ async test "OIDC HTTP discovery keys and scoped token exchange enforce execution
       )
       let id = @protocol.parse_decimal(a.attempt_id).unwrap()
       let path = "/attempts/" + a.attempt_id + "/oidc-runtime"
-      let request : @protocol.OidcRuntimeRequest = {
+      let request : @protocol.ExecutionRequest = {
         version: 1,
         execution_id: "e".repeat(32),
       }

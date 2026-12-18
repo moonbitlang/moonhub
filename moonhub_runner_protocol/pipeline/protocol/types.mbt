@@ -163,7 +163,7 @@ pub(all) struct VersionRequest {
 
 ///|
 #derive(ToJson, FromJson)
-pub(all) struct StartRequest {
+pub(all) struct ExecutionRequest {
   version : Int32
   execution_id : String
 }
@@ -254,13 +254,13 @@ pub(all) struct JobPlan {
   dispatch_inputs : Map[String, Json]
   event : Map[String, Json]
   outputs : Map[String, String]
-  needs : Map[String, Json]
-  context : Map[String, String]
+  needs : Map[String, JobNeed]
+  context : ExecutionContext
   contents_read : Bool
   id_token_write : Bool
   api_permissions : Int32
   matrix : Map[String, Json]
-  strategy : Map[String, Json]
+  strategy : MatrixStrategy
   id : String
   name : String
   runs_on : Array[String]
@@ -497,11 +497,10 @@ pub impl @json.FromJson for CompleteRequest with fn from_json(json, path) {
 }
 
 ///|
-#derive(ToJson, FromJson)
-pub(all) struct OidcRuntimeRequest {
-  version : Int32
-  execution_id : String
-}
+pub type StartRequest = ExecutionRequest
+
+///|
+pub type OidcRuntimeRequest = ExecutionRequest
 
 ///|
 #derive(ToJson, FromJson)
@@ -561,10 +560,7 @@ pub(all) struct WorkerIsolationRequest {
 }
 
 ///|
-#derive(ToJson, FromJson)
-pub(all) struct VersionResponse {
-  version : Int32
-}
+pub type VersionResponse = VersionRequest
 
 ///|
 #derive(ToJson, FromJson)

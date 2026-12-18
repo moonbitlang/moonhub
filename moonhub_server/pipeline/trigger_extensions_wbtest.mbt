@@ -57,7 +57,7 @@ async test "tag pushes peel annotated tags preserve event refs and isolate cache
     )
     let c = merge_check_provider(pool)
     let (a, _) = claim_dag_attempt(c, provider_secret)
-    assert_eq(a.job.context.get("ref"), Some("refs/tags/v1"))
+    assert_eq(a.job.context.reference, Some("refs/tags/v1"))
   })
 }
 

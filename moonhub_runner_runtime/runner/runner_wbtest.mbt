@@ -43,12 +43,12 @@ fn test_assignment(steps : Array[@protocol.StepPlan]) -> @protocol.Assignment {
       event: Map([]),
       outputs: Map([]),
       needs: Map([]),
-      context: Map([]),
+      context: Default::default(),
       contents_read: true,
       id_token_write: false,
       api_permissions: 0,
       matrix: Map([]),
-      strategy: Map([]),
+      strategy: Default::default(),
       id: "build",
       name: "Build",
       runs_on: ["self-hosted", "linux"],
@@ -67,7 +67,10 @@ async test "native script execution exposes the workflow run number" {
     ])
     let assignment = {
       ..assignment,
-      job: { ..assignment.job, context: { "run_number": "27" }, },
+      job: {
+        ..assignment.job,
+        context: { ..assignment.job.context, run_number: Some("27"), },
+      },
     }
     let result = execute_assignment(
       assignment,
@@ -126,7 +129,7 @@ async fn FakeServer::post(
   let now = monotonic_ms()
   let mut conclusion = ""
   if operation == "start" {
-    let request : @protocol.StartRequest = @json.from_json(body)
+    let request : @protocol.ExecutionRequest = @json.from_json(body)
     self.execution_id = request.execution_id
     self.started = now
   } else if operation == "heartbeat" {
@@ -223,7 +226,8 @@ async test "malformed assignment strings are rejected before execution" {
             ..assignment.job,
             needs: {
               "prepare": {
-                "outputs": { "value": Json::string("x".repeat(270337)) },
+                result: "success",
+                outputs: { "value": "x".repeat(270337) },
               },
             },
           },

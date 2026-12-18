@@ -1,7 +1,7 @@
 ///|
 #derive(ToJson)
 priv struct CallContext {
-  jobs : Map[String, Json]
+  jobs : Map[String, @protocol.JobNeed]
   inputs : Map[String, Json]
   github : Map[String, Json]
 }
@@ -392,7 +392,7 @@ pub fn call_output_dependencies(job : Job) -> Job raise InvalidWorkflow {
 ///|
 pub fn reusable_outputs(
   job : Job,
-  jobs : Map[String, Json],
+  jobs : Map[String, @protocol.JobNeed],
   inputs : Map[String, Json],
   github : Map[String, Json],
 ) -> Map[String, String] raise InvalidWorkflow {

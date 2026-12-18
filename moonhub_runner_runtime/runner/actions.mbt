@@ -26,8 +26,8 @@ priv struct ActionConfig {
   repository : String
   contents_read : Bool
   matrix : Map[String, Json]
-  strategy : Map[String, Json]
-  needs : Map[String, Json]
+  strategy : @protocol.MatrixStrategy
+  needs : Map[String, @protocol.JobNeed]
   job_outputs : Map[String, String]
   variables_context : Bool
   variables : Map[String, String]
@@ -42,7 +42,7 @@ priv struct ActionConfig {
   failure : Bool
   result_file : String
   step : @protocol.StepPlan?
-  context : Map[String, String]
+  context : @protocol.ExecutionContext
 }
 
 ///|
@@ -51,8 +51,8 @@ fn Runtime::action_config(
   failed : Bool,
   result_file : String,
   step : @protocol.StepPlan?,
-) -> ActionConfig raise {
-  let context = self.assignment.job.execution_context()
+) -> ActionConfig {
+  let context = self.assignment.job.context
   {
     phase: if step is None {
       Some("post")
@@ -65,11 +65,9 @@ fn Runtime::action_config(
     api_permissions: self.assignment.job.api_permissions,
     container_isolation: self.options.linux_ci &&
     self.assignment.version >= @protocol.container_assignment_version &&
-    self.assignment.job.context.contains("container_plan"),
+    self.assignment.job.context.container_plan is Some(_),
     container_id: self.execution_id,
-    container_plan: ActionContainer(
-      context.container_plan.map(value => @json.from_json(@json.parse(value))),
-    ),
+    container_plan: ActionContainer(context.container_plan),
     job_home: self.job_home,
     workspace: self.options.workspace,
     temp: self.action_temp,
@@ -210,7 +208,7 @@ async fn Runtime::execute_action_runtime(
   if self.assignment.version >= @protocol.source_assignment_version &&
     (
       self.assignment.version < @protocol.report_assignment_version ||
-      self.assignment.job.execution_context().dependency_access == Some("true")
+      self.assignment.job.context.dependency_access == Some("true")
     ) {
     guard self.dependencies is Some(fetch) else {
       raise InvalidConfiguration("dependency service unavailable")
@@ -368,7 +366,7 @@ async fn Runtime::execute_action_posts(
 async fn Runtime::cleanup_containers(self : Runtime) -> Unit {
   guard self.options.linux_ci &&
     self.assignment.version >= @protocol.container_assignment_version &&
-    self.assignment.job.context.contains("container_plan") else {
+    self.assignment.job.context.container_plan is Some(_) else {
     return
   }
   let base = self.action_runtime.strip_suffix("runtime.mjs")

@@ -3,6 +3,7 @@ package "hackwaly/moonhub_server/pipeline/workflow"
 
 import {
   "hackwaly/moonhub_runner_protocol/pipeline/actions",
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "hackwaly/moonhub_shared/api/v1",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -20,7 +21,7 @@ pub let format_version : Int32
 
 pub fn instantiate_reusable(Job, Map[String, @json.Json]) -> Array[Job] raise InvalidWorkflow
 
-pub fn job_condition(String, Map[String, @json.Json], Map[String, @json.Json], inputs? : Map[String, @json.Json], variables? : Map[String, String]?, success~ : Bool, failure~ : Bool, cancelled~ : Bool) -> Bool raise InvalidWorkflow
+pub fn job_condition(String, Map[String, @json.Json], Map[String, @protocol.JobNeed], inputs? : Map[String, @json.Json], variables? : Map[String, String]?, success~ : Bool, failure~ : Bool, cancelled~ : Bool) -> Bool raise InvalidWorkflow
 
 pub let max_source_bytes : Int32
 
@@ -36,7 +37,7 @@ pub fn restrict_runner_group(Workflow, String) -> Workflow raise InvalidWorkflow
 
 pub fn reusable_inputs(Job, Map[String, @json.Json]) -> Map[String, @json.Json] raise InvalidWorkflow
 
-pub fn reusable_outputs(Job, Map[String, @json.Json], Map[String, @json.Json], Map[String, @json.Json]) -> Map[String, String] raise InvalidWorkflow
+pub fn reusable_outputs(Job, Map[String, @protocol.JobNeed], Map[String, @json.Json], Map[String, @json.Json]) -> Map[String, String] raise InvalidWorkflow
 
 pub fn reusable_paths(String, jobs? : Array[String]) -> Array[String] raise InvalidWorkflow
 
@@ -63,7 +64,7 @@ pub struct Concurrency {
   queue_max : Bool
 }
 pub fn Concurrency::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn Concurrency::resolve(Self, Map[String, @json.Json], inputs? : Map[String, @json.Json], variables? : Map[String, String]?, job_context? : Map[String, @json.Json]?) -> (String, Bool) raise InvalidWorkflow
+pub fn Concurrency::resolve(Self, Map[String, @json.Json], inputs? : Map[String, @json.Json], variables? : Map[String, String]?, job_context? : (Map[String, @protocol.JobNeed], Map[String, @json.Json], @protocol.MatrixStrategy)?) -> (String, Bool) raise InvalidWorkflow
 pub fn Concurrency::to_json(Self) -> @json.Json
 pub fn Concurrency::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for Concurrency
@@ -127,7 +128,7 @@ pub struct Job {
   id_token_write : Bool
   api_permissions : Int32
   matrix : Map[String, @json.Json]
-  strategy : Map[String, @json.Json]
+  strategy : @protocol.MatrixStrategy
   matrix_group : String
   fail_fast : Bool
   max_parallel : Int32

@@ -140,7 +140,7 @@ async test "reusable callee inputs permissions outputs and source survive branch
       .unwrap()
     assert_eq(after.job.id, "after")
     assert_true(
-      after.job.needs.get("call")
+      after.job.needs.get("call").map(ToJson::to_json)
       is Some(
         { "result": "success", "outputs": { "version": "1.2.3", .. }, .. },
       ),
@@ -171,7 +171,7 @@ async test "reusable callee inputs permissions outputs and source survive branch
       .unwrap()
     assert_eq(retry.job.id, "after")
     assert_true(
-      retry.job.needs.get("call")
+      retry.job.needs.get("call").map(ToJson::to_json)
       is Some({ "outputs": { "version": "1.2.3", .. }, .. }),
     )
     ignore(complete_output_job(c, retry, "d".repeat(64), Map([])))
@@ -396,7 +396,7 @@ async test "dependency output inputs and dynamic callee matrices retain their lo
         .claim(provider_secret, claim_request(id="4", secret="e".repeat(64)))
         .unwrap()
       assert_true(
-        after.job.needs.get("call")
+        after.job.needs.get("call").map(ToJson::to_json)
         is Some({ "outputs": { "target": "two", .. }, .. }),
       )
       ignore(complete_output_job(c, after, "e".repeat(64), Map([])))
@@ -447,7 +447,7 @@ async test "nested reusable inputs outputs and permissions remain scoped to each
         .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
         .unwrap()
       assert_true(
-        after.job.needs.get("call")
+        after.job.needs.get("call").map(ToJson::to_json)
         is Some({ "outputs": { "version": "nested", .. }, .. }),
       )
       ignore(complete_output_job(c, after, "c".repeat(64), Map([])))
@@ -695,7 +695,8 @@ async test "reusable aggregate outputs suppress reconstructed delivered secrets"
         .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
         .unwrap()
       assert_true(
-        after.job.needs.get("call") is Some({ "outputs": Object(outputs), .. }) &&
+        after.job.needs.get("call").map(ToJson::to_json)
+        is Some({ "outputs": Object(outputs), .. }) &&
         outputs.is_empty(),
         msg=ToJson::to_json(after.job.needs).stringify(),
       )

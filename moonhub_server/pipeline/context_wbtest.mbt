@@ -269,7 +269,7 @@ async test "legacy contextless snapshot can still be read claimed and rerun" {
     assert_eq(again.definition_version, 1)
     let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
     assert_eq(assignment.version, @protocol.run_attempt_assignment_version)
-    assert_eq(assignment.job.context.get("dispatch_context"), Some("false"))
+    assert_eq(assignment.job.context.dispatch_context, Some("false"))
     assert_eq(assignment.commit_sha, sha)
     assert_eq(assignment.job.steps[0].run, "echo fixture")
   })

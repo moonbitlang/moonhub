@@ -118,8 +118,8 @@ test "exact static matrix selections preserve ordinals and complete logical depe
   assert_eq(selected.map(job => job.id), ["prepare", "build[1]", "build[3]"])
   assert_eq(selected[1].matrix.get("os"), Some(Json::string("ubuntu-24.04")))
   assert_eq(selected[2].matrix.get("os"), Some(Json::string("windows-2025")))
-  assert_eq(selected[2].strategy.get("job-index"), Some(Json(2)))
-  assert_eq(selected[2].strategy.get("job-total"), Some(Json(3)))
+  assert_eq(selected[2].strategy.job_index, Some(2))
+  assert_eq(selected[2].strategy.job_total, Some(3))
   assert_eq(selected[2].needs, ["prepare"])
   let logical = parse(source, jobs=["finish", "build[3]"]).jobs
   assert_eq(logical[4].needs, ["build[1]", "build[2]", "build[3]"])

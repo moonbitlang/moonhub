@@ -148,8 +148,8 @@ async test "release and manual workflow choices coexist and the release run snap
       .unwrap()
     assert_eq(assignment.run_id, rerun.id.to_string())
     assert_eq(assignment.commit_sha, sha)
-    assert_eq(assignment.job.context.get("ref"), Some("refs/tags/v1.2.3"))
-    assert_eq(assignment.job.context.get("event_name"), Some("release"))
+    assert_eq(assignment.job.context.reference, Some("refs/tags/v1.2.3"))
+    assert_eq(assignment.job.context.event_name, Some("release"))
     assert_eq(
       assignment.job.event.get("action"),
       Some(Json::string("released")),

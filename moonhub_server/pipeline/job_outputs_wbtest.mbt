@@ -114,7 +114,7 @@ async test "job outputs publish atomically filter delivered secrets and bind ide
         .unwrap()
       assert_eq(b.job.id, "build")
       assert_eq(
-        b.job.needs.get("prepare"),
+        b.job.needs.get("prepare").map(ToJson::to_json),
         Some(
           ({ "result": "success", "outputs": { "version": "1.2.3" } } : Json),
         ),
@@ -181,7 +181,7 @@ async test "job conditions propagate ancestor failure but explicit cleanup may r
         .unwrap()
       assert_eq(b.job.id, "cleanup")
       assert_eq(
-        b.job.needs.get("fail"),
+        b.job.needs.get("fail").map(ToJson::to_json),
         Some(({ "result": "failure", "outputs": {} } : Json)),
       )
       ignore(complete_output_job(c, b, "c".repeat(64), Map([])))
@@ -261,7 +261,7 @@ async test "matrix needs aggregates outputs by completion order and waits for al
         .claim(provider_secret, claim_request(id="5", secret="0".repeat(64)))
         .unwrap()
       assert_eq(
-        after.job.needs.get("build"),
+        after.job.needs.get("build").map(ToJson::to_json),
         Some(
           (
             {
@@ -647,13 +647,10 @@ async test "failed job reruns retain public identity event outputs and immutable
         .unwrap()
       assert_eq(retry.job.id, "build")
       assert_eq(retry.version, @protocol.report_assignment_version)
-      assert_eq(
-        retry.job.context.get("run_id"),
-        Some(run.public_id.to_string()),
-      )
-      assert_eq(retry.job.context.get("run_attempt"), Some("2"))
+      assert_eq(retry.job.context.run_id, Some(run.public_id.to_string()))
+      assert_eq(retry.job.context.run_attempt, Some("2"))
       assert_true(
-        retry.job.needs.get("prepare")
+        retry.job.needs.get("prepare").map(ToJson::to_json)
         is Some(
           { "outputs": { "version": "1.2.3", .. }, "result": "success", .. },
         ),
@@ -697,7 +694,7 @@ async test "failed job reruns retain public identity event outputs and immutable
         .claim(provider_secret, claim_request(id="5", secret="f".repeat(64)))
         .unwrap()
       assert_eq(assignments.job.id, "prepare")
-      assert_eq(assignments.job.context.get("run_attempt"), Some("3"))
+      assert_eq(assignments.job.context.run_attempt, Some("3"))
       assert_eq(
         @runtime.run_attempts(pool, actor, protocol_repo, third.number).map(r => {
           r.run_attempt
@@ -741,7 +738,7 @@ async test "workflow run numbers are independent across files and stable across 
       }
       assert_eq(first.display_title, "Workflow run 1")
       let first_job = c.runtime.claim(provider_secret, claim_request()).unwrap()
-      assert_eq(first_job.job.context.get("run_number"), Some("1"))
+      assert_eq(first_job.job.context.run_number, Some("1"))
       ignore(complete_output_job(c, first_job, attempt_secret, Map([])))
       let again = rerun_run(pool, root, actor, protocol_repo, first.number)
       assert_eq(again.display_title, first.display_title)
@@ -758,7 +755,7 @@ async test "workflow run numbers are independent across files and stable across 
             claim_request(id=(i + 2).to_string(), secret=token),
           )
           .unwrap()
-        observed[assignment.run_id] = assignment.job.context["run_number"]
+        observed[assignment.run_id] = assignment.job.context.run_number.unwrap()
         ignore(complete_output_job(c, assignment, token, Map([])))
       }
       assert_eq(observed[again.id.to_string()], "1")

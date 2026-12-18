@@ -414,7 +414,7 @@ async test "ordinary jobs without OIDC retain the current report execution contr
       assert_eq(a.version, @protocol.report_assignment_version)
       assert_false(a.job.id_token_write)
       assert_eq(a.job.contents_read, run.definition.jobs[0].contents_read)
-      assert_eq(a.job.context.get("actor"), Some("alice"))
+      assert_eq(a.job.context.actor, Some("alice"))
     },
     permission=false,
   )

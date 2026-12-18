@@ -66,10 +66,7 @@ async test "Windows environment protocol retains OIDC dispatch and output contra
         assignment.job.dispatch_inputs.get("enabled"),
         Some(Json::boolean(true)),
       )
-      assert_eq(
-        assignment.job.context.get("event_name"),
-        Some("workflow_dispatch"),
-      )
+      assert_eq(assignment.job.context.event_name, Some("workflow_dispatch"))
       assert_eq(assignment.job.matrix.get("mode"), Some(Json::string("native")))
       assert_eq(
         assignment.job.outputs.get("result"),

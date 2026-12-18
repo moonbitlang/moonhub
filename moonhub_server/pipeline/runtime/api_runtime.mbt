@@ -3,7 +3,7 @@ pub async fn Coordinator::api_runtime(
   self : Coordinator,
   id : Int64,
   token : String,
-  request : @protocol.OidcRuntimeRequest,
+  request : @protocol.ExecutionRequest,
 ) -> @protocol.ApiRuntime {
   check_version(request.version)
   self.authenticate_attempt(id, token)

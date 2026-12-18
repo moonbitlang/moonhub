@@ -26,8 +26,8 @@ test "job conditions use direct needs and status functions without matrix contex
     Some("${{ steps.release.outputs.version }}"),
   )
   let github : Map[String, Json] = { "ref": Json::string("refs/heads/main") }
-  let needs : Map[String, Json] = {
-    "prepare": { "outputs": { "version": "1.2.3" }, "result": "success" },
+  let needs : Map[String, @protocol.JobNeed] = {
+    "prepare": { outputs: { "version": "1.2.3" }, result: "success", },
   }
   assert_true(
     job_condition(
@@ -159,7 +159,12 @@ async test "openseek Desktop release dependency conditions and output templates 
       job_condition(
         job.condition,
         github,
-        { "release-needed": { "outputs": { "release": "true" } } },
+        {
+          "release-needed": {
+            result: "success",
+            outputs: { "release": "true" },
+          },
+        },
         success=true,
         failure=false,
         cancelled=false,
@@ -169,7 +174,12 @@ async test "openseek Desktop release dependency conditions and output templates 
       job_condition(
         job.condition,
         github,
-        { "release-needed": { "outputs": { "release": "false" } } },
+        {
+          "release-needed": {
+            result: "success",
+            outputs: { "release": "false" },
+          },
+        },
         success=true,
         failure=false,
         cancelled=false,
@@ -179,7 +189,12 @@ async test "openseek Desktop release dependency conditions and output templates 
       job_condition(
         job.condition,
         github,
-        { "release-needed": { "outputs": { "release": "true" } } },
+        {
+          "release-needed": {
+            result: "success",
+            outputs: { "release": "true" },
+          },
+        },
         success=false,
         failure=true,
         cancelled=false,

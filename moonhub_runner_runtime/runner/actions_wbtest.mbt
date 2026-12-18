@@ -405,7 +405,7 @@ async test "version six passes typed matrix and strategy through the native runt
         ..base.job,
         id: "build",
         matrix: { "target": Json::string("native") },
-        strategy: { "job-index": ToJson::to_json(0) },
+        strategy: @json.from_json({ "job-index": 0 }),
       },
     }
     let server = fake_server()

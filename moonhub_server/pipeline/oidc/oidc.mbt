@@ -52,7 +52,7 @@ pub async fn Service::oidc_runtime(
   self : Service,
   id : Int64,
   token : String,
-  request : @protocol.OidcRuntimeRequest,
+  request : @protocol.ExecutionRequest,
 ) -> @protocol.OidcRuntime {
   guard request.version == @protocol.version else {
     raise @domain.BadRequest(message="unsupported runner protocol version")

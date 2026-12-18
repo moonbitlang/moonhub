@@ -4,9 +4,9 @@ priv struct SchedulingContext {
   github : JobGithub
   inputs : Map[String, Json]
   vars : Map[String, String]
-  needs : Map[String, JobNeed]
+  needs : Map[String, @protocol.JobNeed]
   matrix : Map[String, Json]
-  strategy : Map[String, Json]
+  strategy : @protocol.MatrixStrategy
 }
 
 ///|
@@ -112,7 +112,7 @@ async fn advance_run_jobs(
           @workflow.job_condition(
             job.condition,
             github.expression_fields(),
-            context.map((_, need) => ToJson::to_json(need)),
+            context,
             inputs=job.call_inputs.unwrap_or(
               run.context.map(ctx => ctx.inputs).unwrap_or(Map([])),
             ),
@@ -206,7 +206,9 @@ async fn advance_run_jobs(
               variables=Some(
                 run.context.map(ctx => ctx.variables).unwrap_or(Map([])),
               ),
-              job_context=Some(context),
+              job_context=Some(
+                (scheduling.needs, scheduling.matrix, scheduling.strategy),
+              ),
             )
             reserve_concurrency(
               tx,

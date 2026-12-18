@@ -108,7 +108,8 @@ async test "single-use CI claims require the outside controller and remain consu
     let assignment = c.runtime.claim("c".repeat(64), claim).unwrap()
     assert_eq(assignment.version, @protocol.report_assignment_version)
     assert_true(
-      assignment.job.context["container_plan"].contains("debian:bookworm"),
+      assignment.job.context.container_plan
+      is Some({ job: Some({ image: "debian:bookworm", .. }), .. }),
     )
     assert_eq(
       c.runtime.claim("c".repeat(64), claim).unwrap().attempt_id,

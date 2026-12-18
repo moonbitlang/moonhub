@@ -3,7 +3,7 @@
 priv struct ConditionContext {
   github : Map[String, Json]
   inputs : Map[String, Json]
-  needs : Map[String, Json]
+  needs : Map[String, @protocol.JobNeed]
   vars : Map[String, String]?
   status : ConditionStatus
 }
@@ -110,7 +110,7 @@ fn parse_job_outputs(
 pub fn job_condition(
   source : String,
   github : Map[String, Json],
-  needs : Map[String, Json],
+  needs : Map[String, @protocol.JobNeed],
   inputs~ : Map[String, Json] = Map([]),
   variables~ : Map[String, String]? = None,
   success~ : Bool,

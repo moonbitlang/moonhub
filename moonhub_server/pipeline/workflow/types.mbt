@@ -127,7 +127,7 @@ pub struct Job {
   id_token_write : Bool
   api_permissions : Int32
   matrix : Map[String, Json]
-  strategy : Map[String, Json]
+  strategy : @protocol.MatrixStrategy
   matrix_group : String
   fail_fast : Bool
   max_parallel : Int32

@@ -87,7 +87,7 @@ async test "dynamic matrices persist expansion and effective failures across res
       let after = after.unwrap()
       assert_eq(after.job.id, "after")
       assert_true(
-        after.job.needs.get("build")
+        after.job.needs.get("build").map(ToJson::to_json)
         is Some(
           { "result": "success", "outputs": { "target": "edge", .. }, .. },
         ),
@@ -188,7 +188,7 @@ async test "dynamic failed-only reruns reuse successful children and their outpu
         .unwrap()
       assert_eq(after.job.id, "after")
       assert_true(
-        after.job.needs.get("build")
+        after.job.needs.get("build").map(ToJson::to_json)
         is Some({ "outputs": { "target": "stable-retry", .. }, .. }),
       )
       ignore(complete_output_job(c, after, "f".repeat(64), Map([])))
@@ -364,7 +364,8 @@ async test "allowed matrix failures neither fail fast nor fail dependencies" {
         .claim(provider_secret, claim_request(id="3", secret="d".repeat(64)))
         .unwrap()
       assert_true(
-        after.job.needs.get("build") is Some({ "result": "success", .. }),
+        after.job.needs.get("build").map(ToJson::to_json)
+        is Some({ "result": "success", .. }),
       )
       ignore(complete_output_job(c, after, "d".repeat(64), Map([])))
       assert_true(

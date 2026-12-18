@@ -629,7 +629,7 @@ fn parse_job(
     runs_on,
     runner_group,
     matrix: Map([]),
-    strategy: Map([]),
+    strategy: Default::default(),
     matrix_group: "",
     fail_fast: false,
     max_parallel: 256,

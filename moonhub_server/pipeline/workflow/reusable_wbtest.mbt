@@ -57,7 +57,7 @@ test "reusable snapshots retain typed declarations cap permissions and namespace
   assert_eq(
     reusable_outputs(
       decoded.jobs[0],
-      { "build": { "result": "success", "outputs": { "version": "1.2.3" } } },
+      { "build": { result: "success", outputs: { "version": "1.2.3" }, } },
       inputs,
       Map([]),
     ),

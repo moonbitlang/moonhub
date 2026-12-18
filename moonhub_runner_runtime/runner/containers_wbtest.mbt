@@ -11,7 +11,10 @@ async test "container assignments cannot opt ordinary or unsafe-local runners in
         version,
         job: {
           ..base.job,
-          context: { "container_plan": "{\"job\":null,\"services\":{}}" },
+          context: {
+            ..base.job.context,
+            container_plan: Some({ job: None, services: Map([]), }),
+          },
         },
       }
       for linux_ci in [false, true] {

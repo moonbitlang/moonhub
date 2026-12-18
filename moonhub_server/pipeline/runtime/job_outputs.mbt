@@ -29,13 +29,6 @@ priv struct JobGithub {
 }
 
 ///|
-#derive(ToJson)
-priv struct JobNeed {
-  result : String
-  outputs : Map[String, String]
-}
-
-///|
 pub fn run_event_ref(
   context : @workflow.RunContext?,
   branch : String,
@@ -139,8 +132,8 @@ async fn job_needs_context(
   tx : @database.DbTransaction,
   run_id : Int64,
   job : @workflow.Job,
-) -> Map[String, JobNeed] {
-  let result : Map[String, JobNeed] = Map([])
+) -> Map[String, @protocol.JobNeed] {
+  let result : Map[String, @protocol.JobNeed] = Map([])
   // Matrix output collisions follow completion order, not matrix ordinal.
   let rows = tx.query_all(
     "SELECT j.job_key,j.matrix_group,j.conclusion,COALESCE(o.outputs_json,call_output.outputs_json) AS outputs_json FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output call_output ON call_output.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=? AND j.status='completed' ORDER BY COALESCE(o.id,0),j.ordinal",

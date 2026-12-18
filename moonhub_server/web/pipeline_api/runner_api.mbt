@@ -147,7 +147,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       let id = @web_context.positive_resource_number(
         @web_context.required_param(req, "id", "attempt"),
       )
-      let request : @protocol.OidcRuntimeRequest = @json.from_json(
+      let request : @protocol.ExecutionRequest = @json.from_json(
         request_json(req, ["version", "execution_id"]),
       )
       ToJson::to_json(
@@ -161,7 +161,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       let id = @web_context.positive_resource_number(
         @web_context.required_param(req, "id", "attempt"),
       )
-      let request : @protocol.OidcRuntimeRequest = @json.from_json(
+      let request : @protocol.ExecutionRequest = @json.from_json(
         request_json(req, ["version", "execution_id"]),
       )
       ToJson::to_json(
@@ -412,7 +412,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       let id = @web_context.positive_resource_number(
         @web_context.required_param(req, "id", "attempt"),
       )
-      let request : @protocol.OidcRuntimeRequest = @json.from_json(
+      let request : @protocol.ExecutionRequest = @json.from_json(
         @json.parse(@utf8.decode(@web_context.read_bounded_body(req, 4096))),
       )
       ToJson::to_json(coordinator.api_runtime(id, bearer_token(req), request))
@@ -441,7 +441,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       )
       let token = bearer_token(req)
       let payload = request_json(req, ["version", "execution_id"])
-      let request : @protocol.OidcRuntimeRequest = @json.from_json(payload) catch {
+      let request : @protocol.ExecutionRequest = @json.from_json(payload) catch {
         _ => raise @domain.BadRequest(message="invalid OIDC runtime request")
       }
       ToJson::to_json(oidc.oidc_runtime(id, token, request))
@@ -494,7 +494,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
           "start" => {
             let json = request_json(req, ["version", "execution_id"])
             if json is Object(fields) && fields.contains("execution_id") {
-              let request : @protocol.StartRequest = @json.from_json(json) catch {
+              let request : @protocol.ExecutionRequest = @json.from_json(json) catch {
                 _ => raise @domain.BadRequest(message="invalid start request")
               }
               guard !request.execution_id.is_empty() else {

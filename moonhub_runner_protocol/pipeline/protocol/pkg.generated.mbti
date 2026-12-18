@@ -2,6 +2,7 @@
 package "hackwaly/moonhub_runner_protocol/pipeline/protocol"
 
 import {
+  "hackwaly/moonhub_runner_protocol/pipeline/actions",
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -179,7 +180,7 @@ pub(all) struct ErrorResponse {
   error : RunnerError
 }
 
-#derive(@json.FromJson, @json.ToJson)
+#derive(Default, @debug.Debug)
 pub(all) struct ExecutionContext {
   reference : String?
   workflow : String?
@@ -190,10 +191,29 @@ pub(all) struct ExecutionContext {
   run_id : String?
   run_attempt : String?
   dependency_access : String?
-  container_plan : String?
+  container_plan : @actions.ContainerPlan?
   event_name : String?
   head_ref : String?
   base_ref : String?
+  extensions : Map[String, String]
+}
+pub impl @json.FromJson for ExecutionContext
+pub impl @json.ToJson for ExecutionContext
+
+#alias(OidcRuntimeRequest)
+#alias(StartRequest)
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ExecutionRequest {
+  version : Int32
+  execution_id : String
+}
+pub fn ExecutionRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ExecutionRequest::to_json(Self) -> @json.Json
+
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct JobNeed {
+  result : String
+  outputs : Map[String, String]
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -202,20 +222,19 @@ pub(all) struct JobPlan {
   dispatch_inputs : Map[String, @json.Json]
   event : Map[String, @json.Json]
   outputs : Map[String, String]
-  needs : Map[String, @json.Json]
-  context : Map[String, String]
+  needs : Map[String, JobNeed]
+  context : ExecutionContext
   contents_read : Bool
   id_token_write : Bool
   api_permissions : Int32
   matrix : Map[String, @json.Json]
-  strategy : Map[String, @json.Json]
+  strategy : MatrixStrategy
   id : String
   name : String
   runs_on : Array[String]
   timeout_minutes : Int32
   steps : Array[StepPlan]
 }
-pub fn JobPlan::execution_context(Self) -> ExecutionContext
 pub fn JobPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn JobPlan::to_json(Self) -> @json.Json
 pub fn JobPlan::to_repr(Self) -> @debug.Repr
@@ -267,6 +286,15 @@ pub(all) struct LogRequest {
 pub fn LogRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn LogRequest::to_json(Self) -> @json.Json
 
+#derive(Default, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct MatrixStrategy {
+  job_index : Int32?
+  job_total : Int32?
+  fail_fast : Bool?
+  max_parallel : Int32?
+}
+pub fn MatrixStrategy::is_empty(Self) -> Bool
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct OidcRuntime {
   token : String
@@ -274,14 +302,6 @@ pub(all) struct OidcRuntime {
 }
 pub fn OidcRuntime::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn OidcRuntime::to_json(Self) -> @json.Json
-
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct OidcRuntimeRequest {
-  version : Int32
-  execution_id : String
-}
-pub fn OidcRuntimeRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn OidcRuntimeRequest::to_json(Self) -> @json.Json
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct ProviderSnapshot {
@@ -356,14 +376,6 @@ pub(all) struct SecretResponse {
 pub fn SecretResponse::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SecretResponse::to_json(Self) -> @json.Json
 
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct StartRequest {
-  version : Int32
-  execution_id : String
-}
-pub fn StartRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn StartRequest::to_json(Self) -> @json.Json
-
 #derive(@debug.Debug, @json.ToJson)
 pub(all) struct StepPlan {
   id : String
@@ -414,17 +426,13 @@ pub fn StepState::from_json(@json.Json, @json.DecodeContext) -> Self raise @json
 pub fn StepState::to_json(Self) -> @json.Json
 pub fn StepState::to_repr(Self) -> @debug.Repr
 
+#alias(VersionResponse)
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct VersionRequest {
   version : Int32
 }
 pub fn VersionRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn VersionRequest::to_json(Self) -> @json.Json
-
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct VersionResponse {
-  version : Int32
-}
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct WorkerIsolationRequest {

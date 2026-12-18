@@ -85,7 +85,7 @@ async fn complete_call_barrier(
       )
       let values = @workflow.reusable_outputs(
         job,
-        child_context.map((_, need) => ToJson::to_json(need)),
+        child_context,
         inputs,
         run_job_github(tx, run).expression_fields(),
       )

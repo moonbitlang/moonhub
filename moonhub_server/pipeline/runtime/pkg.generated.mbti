@@ -134,7 +134,7 @@ pub struct CommitWorkflowRun {
 pub struct Coordinator {
   // private fields
 }
-pub async fn Coordinator::api_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime
+pub async fn Coordinator::api_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::append_log(Self, Int64, String, @protocol.LogRequest) -> @protocol.LeaseState
 pub async fn Coordinator::arm_ci_worker(Self, String, String, Int64, Int64) -> Unit
 pub async fn Coordinator::authenticate_attempt(Self, Int64, String) -> Unit
@@ -144,7 +144,7 @@ pub async fn Coordinator::claim(Self, String, @protocol.ClaimRequest) -> @protoc
 pub async fn Coordinator::complete(Self, Int64, String, @protocol.CompleteRequest) -> @protocol.LeaseState
 pub async fn Coordinator::create_provider(Self, @domain.CurrentUser, String, String, Array[String], Array[@domain.RepoId], scope? : ProviderScope) -> Provider
 pub async fn Coordinator::delete_deployment_environment(Self, @domain.CurrentUser, @domain.RepoId, String, Int64, expected_environment_id? : Int64) -> Unit
-pub async fn Coordinator::dependency_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime
+pub async fn Coordinator::dependency_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::dependency_source(Self, String, String, String, String, Bool) -> (String, Bytes)
 pub async fn Coordinator::drain_worker(Self, String, Int64) -> Unit
 pub async fn Coordinator::ensure_provider(Self, @domain.CurrentUser, String, String, Array[String], Array[@domain.RepoId], scope? : ProviderScope?, preserve_existing? : Bool) -> Provider
@@ -177,7 +177,7 @@ pub async fn Coordinator::save_runner_group(Self, @domain.CurrentUser, String, I
 pub async fn Coordinator::set_provider_labels(Self, @domain.CurrentUser, Int64, Array[String]) -> Unit
 pub async fn Coordinator::set_provider_paused(Self, @domain.CurrentUser, Int64, Bool) -> Unit
 pub async fn Coordinator::set_provider_scope(Self, @domain.CurrentUser, Int64, ProviderScope, Array[@domain.RepoId]) -> Unit
-pub async fn Coordinator::source_runtime(Self, Int64, String, @protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime
+pub async fn Coordinator::source_runtime(Self, Int64, String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::start(Self, Int64, String, Int32, execution_id? : String) -> @protocol.LeaseState
 pub fn Coordinator::start_lease_worker(Self, @async.TaskGroup[Unit]) -> Unit
 pub async fn Coordinator::step_secrets(Self, Int64, String, @protocol.SecretRequest) -> @protocol.SecretResponse

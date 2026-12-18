@@ -184,7 +184,7 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       ),
     )
     let (assignment, token) = claim_dag_attempt(coordinator, provider)
-    assert_eq(assignment.job.context.get("event_name"), Some("merge_group"))
+    assert_eq(assignment.job.context.event_name, Some("merge_group"))
     let assigned_run = @runtime.get_run(
       pool,
       actor,
@@ -202,7 +202,7 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       is Some({ "head_sha": String(assigned_sha), .. }) &&
       assigned_sha == assigned_context.sha,
     )
-    assert_eq(assignment.job.context.get("ref"), Some(event_ref))
+    assert_eq(assignment.job.context.reference, Some(event_ref))
     assert_eq(
       assignment.job.event.get("action"),
       Some(Json::string("checks_requested")),
@@ -211,14 +211,14 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       assignment.job.event.get("merge_group"),
       assigned_context.event.unwrap().get("merge_group"),
     )
-    assert_eq(assignment.job.context.get("dispatch_context"), Some("true"))
+    assert_eq(assignment.job.context.dispatch_context, Some("true"))
     assert_eq(assignment.version, @protocol.report_assignment_version)
-    assert_eq(assignment.job.context.get("ref"), Some(event_ref))
+    assert_eq(assignment.job.context.reference, Some(event_ref))
     assert_eq(
       assignment.job.event.get("ref"),
       assigned_context.event.unwrap().get("ref"),
     )
-    assert_eq(assignment.job.context.get("run_attempt"), Some("1"))
+    assert_eq(assignment.job.context.run_attempt, Some("1"))
     assert_true(assignment.job.event.get("repository") is Some(Object(_)))
     assert_eq(
       assignment.job.event.get("merge_group"),

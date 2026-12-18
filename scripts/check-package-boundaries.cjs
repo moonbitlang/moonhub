@@ -73,7 +73,7 @@ const packageRules = {
         'pipeline/actions', 'domain', 'database', 'identity', 'gitops', 'repository', 'pipeline/workflow',
         'pipeline/protocol', 'pipeline/environment',
       ],
-      'pipeline/workflow': ['api/v1', 'pipeline/actions', 'pipeline/environment'],
+      'pipeline/workflow': ['api/v1', 'pipeline/protocol', 'pipeline/actions', 'pipeline/environment'],
       releases: ['domain', 'database', 'identity', 'repository', 'gitops', 'storage'],
       repository: ['filelock', 'domain', 'config', 'database', 'identity', 'gitops'],
       test_support: ['database', 'gitops', 'repository'],
@@ -165,7 +165,7 @@ const packageRules = {
     edges: {
       'pipeline/actions': [],
       'pipeline/environment': [],
-      'pipeline/protocol': ['pipeline/environment'],
+      'pipeline/protocol': ['pipeline/actions', 'pipeline/environment'],
     },
   },
   cli: { allowed: ['cli', 'cmd/moonhub'], edges: { cli: ['dispatch', 'api/v1', 'domain', 'diff/protocol'], 'cmd/moonhub': ['cli'] } },

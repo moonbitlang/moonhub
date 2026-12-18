@@ -190,7 +190,7 @@ async test "pull request checks run workflows that also declare merge_group" {
       assert_eq(runs[0].context.unwrap().event_name, "pull_request")
       let coordinator = merge_check_provider(pool)
       let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
-      assert_eq(assignment.job.context.get("event_name"), Some("pull_request"))
+      assert_eq(assignment.job.context.event_name, Some("pull_request"))
     },
     workflow~,
     source_workflow=Some(workflow),

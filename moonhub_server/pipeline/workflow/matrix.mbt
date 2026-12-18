@@ -1,13 +1,4 @@
 ///|
-#derive(ToJson(fields(job_index(rename="job-index"), job_total(rename="job-total"), fail_fast(rename="fail-fast"), max_parallel(rename="max-parallel"))))
-priv struct MatrixStrategy {
-  job_index : Int32
-  job_total : Int32
-  fail_fast : Bool
-  max_parallel : Int32
-}
-
-///|
 fn matrix_value(
   value : @yaml.Yaml,
   nested~ : Bool = false,
@@ -211,16 +202,13 @@ fn expand_job(
     ignore(fields.remove("strategy"))
     let context = base_context.copy()
     context["matrix"] = ToJson::to_json(matrix)
-    let strategy = ToJson::to_json(MatrixStrategy::{
-      job_index: index,
-      job_total: rows.length(),
-      fail_fast,
-      max_parallel,
-    })
-    context["strategy"] = strategy
-    guard strategy is Object(strategy) else {
-      abort("expected strategy object")
+    let strategy : @protocol.MatrixStrategy = {
+      job_index: Some(index),
+      job_total: Some(rows.length()),
+      fail_fast: Some(fail_fast),
+      max_parallel: Some(max_parallel),
     }
+    context["strategy"] = ToJson::to_json(strategy)
     if fields.get("name") is Some(String(text)) {
       fields["name"] = @yaml.String(scheduling_template(text, context))
     }

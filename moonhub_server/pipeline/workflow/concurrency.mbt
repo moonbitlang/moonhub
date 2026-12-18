@@ -4,9 +4,9 @@ priv struct ConcurrencyContext {
   github : Map[String, Json]
   inputs : Map[String, Json]
   vars : Map[String, String]?
-  needs : Map[String, Json]?
+  needs : Map[String, @protocol.JobNeed]?
   matrix : Map[String, Json]?
-  strategy : Map[String, Json]?
+  strategy : @protocol.MatrixStrategy?
 }
 
 ///|
@@ -55,23 +55,19 @@ pub fn Concurrency::resolve(
   github : Map[String, Json],
   inputs~ : Map[String, Json] = Map([]),
   variables~ : Map[String, String]? = None,
-  job_context~ : Map[String, Json]? = None,
+  job_context~ : (
+    Map[String, @protocol.JobNeed],
+    Map[String, Json],
+    @protocol.MatrixStrategy,
+  )? = None,
 ) -> (String, Bool) raise InvalidWorkflow {
-  let job_fields = fn(key : String) -> Map[String, Json]? {
-    job_context.map(extra => {
-      match extra.get(key) {
-        Some(Object(fields)) => fields
-        _ => Map([])
-      }
-    })
-  }
   let policy : ConcurrencyContext = {
     github,
     inputs,
     vars: variables,
-    needs: job_fields("needs"),
-    matrix: job_fields("matrix"),
-    strategy: job_fields("strategy"),
+    needs: job_context.map(job => job.0),
+    matrix: job_context.map(job => job.1),
+    strategy: job_context.map(job => job.2),
   }
   guard ToJson::to_json(policy) is Object(context) else {
     abort("expected concurrency context")

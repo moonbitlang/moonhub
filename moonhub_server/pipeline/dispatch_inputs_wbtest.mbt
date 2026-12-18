@@ -242,7 +242,7 @@ async test "version four reruns retain absent event semantics while upgrading ru
     assert_true(again.context is Some(_))
     let (a, _) = claim_dag_attempt(c, provider_secret)
     assert_eq(a.version, @protocol.run_attempt_assignment_version)
-    assert_eq(a.job.context.get("dispatch_context"), Some("false"))
+    assert_eq(a.job.context.dispatch_context, Some("false"))
     assert_true(a.job.dispatch_inputs.is_empty())
     assert_true(a.job.event.is_empty())
   })
@@ -266,7 +266,7 @@ async test "MR scheduler and runner agree on captured event reference with empty
       let c = merge_check_provider(pool)
       let (assignment, _) = claim_dag_attempt(c, provider_secret)
       assert_true(assignment.job.dispatch_inputs.is_empty())
-      let event_ref = assignment.job.context["ref"]
+      let event_ref = assignment.job.context.reference.unwrap()
       assert_true(event_ref.has_prefix("refs/pull/"))
       assert_eq(assignment.job.event.get("ref"), Some(Json::string(event_ref)))
       assert_true(assignment.job.event.get("inputs") is None)

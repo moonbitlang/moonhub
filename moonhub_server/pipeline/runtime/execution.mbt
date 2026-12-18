@@ -676,7 +676,7 @@ pub async fn Coordinator::claim(
         captured.get_name("source_branch"),
         mr_number=captured.get_name("mr_number"),
       )
-      let execution : @protocol.ExecutionContext = {
+      let context : @protocol.ExecutionContext = {
         reference: Some(reference),
         workflow: Some(captured.get_name("workflow_name")),
         run_number: (captured.get_name("workflow_run_number") : Int64?).map(n => {
@@ -714,16 +714,12 @@ pub async fn Coordinator::claim(
         } else {
           None
         },
-        container_plan: job.containers.map(plan => {
-          ToJson::to_json(plan).stringify()
-        }),
+        container_plan: job.containers,
+        extensions: Map([]),
         event_name: saved.map(c => c.event_name),
         head_ref: saved.map(c => c.head_ref),
         base_ref: saved.map(c => c.base_ref),
       }
-      let context : Map[String, String] = @json.from_json(
-        ToJson::to_json(execution),
-      )
       let mut variables : Map[String, String] = Map([])
       let mut dispatch_inputs : Map[String, Json] = Map([])
       let mut event : Map[String, Json] = Map([])
@@ -813,10 +809,7 @@ pub async fn Coordinator::claim(
             Map([])
           },
           needs: if (row.get_name("definition_version") : Int64) >= 4L {
-            job_needs_context(tx, (row.get_name("run_id") : Int64), job).map((
-              _,
-              need,
-            ) => ToJson::to_json(need))
+            job_needs_context(tx, (row.get_name("run_id") : Int64), job)
           } else {
             Map([])
           },

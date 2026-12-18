@@ -80,7 +80,7 @@ async fn validate_options(
     options.heartbeat_ms <= 10000 else {
     raise InvalidConfiguration("invalid job timeout or heartbeat interval")
   }
-  if assignment.job.context.contains("container_plan") {
+  if assignment.job.context.container_plan is Some(plan) {
     guard assignment.version >= @protocol.container_assignment_version &&
       options.linux_ci &&
       @platform.os() == "linux" else {
@@ -88,11 +88,10 @@ async fn validate_options(
         "workflow containers require assignment v16 and explicit isolated Linux CI mode",
       )
     }
-    let encoded = assignment.job.context["container_plan"]
+    let encoded = ToJson::to_json(plan).stringify()
     guard @utf8.encode(encoded).length() <= 65536 else {
       raise InvalidConfiguration("container plan exceeds 64 KiB")
     }
-    let _ : @actions.ContainerPlan = @json.from_json(@json.parse(encoded))
   } else {
     guard assignment.version != @protocol.container_assignment_version else {
       raise InvalidConfiguration("container assignment omitted its plan")
@@ -560,7 +559,7 @@ async fn Runtime::execute_script(
   env["GITHUB_WORKSPACE"] = self.options.workspace
   env["GITHUB_SHA"] = self.assignment.commit_sha
   env["GITHUB_REPOSITORY"] = self.assignment.repository
-  if self.assignment.job.context.get("run_number") is Some(value) {
+  if self.assignment.job.context.run_number is Some(value) {
     env["GITHUB_RUN_NUMBER"] = value
   }
   let script = if @platform.windows() &&
@@ -973,14 +972,14 @@ async fn execute_assignment(
   post : async (String, Json, Int64) -> (@protocol.LeaseState, Int64),
   source? : async () -> Bytes,
   implicit_source? : async (String) -> Unit,
-  source_runtime? : async (@protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime,
+  source_runtime? : async (@protocol.ExecutionRequest) -> @protocol.ApiRuntime,
   action_node~ : String = default_action_node(),
   action_node20~ : String = default_action_node20(),
   action_runtime~ : String = default_action_runtime(),
   moonbit_installer~ : async () -> Bytes = fetch_moonbit_installer,
-  dependencies? : async (@protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime,
-  api? : async (@protocol.OidcRuntimeRequest) -> @protocol.ApiRuntime,
-  oidc? : async (@protocol.OidcRuntimeRequest) -> @protocol.OidcRuntime,
+  dependencies? : async (@protocol.ExecutionRequest) -> @protocol.ApiRuntime,
+  api? : async (@protocol.ExecutionRequest) -> @protocol.ApiRuntime,
+  oidc? : async (@protocol.ExecutionRequest) -> @protocol.OidcRuntime,
   artifacts? : async (@protocol.ArtifactRuntimeRequest) -> @protocol.ArtifactRuntime,
   secrets~ : async (@protocol.SecretRequest) -> @protocol.SecretResponse = _ => {
     raise InvalidConfiguration("secret service unavailable")
@@ -1034,7 +1033,7 @@ async fn execute_assignment(
   }
   let completed = @async.handle_cancellation(() => {
     try {
-      let request : @protocol.StartRequest = {
+      let request : @protocol.ExecutionRequest = {
         version: @protocol.version,
         execution_id: runtime.execution_id,
       }
