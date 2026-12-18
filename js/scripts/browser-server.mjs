@@ -263,15 +263,28 @@ try {
     db.exec("INSERT INTO branch_rule(repository_id, branch, allow_self_approval) VALUES(1, 'pr-ux-base', 1)");
     db.exec("INSERT INTO branch_rule(repository_id, branch, required_approvals, allow_self_approval) VALUES(1, 'pr-ux-checks-base', 0, 1); INSERT INTO branch_required_check(repository_id, branch, workflow_path) VALUES(1, 'pr-ux-checks-base', '.github/workflows/review-check.yml')");
     const head = git(['rev-parse', 'refs/heads/master']);
-    const insertRun = db.prepare(`INSERT INTO pipeline_run
+    // The view's CHECK OPTION rejects stale snapshot versions at fixture startup.
+    const insertRun = db.prepare(`INSERT INTO pipeline_current_run
       (repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch,
        commit_sha, source_ref, definition_version, workflow_source, definition_json, status, conclusion)
-      VALUES (1, ?, 1, ?, ?, 'master', ?, ?, 1, '', ?, 'completed', ?)`);
-    const reportDefinition = { id: 'report', name: 'Build report', needs: [], runs_on: ['self-hosted'], timeout_minutes: 60,
-      steps: ['first', 'second'].map(id => ({ id, name: id, run: 'echo report', working_directory: '', env: {}, secret_env: {}, env_overrides: [] })) };
+      VALUES (1, ?, 1, ?, ?, 'master', ?, ?, 10, '', ?, 'completed', ?)`);
+    const reportDefinition = {
+      id: 'report', name: 'Build report', needs: [], runs_on: ['self-hosted'], timeout_minutes: 60,
+      continue_on_error: '', context_prefix: '', deployment_environment: '', deployment_url: '',
+      reports: true, condition: '', outputs: {}, runner_group: '',
+      permissions: {
+        contents: 'SourceOnly', actions_read: false, pull_requests_write: false,
+        checks_write: false, id_token_write: false,
+      },
+      matrix: {}, strategy: {}, matrix_group: '', fail_fast: true, max_parallel: 0,
+      steps: ['first', 'second'].map(id => ({
+        id, name: id, kind: ['Run', { run: 'echo report', shell: '', working_directory: '.' }],
+        settings: { bindings: {} },
+      })),
+    };
     for (const [number, file, name, conclusion] of [[1, 'build', 'Build and package', 'success'], [2, 'lint', 'Lint', 'failure']]) {
       insertRun.run(number, `.github/workflows/${file}.yml`, name, head,
-        `refs/moonhub/pipelines/browser-${number}`, JSON.stringify({ name, jobs: number === 1 ? [reportDefinition] : [] }), conclusion);
+        `refs/moonhub/pipelines/browser-${number}`, JSON.stringify({ name, run_name: '', jobs: number === 1 ? [reportDefinition] : [] }), conclusion);
     }
     const reportJob = db.prepare("INSERT INTO pipeline_job(run_id,job_key,ordinal,status,conclusion) VALUES(1,'report',0,'completed','success') RETURNING id").get().id;
     const reportAttempt = db.prepare("INSERT INTO pipeline_job_attempt(job_id,number,status,conclusion,finished_at) VALUES(?,1,'completed','success',datetime('now')) RETURNING id").get(reportJob).id;
