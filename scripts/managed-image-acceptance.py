@@ -65,8 +65,14 @@ def accept(image, selector, socket=None):
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         service.stdin.write(json.dumps({'token': token}))
         service.stdin.close()
-        if not select.select([service.stdout], [], [], 4)[0] or json.loads(service.stdout.readline()) != {'ready': True}:
-            raise ValueError('Local acceptance service failed to become ready')
+        if not select.select([service.stdout], [], [], 4)[0]:
+            raise ValueError('Local acceptance service readiness timed out')
+        ready = service.stdout.readline()
+        if not ready:
+            detail = service.stderr.read(4096).replace(token, '[redacted]').strip()
+            raise ValueError('Local acceptance service exited before readiness: ' + detail)
+        if json.loads(ready) != {'ready': True}:
+            raise ValueError('Unexpected local acceptance service readiness response')
         subprocess.run(command + ['exec', '-i', '--user', '0', name, 'sh', '-eu', '-c',
             'umask 022; cat > /tmp/acceptance-assignment.json.tmp; '
             'mv /tmp/acceptance-assignment.json.tmp /tmp/acceptance-assignment.json'],
