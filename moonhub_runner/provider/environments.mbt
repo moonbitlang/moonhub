@@ -1,16 +1,8 @@
 ///|
-async fn verify_linux_environment(
-  options : Options,
-  environment : @environment.Definition,
-) -> Unit {
-  probe_image(options, Some(environment))
-}
-
-///|
 async fn probe_image(
   options : Options,
   profile : @environment.Definition?,
-) -> Unit {
+) -> Array[String] {
   guard profile is None ||
     (
       profile is Some(environment) &&
@@ -71,9 +63,6 @@ async fn probe_image(
     }
     guard actual.environment_protocol == 1 &&
       actual.assignment_version == @protocol.assignment_version &&
-      @protocol.capabilities(containers=options.mode == LinuxCI).all(c => {
-        actual.capabilities.contains(c)
-      }) &&
       (
         profile is None ||
         (
@@ -85,5 +74,26 @@ async fn probe_image(
         "Runner image does not provide the configured Linux distribution and architecture.",
       )
     }
+    negotiated_capabilities(
+      actual.assignment_version,
+      actual.capabilities,
+      containers=options.mode == LinuxCI,
+    )
   })
+}
+
+///|
+// The worker may run an older image or a different guest build. Advertise
+// only recognized features present on both sides of the execution boundary.
+fn negotiated_capabilities(
+  version : Int32,
+  actual : Array[String],
+  containers~ : Bool,
+) -> Array[String] raise ProviderError {
+  guard version == @protocol.assignment_version && actual.contains("scripts") else {
+    raise InvalidConfiguration(
+      "runner probe has no compatible assignment protocol",
+    )
+  }
+  @protocol.capabilities(containers~).filter(c => actual.contains(c))
 }

@@ -80,10 +80,22 @@ async fn check_runner_environment(labels : Array[String]) -> Unit {
 
 ///|
 pub async fn environment_probe() -> @environment.Probe {
+  let actions = @fs.exists(default_action_node()) &&
+    @fs.can_execute(default_action_node()) &&
+    @fs.exists(default_action_node20()) &&
+    @fs.can_execute(default_action_node20()) &&
+    @fs.exists(default_action_runtime())
+  let containers = @platform.os() == "linux" &&
+    (@fs.exists("/usr/bin/docker") || @fs.exists("/usr/local/bin/docker"))
   {
     environment_protocol: 1,
     assignment_version: @protocol.assignment_version,
-    capabilities: @protocol.capabilities(containers=@platform.os() == "linux"),
+    capabilities: @protocol.capabilities(containers~).filter(c => {
+      actions ||
+      !["actions", "containers", "dependencies", "oidc", "api", "reports"].contains(
+        c,
+      )
+    }),
     os_release: if @platform.os() == "linux" {
       @fs.read_file("/etc/os-release").text()
     } else {

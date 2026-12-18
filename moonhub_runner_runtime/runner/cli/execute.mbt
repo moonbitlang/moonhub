@@ -90,6 +90,12 @@ pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
   let assignment : @runner_protocol.Assignment = @json.from_json(
     @json.parse(@fs.read_file(path).text()),
   )
+  guard assignment.version == @runner_protocol.assignment_version &&
+    assignment.job.supported_by(@runner.environment_probe().capabilities) else {
+    raise @runner.InvalidConfiguration(
+      "assignment requires unsupported runner features",
+    )
+  }
   let bytes : Array[Byte] = []
   @async.with_timeout(5000, () => {
     while bytes.length() <= 64 {

@@ -243,6 +243,7 @@ pub(all) struct JobPlan {
   steps : Array[StepPlan]
 }
 pub fn JobPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn JobPlan::supported_by(Self, Array[String]) -> Bool
 pub fn JobPlan::to_json(Self) -> @json.Json
 pub fn JobPlan::to_repr(Self) -> @debug.Repr
 

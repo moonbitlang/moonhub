@@ -32,9 +32,10 @@ const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 const save = () => { fs.writeFileSync(file + '.tmp', JSON.stringify(state)); fs.renameSync(file + '.tmp', file); };
 state.calls.push(args); save();
 (async () => {
-  if(args.includes('--probe-environment')) { console.log(JSON.stringify({assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'],environment_protocol:1,os_release:'',architecture:'x64'})); return; }
+  if(args.includes('--probe-environment')) { console.log(JSON.stringify({assignment_version:20,capabilities:['scripts','checkout','unknown','containers'],environment_protocol:1,os_release:'',architecture:'x64'})); return; }
   if (args[0] === 'info' || args[0] === 'image') return;
   if (args[0] === 'ps') {
+    if (args.at(-1).startsWith('name=^moonhub-pipeline-environment-')) return;
     assert.ok(args.includes('name=^moonhub-pipeline-'));
     console.log(Object.keys(state.containers).filter(id => state.containers[id].startsWith('moonhub-pipeline-')).join('\\n'));
     return;
@@ -100,6 +101,8 @@ state.calls.push(args); save();
       assert.equal(req.headers.authorization, 'Bearer ' + providerToken);
       let body = ''; for await (const chunk of req) body += chunk;
       const request = JSON.parse(body);
+      assert.equal(request.assignment_version,20);
+      assert.deepEqual(request.capabilities,['scripts','checkout']);
       assert.match(request.request_id, /^[a-f0-9]{32}$/);
       assert.match(request.attempt_token, /^[a-f0-9]{64}$/);
       claims++;

@@ -12,7 +12,7 @@ async test "history preparation shares one budget and propagates cleanup failure
   let result = prepare_historical(
     test_options(),
     environment,
-    _ => {
+    prepare=_ => {
       @async.sleep(30)
       prepared.val = true
     },
@@ -22,20 +22,25 @@ async test "history preparation shares one budget and propagates cleanup failure
         cleaned.val = true
       }
       @async.sleep(1000)
+      []
     },
   )
-  assert_true(!result && prepared.val && cleaned.val)
+  assert_true(result is None && prepared.val && cleaned.val)
   try
     ignore(
-      prepare_historical(test_options(), environment, _ => (), timeout_ms=30, verify=(
-        _,
-        _,
-      ) => {
-        defer {
-          raise CleanupFailure
-        }
-        @async.sleep(1000)
-      }),
+      prepare_historical(
+        test_options(),
+        environment,
+        prepare=_ => (),
+        timeout_ms=30,
+        verify=(_, _) => {
+          defer {
+            raise CleanupFailure
+          }
+          @async.sleep(1000)
+          []
+        },
+      ),
     )
   catch {
     CleanupFailure => ()
@@ -86,12 +91,7 @@ async test "history deadlines reap pull and probe subprocesses and remove probe 
       runner_image: environment.image,
     }
     assert_true(
-      !prepare_historical(
-        options,
-        environment,
-        current => ensure_runner_image(current),
-        timeout_ms=15000,
-      ),
+      prepare_historical(options, environment, timeout_ms=15000) is None,
     )
     let mut attempts = 0
     while !@fs.exists(pid) && attempts < 3000 {

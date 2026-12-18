@@ -97,6 +97,7 @@ pub(all) struct MacOptions {
 
 ///|
 priv struct WorkerBackend {
+  capabilities : Ref[Array[String]]
   os : String
   fresh_each_job : Bool
   initialize : async () -> Unit

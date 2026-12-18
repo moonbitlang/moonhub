@@ -95,12 +95,13 @@ async fn post_claim(
   attempt_token : String,
   runner_os : String,
   environments : Array[String]?,
+  capabilities : Array[String],
 ) -> @protocol.Assignment? {
   let client = @http.Client(options.server)
   defer client.close()
   let request : @protocol.ClaimRequest = {
     assignment_version: @protocol.assignment_version,
-    capabilities: @protocol.capabilities(containers=options.mode == LinuxCI),
+    capabilities,
     environments,
     runner_os: Some(runner_os),
     version: @protocol.version,
@@ -136,6 +137,15 @@ async fn post_claim(
   let response : @protocol.ClaimResponse = @json.from_json(json) catch {
     _ => raise InvalidConfiguration("claim response has an invalid assignment")
   }
+  guard response.version == @protocol.version else {
+    raise InvalidConfiguration("unsupported claim response version")
+  }
+  if response.assignment is Some(assignment) {
+    guard assignment.version == @protocol.assignment_version &&
+      assignment.job.supported_by(capabilities) else {
+      raise InvalidConfiguration("claim requires unavailable capabilities")
+    }
+  }
   response.assignment
 }
 
@@ -143,6 +153,7 @@ async fn post_claim(
 async fn claim(
   options : Options,
   provider_token : String,
+  capabilities : Array[String],
   runner_os~ : String = if @platform.windows() { "windows" } else { "linux" },
   environments~ : Array[String]? = None,
 ) -> ClaimedAssignment? {
@@ -153,6 +164,7 @@ async fn claim(
     let result = Some(
       post_claim(
         options, provider_token, request_id, attempt_token, runner_os, environments,
+        capabilities,
       ),
     ) catch {
       Rejected(code) if code == 401 || code == 403 => raise Rejected(code)

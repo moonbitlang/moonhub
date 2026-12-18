@@ -18,8 +18,10 @@ async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
     )
   }
   let isolated = Ref(false)
+  let capabilities = Ref([])
   run_backend_worker(base, token, {
     os: "windows",
+    capabilities,
     fresh_each_job: true,
     initialize: () => {
       guard @fs.kind("C:/moonhub/ci-host.ps1", follow_symlink=false) is Regular &&
@@ -33,6 +35,26 @@ async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
     prepare: _ => (),
     prepare_claim: _ => {
       if !isolated.val {
+        capabilities.val = @async.with_timeout(30000, () => {
+          let (code, output) = @process.collect_output_merged(
+            "C:/moonhub/bin/moonhub-runner.exe",
+            ["execute", "--probe-environment"],
+          )
+          guard code == 0 else {
+            raise InvalidConfiguration("Windows guest probe failed")
+          }
+          let actual : @environment.Probe = @json.from_json(
+            @json.parse(output.text()),
+          )
+          guard actual.architecture == "x64" else {
+            raise InvalidConfiguration("unsupported Windows guest architecture")
+          }
+          negotiated_capabilities(
+            actual.assignment_version,
+            actual.capabilities,
+            containers=false,
+          )
+        })
         run_windows_vm_host(["-Isolate"], 180000)
         isolated.val = true
       }
