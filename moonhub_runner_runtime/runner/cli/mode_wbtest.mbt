@@ -1,0 +1,23 @@
+///|
+test "all combinations of runner execution mode flags" {
+  let flags = ["--unsafe-local", "--linux-ci", "--windows-vm", "--macos-vm"]
+  for mask in 0..<16 {
+    let argv = []
+    for i, flag in flags {
+      if (mask & (1 << i)) != 0 {
+        argv.push(flag)
+      }
+    }
+    let selected = Ok(execution_mode(command().parse(argv=argv[:]))) catch {
+      e => Err(e)
+    }
+    match mask {
+      0 => assert_true(selected is Ok(Isolated))
+      1 => assert_true(selected is Ok(UnsafeLocal))
+      2 => assert_true(selected is Ok(LinuxCI))
+      4 => assert_true(selected is Ok(WindowsVM))
+      8 => assert_true(selected is Ok(MacOSVM))
+      _ => assert_true(selected is Err(@runner.InvalidConfiguration(_)))
+    }
+  }
+}

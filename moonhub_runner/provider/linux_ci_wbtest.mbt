@@ -3,7 +3,7 @@ test "privileged CI is opt-in and has no host Docker socket or shared namespaces
   if @platform.os() != "linux" {
     return
   }
-  let options = { ..test_options(), linux_ci: true, }
+  let options = { ..test_options(), mode: LinuxCI, }
   let args = container_args(
     options, "/run/job.json", "1", "moonhub-workspace-ci",
   )

@@ -17,7 +17,7 @@ async fn wait_for_docker(options : Options) -> Unit raise ProviderError {
 
 ///|
 async fn ensure_runner_image(options : Options) -> Unit raise ProviderError {
-  if options.linux_ci {
+  if options.mode == LinuxCI {
     let (code, profile) = docker_control(options, [
       "image",
       "inspect",

@@ -181,10 +181,7 @@ fn test_options(launcher : String, workspace : String) -> Options {
     workspace,
     launcher,
     allow_http: true,
-    unsafe_local: true,
-    linux_ci: false,
-    windows_vm: false,
-    macos_vm: false,
+    mode: UnsafeLocal,
     heartbeat_ms: 50,
   }
 }

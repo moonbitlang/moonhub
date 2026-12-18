@@ -4,6 +4,7 @@ package "hackwaly/moonhub_runner_runtime/runner"
 import {
   "hackwaly/moonhub_runner_protocol/pipeline/environment",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "moonbitlang/core/debug",
 }
 
 // Values
@@ -22,15 +23,21 @@ pub(all) suberror RunnerError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ExecutionMode {
+  Isolated
+  UnsafeLocal
+  LinuxCI
+  WindowsVM
+  MacOSVM
+}
+
 pub(all) struct Options {
   server : String
   workspace : String
   launcher : String
   allow_http : Bool
-  unsafe_local : Bool
-  linux_ci : Bool
-  windows_vm : Bool
-  macos_vm : Bool
+  mode : ExecutionMode
   heartbeat_ms : Int32
 }
 

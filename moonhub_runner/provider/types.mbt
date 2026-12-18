@@ -9,6 +9,15 @@ pub(all) suberror ProviderError {
 }
 
 ///|
+#derive(Eq, Debug)
+pub(all) enum ExecutionMode {
+  Isolated
+  LinuxCI
+  WindowsVM
+  MacOSVM
+}
+
+///|
 pub(all) struct Options {
   server : String
   runner_server : String
@@ -24,21 +33,31 @@ pub(all) struct Options {
   memory : String
   cpus : String
   pids_limit : Int32
-  linux_ci : Bool
-  windows_vm : Bool
-  macos_vm : Bool
+  mode : ExecutionMode
 }
 
 ///|
 fn Options::execution_mode(self : Options) -> String? {
-  if self.windows_vm {
-    Some("windows-vm")
-  } else if self.macos_vm {
-    Some("macos-vm")
-  } else if self.linux_ci {
-    Some("linux-ci")
-  } else {
-    None
+  match self.mode {
+    Isolated => None
+    LinuxCI => Some("linux-ci")
+    WindowsVM => Some("windows-vm")
+    MacOSVM => Some("macos-vm")
+  }
+}
+
+///|
+pub fn ExecutionMode::from_flags(
+  linux_ci~ : Bool,
+  windows_vm~ : Bool,
+  macos_vm~ : Bool,
+) -> ExecutionMode raise ProviderError {
+  match (linux_ci, windows_vm, macos_vm) {
+    (false, false, false) => Isolated
+    (true, false, false) => LinuxCI
+    (false, true, false) => WindowsVM
+    (false, false, true) => MacOSVM
+    _ => raise InvalidConfiguration("execution modes are mutually exclusive")
   }
 }
 

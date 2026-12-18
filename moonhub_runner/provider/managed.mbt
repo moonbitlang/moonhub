@@ -29,7 +29,7 @@ fn config_field(
 
 ///|
 pub fn config_schema(options : ManagedOptions) -> Array[@protocol.ConfigField] {
-  let schema = if options.base.windows_vm {
+  let schema = if options.base.mode == WindowsVM {
     [
       config_field(
         "execution_mode",
@@ -46,7 +46,7 @@ pub fn config_schema(options : ManagedOptions) -> Array[@protocol.ConfigField] {
         choices=["disabled", "enabled"],
       ),
     ]
-  } else if options.base.macos_vm {
+  } else if options.base.mode == MacOSVM {
     [
       config_field(
         "execution_mode",
@@ -119,7 +119,7 @@ pub fn config_schema(options : ManagedOptions) -> Array[@protocol.ConfigField] {
     )
   }
   if options.mode == "asg" {
-    if options.base.linux_ci {
+    if options.base.mode == LinuxCI {
       schema.push(
         config_field(
           "execution_mode",
@@ -208,9 +208,9 @@ pub fn config_schema(options : ManagedOptions) -> Array[@protocol.ConfigField] {
 
 ///|
 pub fn config_defaults(options : ManagedOptions) -> Map[String, String] {
-  let defaults : Map[String, String] = if options.base.windows_vm {
+  let defaults : Map[String, String] = if options.base.mode == WindowsVM {
     { "execution_mode": "windows-vm", "windows_vm_default": "disabled" }
-  } else if options.base.macos_vm {
+  } else if options.base.mode == MacOSVM {
     {
       "execution_mode": "macos-vm",
       "runner_image": options.base.runner_image,
@@ -228,7 +228,7 @@ pub fn config_defaults(options : ManagedOptions) -> Map[String, String] {
     defaults["standby_workers"] = "1"
   }
   if options.mode == "asg" {
-    if options.base.linux_ci {
+    if options.base.mode == LinuxCI {
       defaults["execution_mode"] = "linux-ci"
     }
     defaults["instance_type"] = options.instance_types[0]
@@ -268,26 +268,20 @@ priv struct RegistrationBinding {
 
 ///|
 pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit {
-  guard !options.base.windows_vm ||
-    (
-      options.mode == "asg" &&
-      !options.base.linux_ci &&
-      !options.base.macos_vm &&
-      options.spot_asg.is_empty()
-    ) else {
+  guard options.base.mode != WindowsVM ||
+    (options.mode == "asg" && options.spot_asg.is_empty()) else {
     raise InvalidConfiguration(
       "Windows VM requires a dedicated On-Demand ASG controller.",
     )
   }
-  guard !options.base.linux_ci || options.mode == "asg" else {
+  guard options.base.mode != LinuxCI || options.mode == "asg" else {
     raise InvalidConfiguration(
       "Linux CI requires a dedicated Linux ASG controller.",
     )
   }
-  guard !options.base.macos_vm ||
+  guard options.base.mode != MacOSVM ||
     (
       options.mode == "asg" &&
-      !options.base.linux_ci &&
       options.spot_asg.is_empty() &&
       options.base.runner_image.has_prefix("local:") &&
       valid_vm_image(options.base.runner_image)
@@ -340,8 +334,8 @@ pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit 
     guard binding.server == options.base.server &&
       binding.name == options.name &&
       binding.mode == options.mode &&
-      binding.windows_vm.unwrap_or(false) == options.base.windows_vm &&
-      binding.macos_vm.unwrap_or(false) == options.base.macos_vm else {
+      binding.windows_vm.unwrap_or(false) == (options.base.mode == WindowsVM) &&
+      binding.macos_vm.unwrap_or(false) == (options.base.mode == MacOSVM) else {
       raise InvalidConfiguration(
         "State directory belongs to another server, provider or mode.",
       )
@@ -368,12 +362,12 @@ pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit 
       server: options.base.server,
       name: options.name,
       mode: options.mode,
-      windows_vm: if options.base.windows_vm {
+      windows_vm: if options.base.mode == WindowsVM {
         Some(true)
       } else {
         None
       },
-      macos_vm: if options.base.macos_vm {
+      macos_vm: if options.base.mode == MacOSVM {
         Some(true)
       } else {
         None

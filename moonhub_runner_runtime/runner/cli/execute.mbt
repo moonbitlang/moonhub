@@ -71,6 +71,7 @@ pub fn command() -> @argparse.Command {
 
 ///|
 pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
+  let mode = execution_mode(options)
   if options.flags.get("probe-environment").unwrap_or(false) {
     println(ToJson::to_json(@runner.environment_probe()).stringify())
     return 0
@@ -110,10 +111,7 @@ pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
     workspace: cli_value(options, "workspace"),
     launcher: cli_value(options, "launcher"),
     allow_http: options.flags.get("allow-http").unwrap_or(false),
-    unsafe_local: options.flags.get("unsafe-local").unwrap_or(false),
-    linux_ci: options.flags.get("linux-ci").unwrap_or(false),
-    windows_vm: options.flags.get("windows-vm").unwrap_or(false),
-    macos_vm: options.flags.get("macos-vm").unwrap_or(false),
+    mode,
     heartbeat_ms: 5000,
   })
   println(ToJson::to_json(report).stringify())
@@ -129,4 +127,27 @@ pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
 ///|
 fn cli_value(options : @argparse.Matches, name : String) -> String {
   options.values.get(name).unwrap()[0]
+}
+
+///|
+fn execution_mode(
+  options : @argparse.Matches,
+) -> @runner.ExecutionMode raise @runner.RunnerError {
+  match
+    (
+      options.flags.get("unsafe-local").unwrap_or(false),
+      options.flags.get("linux-ci").unwrap_or(false),
+      options.flags.get("windows-vm").unwrap_or(false),
+      options.flags.get("macos-vm").unwrap_or(false),
+    ) {
+    (false, false, false, false) => Isolated
+    (true, false, false, false) => UnsafeLocal
+    (false, true, false, false) => LinuxCI
+    (false, false, true, false) => WindowsVM
+    (false, false, false, true) => MacOSVM
+    _ =>
+      raise @runner.InvalidConfiguration(
+        "execution modes are mutually exclusive",
+      )
+  }
 }

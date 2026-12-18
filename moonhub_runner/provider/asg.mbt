@@ -290,7 +290,7 @@ async fn configure_group(
     raise InvalidConfiguration("Instance type is outside the local allowlist.")
   }
   let version = config.get("template_version").unwrap_or("")
-  if options.base.macos_vm {
+  if options.base.mode == MacOSVM {
     // EC2 Mac uses the instance type and Dedicated Host placement pinned in
     // the launch template. Do not install a mixed purchase policy.
     ignore(
@@ -416,13 +416,13 @@ async fn provision_worker(
       .get("runner_image")
       .unwrap_or(options.base.runner_image),
       runner_os: Some(runner_os),
-      linux_ci: Some(options.base.linux_ci),
-      windows_vm: if options.base.windows_vm {
+      linux_ci: Some(options.base.mode == LinuxCI),
+      windows_vm: if options.base.mode == WindowsVM {
         Some(true)
       } else {
         None
       },
-      macos_vm: if options.base.macos_vm {
+      macos_vm: if options.base.mode == MacOSVM {
         Some(true)
       } else {
         None
@@ -706,7 +706,7 @@ async fn instance_startup(
     raise InvalidConfiguration("EC2 launch timestamp is in the future.")
   }
   // EC2 Mac cold launches can take 20 minutes even with an AWS base AMI.
-  let startup_ms = if options.base.macos_vm { 1800000L } else { 900000L }
+  let startup_ms = if options.base.mode == MacOSVM { 1800000L } else { 900000L }
   if now - launch < startup_ms {
     Booting
   } else {
@@ -830,7 +830,7 @@ async fn reconcile_group(
       }
       // Cleanup stays outside the guest and follows terminal attempt state.
       if worker.draining && worker.active_attempts == 0 {
-        if options.base.macos_vm &&
+        if options.base.mode == MacOSVM &&
           !expired &&
           !["drained", "failed"].contains(worker.state) &&
           !macos_cleanup_expired(options, instance.id, now) {
@@ -1229,13 +1229,13 @@ async fn validate_cloud_configuration(
   guard capacities.length() == 1 else {
     raise InvalidConfiguration("Could not verify the selected instance type.")
   }
-  if options.base.windows_vm {
+  if options.base.mode == WindowsVM {
     guard capacities[0].cpus >= 2 && capacities[0].memory_mib >= 8192 else {
       raise InvalidConfiguration(
         "Windows VM requires at least two vCPUs and 8 GiB of RAM.",
       )
     }
-  } else if options.base.macos_vm {
+  } else if options.base.mode == MacOSVM {
     guard capacities[0].architectures.contains("arm64_mac") &&
       number(config, "cpus") < capacities[0].cpus &&
       number(config, "memory_mib") + 4096 <= capacities[0].memory_mib else {
@@ -1289,7 +1289,7 @@ async fn validate_cloud_configuration(
     capacities[0].architectures.contains(images[0].architecture) else {
     raise InvalidConfiguration("AMI and instance architectures differ.")
   }
-  if options.base.macos_vm {
+  if options.base.mode == MacOSVM {
     guard images[0].architecture == "arm64_mac" &&
       templates[0].instance_type == Some(instance_type) &&
       templates[0].market is None &&
@@ -1310,7 +1310,7 @@ async fn validate_cloud_configuration(
     raise InvalidConfiguration("Unsupported worker AMI architecture.")
   }
   if images[0].platform == Some("windows") {
-    guard !options.base.linux_ci else {
+    guard options.base.mode != LinuxCI else {
       raise InvalidConfiguration(
         "Linux CI cannot use a Windows launch template.",
       )
@@ -1320,7 +1320,7 @@ async fn validate_cloud_configuration(
     }
     "windows"
   } else {
-    guard !options.base.windows_vm else {
+    guard options.base.mode != WindowsVM else {
       raise InvalidConfiguration(
         "Windows VM requires a Windows launch template.",
       )
@@ -1351,9 +1351,11 @@ pub async fn run_bootstrap_worker(
     runner_server: bootstrap.server,
     allow_http: bootstrap.allow_http,
     runner_image: bootstrap.runner_image,
-    linux_ci: bootstrap.linux_ci.unwrap_or(false),
-    windows_vm: bootstrap.windows_vm.unwrap_or(false),
-    macos_vm: bootstrap.macos_vm.unwrap_or(false),
+    mode: ExecutionMode::from_flags(
+      linux_ci=bootstrap.linux_ci.unwrap_or(false),
+      windows_vm=bootstrap.windows_vm.unwrap_or(false),
+      macos_vm=bootstrap.macos_vm.unwrap_or(false),
+    ),
   }
   if base.execution_mode() is Some(_) {
     guard !@fs.exists(base.workspace_root + "/ci-consumed") else {
@@ -1361,8 +1363,8 @@ pub async fn run_bootstrap_worker(
     }
     @fs.remove(path)
   }
-  if base.macos_vm {
-    guard macos is Some(settings) && !base.linux_ci && !base.windows_vm else {
+  if base.mode == MacOSVM {
+    guard macos is Some(settings) else {
       raise InvalidConfiguration(
         "Mac ASG bootstrap requires Tart worker settings.",
       )

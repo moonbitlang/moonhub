@@ -46,7 +46,7 @@ fn configured_options(
       "Worker execution mode differs from its bootstrap.",
     )
   }
-  if base.windows_vm {
+  if base.mode == WindowsVM {
     validate_options(base)
     return base
   }
@@ -68,7 +68,7 @@ fn configured_options(
 
 ///|
 pub async fn run_worker(base : Options, token : String) -> Unit {
-  if base.windows_vm {
+  if base.mode == WindowsVM {
     run_windows_vm_worker(base, token)
     return
   }
@@ -379,7 +379,7 @@ async fn run_backend_worker(
           })
         }
       }
-      if (base.windows_vm || base.macos_vm) &&
+      if (base.mode == WindowsVM || base.mode == MacOSVM) &&
         snapshot.isolation_revision != Some(applied.val) {
         @async.sleep(base.poll_ms)
         continue

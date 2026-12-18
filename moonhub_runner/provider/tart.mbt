@@ -198,7 +198,7 @@ async fn run_tart_worker(
       "Use a dedicated absolute Tart home on an Apple Silicon Mac",
     )
   }
-  if base.macos_vm {
+  if base.mode == MacOSVM {
     validate_options(base)
     guard macos.softnet_dir.has_prefix("/") &&
       !macos.softnet_dir.contains(":") &&
@@ -279,7 +279,7 @@ async fn run_tart_worker(
           "health",
         ]),
       )
-      MacGuestHealth::validate(result, managed=base.macos_vm)
+      MacGuestHealth::validate(result, managed=base.mode == MacOSVM)
     }
     run_backend_worker(base, token, {
       os: "macos",
@@ -309,7 +309,7 @@ async fn run_tart_worker(
       prepare: current => {
         cleanup()
         guard valid_vm_image(current.runner_image) &&
-          (!base.macos_vm || current.runner_image == base.runner_image) else {
+          (base.mode != MacOSVM || current.runner_image == base.runner_image) else {
           raise InvalidConfiguration(
             "Use a pinned OCI VM digest or an operator-owned local:template",
           )
@@ -355,7 +355,7 @@ async fn run_tart_worker(
         let args = [
           "run", name, "--no-graphics", "--no-audio", "--no-clipboard", "--no-usb-accessories",
         ]
-        if base.macos_vm {
+        if base.mode == MacOSVM {
           args.append([
             "--net-softnet", "--net-softnet-block", "@host,169.254.0.0/16",
           ])
@@ -409,7 +409,7 @@ async fn run_tart_worker(
           version: 1,
           server: current.runner_server,
           allow_http: current.allow_http,
-          administrator: base.macos_vm,
+          administrator: base.mode == MacOSVM,
           assignment,
           token: credential,
         })
