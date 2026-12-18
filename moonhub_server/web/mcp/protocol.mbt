@@ -120,7 +120,7 @@ impl ToJson for RpcResult with fn to_json(self) {
 #derive(ToJson)
 priv struct RpcSuccess {
   jsonrpc : String
-  id : Json
+  id : RpcId
   result : RpcResult
 }
 
@@ -129,7 +129,7 @@ priv struct RpcSuccess {
 priv struct RpcError {
   jsonrpc : String
   error : RpcErrorDetail
-  id : Json?
+  id : RpcId?
 }
 
 ///|
@@ -211,7 +211,7 @@ fn RateLimit::admit(self : RateLimit, actor : Int64, now : Int64) -> Bool {
 
 ///|
 fn rpc_error(
-  id : Json?,
+  id : RpcId?,
   code : Int32,
   message : String,
   data : RpcErrorData?,
@@ -224,165 +224,45 @@ fn rpc_error(
 }
 
 ///|
-fn skip_json_string(bytes : Bytes, start : Int32) -> Int32 {
-  let mut i = start + 1
-  let mut escaped = false
-  while i < bytes.length() {
-    let byte = bytes[i]
-    if escaped {
-      escaped = false
-    } else if byte == b'\\' {
-      escaped = true
-    } else if byte == b'"' {
-      return i + 1
-    }
-    i += 1
-  }
-  bytes.length()
+priv enum RpcId {
+  Text(String)
+  Integer(Double, String)
 }
 
 ///|
-fn skip_json_value(bytes : Bytes, start : Int32) -> Int32 {
-  if start >= bytes.length() {
-    return start
+impl ToJson for RpcId with fn to_json(self) {
+  match self {
+    Text(value) => Json::string(value)
+    Integer(value, token) => Json::number(value, repr=token)
   }
-  if bytes[start] == b'"' {
-    return skip_json_string(bytes, start)
-  }
-  if bytes[start] == b'{' || bytes[start] == b'[' {
-    let mut depth = 0
-    let mut i = start
-    let mut in_string = false
-    let mut escaped = false
-    while i < bytes.length() {
-      let byte = bytes[i]
-      if in_string {
-        if escaped {
-          escaped = false
-        } else if byte == b'\\' {
-          escaped = true
-        } else if byte == b'"' {
-          in_string = false
-        }
-      } else if byte == b'"' {
-        in_string = true
-      } else if byte == b'{' || byte == b'[' {
-        depth += 1
-      } else if byte == b'}' || byte == b']' {
-        depth -= 1
-        if depth == 0 {
-          return i + 1
-        }
-      }
-      i += 1
-    }
-    return bytes.length()
-  }
-  let mut i = start
-  while i < bytes.length() {
-    let byte = bytes[i]
-    if byte == b',' ||
-      byte == b'}' ||
-      byte == b' ' ||
-      byte == b'\n' ||
-      byte == b'\r' ||
-      byte == b'\t' {
-      return i
-    }
-    i += 1
-  }
-  i
 }
 
 ///|
-// The JSON library omits `repr` for ordinary finite decimals, so retain the
-// original top-level ID value when validating its numeric spelling.
-fn raw_request_id_token(body : String) -> String? {
-  let bytes = @utf8.encode(body)
-  let mut i = 0
-  while i < bytes.length() &&
-        (
-          bytes[i] == b' ' ||
-          bytes[i] == b'\n' ||
-          bytes[i] == b'\r' ||
-          bytes[i] == b'\t'
-        ) {
-    i += 1
+// Parse with preserve_number_repr so fractional values rounded by Double cannot
+// pass integer validation and responses can echo the exact numeric token.
+fn request_id(value : Json?) -> RpcId? {
+  match value {
+    Some(String(value)) => Some(Text(value))
+    Some(Number(value, repr=Some(token))) if is_supported_numeric_request_id(
+        token,
+      ) => Some(Integer(value, token))
+    _ => None
   }
-  if i >= bytes.length() || bytes[i] != b'{' {
-    return None
-  }
-  i += 1
-  let mut id : String? = None
-  for ;; {
-    while i < bytes.length() &&
-          (
-            bytes[i] == b' ' ||
-            bytes[i] == b'\n' ||
-            bytes[i] == b'\r' ||
-            bytes[i] == b'\t'
-          ) {
-      i += 1
-    }
-    if i >= bytes.length() || bytes[i] == b'}' {
-      return id
-    }
-    if bytes[i] != b'"' {
-      return None
-    }
-    let key_end = skip_json_string(bytes, i)
-    let key = @utf8.decode(bytes[i:key_end]) catch { _ => return None }
-    let key_value = @json.parse(key) catch { _ => return None }
-    let is_id = key_value is String("id")
-    i = key_end
-    while i < bytes.length() &&
-          (
-            bytes[i] == b' ' ||
-            bytes[i] == b'\n' ||
-            bytes[i] == b'\r' ||
-            bytes[i] == b'\t'
-          ) {
-      i += 1
-    }
-    if i >= bytes.length() || bytes[i] != b':' {
-      return None
-    }
-    i += 1
-    while i < bytes.length() &&
-          (
-            bytes[i] == b' ' ||
-            bytes[i] == b'\n' ||
-            bytes[i] == b'\r' ||
-            bytes[i] == b'\t'
-          ) {
-      i += 1
-    }
-    let value_start = i
-    let value_end = skip_json_value(bytes, value_start)
-    if is_id {
-      let token = @utf8.decode(bytes[value_start:value_end]) catch {
-        _ => return None
-      }
-      id = Some(token)
-    }
-    i = value_end
-    while i < bytes.length() &&
-          (
-            bytes[i] == b' ' ||
-            bytes[i] == b'\n' ||
-            bytes[i] == b'\r' ||
-            bytes[i] == b'\t'
-          ) {
-      i += 1
-    }
-    if i < bytes.length() && bytes[i] == b',' {
-      i += 1
-    } else if i >= bytes.length() || bytes[i] == b'}' {
-      return id
-    } else {
-      return None
-    }
-  }
+}
+
+///|
+#derive(FromJson(fields(rpc_method(rename="method"))))
+priv struct RpcEnvelope {
+  jsonrpc : String
+  rpc_method : String
+  params : Json?
+}
+
+///|
+priv enum RpcRequest {
+  Discover
+  List
+  Call(Tool, Map[String, Json])
 }
 
 ///|
@@ -500,11 +380,20 @@ fn header_matches(
 }
 
 ///|
-fn validate_metadata(
+fn decode_request(
   req : @moonback.Request,
-  rpc_method : String,
-  params : Map[String, Json],
-) -> Unit raise {
+  envelope : RpcEnvelope,
+  catalog : Array[Tool],
+) -> RpcRequest raise {
+  let rpc_method = envelope.rpc_method
+  guard envelope.params is Some(Object(params)) else {
+    raise ProtocolError(
+      400,
+      -32602,
+      "params object with request metadata required",
+      None,
+    )
+  }
   let metadata : ClientMetadata = @json.from_json(
     params.get("_meta").unwrap_or(Json::null()),
   ) catch {
@@ -539,18 +428,54 @@ fn validate_metadata(
       ),
     )
   }
-  if rpc_method == "tools/call" {
-    guard params.get("name") is Some(String(name)) else {
-      raise ProtocolError(400, -32602, "Tool name must be a string", None)
+  match rpc_method {
+    "server/discover" => Discover
+    "tools/list" => {
+      guard !params.contains("cursor") else {
+        raise ProtocolError(
+          400,
+          -32602,
+          "Tool catalog is unpaginated; omit cursor",
+          None,
+        )
+      }
+      List
     }
-    guard header_matches(req, "Mcp-Name", name, encoded=true) else {
+    "tools/call" => {
+      guard params.get("name") is Some(String(name)) else {
+        raise ProtocolError(400, -32602, "Tool name must be a string", None)
+      }
+      guard header_matches(req, "Mcp-Name", name, encoded=true) else {
+        raise ProtocolError(
+          400,
+          -32020,
+          "Mcp-Name is missing or does not match params.name",
+          None,
+        )
+      }
+      guard catalog.iter().find_first(tool => tool.name == name) is Some(tool) else {
+        raise ProtocolError(400, -32602, "Unknown tool", None)
+      }
+      let args = match params.get("arguments") {
+        None => Map([])
+        Some(Object(args)) => args
+        _ =>
+          raise ProtocolError(
+            400,
+            -32602,
+            "Tool arguments must be an object",
+            None,
+          )
+      }
+      Call(tool, args)
+    }
+    _ =>
       raise ProtocolError(
-        400,
-        -32020,
-        "Mcp-Name is missing or does not match params.name",
+        404,
+        -32601,
+        "Method not found; supported protocol: 2026-07-28",
         None,
       )
-    }
   }
 }
 
@@ -570,7 +495,7 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
         let headers = @moonback.MutHeaders()
         headers.set("Cache-Control", "no-store")
         headers.set("Connection", "close")
-        let mut id : Json? = None
+        let mut id : RpcId? = None
         let (status, response) = (
           200,
           {
@@ -651,7 +576,6 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
             let body_text = @utf8.decode(bytes) catch {
               _ => raise ProtocolError(400, -32700, "Invalid UTF-8 JSON", None)
             }
-            let raw_id = raw_request_id_token(body_text)
             let body = @json.parse(body_text, preserve_number_repr=true) catch {
               _ => raise ProtocolError(400, -32700, "Invalid UTF-8 JSON", None)
             }
@@ -663,14 +587,18 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                 None,
               )
             }
-            id = match envelope.get("id") {
-              Some(String(_) as value) => Some(value)
-              Some(Number(_, ..) as value) if raw_id is Some(token) &&
-                is_supported_numeric_request_id(token) => Some(value)
-              _ => None
+            // Capture the ID even when the rest of the envelope is invalid.
+            id = request_id(envelope.get("id"))
+            let header : RpcEnvelope = @json.from_json(body) catch {
+              _ =>
+                raise ProtocolError(
+                  400,
+                  -32600,
+                  "Invalid JSON-RPC request",
+                  None,
+                )
             }
-            guard envelope.get("jsonrpc") == Some(Json("2.0")) &&
-              envelope.get("method") is Some(String(rpc_method)) &&
+            guard header.jsonrpc == "2.0" &&
               !envelope.contains("result") &&
               !envelope.contains("error") else {
               raise ProtocolError(400, -32600, "Invalid JSON-RPC request", None)
@@ -689,17 +617,9 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                 None,
               )
             }
-            guard envelope.get("params") is Some(Object(params)) else {
-              raise ProtocolError(
-                400,
-                -32602,
-                "params object with request metadata required",
-                None,
-              )
-            }
-            validate_metadata(req, rpc_method, params)
-            let result : RpcResult = match rpc_method {
-              "server/discover" =>
+            let result : RpcResult = match
+              decode_request(req, header, catalog) {
+              Discover =>
                 Discovery(DiscoverResult::{
                   result_type: "complete",
                   metadata: server_metadata,
@@ -709,15 +629,7 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                   ttl_ms: 0,
                   cache_scope: "private",
                 })
-              "tools/list" => {
-                guard !params.contains("cursor") else {
-                  raise ProtocolError(
-                    400,
-                    -32602,
-                    "Tool catalog is unpaginated; omit cursor",
-                    None,
-                  )
-                }
+              List =>
                 Listing(ToolList::{
                   result_type: "complete",
                   metadata: server_metadata,
@@ -725,24 +637,8 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                   ttl_ms: 0,
                   cache_scope: "private",
                 })
-              }
-              "tools/call" => {
-                let name = string_arg(params, "name")
-                guard catalog.iter().find_first(tool => tool.name == name)
-                  is Some(tool) else {
-                  raise ProtocolError(400, -32602, "Unknown tool", None)
-                }
-                let args = match params.get("arguments") {
-                  None => Map([])
-                  Some(Object(args)) => args
-                  _ =>
-                    raise ProtocolError(
-                      400,
-                      -32602,
-                      "Tool arguments must be an object",
-                      None,
-                    )
-                }
+              Call(tool, args) => {
+                let name = tool.name
                 // Authentication/scope is deliberately outside the tool-error catch.
                 let actor = @identity.authenticate_access_token(
                   pool,
@@ -790,13 +686,6 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                   }
                 }
               }
-              _ =>
-                raise ProtocolError(
-                  404,
-                  -32601,
-                  "Method not found; supported protocol: 2026-07-28",
-                  None,
-                )
             }
             ToJson::to_json(RpcSuccess::{
               jsonrpc: "2.0",

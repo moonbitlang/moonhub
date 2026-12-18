@@ -438,7 +438,19 @@ test "MCP raw IDs distinguish top-level escaped keys nested data and exact decim
       ("{\"id\":1,\"id\":1.0000000000000001}", Some("1.0000000000000001")),
       ("{\"params\":{\"id\":2}}", None),
     ] {
-    assert_eq(raw_request_id_token(body), expected)
+    guard @json.parse(body, preserve_number_repr=true) is Object(fields) else {
+      fail("object required")
+    }
+    let value = fields.get("id")
+    assert_eq(value.map(item => item.stringify()), expected)
+    match expected {
+      Some(token) if is_supported_numeric_request_id(token) =>
+        assert_eq(
+          ToJson::to_json(request_id(value).unwrap()).stringify(),
+          token,
+        )
+      _ => assert_true(request_id(value) is None)
+    }
   }
   for
     value in [

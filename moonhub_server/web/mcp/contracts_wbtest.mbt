@@ -373,7 +373,7 @@ test "RPC errors distinguish absent ids, version data and access failures" {
       Json),
   )
   let mismatch = rpc_error(
-    Some(Json("q")),
+    Some(Text("q")),
     -32022,
     "version",
     Some(
@@ -397,7 +397,7 @@ test "RPC errors distinguish absent ids, version data and access failures" {
     version == protocol_version,
   )
   let denied = rpc_error(
-    Some(Json(17)),
+    Some(Integer(17.0, "17")),
     403,
     "denied",
     Some(AccessError({ code: "forbidden", })),

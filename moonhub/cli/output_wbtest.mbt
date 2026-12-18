@@ -78,24 +78,10 @@ test "MR output keeps flat public fields and drops credentials at every level" {
 
 ///|
 test "CLI errors omit absent status and encode HTTP status as a number" {
-  let error = CliErrorDetail::{
-    code: "invalid_input",
-    message: "bad input",
-    status: None,
-  }
-  assert_eq(ToJson::to_json(CliErrorResponse::{ error, }), {
+  assert_eq(cli_error("invalid_input", "bad input", None), {
     "error": { "code": "invalid_input", "message": "bad input" },
   })
-  assert_eq(
-    ToJson::to_json(CliErrorResponse::{
-      error: { ..error, status: Some(422), },
-    }),
-    {
-      "error": {
-        "code": "invalid_input",
-        "message": "bad input",
-        "status": 422,
-      },
-    },
-  )
+  assert_eq(cli_error("invalid_input", "bad input", Some(422)), {
+    "error": { "code": "invalid_input", "message": "bad input", "status": 422 },
+  })
 }

@@ -79,14 +79,18 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
           @web_context.required_param(req, "number", "pull request"),
         ),
       )
+      let edit : PullEdit = {
+        title: @common.field(body, "title", fallback=mr.title),
+        body: @common.field(body, "body", fallback=mr.description),
+      }
       @collaboration.edit_merge_request(
         pool,
         scope,
         actor,
         mr,
         "edit",
-        @common.field(body, "title", fallback=mr.title),
-        @common.field(body, "body", fallback=mr.description),
+        edit.title,
+        edit.body,
         expected=mr.edit_version,
       )
       let current = @collaboration.require_merge_request(pool, scope, mr.number)

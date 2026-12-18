@@ -365,16 +365,16 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
       let body = @common.json_body(req, [
         "tag_name", "target_commitish", "name", "body", "draft", "prerelease", "make_latest",
       ])
-      let tag = @common.field(body, "tag_name")
+      let create = ReleaseCreate::decode(body)
       let r = service.create(
         access,
-        tag,
-        @common.field(body, "target_commitish", fallback="HEAD"),
-        @common.field(body, "name", fallback=tag),
-        @common.field(body, "body", fallback=""),
-        draft=@common.bool_field(body, "draft", false),
-        prerelease=@common.bool_field(body, "prerelease", false),
-        latest=body.get("make_latest") != Some(Json::string("false")),
+        create.tag_name,
+        create.target_commitish,
+        create.name,
+        create.body,
+        draft=create.draft,
+        prerelease=create.prerelease,
+        latest=create.make_latest,
       )
       res.send_json(
         ToJson::to_json(release_response(origin, repo, r)),
@@ -419,26 +419,7 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
           raise @domain.BadRequest(message="release tag cannot be changed")
         }
       }
-      let string_value : (String) -> String? raise = key => {
-        match body.get(key) {
-          None => None
-          Some(String(s)) => Some(s)
-          _ => raise @domain.BadRequest(message="string required")
-        }
-      }
-      let bool_value : (String) -> Bool? raise = key => {
-        match body.get(key) {
-          None => None
-          Some(True) => Some(true)
-          Some(False) => Some(false)
-          _ => raise @domain.BadRequest(message="boolean required")
-        }
-      }
-      let title = string_value("name")
-      let notes = string_value("body")
-      let target = string_value("target_commitish")
-      let draft = bool_value("draft")
-      let prerelease = bool_value("prerelease")
+      let edit = ReleaseEdit::decode(body)
       res.send_json(
         ToJson::to_json(
           release_response(
@@ -447,12 +428,12 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
             service.edit(
               access,
               @common.resource_id(req, "release"),
-              title?,
-              body?=notes,
-              target?,
-              draft?,
-              prerelease?,
-              latest=body.get("make_latest") == Some(Json::string("true")),
+              title?=edit.name,
+              body?=edit.body,
+              target?=edit.target_commitish,
+              draft?=edit.draft,
+              prerelease?=edit.prerelease,
+              latest=edit.make_latest,
             ),
           ),
         ),
@@ -608,13 +589,14 @@ pub let release_graphql_module : @moonback.Module = Module(ctx => {
         body.get("variables") is Some(Object(variables)) else {
         raise @domain.BadRequest(message="unsupported GraphQL operation")
       }
-      let repo : @domain.RepoId = {
-        owner: @common.field(variables, "owner"),
-        name: @common.field(variables, "name"),
+      let operation = ReleaseQuery::decode(variables)
+      let access = release_access(pool, coordinator, req, operation.repository)
+      // Preserve the authorization boundary before rejecting an invalid tag.
+      guard operation.tag_name is Some(tag) else {
+        raise @domain.BadRequest(message="string field required: tagName")
       }
-      let access = release_access(pool, coordinator, req, repo)
       let result = try {
-        let r = service.by_tag(access, @common.field(variables, "tagName"))
+        let r = service.by_tag(access, tag)
         Some(ReleaseNode::{ database_id: r.id.to_double(), is_draft: r.draft, })
       } catch {
         @domain.NotFound(_) => None
