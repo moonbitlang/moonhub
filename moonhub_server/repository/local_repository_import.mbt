@@ -12,16 +12,13 @@ async fn readable_source_repository(
   id : Int64,
 ) -> @domain.RepoId {
   let repo : @domain.RepoId = pool.with_client(client => {
-    let row = client.query_opt(
-      "SELECT t.name_key AS owner, r.name FROM repository AS r JOIN team AS t ON t.id = r.team_id WHERE r.id = ? AND r.ready = 1",
-      params=[id],
-    )
+    let row = @repo_db.local_name(client, id)
     guard row is Some(row) else {
       raise @domain.NotFound(
         message="source repository not found or access denied",
       )
     }
-    { owner: row.get_name("owner"), name: row.get_name("name"), }
+    { owner: row.owner, name: row.name, }
   })
   authorize_repository(pool, actor, repo, Read)
   repo
@@ -47,16 +44,13 @@ pub async fn resolve_repository_import_source(
   let repo = @domain.parse_transport_repo(source.path)
   authorize_repository(pool, actor, repo, Read)
   let id : Int64 = pool.with_client(client => {
-    let row = client.query_opt(
-      "SELECT r.id FROM repository AS r JOIN team AS t ON t.id = r.team_id WHERE t.name_key = ? AND r.name = ? AND r.ready = 1",
-      params=[repo.owner, repo.name],
-    )
+    let row = @repo_db.local_id(client, repo.owner, repo.name)
     guard row is Some(row) else {
       raise @domain.NotFound(
         message="source repository not found or access denied",
       )
     }
-    row.get_name("id")
+    row.id
   })
   guard addresses.internal is Some(internal) else {
     raise @domain.BadRequest(
@@ -88,15 +82,9 @@ pub async fn pin_legacy_repository_source(
   )
   pool.with_client(client => {
     if source.local_id is Some(id) {
-      let _ = client.execute(
-        "UPDATE repository_job SET source_kind = 'local', source_repository_id = ? WHERE repository_id = ?",
-        params=[id, job.id],
-      )
+      let _ = @repo_db.pin_local(client, id, job.id)
     } else {
-      let _ = client.execute(
-        "UPDATE repository_job SET source_kind = 'external' WHERE repository_id = ?",
-        params=[job.id],
-      )
+      let _ = @repo_db.pin_external(client, job.id)
     }
   })
   {

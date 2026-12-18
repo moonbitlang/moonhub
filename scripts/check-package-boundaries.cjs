@@ -90,7 +90,7 @@ const packageRules = {
       ],
       'pipeline/workflow': ['api/v1', 'pipeline/protocol', 'pipeline/actions', 'pipeline/environment'],
       releases: ['domain', 'database', 'identity', 'repository', 'gitops', 'storage'],
-      repository: ['filelock', 'domain', 'config', 'database', 'identity', 'gitops'],
+      repository: ['database/repository', 'filelock', 'domain', 'config', 'database', 'identity', 'gitops'],
       test_support: ['database', 'gitops', 'repository'],
       web: [
         'attachments', 'collaboration', 'config', 'database', 'domain', 'gitops', 'identity',

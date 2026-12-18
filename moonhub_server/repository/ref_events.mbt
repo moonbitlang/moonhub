@@ -5,13 +5,7 @@ pub async fn pipeline_push_enabled(
   repo : @domain.RepoId,
 ) -> Bool {
   let scope = repository_scope(pool, actor, repo)
-  pool.with_client(client => {
-    client
-    .query_one("SELECT pipeline_push_enabled FROM repository WHERE id = ?", params=[
-      scope.id,
-    ])
-    .get_name("pipeline_push_enabled")
-  })
+  pool.with_client(client => @repo_db.push_enabled(client, scope.id))
 }
 
 ///|
@@ -29,17 +23,13 @@ pub async fn set_pipeline_push_enabled(
     }
     pool.with_client(client => {
       client.with_transaction(tx => {
-        ignore(
-          tx.execute(
-            "UPDATE repository SET pipeline_push_enabled = ? WHERE id = ?",
-            params=[enabled, scope.id],
-          ),
-        )
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'pipeline_push', ?)",
-            params=[scope.id, actor.id, enabled.to_string()],
-          ),
+        ignore(@repo_db.set_push(tx, enabled, scope.id))
+        @repo_db.record_audit(
+          tx,
+          scope.id,
+          actor.id,
+          "pipeline_push",
+          enabled.to_string(),
         )
       })
     })
@@ -66,12 +56,7 @@ pub async fn record_received_transaction(
       record_comparison_refs(tx, scope.id, source_key, phase, updates)
       record_mirror_refs(tx, scope.id, source_key, phase, updates)
       record_webhook_refs(tx, scope, User(actor.id), source_key, phase, updates)
-      let enabled : Bool = tx
-        .query_one(
-          "SELECT (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) AS pipeline_push_enabled FROM repository WHERE id = ?",
-          params=[scope.id],
-        )
-        .get_name("pipeline_push_enabled")
+      let enabled : Bool = @repo_db.requires_push(tx, scope.id)
       for update in updates {
         match update.change {
           Delete(_) => continue
@@ -88,34 +73,30 @@ pub async fn record_received_transaction(
             continue
           }
           ignore(
-            tx.execute(
-              "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, state) VALUES (?, ?, ?, ?, ?, ?, 'prepared')",
-              params=[
-                scope.id,
-                actor.id,
-                source_key,
-                reference,
-                old_sha,
-                new_sha,
-              ],
+            @repo_db.prepare_ref(
+              tx,
+              scope.id,
+              actor.id,
+              source_key,
+              reference,
+              old_sha,
+              new_sha,
             ),
           )
         } else {
           ignore(
-            tx.execute(
-              "UPDATE repository_ref_event SET state = ? WHERE repository_id = ? AND source_key = ? AND reference = ? AND old_sha = ? AND new_sha = ? AND state = 'prepared'",
-              params=[
-                if phase is Committed {
-                  "committed"
-                } else {
-                  "aborted"
-                },
-                scope.id,
-                source_key,
-                reference,
-                old_sha,
-                new_sha,
-              ],
+            @repo_db.finish_ref(
+              tx,
+              if phase is Committed {
+                "committed"
+              } else {
+                "aborted"
+              },
+              scope.id,
+              source_key,
+              reference,
+              old_sha,
+              new_sha,
             ),
           )
         }
@@ -137,17 +118,15 @@ pub async fn record_merged_ref(
 ) -> Unit {
   request_comparisons_for_ref(tx, repository_id, BranchName(branch))
   ignore(
-    tx.execute(
-      "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, ?, ?, ?, ?, ?, ?, 'ready' FROM repository WHERE id = ? AND (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) ON CONFLICT DO NOTHING",
-      params=[
-        actor_id,
-        "merge:" + merge_id.to_string(),
-        "refs/heads/" + branch,
-        previous,
-        sha,
-        "refs/moonhub/merges/" + merge_id.to_string(),
-        repository_id,
-      ],
+    @repo_db.merged_ref(
+      tx,
+      actor_id,
+      "merge:" + merge_id.to_string(),
+      "refs/heads/" + branch,
+      previous,
+      sha,
+      "refs/moonhub/merges/" + merge_id.to_string(),
+      repository_id,
     ),
   )
 }
@@ -171,32 +150,20 @@ pub async fn recover_pipeline_ref_events_locked(
   scope : RepositoryScope,
   git_dir : String,
 ) -> Unit {
-  let rows = pool.with_client(client => {
-    client.query_all(
-      "SELECT * FROM repository_ref_event WHERE repository_id = ? AND state IN ('prepared', 'committed') ORDER BY id",
-      params=[scope.id],
-    )
-  })
+  let rows = pool.with_client(client => @repo_db.ref_events(client, scope.id))
   for row in rows {
-    let id : Int64 = row.get_name("id")
-    let sha : String = row.get_name("new_sha")
-    if (row.get_name("state") : String) == "prepared" {
-      let reference : String = row.get_name("reference")
+    let id : Int64 = row.id
+    let sha : String = row.new_sha
+    if (row.state : String) == "prepared" {
+      let reference : String = row.reference
       let (code, value) = @gitops.merge_git_command(git_dir, [
         "rev-parse", "--verify", "--quiet", reference,
       ])
       let current = value.trim().to_owned()
-      let old : String = row.get_name("old_sha")
+      let old : String = row.old_sha
       if (code == 1 && old.iter().all(ch => ch == '0')) ||
         (code == 0 && current == old) {
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "UPDATE repository_ref_event SET state = 'aborted' WHERE id = ?",
-              params=[id],
-            ),
-          )
-        })
+        pool.with_client(client => ignore(@repo_db.abort_ref(client, id)))
         continue
       }
       guard code == 0 && current == sha else {
@@ -206,8 +173,8 @@ pub async fn recover_pipeline_ref_events_locked(
       }
     }
     let pin = "refs/moonhub/push-events/" + id.to_string()
-    let old : String = row.get_name("old_sha")
-    let reference : String = row.get_name("reference")
+    let old : String = row.old_sha
+    let reference : String = row.reference
     if reference.has_prefix("refs/heads/") &&
       @gitops.valid_commit_sha(old) &&
       !old.iter().all(ch => ch == '0') {
@@ -226,13 +193,6 @@ pub async fn recover_pipeline_ref_events_locked(
     } else {
       ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
     }
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE repository_ref_event SET state = 'ready', pin_ref = ? WHERE id = ?",
-          params=[pin, id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@repo_db.pin_ref(client, pin, id)))
   }
 }

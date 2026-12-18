@@ -84,18 +84,15 @@ async fn repository_job_actor(
   job : RepositoryJob,
 ) -> @domain.CurrentUser {
   pool.with_client(client => {
-    let row = client.query_opt(
-      "SELECT id, name_key, display_name, is_site_admin FROM \"user\" WHERE id = ? AND status = 'active'",
-      params=[job.requester_id],
-    )
+    let row = @repo_db.requester(client, job.requester_id)
     guard row is Some(row) else {
       raise @domain.Forbidden(message="the requesting user is no longer active")
     }
     {
-      id: row.get_name("id"),
-      name_key: row.get_name("name_key"),
-      display_name: row.get_name("display_name"),
-      is_site_admin: row.get_name("is_site_admin"),
+      id: row.id,
+      name_key: row.name_key,
+      display_name: row.display_name,
+      is_site_admin: row.is_site_admin,
       time_zone: None,
     }
   })
@@ -103,26 +100,22 @@ async fn repository_job_actor(
 
 ///|
 async fn require_running_repository_job(
-  pool : @database.Database,
+  client : @database.DbReadSnapshot,
   job : RepositoryJob,
 ) -> Unit {
-  pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id JOIN repository_job j ON j.repository_id=r.id WHERE r.id=? AND r.team_id=? AND t.name_key=? AND r.name=? AND r.ready=0 AND j.status='running' AND j.stage_token=?",
-        params=[
-          job.id,
-          job.team_id,
-          job.repo.owner,
-          job.repo.name,
-          job.stage_token,
-        ],
-      )
-      is Some(_) else {
-      raise @domain.BadRequest(
-        message="repository operation changed; reload before retrying",
-      )
-    }
-  })
+  guard @repo_db.running_job(
+      client,
+      job.id,
+      job.team_id,
+      job.repo.owner,
+      job.repo.name,
+      job.stage_token,
+    )
+    is Some(_) else {
+    raise @domain.BadRequest(
+      message="repository operation changed; reload before retrying",
+    )
+  }
 }
 
 ///|
@@ -214,11 +207,17 @@ async fn provision_repository(
   }
   let lock = repository_write_lock(root, job.repo)
   defer lock.close()
-  require_running_repository_job(pool, job)
+  pool.with_client(c => {
+    c.with_read_snapshot(reader => require_running_repository_job(reader, job))
+  })
   let actor = repository_job_actor(pool, job)
   require_repository_manager(pool, actor, team)
   ignore(repository_job_source(pool, actor, job, addresses))
-  pool.with_client(client => require_repository_name_available(client, job.repo))
+  pool.with_client(c => {
+    c.with_read_snapshot(client => {
+      require_repository_name_available(client, job.repo)
+    })
+  })
   let owner = "\{root}/\{job.repo.owner}"
   @fs.mkdir(owner, permission=0o750) catch {
     err => if !@fs.exists(owner) { raise err }
@@ -248,7 +247,9 @@ async fn provision_repository(
         message="repository publication was interrupted; retry",
       )
     }
-    require_running_repository_job(pool, job)
+    pool.with_client(c => {
+      c.with_read_snapshot(reader => require_running_repository_job(reader, job))
+    })
     @fs.rename(stage, destination, replace=false)
   }
   let branch = @gitops.default_ref(destination)
@@ -257,15 +258,9 @@ async fn provision_repository(
   ignore(repository_job_source(pool, actor, job, addresses))
   pool.with_client(client => {
     client.with_transaction(tx => {
-      require_running_repository_job(pool, job)
-      let _ = tx.execute(
-        "UPDATE repository SET ready = 1, default_branch = ?, updated_at = datetime('now') WHERE id = ?",
-        params=[branch, job.id],
-      )
-      let _ = tx.execute(
-        "UPDATE repository_job SET status = 'succeeded', stage_token = '', last_error = NULL, updated_at = datetime('now') WHERE repository_id = ?",
-        params=[job.id],
-      )
+      require_running_repository_job(tx.reader(), job)
+      let _ = @repo_db.publish(tx, branch, job.id)
+      let _ = @repo_db.finish_job(tx, job.id)
     })
   })
 }
@@ -277,11 +272,7 @@ pub async fn run_next_repository_job(
   config : RepoImportConfig?,
   addresses~ : SshAddressConfig = no_ssh_address_config,
 ) -> Bool {
-  let exists = pool.with_client(client => {
-    client.query_opt(
-      "SELECT repository_id FROM repository_job WHERE status IN ('pending', 'running') LIMIT 1",
-    )
-  })
+  let exists = pool.with_client(client => @repo_db.has_jobs(client))
   guard exists is Some(_) else { return false }
   let work = repository_work_directory(root)
   let file = @fs.open(
@@ -294,13 +285,9 @@ pub async fn run_next_repository_job(
   // to an interrupted operation once this worker owns the lock.
   guard @filelock.try_acquire(file) is Some(lock) else { return false }
   defer lock.close()
-  let row = pool.with_client(client => {
-    client.query_opt(
-      "\{repository_job_select} WHERE j.status IN ('pending', 'running') ORDER BY r.id LIMIT 1",
-    )
-  })
+  let row = pool.with_client(client => @repo_db.next_job(client))
   guard row is Some(row) else { return false }
-  let job = RepositoryJob::from_row(row)
+  let job = row
   let token = @identity.random_hex(16)
   let stage = "\{work}/\{job.id}-\{token}.git"
   let mut claimed = false
@@ -312,10 +299,7 @@ pub async fn run_next_repository_job(
   try {
     clean_repository_stage(work, job.id, job.stage_token)
     claimed = pool.with_client(client => {
-      client.execute(
-        "UPDATE repository_job SET status = 'running', stage_token = ?, attempt_count = attempt_count + 1, updated_at = datetime('now'), last_error = NULL WHERE repository_id = ? AND status = ? AND stage_token = ?",
-        params=[token, job.id, job.status, job.stage_token],
-      ) ==
+      @repo_db.claim_job(client, token, job.id, job.status, job.stage_token) ==
       1
     })
     guard claimed else { return true }
@@ -351,22 +335,20 @@ pub async fn run_next_repository_job(
         _ => "Repository operation failed: \{err}"
       }
       pool.with_client(client => {
-        let _ = client.execute(
-          "UPDATE repository_job SET status = 'failed', last_error = ?, updated_at = datetime('now') WHERE repository_id = ? AND status=? AND stage_token=?",
-          params=[
-            message,
-            job.id,
-            if claimed {
-              "running"
-            } else {
-              job.status
-            },
-            if claimed {
-              token
-            } else {
-              job.stage_token
-            },
-          ],
+        let _ = @repo_db.fail_job(
+          client,
+          message,
+          job.id,
+          if claimed {
+            "running"
+          } else {
+            job.status
+          },
+          if claimed {
+            token
+          } else {
+            job.stage_token
+          },
         )
       })
     }

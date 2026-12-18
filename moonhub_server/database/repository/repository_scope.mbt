@@ -1,0 +1,37 @@
+///|
+pub async fn lookup_scope(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  owner : String,
+  name : String,
+) -> Scope? {
+  client
+  .query_opt(
+    "SELECT r.id,r.team_id,r.name,t.name_key AS owner FROM repository r JOIN team t ON t.id=r.team_id WHERE r.ready=1 AND (r.id=? OR (t.name_key=? AND r.name=?)) ORDER BY (r.id=?) DESC LIMIT 1",
+    params=[repository_id, owner, name, repository_id],
+  )
+  .map(row => Scope::{
+    id: row.get_name("id"),
+    team_id: row.get_name("team_id"),
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+  })
+}
+
+///|
+pub async fn current_scope(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+) -> Scope? {
+  tx
+  .query_opt(
+    "SELECT r.id,r.team_id,r.name,t.name_key AS owner FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=? AND r.ready=1",
+    params=[repository_id],
+  )
+  .map(row => Scope::{
+    id: row.get_name("id"),
+    team_id: row.get_name("team_id"),
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+  })
+}

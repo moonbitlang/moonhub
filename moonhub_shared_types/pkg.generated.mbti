@@ -12,6 +12,12 @@ import {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub struct GitObjectId(String)
+pub fn GitObjectId::parse(String) -> Self raise Failure
+pub impl @json.FromJson for GitObjectId
+pub impl @json.ToJson for GitObjectId
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Patch[T] {
   Unchanged
   Clear

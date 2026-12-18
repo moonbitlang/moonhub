@@ -121,21 +121,13 @@ pub async fn initialize_mirror_host(
   let url : String = pool.with_client(client => {
     client.with_transaction(tx => {
       require_mirror_write_tx(tx, actor, scope, write_token)
-      guard tx.query_opt(
-          "SELECT url FROM repository_mirror WHERE id=? AND repository_id=? AND version=? AND active=0",
-          params=[id, scope.id, version],
-        )
-        is Some(row) else {
+      guard @repo_db.mirror_url(tx, id, scope.id, version) is Some(row) else {
         raise @domain.BadRequest(
           message="Save this mirror with automatic sync disabled, then initialize its destination",
         )
       }
-      ignore(
-        tx.execute("DELETE FROM mirror_host_check WHERE mirror_id=?", params=[
-          id,
-        ]),
-      )
-      row.get_name("url")
+      ignore(@repo_db.clear_host_check(tx, id))
+      row.url
     })
   })
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
@@ -146,9 +138,13 @@ pub async fn initialize_mirror_host(
     client.with_transaction(tx => {
       require_mirror_write_tx(tx, actor, scope, write_token)
       ignore(
-        tx.execute(
-          "INSERT INTO mirror_host_check(mirror_id,version,url,challenge,host_keys) VALUES(?,?,?,?,?) ON CONFLICT(mirror_id) DO UPDATE SET version=excluded.version,url=excluded.url,challenge=excluded.challenge,host_keys=excluded.host_keys,created_at=datetime('now')",
-          params=[id, version, url, @identity.random_hex(24), keys],
+        @repo_db.save_host_check(
+          tx,
+          id,
+          version,
+          url,
+          @identity.random_hex(24),
+          keys,
         ),
       )
     })
@@ -176,32 +172,21 @@ pub async fn confirm_mirror_host(
   pool.with_client(client => {
     client.with_transaction(tx => {
       require_mirror_write_tx(tx, actor, scope, write_token)
-      guard tx.query_opt(
-          "SELECT c.host_keys FROM mirror_host_check c JOIN repository_mirror m ON m.id=c.mirror_id WHERE m.id=? AND m.repository_id=? AND m.version=? AND m.active=0 AND c.version=m.version AND c.url=m.url AND c.challenge=? AND c.created_at>=datetime('now','-10 minutes')",
-          params=[id, scope.id, version, challenge],
-        )
+      guard @repo_db.host_check(tx, id, scope.id, version, challenge)
         is Some(row) else {
         raise @domain.BadRequest(
           message="Host confirmation expired or the mirror changed; reload and initialize the destination again",
         )
       }
-      let keys : String = row.get_name("host_keys")
-      ignore(
-        tx.execute(
-          "UPDATE repository_mirror SET host_keys=?,creator_id=?,version=version+1,generation=generation+1,status='disabled',attempts=0,last_error='',lease=NULL,locked_at=NULL WHERE id=?",
-          params=[keys, actor.id, id],
-        ),
-      )
-      ignore(
-        tx.execute("DELETE FROM mirror_host_check WHERE mirror_id=?", params=[
-          id,
-        ]),
-      )
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'push_mirror_host_confirmed',?)",
-          params=[scope.id, actor.id, id.to_string()],
-        ),
+      let keys : String = row.host_keys
+      ignore(@repo_db.confirm_host(tx, keys, actor.id, id))
+      ignore(@repo_db.clear_host_check(tx, id))
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "push_mirror_host_confirmed",
+        id.to_string(),
       )
     })
   })

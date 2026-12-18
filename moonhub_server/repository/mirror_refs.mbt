@@ -11,26 +11,20 @@ async fn record_mirror_refs(
     let (old_sha, new_sha) = update.change.object_ids()
     if phase is Prepared {
       ignore(
-        tx.execute(
-          "INSERT INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=? AND active=1 AND (branch IS NULL OR 'refs/heads/' || branch=?)) ON CONFLICT DO NOTHING",
-          params=[
-            repository_id, source_key, reference, old_sha, new_sha, repository_id,
-            reference,
-          ],
+        @repo_db.prepare_mirror_ref(
+          tx, repository_id, source_key, reference, old_sha, new_sha,
         ),
       )
     } else {
       ignore(
-        tx.execute(
-          "UPDATE mirror_ref_intent SET state=? WHERE repository_id=? AND source_key=? AND reference=? AND old_sha=? AND new_sha=? AND state='prepared'",
-          params=[
-            phase.intent_state(),
-            repository_id,
-            source_key,
-            reference,
-            old_sha,
-            new_sha,
-          ],
+        @repo_db.finish_mirror_ref(
+          tx,
+          phase.intent_state(),
+          repository_id,
+          source_key,
+          reference,
+          old_sha,
+          new_sha,
         ),
       )
     }
@@ -43,16 +37,11 @@ async fn recover_mirror_refs_locked(
   scope : RepositoryScope,
   git_dir : String,
 ) -> Unit {
-  let rows = pool.with_client(client => {
-    client.query_all(
-      "SELECT * FROM mirror_ref_intent WHERE repository_id=? AND state='prepared' ORDER BY id",
-      params=[scope.id],
-    )
-  })
+  let rows = pool.with_client(client => @repo_db.mirror_refs(client, scope.id))
   for row in rows {
-    let reference : String = row.get_name("reference")
-    let old : String = row.get_name("old_sha")
-    let next : String = row.get_name("new_sha")
+    let reference : String = row.reference
+    let old : String = row.old_sha
+    let next : String = row.new_sha
     let (code, output) = @gitops.merge_git_command(git_dir, [
       "rev-parse", "--verify", "--quiet", reference,
     ])
@@ -67,22 +56,12 @@ async fn recover_mirror_refs_locked(
         message="unconfirmed mirror ref update; inspect repository refs before further writes",
       )
     }
-    let id : Int64 = row.get_name("id")
+    let id : Int64 = row.id
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE mirror_ref_intent SET state=? WHERE id=? AND state='prepared'",
-          params=[state, id],
-        ),
-      )
+      ignore(@repo_db.recover_mirror_ref(client, state, id))
     })
   }
   pool.with_client(client => {
-    ignore(
-      client.execute(
-        "DELETE FROM mirror_ref_intent WHERE repository_id=? AND state<>'prepared'",
-        params=[scope.id],
-      ),
-    )
+    ignore(@repo_db.cleanup_mirror_refs(client, scope.id))
   })
 }

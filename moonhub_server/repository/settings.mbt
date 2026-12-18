@@ -11,27 +11,31 @@ pub async fn repository_settings(
   repo : @domain.RepoId,
 ) -> RepositorySettings {
   pool.with_client(client => {
-    let row = client.query_opt(
-      "SELECT r.id,r.team_id,r.visibility,u.is_site_admin,m.role FROM repository r JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=? AND u.status='active' LEFT JOIN team_member m ON m.team_id=r.team_id AND m.user_id=u.id WHERE t.name_key=? AND r.name=? AND r.ready=1",
-      params=[actor.id, repo.owner, repo.name],
+    authorized_settings(
+      @repo_db.access(client, actor.id, repo.owner, repo.name),
+      repo,
     )
-    guard row is Some(row) else {
-      raise @domain.NotFound(message="repository not found or access denied")
-    }
-    let admin : Bool = row.get_name("is_site_admin")
-    let role : String? = row.get_name("role")
-    let visibility : String = row.get_name("visibility")
-    guard admin || role is Some(_) || visibility == "public" else {
-      raise @domain.NotFound(message="repository not found or access denied")
-    }
-    guard admin || role is Some("owner" | "admin") else {
-      raise @domain.Forbidden(message="repository owner or admin required")
-    }
-    {
-      scope: { id: row.get_name("id"), team_id: row.get_name("team_id"), repo, },
-      visibility,
-    }
   })
+}
+
+///|
+fn authorized_settings(
+  row : @repo_db.Access?,
+  repo : @domain.RepoId,
+) -> RepositorySettings raise {
+  guard row is Some(row) else {
+    raise @domain.NotFound(message="repository not found or access denied")
+  }
+  let admin : Bool = row.is_site_admin
+  let role : String? = row.role
+  let visibility : String = row.visibility
+  guard admin || role is Some(_) || visibility == "public" else {
+    raise @domain.NotFound(message="repository not found or access denied")
+  }
+  guard admin || role is Some("owner" | "admin") else {
+    raise @domain.Forbidden(message="repository owner or admin required")
+  }
+  { scope: { id: row.id, team_id: row.team_id, repo, }, visibility, }
 }
 
 ///|
@@ -67,61 +71,43 @@ pub async fn change_repository_visibility(
   defer lock.close()
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let current = repository_settings(pool, actor, repo)
-      require_current_scope(pool, expected)
+      let current = authorized_settings(
+        @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+        repo,
+      )
       check_settings_identity(current, id)
+      require_current_scope_tx(tx, expected)
       guard current.visibility == previous else {
         raise @domain.BadRequest(
           message="visibility has changed; review a new confirmation",
         )
       }
-      ignore(
-        tx.execute(
-          "UPDATE repository SET visibility=?, updated_at=datetime('now') WHERE id=?",
-          params=[target, id],
-        ),
-      )
+      ignore(@repo_db.set_visibility(tx, target, id))
     })
   })
 }
 
 ///|
 async fn require_repository_idle(
-  client : @database.DbClient,
+  client : @database.DbReadSnapshot,
   id : Int64,
 ) -> Unit {
-  guard client.query_opt(
-      "SELECT id FROM pipeline_current_run WHERE repository_id=? AND status<>'completed' LIMIT 1",
-      params=[id],
-    )
-    is None else {
+  guard @repo_db.active_run(client, id) is None else {
     raise @domain.BadRequest(
       message="Actions are unfinished. Cancel them or wait for completion, then retry.",
     )
   }
-  guard client.query_opt(
-      "SELECT id FROM repository_mirror WHERE repository_id=? AND status='syncing' LIMIT 1",
-      params=[id],
-    )
-    is None else {
+  guard @repo_db.syncing_mirror(client, id) is None else {
     raise @domain.BadRequest(
       message="A mirror is syncing. Wait for it to finish, then retry.",
     )
   }
-  guard client.query_opt(
-      "SELECT d.id FROM webhook_delivery d JOIN repository_webhook h ON h.id=d.webhook_id WHERE h.repository_id=? AND d.status='sending' LIMIT 1",
-      params=[id],
-    )
-    is None else {
+  guard @repo_db.sending_webhook(client, id) is None else {
     raise @domain.BadRequest(
       message="A webhook is being sent. Wait for delivery to finish, then retry.",
     )
   }
-  guard client.query_opt(
-      "SELECT e.id FROM email_outbox e JOIN collaboration_notification n ON n.id=e.notification_id JOIN collaboration_event v ON v.id=n.event_id JOIN collaboration_thread t ON t.id=v.thread_id WHERE t.repository_id=? AND e.template='collaboration_notification' AND e.status='pending' AND e.locked_by IS NOT NULL AND e.locked_at>datetime('now','-5 minutes') LIMIT 1",
-      params=[id],
-    )
-    is None else {
+  guard @repo_db.sending_email(client, id) is None else {
     raise @domain.BadRequest(
       message="A collaboration email is being sent. Wait for delivery to finish, then retry.",
     )
@@ -145,52 +131,50 @@ pub async fn delete_repository(
       message="Enter the full repository name exactly: \{repo.path()}",
     )
   }
-  pool.with_client(client => require_repository_idle(client, id))
+  pool.with_client(c => {
+    c.with_read_snapshot(client => require_repository_idle(client, id))
+  })
   let lock = repository_write_lock(root, repo)
   defer lock.close()
   pool.with_client(client => {
     client.with_transaction(tx => {
-      check_settings_identity(repository_settings(pool, actor, repo), id)
-      require_current_scope(pool, expected)
+      check_settings_identity(
+        authorized_settings(
+          @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+          repo,
+        ),
+        id,
+      )
+      require_current_scope_tx(tx, expected)
       // The write reservation also serializes worker claims with this check.
-      require_repository_idle(client, id)
+      require_repository_idle(tx.reader(), id)
       ignore(
-        tx.execute(
-          "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) VALUES(?,?,?,'git',?,?)",
-          params=[id, repo.owner, repo.name, id, "\{repo.path()}.git"],
+        @repo_db.queue_git_cleanup(
+          tx,
+          id,
+          repo.owner,
+          repo.name,
+          "\{repo.path()}.git",
         ),
       )
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) SELECT repository_id,?,?,'mirror',id,'.mirrors/' || id FROM repository_mirror WHERE repository_id=?",
-          params=[repo.owner, repo.name, id],
-        ),
-      )
+      ignore(@repo_db.queue_mirror_cleanup(tx, repo.owner, repo.name, id))
       // Cascades journal Actions/Cache/Release bytes; the deploy-key trigger revokes keys.
-      ignore(tx.execute("DELETE FROM repository WHERE id=?", params=[id]))
+      ignore(@repo_db.delete_repository(tx, id))
     })
   })
 }
 
 ///|
 async fn require_repository_name_available(
-  client : @database.DbClient,
+  client : @database.DbReadSnapshot,
   repo : @domain.RepoId,
 ) -> Unit {
-  guard client.query_opt(
-      "SELECT id FROM repository_file_garbage WHERE owner=? AND name=? AND kind='git'",
-      params=[repo.owner, repo.name],
-    )
-    is None else {
+  guard @repo_db.pending_cleanup(client, repo.owner, repo.name) is None else {
     raise @domain.BadRequest(
       message="repository files are still being deleted; retry later",
     )
   }
-  guard client.query_opt(
-      "SELECT x.repository_id FROM repository_transfer x JOIN team t ON t.id=x.target_team_id WHERE t.name_key=? AND x.name=?",
-      params=[repo.owner, repo.name],
-    )
-    is None else {
+  guard @repo_db.incoming_transfer(client, repo.owner, repo.name) is None else {
     raise @domain.BadRequest(
       message="repository name is reserved by an unfinished transfer; retry later",
     )

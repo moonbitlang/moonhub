@@ -56,45 +56,22 @@ async fn retarget_attachment_links(
   let old_prefix = "/\{source.path()}/attachments/"
   let new_prefix = "/\{target.path()}/attachments/"
   for
-    (table, column, reference) in [
-      ("issue", "description", "issue_id"),
-      ("merge_request", "description", "merge_request_id"),
-      ("issue_activity", "body", "issue_activity_id"),
-      ("merge_activity", "body", "merge_activity_id"),
-    ] {
+    document in (
+      [Issue, Merge, IssueActivity, MergeActivity] : Array[@repo_db.Document]) {
     let mut after = 0L
     for ;; {
-      let rows = tx.query_all(
-        (
-          $|SELECT d.id,d.\{column} AS markdown FROM \{table} d
-          $|JOIN (SELECT DISTINCT ar.\{reference} AS id FROM attachment a
-          $|      JOIN attachment_reference ar ON ar.attachment_id=a.id
-          $|      WHERE a.repository_id=? AND ar.\{reference}>?
-          $|      ORDER BY id LIMIT 100) refs ON refs.id=d.id ORDER BY d.id
-        ),
-        params=[repository_id, after],
-      )
+      let rows = @repo_db.linked_markdown(tx, document, repository_id, after)
       for row in rows {
-        let id : Int64 = row.get_name("id")
+        let id : Int64 = row.id
         after = id
-        if retarget_attachment_markdown(
-            row.get_name("markdown"),
-            old_prefix,
-            new_prefix,
-            attachment => {
-              tx.query_opt(
-                "SELECT 1 AS linked FROM attachment_reference ar JOIN attachment a ON a.id=ar.attachment_id WHERE ar.attachment_id=? AND ar.\{reference}=? AND a.repository_id=?",
-                params=[attachment, id, repository_id],
-              )
-              is Some(_)
-            },
-          )
+        if retarget_attachment_markdown(row.markdown, old_prefix, new_prefix, attachment => {
+            @repo_db.attachment_link(
+              tx, document, attachment, id, repository_id,
+            )
+            is Some(_)
+          })
           is Some(markdown) {
-          ignore(
-            tx.execute("UPDATE \{table} SET \{column}=? WHERE id=?", params=[
-              markdown, id,
-            ]),
-          )
+          ignore(@repo_db.update_markdown(tx, document, markdown, id))
         }
       }
       guard rows.length() == 100 else { break }

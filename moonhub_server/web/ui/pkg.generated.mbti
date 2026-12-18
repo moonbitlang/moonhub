@@ -6,7 +6,7 @@ import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/database/identity",
-  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/database/repository",
   "moonbitlang/moonback",
 }
 
@@ -41,7 +41,7 @@ pub fn render_secret_variable_tabs(@moonhub_domain.RepoId, String, Bool) -> @moo
 
 pub fn render_structured_diff(@moonhub_diff_protocol.DiffManifest, @moonhub_diff_protocol.FileDiff?, @moonhub_diff_protocol.Options, String, String, view_url~ : String, toolbar_target? : String, progress? : Map[String, @collaboration.FileProgress], viewed_url? : String, csrf? : String, version? : String, commit? : String) -> @moonback.Html
 
-pub fn render_team_repositories(@identity.TeamSummary, Array[@repository.TeamRepository], Bool) -> @moonback.Html
+pub fn render_team_repositories(@identity.TeamSummary, Array[@repository.TeamRepo], Bool) -> @moonback.Html
 
 pub fn render_thread_subscription(@collaboration.ThreadSubscription, String) -> @moonback.Html
 

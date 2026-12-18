@@ -15,21 +15,17 @@ pub async fn cleanup_deleted_repositories(
     return
   }
   defer lock.close()
-  let rows = pool.with_client(client => {
-    client.query_all(
-      "SELECT * FROM repository_file_garbage WHERE next_attempt_at<=datetime('now') ORDER BY next_attempt_at,id LIMIT 100",
-    )
-  })
+  let rows = pool.with_client(client => @repo_db.list_garbage(client))
   for row in rows {
-    let id : Int64 = row.get_name("id")
+    let id : Int64 = row.id
     try {
-      let owner : String = row.get_name("owner")
-      let name : String = row.get_name("name")
+      let owner : String = row.owner
+      let name : String = row.name
       let repo = @domain.parse_transport_repo("\{owner}/\{name}.git")
-      let repository_id : @domain.RepositoryId = row.get_name("repository_id")
-      let resource_id : Int64 = row.get_name("resource_id")
-      let kind : String = row.get_name("kind")
-      let relative : String = row.get_name("path")
+      let repository_id : @domain.RepositoryId = row.repository_id
+      let resource_id : Int64 = row.resource_id
+      let kind : String = row.kind
+      let relative : String = row.path
       let expected = match kind {
         "git" if resource_id == repository_id.0 => "\{repo.path()}.git"
         "mirror" if resource_id > 0L => ".mirrors/\{resource_id}"
@@ -63,9 +59,8 @@ pub async fn cleanup_deleted_repositories(
       defer (if readers is Some(readers) { readers.close() })
       // Recheck the journal and ownership only after holding both lifetime locks.
       guard pool.with_client(client => {
-        client.query_opt(
-          "SELECT id FROM repository_file_garbage WHERE id=? AND repository_id=? AND resource_id=? AND kind=? AND path=? AND owner=? AND name=?",
-          params=[id, repository_id, resource_id, kind, relative, owner, name],
+        @repo_db.find_garbage(
+          client, id, repository_id, resource_id, kind, relative, owner, name,
         )
         is Some(_)
       }) else {
@@ -73,15 +68,9 @@ pub async fn cleanup_deleted_repositories(
       }
       let registered = pool.with_client(client => {
         if kind == "git" {
-          client.query_opt(
-            "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=? OR (t.name_key=? AND r.name=?) LIMIT 1",
-            params=[repository_id, owner, name],
-          )
+          @repo_db.find_git_owner(client, repository_id, owner, name)
         } else {
-          client.query_opt(
-            "SELECT id FROM repository WHERE id=? UNION ALL SELECT repository_id AS id FROM repository_mirror WHERE id=? LIMIT 1",
-            params=[repository_id, resource_id],
-          )
+          @repo_db.find_resource_owner(client, repository_id, resource_id)
         }
       })
       // Mirror directories are globally unique IDs and can be cleaned after a rebuild.
@@ -118,13 +107,7 @@ pub async fn cleanup_deleted_repositories(
         }
         @fs.rmdir(path, recursive=true)
       }
-      pool.with_client(client => {
-        ignore(
-          client.execute("DELETE FROM repository_file_garbage WHERE id=?", params=[
-            id,
-          ]),
-        )
-      })
+      pool.with_client(client => ignore(@repo_db.delete_garbage(client, id)))
     } catch {
       err if @async.is_being_cancelled() => raise err
       err => {
@@ -134,12 +117,7 @@ pub async fn cleanup_deleted_repositories(
         }
         println("repository cleanup task \{id} failed: \{message}")
         pool.with_client(client => {
-          ignore(
-            client.execute(
-              "UPDATE repository_file_garbage SET attempts=attempts+1,last_error=?,next_attempt_at=datetime('now','+1 minute') WHERE id=?",
-              params=[message, id],
-            ),
-          )
+          ignore(@repo_db.retry_garbage(client, message, id))
         })
       }
     }
@@ -150,14 +128,7 @@ pub async fn cleanup_deleted_repositories(
 // Contention is not a failed attempt. Move busy work behind older due tasks,
 // including tasks beyond the current batch, without changing failure history.
 async fn defer_busy_cleanup(pool : @database.Database, id : Int64) -> Unit {
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE repository_file_garbage SET next_attempt_at=datetime('now','+1 second') WHERE id=?",
-        params=[id],
-      ),
-    )
-  })
+  pool.with_client(client => ignore(@repo_db.defer_garbage(client, id)))
 }
 
 ///|

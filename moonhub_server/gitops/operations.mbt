@@ -122,8 +122,8 @@ pub async fn merge_git(
 
 ///|
 pub fn valid_commit_sha(value : String) -> Bool {
-  (value.length() == 40 || value.length() == 64) &&
-  value.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f'))
+  (@shared.GitObjectId::parse(value) catch { _ => return false }) |> ignore
+  true
 }
 
 ///|
