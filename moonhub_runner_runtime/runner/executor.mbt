@@ -16,7 +16,7 @@ async fn validate_options(
     assignment.state == "leased" &&
     (
       @platform.job_os(assignment.job.runs_on) == @platform.os() ||
-      options.unsafe_local
+      options.mode == UnsafeLocal
     ) &&
     assignment.has_valid_numbers() &&
     assignment.job.steps.length() > 0 &&
@@ -82,7 +82,7 @@ async fn validate_options(
   }
   if assignment.job.context.container_plan is Some(plan) {
     guard assignment.version >= @protocol.container_assignment_version &&
-      options.linux_ci &&
+      options.mode == LinuxCI &&
       @platform.os() == "linux" else {
       raise InvalidConfiguration(
         "workflow containers require assignment v16 and explicit isolated Linux CI mode",
@@ -97,18 +97,16 @@ async fn validate_options(
       raise InvalidConfiguration("container assignment omitted its plan")
     }
   }
-  guard !options.linux_ci ||
-    (!options.unsafe_local && @platform.os() == "linux") else {
-    raise InvalidConfiguration(
-      "Linux CI cannot use unsafe-local or another OS.",
-    )
+  guard options.mode != LinuxCI || @platform.os() == "linux" else {
+    raise InvalidConfiguration("Linux CI requires Linux.")
   }
-  guard (!assignment.job.runs_on.contains("windows-vm") || options.windows_vm) &&
+  guard (
+      !assignment.job.runs_on.contains("windows-vm") ||
+      options.mode == WindowsVM
+    ) &&
     (
-      !options.windows_vm ||
+      options.mode != WindowsVM ||
       (
-        !options.unsafe_local &&
-        !options.linux_ci &&
         @platform.windows() &&
         @platform.windows_build() == 26100 &&
         @platform.architecture() == "x64"
@@ -118,13 +116,12 @@ async fn validate_options(
       "Windows VM mode requires a prepared Server 2025 x64 guest.",
     )
   }
-  guard (!assignment.job.runs_on.contains("macos-vm") || options.macos_vm) &&
+  guard (
+      !assignment.job.runs_on.contains("macos-vm") || options.mode == MacOSVM
+    ) &&
     (
-      !options.macos_vm ||
+      options.mode != MacOSVM ||
       (
-        !options.unsafe_local &&
-        !options.linux_ci &&
-        !options.windows_vm &&
         @platform.macos() &&
         @platform.architecture() == "arm64" &&
         !assignment.job.runs_on.contains("x64") &&
@@ -135,25 +132,11 @@ async fn validate_options(
       "macOS VM mode requires a prepared macOS 15 ARM64 guest.",
     )
   }
-  guard monotonic_ms() >= 0L &&
-    prepare_agent(
-      if options.windows_vm {
-        3
-      } else if options.macos_vm {
-        4
-      } else if options.linux_ci {
-        2
-      } else if options.unsafe_local {
-        1
-      } else {
-        0
-      },
-    ) ==
-    0 else {
+  guard monotonic_ms() >= 0L && prepare_agent(options.mode.native_code()) == 0 else {
     raise InvalidConfiguration(
-      if options.windows_vm {
+      if options.mode == WindowsVM {
         "Windows VM executor requires an isolated guest and an elevated local job account."
-      } else if options.macos_vm {
+      } else if options.mode == MacOSVM {
         "macOS VM executor requires a virtualized macOS guest and its dedicated administrator account."
       } else {
         "runner requires an isolated non-administrator container; --unsafe-local is for trusted tests only"
@@ -527,7 +510,7 @@ async fn Runtime::execute_script(
     },
     "RUNNER_TEMP": self.action_temp,
   }
-  if @platform.macos() || self.options.linux_ci {
+  if @platform.macos() || self.options.mode == LinuxCI {
     job_env["PATH"] = "/opt/moon/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   }
   if @platform.windows() {
@@ -603,7 +586,7 @@ async fn Runtime::execute_script(
           self.options.launcher,
           if @platform.windows() {
             [step.shell, script, "--wait-for-agent"]
-          } else if self.options.linux_ci {
+          } else if self.options.mode == LinuxCI {
             [step.shell, script, "--linux-ci"]
           } else {
             [step.shell, script]
@@ -912,11 +895,11 @@ async fn Runtime::cleanup_processes(self : Runtime) -> Unit {
   } catch {
     _ => false
   }
-  if !self.options.unsafe_local {
+  if self.options.mode != UnsafeLocal {
     kill_namespace()
     // Privileged job descendants can change UID. The outside worker removes
     // the entire container; the ASG controller then terminates the instance.
-    if self.options.linux_ci {
+    if self.options.mode == LinuxCI {
       guard containers_clean else { raise Stopped("lost") }
       return
     }

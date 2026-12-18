@@ -104,9 +104,7 @@ async fn run_provider(options : @argparse.Matches) -> Int32 {
       memory: cli_value(options, "memory"),
       cpus: cli_value(options, "cpus"),
       pids_limit: provider_cli_int(options, "pids-limit"),
-      linux_ci: false,
-      windows_vm: false,
-      macos_vm: false,
+      mode: Isolated,
     },
     token,
   )

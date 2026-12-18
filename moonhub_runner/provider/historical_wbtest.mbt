@@ -82,7 +82,7 @@ async test "history deadlines reap pull and probe subprocesses and remove probe 
     let options = {
       ..test_options(),
       docker: adapter,
-      linux_ci: true,
+      mode: LinuxCI,
       runner_image: environment.image,
     }
     assert_true(

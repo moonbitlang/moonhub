@@ -28,24 +28,19 @@ fn validate_origin(
 
 ///|
 fn validate_options(options : Options) -> Unit raise ProviderError {
-  guard !options.windows_vm || (@platform.windows() && !options.linux_ci) else {
+  guard options.mode != WindowsVM || @platform.windows() else {
     raise InvalidConfiguration("Windows VM requires a Windows worker.")
   }
-  guard !options.linux_ci || @platform.os() == "linux" else {
+  guard options.mode != LinuxCI || @platform.os() == "linux" else {
     raise InvalidConfiguration("Linux CI is only available on Linux.")
   }
-  guard !options.macos_vm ||
-    (
-      @platform.macos() &&
-      @platform.architecture() == "arm64" &&
-      !options.linux_ci &&
-      !options.windows_vm
-    ) else {
+  guard options.mode != MacOSVM ||
+    (@platform.macos() && @platform.architecture() == "arm64") else {
     raise InvalidConfiguration("Mac ASG requires an Apple Silicon worker.")
   }
   validate_origin(options.server, options.allow_http)
   validate_origin(options.runner_server, options.allow_http)
-  if options.windows_vm {
+  if options.mode == WindowsVM {
     return
   }
   guard options.network != "host" && !options.network.has_prefix("container:") else {

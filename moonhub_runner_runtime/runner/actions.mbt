@@ -63,7 +63,7 @@ fn Runtime::action_config(
     reports_enabled: self.assignment.version >=
     @protocol.report_assignment_version,
     api_permissions: self.assignment.job.api_permissions,
-    container_isolation: self.options.linux_ci &&
+    container_isolation: self.options.mode == LinuxCI &&
     self.assignment.version >= @protocol.container_assignment_version &&
     self.assignment.job.context.container_plan is Some(_),
     container_id: self.execution_id,
@@ -355,7 +355,7 @@ async fn Runtime::execute_action_posts(
 // This runs outside the cancelled step group with no execution credentials.
 // If cleanup cannot be verified, report lost and retain the provider's fence.
 async fn Runtime::cleanup_containers(self : Runtime) -> Unit {
-  guard self.options.linux_ci &&
+  guard self.options.mode == LinuxCI &&
     self.assignment.version >= @protocol.container_assignment_version &&
     self.assignment.job.context.container_plan is Some(_) else {
     return

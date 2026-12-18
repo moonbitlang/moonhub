@@ -9,15 +9,22 @@ pub(all) suberror RunnerError {
 }
 
 ///|
+#derive(Eq, Debug)
+pub(all) enum ExecutionMode {
+  Isolated
+  UnsafeLocal
+  LinuxCI
+  WindowsVM
+  MacOSVM
+}
+
+///|
 pub(all) struct Options {
   server : String
   workspace : String
   launcher : String
   allow_http : Bool
-  unsafe_local : Bool
-  linux_ci : Bool
-  windows_vm : Bool
-  macos_vm : Bool
+  mode : ExecutionMode
   heartbeat_ms : Int32
 }
 
@@ -100,3 +107,14 @@ extern "C" fn stop_step(retained : Int64) -> Unit = "moonhub_runner_stop_step"
 
 ///|
 extern "C" fn release_step(retained : Int64) -> Unit = "moonhub_runner_release_step"
+
+///|
+fn ExecutionMode::native_code(self : ExecutionMode) -> Int32 {
+  match self {
+    Isolated => 0
+    UnsafeLocal => 1
+    LinuxCI => 2
+    WindowsVM => 3
+    MacOSVM => 4
+  }
+}

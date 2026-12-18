@@ -17,13 +17,13 @@ async test "container assignments cannot opt ordinary or unsafe-local runners in
           },
         },
       }
-      for linux_ci in [false, true] {
+      for mode in [ExecutionMode::UnsafeLocal, Isolated] {
         let server = fake_server()
         try
           ignore(
             execute_assignment(
               assignment,
-              { ..test_options(launcher, workspace), linux_ci, },
+              { ..test_options(launcher, workspace), mode, },
               (operation, body, until) => server.post(operation, body, until),
             ),
           )

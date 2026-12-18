@@ -3,6 +3,7 @@ package "hackwaly/moonhub_runner/provider"
 
 import {
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
@@ -32,6 +33,15 @@ pub(all) suberror ProviderError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ExecutionMode {
+  Isolated
+  LinuxCI
+  WindowsVM
+  MacOSVM
+}
+pub fn ExecutionMode::from_flags(linux_ci~ : Bool, windows_vm~ : Bool, macos_vm~ : Bool) -> Self raise ProviderError
+
 pub(all) struct MacOptions {
   tart : String
   home : String
@@ -69,9 +79,7 @@ pub(all) struct Options {
   memory : String
   cpus : String
   pids_limit : Int32
-  linux_ci : Bool
-  windows_vm : Bool
-  macos_vm : Bool
+  mode : ExecutionMode
 }
 
 // Type aliases

@@ -165,9 +165,11 @@ async fn run(args : ArrayView[String]) -> Int32 {
     cpus: "2",
     memory: "4096m",
     pids_limit: 256,
-    linux_ci: options.flags.get("linux-ci").unwrap_or(false),
-    windows_vm: options.flags.get("windows-vm").unwrap_or(false),
-    macos_vm: options.flags.get("macos-vm").unwrap_or(false),
+    mode: @provider.ExecutionMode::from_flags(
+      linux_ci=options.flags.get("linux-ci").unwrap_or(false),
+      windows_vm=options.flags.get("windows-vm").unwrap_or(false),
+      macos_vm=options.flags.get("macos-vm").unwrap_or(false),
+    ),
   }
   let prepare_seconds = @protocol.parse_decimal(
     value(options, "prepare-timeout"),
@@ -196,7 +198,7 @@ async fn run(args : ArrayView[String]) -> Int32 {
     return 0
   }
   let instance_types = match value(options, "instance-types") {
-    "" if base.macos_vm => "mac2.metal"
+    "" if base.mode == MacOSVM => "mac2.metal"
     "" => "m6a.large,m7a.large"
     value => value
   }
