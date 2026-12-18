@@ -36,9 +36,12 @@ async test "MR API self approval shares branch policy without granting execution
       dir,
       alice,
       "master",
-      true,
-      1L,
-      allow_self_approval=true,
+      Protect({
+        approvals: 1L,
+        checks: [],
+        allow_self_approval: true,
+        merge_queue: Clear,
+      }),
     )
     assert_eq(
       @web_testkit.api_request(
@@ -95,7 +98,19 @@ async test "MR API self approval shares branch policy without granting execution
         403,
       )
     }
-    @collaboration.save_branch_rule(pool, scope, dir, alice, "master", true, 1L)
+    @collaboration.save_branch_rule(
+      pool,
+      scope,
+      dir,
+      alice,
+      "master",
+      Protect({
+        approvals: 1L,
+        checks: [],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
+    )
     assert_eq(
       @web_testkit.api_request(
         port,

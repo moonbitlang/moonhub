@@ -91,10 +91,12 @@ async fn with_queue_fixture(
       dir,
       actor,
       "master",
-      true,
-      0L,
-      checks=[".github/workflows/build.yml::job::Required tests"],
-      merge_queue=Some(policy),
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/build.yml::job::Required tests"],
+        allow_self_approval: false,
+        merge_queue: Set(policy),
+      }),
     )
     let first = @collaboration.create_merge_request(
       pool,

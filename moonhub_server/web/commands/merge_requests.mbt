@@ -193,8 +193,11 @@ pub async fn change_mr(
           actor,
           mr,
           x.discussion.0,
-          x.state_version.0,
-          action is Resolve(_),
+          if action is Resolve(_) {
+            Resolve(x.state_version.0)
+          } else {
+            Reopen(x.state_version.0)
+          },
         )
         return Changed(
           @collaboration.merge_discussion(
@@ -243,8 +246,7 @@ pub async fn change_mr(
           actor,
           mr,
           x.version.0,
-          "comment",
-          text.unwrap(),
+          Comment(text.unwrap()),
         )
       Review(x) =>
         @collaboration.submit_merge_review(
@@ -252,8 +254,12 @@ pub async fn change_mr(
           actor,
           mr,
           x.version.0,
-          x.decision.to_string(),
-          text.unwrap_or(""),
+          match x.decision {
+            Approved => Approve(text.unwrap_or(""))
+            ChangesRequested => RequestChanges(text.unwrap_or(""))
+            Withdrawn => Withdraw(text.unwrap_or(""))
+            Comment => Comment(text.unwrap_or(""))
+          },
         )
       Invite(x) =>
         @collaboration.request_merge_review(

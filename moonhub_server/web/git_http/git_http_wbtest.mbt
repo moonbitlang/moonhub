@@ -32,7 +32,17 @@ async test "native Git clones and pushes over TLS with repository authorization 
       assert_eq(ref_code, 0, msg=out.text())
       @repository.set_pipeline_push_enabled(pool, root, alice, repo, true)
       @collaboration.save_branch_rule(
-        pool, scope, git_dir, alice, "master", true, 0L,
+        pool,
+        scope,
+        git_dir,
+        alice,
+        "master",
+        Protect({
+          approvals: 0L,
+          checks: [],
+          allow_self_approval: false,
+          merge_queue: Clear,
+        }),
       )
       let read = @identity.create_access_token(pool, alice, "Clone", "read", 1)
       let write = @identity.create_access_token(

@@ -107,8 +107,7 @@ async test "MR descriptions discussion roots and replies link local references" 
       actor,
       mr,
       mr.version,
-      "comment",
-      "Related #56 and !78",
+      Comment("Related #56 and !78"),
     )
     let root = @collaboration.list_merge_discussions(pool, scope, actor, mr, 1L)[0]
     ignore(
@@ -152,7 +151,11 @@ async test "conversation cursor pages chronological roots and preserves old repl
       pool, scope, dir, alice, "Timeline", "", "feature", "master", false,
     )
     @collaboration.submit_merge_review(
-      pool, alice, mr, 1L, "comment", "First comment",
+      pool,
+      alice,
+      mr,
+      1L,
+      Comment("First comment"),
     )
     let first = @collaboration.list_merge_activity(pool, mr, 1L)[0].id
     let reply = @collaboration.reply_merge_discussion(

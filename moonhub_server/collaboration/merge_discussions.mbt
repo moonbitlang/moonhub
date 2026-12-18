@@ -373,21 +373,38 @@ pub async fn reply_merge_discussion(
 }
 
 ///|
+pub(all) enum DiscussionMutation {
+  Resolve(Int64)
+  Reopen(Int64)
+}
+
+///|
 pub async fn set_merge_discussion_resolved(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   id : Int64,
-  state_version : Int64,
-  resolved : Bool,
+  mutation : DiscussionMutation,
 ) -> Unit {
-  require_discussion_access(pool, scope, actor, mr, true)
-  let manager = @identity.can_manage_team(pool, actor, scope.team_id)
+  let (state_version, resolved) = match mutation {
+    Resolve(version) => (version, true)
+    Reopen(version) => (version, false)
+  }
   pool.with_client(client => {
     client.with_transaction(tx => {
+      let current = @repository.repository_scope_tx(
+        tx,
+        actor,
+        scope.repo,
+        operation=Write,
+      )
+      guard current.id == scope.id && mr.repository_id == current.id else {
+        raise @domain.NotFound(message="merge request not found")
+      }
+      let manager = @identity.can_manage_team_tx(tx, actor, current.team_id)
       let row = tx.query_opt(
-        "SELECT author_id, resolved, state_version FROM merge_discussion WHERE id = ? AND merge_request_id = ?",
+        "SELECT author_id, resolved, state_version FROM merge_discussion WHERE id = ? AND merge_request_id = ? FOR UPDATE",
         params=[id, mr.id],
       )
       guard row is Some(row) else {

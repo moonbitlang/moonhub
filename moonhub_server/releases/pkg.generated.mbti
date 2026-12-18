@@ -50,6 +50,17 @@ pub(all) struct Release {
   assets : Array[Asset]
 }
 
+pub(all) enum ReleaseCreation {
+  Draft
+  Publish(Bool)
+}
+
+pub(all) enum ReleaseEdit {
+  Preserve
+  RequireDraft
+  Publish(Bool)
+}
+
 pub struct Service {
   pool : @database.Database
   root : String
@@ -58,11 +69,11 @@ pub struct Service {
 }
 pub async fn Service::by_tag(Self, Access, String) -> Release
 pub async fn Service::cleanup(Self) -> Unit
-pub async fn Service::create(Self, Access, String, String, String, String, draft? : Bool, prerelease? : Bool, latest? : Bool) -> Release
+pub async fn Service::create(Self, Access, String, String, String, String, publication? : ReleaseCreation, prerelease? : Bool) -> Release
 pub async fn Service::delete(Self, Access, Int64) -> Unit
 pub async fn Service::delete_asset(Self, Access, Int64) -> Unit
 pub async fn Service::download(Self, Access, Int64, async (Asset, @storage.Reader, async () -> Unit) -> Unit) -> Unit
-pub async fn Service::edit(Self, Access, Int64, target? : String, title? : String, body? : String, draft? : Bool, prerelease? : Bool, latest? : Bool) -> Release
+pub async fn Service::edit(Self, Access, Int64, target? : String, title? : String, body? : String, publication? : ReleaseEdit, prerelease? : Bool) -> Release
 pub async fn Service::get(Self, Access, Int64) -> Release
 pub async fn Service::get_asset(Self, Access, Int64) -> Asset
 pub async fn Service::latest(Self, Access) -> Release

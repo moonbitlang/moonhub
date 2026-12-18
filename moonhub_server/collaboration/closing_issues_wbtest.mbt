@@ -102,17 +102,14 @@ async test "issue mutations reject a captured scope after transfer and source-na
       _ => fail("issue creation accepted a stale repository identity")
     }
     try
-      mutate_issue(
-        pool,
-        scope,
-        alice,
-        issue,
-        issue.edit_version,
-        "comment",
-        "",
-        "",
-        0L,
-        "Wrong repository",
+      ignore(
+        mutate_issue(
+          pool,
+          scope,
+          alice,
+          issue.number,
+          Comment(CommentBody("Wrong repository")),
+        ),
       )
     catch {
       @domain.NotFound(_) => ()
@@ -213,17 +210,14 @@ async test "successful merge closes declared issues with activity versions and n
     let linked = create_issue(pool, scope, alice, "Related only", "", 0L)
     let foreign = create_issue(pool, other, alice, "Other repository", "", 0L)
     let issue = require_issue(pool, scope, closed)
-    mutate_issue(
-      pool,
-      scope,
-      alice,
-      issue,
-      issue.edit_version,
-      "close",
-      "",
-      "",
-      0L,
-      "",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        issue.number,
+        Close(EditVersion(issue.edit_version)),
+      ),
     )
     let dir = repo.git_dir(root)
     ignore(
@@ -281,17 +275,14 @@ async test "successful merge closes declared issues with activity versions and n
     )
     // A repeated completion, even after reopening, must not close or notify twice.
     let issue = require_issue(pool, scope, first)
-    mutate_issue(
-      pool,
-      scope,
-      alice,
-      issue,
-      issue.edit_version,
-      "reopen",
-      "",
-      "",
-      0L,
-      "",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        issue.number,
+        Reopen(EditVersion(issue.edit_version)),
+      ),
     )
     finish_merge(pool, merged, admin.id, merged.merged_sha)
     assert_eq(require_issue(pool, scope, first).status, "open")

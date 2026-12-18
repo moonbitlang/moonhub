@@ -17,7 +17,7 @@ async test "repository home summarizes only stable releases using the service la
       "master",
       "Private draft",
       "",
-      draft=true,
+      publication=Draft,
     )
     let (response, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo", cookie,
@@ -31,7 +31,7 @@ async test "repository home summarizes only stable releases using the service la
       "master",
       "Preview only",
       "",
-      draft=false,
+      publication=Publish(false),
       prerelease=true,
     )
     let (response, body) = @web_testkit.http_get_path_with_cookie(
@@ -47,8 +47,7 @@ async test "repository home summarizes only stable releases using the service la
       "master",
       "Stable <one>",
       "",
-      draft=false,
-      latest=true,
+      publication=Publish(true),
     )
     let _ = service.create(
       access,
@@ -56,8 +55,7 @@ async test "repository home summarizes only stable releases using the service la
       "master",
       "Unpinned stable",
       "",
-      draft=false,
-      latest=false,
+      publication=Publish(false),
     )
     let sha = @gitops.branch_sha(repo.git_dir(root), "master")
     ignore(

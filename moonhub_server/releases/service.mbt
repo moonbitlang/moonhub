@@ -315,6 +315,19 @@ async fn release_commit(
 }
 
 ///|
+pub(all) enum ReleaseCreation {
+  Draft
+  Publish(Bool)
+}
+
+///|
+pub(all) enum ReleaseEdit {
+  Preserve
+  RequireDraft
+  Publish(Bool)
+}
+
+///|
 pub async fn Service::create(
   self : Service,
   access : Access,
@@ -322,9 +335,8 @@ pub async fn Service::create(
   target : String,
   title : String,
   body : String,
-  draft~ : Bool = true,
+  publication~ : ReleaseCreation = Draft,
   prerelease~ : Bool = false,
-  latest~ : Bool = true,
 ) -> Release {
   ignore(self.authorize(access, true))
   validate_text(title, 1024)
@@ -385,7 +397,7 @@ pub async fn Service::create(
       id
     },
   )
-  if !draft {
+  if publication is Publish(latest) {
     self.publish(access, id, latest~)
   } else {
     self.get(access, id)
@@ -400,9 +412,8 @@ pub async fn Service::edit(
   target? : String,
   title? : String,
   body? : String,
-  draft? : Bool,
+  publication~ : ReleaseEdit = Preserve,
   prerelease? : Bool,
-  latest~ : Bool = false,
 ) -> Release {
   ignore(self.authorize(access, true))
   @repository.with_repository_write(
@@ -426,7 +437,7 @@ pub async fn Service::edit(
           sha == before.commit_sha &&
           next_title == before.title &&
           next_body == before.body &&
-          !draft.unwrap_or(false) &&
+          !(publication is RequireDraft) &&
           prerelease.unwrap_or(before.prerelease) == before.prerelease
         ) else {
         raise Conflict("published releases are immutable")
@@ -453,7 +464,7 @@ pub async fn Service::edit(
           _ => ()
         }
       })
-      if draft == Some(false) || latest {
+      if publication is Publish(latest) {
         self.publish_locked(access, scope, dir, next, pin, latest)
       } else {
         ignore(self.authorize(access, true))

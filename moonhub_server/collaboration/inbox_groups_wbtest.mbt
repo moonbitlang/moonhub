@@ -17,17 +17,14 @@ async test "inbox groups before pagination and marks only the submitted visible 
     let second = create_issue(pool, scope, alice, "Second", "", admin.id)
     for _ in 0..<60 {
       let issue = require_issue(pool, scope, first)
-      mutate_issue(
-        pool,
-        scope,
-        alice,
-        issue,
-        issue.edit_version,
-        "comment",
-        issue.title,
-        issue.description,
-        issue.assignee_id,
-        "New update",
+      ignore(
+        mutate_issue(
+          pool,
+          scope,
+          alice,
+          issue.number,
+          Comment(CommentBody("New update")),
+        ),
       )
     }
     let groups = inbox_groups(pool, admin, "unread", 1L)
@@ -38,17 +35,14 @@ async test "inbox groups before pagination and marks only the submitted visible 
     assert_true(groups[0].unread > 50L)
     let watermark = groups[0].item.id
     let issue = require_issue(pool, scope, first)
-    mutate_issue(
-      pool,
-      scope,
-      alice,
-      issue,
-      issue.edit_version,
-      "close",
-      issue.title,
-      issue.description,
-      issue.assignee_id,
-      "",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        issue.number,
+        Close(EditVersion(issue.edit_version)),
+      ),
     )
     mark_thread_notifications_read(
       pool,

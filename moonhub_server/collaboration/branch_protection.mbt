@@ -2,22 +2,43 @@
 pub const MaxRequiredChecks = 16
 
 ///|
+pub(all) struct BranchProtection {
+  approvals : Int64
+  checks : Array[String]
+  allow_self_approval : Bool
+  merge_queue : @core.Patch[MergeQueuePolicy]
+}
+
+///|
+pub(all) enum BranchRuleMutation {
+  Remove
+  Protect(BranchProtection)
+}
+
+///|
 pub async fn save_branch_rule(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   git_dir : String,
   actor : @domain.CurrentUser,
   branch : String,
-  protect : Bool,
-  approvals : Int64,
-  checks~ : Array[String] = [],
-  allow_self_approval~ : Bool = false,
-  merge_queue~ : MergeQueuePolicy? = None,
-  preserve_merge_queue~ : Bool = false,
+  mutation : BranchRuleMutation,
   write_token? : String,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   require_branch_rule_manager(pool, actor, scope)
+  let protect = mutation is Protect(_)
+  let { approvals, checks, allow_self_approval, merge_queue, } = match
+    mutation {
+    Protect(rule) => rule
+    Remove =>
+      {
+        approvals: 0L,
+        checks: [],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }
+  }
   guard !@gitops.is_merge_queue_branch(branch) &&
     !branch.is_empty() &&
     branch.length() <= 200 &&
@@ -25,9 +46,8 @@ pub async fn save_branch_rule(
     (approvals == 0L || approvals == 1L) else {
     raise @domain.BadRequest(message="invalid branch protection rule")
   }
-  let queue = merge_queue.unwrap_or(default_merge_queue_policy())
-  guard (merge_queue is None || protect) &&
-    queue.build_concurrency >= 1L &&
+  let queue = merge_queue.apply(None).unwrap_or(default_merge_queue_policy())
+  guard queue.build_concurrency >= 1L &&
     queue.build_concurrency <= 100L &&
     queue.timeout_minutes >= 1L &&
     queue.timeout_minutes <= 1440L &&
@@ -101,10 +121,10 @@ pub async fn save_branch_rule(
             None
           }
         })
-      let merge_queue = if protect && preserve_merge_queue {
-        previous_queue
+      let merge_queue = if protect {
+        merge_queue.apply(previous_queue)
       } else {
-        merge_queue
+        None
       }
       let queue = merge_queue.unwrap_or(default_merge_queue_policy())
       let previous = required_result_strings(tx.reader(), scope.id, branch)
@@ -226,12 +246,7 @@ pub async fn change_branch_rule(
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   branch : String,
-  protect : Bool,
-  approvals : Int64,
-  checks~ : Array[String] = [],
-  allow_self_approval~ : Bool = false,
-  merge_queue~ : MergeQueuePolicy? = None,
-  preserve_merge_queue~ : Bool = false,
+  mutation : BranchRuleMutation,
   write_token? : String,
 ) -> Unit {
   require_branch_rule_manager(pool, actor, scope)
@@ -242,12 +257,7 @@ pub async fn change_branch_rule(
       git_dir,
       actor,
       branch,
-      protect,
-      approvals,
-      checks~,
-      allow_self_approval~,
-      merge_queue~,
-      preserve_merge_queue~,
+      mutation,
       write_token?,
     )
   })

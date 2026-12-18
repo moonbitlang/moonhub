@@ -28,9 +28,9 @@ async test "review requests are versioned idempotent and separate from the merge
     assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
     assert_eq(unread_notification_count(pool, alice), 0L)
     assert_eq(merge_review_counts(pool, scope, mr).0, 0L)
-    submit_merge_review(pool, admin, mr, 1L, "comment", "A question")
+    submit_merge_review(pool, admin, mr, 1L, Comment("A question"))
     assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
-    submit_merge_review(pool, admin, mr, 1L, "changes_requested", "Please fix")
+    submit_merge_review(pool, admin, mr, 1L, RequestChanges("Please fix"))
     assert_true(inbox_items(pool, admin, "reviews", 1L).is_empty())
     assert_true(
       inbox_items(pool, alice, "unread", 1L)
@@ -66,7 +66,7 @@ async test "review requests are versioned idempotent and separate from the merge
     } noraise {
       _ => fail("accepted stale request")
     }
-    submit_merge_review(pool, admin, latest, 2L, "approved", "")
+    submit_merge_review(pool, admin, latest, 2L, Approve(""))
     assert_true(inbox_items(pool, admin, "reviews", 1L).is_empty())
     enqueue_merge(pool, scope, alice, latest, 2L)
     assert_true(run_next_merge_job(pool, root))
@@ -104,37 +104,53 @@ async test "subscriptions mute ordinary activity but direct assignments still no
     let subscription = thread_subscription(pool, bob, scope, issue.id, true)
     ignore(set_thread_subscription(pool, bob, subscription.id, false))
     let before = unread_notification_count(pool, bob)
-    mutate_issue(
-      pool, scope, alice, issue, 1L, "comment", "", "", 0L, "Muted reply",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        issue.number,
+        Comment(CommentBody("Muted reply")),
+      ),
     )
     assert_eq(unread_notification_count(pool, bob), before)
-    mutate_issue(pool, scope, alice, issue, 1L, "edit", "Assigned", "", 0L, "")
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        issue.number,
+        Edit(EditVersion(1L), {
+          title: Some("Assigned"),
+          description: Some(""),
+          assignee: Clear,
+        }),
+      ),
+    )
     let issue = require_issue(pool, scope, number)
-    mutate_issue(
-      pool,
-      scope,
-      alice,
-      issue,
-      issue.edit_version,
-      "edit",
-      "Assigned",
-      "",
-      bob.id,
-      "",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        issue.number,
+        Edit(EditVersion(issue.edit_version), {
+          title: Some("Assigned"),
+          description: Some(""),
+          assignee: Set(bob.id),
+        }),
+      ),
     )
     assert_eq(unread_notification_count(pool, bob), before + 1L)
     let issue = require_issue(pool, scope, number)
-    mutate_issue(
-      pool,
-      scope,
-      bob,
-      issue,
-      issue.edit_version,
-      "comment",
-      "",
-      "",
-      0L,
-      "My reply",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        bob,
+        issue.number,
+        Comment(CommentBody("My reply")),
+      ),
     )
     assert_true(
       !thread_subscription(pool, bob, scope, issue.id, true).subscribed,
@@ -184,25 +200,28 @@ async test "notification transaction rollback pagination and read watermark" {
     let thread = thread_subscription(pool, admin, scope, issue.id, true)
     ignore(set_thread_subscription(pool, admin, thread.id, true))
     for i in 0..<55 {
-      mutate_issue(
-        pool,
-        scope,
-        alice,
-        issue,
-        1L,
-        "comment",
-        "",
-        "",
-        0L,
-        "Reply \{i}",
+      ignore(
+        mutate_issue(
+          pool,
+          scope,
+          alice,
+          issue.number,
+          Comment(CommentBody("Reply \{i}")),
+        ),
       )
     }
     let first = inbox_items(pool, admin, "unread", 1L)
     assert_eq(first.length(), 51)
     assert_eq(inbox_items(pool, admin, "unread", 2L).length(), 5)
     let watermark = first[0].id
-    mutate_issue(
-      pool, scope, alice, issue, 1L, "comment", "", "", 0L, "New arrival",
+    ignore(
+      mutate_issue(
+        pool,
+        scope,
+        alice,
+        issue.number,
+        Comment(CommentBody("New arrival")),
+      ),
     )
     mark_all_notifications_read(pool, admin, watermark)
     assert_eq(unread_notification_count(pool, admin), 1L)
@@ -210,8 +229,14 @@ async test "notification transaction rollback pagination and read watermark" {
     pool.with_client(client => client.batch_execute(reject))
     let before = list_issue_activity(pool, issue, 1L).length()
     try
-      mutate_issue(
-        pool, scope, alice, issue, 1L, "comment", "", "", 0L, "Rollback",
+      ignore(
+        mutate_issue(
+          pool,
+          scope,
+          alice,
+          issue.number,
+          Comment(CommentBody("Rollback")),
+        ),
       )
     catch {
       _ => ()
@@ -319,7 +344,7 @@ async test "an administrator requesting review participates in the subsequent di
       false,
     )
     request_merge_review(pool, alice, scope, mr, bob.id, 1L)
-    submit_merge_review(pool, bob, mr, 1L, "approved", "First review")
+    submit_merge_review(pool, bob, mr, 1L, Approve("First review"))
     assert_true(
       !thread_subscription(pool, admin, scope, mr.id, false).subscribed,
     )
@@ -328,7 +353,7 @@ async test "an administrator requesting review participates in the subsequent di
       thread_subscription(pool, admin, scope, mr.id, false).subscribed,
     )
     assert_eq(unread_notification_count(pool, admin), 0L)
-    submit_merge_review(pool, bob, mr, 1L, "approved", "Reviewed")
+    submit_merge_review(pool, bob, mr, 1L, Approve("Reviewed"))
     assert_eq(inbox_items(pool, admin, "unread", 1L)[0].kind, "approved")
     assert_eq(inbox_items(pool, alice, "unread", 1L)[0].kind, "approved")
   })

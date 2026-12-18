@@ -19,39 +19,6 @@ pub impl[T : @json.FromJson] @json.FromJson for Nullable[T] with fn from_json(
 }
 
 ///|
-#derive(Eq, Debug)
-pub(all) enum Patch[T] {
-  Unchanged
-  Clear
-  Set(T)
-}
-
-///|
-pub fn[T : @json.FromJson] Patch::read(
-  fields : Map[String, Json],
-  key : String,
-) -> Patch[T] raise @json.JsonDecodeError {
-  match fields.get(key) {
-    None => Unchanged
-    Some(Null) => Clear
-    Some(value) => Set(@json.from_json(value))
-  }
-}
-
-///|
-pub fn[T : ToJson] Patch::write(
-  self : Patch[T],
-  fields : Map[String, Json],
-  key : String,
-) -> Unit {
-  match self {
-    Unchanged => fields.remove(key)
-    Clear => fields[key] = Json::null()
-    Set(value) => fields[key] = ToJson::to_json(value)
-  }
-}
-
-///|
 #derive(ToJson, FromJson)
 pub(all) struct PageResponse[T] {
   items : Array[T]
@@ -354,4 +321,14 @@ pub(all) struct ChangeStatus {
 ///|
 pub impl WriteRequest for ChangeStatus with fn fields() {
   ["edit_version"]
+}
+
+///|
+/// Missing fields preserve the current value. Explicit JSON null removes it.
+pub fn[T, U] patch(field : Nullable[T]?, convert : (T) -> U) -> @core.Patch[U] {
+  match field {
+    None => Unchanged
+    Some(Nullable(None)) => Clear
+    Some(Nullable(Some(value))) => Set(convert(value))
+  }
 }

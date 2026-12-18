@@ -186,9 +186,12 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       git_dir,
       alice,
       "master",
-      true,
-      0L,
-      checks=[".github/workflows/build.yml", ".github/workflows/verify.yml"],
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/build.yml", ".github/workflows/verify.yml"],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
     let (created, _) = @web_testkit.api_request(
       port,

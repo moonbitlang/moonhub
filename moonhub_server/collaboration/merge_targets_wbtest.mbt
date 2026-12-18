@@ -14,11 +14,21 @@ async test "retargeting identical commits versions reviews and merges only the n
     let mr = create_merge_request(
       pool, scope, dir, actor, "Original", "Body", "feature", "master", false,
     )
-    save_branch_rule(pool, scope, dir, actor, "release", true, 1L)
-    request_merge_review(pool, actor, scope, mr, reviewer.id, 1L)
-    submit_merge_review(
-      pool, reviewer, mr, 1L, "approved", "Approved old target",
+    save_branch_rule(
+      pool,
+      scope,
+      dir,
+      actor,
+      "release",
+      Protect({
+        approvals: 1L,
+        checks: [],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
+    request_merge_review(pool, actor, scope, mr, reviewer.id, 1L)
+    submit_merge_review(pool, reviewer, mr, 1L, Approve("Approved old target"))
     let prepared = prepare_anchored_merge_discussion(
       pool,
       scope,
@@ -109,7 +119,11 @@ async test "retargeting identical commits versions reviews and merges only the n
       _ => fail("old approval counted for new target")
     }
     submit_merge_review(
-      pool, reviewer, current, 2L, "approved", "Approved new target",
+      pool,
+      reviewer,
+      current,
+      2L,
+      Approve("Approved new target"),
     )
     enqueue_merge(pool, scope, actor, current, 2L)
     try

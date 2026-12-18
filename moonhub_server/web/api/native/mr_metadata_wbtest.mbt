@@ -33,7 +33,11 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
     let path = "/repos/alice/demo/mrs/1"
     let initial = @collaboration.require_merge_request(pool, scope, 1L)
     @collaboration.submit_merge_review(
-      pool, admin, initial, 1L, "approved", "Reviewed",
+      pool,
+      admin,
+      initial,
+      1L,
+      Approve("Reviewed"),
     )
     let initial_generation : Int64 = pool.with_client(client => {
       client

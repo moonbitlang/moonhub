@@ -20,7 +20,7 @@ async test "comment deletion is scoped reversible and cannot change review decis
         ),
       )
     })
-    submit_merge_review(pool, alice, mr, 1L, "comment", "Redundant text")
+    submit_merge_review(pool, alice, mr, 1L, Comment("Redundant text"))
     let comment = list_merge_activity(pool, mr, 1L)[0]
     assert_eq(comment.actor_id, Some(alice.id))
     try
@@ -39,7 +39,7 @@ async test "comment deletion is scoped reversible and cannot change review decis
     } noraise {
       _ => fail("wrong comment revision accepted")
     }
-    submit_merge_review(pool, admin, mr, 1L, "approved", "Reviewed")
+    submit_merge_review(pool, admin, mr, 1L, Approve("Reviewed"))
     let approval = list_merge_activity(pool, mr, 1L)[0]
     try
       set_merge_comment_deleted(pool, scope, admin, mr, approval.id, 1L, true)

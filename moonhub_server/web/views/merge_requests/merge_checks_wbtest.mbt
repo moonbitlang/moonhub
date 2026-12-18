@@ -549,9 +549,12 @@ async test "Conversation retains preparation failures without runs and checks ac
       dir,
       actor,
       "master",
-      true,
-      0L,
-      checks=[".github/workflows/missing.yml"],
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/missing.yml"],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
     ignore(
       @test_support.merge_test_commit(

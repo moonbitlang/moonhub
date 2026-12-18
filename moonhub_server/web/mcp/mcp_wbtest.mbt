@@ -832,9 +832,12 @@ async test "MCP merge requests preserve version guards discussions and execution
       dir,
       actor,
       "master",
-      true,
-      0L,
-      checks=[".github/workflows/build.yml"],
+      Protect({
+        approvals: 0L,
+        checks: [".github/workflows/build.yml"],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
     )
     let (_, data) = mcp_tool(port, write, "moonhub_create_merge_request", {
       "repository": Json("alice/demo"),

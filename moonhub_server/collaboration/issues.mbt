@@ -122,124 +122,151 @@ pub async fn create_issue(
 }
 
 ///|
+pub(all) struct EditVersion(Int64)
+
+///|
+pub(all) struct CommentBody(String)
+
+///|
+pub(all) struct IssueChanges {
+  title : String?
+  description : String?
+  assignee : @core.Patch[Int64]
+}
+
+///|
+pub(all) enum IssueMutation {
+  Edit(EditVersion, IssueChanges)
+  Comment(CommentBody)
+  Close(EditVersion)
+  Reopen(EditVersion)
+}
+
+///|
 pub async fn mutate_issue(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
-  issue : Issue,
-  expected : Int64,
-  action : String,
-  title : String,
-  description : String,
-  assignee : Int64,
-  body : String,
+  number : Int64,
+  mutation : IssueMutation,
   delegated_token? : String,
-) -> Unit {
-  @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
+) -> Issue {
   pool.with_client(client => {
     client.with_transaction(tx => {
       @repository.require_current_scope_tx(tx, scope)
       if delegated_token is Some(token) {
         authorize_issue_write(tx, scope, actor, token)
       }
-      if action != "comment" {
-        guard can_change_issue_tx(tx, actor.id, issue.author_id, scope.team_id) else {
-          raise @domain.Forbidden(
-            message="only the author or a team administrator may change this issue",
-          )
-        }
+      let current = @repository.repository_scope_tx(
+        tx,
+        actor,
+        scope.repo,
+        operation=Write,
+      )
+      guard current.id == scope.id else {
+        raise @domain.NotFound(message="repository not found or access denied")
       }
-      if action == "comment" {
-        guard !body.trim().is_empty() && body.length() <= 20000 else {
-          raise @domain.BadRequest(
-            message="comment must contain 1-20000 characters",
-          )
-        }
-        let comment_id : Int64 = tx
-          .query_one(
-            "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, 'comment', ?) RETURNING id",
-            params=[issue.id, actor.id, body],
-          )
-          .get_name("id")
-        @attachments.replace_references(
-          tx,
-          scope.id,
-          actor.id,
-          IssueComment(comment_id),
-          body,
-        )
-        let _ = tx.execute(
-          "UPDATE issue SET updated_at = datetime('now') WHERE id = ?",
-          params=[issue.id],
-        )
-      } else {
-        guard expected == issue.edit_version else {
-          raise @domain.StaleVersion(
-            message="this issue changed; reload before saving",
-          )
-        }
-        let changed = if action == "edit" {
-          let title = title.trim().to_owned()
-          validate_issue_content(title, description)
-          validate_issue_assignee(tx, scope, assignee)
-          tx.execute(
-            "UPDATE issue SET title = ?, description = ?, assignee_id = NULLIF(CAST(? AS BIGINT), 0), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND edit_version = ?",
-            params=[title, description, assignee, issue.id, expected],
-          )
-        } else {
-          guard action == "close" || action == "reopen" else {
-            raise @domain.BadRequest(message="invalid issue action")
+      let query = "\{issue_select} WHERE i.repository_id = ? AND i.number = ?"
+      guard tx.query_opt(query + " FOR UPDATE OF i", params=[scope.id, number])
+        is Some(row) else {
+        raise @domain.NotFound(message="issue not found")
+      }
+      let issue = Issue::from_row(row)
+      let action = match mutation {
+        Comment(_) => "comment"
+        Edit(_, _) => "edit"
+        Close(_) => "close"
+        Reopen(_) => "reopen"
+      }
+      match mutation {
+        Comment(CommentBody(body)) => {
+          guard !body.trim().is_empty() && body.length() <= 20000 else {
+            raise @domain.BadRequest(
+              message="comment must contain 1-20000 characters",
+            )
           }
-          tx.execute(
-            "UPDATE issue SET status = ?, closed_at = CASE WHEN ? = 'close' THEN datetime('now') ELSE NULL END, edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND edit_version = ?",
-            params=[
-              if action == "close" {
-                "closed"
-              } else {
-                "open"
-              },
-              action,
-              issue.id,
-              expected,
-            ],
-          )
-        }
-        guard changed == 1 else {
-          raise @domain.StaleVersion(
-            message="this issue changed; reload before saving",
-          )
-        }
-        if action == "edit" {
+          let comment_id : Int64 = tx
+            .query_one(
+              "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, 'comment', ?) RETURNING id",
+              params=[issue.id, actor.id, body],
+            )
+            .get_name("id")
           @attachments.replace_references(
             tx,
             scope.id,
             actor.id,
-            Issue(issue.id),
-            description,
+            IssueComment(comment_id),
+            body,
+          )
+          let _ = tx.execute(
+            "UPDATE issue SET updated_at = datetime('now') WHERE id = ?",
+            params=[issue.id],
           )
         }
-        if action == "edit" && assignee != issue.assignee_id && assignee != 0L {
-          ignore(
-            tx.execute(
-              "INSERT INTO issue_activity (issue_id, actor_id, kind) VALUES (?, ?, 'assigned')",
-              params=[issue.id, actor.id],
-            ),
-          )
-        }
-        let _ = tx.execute(
-          "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, ?, ?)",
-          params=[
-            issue.id,
+        Edit(expected, _) | Close(expected) | Reopen(expected) => {
+          guard can_change_issue_tx(
+            tx,
             actor.id,
-            action,
-            if action == "edit" {
-              "Updated title, description or assignee."
-            } else {
-              ""
-            },
-          ],
-        )
+            issue.author_id,
+            scope.team_id,
+          ) else {
+            raise @domain.Forbidden(
+              message="only the author or a team administrator may change this issue",
+            )
+          }
+          guard expected.0 == issue.edit_version else {
+            raise @domain.StaleVersion(
+              message="this issue changed; reload before saving",
+            )
+          }
+          if mutation is Edit(_, changes) {
+            let title = changes.title.unwrap_or(issue.title).trim().to_owned()
+            let description = changes.description.unwrap_or(issue.description)
+            let assignee = changes.assignee
+              .apply(Some(issue.assignee_id))
+              .unwrap_or(0L)
+            validate_issue_content(title, description)
+            validate_issue_assignee(tx, scope, assignee)
+            let _ = tx.execute(
+              "UPDATE issue SET title = ?, description = ?, assignee_id = NULLIF(CAST(? AS BIGINT), 0), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ?",
+              params=[title, description, assignee, issue.id],
+            )
+            @attachments.replace_references(
+              tx,
+              scope.id,
+              actor.id,
+              Issue(issue.id),
+              description,
+            )
+            if assignee != issue.assignee_id && assignee != 0L {
+              let _ = tx.execute(
+                "INSERT INTO issue_activity (issue_id, actor_id, kind) VALUES (?, ?, 'assigned')",
+                params=[issue.id, actor.id],
+              )
+            }
+          } else {
+            let status = if mutation is Close(_) { "closed" } else { "open" }
+            let _ = tx.execute(
+              "UPDATE issue SET status = ?, closed_at = CASE WHEN ? = 'closed' THEN datetime('now') ELSE NULL END, edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ?",
+              params=[status, status, issue.id],
+            )
+          }
+          let _ = tx.execute(
+            "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, ?, ?)",
+            params=[
+              issue.id,
+              actor.id,
+              action,
+              if mutation is Edit(_, _) {
+                "Updated title, description or assignee."
+              } else {
+                ""
+              },
+            ],
+          )
+        }
       }
+      Issue::from_row(tx.query_one(query, params=[scope.id, number]))
     })
   })
 }
