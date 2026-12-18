@@ -509,3 +509,24 @@ durable ref-event queue as pushes, in the release publication transaction.
 Pipeline consumes the captured tag and SHA under the repository lock and
 deduplicates run snapshots by event and workflow path. Neither package imports
 the other.
+
+### Database access
+
+The database root owns connections, schema, migrations and driver adaptation.
+Its query packages own parameter binding and row decoding. A query belongs to
+the domain whose operation it implements, including the joins needed to answer
+it in one round trip. Webhooks, for example, joins team membership and repository
+state when checking a lease before delivery. Repository owns audit inserts.
+A service passes its transaction to both operations when saving a hook.
+
+Services choose read snapshots, lock ordering, transaction scope, permissions
+and state transitions. A query accepts the existing handle and never obtains
+another connection. Keep bulk reads, pagination, advisory locks, conditional
+writes and atomic claims intact. Query packages may use shared models and pure
+decoders. They cannot import services, sibling query packages or Web code.
+
+During migration the package check compares semantic references to the driver
+methods against a per-block inventory. Only test blocks, test files, the
+test_support and web/testkit fixtures and database implementation are excluded.
+Remove entries as each operation moves. Changes to an inventoried block require
+review even when the number of calls stays the same.

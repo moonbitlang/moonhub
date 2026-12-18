@@ -182,6 +182,8 @@ const packageRules = {
   io: { allowed: ['filelock', 'client'], edges: {} },
 };
 
+const db = require('./database-boundaries.cjs');
+require('./database-boundaries-test.cjs');
 const failures = [];
 for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
   const graph = graphs[moduleKey];
@@ -189,6 +191,12 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
   const rules = packageRules[moduleKey];
   for (const id of local) {
     const rel = graph.nodes[id].rel;
+    if (moduleKey === 'server' && rel !== 'database' && rel !== 'web/client') {
+      const api = read(path.join('moonhub_server', rel, 'pkg.generated.mbti'));
+      if (!db.checkInterface(rel === 'pipeline/runtime' ? api.replace('pub let running_attempt_sql : String', '') : api)) {
+        failures.push(rel + ' exposes a database implementation type');
+      }
+    }
     if (!rules.allowed.includes(rel)) failures.push(`Unclassified package in ${moduleName}: ${rel}`);
   }
   for (const edge of graph.edges) {
@@ -285,5 +293,12 @@ for (const moduleKey of Object.keys(modules)) {
 }
 
 assert.deepEqual(failures, [], failures.join('\n'));
+const inventory = db.inventory();
+const expected = read('scripts/database-sites.txt');
+if (inventory !== expected) {
+  const old = new Set(expected.split('\n'));
+  throw new Error('Database call sites changed. Review new calls and remove migrated entries.\n' +
+    inventory.split('\n').filter(site => !old.has(site)).slice(0,20).join('\n'));
+}
 const count = Object.values(packages).reduce((total, local) => total + local.size, 0);
 console.log(`Package boundaries verified for ${count} packages across ${Object.keys(modules).length} modules.`);
