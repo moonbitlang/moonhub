@@ -1,4 +1,12 @@
 ///|
+#derive(ToJson, FromJson)
+pub(all) struct GitHttpContext {
+  token_hash : String
+  repository : String
+  push_id : String
+}
+
+///|
 pub let max_pack_bytes : Int32 = 1073741824
 
 ///|
@@ -47,15 +55,13 @@ pub async fn http_receive_hook(
 ) -> Unit {
   let file = @fs.open(context_path, mode=ReadOnly)
   defer file.close()
-  guard file.size() <= 4096L &&
-    @json.parse(file.read_all().text())
-    is {
-      "token_hash": String(token_hash),
-      "repository": String(repository),
-      "push_id": String(push_id),
-      ..
-    } else {
+  guard file.size() <= 4096L else {
     raise @domain.BadRequest(message="invalid Git push context")
+  }
+  let { token_hash, repository, push_id, } : GitHttpContext = @json.from_json(
+    @json.parse(file.read_all().text()),
+  ) catch {
+    _ => raise @domain.BadRequest(message="invalid Git push context")
   }
   let updates = read_ref_updates()
   let actor = @identity.authenticate_git_token(pool, token_hash, write=true)

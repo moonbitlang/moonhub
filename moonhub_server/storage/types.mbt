@@ -1,4 +1,36 @@
 ///|
+#derive(ToJson(fields(kind(rename="type"))), FromJson(fields(kind(rename="type"))))
+priv struct S3Location {
+  kind : String
+  bucket : String
+  region : String
+  prefix : String
+  endpoint : String?
+  force_path_style : Bool?
+}
+
+///|
+priv enum Location {
+  Local(FilesystemLocation)
+  Remote(S3Location)
+}
+
+///|
+impl ToJson for Location with fn to_json(self) {
+  match self {
+    Local(fs) => ToJson::to_json(fs)
+    Remote(s3) => ToJson::to_json(s3)
+  }
+}
+
+///|
+#derive(ToJson(fields(kind(rename="type"))))
+priv struct FilesystemLocation {
+  kind : String
+  root : String
+}
+
+///|
 pub suberror StorageError {
   InvalidConfiguration
   InvalidKey
@@ -40,14 +72,14 @@ enum Backend {
 ///|
 pub struct Store {
   priv backend : Backend
-  priv descriptor : Json
+  priv descriptor : Location
   priv node : String
   priv helper : String
 }
 
 ///|
 pub fn Store::location(self : Store) -> String {
-  self.descriptor.stringify()
+  ToJson::to_json(self.descriptor).stringify()
 }
 
 ///|
@@ -57,7 +89,7 @@ pub fn filesystem(root : String) -> Store raise {
   }
   {
     backend: Filesystem(root),
-    descriptor: { "type": "fs", "root": root },
+    descriptor: Local(FilesystemLocation::{ kind: "fs", root, }),
     node: "node",
     helper: "",
   }

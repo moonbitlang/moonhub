@@ -64,7 +64,8 @@ pub async fn Config::load(
   for location in [config.artifacts, config.caches, config.releases] {
     let store = config.resolve(location, legacy_root="")
     if store.backend is S3 {
-      ignore(store.s3_command("verify", {}, b""))
+      let response = store.s3_command("verify", Verify, b"")
+      guard response.version == Some(1) else { raise Unavailable }
     }
   }
   config
@@ -154,7 +155,7 @@ fn parse_store(value : Json, node : String, helper : String) -> Store raise {
           raise InvalidConfiguration
         }
       }
-      { backend: S3, descriptor: value, node, helper, }
+      { backend: S3, descriptor: Remote(@json.from_json(value)), node, helper, }
     }
     _ => raise InvalidConfiguration
   }

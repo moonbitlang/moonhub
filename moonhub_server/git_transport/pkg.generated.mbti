@@ -3,6 +3,7 @@ package "hackwaly/moonhub_server/git_transport"
 
 import {
   "hackwaly/moonhub_server/database",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -17,6 +18,12 @@ pub fn restricted_git_args() -> Array[String]
 // Errors
 
 // Types and methods
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct GitHttpContext {
+  token_hash : String
+  repository : String
+  push_id : String
+}
 
 // Type aliases
 

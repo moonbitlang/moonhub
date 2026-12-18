@@ -68,16 +68,43 @@ async test "OIDC key rotation publishes old public keys while signing with the n
     let old = OidcIssuer::load(old_path)
     let config = @json.parse(@fs.read_file(new_path).text())
     guard config is Object(fields) else { fail("invalid config") }
-    fields["previous_keys"] = old.keys
+    fields["previous_keys"] = ToJson::to_json(old.keys)
     @fs.write_file(new_path, config.stringify())
     let current = OidcIssuer::load(new_path)
     assert_true(current.kid != old.kid)
     assert_true(
-      current.keys is Array(keys) &&
-      keys.length() == 2 &&
-      keys.any(key => key is { "kid": String(kid), .. } && kid == old.kid),
+      current.keys.length() == 2 &&
+      current.keys.any(key => key.kid == Some(old.kid)),
     )
-    let token = current.sign({ "test": true })
+    let claims : OidcClaims = {
+      iss: current.issuer,
+      sub: "job",
+      aud: "aud",
+      iat: 10,
+      nbf: 10,
+      exp: 20,
+      jti: "j",
+      repository: "alice/demo",
+      repository_id: "1",
+      reference: "refs/heads/main",
+      sha: "abc",
+      run_id: "2",
+      run_attempt: "1",
+      job_id: "3",
+      event_name: "push",
+      workflow_ref: "workflow",
+    }
+    let token = current.sign(claims)
+    assert_eq(
+      token.split(".").collect()[1].to_owned(),
+      base64url(
+        @utf8.encode(
+          (
+            #|{"iss":"https://issuer.example","sub":"job","aud":"aud","iat":10,"nbf":10,"exp":20,"jti":"j","repository":"alice/demo","repository_id":"1","ref":"refs/heads/main","sha":"abc","run_id":"2","run_attempt":"1","job_id":"3","event_name":"push","workflow_ref":"workflow"}
+          ),
+        ),
+      ),
+    )
     let header = token.split(".").next().unwrap()
     assert_eq(
       header,

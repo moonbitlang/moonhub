@@ -1,8 +1,58 @@
 ///|
+priv enum BridgeRequest {
+  Verify
+  Read(ReadObject)
+  Put(PutObject)
+  Compose(ComposeObject)
+  Remove(ObjectKey)
+}
+
+///|
+impl ToJson for BridgeRequest with fn to_json(self) {
+  match self {
+    Verify => {}
+    Read(v) => ToJson::to_json(v)
+    Put(v) => ToJson::to_json(v)
+    Compose(v) => ToJson::to_json(v)
+    Remove(v) => ToJson::to_json(v)
+  }
+}
+
+///|
+#derive(ToJson)
+priv struct BridgeHeader {
+  version : Int32
+  operation : String
+  location : Location
+  request : BridgeRequest
+}
+
+///|
+#derive(FromJson)
+priv struct BridgeResponse {
+  version : Int32?
+  size : String?
+  digest : String?
+}
+
+///|
+#derive(FromJson)
+priv struct ReadResponse {
+  ok : Bool
+}
+
+///|
+#derive(ToJson)
+priv struct ReadObject {
+  key : String
+  size : String
+}
+
+///|
 async fn Store::s3_exchange(
   self : Store,
   operation : String,
-  request : Json,
+  request : BridgeRequest,
   bytes : Bytes,
   consume : async (@process.ReadFromProcess) -> Json,
 ) -> Json {
@@ -34,13 +84,13 @@ async fn Store::s3_exchange(
       )
       group.spawn_bg(() => {
         defer writer.close()
-        let header : Json = {
-          "version": 1,
-          "operation": operation,
-          "location": self.descriptor,
-          "request": request,
+        let header : BridgeHeader = {
+          version: 1,
+          operation,
+          location: self.descriptor,
+          request,
         }
-        writer.write(header.stringify() + "\n")
+        writer.write(ToJson::to_json(header).stringify() + "\n")
         writer.write(bytes)
       })
       // SDK diagnostics can contain endpoints/credentials. Never reflect them in
@@ -61,10 +111,10 @@ async fn Store::s3_exchange(
 async fn Store::s3_command(
   self : Store,
   operation : String,
-  request : Json,
+  request : BridgeRequest,
   bytes : Bytes,
-) -> Json {
-  self.s3_exchange(operation, request, bytes, reader => {
+) -> BridgeResponse {
+  let result = self.s3_exchange(operation, request, bytes, reader => {
     let output : Array[Byte] = []
     while reader.read_some(max_len=4096) is Some(chunk) {
       guard output.length() + chunk.length() <= 65536 else { raise Unavailable }
@@ -73,6 +123,9 @@ async fn Store::s3_command(
     guard !output.is_empty() else { raise Unavailable }
     @json.parse(@utf8.decode(Bytes::from_array(output)))
   })
+  @json.from_json(result) catch {
+    _ => raise Unavailable
+  }
 }
 
 ///|
@@ -83,30 +136,35 @@ async fn Store::s3_stream(
   consume : async (Reader) -> Unit,
 ) -> Unit {
   ignore(
-    self.s3_exchange("read", { "key": key, "size": size.to_string() }, b"", reader => {
-      let header = reader.read_until("\n").unwrap_or("")
-      guard !header.is_empty() &&
-        header.length() <= 4096 &&
-        @json.parse(header) is { "ok": True, .. } else {
-        raise Unavailable
-      }
-      let mut remaining = size
-      consume({
-        next: () => {
-          let chunk = @async.with_timeout(30000, () => {
-            reader.read_some(max_len=65536)
-          })
-          if chunk is Some(bytes) {
-            remaining -= bytes.length().to_int64()
-          }
-          guard remaining >= 0L && (chunk is Some(_) || remaining == 0L) else {
-            raise IntegrityFailure
-          }
-          chunk
-        },
-      })
-      guard remaining == 0L else { raise IntegrityFailure }
-      Json::null()
-    }),
+    self.s3_exchange(
+      "read",
+      Read(ReadObject::{ key, size: size.to_string(), }),
+      b"",
+      reader => {
+        let header = reader.read_until("\n").unwrap_or("")
+        guard !header.is_empty() &&
+          header.length() <= 4096 &&
+          (@json.from_json(@json.parse(header)) : ReadResponse).ok else {
+          raise Unavailable
+        }
+        let mut remaining = size
+        consume({
+          next: () => {
+            let chunk = @async.with_timeout(30000, () => {
+              reader.read_some(max_len=65536)
+            })
+            if chunk is Some(bytes) {
+              remaining -= bytes.length().to_int64()
+            }
+            guard remaining >= 0L && (chunk is Some(_) || remaining == 0L) else {
+              raise IntegrityFailure
+            }
+            chunk
+          },
+        })
+        guard remaining == 0L else { raise IntegrityFailure }
+        Json::null()
+      },
+    ),
   )
 }

@@ -1,4 +1,32 @@
 ///|
+#derive(ToJson)
+priv struct PutObject {
+  key : String
+  size : Int32
+}
+
+///|
+#derive(ToJson)
+priv struct ComposePart {
+  key : String
+  size : String
+  digest : String
+}
+
+///|
+#derive(ToJson)
+priv struct ComposeObject {
+  key : String
+  parts : Array[ComposePart]
+}
+
+///|
+#derive(ToJson)
+priv struct ObjectKey {
+  key : String
+}
+
+///|
 pub async fn Store::put(self : Store, key : String, bytes : Bytes) -> Unit {
   object_key(key)
   guard !bytes.is_empty() && bytes.length() <= 134217728 else {
@@ -17,7 +45,11 @@ pub async fn Store::put(self : Store, key : String, bytes : Bytes) -> Unit {
     }
     S3 =>
       ignore(
-        self.s3_command("put", { "key": key, "size": bytes.length() }, bytes),
+        self.s3_command(
+          "put",
+          Put(PutObject::{ key, size: bytes.length(), }),
+          bytes,
+        ),
       )
   }
 }
@@ -87,22 +119,17 @@ pub async fn Store::compose(
     S3 => {
       let result = self.s3_command(
         "compose",
-        {
-          "key": key,
-          "parts": ToJson::to_json(
-            parts.map(part => {
-              (
-                {
-                  "key": part.key,
-                  "size": part.size.to_string(),
-                  "digest": part.digest,
-                } : Json)
-            }),
-          ),
-        },
+        Compose(ComposeObject::{
+          key,
+          parts: parts.map(part => ComposePart::{
+            key: part.key,
+            size: part.size.to_string(),
+            digest: part.digest,
+          }),
+        }),
         b"",
       )
-      guard result is { "size": String(size), "digest": String(digest), .. } else {
+      guard result is { size: Some(size), digest: Some(digest), .. } else {
         raise Unavailable
       }
       { size: @json.from_json(Json::string(size)), digest, }
@@ -164,7 +191,7 @@ pub async fn Store::remove(self : Store, key : String) -> Unit {
         @fs.remove(path)
       }
     }
-    S3 => ignore(self.s3_command("remove", { "key": key }, b""))
+    S3 => ignore(self.s3_command("remove", Remove(ObjectKey::{ key, }), b""))
   }
 }
 
@@ -178,7 +205,14 @@ pub async fn Store::remove_namespace(self : Store, scope_key : String) -> Unit {
       }
       @fs.rmdir(fs_directory(root, scope_key, false), recursive=true)
     }
-    S3 => ignore(self.s3_command("remove_namespace", { "key": scope_key }, b""))
+    S3 =>
+      ignore(
+        self.s3_command(
+          "remove_namespace",
+          Remove(ObjectKey::{ key: scope_key, }),
+          b"",
+        ),
+      )
   }
 }
 

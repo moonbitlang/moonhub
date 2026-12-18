@@ -111,12 +111,11 @@ async fn receive_exchange(
   let context = directory + "/context.json"
   @fs.write_file(
     context,
-    (
-      {
-        "token_hash": credential.token_hash,
-        "repository": scope.repo.path(),
-        "push_id": @identity.random_hex(16),
-      } : Json).stringify(),
+    ToJson::to_json(@git_transport.GitHttpContext::{
+      token_hash: credential.token_hash,
+      repository: scope.repo.path(),
+      push_id: @identity.random_hex(16),
+    }).stringify(),
     permission=0o600,
   )
   @fs.write_file(

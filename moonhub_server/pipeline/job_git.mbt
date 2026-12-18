@@ -1,4 +1,12 @@
 ///|
+#derive(ToJson, FromJson)
+priv struct JobGitContext {
+  token : String
+  repository : String
+  push_id : String
+}
+
+///|
 // Trusted receive hooks use a private server-side context file. The job token
 // never enters Git arguments, hook arguments, repository config or Git output.
 pub async fn job_git_hook(
@@ -7,15 +15,13 @@ pub async fn job_git_hook(
   phase : String,
 ) -> Unit {
   let bytes = @fs.read_file(context_file)
-  guard bytes.binary().length() <= 4096 &&
-    @json.parse(bytes.text())
-    is {
-      "token": String(token),
-      "repository": String(repository),
-      "push_id": String(push_id),
-      ..
-    } else {
+  guard bytes.binary().length() <= 4096 else {
     raise @domain.BadRequest(message="invalid job Git context")
+  }
+  let { token, repository, push_id, } : JobGitContext = @json.from_json(
+    @json.parse(bytes.text()),
+  ) catch {
+    _ => raise @domain.BadRequest(message="invalid job Git context")
   }
   let data : Array[Byte] = []
   while @stdio.stdin.read_some(max_len=8192) is Some(chunk) {
@@ -69,12 +75,11 @@ pub async fn job_git_exchange(
     let context_file = temporary + "/context.json"
     @fs.write_file(
       context_file,
-      (
-        {
-          "token": token,
-          "repository": repo.path(),
-          "push_id": @identity.random_hex(16),
-        } : Json).stringify(),
+      ToJson::to_json(JobGitContext::{
+        token,
+        repository: repo.path(),
+        push_id: @identity.random_hex(16),
+      }).stringify(),
       permission=0o600,
     )
     @fs.write_file(

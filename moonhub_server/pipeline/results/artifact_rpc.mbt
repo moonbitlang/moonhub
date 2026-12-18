@@ -1,4 +1,71 @@
 ///|
+#derive(FromJson)
+priv struct ArtifactScope {
+  workflow_run_backend_id : String
+  workflow_job_run_backend_id : String
+}
+
+///|
+#derive(FromJson)
+priv struct CreateArtifact {
+  name : String
+  version : Double
+  expires_at : String?
+}
+
+///|
+#derive(FromJson)
+priv struct FinalizeArtifact {
+  name : String
+  size : String
+  hash : String
+}
+
+///|
+#derive(FromJson)
+priv struct NamedArtifact {
+  name : String
+}
+
+///|
+#derive(FromJson)
+priv struct ListArtifacts {
+  name_filter : String?
+  id_filter : String?
+}
+
+///|
+#derive(ToJson)
+priv struct ArtifactRecord {
+  workflow_run_backend_id : String
+  workflow_job_run_backend_id : String
+  database_id : String
+  name : String
+  size : String
+  digest : String
+  created_at : String
+}
+
+///|
+#derive(ToJson)
+priv struct ArtifactList {
+  artifacts : Array[ArtifactRecord]
+}
+
+///|
+#derive(ToJson)
+priv struct ArtifactResult {
+  ok : Bool
+  artifact_id : String
+}
+
+///|
+#derive(ToJson)
+priv struct ArtifactDownload {
+  signed_url : String
+}
+
+///|
 pub let maximum_artifact_bytes : Int64 = 2147483648L
 
 ///|
@@ -8,16 +75,14 @@ pub let maximum_artifact_blocks : Int32 = 256
 pub let maximum_artifact_block_bytes : Int32 = 8388608
 
 ///|
-fn artifact_string(fields : Map[String, Json], key : String) -> String raise {
-  guard fields.get(key) is Some(String(value)) else {
-    raise @domain.BadRequest(message="missing artifact field: " + key)
+fn[T : @json.FromJson] decode_rpc(payload : Json) -> T raise {
+  @json.from_json(payload) catch {
+    _ => raise @domain.BadRequest(message="invalid RPC fields")
   }
-  value
 }
 
 ///|
-fn artifact_name(fields : Map[String, Json]) -> String raise {
-  let name = artifact_string(fields, "name")
+fn artifact_name(name : String) -> String raise {
   guard !name.trim().is_empty() &&
     @utf8.encode(name).length() <= 256 &&
     name
@@ -33,15 +98,15 @@ fn artifact_name(fields : Map[String, Json]) -> String raise {
 }
 
 ///|
-fn artifact_wire_row(row : @database.DbRow) -> Json raise {
+fn artifact_wire_row(row : @database.DbRow) -> ArtifactRecord raise {
   {
-    "workflow_run_backend_id": (row.get_name("run_id") : Int64).to_string(),
-    "workflow_job_run_backend_id": (row.get_name("attempt_id") : Int64).to_string(),
-    "database_id": (row.get_name("id") : Int64).to_string(),
-    "name": (row.get_name("name") : String),
-    "size": (row.get_name("size") : Int64).to_string(),
-    "digest": (row.get_name("digest") : String),
-    "created_at": (row.get_name("created_iso") : String),
+    workflow_run_backend_id: (row.get_name("run_id") : Int64).to_string(),
+    workflow_job_run_backend_id: (row.get_name("attempt_id") : Int64).to_string(),
+    database_id: (row.get_name("id") : Int64).to_string(),
+    name: row.get_name("name"),
+    size: (row.get_name("size") : Int64).to_string(),
+    digest: row.get_name("digest"),
+    created_at: row.get_name("created_iso"),
   }
 }
 
@@ -63,11 +128,11 @@ pub async fn Service::artifact_rpc(
         @identity.hash_token(token),
         now,
       )
-      guard artifact_string(fields, "workflow_run_backend_id") ==
-        access.run_id.to_string() else {
+      let scope : ArtifactScope = decode_rpc(payload)
+      guard scope.workflow_run_backend_id == access.run_id.to_string() else {
         raise @domain.Forbidden(message="artifact run scope mismatch")
       }
-      let requested_job = artifact_string(fields, "workflow_job_run_backend_id")
+      let requested_job = scope.workflow_job_run_backend_id
       // Read/delete requests made after listing refer to the artifact's producer.
       // Scope remains the current runtime's run; producer IDs do not grant access.
       if ["CreateArtifact", "FinalizeArtifact", "ListArtifacts"].contains(
@@ -79,15 +144,19 @@ pub async fn Service::artifact_rpc(
       }
       match operation {
         "CreateArtifact" => {
-          let name = artifact_name(fields)
-          guard fields.get("version") is Some(Number(4, ..)) else {
+          let request : CreateArtifact = decode_rpc(payload)
+          let name = artifact_name(request.name)
+          guard request.version == 4 else {
             raise @domain.BadRequest(
               message="only artifact protocol version 4 is supported",
             )
           }
-          let expires = match fields.get("expires_at") {
+          guard fields.get("expires_at") != Some(Json::null()) else {
+            raise @domain.BadRequest(message="invalid artifact expiry")
+          }
+          let expires = match request.expires_at {
             None => now + 604800000L
-            Some(String(text)) => {
+            Some(text) => {
               guard text.length() <= 40 else {
                 raise @domain.BadRequest(message="invalid artifact expiry")
               }
@@ -110,7 +179,6 @@ pub async fn Service::artifact_rpc(
               }
               value
             }
-            _ => raise @domain.BadRequest(message="invalid artifact expiry")
           }
           ignore(
             tx.execute(
@@ -151,30 +219,25 @@ pub async fn Service::artifact_rpc(
             )
             .get_name("id")
           self.capture_storage_location(tx, id, false)
-          {
-            "ok": true,
-            "signed_upload_url": artifact_capability(
-              tx, access, id, "write", now,
-            ),
-          }
+          ToJson::to_json(UploadResponse::{
+            ok: true,
+            signed_upload_url: artifact_capability(tx, access, id, "write", now),
+          })
         }
         "ListArtifacts" => {
           let rows = tx.query_all(
             "SELECT *,strftime('%Y-%m-%dT%H:%M:%fZ',created_ms/1000.0,'unixepoch') AS created_iso FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND state='ready' AND expires_ms>? ORDER BY id",
             params=[access.run_id, now],
           )
-          let name = match fields.get("name_filter") {
-            None => None
-            Some(String(value)) => Some(value)
-            _ => raise @domain.BadRequest(message="invalid name filter")
+          guard fields.get("name_filter") != Some(Json::null()) &&
+            fields.get("id_filter") != Some(Json::null()) else {
+            raise @domain.BadRequest(message="invalid artifact filter")
           }
-          let id = match fields.get("id_filter") {
-            None => None
-            Some(String(value)) => Some(value)
-            _ => raise @domain.BadRequest(message="invalid id filter")
-          }
-          {
-            "artifacts": rows
+          let filters : ListArtifacts = decode_rpc(payload)
+          let name = filters.name_filter
+          let id = filters.id_filter
+          ToJson::to_json(ArtifactList::{
+            artifacts: rows
             .filter(row => {
               (name is None || name == Some((row.get_name("name") : String))) &&
               (
@@ -183,12 +246,13 @@ pub async fn Service::artifact_rpc(
               )
             })
             .map(row => artifact_wire_row(row)),
-          }
+          })
         }
         "FinalizeArtifact" => {
-          let name = artifact_name(fields)
-          let size = artifact_string(fields, "size")
-          let hash = artifact_string(fields, "hash")
+          let request : FinalizeArtifact = decode_rpc(payload)
+          let name = artifact_name(request.name)
+          let size = request.size
+          let hash = request.hash
           let row = tx.query_opt(
             "SELECT * FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND attempt_id=? AND name=? AND state IN ('uploaded','ready') AND expires_ms>?",
             params=[access.run_id, access.attempt_id, name, now],
@@ -207,10 +271,14 @@ pub async fn Service::artifact_rpc(
               params=[id],
             ),
           )
-          { "ok": true, "artifact_id": id.to_string() }
+          ToJson::to_json(ArtifactResult::{
+            ok: true,
+            artifact_id: id.to_string(),
+          })
         }
         "GetSignedArtifactURL" | "DeleteArtifact" => {
-          let name = artifact_name(fields)
+          let request : NamedArtifact = decode_rpc(payload)
+          let name = artifact_name(request.name)
           let row = tx.query_opt(
             "SELECT * FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND name=? AND state='ready' AND expires_ms>?",
             params=[access.run_id, name, now],
@@ -227,9 +295,14 @@ pub async fn Service::artifact_rpc(
                 params=[id],
               ),
             )
-            { "ok": true, "artifact_id": id.to_string() }
+            ToJson::to_json(ArtifactResult::{
+              ok: true,
+              artifact_id: id.to_string(),
+            })
           } else {
-            { "signed_url": artifact_capability(tx, access, id, "read", now) }
+            ToJson::to_json(ArtifactDownload::{
+              signed_url: artifact_capability(tx, access, id, "read", now),
+            })
           }
         }
         _ => raise @domain.NotFound(message="unknown artifact operation")

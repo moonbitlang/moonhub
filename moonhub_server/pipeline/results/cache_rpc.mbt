@@ -1,10 +1,59 @@
 ///|
-fn cache_string(
-  fields : Map[String, Json],
-  name : String,
-  maximum : Int32,
-) -> String raise {
-  let value = artifact_string(fields, name)
+#derive(FromJson)
+priv struct CacheEntry {
+  key : String
+  version : String
+}
+
+///|
+#derive(FromJson)
+priv struct FinalizeCache {
+  size_bytes : String
+}
+
+///|
+#derive(FromJson)
+priv struct LookupCache {
+  restore_keys : Array[String]?
+}
+
+///|
+#derive(ToJson)
+priv struct UploadResponse {
+  ok : Bool
+  signed_upload_url : String
+}
+
+///|
+#derive(ToJson)
+priv struct ReservationConflict {
+  ok : Bool
+  message : String
+}
+
+///|
+#derive(ToJson)
+priv struct CacheFinalized {
+  ok : Bool
+  entry_id : String
+}
+
+///|
+#derive(ToJson)
+priv struct CacheDownload {
+  ok : Bool
+  matched_key : String
+  signed_download_url : String
+}
+
+///|
+#derive(ToJson)
+priv struct CacheMiss {
+  ok : Bool
+}
+
+///|
+fn cache_string(value : String, name : String, maximum : Int32) -> String raise {
   guard !value.is_empty() &&
     @utf8.encode(value).length() <= maximum &&
     value.iter().all(ch => ch.to_int() >= 32 && ch.to_int() != 127) &&
@@ -32,8 +81,9 @@ pub async fn Service::cache_rpc(
       raise @domain.BadRequest(message="unknown cache field")
     }
   }
-  let key = cache_string(fields, "key", 512)
-  let version = cache_string(fields, "version", 256)
+  let entry : CacheEntry = decode_rpc(payload)
+  let key = cache_string(entry.key, "key", 512)
+  let version = cache_string(entry.version, "version", 256)
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let now = (self.clock)()
@@ -66,21 +116,21 @@ pub async fn Service::cache_rpc(
                 (row.get_name("state") : String),
               ) &&
               (row.get_name("attempt_id") : Int64) == access.attempt_id {
-              return {
-                "ok": true,
-                "signed_upload_url": artifact_capability(
+              return ToJson::to_json(UploadResponse::{
+                ok: true,
+                signed_upload_url: artifact_capability(
                   tx,
                   access,
                   row.get_name("id"),
                   "write",
                   now,
                 ),
-              }
+              })
             }
-            return {
-              "ok": false,
-              "message": "cache already exists or is reserved",
-            }
+            return ToJson::to_json(ReservationConflict::{
+              ok: false,
+              message: "cache already exists or is reserved",
+            })
           }
           let count : Int64 = tx
             .query_one(
@@ -159,15 +209,14 @@ pub async fn Service::cache_rpc(
               ],
             ),
           )
-          {
-            "ok": true,
-            "signed_upload_url": artifact_capability(
-              tx, access, id, "write", now,
-            ),
-          }
+          ToJson::to_json(UploadResponse::{
+            ok: true,
+            signed_upload_url: artifact_capability(tx, access, id, "write", now),
+          })
         }
         "FinalizeCacheEntryUpload" => {
-          let size = artifact_string(fields, "size_bytes")
+          let request : FinalizeCache = decode_rpc(payload)
+          let size = request.size_bytes
           let row = tx.query_opt(
             "SELECT a.* FROM pipeline_cache c JOIN pipeline_artifact a ON a.id=c.artifact_id WHERE c.repository_id=? AND c.scope=? AND c.key=? AND c.version=? AND c.state <> 'deleted' AND a.attempt_id=? AND a.expires_ms>?",
             params=[
@@ -199,26 +248,23 @@ pub async fn Service::cache_rpc(
               params=[now, id],
             ),
           )
-          { "ok": true, "entry_id": id.to_string() }
+          ToJson::to_json(CacheFinalized::{
+            ok: true,
+            entry_id: id.to_string(),
+          })
         }
         "GetCacheEntryDownloadURL" => {
           let keys = [key]
-          match fields.get("restore_keys") {
-            Some(Array(values)) => {
-              guard values.length() <= 9 else {
-                raise @domain.BadRequest(message="at most ten cache keys")
-              }
-              for value in values {
-                guard value is String(value) else {
-                  raise @domain.BadRequest(message="invalid restore key")
-                }
-                keys.push(
-                  cache_string({ "key": Json::string(value) }, "key", 512),
-                )
-              }
-            }
-            None => ()
-            _ => raise @domain.BadRequest(message="invalid restore keys")
+          guard fields.get("restore_keys") != Some(Json::null()) else {
+            raise @domain.BadRequest(message="invalid restore keys")
+          }
+          let request : LookupCache = decode_rpc(payload)
+          let values = request.restore_keys.unwrap_or([])
+          guard values.length() <= 9 else {
+            raise @domain.BadRequest(message="at most ten cache keys")
+          }
+          for value in values {
+            keys.push(cache_string(value, "key", 512))
           }
           for scope in scopes {
             for lookup in keys {
@@ -248,17 +294,17 @@ pub async fn Service::cache_rpc(
                     params=[now + 604800000L, id],
                   ),
                 )
-                return {
-                  "ok": true,
-                  "matched_key": (row.get_name("key") : String),
-                  "signed_download_url": artifact_capability(
+                return ToJson::to_json(CacheDownload::{
+                  ok: true,
+                  matched_key: (row.get_name("key") : String),
+                  signed_download_url: artifact_capability(
                     tx, access, id, "read", now,
                   ),
-                }
+                })
               }
             }
           }
-          { "ok": false }
+          ToJson::to_json(CacheMiss::{ ok: false, })
         }
         _ => raise @domain.NotFound(message="unknown cache operation")
       }

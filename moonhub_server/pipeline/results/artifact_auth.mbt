@@ -1,4 +1,18 @@
 ///|
+#derive(ToJson)
+priv struct ArtifactHeader {
+  alg : String
+  typ : String
+}
+
+///|
+#derive(ToJson)
+priv struct ArtifactClaims {
+  scp : String
+  exp : Double
+}
+
+///|
 priv struct ArtifactAccess {
   runtime_hash : String
   attempt_id : Int64
@@ -52,12 +66,14 @@ pub async fn Service::artifact_runtime(
       )
       let expires = Int64::min(now + 3600000L, row.deadline_ms)
       let run : Int64 = row.run_id
-      let payload : Json = {
-        "scp": "Actions.Results:" + run.to_string() + ":" + id.to_string(),
-        "exp": (expires / 1000L).to_double(),
-      }
+      let payload : Json = ToJson::to_json(ArtifactClaims::{
+        scp: "Actions.Results:" + run.to_string() + ":" + id.to_string(),
+        exp: (expires / 1000L).to_double(),
+      })
       let credential = base64url(
-          @utf8.encode("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"),
+          @utf8.encode(
+            ToJson::to_json(ArtifactHeader::{ alg: "HS256", typ: "JWT", }).stringify(),
+          ),
         ) +
         "." +
         base64url(@utf8.encode(payload.stringify())) +
