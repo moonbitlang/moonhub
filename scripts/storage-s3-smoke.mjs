@@ -36,7 +36,7 @@ try {
     assert.equal(code, 0, output.slice(-4000));
     assert.match(output, new RegExp(`Total tests: ${expected}, passed: ${expected}, failed: 0`), 'Native test process did not report complete results');
   }
-  await tests(['storage'], 5);
+  await tests(['storage'], 7);
   await tests(['pipeline', '--filter', 'S3 live*'], 1);
   await tests(['releases/s3_wbtest.mbt'], 1);
   await tests(['web/pipeline_api/artifact_api_wbtest.mbt'], 10);
