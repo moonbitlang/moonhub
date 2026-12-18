@@ -68,7 +68,8 @@ To build and check the client from source:
 ```sh
 moon -C moonhub build --target wasm --strip --deny-warn cmd/moonhub
 moon -C moonhub test --target wasm --strip --deny-warn cli
-moon -C moonhub_shared test --target wasm --strip --deny-warn domain diff/protocol
+moon -C moonhub_domain test --target wasm --strip --deny-warn
+moon -C moonhub_diff_protocol test --target wasm --strip --deny-warn
 node scripts/cli-wasm-smoke.cjs
 ```
 
@@ -761,10 +762,18 @@ backups; see [database compatibility](../db/README.md).
 
 ```sh
 moon -C moonhub check --deny-warn
-moon -C moonhub_shared check --deny-warn
+moon -C moonhub_core check --deny-warn
+moon -C moonhub_domain check --deny-warn
+moon -C moonhub_api check --deny-warn
+moon -C moonhub_diff_protocol check --deny-warn
+moon -C moonhub_io check --deny-warn
 moon fmt
 moon -C moonhub info
-moon -C moonhub_shared info
+moon -C moonhub_core info
+moon -C moonhub_domain info
+moon -C moonhub_api info
+moon -C moonhub_diff_protocol info
+moon -C moonhub_io info
 node scripts/test-module.cjs moonhub
 node scripts/check-package-boundaries.cjs
 moon -C moonhub build --strip cmd/moonhub

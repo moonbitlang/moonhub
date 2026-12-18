@@ -32,10 +32,15 @@ WORKDIR /src
 COPY moon.work ./
 COPY moonhub_server/moon.mod moonhub_server/moon.mod
 COPY moonhub/moon.mod moonhub/moon.mod
-COPY moonhub_shared/moon.mod moonhub_shared/moon.mod
+COPY moonhub_core/moon.mod moonhub_core/moon.mod
+COPY moonhub_domain/moon.mod moonhub_domain/moon.mod
+COPY moonhub_api/moon.mod moonhub_api/moon.mod
+COPY moonhub_diff_protocol/moon.mod moonhub_diff_protocol/moon.mod
+COPY moonhub_io/moon.mod moonhub_io/moon.mod
 COPY moonhub_runner/moon.mod moonhub_runner/moon.mod
 COPY moonhub_runner_runtime/moon.mod moonhub_runner_runtime/moon.mod
 COPY moonhub_runner_protocol/moon.mod moonhub_runner_protocol/moon.mod
+COPY scripts/workspace-modules.cjs /src/scripts/workspace-modules.cjs
 COPY scripts/resolve-dependencies.cjs /src/scripts/resolve-dependencies.cjs
 RUN moon update && node scripts/resolve-dependencies.cjs
 

@@ -87,7 +87,7 @@ the logs. That marker confirms the manifest checksum, applied ASG versions and
 checkout canaries on the intended AMIs and DinD digests. Check that `isDraft` is
 false and `isImmutable` is true. A published Release records
 that deployment and the Mooncakes stage completed. The module publication order
-is shared, runner protocol, runner runtime, runner/provider, then CLI. The skill
+is core, domain, API, diff protocol, I/O, runner protocol, runner runtime, runner/provider, then CLI. The skill
 has its own version and registry validation. See the
 [CI and version checks](../docs/github-ci.md#full-release-ci).
 
@@ -151,7 +151,7 @@ has its own version and registry validation. See the
    first release. The deployment role already uses the `production` subject.
 
    The `production` environment also holds `MOONCAKES_CREDENTIALS`. Use the
-   complete credentials file for an account authorized to publish all five
+   complete credentials file for an account authorized to publish all nine
    modules and the skill, and set it through standard input if it needs rotation:
 
    ```sh

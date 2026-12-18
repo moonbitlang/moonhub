@@ -12,12 +12,7 @@ test('dependency resolution checks every workspace module', () => {
     return { status: 0 };
   });
   assert.deepEqual(commands.map(([command, args]) => [command, args]), [
-    ['moon', ['-C', 'moonhub_server', 'tree', '--package']],
-    ['moon', ['-C', 'moonhub', 'tree', '--package']],
-    ['moon', ['-C', 'moonhub_shared', 'tree', '--package']],
-    ['moon', ['-C', 'moonhub_runner', 'tree', '--package']],
-    ['moon', ['-C', 'moonhub_runner_runtime', 'tree', '--package']],
-    ['moon', ['-C', 'moonhub_runner_protocol', 'tree', '--package']],
+    ...require('./workspace-modules.cjs').directories.map(name => ['moon', ['-C', name, 'tree', '--package']]),
   ]);
   assert.ok(commands.every(([, , options]) => options.cwd === root));
 });

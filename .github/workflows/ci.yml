@@ -194,7 +194,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Runner provider tests failed' }
           moon -C moonhub_runner_protocol test --target native --strip --deny-warn pipeline/protocol pipeline/environment pipeline/actions
           if ($LASTEXITCODE -ne 0) { throw 'Runner protocol tests failed' }
-          moon -C moonhub_shared test --target native --strip --deny-warn filelock
+          moon -C moonhub_io test --target native --strip --deny-warn filelock
           if ($LASTEXITCODE -ne 0) { throw 'Shared module tests failed' }
           node --test moonhub_runner_runtime/runner/actions/runtime.windows.test.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Action runtime tests failed' }
@@ -314,7 +314,7 @@ jobs:
           moon -C moonhub_runner_runtime test --strip --deny-warn runner/platform runner
           moon -C moonhub_runner test --strip --deny-warn provider cmd/moonhub-runner
           moon -C moonhub_runner_protocol test --strip --deny-warn pipeline/protocol pipeline/environment pipeline/actions
-          moon -C moonhub_shared test --strip --deny-warn filelock
+          moon -C moonhub_io test --strip --deny-warn filelock
           node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs scripts/macos-guest-test.mjs
           node --test scripts/macos-runner-lifecycle-test.cjs
           node scripts/linux-ci-lifecycle.cjs --macos-vm

@@ -2,10 +2,7 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { nativePackageSelectors } = require('./self-check.cjs');
 
-const modules = new Set([
-  'moonhub_server', 'moonhub', 'moonhub_shared', 'moonhub_runner',
-  'moonhub_runner_runtime', 'moonhub_runner_protocol',
-]);
+const modules = new Set(require('./workspace-modules.cjs').directories);
 
 function main(moduleName, update = false) {
   if (!modules.has(moduleName)) {
