@@ -526,6 +526,19 @@ another connection. Keep bulk reads, pagination, advisory locks, conditional
 writes and atomic claims intact. Query packages may use shared models and pure
 decoders. They cannot import services, sibling query packages or Web code.
 
+Only the database root imports MoonDB and its PostgreSQL driver. The package
+check enforces this rule for native and JS production dependencies. Test-only
+imports are allowed.
+
+Return an optional model for a missing row, a Boolean for existence, or a
+domain-specific enum when callers need to distinguish outcomes. For example,
+the artifact query distinguishes an invalid capability from a scope mismatch
+in one join. Services map those outcomes to application errors. Query packages
+handle storage integrity and decoding failures. They can report malformed
+stored permissions to the caller so token management can show a warning while
+authentication rejects the credential. The package check uses Moon IDE to
+reject references to AppError constructors in production query code.
+
 The package check resolves driver methods with Moon IDE and rejects production
 calls outside database. It excludes test files, test blocks and the test_support
 and web/testkit fixture packages. The driver methods remain public because

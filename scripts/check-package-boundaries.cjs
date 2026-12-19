@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
+const db = require('./database-boundaries.cjs');
+require('./database-boundaries-test.cjs');
 const root = path.resolve(__dirname, '..');
 const { modules, directories, dependencies } = require('./workspace-modules.cjs');
 const { readFileSync } = require('node:fs');
@@ -26,6 +28,7 @@ function packageGraph(directory, target = 'native') {
   }));
   assert.equal(graph.status, 'success', JSON.stringify(graph.error));
   assert.ok([2, 3].includes(graph.version), 'Update this check for the new moon tree schema');
+  db.checkDependencies(graph, target);
   return graph;
 }
 
@@ -211,8 +214,6 @@ const packageRules = {
   io: { allowed: ['filelock', 'client'], edges: {} },
 };
 
-const db = require('./database-boundaries.cjs');
-require('./database-boundaries-test.cjs');
 const failures = [];
 for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
   const graph = graphs[moduleKey];
