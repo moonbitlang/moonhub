@@ -2,7 +2,7 @@
 pub(all) struct AccessToken {
   id : Int64
   name : String
-  permission : @permissions.TokenPermissions
+  permission : @permissions.TokenPermissions?
   expires_at : String
   revoked_at : String?
 }
@@ -72,7 +72,7 @@ pub async fn access_tokens(
   .map(row => {
     id: row.get_name("id"),
     name: row.get_name("name"),
-    permission: decode_permissions(row),
+    permission: @permissions.TokenPermissions::parse(row.get_name("permission")),
     expires_at: row.get_name("expires_at"),
     revoked_at: row.get_name("revoked_at"),
   })
@@ -101,28 +101,41 @@ pub struct AuthenticatedToken {
 }
 
 ///|
+pub(all) enum TokenLookup {
+  Missing
+  InvalidPermissions
+  Valid(AuthenticatedToken)
+}
+
+///|
 pub async fn find_token(
   reader : @database.DbReadSnapshot,
   token_hash : String,
-) -> AuthenticatedToken? {
-  reader
-  .query_opt(
-    (
-      #|SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id,
-      #|  COALESCE(a.permission_set, a.permission) AS permission,
-      #|  a.expires_at, d.token_id AS delegation, d.repository_id
-      #|FROM access_token a
-      #|JOIN "user" u ON u.id = a.user_id
-      #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
-      #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
-      #|WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
-      #|  AND u.status = 'active'
-      #|  AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL AND parent.user_id = a.user_id
-      #|       AND parent.revoked_at IS NULL AND parent.expires_at > datetime('now')))
-    ),
-    params=[token_hash],
-  )
-  .map(row => {
+) -> TokenLookup {
+  guard reader.query_opt(
+      (
+        #|SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id,
+        #|  COALESCE(a.permission_set, a.permission) AS permission,
+        #|  a.expires_at, d.token_id AS delegation, d.repository_id
+        #|FROM access_token a
+        #|JOIN "user" u ON u.id = a.user_id
+        #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
+        #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
+        #|WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
+        #|  AND u.status = 'active'
+        #|  AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL AND parent.user_id = a.user_id
+        #|       AND parent.revoked_at IS NULL AND parent.expires_at > datetime('now')))
+      ),
+      params=[token_hash],
+    )
+    is Some(row) else {
+    return Missing
+  }
+  guard @permissions.TokenPermissions::parse(row.get_name("permission"))
+    is Some(permission) else {
+    return InvalidPermissions
+  }
+  Valid({
     actor: {
       id: row.get_name("id"),
       name_key: row.get_name("name_key"),
@@ -131,20 +144,9 @@ pub async fn find_token(
       time_zone: None,
     },
     id: row.get_name("token_id"),
-    permission: decode_permissions(row),
+    permission,
     expires_at: row.get_name("expires_at"),
     delegation: row.get_name("delegation"),
     repository_id: row.get_name("repository_id"),
   })
-}
-
-///|
-fn decode_permissions(
-  row : @database.DbRow,
-) -> @permissions.TokenPermissions raise {
-  guard @permissions.TokenPermissions::parse(row.get_name("permission"))
-    is Some(permissions) else {
-    raise @domain.Unauthorized(message="invalid token permission")
-  }
-  permissions
 }

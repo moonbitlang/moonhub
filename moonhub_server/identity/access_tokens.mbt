@@ -181,12 +181,15 @@ async fn load_access_token(
   reader : @database.DbReadSnapshot,
   token_hash : String,
 ) -> AuthenticatedToken {
-  guard @queries.find_token(reader, token_hash) is Some(row) else {
-    raise @domain.Unauthorized(
-      message="access token expired, revoked or invalid",
-    )
+  match @queries.find_token(reader, token_hash) {
+    Missing =>
+      raise @domain.Unauthorized(
+        message="access token expired, revoked or invalid",
+      )
+    InvalidPermissions =>
+      raise @domain.Unauthorized(message="invalid token permission")
+    Valid(row) => row
   }
-  row
 }
 
 ///|

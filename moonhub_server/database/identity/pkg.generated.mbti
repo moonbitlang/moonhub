@@ -49,7 +49,7 @@ pub async fn find_recipient(@database.DbTransaction, String, Bool) -> Recipient?
 
 pub async fn find_team(@database.DbClient, String) -> TeamSummary?
 
-pub async fn find_token(@database.DbReadSnapshot, String) -> AuthenticatedToken?
+pub async fn find_token(@database.DbReadSnapshot, String) -> TokenLookup
 
 pub async fn find_verification(@database.DbTransaction, String) -> Verification?
 
@@ -179,7 +179,7 @@ pub async fn username_reserved(@database.DbTransaction, String) -> Bool
 pub(all) struct AccessToken {
   id : Int64
   name : String
-  permission : @model.TokenPermissions
+  permission : @model.TokenPermissions?
   expires_at : String
   revoked_at : String?
 }
@@ -287,6 +287,12 @@ pub(all) struct TeamSummary {
   display_name : String
   kind : String
   role : String?
+}
+
+pub(all) enum TokenLookup {
+  Missing
+  InvalidPermissions
+  Valid(AuthenticatedToken)
 }
 
 pub(all) struct UserProfile {

@@ -102,7 +102,8 @@ async fn render_token_permission_group(
 }
 
 ///|
-fn token_permission_summary(permission : @identity.TokenPermissions) -> String {
+fn token_permission_summary(permission : @identity.TokenPermissions?) -> String {
+  guard permission is Some(permission) else { return "Invalid permissions" }
   permission
   .selected()
   .map(value => {
