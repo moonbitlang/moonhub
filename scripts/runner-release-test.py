@@ -1,5 +1,6 @@
 import json
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
 import tempfile
@@ -98,6 +99,8 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertIn(f'--user 10001:10001 --entrypoint bash moonhub-linux-ci:release-{REVISION}', xxd_probe)
             else:
                 self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
+                self.assertIn('$awsCliReady = ($LASTEXITCODE -eq 0', json.dumps(build))
+                self.assertIn('Get-Command aws.exe -ErrorAction SilentlyContinue', json.dumps(build))
                 self.assertIn('aws.exe --version', json.dumps(test))
                 self.assertIn('-ProbeJobTools', json.dumps(test))
                 self.assertIn('execute --probe-environment', json.dumps(test))
@@ -147,6 +150,367 @@ class ImageBuilderTest(unittest.TestCase):
                          f'moonhub-runner-releases/{REVISION}/{MANIFEST}.json')
         self.assertNotEqual(release.manifest_path(REVISION, MANIFEST),
                             release.manifest_path(REVISION, 'c' * 64))
+
+    def test_cleanup_protects_live_and_recent_images_and_removes_only_expired_managed_resources(self):
+        now = datetime.now(timezone.utc)
+        old = lambda number: (now - timedelta(days=number)).isoformat().replace('+00:00', 'Z')
+        image_rows = []
+        for number in range(1, 5):
+            image_rows.append({
+                'ImageId': f'ami-{number:017x}',
+                'State': 'available',
+                'CreationDate': old(120 - number),
+                'Tags': [
+                    {'Key': 'MoonHubRelease', 'Value': f'{number:040x}'},
+                    {'Key': 'MoonHubRunnerPool', 'Value': 'windows'},
+                    {'Key': 'MoonHubRuntimeSHA256', 'Value': f'{number:064x}'},
+                ],
+            })
+        calls = []
+        template_versions = [
+            {'VersionNumber': 1, 'DefaultVersion': True,
+             'VersionDescription': f'MoonHub {1:040x} from 1',
+             'LaunchTemplateData': {'ImageId': image_rows[0]['ImageId']}},
+            {'VersionNumber': 2, 'VersionDescription': f'MoonHub {2:040x} from 1',
+             'LaunchTemplateData': {'ImageId': image_rows[1]['ImageId']}},
+        ]
+        fleet_template_id = 'lt-' + '2' * 17
+
+        def aws(service, action, *args, **kwargs):
+            calls.append((service, action, args, kwargs))
+            if (service, action) == ('ec2', 'describe-images') and '--owners' in args:
+                return {'Images': image_rows}
+            if (service, action) == ('autoscaling', 'describe-auto-scaling-groups'):
+                return {'AutoScalingGroups': [
+                    {'LaunchTemplate': {'LaunchTemplateId': 'lt-' + '1' * 17, 'Version': '1'}},
+                    {'LaunchConfigurationName': 'release-windows-legacy'},
+                    {'AutoScalingGroupName': 'release-windows-warm',
+                     'WarmPoolConfiguration': {'MinSize': 1}},
+                ]}
+            if (service, action) == ('autoscaling', 'describe-launch-configurations'):
+                return {'LaunchConfigurations': [{'LaunchConfigurationName': 'release-windows-legacy',
+                                                  'ImageId': image_rows[3]['ImageId']}]}
+            if (service, action) == ('autoscaling', 'describe-warm-pool'):
+                return {'Instances': [{'InstanceId': 'i-' + 'a' * 17}]}
+            if (service, action) == ('ec2', 'describe-launch-templates'):
+                return {'LaunchTemplates': [{'LaunchTemplateId': 'lt-' + '1' * 17}]}
+            if (service, action) == ('ec2', 'describe-fleets'):
+                return {'Fleets': [{'FleetState': 'deleted_running', 'LaunchTemplateConfigs': [
+                    {'LaunchTemplateSpecification': {'LaunchTemplateId': fleet_template_id, 'Version': '$Latest'}}]}]}
+            if (service, action) == ('ec2', 'describe-spot-fleet-requests'):
+                return {'SpotFleetRequestConfigs': []}
+            if (service, action) == ('ec2', 'describe-instances'):
+                if '--instance-ids' in args:
+                    return {'Reservations': [{'Instances': [{'ImageId': image_rows[3]['ImageId'],
+                                                             'LaunchTemplate': {'LaunchTemplateId': fleet_template_id,
+                                                                                'Version': '1'}}]}]}
+                return {'Reservations': []}
+            if (service, action) == ('ec2', 'describe-launch-template-versions'):
+                if args[args.index('--launch-template-id') + 1] == fleet_template_id:
+                    return {'LaunchTemplateVersions': [{'VersionNumber': 1, 'DefaultVersion': True,
+                                                        'LaunchTemplateData': {'ImageId': image_rows[3]['ImageId']}}]}
+                return {'LaunchTemplateVersions': template_versions}
+            if (service, action) == ('imagebuilder', 'list-images'):
+                return {'imageVersionList': []}
+            if (service, action) == ('ec2', 'describe-snapshots'):
+                return {'Snapshots': []}
+            if (service, action) == ('s3api', 'list-objects-v2'):
+                return {'Contents': []}
+            return {}
+
+        manifest = {'revision': 'a' * 40, 'pools': {'windows': {'ami': image_rows[2]['ImageId']}}}
+        with patch.object(release, 'aws', aws):
+            release.clean_runner_resources('runner', {'windows': {}}, manifest, ACCOUNT, REGION)
+
+        deleted_amis = [call for call in calls if call[1] == 'deregister-image']
+        self.assertEqual(deleted_amis, [])
+        self.assertFalse(any(call[1] == 'delete-launch-template-versions' for call in calls))
+        described_templates = [call[2][call[2].index('--launch-template-id') + 1]
+                               for call in calls if call[1] == 'describe-launch-template-versions']
+        self.assertIn(fleet_template_id, described_templates)
+        warm_instance_checks = [call for call in calls if call[1] == 'describe-instances' and
+                                '--instance-ids' in call[2]]
+        self.assertTrue(warm_instance_checks)
+
+    def test_cleanup_expires_old_amis_and_release_objects_after_protection_checks(self):
+        now = datetime.now(timezone.utc)
+        image = {
+            'ImageId': 'ami-' + '4' * 17,
+            'State': 'available',
+            'CreationDate': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z'),
+            'BlockDeviceMappings': [],
+            'Tags': [
+                {'Key': 'MoonHubRelease', 'Value': '4' * 40},
+                {'Key': 'MoonHubRunnerPool', 'Value': 'windows'},
+                {'Key': 'MoonHubRuntimeSHA256', 'Value': '4' * 64},
+            ],
+        }
+        recent_images = [dict(image, ImageId=f'ami-{number:017x}',
+                              CreationDate=(now - timedelta(days=number)).isoformat().replace('+00:00', 'Z'),
+                              Tags=[dict(tag) for tag in image['Tags']])
+                         for number in (5, 6)]
+        old_object = {'Key': f'moonhub-runner-releases/{"5" * 40}/bundle.zip',
+                      'LastModified': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z')}
+        calls = []
+
+        def aws(service, action, *args, **kwargs):
+            calls.append((service, action, args, kwargs))
+            if (service, action) == ('ec2', 'describe-images') and '--owners' in args:
+                return {'Images': [image, *recent_images]}
+            if (service, action) == ('autoscaling', 'describe-auto-scaling-groups'):
+                return {'AutoScalingGroups': []}
+            if (service, action) == ('ec2', 'describe-launch-templates'):
+                return {'LaunchTemplates': []}
+            if (service, action) == ('ec2', 'describe-fleets'):
+                return {'Fleets': []}
+            if (service, action) == ('ec2', 'describe-spot-fleet-requests'):
+                return {'SpotFleetRequestConfigs': []}
+            if (service, action) == ('ec2', 'describe-instances'):
+                return {'Reservations': []}
+            if (service, action) == ('imagebuilder', 'list-images'):
+                return {'imageVersionList': []}
+            if (service, action) == ('ec2', 'describe-snapshots'):
+                return {'Snapshots': []}
+            if (service, action) == ('s3api', 'get-bucket-versioning'):
+                return {'Status': 'Enabled'}
+            if (service, action) == ('s3api', 'list-object-versions'):
+                return {'Versions': [dict(old_object, VersionId='version-1')], 'DeleteMarkers': []}
+            return {}
+
+        with patch.object(release, 'aws', aws):
+            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+        actions = [(service, action) for service, action, _, _ in calls]
+        self.assertNotIn(('ec2', 'deregister-image'), actions)
+        self.assertIn(('s3api', 'delete-object'), actions)
+
+    def test_cleanup_uses_unversioned_s3_listing_when_bucket_versioning_is_disabled(self):
+        now = datetime.now(timezone.utc)
+        image = {
+            'ImageId': 'ami-' + '4' * 17,
+            'State': 'available',
+            'CreationDate': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z'),
+            'BlockDeviceMappings': [],
+            'Tags': [
+                {'Key': 'MoonHubRelease', 'Value': '4' * 40},
+                {'Key': 'MoonHubRunnerPool', 'Value': 'windows'},
+                {'Key': 'MoonHubRuntimeSHA256', 'Value': '4' * 64},
+            ],
+        }
+        recent_images = [dict(image, ImageId=f'ami-{number:017x}',
+                              CreationDate=(now - timedelta(days=number)).isoformat().replace('+00:00', 'Z'),
+                              Tags=[dict(tag) for tag in image['Tags']])
+                         for number in (5, 6)]
+        old_object = {'Key': f'moonhub-runner-releases/{"5" * 40}/bundle.zip',
+                      'LastModified': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z')}
+        calls = []
+
+        def aws(service, action, *args, **kwargs):
+            calls.append((service, action, args, kwargs))
+            if (service, action) == ('ec2', 'describe-images'):
+                return {'Images': [image, *recent_images]}
+            if (service, action) == ('autoscaling', 'describe-auto-scaling-groups'):
+                return {'AutoScalingGroups': []}
+            if (service, action) == ('ec2', 'describe-launch-templates'):
+                return {'LaunchTemplates': []}
+            if (service, action) == ('ec2', 'describe-fleets'):
+                return {'Fleets': []}
+            if (service, action) == ('ec2', 'describe-spot-fleet-requests'):
+                return {'SpotFleetRequestConfigs': []}
+            if (service, action) == ('ec2', 'describe-instances'):
+                return {'Reservations': []}
+            if (service, action) == ('imagebuilder', 'list-images'):
+                return {'imageVersionList': []}
+            if (service, action) == ('ec2', 'describe-snapshots'):
+                return {'Snapshots': []}
+            if (service, action) == ('s3api', 'get-bucket-versioning'):
+                return {}
+            if (service, action) == ('s3api', 'list-objects-v2'):
+                return {'Contents': [old_object], 'IsTruncated': False}
+            return {}
+
+        with patch.object(release, 'aws', aws):
+            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+
+        self.assertIn(('s3api', 'list-objects-v2'), [(service, action) for service, action, _, _ in calls])
+        self.assertNotIn(('s3api', 'list-object-versions'), [(service, action) for service, action, _, _ in calls])
+
+    def test_cleanup_follows_s3_version_markers_and_ignores_current_revisions(self):
+        now = datetime.now(timezone.utc)
+        old_object = {'Key': f'moonhub-runner-releases/{"5" * 40}/bundle.zip',
+                      'LastModified': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z')}
+        calls = []
+
+        def aws(service, action, *args, **kwargs):
+            calls.append((service, action, args, kwargs))
+            if (service, action) == ('ec2', 'describe-images'):
+                return {'Images': []}
+            if (service, action) == ('autoscaling', 'describe-auto-scaling-groups'):
+                return {'AutoScalingGroups': []}
+            if (service, action) == ('ec2', 'describe-launch-templates'):
+                return {'LaunchTemplates': []}
+            if (service, action) == ('ec2', 'describe-fleets'):
+                return {'Fleets': []}
+            if (service, action) == ('ec2', 'describe-spot-fleet-requests'):
+                return {'SpotFleetRequestConfigs': []}
+            if (service, action) == ('ec2', 'describe-instances'):
+                return {'Reservations': []}
+            if (service, action) == ('imagebuilder', 'list-images'):
+                return {'imageVersionList': []}
+            if (service, action) == ('ec2', 'describe-snapshots'):
+                return {'Snapshots': []}
+            if (service, action) == ('s3api', 'get-bucket-versioning'):
+                return {'Status': 'Enabled'}
+            if (service, action) == ('s3api', 'list-object-versions'):
+                if '--key-marker' in args:
+                    return {'Versions': [dict(old_object, VersionId='version-2')],
+                            'DeleteMarkers': [], 'IsTruncated': False}
+                return {'Versions': [], 'DeleteMarkers': [], 'IsTruncated': True,
+                        'NextKeyMarker': old_object['Key'], 'NextVersionIdMarker': 'version-1'}
+            return {}
+
+        with patch.object(release, 'aws', aws):
+            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+
+        deleted = [call for call in calls if call[1] == 'delete-object']
+        self.assertEqual(len(deleted), 1)
+        self.assertEqual(deleted[0][2][-2:], ('--version-id', 'version-2'))
+
+    def test_cleanup_keeps_outputs_from_old_running_image_builder_builds(self):
+        now = datetime.now(timezone.utc)
+        image = {
+            'ImageId': 'ami-' + '4' * 17,
+            'State': 'available',
+            'CreationDate': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z'),
+            'BlockDeviceMappings': [],
+            'Tags': [
+                {'Key': 'MoonHubRelease', 'Value': '4' * 40},
+                {'Key': 'MoonHubRunnerPool', 'Value': 'windows'},
+                {'Key': 'MoonHubRuntimeSHA256', 'Value': '4' * 64},
+            ],
+        }
+        recent_images = [dict(image, ImageId=f'ami-{number:017x}',
+                              CreationDate=(now - timedelta(days=number)).isoformat().replace('+00:00', 'Z'),
+                              Tags=[dict(tag) for tag in image['Tags']])
+                         for number in (5, 6)]
+        resource = 'moonhub-windows-' + 'a' * 20
+        image_arn = f'arn:aws:imagebuilder:{REGION}:{ACCOUNT}:image/{resource}/1.0.0'
+        build_arn = image_arn + '/1'
+        calls = []
+
+        def aws(service, action, *args, **kwargs):
+            calls.append((service, action, args, kwargs))
+            if (service, action) == ('ec2', 'describe-images'):
+                return {'Images': [image, *recent_images]}
+            if (service, action) == ('autoscaling', 'describe-auto-scaling-groups'):
+                return {'AutoScalingGroups': []}
+            if (service, action) == ('ec2', 'describe-launch-templates'):
+                return {'LaunchTemplates': []}
+            if (service, action) == ('ec2', 'describe-fleets'):
+                return {'Fleets': []}
+            if (service, action) == ('ec2', 'describe-spot-fleet-requests'):
+                return {'SpotFleetRequestConfigs': []}
+            if (service, action) == ('ec2', 'describe-instances'):
+                return {'Reservations': []}
+            if (service, action) == ('imagebuilder', 'list-images'):
+                return {'imageVersionList': [{'name': resource, 'arn': image_arn}]}
+            if (service, action) == ('imagebuilder', 'list-image-build-versions'):
+                return {'imageSummaryList': [{'arn': build_arn}]}
+            if (service, action) == ('imagebuilder', 'get-image'):
+                return {'image': {
+                    'dateCreated': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z'),
+                    'state': {'status': 'BUILDING'},
+                    'tags': {'MoonHubRelease': '5' * 40},
+                    'outputResources': {'amis': [{'region': REGION, 'accountId': ACCOUNT, 'image': image['ImageId']}]}},
+                }
+            if (service, action) == ('ec2', 'describe-snapshots'):
+                return {'Snapshots': []}
+            if (service, action) == ('s3api', 'get-bucket-versioning'):
+                return {}
+            if (service, action) == ('s3api', 'list-objects-v2'):
+                return {'Contents': []}
+            if (service, action) == ('s3api', 'delete-object'):
+                self.fail('The canceled Image Builder build still pins its S3 release revision')
+            return {}
+
+        with patch.object(release, 'aws', aws):
+            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+
+        self.assertTrue(any(action == 'cancel-image-creation' for _, action, _, _ in calls))
+        self.assertFalse(any(action == 'deregister-image' for _, action, _, _ in calls))
+
+    def test_cleanup_build_output_with_shared_snapshot_preserves_unmanaged_reference(self):
+        now = datetime.now(timezone.utc)
+        shared_snapshot = 'snap-' + 'a' * 17
+        image = {
+            'ImageId': 'ami-' + '4' * 17,
+            'State': 'available',
+            'CreationDate': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z'),
+            'BlockDeviceMappings': [{'DeviceName': '/dev/sda1', 'Ebs': {'SnapshotId': shared_snapshot}}],
+            'Tags': [
+                {'Key': 'MoonHubRelease', 'Value': '4' * 40},
+                {'Key': 'MoonHubRunnerPool', 'Value': 'windows'},
+                {'Key': 'MoonHubRuntimeSHA256', 'Value': '4' * 64},
+            ],
+        }
+        recent_images = [dict(image, ImageId=f'ami-{number:017x}',
+                              CreationDate=(now - timedelta(days=number)).isoformat().replace('+00:00', 'Z'),
+                              BlockDeviceMappings=[], Tags=[dict(tag) for tag in image['Tags']])
+                         for number in (5, 6)]
+        unmanaged = {'ImageId': 'ami-' + 'f' * 17,
+                     'BlockDeviceMappings': [{'DeviceName': '/dev/sda1', 'Ebs': {'SnapshotId': shared_snapshot}}]}
+        resource = 'moonhub-windows-' + 'a' * 20
+        image_arn = f'arn:aws:imagebuilder:{REGION}:{ACCOUNT}:image/{resource}/1.0.0'
+        build_arn = image_arn + '/1'
+        build_deleted = False
+        calls = []
+
+        def aws(service, action, *args, **kwargs):
+            nonlocal build_deleted
+            calls.append((service, action, args, kwargs))
+            if (service, action) == ('ec2', 'describe-images'):
+                return {'Images': [image, *recent_images, unmanaged]}
+            if (service, action) == ('autoscaling', 'describe-auto-scaling-groups'):
+                return {'AutoScalingGroups': []}
+            if (service, action) == ('ec2', 'describe-launch-templates'):
+                return {'LaunchTemplates': []}
+            if (service, action) == ('ec2', 'describe-fleets'):
+                return {'Fleets': []}
+            if (service, action) == ('ec2', 'describe-spot-fleet-requests'):
+                return {'SpotFleetRequestConfigs': []}
+            if (service, action) == ('ec2', 'describe-instances'):
+                return {'Reservations': []}
+            if (service, action) == ('imagebuilder', 'list-images'):
+                return {'imageVersionList': [{'name': resource, 'arn': image_arn}]}
+            if (service, action) == ('imagebuilder', 'list-image-build-versions'):
+                return {'imageSummaryList': [] if build_deleted else [{'arn': build_arn}]}
+            if (service, action) == ('imagebuilder', 'get-image'):
+                return {'image': {
+                    'dateCreated': (now - timedelta(days=120)).isoformat().replace('+00:00', 'Z'),
+                    'state': {'status': 'AVAILABLE'},
+                    'outputResources': {'amis': [{'region': REGION, 'accountId': ACCOUNT, 'image': image['ImageId']}]}},
+                }
+            if (service, action) == ('imagebuilder', 'delete-image'):
+                build_deleted = True
+                return {}
+            if (service, action) == ('ec2', 'deregister-image'):
+                return {'DeleteSnapshotResults': [{'SnapshotId': shared_snapshot, 'ReturnCode': 'skipped'}]}
+            if (service, action) == ('ec2', 'describe-snapshots'):
+                return {'Snapshots': []}
+            if (service, action) == ('s3api', 'get-bucket-versioning'):
+                return {'Status': ''}
+            if (service, action) == ('s3api', 'list-objects-v2'):
+                return {'Contents': []}
+            if (service, action) == ('s3api', 'list-object-versions'):
+                return {'Versions': [], 'DeleteMarkers': []}
+            return {}
+
+        with patch.object(release, 'aws', aws):
+            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+
+        deregistrations = [call for call in calls if call[1] == 'deregister-image']
+        self.assertEqual(len(deregistrations), 1)
+        self.assertIn('--delete-associated-snapshots', deregistrations[0][2])
+        self.assertFalse(any(call[1] == 'create-tags' for call in calls))
 
 
 class RolloutTest(unittest.TestCase):
