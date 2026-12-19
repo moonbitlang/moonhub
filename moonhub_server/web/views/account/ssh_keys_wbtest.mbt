@@ -122,7 +122,10 @@ async test "access token settings render grouped permissions and create combinat
       @identity.active_user_by_name(pool, "alice"),
     )
     assert_eq(tokens.length(), 1)
-    assert_eq(tokens[0].permission, "read,execute,ssh,git:write")
+    assert_eq(
+      tokens[0].permission.unwrap().encode(),
+      "read,execute,ssh,git:write",
+    )
   })
 }
 
@@ -341,5 +344,57 @@ async test "SSH key settings require a full active login" {
     )
     assert_eq(response.code, 303)
     assert_true(response.headers.get("location") is Some("/-/change-password"))
+  })
+}
+
+///|
+async test "invalid permissions do not block token management or expose stored text" {
+  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    ignore(@identity.create_access_token(pool, actor, "Broken", "read", 30))
+    let id = @identity.access_tokens(pool, actor)[0].id
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE access_token SET permission_set='unknown-sentinel' WHERE id=?",
+          params=[id],
+        ),
+      )
+    })
+    let path = "/-/settings/tokens"
+    let (page, body) = @web_testkit.http_get_path_with_cookie(port, path, alice)
+    assert_eq(page.code, 200)
+    assert_true(body.contains("Invalid permissions"))
+    assert_true(!body.contains("unknown-sentinel"))
+    let csrf = @web_testkit.extract_attr(
+      body, "name=\"csrf_token\"", "value=\"",
+    )
+    let (created, html) = @web_testkit.http_post_path_with_cookie(
+      port,
+      path,
+      "csrf_token=\{csrf}&name=Replacement&permission_read=on&days=30",
+      alice,
+    )
+    assert_eq(created.code, 200)
+    assert_true(html.contains("Invalid permissions"))
+    let token = @web_testkit.extract_attr(
+      html, "Copy your token now", "value=\"",
+    )
+    assert_eq(
+      @identity.authenticate_access_token(pool, token, "read").id,
+      actor.id,
+    )
+    let (_, refreshed) = @web_testkit.http_get_path_with_cookie(
+      port, path, alice,
+    )
+    assert_true(!refreshed.contains(token))
+    let (revoked, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      "\{path}/\{id}/revoke",
+      "csrf_token=\{csrf}",
+      alice,
+    )
+    assert_eq(revoked.code, 303)
+    assert_true(@identity.access_tokens(pool, actor)[1].revoked_at is Some(_))
   })
 }

@@ -1,11 +1,5 @@
 ///|
-pub struct AccessToken {
-  id : Int64
-  name : String
-  permission : String
-  expires_at : String
-  revoked_at : String?
-}
+pub using @queries {type AccessToken}
 
 ///|
 pub fn valid_access_token(token : String) -> Bool {
@@ -22,33 +16,15 @@ fn valid_token_name(name : String) -> Bool {
 }
 
 ///|
-fn valid_access_permission(permission : String) -> Bool {
-  let selected = permission.split(",").map(value => value.to_owned()).collect()
-  let available = ["read", "write", "execute", "merge", "ssh", "git:write"]
-  let normalized = available.filter(value => selected.contains(value))
-  selected.length() > 0 &&
-  normalized.length() == selected.length() &&
-  normalized.join(",") == permission
-}
+pub using @permissions {type Permission, type TokenPermissions}
 
 ///|
 async fn require_token_capacity(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Unit {
-  let count : Int64 = tx
-    .query_one(
-      (
-        #|SELECT COUNT(*) AS n FROM access_token a
-        #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
-        #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
-        #|WHERE a.user_id = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
-        #|AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL
-        #|AND parent.revoked_at IS NULL AND parent.expires_at > datetime('now')))
-      ),
-      params=[user_id],
-    )
-    .get_name("n")
+  let count : Int64 = @queries.count_active_tokens(tx, user_id)
+
   guard count < 20L else {
     raise @domain.BadRequest(
       message="revoke an existing token before creating another",
@@ -70,32 +46,24 @@ pub async fn create_access_token(
   guard !permission.is_empty() else {
     raise @domain.BadRequest(message="select at least one token permission")
   }
-  guard valid_access_permission(permission) else {
+  guard TokenPermissions::parse(permission) is Some(permission) else {
     raise @domain.BadRequest(message="invalid token permission")
   }
-  let primary_permission = permission.split(",").next().unwrap().to_owned()
   let token = "mh_" + random_hex(32)
   pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.query_opt(
-          "SELECT id FROM \"user\" WHERE id = ? AND status = 'active'",
-          params=[actor.id],
-        )
-        is Some(_) else {
+      guard @queries.is_active(tx, actor.id) else {
         raise @domain.Forbidden(message="active account required")
       }
       require_token_capacity(tx, actor.id)
       ignore(
-        tx.execute(
-          "INSERT INTO access_token(user_id, name, token_hash, permission, permission_set, expires_at) VALUES (?, ?, ?, ?, ?, datetime('now', '+' || ? || ' days'))",
-          params=[
-            actor.id,
-            name.trim().to_owned(),
-            hash_token(token),
-            primary_permission,
-            permission,
-            days.to_int64(),
-          ],
+        @queries.insert_token(
+          tx,
+          actor.id,
+          name.trim().to_owned(),
+          hash_token(token),
+          permission,
+          days.to_int64(),
         ),
       )
     })
@@ -108,20 +76,7 @@ pub async fn access_tokens(
   pool : @database.Database,
   actor : @domain.CurrentUser,
 ) -> Array[AccessToken] {
-  pool.with_client(client => {
-    client
-    .query_all(
-      "SELECT id, name, COALESCE(permission_set, permission) AS permission, expires_at, revoked_at FROM access_token WHERE user_id = ? ORDER BY (revoked_at IS NULL AND expires_at > datetime('now')) DESC, id DESC LIMIT 100",
-      params=[actor.id],
-    )
-    .map(row => {
-      id: row.get_name("id"),
-      name: row.get_name("name"),
-      permission: row.get_name("permission"),
-      expires_at: row.get_name("expires_at"),
-      revoked_at: row.get_name("revoked_at"),
-    })
-  })
+  pool.with_client(client => @queries.access_tokens(client, actor.id))
 }
 
 ///|
@@ -132,11 +87,7 @@ pub async fn revoke_access_token(
 ) -> Unit {
   pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.execute(
-          "UPDATE access_token SET revoked_at = COALESCE(revoked_at, datetime('now')) WHERE id = ? AND user_id = ?",
-          params=[id, actor.id],
-        ) ==
-        1 else {
+      guard @queries.revoke_access_token(tx, id, actor.id) == 1 else {
         raise @domain.NotFound(message="access token not found")
       }
     })
@@ -180,7 +131,7 @@ pub async fn authenticate_account_reader(
   pool.with_client(client => {
     client.with_read_snapshot(reader => {
       let access = authenticate_account(reader, token, "read")
-      (access.actor, allows_access_permission(access, "write"))
+      (access.actor, access.permission.allows("write"))
     })
   })
 }
@@ -212,7 +163,7 @@ pub async fn authenticate_git_token(
     client.with_read_snapshot(reader => {
       let access = load_access_token(reader, token_hash)
       require_unscoped_token(access)
-      guard !write || access.permission.split(",").contains("git:write") else {
+      guard !write || access.permission.allows("git:write") else {
         raise @domain.Forbidden(
           message="access token lacks git:write permission",
         )
@@ -223,54 +174,21 @@ pub async fn authenticate_git_token(
 }
 
 ///|
-priv struct AuthenticatedToken {
-  actor : @domain.CurrentUser
-  id : Int64
-  permission : String
-  expires_at : String
-  delegation : Int64?
-  repository_id : @domain.RepositoryId?
-}
+using @queries {type AuthenticatedToken}
 
 ///|
 async fn load_access_token(
   reader : @database.DbReadSnapshot,
   token_hash : String,
 ) -> AuthenticatedToken {
-  guard reader.query_opt(
-      (
-        #|SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id,
-        #|  COALESCE(a.permission_set, a.permission) AS permission,
-        #|  a.expires_at, d.token_id AS delegation, d.repository_id
-        #|FROM access_token a
-        #|JOIN "user" u ON u.id = a.user_id
-        #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
-        #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
-        #|WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
-        #|  AND u.status = 'active'
-        #|  AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL AND parent.user_id = a.user_id
-        #|       AND parent.revoked_at IS NULL AND parent.expires_at > datetime('now')))
-      ),
-      params=[token_hash],
-    )
-    is Some(row) else {
-    raise @domain.Unauthorized(
-      message="access token expired, revoked or invalid",
-    )
-  }
-  {
-    actor: {
-      id: row.get_name("id"),
-      name_key: row.get_name("name_key"),
-      display_name: row.get_name("display_name"),
-      is_site_admin: row.get_name("is_site_admin"),
-      time_zone: None,
-    },
-    id: row.get_name("token_id"),
-    permission: row.get_name("permission"),
-    expires_at: row.get_name("expires_at"),
-    delegation: row.get_name("delegation"),
-    repository_id: row.get_name("repository_id"),
+  match @queries.find_token(reader, token_hash) {
+    Missing =>
+      raise @domain.Unauthorized(
+        message="access token expired, revoked or invalid",
+      )
+    InvalidPermissions =>
+      raise @domain.Unauthorized(message="invalid token permission")
+    Valid(row) => row
   }
 }
 
@@ -286,29 +204,7 @@ fn require_access_permission(
   access : AuthenticatedToken,
   required : String,
 ) -> Unit raise {
-  guard allows_access_permission(access, required) else {
+  guard access.permission.allows(required) else {
     raise @domain.Forbidden(message="access token lacks \{required} permission")
   }
-}
-
-///|
-fn allows_access_permission(
-  access : AuthenticatedToken,
-  required : String,
-) -> Bool {
-  let permissions = access.permission
-    .split(",")
-    .map(value => value.to_owned())
-    .collect()
-  if required == "read" {
-    return permissions.any(permission => {
-      ["read", "write", "execute", "merge", "ssh"].contains(permission)
-    })
-  }
-  if required == "write" {
-    return permissions.any(permission => {
-      ["write", "execute", "merge"].contains(permission)
-    })
-  }
-  permissions.contains(required)
 }

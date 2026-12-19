@@ -4,7 +4,7 @@ pub const MaxRequiredChecks = 16
 ///|
 pub(all) struct BranchProtection {
   approvals : Int64
-  checks : Array[String]
+  checks : Array[@v1.RequiredCheck]
   allow_self_approval : Bool
   merge_queue : @core.Patch[MergeQueuePolicy]
 }
@@ -40,16 +40,7 @@ pub async fn save_branch_rule(
     }
   }
   if mutation is Protect({ merge_queue: Set(queue), .. }) {
-    guard queue.build_concurrency >= 1L &&
-      queue.build_concurrency <= 100L &&
-      queue.timeout_minutes >= 1L &&
-      queue.timeout_minutes <= 1440L &&
-      queue.minimum_batch >= 1L &&
-      queue.minimum_batch <= queue.maximum_batch &&
-      queue.maximum_batch <= 100L &&
-      queue.batch_wait_minutes >= 1L &&
-      queue.batch_wait_minutes <= 1440L &&
-      ["merge", "squash", "rebase"].contains(queue.merge_method) else {
+    guard queue.valid() else {
       raise @domain.BadRequest(message="invalid merge queue settings")
     }
   }
@@ -65,11 +56,20 @@ pub async fn save_branch_rule(
       message="at most \{MaxRequiredChecks} required results are supported",
     )
   }
-  let unique : Map[String, Bool] = Map([])
-  let selected : Array[(String, String, String)] = []
+  let unique : Array[@v1.RequiredCheck] = []
   for selector in checks {
-    let (path, kind, name) = required_result_selector(selector)
-    selected.push((path, kind, name))
+    let (path, kind, name) = selector.parts()
+    if !kind.is_empty() &&
+      (
+        name.trim().is_empty() ||
+        name.length() > 200 ||
+        name.contains("::") ||
+        name.iter().any(c => c.to_int() < 32)
+      ) {
+      raise @domain.BadRequest(
+        message="named results use workflow.yml::job::name or workflow.yml::check::name",
+      )
+    }
     let parts = path.split("/").collect()
     guard parts.length() == 3 &&
       parts[0] == ".github" &&
@@ -91,7 +91,7 @@ pub async fn save_branch_rule(
         message="required checks must be unique YAML paths directly under .github/workflows",
       )
     }
-    unique[selector] = true
+    unique.push(selector)
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
@@ -103,86 +103,43 @@ pub async fn save_branch_rule(
           raise @domain.Forbidden(message="team owner or admin required")
         }
       }
-      let previous_queue = tx
-        .query_opt(
-          "SELECT * FROM branch_rule WHERE repository_id = ? AND branch = ?",
-          params=[scope.id, branch],
-        )
-        .bind(row => {
-          if (row.get_name("merge_queue") : Bool) {
-            Some(MergeQueuePolicy::from_row(row))
-          } else {
-            None
-          }
-        })
+      let previous_queue = @store.lock_rule(tx, scope.id, branch).bind(row => {
+        row.merge_queue
+      })
       let merge_queue = if mutation is Protect(rule) {
         rule.merge_queue.apply(previous_queue)
       } else {
         None
       }
-      let previous = required_result_strings(tx.reader(), scope.id, branch)
+      let previous = @store.required_results(tx.reader(), scope.id, branch)
       let changed = previous.length() != checks.length() ||
         previous.iter().any(path => !checks.contains(path))
       if mutation is Protect(rule) {
-        let queue = merge_queue.unwrap_or(default_merge_queue_policy())
-        let _ = tx.execute(
-          "INSERT INTO branch_rule (repository_id, branch, required_approvals, allow_self_approval, merge_queue, queue_build_concurrency, queue_timeout_minutes, queue_merge_method, queue_minimum_batch, queue_maximum_batch, queue_batch_wait_minutes, queue_only_passing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repository_id, branch) DO UPDATE SET required_approvals = excluded.required_approvals, allow_self_approval = excluded.allow_self_approval, merge_queue = excluded.merge_queue, queue_build_concurrency = excluded.queue_build_concurrency, queue_timeout_minutes = excluded.queue_timeout_minutes, queue_merge_method = excluded.queue_merge_method, queue_minimum_batch = excluded.queue_minimum_batch, queue_maximum_batch = excluded.queue_maximum_batch, queue_batch_wait_minutes = excluded.queue_batch_wait_minutes, queue_only_passing = excluded.queue_only_passing",
-          params=[
-            scope.id,
-            branch,
-            rule.approvals,
-            rule.allow_self_approval,
-            merge_queue is Some(_),
-            queue.build_concurrency,
-            queue.timeout_minutes,
-            queue.merge_method,
-            queue.minimum_batch,
-            queue.maximum_batch,
-            queue.batch_wait_minutes,
-            queue.only_passing,
-          ],
+        let _ = @store.put_rule(
+          tx,
+          scope.id,
+          branch,
+          rule.approvals,
+          rule.allow_self_approval,
+          merge_queue,
         )
       } else {
-        let _ = tx.execute(
-          "DELETE FROM branch_rule WHERE repository_id = ? AND branch = ?",
-          params=[scope.id, branch],
-        )
+        let _ = @store.delete_rule(tx, scope.id, branch)
+      }
+      ignore(@store.clear_checks(tx, scope.id, branch))
+      for check in checks {
+        @store.put_check(tx, scope.id, branch, check)
       }
       ignore(
-        tx.execute(
-          "DELETE FROM branch_required_check WHERE repository_id = ? AND branch = ?",
-          params=[scope.id, branch],
-        ),
-      )
-      for (path, kind, name) in selected {
-        ignore(
-          tx.execute(
-            "INSERT INTO branch_required_check(repository_id,branch,workflow_path,whole_workflow) VALUES(?,?,?,?) ON CONFLICT(repository_id,branch,workflow_path) DO UPDATE SET whole_workflow=MAX(branch_required_check.whole_workflow,excluded.whole_workflow)",
-            params=[scope.id, branch, path, kind.is_empty()],
-          ),
-        )
-        if !kind.is_empty() {
-          ignore(
-            tx.execute(
-              "INSERT INTO branch_required_result(repository_id,branch,workflow_path,kind,name) VALUES(?,?,?,?,?)",
-              params=[scope.id, branch, path, kind, name],
-            ),
-          )
-        }
-      }
-      ignore(
-        tx.execute(
-          "UPDATE merge_request SET checks_poll_after = 0, check_generation = check_generation + ? WHERE repository_id = ? AND target_branch = ? AND status = 'open'",
-          params=[
-            if changed ||
-              (previous_queue is Some(_)) != (merge_queue is Some(_)) {
-              1L
-            } else {
-              0L
-            },
-            scope.id,
-            branch,
-          ],
+        @store.refresh_checks(
+          tx,
+          if changed || (previous_queue is Some(_)) != (merge_queue is Some(_)) {
+            1L
+          } else {
+            0L
+          },
+          scope.id,
+          branch,
         ),
       )
       if previous_queue != merge_queue || (previous_queue is Some(_) && changed) {
@@ -193,14 +150,11 @@ pub async fn save_branch_rule(
           (
             "branch_protected",
             "\{branch}; required approvals: \{rule.approvals}; allow self approval: \{rule.allow_self_approval}; merge queue: \{merge_queue is Some(_)}; checks: " +
-            checks.join(", "),
+            checks.map(check => check.selector()).join(", "),
           )
         Remove => ("branch_unprotected", branch)
       }
-      let _ = tx.execute(
-        "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, ?, ?)",
-        params=[scope.id, actor.id, kind, detail],
-      )
+      let _ = @repo_db.record_audit(tx, scope.id, actor.id, kind, detail)
     })
   })
 }
@@ -290,11 +244,7 @@ pub async fn check_received_ref_rules(
         raise @domain.Forbidden(message="merge queue branches are read-only")
       }
       let is_protected = pool.with_client(client => {
-        client.query_opt(
-          "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ?",
-          params=[scope.id, branch.to_owned()],
-        )
-        is Some(_)
+        @store.protected_branch(client, scope.id, branch.to_owned()) is Some(_)
       })
       guard !is_protected else {
         raise @domain.Forbidden(
@@ -310,7 +260,7 @@ pub struct BranchRule {
   branch : String
   required_approvals : Int64
   allow_self_approval : Bool
-  checks : Array[String]
+  checks : Array[@v1.RequiredCheck]
   merge_queue : MergeQueuePolicy?
 }
 
@@ -321,23 +271,16 @@ pub async fn branch_rules(
 ) -> Array[BranchRule] {
   pool.with_client(client => {
     client.with_read_snapshot(tx => {
-      let rows = tx.query_all(
-        "SELECT * FROM branch_rule WHERE repository_id = ? ORDER BY branch",
-        params=[scope.id],
-      )
+      let rows = @store.list_rules(tx, scope.id)
       [
         for row in rows => {
-          let branch : String = row.get_name("branch")
+          let branch : String = row.branch
           {
             branch,
-            required_approvals: row.get_name("required_approvals"),
-            allow_self_approval: row.get_name("allow_self_approval"),
-            checks: required_result_strings(tx, scope.id, branch),
-            merge_queue: if (row.get_name("merge_queue") : Bool) {
-              Some(MergeQueuePolicy::from_row(row))
-            } else {
-              None
-            },
+            required_approvals: row.required_approvals,
+            allow_self_approval: row.allow_self_approval,
+            checks: @store.required_results(tx, scope.id, branch),
+            merge_queue: row.merge_queue,
           }
         }
       ]

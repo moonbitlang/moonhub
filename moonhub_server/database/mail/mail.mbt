@@ -1,0 +1,218 @@
+///|
+pub(all) struct SmtpSettings {
+  host : String
+  port : Int32
+  security : String
+  auth : String
+  username : String
+  password : String
+  tls_trust : String
+  tls_root_cert_file : String
+  helo_name : String
+  from : String
+}
+
+///|
+pub(all) struct MailSettings {
+  transport : String
+  smtp : SmtpSettings
+}
+
+///|
+pub async fn settings(client : @database.DbClient) -> MailSettings? {
+  client
+  .query_opt(
+    "SELECT transport, smtp_host, smtp_port, smtp_security, smtp_auth, smtp_username, smtp_password, smtp_tls_trust, smtp_tls_root_cert_file, smtp_helo_name, smtp_from FROM mail_settings WHERE id = 1",
+  )
+  .map(row => {
+    transport: row.get_name("transport"),
+    smtp: {
+      host: row.get_name("smtp_host"),
+      port: (row.get_name("smtp_port") : Int64).to_int(),
+      security: row.get_name("smtp_security"),
+      auth: row.get_name("smtp_auth"),
+      username: row.get_name("smtp_username"),
+      password: row.get_name("smtp_password"),
+      tls_trust: row.get_name("smtp_tls_trust"),
+      tls_root_cert_file: row.get_name("smtp_tls_root_cert_file"),
+      helo_name: row.get_name("smtp_helo_name"),
+      from: row.get_name("smtp_from"),
+    },
+  })
+}
+
+///|
+pub struct ClaimedEmail {
+  id : Int64
+  claim : String
+  to_email : String
+  subject : String
+  body : String
+}
+
+///|
+pub async fn claim_next_email(
+  tx : @database.DbTransaction,
+  worker_id : String,
+) -> ClaimedEmail? {
+  let _ = tx.execute(
+    (
+      #|UPDATE email_outbox SET body = 'Password reset code is no longer valid.',
+      #|  status = CASE WHEN status = 'pending' THEN 'failed' ELSE status END,
+      #|  locked_at = NULL, locked_by = NULL
+      #|WHERE template = 'password_reset'
+      #|  AND body <> 'Password reset code is no longer valid.'
+      #|  AND NOT EXISTS (
+      #|    SELECT 1 FROM password_reset AS r JOIN "user" AS u ON u.id = r.user_id
+      #|    WHERE r.id = email_outbox.password_reset_id AND r.used_at IS NULL
+      #|      AND r.expires_at > datetime('now') AND u.status = 'active'
+      #|      AND u.email = r.email
+      #|  )
+    ),
+  )
+  ignore(
+    tx.execute(
+      (
+        #|UPDATE email_outbox SET body = 'Registration verification code is no longer valid.',
+        #|  status = 'failed', locked_at = NULL, locked_by = NULL
+        #|WHERE template = 'registration_verification' AND status IN ('pending', 'failed')
+        #|  AND body <> 'Registration verification code is no longer valid.'
+        #|  AND NOT EXISTS (
+        #|    SELECT 1 FROM registration_email_verification v
+        #|    JOIN registration_code c ON c.id = v.registration_code_id
+        #|    WHERE v.id = email_outbox.registration_verification_id
+        #|      AND v.expires_at > datetime('now') AND c.expires_at > datetime('now')
+        #|      AND c.redeemed_at IS NULL AND c.revoked_at IS NULL
+        #|  )
+      ),
+    ),
+  )
+  // Recheck recipient access, subscription and preference at delivery time.
+  // Explicit assignments/review requests bypass a discussion mute.
+  ignore(
+    tx.execute(
+      (
+        #|UPDATE email_outbox SET status = 'failed', body = 'Collaboration notification is no longer deliverable.',
+        #|  locked_at = NULL, locked_by = NULL
+        #|WHERE template = 'collaboration_notification' AND status = 'pending'
+        #|  AND NOT EXISTS (
+        #|    SELECT 1 FROM collaboration_notification n JOIN collaboration_event e ON e.id=n.event_id
+        #|    JOIN collaboration_thread t ON t.id=e.thread_id JOIN repository_transfer x ON x.repository_id=t.repository_id
+        #|    WHERE n.id=email_outbox.notification_id
+        #|  )
+        #|  AND NOT EXISTS (
+        #|  SELECT 1 FROM collaboration_notification_visible v JOIN "user" u ON u.id = v.user_id
+        #|  JOIN notification_preferences p ON p.user_id = u.id AND p.email_enabled = 1
+        #|  JOIN collaboration_notification n ON n.id = v.id JOIN collaboration_event e ON e.id = n.event_id
+        #|  LEFT JOIN notification_subscription s ON s.thread_id = v.thread_id AND s.user_id = u.id
+        #|  WHERE v.id = email_outbox.notification_id AND u.email = email_outbox.to_email
+        #|    AND (e.recipient_id = u.id OR s.subscribed = 1)
+        #|)
+      ),
+    ),
+  )
+  let picked = tx.query_opt(
+    (
+      #|SELECT id, to_email, subject, body
+      #|FROM email_outbox
+      #|WHERE status = 'pending'
+      #|  AND next_attempt_at <= datetime('now')
+      #|  AND (locked_at IS NULL OR locked_at <= datetime('now', '-5 minutes'))
+      #|  AND NOT EXISTS (
+      #|    SELECT 1 FROM collaboration_notification n JOIN collaboration_event e ON e.id=n.event_id
+      #|    JOIN collaboration_thread t ON t.id=e.thread_id JOIN repository_transfer x ON x.repository_id=t.repository_id
+      #|    WHERE n.id=email_outbox.notification_id
+      #|  )
+      #|  AND ((invitation_id IS NULL AND template <> 'team_invitation') OR EXISTS (
+      #|    SELECT 1 FROM invitation WHERE invitation.id = email_outbox.invitation_id
+      #|      AND invitation.status = 'sent' AND invitation.expires_at > datetime('now')
+      #|  ))
+      #|  AND (template <> 'registration_verification' OR EXISTS (
+      #|    SELECT 1 FROM registration_email_verification v
+      #|    JOIN registration_code c ON c.id = v.registration_code_id
+      #|    WHERE v.id = email_outbox.registration_verification_id
+      #|      AND v.expires_at > datetime('now') AND c.expires_at > datetime('now')
+      #|      AND c.redeemed_at IS NULL AND c.revoked_at IS NULL
+      #|  ))
+      #|ORDER BY next_attempt_at, id
+      #|LIMIT 1
+    ),
+  )
+  if picked is Some(row) {
+    let id : Int64 = row.get_name("id")
+    // The worker name can be shared or reused. Give each claim its own identity.
+    let claimed = tx.query_opt(
+      (
+        #|UPDATE email_outbox
+        #|SET locked_at = datetime('now'),
+        #|    locked_by = ? || ':' || gen_random_uuid()::text,
+        #|    attempt_count = attempt_count + 1
+        #|WHERE id = ? AND status = 'pending'
+        #|  AND (locked_at IS NULL OR locked_at <= datetime('now', '-5 minutes'))
+        #|RETURNING locked_by
+      ),
+      params=[worker_id, id],
+    )
+    if claimed is Some(claimed) {
+      Some({
+        id,
+        claim: claimed.get_name("locked_by"),
+        to_email: row.get_name("to_email"),
+        subject: row.get_name("subject"),
+        body: row.get_name("body"),
+      })
+    } else {
+      None
+    }
+  } else {
+    None
+  }
+}
+
+///|
+pub async fn mark_delivered(
+  client : @database.DbClient,
+  provider_message_id : String,
+  id : Int64,
+  claim : String,
+) -> Int32 {
+  client.execute(
+    (
+      #|UPDATE email_outbox
+      #|SET status = 'sent',
+      #|    sent_at = datetime('now'),
+      #|    provider_message_id = ?,
+      #|    body = CASE template WHEN 'password_reset' THEN 'Password reset code removed after delivery.'
+      #|      WHEN 'registration_verification' THEN 'Verification code removed after delivery.' ELSE body END,
+      #|    locked_at = NULL,
+      #|    locked_by = NULL,
+      #|    last_error = NULL
+      #|WHERE id = ? AND status = 'pending' AND locked_by = ?
+    ),
+    params=[provider_message_id, id, claim],
+  )
+}
+
+///|
+pub async fn mark_failed(
+  client : @database.DbClient,
+  error : String,
+  id : Int64,
+  claim : String,
+) -> Int32 {
+  client.execute(
+    (
+      #|UPDATE email_outbox
+      #|SET status = CASE
+      #|      WHEN attempt_count >= 10 THEN 'failed'
+      #|      ELSE 'pending'
+      #|    END,
+      #|    next_attempt_at = datetime('now', '+' || MIN(attempt_count, 10) || ' minutes'),
+      #|    locked_at = NULL,
+      #|    locked_by = NULL,
+      #|    last_error = ?
+      #|WHERE id = ? AND status = 'pending' AND locked_by = ?
+    ),
+    params=[error, id, claim],
+  )
+}

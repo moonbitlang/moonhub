@@ -29,6 +29,7 @@ executable. The CLI does not depend on server or runner modules.
 | `releases` | Repository versions, immutable published assets, fs/S3 locations and cleanup journals; no Pipeline or Web dependency |
 | `storage` | Backend-neutral object storage, filesystem and S3 adapters, bounded streams and integrity checks; no business, database or Web dependency |
 | `database` | PostgreSQL connection/transaction adapter, schema initialization and migrations |
+| `database/<domain>` | Typed queries, parameter binding, storage formats and row decoding |
 | `moonhub_io/filelock` | Ownership of open lock files, shared/exclusive acquisition, timeout/cancellation cleanup and explicit idempotent release; only async filesystem dependencies |
 | `gitops` | Git reads, bounded merge operations, revision parsing and safe lock paths with repository timeout policy |
 | `git_transport` | Shared Git process protections, receive hook input, and authenticated user HTTP receive hooks |
@@ -148,8 +149,8 @@ runtime for standalone operation.
 `pipeline → pipeline/results → pipeline/runtime` is the production service
 direction. Orchestration may also call Runtime directly; OIDC depends on Runtime.
 None of the three service packages may import orchestration, even in tests.
-Runtime never imports Results or OIDC. Runtime owns SQL select fragments and row
-decoders; its read-only `LiveAttempt` validates lease, execution identity,
+Runtime never imports Results or OIDC. The `database/runtime` queries own the
+shared attempt join. The read-only `LiveAttempt` validates lease, execution identity,
 cancellation and current authorization within the caller's transaction. Job
 permission consumers decode the workflow on demand; Artifact validation does not.
 Runtime provides the transactional snapshot writer and shared cancellation logic.
@@ -509,3 +510,39 @@ durable ref-event queue as pushes, in the release publication transaction.
 Pipeline consumes the captured tag and SHA under the repository lock and
 deduplicates run snapshots by event and workflow path. Neither package imports
 the other.
+
+## Database access
+
+The database root owns connections, schema, migrations and driver adaptation.
+Its query packages own parameter binding and row decoding. A query belongs to
+the domain whose operation it implements, including the joins needed to answer
+it in one round trip. Webhooks, for example, joins team membership and repository
+state when checking a lease before delivery. Repository owns audit inserts.
+A service passes its transaction to both operations when saving a hook.
+
+Services choose read snapshots, lock ordering, transaction scope, permissions
+and state transitions. A query accepts the existing handle and never obtains
+another connection. Keep bulk reads, pagination, advisory locks, conditional
+writes and atomic claims intact. Query packages may use shared models and pure
+decoders. They cannot import services, sibling query packages or Web code.
+
+Only the database root imports MoonDB and its PostgreSQL driver. The package
+check enforces this rule for native and JS production dependencies. Test-only
+imports are allowed.
+
+Return an optional model for a missing row, a Boolean for existence, or a
+domain-specific enum when callers need to distinguish outcomes. For example,
+the artifact query distinguishes an invalid capability from a scope mismatch
+in one join. Services map those outcomes to application errors. Query packages
+handle storage integrity and decoding failures. They can report malformed
+stored permissions to the caller so token management can show a warning while
+authentication rejects the credential. The package check uses Moon IDE to
+reject references to AppError constructors in production query code.
+
+The package check resolves driver methods with Moon IDE and rejects production
+calls outside database. It excludes test files, test blocks and the test_support
+and web/testkit fixture packages. The driver methods remain public because
+MoonBit query packages are separate compilation units. Generated interfaces
+and the resolved import graph guard against leaking driver types to services.
+The workflow package supplies pure workflow models and decoders to Runtime and
+OIDC. Runtime owns the live attempt join used by source and artifact access.

@@ -118,10 +118,15 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
     api_handler(req => {
       let (actor, scope, _) = repository_api_actor(pool, req, "read")
       let branch = branch_protection_target(req.search)
-      @dto.merge_queue_response(
+      @v1.MergeQueue::{
         branch,
-        @collaboration.merge_queue_items(pool, scope, Some(actor), branch),
-      )
+        items: @collaboration.merge_queue_items(
+          pool,
+          scope,
+          Some(actor),
+          branch,
+        ),
+      }
     }),
   )
   for kind in ["branches", "tree", "file", "commits"] {

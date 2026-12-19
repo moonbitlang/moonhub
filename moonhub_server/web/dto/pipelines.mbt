@@ -27,11 +27,11 @@ pub fn secret_response(
 ///|
 pub fn variable_response(
   variable : @runtime.RepositoryVariable,
-) -> @v1.Variable raise {
+) -> @v1.Variable {
   {
     name: variable.name,
     value: variable.value,
-    version: @v1.Version::new(variable.version),
+    version: variable.version,
     created_at: timestamp(variable.created_at),
     updated_at: timestamp(variable.updated_at),
   }
@@ -43,23 +43,9 @@ pub fn compact_run(run : @runtime.Run) -> @v1.CompactRun raise {
 }
 
 ///|
-pub fn run_state(run : @runtime.RunSummary) -> @v1.RunState raise {
-  match (run.state, run.conclusion) {
-    (Queued, None) => Queued
-    (Running, None) => Running
-    (Completed, Some(Success)) => Completed(Success)
-    (Completed, Some(Failure)) => Completed(Failure)
-    (Completed, Some(Lost)) => Completed(Lost)
-    (Completed, Some(TimedOut)) => Completed(TimedOut)
-    (Completed, Some(Cancelled)) => Completed(Cancelled)
-    _ => raise Failure::Failure("inconsistent run state")
-  }
-}
-
-///|
 pub fn run_summary(run : @runtime.RunSummary) -> @v1.CompactRun raise {
   {
-    state: run_state(run),
+    state: run.state,
     identity: {
       number: run.number,
       run_id: run.public_id,
@@ -80,26 +66,6 @@ pub fn run_response(run : @runtime.Run) -> @v1.RunResponse raise {
     identity: compact.identity,
     state: compact.state,
     context: Nullable(run.context),
-  }
-}
-
-///|
-pub fn deployment(d : @runtime.JobDeployment) -> @v1.JobDeployment raise {
-  {
-    job_id: d.job_id,
-    job_key: d.job_key,
-    environment_id: @v1.ResourceId::new(d.environment_id),
-    name: d.name,
-    url: d.url,
-    policy_version: @v1.Version::new(d.policy_version),
-    state: d.state,
-    can_review: d.can_review,
-    reviews: d.reviews.map(r => @v1.DeploymentReview::{
-      actor_id: Nullable(r.actor_id),
-      decision: r.decision,
-      policy_version: @v1.Version::new(r.policy_version),
-      created_at: r.created_at,
-    }),
   }
 }
 

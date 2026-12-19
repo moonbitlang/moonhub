@@ -528,8 +528,7 @@ async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs
       )
       client.with_transaction(tx => {
         assert_true(
-          @runtime.rerun_environment_change(tx.reader(), original.id)
-          is @runtime.Changed,
+          @runtime.rerun_environment_change(tx.reader(), original.id) is Changed,
         )
       })
     })

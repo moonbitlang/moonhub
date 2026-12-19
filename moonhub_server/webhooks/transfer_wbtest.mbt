@@ -11,7 +11,7 @@ async test "pending webhook deliveries pause during repository transfer and resu
       0L,
       "https://example.com/hook",
       "0123456789abcdef",
-      ["push"],
+      [Push],
       true,
       Policy::new(),
     )

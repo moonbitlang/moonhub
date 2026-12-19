@@ -1,0 +1,39 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/oidc"
+
+import {
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn claim_source(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> ClaimSource
+
+pub async fn consume_request(@database.DbTransaction, String) -> Unit
+
+pub async fn expire_runtime(@database.DbClient, Int64) -> Unit
+
+pub async fn grant_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn grant_execution(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, Int64) -> String?
+
+pub async fn insert_grant(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, Int64) -> Unit
+
+pub async fn request_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+
+// Errors
+
+// Types and methods
+pub struct ClaimSource {
+  context : @v1.RunContext
+  mr_number : Int64?
+  source_branch : String
+  public_run_id : Int64?
+  run_attempt : Int64
+  workflow_path : String
+}
+
+// Type aliases
+
+// Traits

@@ -4,9 +4,8 @@ package "hackwaly/moonhub_server/web/ui"
 import {
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
-  "hackwaly/moonhub_server/collaboration",
-  "hackwaly/moonhub_server/identity",
-  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/database/identity",
+  "hackwaly/moonhub_server/database/repository",
   "moonbitlang/moonback",
 }
 
@@ -19,7 +18,7 @@ pub fn layout(String, Map[String, String], @moonback.Html, head_end? : @moonback
 
 pub fn markdown(String, repo? : @moonhub_domain.RepoId?) -> @moonback.Html
 
-pub fn merge_status(@collaboration.MergeRequest) -> String
+pub fn merge_status(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> String
 
 pub fn namespace_back_label(@identity.TeamSummary) -> String
 
@@ -39,11 +38,11 @@ pub fn render_repo_nav(@moonhub_domain.RepoId, String, String?, https_url? : Str
 
 pub fn render_secret_variable_tabs(@moonhub_domain.RepoId, String, Bool) -> @moonback.Html
 
-pub fn render_structured_diff(@moonhub_diff_protocol.DiffManifest, @moonhub_diff_protocol.FileDiff?, @moonhub_diff_protocol.Options, String, String, view_url~ : String, toolbar_target? : String, progress? : Map[String, @collaboration.FileProgress], viewed_url? : String, csrf? : String, version? : String, commit? : String) -> @moonback.Html
+pub fn render_structured_diff(@moonhub_diff_protocol.DiffManifest, @moonhub_diff_protocol.FileDiff?, @moonhub_diff_protocol.Options, String, String, view_url~ : String, toolbar_target? : String, progress? : Map[String, @hackwaly/moonhub_server/collaboration.FileProgress], viewed_url? : String, csrf? : String, version? : String, commit? : String) -> @moonback.Html
 
-pub fn render_team_repositories(@identity.TeamSummary, Array[@repository.TeamRepository], Bool) -> @moonback.Html
+pub fn render_team_repositories(@identity.TeamSummary, Array[@repository.TeamRepo], Bool) -> @moonback.Html
 
-pub fn render_thread_subscription(@collaboration.ThreadSubscription, String) -> @moonback.Html
+pub fn render_thread_subscription(@hackwaly/moonhub_server/collaboration.ThreadSubscription, String) -> @moonback.Html
 
 pub fn repo_link(@moonhub_domain.RepoId) -> String
 

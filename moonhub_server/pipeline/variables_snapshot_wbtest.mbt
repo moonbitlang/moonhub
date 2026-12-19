@@ -66,7 +66,7 @@ async test "repository variables snapshot atomically and survive edits deletion 
           repo,
           variable.name,
           "eu-west-1",
-          variable.version,
+          variable.version.0,
         )
       } else {
         @runtime.delete_variable(
@@ -74,7 +74,7 @@ async test "repository variables snapshot atomically and survive edits deletion 
           actor,
           repo,
           variable.name,
-          variable.version,
+          variable.version.0,
         )
       }
     }
@@ -99,7 +99,7 @@ async test "repository variables snapshot atomically and survive edits deletion 
     assert_eq(ToJson::to_json(second.job.variables), ToJson::to_json(captured))
     ignore(complete_output_job(c, second, token, Map([])))
     let completed = @runtime.get_run(pool, actor, repo, run.number)
-    assert_true(completed.conclusion is Some(Success))
+    assert_true(completed.state is Completed(Success))
     let again = rerun_run(pool, root, actor, repo, run.number)
     assert_eq(again.commit_sha, sha)
     assert_eq(

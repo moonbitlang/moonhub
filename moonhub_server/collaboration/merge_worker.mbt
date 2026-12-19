@@ -21,33 +21,12 @@ async fn finish_merge_in_transaction(
   batch_base~ : String? = None,
   from_queue~ : Bool = false,
 ) -> Unit {
-  let changed = tx.execute(
-    "UPDATE merge_request SET status = 'merged', merged_sha = ?, updated_at = datetime('now') WHERE id = ? AND status <> 'merged'",
-    params=[sha, mr.id],
-  )
-  let _ = tx.execute(
-    "UPDATE merge_job SET status = 'succeeded', last_error = NULL, updated_at = datetime('now') WHERE merge_request_id = ?",
-    params=[mr.id],
-  )
-  ignore(
-    tx.execute(
-      "UPDATE merge_queue_group SET state = 'merged' WHERE head_sha = ? AND state IN ('pending', 'checking', 'obsolete') AND id IN (SELECT batch_group_id FROM merge_queue_entry WHERE merge_request_id = ? AND active = 1)",
-      params=[sha, mr.id],
-    ),
-  )
-  ignore(
-    tx.execute(
-      "UPDATE merge_queue_entry SET active = 0 WHERE merge_request_id = ? AND active = 1",
-      params=[mr.id],
-    ),
-  )
+  let changed = @store.mark_merged(tx, sha, mr.id)
+  let _ = @store.succeed_job(tx, mr.id)
+  ignore(@store.merge_group(tx, sha, mr.id))
+  ignore(@store.leave_queue(tx, mr.id))
   if changed == 1 {
-    ignore(
-      tx.execute(
-        "UPDATE merge_queue_entry SET poll_after = 0 WHERE id IN (SELECT q.id \{active_queue_entries})",
-        params=[mr.repository_id, mr.target],
-      ),
-    )
+    ignore(@store.poll_branch(tx, mr.repository_id, mr.target))
     if !from_queue || batch_base is Some(_) {
       @repository.record_merged_ref(
         tx,
@@ -61,22 +40,16 @@ async fn finish_merge_in_transaction(
     }
     merge_activity(tx, mr, Some(actor_id), "merged", body=sha)
     for number in closing_issue_numbers(mr.description) {
-      let issue = tx.query_opt(
-        "SELECT id FROM issue WHERE repository_id = ? AND number = ? AND status = 'open'",
-        params=[mr.repository_id, number],
-      )
+      let issue = @store.closing_issue(tx, mr.repository_id, number)
       if issue is Some(issue) {
-        let id : Int64 = issue.get_name("id")
+        let id : Int64 = issue.id
+        ignore(@store.close_issue(tx, id))
         ignore(
-          tx.execute(
-            "UPDATE issue SET status = 'closed', closed_at = datetime('now'), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND status = 'open'",
-            params=[id],
-          ),
-        )
-        ignore(
-          tx.execute(
-            "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, 'close', ?)",
-            params=[id, actor_id, "Closed by merge request !\{mr.number}."],
+          @store.record_close(
+            tx,
+            id,
+            actor_id,
+            "Closed by merge request !\{mr.number}.",
           ),
         )
       }
@@ -121,14 +94,11 @@ async fn validate_merging_actor(
   actor_id : @domain.UserId,
 ) -> @domain.CurrentUser {
   let actor_name : String = pool.with_client(client => {
-    let row = client.query_opt(
-      "SELECT name_key FROM \"user\" WHERE id = ? AND status = 'active'",
-      params=[actor_id],
-    )
+    let row = @store.actor_name(client, actor_id)
     guard row is Some(row) else {
       raise @domain.Forbidden(message="the merging user is no longer active")
     }
-    row.get_name("name_key")
+    row.name_key
   })
   let actor = @identity.active_user_by_name(pool, actor_name)
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
@@ -192,10 +162,7 @@ async fn publish_merge_commit(
   // The intent precedes Git. Commit the marker and target update atomically so
   // recovery survives a crash followed by another push to the target.
   pool.with_client(client => {
-    let _ = client.execute(
-      "UPDATE merge_job SET result_sha = ?, updated_at = datetime('now') WHERE merge_request_id = ?",
-      params=[result, mr.id],
-    )
+    let _ = @store.save_result(client, result, mr.id)
   })
   let source_sha = revision.source_sha
   let target_sha = revision.target_sha
@@ -214,16 +181,12 @@ pub async fn run_next_merge_job(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let row = pool.with_client(client => {
-    client.query_opt(
-      "SELECT j.merge_request_id, j.actor_id, j.version, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.number FROM merge_job AS j JOIN merge_request AS m ON m.id = j.merge_request_id JOIN repository AS r ON r.id = m.repository_id JOIN team AS t ON t.id = r.team_id WHERE j.status IN ('pending', 'running') AND NOT EXISTS (SELECT 1 FROM merge_queue_entry q WHERE q.merge_request_id = j.merge_request_id AND q.active = 1) ORDER BY j.updated_at, j.merge_request_id LIMIT 1",
-    )
-  })
+  let row = pool.with_client(client => @store.next_job(client))
   guard row is Some(row) else { return false }
   let scope : @repository.RepositoryScope = {
-    id: row.get_name("repository_id"),
-    team_id: row.get_name("team_id"),
-    repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
+    id: row.repository_id,
+    team_id: row.team_id,
+    repo: { owner: row.owner, name: row.name, },
   }
   guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
     return false
@@ -233,7 +196,7 @@ pub async fn run_next_merge_job(
     return false
   }
   defer lifetime.close()
-  let number = row.get_name("number")
+  let number = row.number
   let (git_dir, mr, actor_id, version) = {
     guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
       return false
@@ -246,25 +209,15 @@ pub async fn run_next_merge_job(
     if mr.job_status != "pending" && mr.job_status != "running" {
       return false
     }
-    let job = pool.with_client(client => {
-      client
-      .query_opt(
-        "SELECT actor_id, version, COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = ?",
-        params=[mr.id],
-      )
-      .unwrap()
-    })
-    let actor_id : @domain.UserId = job.get_name("actor_id")
-    let version : Int64 = job.get_name("version")
-    let previous : String = job.get_name("result_sha")
+    let job = pool.with_client(client => @store.job(client, mr.id).unwrap())
+    let actor_id : @domain.UserId = job.actor_id
+    let version : Int64 = job.version
+    let previous : String = job.result_sha
     if recover_merge(pool, git_dir, mr, actor_id, previous) {
       return true
     }
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE merge_job SET status = 'running', updated_at = datetime('now') WHERE merge_request_id = ?",
-        params=[mr.id],
-      )
+      let _ = @store.run_job(client, mr.id)
     })
     (git_dir, mr, actor_id, version)
   }
@@ -308,13 +261,7 @@ pub async fn run_next_merge_job(
       @repository.require_current_scope(pool, scope)
       println("merge request \{mr.id} failed: \{err}")
       let result : String = pool.with_client(client => {
-        client
-        .query_opt(
-          "SELECT COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = ?",
-          params=[mr.id],
-        )
-        .unwrap()
-        .get_name("result_sha")
+        @store.job_result(client, mr.id).unwrap().result_sha
       })
       if !recover_merge(pool, git_dir, mr, actor_id, result) {
         let message = match err {
@@ -343,10 +290,7 @@ async fn fail_merge(
 ) -> Unit {
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let changed = tx.execute(
-        "UPDATE merge_job SET status = 'failed', last_error = ?, updated_at = datetime('now') WHERE merge_request_id = ? AND status IN ('pending', 'running')",
-        params=[message, mr.id],
-      )
+      let changed = @store.fail_job(tx, message, mr.id)
       if changed == 1 {
         merge_activity(tx, mr, Some(actor_id), "merge_failed", body=message)
       }

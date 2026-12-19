@@ -40,7 +40,7 @@ pub let webhooks_module : @moonback.Module = Module(ctx => {
           @webhooks.Hook::{
             id: 0L,
             url: "",
-            events: "push,merge_request,review,workflow_run",
+            events: [Push, MergeRequest, Review, WorkflowRun],
             active: true,
             version: 0L,
           }
@@ -84,12 +84,12 @@ pub let webhooks_module : @moonback.Module = Module(ctx => {
           0L
         }
         let events = @webhooks.event_kinds.filter(kind => {
-          form.get("event_" + kind) == Some("1")
+          form.get("event_" + kind.name()) == Some("1")
         })
         let hook : @webhooks.Hook = {
           id,
           url: form.get("url").unwrap_or(""),
-          events: events.join(","),
+          events,
           active: form.get("active") == Some("1"),
           version,
         }

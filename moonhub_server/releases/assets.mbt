@@ -53,46 +53,26 @@ pub async fn Service::upload(
   let store = self.store(location)
   let id = self.pool.with_client(c => {
     c.with_transaction(tx => {
-      guard tx.query_opt(
-          "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0 AND revision=?",
-          params=[release_id, release.revision],
-        )
-        is Some(_) else {
+      guard @queries.draft_matches(tx, release_id, release.revision) else {
         raise Conflict("release changed")
       }
-      guard tx.query_opt(
-          "SELECT id FROM release_asset WHERE release_id=? AND name=? AND state<>'deleted'",
-          params=[release_id, name],
-        )
-        is None else {
+      guard !@queries.asset_exists(tx, release_id, name) else {
         raise Conflict("asset name already exists")
       }
-      guard (
-          tx
-          .query_one(
-            "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted'",
-            params=[release_id],
-          )
-          .get_name("n") : Int64) <
-        100L else {
+      guard @queries.asset_count(tx, release_id) < 100L else {
         raise @domain.BadRequest(message="release asset limit exceeded")
       }
-      (
-        tx
-        .query_one(
-          "INSERT INTO release_asset(release_id,name,label,media_type,state,commit_sha,storage_key,location,expires_ms) VALUES(?,?,?,?,'pending',?,?,?,?) RETURNING id",
-          params=[
-            release_id,
-            name,
-            label,
-            media_type,
-            release.commit_sha,
-            key,
-            location,
-            (self.clock)() + 1200000L,
-          ],
-        )
-        .get_name("id") : Int64)
+      @queries.reserve_asset(
+        tx,
+        release_id,
+        name,
+        label,
+        media_type,
+        release.commit_sha,
+        key,
+        location,
+        (self.clock)() + 1200000L,
+      )
     })
   })
   let parts : Array[@storage.Part] = []
@@ -115,12 +95,7 @@ pub async fn Service::upload(
   }
   errdefer @async.protect_from_cancel(() => {
     self.pool.with_client(c => {
-      ignore(
-        c.execute(
-          "UPDATE release_asset SET state='deleted',expires_ms=? WHERE id=? AND state='pending'",
-          params=[(self.clock)() + 600000L, id],
-        ),
-      )
+      @queries.abort_upload(c, id, (self.clock)() + 600000L)
     }) catch {
       _ => ()
     }
@@ -154,27 +129,14 @@ pub async fn Service::upload(
     ignore(self.authorize(access, true))
     self.pool.with_client(c => {
       c.with_transaction(tx => {
-        guard tx.query_opt(
-            "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0 AND revision=?",
-            params=[release_id, release.revision],
-          )
-          is Some(_) else {
+        guard @queries.draft_matches(tx, release_id, release.revision) else {
           raise Conflict("release changed during upload")
         }
-        guard tx.execute(
-            "UPDATE release_asset SET state='ready',size=?,digest=? WHERE id=? AND state='pending' AND expires_ms>?",
-            params=[total, digest, id, (self.clock)()],
-          ) ==
-          1 else {
+        guard @queries.complete_upload(tx, id, total, digest, (self.clock)()) else {
           raise Conflict("asset upload expired")
         }
         for part in parts {
-          ignore(
-            tx.execute(
-              "INSERT INTO release_blob_garbage(location,storage_key,kind,due_ms) VALUES(?,?,'object',?) ON CONFLICT DO NOTHING",
-              params=[location, part.key, (self.clock)()],
-            ),
-          )
+          @queries.enqueue_part_cleanup(tx, location, part.key, (self.clock)())
         }
       })
     })
@@ -190,16 +152,11 @@ pub async fn Service::get_asset(
 ) -> Asset {
   let repo = self.authorize(access, false)
   let drafts = self.writer(access)
-  self.pool.with_client(c => {
-    let row = c.query_opt(
-      "SELECT a.* FROM release_asset a JOIN repository_release r ON r.id=a.release_id WHERE a.id=? AND a.state='ready' AND r.repository_id=? AND r.deleted=0 AND (r.draft=0 OR ?=1)",
-      params=[id, repo, drafts],
-    )
-    guard row is Some(row) else {
-      raise @domain.NotFound(message="release asset not found")
-    }
-    asset(row)
-  })
+  guard self.pool.with_client(c => @queries.find_asset(c, repo, id, drafts))
+    is Some(result) else {
+    raise @domain.NotFound(message="release asset not found")
+  }
+  result
 }
 
 ///|
@@ -212,19 +169,10 @@ pub async fn Service::delete_asset(
   let a = self.get_asset(access, id)
   self.pool.with_client(c => {
     c.with_transaction(tx => {
-      guard tx.query_opt(
-          "SELECT id FROM repository_release WHERE id=? AND draft=1 AND deleted=0",
-          params=[a.release_id],
-        )
-        is Some(_) else {
+      guard @queries.is_draft(tx, a.release_id) else {
         raise Conflict("published release assets are immutable")
       }
-      ignore(
-        tx.execute(
-          "UPDATE release_asset SET state='deleted',expires_ms=? WHERE id=? AND state='ready'",
-          params=[(self.clock)() + 600000L, id],
-        ),
-      )
+      @queries.delete_asset(tx, id, (self.clock)() + 600000L)
     })
   })
 }
@@ -249,45 +197,20 @@ pub async fn Service::download(
 ///|
 pub async fn Service::cleanup(self : Service) -> Unit {
   let now = (self.clock)()
-  self.pool.with_client(c => {
-    ignore(
-      c.execute(
-        "DELETE FROM release_asset WHERE (state='deleted' OR state='pending') AND expires_ms<=?",
-        params=[now],
-      ),
-    )
-  })
-  let rows = self.pool.with_client(c => {
-    c.query_all(
-      "SELECT * FROM release_blob_garbage WHERE due_ms<=? ORDER BY due_ms,id LIMIT 100",
-      params=[now],
-    )
-  })
+  self.pool.with_client(c => @queries.expire_pending_assets(c, now))
+  let rows = self.pool.with_client(c => @queries.due_cleanup_tasks(c, now))
   for row in rows {
-    let id : Int64 = row.get_name("id")
+    let id : Int64 = row.id
     try {
-      if (row.get_name("kind") : String) == "object" {
-        self.store(row.get_name("location")).remove(row.get_name("storage_key"))
+      if row.object_only {
+        self.store(row.location).remove(row.storage_key)
       } else {
-        self
-        .store(row.get_name("location"))
-        .remove_namespace(row.get_name("storage_key"))
+        self.store(row.location).remove_namespace(row.storage_key)
       }
-      self.pool.with_client(c => {
-        ignore(
-          c.execute("DELETE FROM release_blob_garbage WHERE id=?", params=[id]),
-        )
-      })
+      self.pool.with_client(c => @queries.finish_cleanup(c, id))
     } catch {
       _ =>
-        self.pool.with_client(c => {
-          ignore(
-            c.execute("UPDATE release_blob_garbage SET due_ms=? WHERE id=?", params=[
-              now + 60000L,
-              id,
-            ]),
-          )
-        })
+        self.pool.with_client(c => @queries.retry_cleanup(c, id, now + 60000L))
     }
   }
 }

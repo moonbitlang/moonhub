@@ -3,6 +3,8 @@ import {
 } for "wbtest"
 
 import {
+  "hackwaly/moonhub_server/database/webhooks" @queries,
+  "hackwaly/moonhub_server/database/repository" @repo_db,
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_domain" @domain,

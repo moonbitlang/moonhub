@@ -1,4 +1,6 @@
 import {
+  "hackwaly/moonhub_server/database/repository" @audit,
+  "hackwaly/moonhub_server/database/runtime" @queries,
   "hackwaly/moonhub_shared_types/ids",
   "hackwaly/moonhub_api/v1",
   "moonbitlang/core/buffer",
@@ -6,6 +8,7 @@ import {
   "hackwaly/moonhub_runner_protocol/pipeline/actions",
   "moonbitlang/async",
   "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/database/collaboration" @check_db,
   "moonbitlang/core/debug",
   "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",

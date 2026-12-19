@@ -1,0 +1,177 @@
+///|
+pub struct Rule {
+  branch : String
+  required_approvals : Int64
+  allow_self_approval : Bool
+  merge_queue : @v1.MergeQueuePolicy?
+}
+
+///|
+fn queue_policy(row : @database.DbRow) -> @v1.MergeQueuePolicy raise {
+  let policy : @v1.MergeQueuePolicy = {
+    build_concurrency: @v1.Count::new(row.get_name("queue_build_concurrency")),
+    timeout_minutes: @v1.Count::new(row.get_name("queue_timeout_minutes")),
+    minimum_batch: @v1.Count::new(row.get_name("queue_minimum_batch")),
+    maximum_batch: @v1.Count::new(row.get_name("queue_maximum_batch")),
+    batch_wait_minutes: @v1.Count::new(row.get_name("queue_batch_wait_minutes")),
+    merge_method: row.get_name("queue_merge_method"),
+    only_passing: row.get_name("queue_only_passing"),
+  }
+  guard policy.valid() else {
+    raise Failure::Failure("invalid stored queue policy")
+  }
+  policy
+}
+
+///|
+fn decode_rule(row : @database.DbRow) -> Rule raise {
+  {
+    branch: row.get_name("branch"),
+    required_approvals: row.get_name("required_approvals"),
+    allow_self_approval: row.get_name("allow_self_approval"),
+    merge_queue: if row.get_name("merge_queue") {
+      Some(queue_policy(row))
+    } else {
+      None
+    },
+  }
+}
+
+///|
+pub async fn lock_rule(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Rule? {
+  tx
+  .query_opt(
+    "SELECT * FROM branch_rule WHERE repository_id = ? AND branch = ?",
+    params=[repository_id, branch],
+  )
+  .map(decode_rule)
+}
+
+///|
+pub async fn put_rule(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+  approvals : Int64,
+  allow_self_approval : Bool,
+  merge_queue : @v1.MergeQueuePolicy?,
+) -> Int32 {
+  let queue = merge_queue.unwrap_or(@v1.MergeQueuePolicy::default())
+  tx.execute(
+    "INSERT INTO branch_rule (repository_id, branch, required_approvals, allow_self_approval, merge_queue, queue_build_concurrency, queue_timeout_minutes, queue_merge_method, queue_minimum_batch, queue_maximum_batch, queue_batch_wait_minutes, queue_only_passing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repository_id, branch) DO UPDATE SET required_approvals = excluded.required_approvals, allow_self_approval = excluded.allow_self_approval, merge_queue = excluded.merge_queue, queue_build_concurrency = excluded.queue_build_concurrency, queue_timeout_minutes = excluded.queue_timeout_minutes, queue_merge_method = excluded.queue_merge_method, queue_minimum_batch = excluded.queue_minimum_batch, queue_maximum_batch = excluded.queue_maximum_batch, queue_batch_wait_minutes = excluded.queue_batch_wait_minutes, queue_only_passing = excluded.queue_only_passing",
+    params=[
+      repository_id,
+      branch,
+      approvals,
+      allow_self_approval,
+      merge_queue is Some(_),
+      queue.build_concurrency.0,
+      queue.timeout_minutes.0,
+      queue.merge_method,
+      queue.minimum_batch.0,
+      queue.maximum_batch.0,
+      queue.batch_wait_minutes.0,
+      queue.only_passing,
+    ],
+  )
+}
+
+///|
+pub async fn delete_rule(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Int32 {
+  tx.execute("DELETE FROM branch_rule WHERE repository_id = ? AND branch = ?", params=[
+    repository_id, branch,
+  ])
+}
+
+///|
+pub async fn clear_checks(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Int32 {
+  tx.execute(
+    "DELETE FROM branch_required_check WHERE repository_id = ? AND branch = ?",
+    params=[repository_id, branch],
+  )
+}
+
+///|
+pub async fn put_check(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+  check : @v1.RequiredCheck,
+) -> Unit {
+  let (path, kind, name) = check.parts()
+  let whole = kind.is_empty()
+  let _ = tx.execute(
+    "INSERT INTO branch_required_check(repository_id,branch,workflow_path,whole_workflow) VALUES(?,?,?,?) ON CONFLICT(repository_id,branch,workflow_path) DO UPDATE SET whole_workflow=MAX(branch_required_check.whole_workflow,excluded.whole_workflow)",
+    params=[repository_id, branch, path, whole],
+  )
+  if !whole {
+    let _ = put_result(tx, repository_id, branch, path, kind, name)
+  }
+}
+
+///|
+async fn put_result(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+  path : String,
+  kind : String,
+  name : String,
+) -> Int32 {
+  tx.execute(
+    "INSERT INTO branch_required_result(repository_id,branch,workflow_path,kind,name) VALUES(?,?,?,?,?)",
+    params=[repository_id, branch, path, kind, name],
+  )
+}
+
+///|
+pub async fn refresh_checks(
+  tx : @database.DbTransaction,
+  invalidate : Int64,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_request SET checks_poll_after = 0, check_generation = check_generation + ? WHERE repository_id = ? AND target_branch = ? AND status = 'open'",
+    params=[invalidate, repository_id, branch],
+  )
+}
+
+///|
+pub async fn protected_branch(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Unit? {
+  client
+  .query_opt(
+    "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ?",
+    params=[repository_id, branch],
+  )
+  .map(_ => ())
+}
+
+///|
+pub async fn list_rules(
+  tx : @database.DbReadSnapshot,
+  repository_id : @domain.RepositoryId,
+) -> Array[Rule] {
+  tx
+  .query_all(
+    "SELECT * FROM branch_rule WHERE repository_id = ? ORDER BY branch",
+    params=[repository_id],
+  )
+  .map(decode_rule)
+}

@@ -16,16 +16,3 @@ pub extend QueueReason with Eq::{not_equal, equal}
 pub extend QueueReason with @debug.Debug::{to_repr}
 
 ///|
-pub extend RunState with Eq::{not_equal, equal}
-
-///|
-pub extend RunState with @debug.Debug::{to_repr}
-
-///|
-pub extend Run with @debug.Debug::{to_repr}
-
-///|
-pub extend JobRun with @debug.Debug::{to_repr}
-
-///|
-pub extend RepositorySecret with @debug.Debug::{to_repr}

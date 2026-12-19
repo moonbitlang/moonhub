@@ -1,40 +1,5 @@
 ///|
-#derive(Eq)
-pub(all) struct MergeQueuePolicy {
-  merge_method : String
-  build_concurrency : Int64
-  timeout_minutes : Int64
-  minimum_batch : Int64
-  maximum_batch : Int64
-  batch_wait_minutes : Int64
-  only_passing : Bool
-}
-
-///|
-pub fn default_merge_queue_policy() -> MergeQueuePolicy {
-  {
-    merge_method: "merge",
-    build_concurrency: 5L,
-    timeout_minutes: 60L,
-    minimum_batch: 1L,
-    maximum_batch: 1L,
-    batch_wait_minutes: 5L,
-    only_passing: true,
-  }
-}
-
-///|
-fn MergeQueuePolicy::from_row(row : @database.DbRow) -> MergeQueuePolicy raise {
-  {
-    merge_method: row.get_name("queue_merge_method"),
-    build_concurrency: row.get_name("queue_build_concurrency"),
-    timeout_minutes: row.get_name("queue_timeout_minutes"),
-    minimum_batch: row.get_name("queue_minimum_batch"),
-    maximum_batch: row.get_name("queue_maximum_batch"),
-    batch_wait_minutes: row.get_name("queue_batch_wait_minutes"),
-    only_passing: row.get_name("queue_only_passing"),
-  }
-}
+pub type MergeQueuePolicy = @v1.MergeQueuePolicy
 
 ///|
 pub async fn merge_queue_policy(
@@ -42,20 +7,8 @@ pub async fn merge_queue_policy(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> MergeQueuePolicy? {
-  pool.with_client(client => {
-    client
-    .query_opt(
-      "SELECT * FROM branch_rule WHERE repository_id = ? AND branch = ? AND merge_queue = 1",
-      params=[repository_id, branch],
-    )
-    .map(MergeQueuePolicy::from_row)
-  })
+  pool.with_client(client => @store.find_policy(client, repository_id, branch))
 }
-
-///|
-let active_queue_entries : String =
-  #|FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id
-  #|WHERE m.repository_id = ? AND m.target_branch = ? AND q.active = 1
 
 ///|
 async fn invalidate_queue_groups(
@@ -64,30 +17,12 @@ async fn invalidate_queue_groups(
   branch : String,
   from_entry~ : Int64 = 0L,
 ) -> Unit {
-  let entries = "SELECT q.id \{active_queue_entries} AND (CAST(? AS BIGINT) = 0 OR EXISTS (SELECT 1 FROM merge_queue_entry a WHERE a.id = ? AND (q.priority > a.priority OR (q.priority = a.priority AND q.id >= a.id))))"
-  ignore(
-    tx.execute(
-      "UPDATE merge_queue_group SET state = 'obsolete' WHERE state IN ('pending', 'checking') AND entry_id IN (\{entries})",
-      params=[repository_id, branch, from_entry, from_entry],
-    ),
-  )
-  ignore(
-    tx.execute(
-      "UPDATE merge_queue_entry SET poll_after = 0 WHERE id IN (SELECT q.id \{active_queue_entries})",
-      params=[repository_id, branch],
-    ),
-  )
+  ignore(@store.obsolete_groups(tx, repository_id, branch, from_entry))
+  ignore(@store.poll_queue(tx, repository_id, branch))
 }
 
 ///|
-pub struct MergeQueueItem {
-  id : Int64
-  number : Int64
-  title : String
-  state : String
-  candidate_sha : String
-  run_numbers : Array[Int64]
-}
+pub type MergeQueueItem = @v1.QueueItem
 
 ///|
 pub async fn merge_queue_items(
@@ -103,43 +38,7 @@ pub async fn merge_queue_items(
     raise @domain.BadRequest(message="invalid merge queue branch")
   }
   let items = pool.with_client(client => {
-    client.with_read_snapshot(tx => {
-      let rows = tx.query_all(
-        "SELECT q.id, m.number, m.title \{active_queue_entries} ORDER BY q.priority, q.id",
-        params=[scope.id, branch],
-      )
-      [
-        for row in rows => {
-          let entry_id : Int64 = row.get_name("id")
-          let group = tx.query_opt(
-            "SELECT id, state, head_sha FROM merge_queue_group WHERE entry_id = ? AND state IN ('pending', 'checking')",
-            params=[entry_id],
-          )
-          let (state, candidate_sha, run_numbers) = match group {
-            Some(group) => {
-              let runs = tx.query_all(
-                "SELECT number FROM pipeline_current_run WHERE merge_group_id = ? ORDER BY number",
-                params=[(group.get_name("id") : Int64)],
-              )
-              (
-                group.get_name("state"),
-                group.get_name("head_sha"),
-                runs.map(run => run.get_name("number")),
-              )
-            }
-            None => ("queued", "", [])
-          }
-          {
-            id: entry_id,
-            number: row.get_name("number"),
-            title: row.get_name("title"),
-            state,
-            candidate_sha,
-            run_numbers,
-          }
-        }
-      ]
-    })
+    client.with_read_snapshot(tx => @store.queue_items(tx, scope.id, branch))
   })
   @repository.require_repository_read(pool, actor, scope)
   items
@@ -171,37 +70,14 @@ async fn withdraw_queue_entry(
   dequeued~ : Bool,
 ) -> Unit {
   if !dequeued {
-    ignore(
-      tx.execute(
-        "UPDATE merge_queue_group SET state = 'failed', last_error = ? WHERE entry_id = ? AND state IN ('pending', 'checking')",
-        params=[reason, entry],
-      ),
-    )
+    ignore(@store.fail_group(tx, reason, entry))
   }
-  ignore(
-    tx.execute(
-      "UPDATE merge_queue_entry SET batch_base_sha = NULL, batch_group_id = NULL, batch_position = NULL, batch_last = 0 WHERE id = ?",
-      params=[entry],
-    ),
-  )
+  ignore(@store.clear_batch(tx, entry))
   invalidate_queue_groups(tx, mr.repository_id, mr.target, from_entry=entry)
-  let changed = tx.execute(
-    "UPDATE merge_queue_entry SET active = 0 WHERE id = ? AND active = 1",
-    params=[entry],
-  )
+  let changed = @store.deactivate(tx, entry)
   if changed == 1 {
-    ignore(
-      tx.execute(
-        "UPDATE merge_job SET status = 'failed', result_sha = NULL, last_error = ?, updated_at = datetime('now') WHERE merge_request_id = ?",
-        params=[reason, mr.id],
-      ),
-    )
-    ignore(
-      tx.execute(
-        "UPDATE merge_request SET comparison_poll_after = 0, checks_poll_after = 0 WHERE id = ?",
-        params=[mr.id],
-      ),
-    )
+    ignore(@store.fail_queued_job(tx, reason, mr.id))
+    ignore(@store.poll_merge(tx, mr.id))
     merge_activity(
       tx,
       mr,
@@ -237,11 +113,7 @@ pub async fn dequeue_merge(
   // Resolve an interrupted batch before acting on a stale browser/API entry.
   ignore(recover_queue_batch(pool, scope, git_dir, mr.target))
   let live = pool.with_client(client => {
-    client.query_opt(
-      "SELECT id FROM merge_queue_entry WHERE merge_request_id = ? AND id = ? AND active = 1",
-      params=[mr.id, entry],
-    )
-    is Some(_)
+    @store.active_entry(client, mr.id, entry) is Some(_)
   })
   guard live else {
     raise @domain.StaleVersion(
@@ -265,9 +137,6 @@ async fn queue_execution_approved(
   mr : MergeRequest,
   source : String,
 ) -> Bool {
-  reader.query_opt(
-    "SELECT a.user_id FROM merge_execution_approval a JOIN \"user\" u ON u.id = a.user_id LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = ? WHERE a.merge_request_id = ? AND a.generation = ? AND a.source_sha = ? AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin')) LIMIT 1",
-    params=[team, mr.id, mr.check_generation, source],
-  )
+  @store.approved_source(reader, team, mr.id, mr.check_generation, source)
   is Some(_)
 }

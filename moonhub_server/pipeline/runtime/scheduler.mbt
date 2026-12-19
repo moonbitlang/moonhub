@@ -17,96 +17,53 @@ async fn advance_run_jobs(
 ) -> Unit {
   // Claim reconciliation visits active runs too. Avoid decoding a potentially
   // 1-MiB snapshot when every job is already queued or executing.
-  if tx.query_opt(
-      "SELECT id FROM pipeline_job WHERE run_id=? AND status='waiting' LIMIT 1",
-      params=[run_id],
-    )
-    is None {
+  if !@queries.has_waiting_job(tx, run_id) {
     return
   }
-  if tx.query_opt(
-      "SELECT run_id FROM pipeline_run_schedule WHERE run_id=? AND admitted=0",
-      params=[run_id],
-    )
-    is Some(_) {
+  if @queries.waiting_for_admission(tx, run_id) {
     return
   }
-  let run = Run::from_row(
-    tx.query_one("SELECT * FROM pipeline_current_run WHERE id=?", params=[
-      run_id,
-    ]),
-  )
+  let run = @queries.current_run(tx, run_id)
+
   // Expanded workflows are bounded to 256 jobs. A fixed point keeps
   // deeper branches from remaining waiting after an upstream failure.
   for _ in 0..<512 {
     let mut changed = false
-    let waiting = tx.query_all(
-      "SELECT id, job_key FROM pipeline_job WHERE run_id = ? AND status = 'waiting' ORDER BY ordinal",
-      params=[run_id],
-    )
+    let waiting = @queries.waiting_jobs(tx, run_id)
+
     for row in waiting {
-      let job_id : JobId = row.get_name("id")
-      let job_key : String = row.get_name("job_key")
+      let job_id : JobId = row.id
+      let job_key : String = row.job_key
       // Reserving a slot for an earlier job can cancel this job in the same pass.
-      guard tx.query_opt(
-          "SELECT id FROM pipeline_job WHERE id=? AND status='waiting'",
-          params=[job_id],
-        )
-        is Some(_) else {
-        continue
-      }
+      guard @queries.still_waiting(tx, job_id) else { continue }
       let (job, expanded) = saved_job(tx, run, job_id, job_key)
-      let needs = tx.query_all(
-        "SELECT j.status, j.conclusion FROM pipeline_job_need n JOIN pipeline_job j ON j.run_id = n.run_id AND j.job_key = n.needs_job_key WHERE n.run_id = ? AND n.job_key = ?",
-        params=[run_id, job_key],
-      )
-      if !needs.all(need => (need.get_name("status") : String) == "completed") {
+      let needs = @queries.dependency_statuses(tx, run_id, job_key)
+
+      if !needs.all(need => need is Completed) {
         continue
       }
-      if job.reusable_call is Some(_) &&
-        tx.query_opt(
-          "SELECT job_id FROM pipeline_call_expansion WHERE job_id=?",
-          params=[job_id],
-        )
-        is Some(_) {
+      if job.reusable_call is Some(_) && @queries.call_expanded(tx, job_id) {
         complete_call_barrier(tx, run, job_id, job)
         changed = true
         continue
       }
-      if job.dynamic_matrix is Some(_) &&
-        tx.query_opt(
-          "SELECT job_id FROM pipeline_matrix_expansion WHERE job_id=?",
-          params=[job_id],
-        )
-        is Some(_) {
+      if job.dynamic_matrix is Some(_) && @queries.matrix_expanded(tx, job_id) {
         complete_matrix_barrier(tx, run, job_id, job_key)
         changed = true
         continue
       }
       // A reusable call exposes its aggregate result to the caller. Its
       // internal barrier edges do not become caller-visible dependencies.
-      let ancestors = tx.query_all(
-        "WITH RECURSIVE ancestors(job_key) AS (SELECT needs_job_key FROM pipeline_job_need WHERE run_id=? AND job_key=? UNION SELECT n.needs_job_key FROM pipeline_job_need n JOIN ancestors a ON a.job_key=n.job_key WHERE n.run_id=? AND substr(n.needs_job_key,1,length(n.job_key)+1) <> n.job_key || '/') SELECT j.conclusion FROM ancestors a JOIN pipeline_job j ON j.run_id=? AND j.job_key=a.job_key WHERE substr(j.job_key,1,length(?))=?",
-        params=[
-          run_id,
-          job_key,
-          run_id,
-          run_id,
-          job.context_prefix,
-          job.context_prefix,
-        ],
+      let ancestors = @queries.ancestor_conclusions(
+        tx,
+        run_id,
+        job_key,
+        job.context_prefix,
       )
-      let success = ancestors.all(row => {
-        (row.get_name("conclusion") : String?) == Some("success")
-      })
-      let failure = ancestors.any(row => {
-        ["failure", "timed_out", "lost"].contains(
-          (row.get_name("conclusion") : String?).unwrap_or(""),
-        )
-      })
-      let cancelled = ancestors.any(row => {
-        (row.get_name("conclusion") : String?) == Some("cancelled")
-      })
+
+      let success = ancestors.all(row => row is Some(Success))
+      let failure = ancestors.any(row => row is Some(Failure | TimedOut | Lost))
+      let cancelled = ancestors.any(row => row is Some(Cancelled))
       let github = run_job_github(tx, run)
       let context = job_needs_context(tx, run_id, job)
       let allowed = Some(
@@ -179,11 +136,7 @@ async fn advance_run_jobs(
             )
           }
           if job.concurrency is Some(concurrency) &&
-            tx.query_opt(
-              "SELECT id FROM pipeline_concurrency_slot WHERE job_id=?",
-              params=[job_id],
-            )
-            is None {
+            !@queries.has_slot(tx, job_id) {
             let inputs = if job.reusable_call is Some(call) &&
               call.definition.concurrency is Some(_) {
               resolve_call_inputs(tx, run_id, job, context)
@@ -213,21 +166,11 @@ async fn advance_run_jobs(
             )
           }
           if job.reusable_call is Some(_) {
-            if tx.query_opt(
-                "SELECT id FROM pipeline_concurrency_slot WHERE job_id=? AND admitted=0",
-                params=[job_id],
-              )
-              is Some(_) {
+            if @queries.waiting_for_slot(tx, job_id) {
               continue
             }
             // Overflow or another holder may have cancelled this caller.
-            if (
-                tx
-                .query_one("SELECT status FROM pipeline_job WHERE id=?", params=[
-                  job_id,
-                ])
-                .get_name("status") : String) !=
-              "waiting" {
+            if @queries.scheduling_status(tx, job_id) != Waiting {
               changed = true
               continue
             }
@@ -235,21 +178,11 @@ async fn advance_run_jobs(
             changed = true
             continue
           }
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_job SET allow_failure=? WHERE id=? AND status='waiting'",
-              params=[policy is True, job_id],
-            ),
-          )
+          ignore(@queries.set_allow_failure(tx, policy is True, job_id))
           allowed
         } catch {
           @workflow.InvalidWorkflow(message) | @domain.BadRequest(message~) => {
-            ignore(
-              tx.execute(
-                "UPDATE pipeline_job SET scheduling_error=? WHERE id=?",
-                params=[message, job_id],
-              ),
-            )
+            ignore(@queries.record_scheduling_error(tx, message, job_id))
             None
           }
           err => raise err
@@ -259,19 +192,7 @@ async fn advance_run_jobs(
       }
       // Invalid data-dependent expressions fail this job, never roll back the
       // producer completion or wedge every claim/lease reconciliation.
-      ignore(
-        tx.execute(
-          match allowed {
-            Some(true) =>
-              "UPDATE pipeline_job SET status='queued' WHERE id=? AND status='waiting'"
-            Some(false) =>
-              "UPDATE pipeline_job SET status='completed',conclusion='skipped' WHERE id=? AND status='waiting'"
-            None =>
-              "UPDATE pipeline_job SET status='completed',conclusion='failure' WHERE id=? AND status='waiting'"
-          },
-          params=[job_id],
-        ),
-      )
+      ignore(@queries.resolve_waiting_job(tx, job_id, allowed))
       changed = true
     }
     if !changed {
@@ -285,59 +206,46 @@ async fn advance_run_jobs(
 async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
   // Freeze the upper bound so continuous arrivals cannot extend a pass.
   // Claims, controllers and the lease worker commit progress with the page.
-  let cursor = tx.query_one(
-    "SELECT after_id,upper_id FROM pipeline_reconciliation WHERE singleton=1 FOR UPDATE",
-  )
-  let after : Int64 = cursor.get_name("after_id")
+  let cursor = @queries.reconciliation_cursor(tx)
+
+  let after : Int64 = cursor.after_id
   let upper : Int64 = if after == 0L {
-    tx
-    .query_one(
-      "SELECT COALESCE(MAX(id),0) AS last_id FROM pipeline_current_run WHERE status IN ('queued','running')",
-    )
-    .get_name("last_id")
+    @queries.last_active_run(tx)
   } else {
-    cursor.get_name("upper_id")
+    cursor.upper_id
   }
-  let runs = tx.query_all(
-    "SELECT id FROM pipeline_current_run WHERE status IN ('queued', 'running') AND id>? AND id<=? ORDER BY id LIMIT 100",
-    params=[after, upper],
-  )
+  let runs = @queries.active_runs(tx, after, upper)
+
   let last : Int64 = if runs.is_empty() {
     0L
   } else {
-    runs[runs.length() - 1].get_name("id")
+    runs[runs.length() - 1].0
   }
   let done = runs.length() < 100 || last == upper
   if after != 0L || !done {
     ignore(
-      tx.execute(
-        "UPDATE pipeline_reconciliation SET after_id=?,upper_id=? WHERE singleton=1",
-        params=[if done { 0L } else { last }, if done { 0L } else { upper }],
+      @queries.advance_cursor(
+        tx,
+        if done {
+          0L
+        } else {
+          last
+        },
+        if done {
+          0L
+        } else {
+          upper
+        },
       ),
     )
   }
   guard !runs.is_empty() else { return }
   // Recheck queued approvals before they can consume a provider or a group slot.
-  ignore(
-    tx.execute(
-      "DELETE FROM pipeline_concurrency_slot WHERE job_id IN (SELECT j.id FROM pipeline_job j JOIN pipeline_job_deployment d ON d.job_id=j.id WHERE j.run_id>? AND j.run_id<=? AND j.status='queued' AND NOT EXISTS (SELECT 1 FROM pipeline_deployment_admission a WHERE a.job_id=j.id))",
-      params=[after, last],
-    ),
-  )
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_job SET status='waiting' WHERE run_id>? AND run_id<=? AND status='queued' AND EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=pipeline_job.id) AND NOT EXISTS (SELECT 1 FROM pipeline_deployment_admission a WHERE a.job_id=pipeline_job.id)",
-      params=[after, last],
-    ),
-  )
-  ignore(
-    tx.execute(
-      "\{admit_concurrency} AND pending.run_id>? AND pending.run_id<=?",
-      params=[after, last],
-    ),
-  )
+  ignore(@queries.release_stale_deployment_slots(tx, after, last))
+  ignore(@queries.recheck_queued_deployments(tx, after, last))
+  ignore(@queries.admit_runs(tx, after, last))
   for row in runs {
-    let run_id : RunId = row.get_name("id")
+    let run_id = row
     advance_run_jobs(tx, run_id, now)
     finalize_run(tx, run_id, now)
   }
@@ -351,25 +259,11 @@ async fn cancel_matrix_siblings(
   now : Int64,
 ) -> Unit {
   guard ["failure", "timed_out", "lost"].contains(conclusion) else { return }
-  let job = tx.query_one(
-    "SELECT run_id,matrix_group,matrix_fail_fast FROM pipeline_job WHERE id=?",
-    params=[job_id],
-  )
-  let group : String = job.get_name("matrix_group")
-  guard !group.is_empty() && (job.get_name("matrix_fail_fast") : Bool) else {
-    return
-  }
-  let run : Int64 = job.get_name("run_id")
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_job SET status='completed',conclusion='cancelled' WHERE run_id=? AND matrix_group=? AND status IN ('waiting','queued')",
-      params=[run, group],
-    ),
-  )
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status <> 'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND matrix_group=? AND id <> ?)",
-      params=[now, run, group, job_id],
-    ),
-  )
+  let job = @queries.matrix_group(tx, job_id)
+
+  let group : String = job.matrix_group
+  guard !group.is_empty() && (job.matrix_fail_fast : Bool) else { return }
+  let run = job.run_id
+  ignore(@queries.cancel_matrix_waiters(tx, run, group))
+  ignore(@queries.fence_matrix_attempts(tx, now, run, group, job_id))
 }

@@ -11,12 +11,8 @@ async fn runner_group_labels(
     return job.runs_on
   }
   let labels = job.runs_on.copy()
-  for
-    row in tx.query_all(
-      "SELECT label FROM pipeline_provider_label WHERE provider_id=? AND label IN ('linux','windows','macos')",
-      params=[provider],
-    ) {
-    labels.push(row.get_name("label"))
+  for row in @queries.group_labels(tx, provider) {
+    labels.push(row.label)
   }
   labels
 }
@@ -36,27 +32,19 @@ pub async fn Coordinator::runner_groups(
 ) -> Array[RunnerGroup] {
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
-    let rows = client.query_all(
-      "SELECT id,name,revision FROM pipeline_runner_group ORDER BY name",
-    )
+    let rows = @queries.runner_groups(client)
     [
       for row in rows => {
-        let id : Int64 = row.get_name("id")
+        let id : Int64 = row.id
         {
-          name: row.get_name("name"),
-          revision: row.get_name("revision"),
-          providers: client
-          .query_all(
-            "SELECT provider_id FROM pipeline_runner_group_provider WHERE group_id=? ORDER BY provider_id",
-            params=[id],
-          )
-          .map(entry => entry.get_name("provider_id")),
-          repositories: client
-          .query_all(
-            "SELECT t.name_key || '/' || r.name AS name FROM pipeline_runner_group_repository g JOIN repository r ON r.id=g.repository_id JOIN team t ON t.id=r.team_id WHERE g.group_id=? ORDER BY name",
-            params=[id],
-          )
-          .map(grant_ => grant_.get_name("name")),
+          name: row.name,
+          revision: row.revision,
+          providers: @queries.group_providers(client, id).map(entry => {
+            entry.provider_id
+          }),
+          repositories: @queries.group_repositories(client, id).map(grant_ => {
+            grant_.name
+          }),
         }
       }
     ]
@@ -95,93 +83,47 @@ pub async fn Coordinator::save_runner_group(
   ]
   self.pool.with_client(client => {
     client.with_transaction(tx => {
-      let previous = tx.query_opt(
-        "SELECT id,revision FROM pipeline_runner_group WHERE name=?",
-        params=[name],
-      )
+      let previous = @queries.group_named(tx, name)
       let id : Int64 = match previous {
         Some(row) => {
-          guard (row.get_name("revision") : Int64) == revision else {
+          guard (row.revision : Int64) == revision else {
             raise Conflict("Runner group changed. Reload before saving.")
           }
-          row.get_name("id")
+          row.id
         }
         None => {
           guard revision == 0L else {
             raise Conflict("Runner group changed. Reload before saving.")
           }
-          guard (
-              tx
-              .query_one("SELECT COUNT(*) AS count FROM pipeline_runner_group")
-              .get_name("count") : Int64) <
-            100L else {
+          guard (@queries.group_count(tx) : Int64) < 100L else {
             raise @domain.BadRequest(
               message="At most 100 runner groups are supported.",
             )
           }
-          tx
-          .query_one(
-            "INSERT INTO pipeline_runner_group(name) VALUES(?) RETURNING id",
-            params=[name],
-          )
-          .get_name("id")
+          @queries.insert_group(tx, name)
         }
       }
       for provider in providers {
-        guard tx.query_opt(
-            "SELECT id FROM pipeline_provider WHERE id=? AND revoked=0",
-            params=[provider],
-          )
-          is Some(_) else {
+        guard @queries.available_provider(tx, provider) is Some(_) else {
           raise @domain.BadRequest(
             message="Select active registered providers.",
           )
         }
       }
-      ignore(
-        tx.execute(
-          "DELETE FROM pipeline_runner_group_provider WHERE group_id=?",
-          params=[id],
-        ),
-      )
-      ignore(
-        tx.execute(
-          "DELETE FROM pipeline_runner_group_repository WHERE group_id=?",
-          params=[id],
-        ),
-      )
+      ignore(@queries.clear_group_providers(tx, id))
+      ignore(@queries.clear_group_repositories(tx, id))
       for provider in providers {
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_runner_group_provider(group_id,provider_id) VALUES(?,?) ON CONFLICT DO NOTHING",
-            params=[id, provider],
-          ),
-        )
+        ignore(@queries.add_group_provider(tx, id, provider))
       }
       for repo in repo_ids {
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_runner_group_repository(group_id,repository_id) VALUES(?,?) ON CONFLICT DO NOTHING",
-            params=[id, repo],
-          ),
-        )
+        ignore(@queries.add_group_repository(tx, id, repo))
       }
       if previous is Some(_) {
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_runner_group SET revision=revision+1 WHERE id=?",
-            params=[id],
-          ),
-        )
+        ignore(@queries.advance_group(tx, id))
       }
       // Credentials become unusable immediately. Existing execution retains its
       // worker slot until the established cancellation/fencing path finishes.
-      ignore(
-        tx.execute(
-          "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_runner_group WHERE group_name=?) AND NOT EXISTS (SELECT 1 FROM pipeline_provider_job_group allowed WHERE allowed.job_id=pipeline_job_attempt.job_id AND allowed.provider_id=pipeline_job_attempt.provider_id)",
-          params=[(self.clock)(), name],
-        ),
-      )
+      ignore(@queries.cancel_group_attempts(tx, (self.clock)(), name))
     })
   })
 }

@@ -31,15 +31,10 @@ pub async fn dispatch_repository_event(
   @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
     ignore(@runtime.require_run_author(pool, actor, repo))
     let existing = pool.with_client(c => {
-      c.query_opt(
-        "SELECT id,payload_json FROM pipeline_workflow_event WHERE repository_id=? AND source_key=?",
-        params=[scope.id, key],
-      )
+      @queries.existing_event(c, scope.id, key)
     })
     if existing is Some(existing) {
-      let saved : @runtime.DispatchEvent = @json.from_json(
-        @json.parse((existing.get_name("payload_json") : String)),
-      ) catch {
+      let saved = existing.dispatch() catch {
         _ =>
           raise @runtime.Conflict(
             "dispatch request ID already has another payload",
@@ -50,14 +45,10 @@ pub async fn dispatch_repository_event(
           "dispatch request ID already has another payload",
         )
       }
-      return existing.get_name("id")
+      return existing.id
     }
     let branch : String = pool.with_client(c => {
-      c
-      .query_one("SELECT default_branch FROM repository WHERE id=?", params=[
-        scope.id,
-      ])
-      .get_name("default_branch")
+      @queries.default_branch(c, scope.id)
     })
     let sha = @gitops.branch_sha(dir, branch)
     let pin = "refs/moonhub/dispatch/" + @identity.hash_token(key)
@@ -73,19 +64,14 @@ pub async fn dispatch_repository_event(
       }
     })
     ignore(@runtime.require_run_author(pool, actor, repo))
-    let event = ToJson::to_json(@runtime.DispatchEvent::{
+    let event = @runtime.DispatchEvent::{
       action: event_type,
       client_payload: payload,
       repository: { full_name: repo.owner + "/" + repo.name, },
       reference: "refs/heads/" + branch,
-    })
+    }
     let id : Int64 = pool.with_client(c => {
-      c
-      .query_one(
-        "INSERT INTO pipeline_workflow_event(repository_id,actor_id,source_key,event_name,branch,commit_sha,payload_json) VALUES(?,?,?,'repository_dispatch',?,?,?) RETURNING id",
-        params=[scope.id, actor.id, key, branch, sha, event.stringify()],
-      )
-      .get_name("id")
+      @queries.insert_event(c, scope.id, actor.id, key, branch, sha, event)
     })
     committed = true
     id
@@ -97,46 +83,28 @@ pub async fn run_next_workflow_event(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let selected = pool.with_client(c => {
-    c.query_opt(
-      "SELECT e.*,t.name_key AS owner,r.name AS repo,u.name_key AS actor FROM pipeline_workflow_event e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=e.actor_id WHERE e.state='pending' AND e.retry_after<=CAST(strftime('%s','now') AS BIGINT) ORDER BY e.id LIMIT 1",
-    )
-  })
+  let selected = pool.with_client(c => @queries.next_event(c))
   guard selected is Some(selected) else { return false }
-  let id : Int64 = selected.get_name("id")
-  let repo : @domain.RepoId = {
-    owner: selected.get_name("owner"),
-    name: selected.get_name("repo"),
-  }
+  let id : Int64 = selected.id
+  let repo : @domain.RepoId = { owner: selected.owner, name: selected.repo, }
   errdefer @async.protect_from_cancel(() => {
-    pool.with_client(c => {
-      ignore(
-        c.execute(
-          "UPDATE pipeline_workflow_event SET retry_after=CAST(strftime('%s','now') AS BIGINT)+30,last_error='Event processing interrupted; retrying.' WHERE id=? AND state='pending'",
-          params=[id],
-        ),
-      )
-    }) catch {
+    pool.with_client(c => ignore(@queries.defer_event(c, id))) catch {
       _ => ()
     }
   })
   let mut diagnostic = ""
   try {
-    let actor = @identity.active_user_by_name(pool, selected.get_name("actor"))
+    let actor = @identity.active_user_by_name(pool, selected.actor)
     let scope = @runtime.require_run_author(pool, actor, repo)
     @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
-      let row = pool.with_client(c => {
-        c.query_one("SELECT * FROM pipeline_workflow_event WHERE id=?", params=[
-          id,
-        ])
-      })
-      if (row.get_name("state") : String) != "pending" {
+      let row = pool.with_client(c => @queries.load_event(c, id))
+      if (row.state : String) != "pending" {
         return
       }
-      let branch : String = row.get_name("branch")
-      let name : String = row.get_name("event_name")
+      let branch : String = row.branch
+
       let pin = "refs/moonhub/workflow-events/" + id.to_string()
-      let sha = match (row.get_name("commit_sha") : String?) {
+      let sha = match (row.commit_sha : String?) {
         Some(sha) => sha
         None => {
           guard !branch.is_empty() && branch != "HEAD" else {
@@ -158,22 +126,15 @@ pub async fn run_next_workflow_event(
         raise @domain.BadRequest(message="invalid workflow event commit")
       }
       ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", pin, sha]))
-      pool.with_client(c => {
-        ignore(
-          c.execute(
-            "UPDATE pipeline_workflow_event SET commit_sha=? WHERE id=? AND commit_sha IS NULL",
-            params=[sha, id],
-          ),
-        )
-      })
-      let payload = @json.parse((row.get_name("payload_json") : String))
+      pool.with_client(c => ignore(@queries.pin_event(c, sha, id)))
       let event_id = @runtime.WorkflowEventId::new(id)
-      let run_trigger : @runtime.RunTrigger = match name {
-        "workflow_run" => WorkflowCompleted(event_id, @json.from_json(payload))
-        "pull_request" => PullRequest(event_id, @json.from_json(payload))
-        "repository_dispatch" =>
-          RepositoryDispatch(event_id, @json.from_json(payload))
-        _ => raise @domain.BadRequest(message="unknown workflow event")
+      guard row.payload() is Some(payload) else {
+        raise @domain.BadRequest(message="unknown workflow event")
+      }
+      let run_trigger : @runtime.RunTrigger = match payload {
+        Completed(value) => WorkflowCompleted(event_id, value)
+        Pull(value) => PullRequest(event_id, value)
+        Dispatch(value) => RepositoryDispatch(event_id, value)
       }
       let context = run_trigger.context(repo.path(), sha)
       let output = @gitops.merge_git(dir, ["ls-tree", sha, ".github/workflows/"])
@@ -190,13 +151,7 @@ pub async fn run_next_workflow_event(
       let mut changes : Array[String]? = None
       let mut changes_loaded = false
       for path in paths {
-        if pool.with_client(c => {
-            c.query_opt(
-              "SELECT id FROM pipeline_run WHERE workflow_event_id=? AND workflow_path=?",
-              params=[id, path],
-            )
-          })
-          is Some(_) {
+        if pool.with_client(c => @queries.event_run(c, id, path)) is Some(_) {
           continue
         }
         try {
@@ -307,13 +262,6 @@ pub async fn run_next_workflow_event(
     | @domain.Unauthorized(message~) => diagnostic = message
     err => raise err
   }
-  pool.with_client(c => {
-    ignore(
-      c.execute(
-        "UPDATE pipeline_workflow_event SET state='processed',last_error=? WHERE id=?",
-        params=[diagnostic, id],
-      ),
-    )
-  })
+  pool.with_client(c => ignore(@queries.finish_event(c, diagnostic, id)))
   true
 }

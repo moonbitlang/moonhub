@@ -32,14 +32,12 @@ async test "display loader uses four data queries for one and 256 jobs" {
       let calls = Ref(0)
       let (_, jobs, steps, edges) = pool.with_client(client => {
         client.with_read_snapshot(snapshot => {
-          load_display_rows(
-            (sql, params) => {
-              calls.val += 1
-              snapshot.query_all(sql, params~)
-            },
+          @queries.load_display_rows(
+            snapshot,
             run.repository_id,
             run.number,
-          )
+            calls~,
+          ).unwrap()
         })
       })
       assert_eq(calls.val, 4)
@@ -78,7 +76,7 @@ async test "snapshot creation records immediate completion and concurrency cance
           }),
           now=1234L,
         )
-        assert_true(run.state is Completed)
+        assert_true(run.state is Completed(_))
         assert_eq(
           (
             tx

@@ -1,8 +1,9 @@
 import {
+  "hackwaly/moonhub_server/database/collaboration" @store,
+  "hackwaly/moonhub_server/database/repository" @repo_db,
   "hackwaly/moonhub_shared_types/ids",
   "hackwaly/moonhub_shared_types" @core,
   "moonbitlang/async",
-  "moonbitlang/core/json",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/attachments",
   "hackwaly/moonhub_domain" @domain,

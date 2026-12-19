@@ -13,13 +13,7 @@ priv struct ArtifactClaims {
 }
 
 ///|
-priv struct ArtifactAccess {
-  runtime_hash : String
-  attempt_id : @runtime.AttemptId
-  run_id : @runtime.RunId
-  repository_id : @domain.RepositoryId
-  origin : String
-}
+type ArtifactAccess = @runtime_db.ArtifactAccess
 
 ///|
 fn base64url(bytes : Bytes) -> String {
@@ -82,26 +76,16 @@ pub async fn Service::artifact_runtime(
       let hash = @identity.hash_token(credential)
       // This opaque JWT-shaped credential is validated by its complete hash, not
       // by trusting caller-supplied claims. Never reuse the runner lease token.
-      ignore(
-        tx.execute(
-          "DELETE FROM pipeline_artifact_runtime WHERE attempt_id=? AND expires_ms<=?",
-          params=[id, now],
-        ),
-      )
-      guard tx
-        .query_all(
-          "SELECT token_hash FROM pipeline_artifact_runtime WHERE attempt_id=?",
-          params=[id],
-        )
-        .length() <
-        128 else {
+      guard @queries.remaining_grants(tx, id, now) < 128 else {
         raise @domain.BadRequest(message="too many artifact runtime grants")
       }
-      ignore(
-        tx.execute(
-          "INSERT INTO pipeline_artifact_runtime(token_hash,attempt_id,execution_id,origin,expires_ms) VALUES(?,?,?,?,?)",
-          params=[hash, id, request.execution_id, request.origin, expires],
-        ),
+      @queries.grant_runtime(
+        tx,
+        hash,
+        id,
+        request.execution_id,
+        request.origin,
+        expires,
       )
       {
         token: credential,
@@ -113,33 +97,6 @@ pub async fn Service::artifact_runtime(
 }
 
 ///|
-async fn artifact_access(
-  tx : @database.DbReadSnapshot,
-  hash : String,
-  now : Int64,
-) -> ArtifactAccess {
-  let grant = tx.query_opt(
-    (
-      $|SELECT runtime.attempt_id, runtime.origin, live.run_id, live.repository_id
-      $|FROM pipeline_artifact_runtime runtime JOIN (\{@runtime.running_attempt_sql}) live
-      $| ON live.id=runtime.attempt_id AND live.execution_id=runtime.execution_id
-      $|WHERE runtime.token_hash=?2 AND runtime.expires_ms>?1 AND live.authorized
-    ),
-    params=[now, hash],
-  )
-  guard grant is Some(grant) else {
-    raise @domain.Unauthorized(message="invalid artifact runtime")
-  }
-  {
-    runtime_hash: hash,
-    attempt_id: grant.get_name("attempt_id"),
-    run_id: grant.get_name("run_id"),
-    repository_id: grant.get_name("repository_id"),
-    origin: grant.get_name("origin"),
-  }
-}
-
-///|
 async fn artifact_capability(
   tx : @database.DbTransaction,
   access : ArtifactAccess,
@@ -147,32 +104,31 @@ async fn artifact_capability(
   operation : String,
   now : Int64,
 ) -> String {
-  ignore(
-    tx.execute("DELETE FROM pipeline_artifact_capability WHERE expires_ms<=?", params=[
-      now,
-    ]),
-  )
-  let count : Int64 = tx
-    .query_one(
-      "SELECT COUNT(*) AS count FROM pipeline_artifact_capability c JOIN pipeline_artifact_runtime r ON r.token_hash=c.runtime_hash WHERE r.attempt_id=?",
-      params=[access.attempt_id],
-    )
-    .get_name("count")
+  let count = @queries.active_capability_count(tx, access.attempt_id, now)
   guard count < 4096L else {
     raise @domain.BadRequest(message="too many artifact capabilities")
   }
   let key = @identity.random_hex(32)
-  ignore(
-    tx.execute(
-      "INSERT INTO pipeline_artifact_capability(token_hash,runtime_hash,artifact_id,operation,expires_ms) VALUES(?,?,?,?,?)",
-      params=[
-        @identity.hash_token(key),
-        access.runtime_hash,
-        artifact_id,
-        operation,
-        now + 600000L,
-      ],
-    ),
+  @queries.grant_capability(
+    tx,
+    @identity.hash_token(key),
+    access.runtime_hash,
+    artifact_id,
+    operation,
+    now,
   )
   access.origin + "/-/artifact-blobs/" + artifact_id.to_string() + "?sig=" + key
+}
+
+///|
+async fn require_artifact_access(
+  reader : @database.DbReadSnapshot,
+  token : String,
+  now : Int64,
+) -> ArtifactAccess {
+  guard @runtime_db.artifact_access(reader, @identity.hash_token(token), now)
+    is Some(access) else {
+    raise @domain.Unauthorized(message="invalid artifact runtime")
+  }
+  access
 }

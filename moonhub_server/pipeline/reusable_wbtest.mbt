@@ -209,8 +209,8 @@ async test "callee failure fails its caller aggregate and skips ordinary depende
     assert_true(jobs[0].conclusion is Some(Failure))
     assert_true(jobs[1].conclusion is Some(Skipped))
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-      is Some(Failure),
+      @runtime.get_run(pool, actor, protocol_repo, run.number).state
+      is Completed(Failure),
     )
   })
 }
@@ -327,8 +327,8 @@ async test "reusable concurrency holds cancellation until callee execution is fe
         ),
       )
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Cancelled),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Cancelled),
       )
       let next_child = c.runtime
         .claim(provider_secret, claim_request(id="3", secret="d".repeat(64)))
@@ -413,8 +413,8 @@ async test "dependency output inputs and dynamic callee matrices retain their lo
           @identity.active_user_by_name(pool, "alice"),
           protocol_repo,
           run.number,
-        ).conclusion
-        is Some(Success),
+        ).state
+        is Completed(Success),
       )
     },
     caller~,
@@ -507,8 +507,8 @@ async test "callee concurrency resolves typed callee inputs and run cancellation
         ),
       )
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Cancelled),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Cancelled),
       )
     },
     callee~,
@@ -536,8 +536,8 @@ async test "callee jobs cannot wait on their own reusable call concurrency group
         "job concurrency group conflicts with its reusable caller group",
       )
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Failure),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Failure),
       )
     },
     callee~,

@@ -1,0 +1,35 @@
+///|
+pub struct SshSettings {
+  ssh_public_host : String
+  ssh_public_port : Int64
+}
+
+///|
+pub async fn ssh_settings(client : @database.DbClient) -> SshSettings? {
+  client
+  .query_opt(
+    "SELECT ssh_public_host, ssh_public_port FROM site_settings WHERE id = 1",
+  )
+  .map(row => SshSettings::{
+    ssh_public_host: row.get_name("ssh_public_host"),
+    ssh_public_port: row.get_name("ssh_public_port"),
+  })
+}
+
+///|
+pub async fn set_ssh(
+  client : @database.DbClient,
+  host : String,
+  port : Int64,
+  actor_id : @domain.UserId,
+) -> Int32 {
+  client.execute(
+    (
+      #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port, updated_by_user_id)
+      #|VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+      #|  ssh_public_host = excluded.ssh_public_host, ssh_public_port = excluded.ssh_public_port,
+      #|  updated_by_user_id = excluded.updated_by_user_id, updated_at = datetime('now')
+    ),
+    params=[host, port, actor_id],
+  )
+}

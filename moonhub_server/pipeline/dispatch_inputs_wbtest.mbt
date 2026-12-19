@@ -96,8 +96,8 @@ async test "dispatch captures typed inputs for scheduler assignment and immutabl
       )
       ignore(complete_output_job(c, second, token, Map([])))
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Success),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Success),
       )
       let again = rerun_run(pool, root, actor, protocol_repo, run.number)
       assert_eq(

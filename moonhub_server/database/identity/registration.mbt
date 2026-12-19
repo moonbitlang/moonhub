@@ -1,0 +1,268 @@
+///|
+pub(all) struct RegistrationCode {
+  id : Int64
+  code : String
+  mnemonic : String
+  created_at : String
+  expires_at : String
+  status : String
+  redeemed_by : String?
+}
+
+///|
+let registration_code_rows : String =
+  #|SELECT c.id, c.code, c.mnemonic, c.created_at, c.expires_at, u.name_key,
+  #|  CASE WHEN c.redeemed_at IS NOT NULL THEN 'Used'
+  #|       WHEN c.revoked_at IS NOT NULL THEN 'Revoked'
+  #|       WHEN c.expires_at <= datetime('now') THEN 'Expired'
+  #|       ELSE 'Available' END AS status
+  #|FROM registration_code c LEFT JOIN "user" u ON u.id = c.redeemed_by_user_id
+
+///|
+fn registration_code_from_row(row : @database.DbRow) -> RegistrationCode raise {
+  {
+    id: row.get_name("id"),
+    code: row.get_name("code"),
+    mnemonic: row.get_name("mnemonic"),
+    created_at: row.get_name("created_at"),
+    expires_at: row.get_name("expires_at"),
+    status: row.get_name("status"),
+    redeemed_by: row.get_name("name_key"),
+  }
+}
+
+///|
+let filtered : String =
+  $|WITH codes AS (\{registration_code_rows}), filtered AS (
+  $|  SELECT * FROM codes WHERE (? = '' OR lower(status) = ?)
+  $|    AND (instr(lower(mnemonic), lower(?)) > 0 OR instr(lower(COALESCE(name_key, '')), lower(?)) > 0)
+  $|)
+
+///|
+pub async fn count_codes(
+  tx : @database.DbReadSnapshot,
+  status : String,
+  query : String,
+) -> Int64 {
+  let row = tx.query_one(filtered + " SELECT count(*) AS total FROM filtered", params=[
+    status, status, query, query,
+  ])
+  row.get_name("total")
+}
+
+///|
+pub async fn list_codes(
+  tx : @database.DbReadSnapshot,
+  status : String,
+  query : String,
+  page_size : Int64,
+  offset : Int64,
+) -> Array[RegistrationCode] {
+  tx
+  .query_all(
+    filtered + " SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?",
+    params=[status, status, query, query, page_size, offset],
+  )
+  .map(row => registration_code_from_row(row))
+}
+
+///|
+pub async fn find_code(
+  client : @database.DbClient,
+  id : Int64,
+) -> RegistrationCode? {
+  client
+  .query_opt(registration_code_rows + " WHERE c.id = ?", params=[id])
+  .map(row => registration_code_from_row(row))
+}
+
+///|
+pub async fn insert_code(
+  tx : @database.DbTransaction,
+  code : String,
+  mnemonic : String,
+  user_id : @domain.UserId,
+) -> Int32 {
+  tx.execute(
+    "INSERT INTO registration_code (code, mnemonic, created_by_user_id) VALUES (?, ?, ?)",
+    params=[code, mnemonic, user_id],
+  )
+}
+
+///|
+pub async fn set_mnemonic(
+  client : @database.DbClient,
+  mnemonic : String,
+  id : Int64,
+) -> Int32 {
+  client.execute("UPDATE registration_code SET mnemonic = ? WHERE id = ?", params=[
+    mnemonic, id,
+  ])
+}
+
+///|
+pub async fn revoke_code(client : @database.DbClient, id : Int64) -> Int32 {
+  client.execute(
+    "UPDATE registration_code SET revoked_at = datetime('now') WHERE id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')",
+    params=[id],
+  )
+}
+
+///|
+pub async fn redeem_code(
+  tx : @database.DbTransaction,
+  user_id : @domain.UserId,
+  code_id : Int64,
+) -> Int32 {
+  tx.execute(
+    (
+      #|UPDATE registration_code SET redeemed_by_user_id = ?, redeemed_at = datetime('now')
+      #|WHERE id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
+    ),
+    params=[user_id, code_id],
+  )
+}
+
+///|
+pub async fn available_code(
+  tx : @database.DbTransaction,
+  code : String,
+) -> Int64? {
+  tx
+  .query_opt(
+    (
+      #|SELECT id FROM registration_code
+      #|WHERE code = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
+    ),
+    params=[code],
+  )
+  .map(row => row.get_name("id"))
+}
+
+///|
+pub struct RecentRequests {
+  cooling_down : Bool
+  count : Int64
+}
+
+///|
+pub async fn recent_verifications(
+  tx : @database.DbTransaction,
+  code_id : Int64,
+) -> RecentRequests {
+  let row = tx.query_one(
+    (
+      #|SELECT COUNT(*) AS count,
+      #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
+      #|FROM registration_email_verification
+      #|WHERE registration_code_id = ? AND created_at > datetime('now', '-1 hour')
+    ),
+    params=[code_id],
+  )
+  { cooling_down: row.get_name("cooling_down"), count: row.get_name("count"), }
+}
+
+///|
+pub async fn insert_verification(
+  tx : @database.DbTransaction,
+  code_id : Int64,
+  browser_hash : String,
+  email : String,
+  token_hash : String,
+) -> Int64 {
+  let row = tx.query_one(
+    (
+      #|INSERT INTO registration_email_verification (registration_code_id, browser_hash, email, token_hash)
+      #|VALUES (?, ?, ?, ?) RETURNING id
+    ),
+    params=[code_id, browser_hash, email, token_hash],
+  )
+  row.get_name("id")
+}
+
+///|
+pub async fn registration_email(
+  client : @database.DbClient,
+  browser_hash : String,
+) -> String? {
+  client
+  .query_opt(
+    (
+      #|SELECT v.email FROM registration_email_verification v
+      #|JOIN registration_code c ON c.id = v.registration_code_id
+      #|WHERE v.browser_hash = ? AND v.expires_at > datetime('now')
+      #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
+      #|ORDER BY v.id DESC LIMIT 1
+    ),
+    params=[browser_hash],
+  )
+  .map(row => row.get_name("email"))
+}
+
+///|
+pub struct Verification {
+  token_hash : String
+  email : String
+  registration_code_id : Int64
+}
+
+///|
+pub async fn find_verification(
+  tx : @database.DbTransaction,
+  browser_hash : String,
+) -> Verification? {
+  tx
+  .query_opt(
+    (
+      #|SELECT v.email, v.registration_code_id, v.token_hash
+      #|FROM registration_email_verification v
+      #|JOIN registration_code c ON c.id = v.registration_code_id
+      #|WHERE v.browser_hash = ? AND v.expires_at > datetime('now')
+      #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
+      #|ORDER BY v.id DESC LIMIT 1
+    ),
+    params=[browser_hash],
+  )
+  .map(row => {
+    token_hash: row.get_name("token_hash"),
+    email: row.get_name("email"),
+    registration_code_id: row.get_name("registration_code_id"),
+  })
+}
+
+///|
+pub async fn username_reserved(
+  tx : @database.DbTransaction,
+  name_key : String,
+) -> Bool {
+  tx.query_opt(
+    (
+      #|SELECT 1 FROM team WHERE name_key = ?
+      #|UNION ALL
+      #|SELECT 1 FROM invitation WHERE name_key = ? AND invited_user_id IS NULL
+      #|  AND status = 'sent' AND expires_at > datetime('now')
+      #|LIMIT 1
+    ),
+    params=[name_key, name_key],
+  )
+  is Some(_)
+}
+
+///|
+pub async fn register_user(
+  tx : @database.DbTransaction,
+  name_key : String,
+  display_name : String,
+  email : String,
+  password_hash : String,
+) -> @domain.UserId? {
+  tx
+  .query_opt(
+    (
+      #|INSERT INTO "user" (name_key, display_name, email, password_hash)
+      #|VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id
+    ),
+    params=[name_key, display_name, email, password_hash],
+  )
+  .map(row => row.get_name("id"))
+}

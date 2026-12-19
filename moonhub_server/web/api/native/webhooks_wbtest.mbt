@@ -1,6 +1,6 @@
 ///|
 async test "webhook API enforces manager permissions and never returns secrets" {
-  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
       pool, actor, "Webhook API", "write", 1,
@@ -37,7 +37,7 @@ async test "webhook API enforces manager permissions and never returns secrets" 
         {
           "url": "https://example.com/hook",
           "secret": "0123456789abcdef",
-          "events": ["push"],
+          "events": ["review", "push", "review"],
           "active": true,
         } : Json).stringify(),
       extra_headers={
@@ -49,6 +49,18 @@ async test "webhook API enforces manager permissions and never returns secrets" 
     let body = client.read_all().text()
     assert_false(body.contains("0123456789abcdef"))
     assert_true(body.contains("example.com"))
+    assert_true(
+      @web_testkit.api_request(port, hooks, read, None, prefix~).1
+      is { "items": [{ "events": ["push", "review"], .. }], .. },
+    )
+    let (edit, html) = @web_testkit.http_get_path_with_cookie(
+      port, "/alice/demo/settings/webhooks/1", alice,
+    )
+    assert_eq(edit.code, 200)
+    for kind in ["push", "review"] {
+      assert_true(html.contains("name=\"event_\{kind}\" value=\"1\" checked"))
+    }
+    assert_false(html.contains("name=\"event_issue\" value=\"1\" checked"))
     let deliveries = hooks + "/1/deliveries"
     for path in [hooks + "/1/ping", deliveries + "/1/redeliver"] {
       assert_eq(

@@ -90,19 +90,19 @@ pub async fn add_ssh_key(
   pool.with_client(client => {
     client.with_transaction(tx => {
       require_unused_public_key(tx, key)
-      let row = tx.query_opt(
-        (
-          #|INSERT INTO ssh_key (user_id, title, public_key, fingerprint)
-          #|VALUES (?, ?, ?, ?) ON CONFLICT (fingerprint) DO NOTHING RETURNING id
-        ),
-        params=[user.id, title, key.public_key, key.fingerprint],
-      )
-      guard row is Some(row) else {
+      guard @queries.insert_user_key(
+          tx,
+          user.id,
+          title,
+          key.public_key,
+          key.fingerprint,
+        )
+        is Some(result) else {
         raise @domain.BadRequest(
           message="this public key is already registered (possibly revoked)",
         )
       }
-      row.get_name("id")
+      result
     })
   })
 }
@@ -112,26 +112,11 @@ async fn ssh_key_user(
   pool : @database.Database,
   key_id : Int64,
 ) -> @domain.CurrentUser {
-  pool.with_client(client => {
-    let row = client.query_opt(
-      (
-        #|SELECT "user".id, "user".name_key, "user".display_name, "user".is_site_admin
-        #|FROM ssh_key JOIN "user" ON "user".id = ssh_key.user_id
-        #|WHERE ssh_key.id = ? AND ssh_key.revoked_at IS NULL AND "user".status = 'active'
-      ),
-      params=[key_id],
-    )
-    guard row is Some(row) else {
-      raise @domain.Unauthorized(message="SSH key is not authorized")
-    }
-    {
-      id: row.get_name("id"),
-      name_key: row.get_name("name_key"),
-      display_name: row.get_name("display_name"),
-      is_site_admin: row.get_name("is_site_admin"),
-      time_zone: None,
-    }
-  })
+  guard pool.with_client(client => @queries.active_key_user(client, key_id))
+    is Some(result) else {
+    raise @domain.Unauthorized(message="SSH key is not authorized")
+  }
+  result
 }
 
 ///|
@@ -140,33 +125,14 @@ pub async fn authorized_ssh_key(
   key : SshPublicKey,
 ) -> String? {
   pool.with_client(client => {
-    let row = client.query_opt(
-      (
-        #|SELECT ssh_key.id, ssh_key.public_key
-        #|FROM ssh_key JOIN "user" ON "user".id = ssh_key.user_id
-        #|WHERE ssh_key.public_key = ? AND ssh_key.revoked_at IS NULL
-        #|  AND "user".status = 'active'
-      ),
-      params=[key.public_key],
-    )
-    if row is Some(row) {
-      let id : Int64 = row.get_name("id")
-      let public_key : String = row.get_name("public_key")
+    let row = @queries.authorized_user_key(client, key.public_key)
+    if row is Some((id, public_key)) {
       return Some(
         "restrict,command=\"/usr/local/bin/moonhub ssh-serve \{id}\" \{public_key}",
       )
     }
-    let row = client.query_opt(
-      (
-        #|SELECT k.id, k.public_key FROM repository_deploy_key k
-        #|JOIN repository r ON r.id = k.repository_id
-        #|WHERE k.public_key = ? AND k.revoked_at IS NULL AND r.ready = 1
-      ),
-      params=[key.public_key],
-    )
-    guard row is Some(row) else { return None }
-    let id : Int64 = row.get_name("id")
-    let public_key : String = row.get_name("public_key")
+    let row = @queries.authorized_deploy_key(client, key.public_key)
+    guard row is Some((id, public_key)) else { return None }
     Some(
       "restrict,command=\"/usr/local/bin/moonhub ssh-serve deploy:\{id}\" \{public_key}",
     )
@@ -264,14 +230,11 @@ pub async fn serve_git_ssh(
   )
   @repository.require_current_scope(pool, scope)
   pool.with_client(client => {
-    let (table, key_id) = match credential {
-      UserKey(id) => ("ssh_key", id)
-      DeployKey(id) => ("repository_deploy_key", id)
+    let (deploy, key_id) = match credential {
+      UserKey(id) => (false, id)
+      DeployKey(id) => (true, id)
     }
-    let _ = client.execute(
-      "UPDATE \{table} SET last_used_at = datetime('now') WHERE id = ? AND revoked_at IS NULL",
-      params=[key_id],
-    )
+    @queries.record_usage(client, key_id, deploy)
   })
   @signal.set_global_cancellation_signals([SIGINT, SIGTERM, SIGHUP])
   let git = @env.get_env_var("MOONHUB_GIT").unwrap_or("git")

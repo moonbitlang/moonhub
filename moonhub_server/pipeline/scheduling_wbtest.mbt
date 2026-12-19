@@ -15,8 +15,8 @@ async test "workflow concurrency retains a holder replaces pending work and surv
         pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
       )
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, pending.number).conclusion
-        is Some(Cancelled),
+        @runtime.get_run(pool, actor, protocol_repo, pending.number).state
+        is Completed(Cancelled),
       )
       assert_true(
         c.runtime.claim(
@@ -39,8 +39,8 @@ async test "workflow concurrency retains a holder replaces pending work and surv
         .unwrap()
       assert_eq(next.run_id, latest.id.to_string())
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, first.number).conclusion
-        is Some(Success),
+        @runtime.get_run(pool, actor, protocol_repo, first.number).state
+        is Completed(Success),
       )
     },
     workflow=source,
@@ -241,8 +241,8 @@ async test "matrix fail fast cancels only siblings and failure does not turn int
           ignore(c.runtime.start(id, "c".repeat(64), 1))
           ignore(c.runtime.complete(id, "c".repeat(64), completion()))
           assert_true(
-            @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-            is Some(Failure),
+            @runtime.get_run(pool, actor, protocol_repo, run.number).state
+            is Completed(Failure),
           )
         }
       },
@@ -294,8 +294,8 @@ async test "matrix fail fast cancels a running sibling and does not strand group
       )
       let actor = @identity.active_user_by_name(pool, "alice")
       assert_true(
-        @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-        is Some(Failure),
+        @runtime.get_run(pool, actor, protocol_repo, run.number).state
+        is Completed(Failure),
       )
       assert_true(
         c.runtime.claim(
@@ -327,7 +327,7 @@ async test "PR concurrency ref separates different pull requests from the same s
       assert_true(run_next_merge_check(pool, root))
       let runs = @runtime.list_runs(pool, actor, protocol_repo)
       assert_eq(runs.length(), 2)
-      assert_true(runs.all(run => run.conclusion is None))
+      assert_true(runs.all(run => !(run.state is Completed(_))))
       pool.with_client(client => {
         let groups = client.query_all(
           "SELECT group_key,admitted FROM pipeline_run_schedule ORDER BY run_id",

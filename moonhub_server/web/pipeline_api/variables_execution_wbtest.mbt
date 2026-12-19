@@ -58,7 +58,7 @@ async test "real runner consumes captured vars in env conditions Action inputs p
             actor,
             repo,
             variable.name,
-            variable.version,
+            variable.version.0,
           )
         }
         let mut assignment = first
@@ -121,7 +121,7 @@ async test "real runner consumes captured vars in env conditions Action inputs p
           }
         }
         assert_true(
-          @runtime.list_runs(pool, actor, repo)[0].conclusion is Some(Success),
+          @runtime.list_runs(pool, actor, repo)[0].state is Completed(Success),
         )
       })
     },

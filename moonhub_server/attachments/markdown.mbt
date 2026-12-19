@@ -82,12 +82,7 @@ pub fn url(repo : @domain.RepoId, id : String) -> String {
 }
 
 ///|
-pub(all) enum ReferenceTarget {
-  MergeRequest(Int64)
-  Issue(Int64)
-  MergeComment(Int64)
-  IssueComment(Int64)
-}
+pub type ReferenceTarget = @queries.ReferenceTarget
 
 ///|
 // Content and reference claims commit together; deleted comments retain references.
@@ -98,34 +93,8 @@ pub async fn replace_references(
   target : ReferenceTarget,
   markdown : String,
 ) -> Unit {
-  let (column, owner_id, owner_scope) = match target {
-    MergeRequest(id) =>
-      (
-        "merge_request_id", id, "SELECT id FROM merge_request WHERE id = ? AND repository_id = ?",
-      )
-    Issue(id) =>
-      (
-        "issue_id", id, "SELECT id FROM issue WHERE id = ? AND repository_id = ?",
-      )
-    MergeComment(id) =>
-      (
-        "merge_activity_id", id, "SELECT a.id FROM merge_activity a JOIN merge_request m ON m.id = a.merge_request_id WHERE a.id = ? AND m.repository_id = ?",
-      )
-    IssueComment(id) =>
-      (
-        "issue_activity_id", id, "SELECT a.id FROM issue_activity a JOIN issue i ON i.id = a.issue_id WHERE a.id = ? AND i.repository_id = ?",
-      )
-  }
-  guard tx.query_opt(owner_scope, params=[owner_id, repository_id]) is Some(_) else {
+  guard @queries.reference_repository(tx, repository_id, target) is Some(repo) else {
     raise @domain.NotFound(message="attachment owner not found")
-  }
-  let repo_row = tx.query_one(
-    "SELECT t.name_key AS owner, r.name AS name FROM repository r JOIN team t ON t.id = r.team_id WHERE r.id = ?",
-    params=[repository_id],
-  )
-  let repo : @domain.RepoId = {
-    owner: repo_row.get_name("owner"),
-    name: repo_row.get_name("name"),
   }
   let ids : Array[String] = []
   for image in attachment_links(markdown) {
@@ -140,14 +109,10 @@ pub async fn replace_references(
       guard valid_id(id) else {
         raise @domain.BadRequest(message="invalid attachment URL")
       }
-      guard tx.query_opt(
-          "SELECT media_type FROM attachment a WHERE a.id = ? AND a.repository_id = ? AND a.ready = 1 AND (a.uploader_id = ? OR EXISTS (SELECT 1 FROM attachment_reference ar WHERE ar.attachment_id = a.id))",
-          params=[id, repository_id, uploader_id],
-        )
-        is Some(row) else {
+      guard @queries.available_media_type(tx, id, repository_id, uploader_id)
+        is Some(media_type) else {
         raise @domain.BadRequest(message="attachment is unavailable")
       }
-      let media_type : String = row.get_name("media_type")
       guard !image.image || media_type != "application/octet-stream" else {
         raise @domain.BadRequest(
           message="only supported images can be embedded; use a file link",
@@ -167,20 +132,5 @@ pub async fn replace_references(
       message="at most 8 managed attachments are allowed per body",
     )
   }
-  ignore(
-    tx.execute("DELETE FROM attachment_reference WHERE \{column} = ?", params=[
-      owner_id,
-    ]),
-  )
-  for id in ids {
-    ignore(
-      tx.execute(
-        "INSERT INTO attachment_reference(attachment_id, \{column}) VALUES (?, ?)",
-        params=[id, owner_id],
-      ),
-    )
-    ignore(
-      tx.execute("UPDATE attachment SET claimed = 1 WHERE id = ?", params=[id]),
-    )
-  }
+  @queries.replace_references(tx, target, ids)
 }

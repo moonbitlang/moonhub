@@ -69,7 +69,7 @@ async fn watch(
             Queued | Running =>
               if detail.deployments
                 .iter()
-                .any(deployment => deployment.state == "pending") {
+                .any(deployment => deployment.state is Pending) {
                 return (
                   result, false, "CI run is waiting for deployment approval.",
                 )

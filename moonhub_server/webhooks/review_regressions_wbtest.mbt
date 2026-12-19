@@ -101,7 +101,7 @@ async test "delivery records final success after actual informational HTTP respo
         0L,
         origin + "/hook",
         "0123456789abcdef",
-        ["push"],
+        [Push],
         true,
         policy,
       )
@@ -216,7 +216,7 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
         0L,
         origin + "/hook",
         "0123456789abcdef",
-        ["push"],
+        [Push],
         true,
         policy,
       )

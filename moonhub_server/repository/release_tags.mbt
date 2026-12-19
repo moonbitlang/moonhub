@@ -36,9 +36,6 @@ priv struct BranchName(String)
 priv struct TagName(String)
 
 ///|
-priv struct GitObjectId(String)
-
-///|
 priv enum GitRef {
   Branch(BranchName)
   Tag(TagName)
@@ -46,9 +43,9 @@ priv enum GitRef {
 
 ///|
 priv enum RefChange {
-  Create(GitObjectId)
-  Update(GitObjectId, GitObjectId)
-  Delete(GitObjectId)
+  Create(@v1.GitObjectId)
+  Update(@v1.GitObjectId, @v1.GitObjectId)
+  Delete(@v1.GitObjectId)
 }
 
 ///|
@@ -76,19 +73,17 @@ fn RefChange::object_ids(self : RefChange) -> (String, String) {
 
 ///|
 fn parse_ref_change(old : String, next : String) -> Result[RefChange?, Unit] {
-  guard @gitops.valid_commit_sha(old) &&
-    @gitops.valid_commit_sha(next) &&
-    old.length() == next.length() else {
-    return Err(())
-  }
-  if old == next {
+  guard old.length() == next.length() else { return Err(()) }
+  let before = @v1.GitObjectId::parse(old) catch { _ => return Err(()) }
+  let after = @v1.GitObjectId::parse(next) catch { _ => return Err(()) }
+  if before == after {
     Ok(None)
   } else if old.iter().all(ch => ch == '0') {
-    Ok(Some(Create(GitObjectId(next))))
+    Ok(Some(Create(after)))
   } else if next.iter().all(ch => ch == '0') {
-    Ok(Some(Delete(GitObjectId(old))))
+    Ok(Some(Delete(before)))
   } else {
-    Ok(Some(Update(GitObjectId(old), GitObjectId(next))))
+    Ok(Some(Update(before, after)))
   }
 }
 
@@ -126,11 +121,7 @@ async fn parse_ref_updates(
       continue
     }
     if phase is Prepared && old != next && reference is Tag(tag) {
-      guard tx.query_opt(
-          "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND draft=0 AND deleted=0",
-          params=[repository_id, tag.0],
-        )
-        is None else {
+      guard @repo_db.published_tag(tx, repository_id, tag.0) is None else {
         raise @domain.Forbidden(message="published release tags are immutable")
       }
     }

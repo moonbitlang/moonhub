@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/json",
+  "hackwaly/moonhub_server/repository/model" @release_model,
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+supported_targets = "native"

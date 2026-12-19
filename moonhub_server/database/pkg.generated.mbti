@@ -18,6 +18,8 @@ pub async fn[G] open_configured_database(@async.TaskGroup[G], connections? : Int
 
 pub async fn require_current_schema(Database) -> Unit
 
+pub fn startup_error_message(Error) -> String?
+
 // Errors
 
 // Types and methods
@@ -72,8 +74,31 @@ pub async fn DbTransaction::query_opt(Self, String, params? : Array[&DbParam]) -
 pub fn DbTransaction::reader(Self) -> DbReadSnapshot
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct DispatchEvent {
+  action : String
+  client_payload : Map[String, @json.Json]
+  repository : EventRepository
+  reference : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct EventRepository {
   full_name : String
+}
+
+#derive(@json.ToJson)
+pub(all) struct GroupRefs {
+  head_sha : String
+  head_ref : String
+  base_sha : String
+  base_ref : String
+}
+
+#derive(@json.ToJson)
+pub(all) struct GroupSender {
+  login : String
+  username : String
+  id : String
 }
 
 #derive(@json.FromJson)
@@ -121,6 +146,18 @@ pub(all) struct MergeEvent {
   sender : @v1.Nullable[WebhookSender]
   merge_request : MergeSnapshot
   activity : MergeActivity
+}
+
+#derive(@json.ToJson)
+pub(all) struct MergeGroupEvent {
+  action : String
+  reference : String
+  merge_group : GroupRefs
+  repository : WebhookRepository
+  sender : GroupSender
+  schema_version : Int32?
+  event : String?
+  occurred_at : String?
 }
 
 #derive(@json.FromJson)

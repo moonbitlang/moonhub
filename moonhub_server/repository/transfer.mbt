@@ -1,51 +1,37 @@
 ///|
-let managed_transfer_namespaces : String =
-  #|SELECT t.id,t.name_key FROM team t
-  #|JOIN "user" u ON u.id=? AND u.status='active'
-  #|LEFT JOIN team_member m ON m.team_id=t.id AND m.user_id=u.id
-  #|WHERE (u.is_site_admin=1 OR m.role IN ('owner','admin'))
-
-///|
 pub async fn repository_transfer_targets(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   source_team_id : Int64,
 ) -> Array[(Int64, String)] {
   pool.with_client(client => {
-    client
-    .query_all(
-      "\{managed_transfer_namespaces} AND t.id<>? ORDER BY t.name_key",
-      params=[actor.id, source_team_id],
-    )
-    .map(row => (row.get_name("id"), row.get_name("name_key")))
+    @repo_db.transfer_targets(client, actor.id, source_team_id).map(row => {
+      (row.id, row.name_key)
+    })
   })
 }
 
 ///|
 async fn require_transfer_namespace(
-  client : @database.DbClient,
+  client : @database.DbReadSnapshot,
   actor_id : @domain.UserId,
   team_id : Int64,
 ) -> String {
-  guard client.query_opt("\{managed_transfer_namespaces} AND t.id=?", params=[
-      actor_id, team_id,
-    ])
-    is Some(row) else {
+  guard @repo_db.transfer_name(client, actor_id, team_id) is Some(row) else {
     raise @domain.Forbidden(
       message="namespace owner or admin access is required on both sides of the transfer",
     )
   }
-  row.get_name("name_key")
+  row.name_key
 }
 
 ///|
-async fn require_transfer_idle(client : @database.DbClient, id : Int64) -> Unit {
+async fn require_transfer_idle(
+  client : @database.DbReadSnapshot,
+  id : Int64,
+) -> Unit {
   require_repository_idle(client, id)
-  guard client.query_opt(
-      "SELECT j.merge_request_id FROM merge_job j JOIN merge_request m ON m.id=j.merge_request_id WHERE m.repository_id=? AND j.status IN ('pending','running') LIMIT 1",
-      params=[id],
-    )
-    is None else {
+  guard @repo_db.active_merge(client, id) is None else {
     raise @domain.BadRequest(
       message="A merge is queued or running. Wait for it to finish, then retry.",
     )
@@ -123,7 +109,9 @@ pub async fn transfer_repository(
     raise @domain.BadRequest(message="Choose a different namespace")
   }
   let owner = pool.with_client(client => {
-    require_transfer_namespace(client, actor.id, target_team_id)
+    client.with_read_snapshot(reader => {
+      require_transfer_namespace(reader, actor.id, target_team_id)
+    })
   })
   let target = @domain.parse_transport_repo("\{owner}/\{repo.name}.git")
   let root = @domain.trim_trailing_slash(@fs.realpath(root))
@@ -160,32 +148,27 @@ pub async fn transfer_repository(
   @async.protect_from_cancel(() => {
     pool.with_client(client => {
       client.with_transaction(tx => {
-        require_current_scope(pool, scope)
-        ignore(repository_settings(pool, actor, repo))
-        guard require_transfer_namespace(client, actor.id, target_team_id) ==
+        require_current_scope_tx(tx, scope)
+        ignore(
+          authorized_settings(
+            @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+            repo,
+          ),
+        )
+        guard require_transfer_namespace(tx.reader(), actor.id, target_team_id) ==
           target.owner else {
           raise @domain.BadRequest(message="Destination namespace has changed")
         }
-        require_repository_name_available(client, target)
-        guard tx.query_opt(
-            "SELECT id FROM repository WHERE team_id=? AND name=?",
-            params=[target_team_id, target.name],
-          )
+        require_repository_name_available(tx.reader(), target)
+        guard @repo_db.transfer_conflict(tx, target_team_id, target.name)
           is None else {
           raise @domain.BadRequest(
             message="Destination repository name is already taken",
           )
         }
-        require_transfer_idle(client, id)
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_transfer(repository_id,target_team_id,name) VALUES(?,?,?)",
-            params=[id, target_team_id, repo.name],
-          ),
-        )
-        ignore(
-          tx.execute("UPDATE repository SET ready=0 WHERE id=?", params=[id]),
-        )
+        require_transfer_idle(tx.reader(), id)
+        ignore(@repo_db.begin_transfer(tx, id, target_team_id, repo.name))
+        ignore(@repo_db.hide_repository(tx, id))
       })
     })
     errdefer (@async.protect_from_cancel(() => {
@@ -196,18 +179,21 @@ pub async fn transfer_repository(
     move_repository_directory(root, repo, target)
     pool.with_client(client => {
       client.with_transaction(tx => {
-        guard require_transfer_namespace(client, actor.id, scope.team_id) ==
+        guard require_transfer_namespace(tx.reader(), actor.id, scope.team_id) ==
           repo.owner &&
-          require_transfer_namespace(client, actor.id, target_team_id) ==
+          require_transfer_namespace(tx.reader(), actor.id, target_team_id) ==
           target.owner else {
           raise @domain.BadRequest(
             message="A namespace has changed during transfer",
           )
         }
-        require_transfer_idle(client, id)
-        let changed = tx.execute(
-          "UPDATE repository SET team_id=?,ready=1,updated_at=datetime('now') WHERE id=? AND team_id=? AND name=? AND ready=0",
-          params=[target_team_id, id, scope.team_id, repo.name],
+        require_transfer_idle(tx.reader(), id)
+        let changed = @repo_db.finish_transfer(
+          tx,
+          target_team_id,
+          id,
+          scope.team_id,
+          repo.name,
         )
         guard changed == 1 else {
           raise @domain.BadRequest(
@@ -220,23 +206,15 @@ pub async fn transfer_repository(
           repo,
           target,
         )
-        ignore(
-          tx.execute(
-            "UPDATE email_outbox SET body=replace(replace(body,'/'||?||'/issues/','/'||?||'/issues/'),'/'||?||'/merge-requests/','/'||?||'/merge-requests/') WHERE template='collaboration_notification' AND status='pending' AND notification_id IN (SELECT n.id FROM collaboration_notification n JOIN collaboration_event e ON e.id=n.event_id JOIN collaboration_thread t ON t.id=e.thread_id WHERE t.repository_id=?)",
-            params=[repo.path(), target.path(), repo.path(), target.path(), id],
-          ),
+        ignore(@repo_db.retarget_email(tx, repo.path(), target.path(), id))
+        @repo_db.record_audit(
+          tx,
+          scope.id,
+          actor.id,
+          "repository_transferred",
+          "\{repo.path()} -> \{target.path()}",
         )
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'repository_transferred',?)",
-            params=[id, actor.id, "\{repo.path()} -> \{target.path()}"],
-          ),
-        )
-        ignore(
-          tx.execute("DELETE FROM repository_transfer WHERE repository_id=?", params=[
-            id,
-          ]),
-        )
+        ignore(@repo_db.remove_transfer(tx, id))
       })
     })
     target
@@ -254,16 +232,14 @@ async fn rollback_repository_transfer(
   // Recheck after taking both names' locks: another process could have completed
   // the transfer or recovery since this worker selected the journal row.
   guard pool.with_client(client => {
-    client.query_opt(
-      "SELECT r.id FROM repository_transfer x JOIN repository r ON r.id=x.repository_id JOIN team s ON s.id=r.team_id JOIN team t ON t.id=x.target_team_id WHERE r.id=? AND r.team_id=? AND r.name=x.name AND r.name=? AND r.ready=0 AND x.target_team_id=? AND s.name_key=? AND t.name_key=?",
-      params=[
-        scope.id,
-        scope.team_id,
-        scope.repo.name,
-        target_team_id,
-        scope.repo.owner,
-        target.owner,
-      ],
+    @repo_db.pending_transfer(
+      client,
+      scope.id,
+      scope.team_id,
+      scope.repo.name,
+      target_team_id,
+      scope.repo.owner,
+      target.owner,
     )
     is Some(_)
   }) else {
@@ -286,14 +262,8 @@ async fn rollback_repository_transfer(
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
-      ignore(
-        tx.execute("UPDATE repository SET ready=1 WHERE id=?", params=[scope.id]),
-      )
-      ignore(
-        tx.execute("DELETE FROM repository_transfer WHERE repository_id=?", params=[
-          scope.id,
-        ]),
-      )
+      ignore(@repo_db.restore_repository(tx, scope.id))
+      ignore(@repo_db.clear_transfer(tx, scope.id))
     })
   })
 }
@@ -304,20 +274,15 @@ async fn recover_repository_transfers(
   root : String,
   after~ : Int64 = 0L,
 ) -> Int64 {
-  let rows = pool.with_client(client => {
-    client.query_all(
-      "SELECT r.id,r.team_id,x.target_team_id,x.name,s.name_key AS source,t.name_key AS target FROM repository_transfer x JOIN repository r ON r.id=x.repository_id JOIN team s ON s.id=r.team_id JOIN team t ON t.id=x.target_team_id WHERE r.id>? ORDER BY r.id LIMIT 20",
-      params=[after],
-    )
-  })
+  let rows = pool.with_client(client => @repo_db.transfers(client, after))
   let mut cursor = 0L
   for row in rows {
-    let id : Int64 = row.get_name("id")
+    let id : Int64 = row.id
     cursor = id
     try {
-      let name : String = row.get_name("name")
-      let source : String = row.get_name("source")
-      let target : String = row.get_name("target")
+      let name : String = row.name
+      let source : String = row.source
+      let target : String = row.target
       guard source != target else {
         raise @domain.BadRequest(message="invalid repository transfer journal")
       }
@@ -325,7 +290,7 @@ async fn recover_repository_transfers(
       let target = @domain.parse_transport_repo("\{target}/\{name}.git")
       let scope : RepositoryScope = {
         id: @domain.RepositoryId::new(id),
-        team_id: row.get_name("team_id"),
+        team_id: row.team_id,
         repo,
       }
       let (first, second) = transfer_lock_order(repo, target)
@@ -353,7 +318,7 @@ async fn recover_repository_transfers(
           root,
           scope,
           target,
-          row.get_name("target_team_id"),
+          row.target_team_id,
         )
       })
     } catch {

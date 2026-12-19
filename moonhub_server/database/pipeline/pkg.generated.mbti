@@ -1,0 +1,270 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/pipeline"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/repository/model",
+  "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub async fn active_check_runs(@database.DbTransaction, Int64) -> Array[CheckRunId]
+
+pub async fn advance_schedule(@database.DbTransaction, Int64, Int64, String, ScheduleSnapshot?, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String) -> Int32
+
+pub async fn available_runner_group(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag]) -> Unit?
+
+pub async fn cancel_merge_runs(@database.DbTransaction, Int64) -> Int32
+
+pub async fn claim_check(@database.DbClient, Int64) -> CheckClaim?
+
+pub async fn clear_retries(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn complete_ref(@database.DbClient, Int64) -> Int32
+
+pub async fn configure_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Bool, Int64, ScheduleSnapshot?) -> Int32
+
+pub async fn copy_environments(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Int32
+
+pub async fn current_ref(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
+
+pub async fn current_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, Int64, Int64) -> Unit?
+
+pub async fn default_branch(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> String
+
+pub async fn defer_check(@database.DbClient, Int64, Int64, Int64, Int64, Int64) -> Int32
+
+pub async fn defer_event(@database.DbClient, Int64) -> Int32
+
+pub async fn defer_group(@database.DbClient, Int64) -> Int32
+
+pub async fn defer_ref(@database.DbClient, Int64) -> Int32
+
+pub async fn due_schedules(@database.DbClient, Int64, Int64) -> Array[DueSchedule]
+
+pub async fn event_run(@database.DbClient, Int64, String) -> Unit?
+
+pub async fn existing_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> ExistingEvent?
+
+pub async fn expire_retries(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
+
+pub async fn fail_group(@database.DbClient, String, Int64) -> Int32
+
+pub async fn fail_ref(@database.DbClient, String, Int64) -> Int32
+
+pub async fn finish_event(@database.DbClient, String, Int64) -> Int32
+
+pub async fn group_current(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
+
+pub async fn group_run(@database.DbClient, Int64, String) -> Unit?
+
+pub async fn has_cancellations(@database.DbClient, Int64) -> Unit?
+
+pub async fn insert_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, @database.DispatchEvent) -> Int64
+
+pub async fn load_event(@database.DbClient, Int64) -> WorkflowEvent
+
+pub async fn lock_check_approval(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Unit?
+
+pub async fn mark_group_started(@database.DbTransaction, String, Int64) -> Int32
+
+pub async fn may_approve_check(@database.DbClient, Int64, @ids.Id[@ids.UserTag]) -> Unit?
+
+pub async fn merge_workflow_event(@database.DbClient, Int64) -> String
+
+pub async fn next_check(@database.DbClient) -> CheckCandidate?
+
+pub async fn next_event(@database.DbClient) -> EventCandidate?
+
+pub async fn next_group(@database.DbClient) -> GroupCandidate?
+
+pub async fn next_ref(@database.DbClient) -> RefCandidate?
+
+pub async fn obsolete_checks(@database.DbTransaction, Int64) -> Array[CheckId]
+
+pub async fn obsolete_group_runs(@database.DbClient) -> Array[CheckRunId]
+
+pub async fn pending_cancellations(@database.DbTransaction, Int64) -> Array[CheckRunId]
+
+pub async fn pin_event(@database.DbClient, String, Int64) -> Int32
+
+pub async fn queued_checks(@database.DbClient, Int64) -> Array[PendingCheck]
+
+pub async fn record_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, @ids.Id[@ids.RunTag]) -> Int32
+
+pub async fn ref_event(@database.DbClient, Int64) -> RefEvent
+
+pub async fn rerun_check(@database.DbReadSnapshot, Int64, @ids.Id[@ids.RepositoryTag]) -> CheckRerun?
+
+pub async fn reset_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
+
+pub async fn save_retry(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, ScheduleSnapshot?) -> Int32
+
+pub async fn schedule_actor(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> ScheduleActor?
+
+pub async fn schedule_retries(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Int64) -> Array[RetryMinute]
+
+pub async fn schedule_status(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> ScheduleStatus?
+
+pub async fn scheduled_run(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, Int64) -> ScheduledRun?
+
+pub async fn triggered_run(@database.DbClient, Int64, String) -> Unit?
+
+pub async fn wake_queue_entry(@database.DbTransaction, Int64) -> Int32
+
+// Errors
+
+// Types and methods
+pub struct CheckCandidate {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  owner : String
+  name : String
+  number : Int64
+}
+
+pub struct CheckClaim {
+  id : Int64
+  current_version : Int64
+  check_generation : Int64
+  comparison_requested : Int64
+  checks_poll_after : Int64
+}
+
+pub struct CheckId {
+  id : Int64
+}
+
+pub struct CheckRerun {
+  status : String
+  draft : Bool
+  current_check : Bool
+  enabled : Bool
+  merging : Bool
+  run_status : String
+  run_number : @ids.Id[@ids.RunNumberTag]
+  number : Int64
+}
+
+pub struct CheckRunId {
+  id : @ids.Id[@ids.RunTag]
+}
+
+pub struct DueSchedule {
+  owner : String
+  name : String
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  actor_id : @ids.Id[@ids.UserTag]
+  polled_minute : Int64
+  scan_revision : Int64
+  default_branch : String
+  actor : String
+  last_error : String
+  // private fields
+}
+pub fn DueSchedule::snapshot(Self, String) -> ScheduleSnapshot? raise
+
+pub struct EventCandidate {
+  id : Int64
+  owner : String
+  repo : String
+  actor : String
+}
+
+pub struct ExistingEvent {
+  id : Int64
+  // private fields
+}
+pub fn ExistingEvent::dispatch(Self) -> @database.DispatchEvent raise
+
+pub struct GroupCandidate {
+  id : Int64
+  owner : String
+  repository_name : String
+  actor : String
+  head_ref : String
+  head_sha : String
+  target_branch : String
+  base_sha : String
+  entry_id : Int64
+}
+
+pub struct PendingCheck {
+  id : Int64
+  name_key : String
+  workflow_path : String
+  requested_by_user_id : Int64
+}
+
+pub struct RefCandidate {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  owner : String
+  name : String
+  state : String
+}
+
+pub struct RefEvent {
+  state : String
+  release_branch : String?
+  pipeline_push_enabled : Bool
+  actor_name : String
+  new_sha : String
+  reference : String
+  old_sha : String
+  // private fields
+}
+pub fn RefEvent::publication(Self) -> @model.ReleasePublication? raise
+
+pub struct RetryMinute {
+  minute : Int64
+  // private fields
+}
+pub fn RetryMinute::snapshot(Self, String) -> ScheduleSnapshot? raise
+
+pub struct ScheduleActor {
+  actor_id : @ids.Id[@ids.UserTag]
+}
+
+#derive(Eq, @json.FromJson, @json.ToJson)
+pub(all) struct ScheduleRule {
+  path : String
+  cron : String
+  timezone : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct ScheduleSnapshot {
+  branch : String
+  rules : Array[ScheduleRule]
+}
+
+pub struct ScheduleStatus {
+  enabled : Bool
+  last_error : String
+}
+
+pub struct ScheduledRun {
+  number : @ids.Id[@ids.RunNumberTag]
+}
+
+pub struct WorkflowEvent {
+  state : String
+  branch : String
+  commit_sha : String?
+  // private fields
+}
+pub fn WorkflowEvent::payload(Self) -> WorkflowPayload? raise
+
+pub(all) enum WorkflowPayload {
+  Completed(@database.CompletedEvent)
+  Pull(@database.PullEvent)
+  Dispatch(@database.DispatchEvent)
+}
+
+// Type aliases
+
+// Traits

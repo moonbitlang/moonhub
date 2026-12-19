@@ -130,8 +130,8 @@ async test "label removal cancels leased work and reconciliation releases the pr
     clock.val += @protocol.cancel_grace_ms
     assert_eq(coordinator.runtime.expire_attempts(), 1)
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, run.number).conclusion
-      is Some(Lost),
+      @runtime.get_run(pool, actor, protocol_repo, run.number).state
+      is Completed(Lost),
     )
     let next = coordinator.runtime
       .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))

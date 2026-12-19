@@ -1,28 +1,5 @@
 ///|
-#derive(Eq, ToJson, FromJson)
-priv struct ScheduleRule {
-  path : String
-  cron : String
-  timezone : String
-}
-
-///|
-#derive(ToJson, FromJson)
-priv struct ScheduleSnapshot {
-  branch : String
-  rules : Array[ScheduleRule]
-}
-
-///|
-fn schedule_snapshot(raw : String?, branch : String) -> ScheduleSnapshot? raise {
-  guard raw is Some(raw) else { return None }
-  let saved : ScheduleSnapshot = @json.from_json(@json.parse(raw))
-  if saved.branch == branch {
-    Some(saved)
-  } else {
-    None
-  }
-}
+using @queries {type ScheduleSnapshot, type ScheduleRule}
 
 ///|
 async fn read_schedule_rules(
@@ -92,11 +69,7 @@ pub async fn set_scheduled_runs(
   let baseline = if enabled {
     try {
       let branch : String = pool.with_client(c => {
-        c
-        .query_one("SELECT default_branch FROM repository WHERE id=?", params=[
-          scope.id,
-        ])
-        .get_name("default_branch")
+        @queries.default_branch(c, scope.id)
       })
       let (snapshot, _, _) = read_schedule_rules(
         pool,
@@ -106,44 +79,33 @@ pub async fn set_scheduled_runs(
         branch,
         None,
       )
-      ToJson::to_json(snapshot).stringify()
+      Some(snapshot)
     } catch {
       err if @async.is_being_cancelled() => raise err
-      _ => ""
+      _ => None
     }
   } else {
-    ""
+    None
   }
   pool.with_client(c => {
     c.with_transaction(tx => {
-      let changed = tx.execute(
-        (
-          #|INSERT INTO pipeline_schedule_config(repository_id,actor_id,enabled,polled_minute,rule_snapshot)
-          #|VALUES(?,?,?,?,NULLIF(?,'')::jsonb) ON CONFLICT(repository_id) DO UPDATE SET
-          #|actor_id=excluded.actor_id,enabled=excluded.enabled,last_error='',last_scan_ms=0,
-          #|scan_revision=pipeline_schedule_config.scan_revision+1,
-          #|polled_minute=excluded.polled_minute,rule_snapshot=excluded.rule_snapshot
-          #|WHERE pipeline_schedule_config.enabled<>excluded.enabled
-          #|  OR pipeline_schedule_config.actor_id<>excluded.actor_id
-        ),
-        params=[scope.id, actor.id, enabled, minute - 1L, baseline],
+      let changed = @queries.configure_schedule(
+        tx,
+        scope.id,
+        actor.id,
+        enabled,
+        minute - 1L,
+        baseline,
       )
       if changed == 1 {
-        ignore(
-          tx.execute(
-            "DELETE FROM pipeline_schedule_retry WHERE repository_id=?",
-            params=[scope.id],
-          ),
-        )
+        ignore(@queries.clear_retries(tx, scope.id))
       } else {
         // The upsert locked the unchanged configuration. Only clear exhausted errors.
         ignore(
-          tx.execute(
-            (
-              #|UPDATE pipeline_schedule_config SET last_error='' WHERE repository_id=?
-              #|AND NOT EXISTS (SELECT 1 FROM pipeline_schedule_retry WHERE repository_id=? AND minute>=?)
-            ),
-            params=[scope.id, scope.id, minute - schedule_lookback_minutes + 1L],
+          @queries.reset_schedule(
+            tx,
+            scope.id,
+            minute - schedule_lookback_minutes + 1L,
           ),
         )
       }
@@ -159,12 +121,8 @@ pub async fn scheduled_runs_status(
 ) -> (Bool, String) {
   let scope = @runtime.require_run_author(pool, actor, repo)
   pool.with_client(c => {
-    if c.query_opt(
-        "SELECT enabled,last_error FROM pipeline_schedule_config WHERE repository_id=?",
-        params=[scope.id],
-      )
-      is Some(row) {
-      (row.get_name("enabled"), row.get_name("last_error"))
+    if @queries.schedule_status(c, scope.id) is Some(row) {
+      (row.enabled, row.last_error)
     } else {
       (false, "")
     }
@@ -183,46 +141,27 @@ pub async fn run_due_schedules(
 ) -> Unit {
   let minute = now_ms / 60000L
   let earliest = minute - schedule_lookback_minutes + 1L
-  let rows = pool.with_client(c => {
-    c.query_all(
-      (
-        #|SELECT s.repository_id,s.actor_id,s.polled_minute,s.scan_revision,s.last_error,
-        #|  s.rule_snapshot::text AS saved_rules,r.default_branch,r.name,t.name_key owner,u.name_key actor
-        #|FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id
-        #|JOIN team t ON t.id=r.team_id JOIN "user" u ON u.id=s.actor_id
-        #|WHERE s.enabled=1 AND r.ready=1 AND (s.polled_minute<?
-        #|  OR EXISTS (SELECT 1 FROM pipeline_schedule_retry f WHERE f.repository_id=s.repository_id AND f.minute BETWEEN ? AND ?))
-        #|ORDER BY s.last_scan_ms,s.polled_minute,s.repository_id LIMIT 20
-      ),
-      params=[minute, earliest, minute],
-    )
-  })
+  let rows = pool.with_client(c => @queries.due_schedules(c, minute, earliest))
   for row in rows {
-    let repo : @domain.RepoId = {
-      owner: row.get_name("owner"),
-      name: row.get_name("name"),
-    }
-    let id : @domain.RepositoryId = row.get_name("repository_id")
-    let actor_id : @domain.UserId = row.get_name("actor_id")
-    let polled : Int64 = row.get_name("polled_minute")
-    let revision : Int64 = row.get_name("scan_revision")
+    let repo : @domain.RepoId = { owner: row.owner, name: row.name, }
+    let id : @domain.RepositoryId = row.repository_id
+    let actor_id : @domain.UserId = row.actor_id
+    let polled : Int64 = row.polled_minute
+    let revision : Int64 = row.scan_revision
     // A retry can predate this process, but minutes between that failure
     // and startup were never scanned. Keep the set sparse.
-    let branch : String = row.get_name("default_branch")
-    let previous = schedule_snapshot(row.get_name("saved_rules"), branch)
+    let branch : String = row.default_branch
+    let previous = row.snapshot(branch)
     let mut latest = previous
     let allowed : Map[Int64, ScheduleSnapshot?] = Map([])
     let minutes : Array[Int64] = []
     let retries = pool.with_client(c => {
-      c.query_all(
-        "SELECT minute,allowed_rules::text AS rules FROM pipeline_schedule_retry WHERE repository_id=? AND minute BETWEEN ? AND ? ORDER BY minute",
-        params=[id, earliest, Int64::min(polled, minute)],
-      )
+      @queries.schedule_retries(c, id, earliest, Int64::min(polled, minute))
     })
     for retry in retries {
-      let due : Int64 = retry.get_name("minute")
+      let due : Int64 = retry.minute
       minutes.push(due)
-      allowed[due] = schedule_snapshot(retry.get_name("rules"), branch)
+      allowed[due] = retry.snapshot(branch)
     }
     let first = if polled < 0L {
       minute
@@ -239,7 +178,7 @@ pub async fn run_due_schedules(
     let matches : Map[Int64, Map[String, Array[ScheduleRule]]] = Map([])
     let unknown = minutes.any(due => due < minute && allowed[due] is None)
     try {
-      let actor = @identity.active_user_by_name(pool, row.get_name("actor"))
+      let actor = @identity.active_user_by_name(pool, row.actor)
       let scope = @runtime.require_run_author(pool, actor, repo)
       guard actor.id == actor_id && scope.id == id else {
         raise @domain.NotFound(message="scheduled repository has changed")
@@ -296,7 +235,7 @@ pub async fn run_due_schedules(
     let error : String = if unknown || !retry.is_empty() {
       "One or more scheduled workflows could not run. Check workflow validation and runner access."
     } else if matches.is_empty() {
-      row.get_name("last_error")
+      row.last_error
     } else {
       ""
     }
@@ -305,48 +244,24 @@ pub async fn run_due_schedules(
     // successful ticks under the repository lock.
     pool.with_client(c => {
       c.with_transaction(tx => {
-        guard tx.execute(
-            (
-              #|UPDATE pipeline_schedule_config SET polled_minute=GREATEST(polled_minute,?),
-              #|last_scan_ms=?,last_error=?,rule_snapshot=NULLIF(?,'')::jsonb,scan_revision=scan_revision+1
-              #|WHERE repository_id=? AND enabled=1 AND actor_id=? AND scan_revision=?
-              #|AND EXISTS (SELECT 1 FROM repository r JOIN team t ON t.id=r.team_id
-              #|  WHERE r.id=pipeline_schedule_config.repository_id AND r.ready=1 AND t.name_key=? AND r.name=?)
-            ),
-            params=[
-              minute,
-              now_ms,
-              error,
-              latest.map(s => ToJson::to_json(s).stringify()).unwrap_or(""),
-              id,
-              actor_id,
-              revision,
-              repo.owner,
-              repo.name,
-            ],
+        guard @queries.advance_schedule(
+            tx,
+            minute,
+            now_ms,
+            error,
+            latest,
+            id,
+            actor_id,
+            revision,
+            repo.owner,
+            repo.name,
           ) ==
           1 else {
           return
         }
-        ignore(
-          tx.execute(
-            "DELETE FROM pipeline_schedule_retry WHERE repository_id=? AND minute<=?",
-            params=[id, minute],
-          ),
-        )
+        ignore(@queries.expire_retries(tx, id, minute))
         for due in retry {
-          ignore(
-            tx.execute(
-              "INSERT INTO pipeline_schedule_retry(repository_id,minute,allowed_rules) VALUES(?,?,NULLIF(?,'')::jsonb)",
-              params=[
-                id,
-                due,
-                allowed[due]
-                .map(s => ToJson::to_json(s).stringify())
-                .unwrap_or(""),
-              ],
-            ),
-          )
+          ignore(@queries.save_retry(tx, id, due, allowed[due]))
         }
       })
     })

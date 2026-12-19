@@ -3,45 +3,40 @@ package "hackwaly/moonhub_server/web/dto"
 
 import {
   "hackwaly/moonhub_api/v1",
-  "hackwaly/moonhub_server/collaboration",
-  "hackwaly/moonhub_server/pipeline/runtime",
-  "hackwaly/moonhub_server/ssh",
+  "hackwaly/moonhub_server/database/runtime",
+  "hackwaly/moonhub_server/database/ssh",
   "hackwaly/moonhub_shared_types/environment",
   "hackwaly/moonhub_shared_types/ids",
 }
 
 // Values
-pub fn branch_rule_response(@collaboration.BranchRule) -> @v1.BranchProtection raise
+pub fn branch_rule_response(@hackwaly/moonhub_server/collaboration.BranchRule) -> @v1.BranchProtection raise
 
-pub fn check_response(@collaboration.MergeCheck) -> @v1.MergeCheck raise
+pub fn check_response(@hackwaly/moonhub_server/collaboration.MergeCheck) -> @v1.MergeCheck raise
 
-pub fn compact_mr(@collaboration.MergeRequest, Array[@collaboration.MergeActivity], Array[@collaboration.MergeCheck]) -> @v1.CompactMergeRequest raise
+pub fn compact_mr(@hackwaly/moonhub_server/database/collaboration.MergeRequest, Array[@hackwaly/moonhub_server/collaboration.MergeActivity], Array[@hackwaly/moonhub_server/collaboration.MergeCheck]) -> @v1.CompactMergeRequest raise
 
 pub fn compact_run(@runtime.Run) -> @v1.CompactRun raise
 
-pub fn deployment(@runtime.JobDeployment) -> @v1.JobDeployment raise
-
 pub fn diff_metadata(Int64, source_sha~ : String, target_sha~ : String, target~ : String, base_sha~ : String, head_sha~ : String, commit~ : String?, parent_count~ : Int32) -> @v1.DiffMetadata raise
 
-pub fn discussion_page(@collaboration.MergeDiscussion, Int64) -> @v1.DiscussionPage raise
+pub fn discussion_page(@hackwaly/moonhub_server/collaboration.MergeDiscussion, Int64) -> @v1.DiscussionPage raise
 
-pub fn discussion_response(@collaboration.MergeDiscussion, preview? : Bool) -> @v1.DiscussionDetail raise
+pub fn discussion_response(@hackwaly/moonhub_server/collaboration.MergeDiscussion, preview? : Bool) -> @v1.DiscussionDetail raise
 
-pub fn inbox_page(Array[@collaboration.InboxItem], Int64) -> @v1.InboxPage raise
+pub fn inbox_page(Array[@hackwaly/moonhub_server/collaboration.InboxItem], Int64) -> @v1.InboxPage raise
 
-pub fn issue_detail(@collaboration.Issue, Array[@v1.IssueActivity]) -> @v1.IssueDetail raise
+pub fn issue_detail(@hackwaly/moonhub_server/database/collaboration.Issue, Array[@v1.IssueActivity]) -> @v1.IssueDetail raise
 
-pub fn issue_response(@collaboration.Issue) -> @v1.IssueResponse raise
+pub fn issue_response(@hackwaly/moonhub_server/database/collaboration.Issue) -> @v1.IssueResponse raise
 
 pub fn job_detail(@runtime.JobRun, @environment.Definition?) -> @v1.JobDetail
 
 pub fn job_response(@runtime.JobRun) -> @v1.JobResponse
 
-pub fn merge_checks_response(Int64, Array[@collaboration.MergeCheck], @collaboration.MergeReadiness) -> @v1.MergeChecksResponse raise
+pub fn merge_checks_response(Int64, Array[@hackwaly/moonhub_server/collaboration.MergeCheck], @v1.MergeReadiness) -> @v1.MergeChecksResponse raise
 
-pub fn merge_queue_response(String, Array[@collaboration.MergeQueueItem]) -> @v1.MergeQueue raise
-
-pub fn mr_response(@collaboration.MergeRequest) -> @v1.MergeRequestResponse raise
+pub fn mr_response(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @v1.MergeRequestResponse raise
 
 pub fn nonempty(String) -> String?
 
@@ -51,8 +46,6 @@ pub fn[A, B] page(Array[A], (A) -> B raise) -> @v1.PageResponse[B] raise
 
 pub fn run_response(@runtime.Run) -> @v1.RunResponse raise
 
-pub fn run_state(@runtime.RunSummary) -> @v1.RunState raise
-
 pub fn run_summary(@runtime.RunSummary) -> @v1.CompactRun raise
 
 pub fn secret_response(@runtime.RepositorySecret) -> @v1.SecretMetadata raise
@@ -61,7 +54,7 @@ pub fn ssh_key_response(@ssh.UserSshKey) -> @v1.SshKeyResponse raise
 
 pub fn timestamp(String) -> String
 
-pub fn variable_response(@runtime.RepositoryVariable) -> @v1.Variable raise
+pub fn variable_response(@v1.Variable) -> @v1.Variable
 
 // Errors
 

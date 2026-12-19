@@ -186,3 +186,13 @@ behavior after a partial deployment or publication.
 The old repository's outbound write mirror and automatic push CI must be disabled
 as recorded in the cutover checklist; keep other repositories' CI and the
 production read-only deploy key intact.
+
+## Database access
+
+- Put production SQL, binding and decoding in `moonhub_server/database/<domain>`.
+  Accept the caller's client, transaction or read snapshot. Return domain models,
+  never rows, parameters, SQL strings or generic query callbacks.
+- Keep authorization, validation and transaction scope in services. Pass the
+  same transaction to every participating domain. See docs/architecture.md.
+- Run `node scripts/check-package-boundaries.cjs` after changing database access.
+  Production references to driver methods outside database fail this check.

@@ -62,20 +62,19 @@ pub async fn save_dependency_grant(
   }
   pool.with_client(c => {
     c.with_transaction(tx => {
-      let existing = tx.query_opt(
-        "SELECT version FROM pipeline_dependency_grant WHERE repository_id=? AND kind=? AND target=? AND reference=?",
-        params=[scope.id, kind, target, reference],
+      let existing = @queries.grant_version(
+        tx,
+        scope.id,
+        kind,
+        target,
+        reference,
       )
-      guard existing.map(row => row.get_name("version")).unwrap_or(0L) ==
-        version else {
+
+      guard existing.unwrap_or(0L) == version else {
         raise Conflict("dependency grant changed")
       }
-      let count : Int64 = tx
-        .query_one(
-          "SELECT count(*) n FROM pipeline_dependency_grant WHERE repository_id=?",
-          params=[scope.id],
-        )
-        .get_name("n")
+      let count : Int64 = @queries.grant_count(tx, scope.id)
+
       guard delete || existing is Some(_) || count < 64L else {
         raise @domain.BadRequest(
           message="at most 64 dependency grants per repository",
@@ -84,32 +83,19 @@ pub async fn save_dependency_grant(
       // The AUTOINCREMENT identity is also the opaque revision. Replacing
       // the row atomically prevents stale writes after deletion/recreation;
       // in-flight downloads also reject the changed grant identity.
-      ignore(
-        tx.execute(
-          "DELETE FROM pipeline_dependency_grant WHERE repository_id=? AND kind=? AND target=? AND reference=?",
-          params=[scope.id, kind, target, reference],
-        ),
-      )
+      ignore(@queries.delete_grant(tx, scope.id, kind, target, reference))
       if !delete {
-        let revision : Int64 = tx
-          .query_one(
-            "INSERT INTO pipeline_dependency_grant(repository_id,kind,target,reference,source_repository_id,credential,version) VALUES(?,?,?,?,NULLIF(CAST(? AS BIGINT),0),NULLIF(?,''),1) RETURNING id",
-            params=[
-              scope.id,
-              kind,
-              target,
-              reference,
-              source.map(id => id.0).unwrap_or(0L),
-              credential.unwrap_or(""),
-            ],
-          )
-          .get_name("id")
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_dependency_grant SET version=id WHERE id=?",
-            params=[revision],
-          ),
+        let revision : Int64 = @queries.insert_grant(
+          tx,
+          scope.id,
+          kind,
+          target,
+          reference,
+          source,
+          credential,
         )
+
+        ignore(@queries.set_grant_revision(tx, revision))
       }
     })
   })
@@ -123,19 +109,7 @@ pub async fn dependency_grants(
 ) -> Array[@v1.DependencyGrant] {
   require_provider_admin(pool, actor)
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(c => {
-    c
-    .query_all(
-      "SELECT kind,target,reference,version FROM pipeline_dependency_grant WHERE repository_id=? ORDER BY kind,target,reference",
-      params=[scope.id],
-    )
-    .map(row => @v1.DependencyGrant::{
-      kind: row.get_name("kind"),
-      target: row.get_name("target"),
-      reference: row.get_name("reference"),
-      version: @v1.Version::new(row.get_name("version")),
-    })
-  })
+  pool.with_client(c => @queries.grants(c, scope.id))
 }
 
 ///|
@@ -160,36 +134,28 @@ pub async fn Coordinator::dependency_runtime(
           message="job does not require dependency access",
         )
       }
-      let count : Int64 = tx
-        .query_one(
-          "SELECT count(*) n FROM pipeline_dependency_runtime WHERE attempt_id=?",
-          params=[id],
-        )
-        .get_name("n")
+      let count : Int64 = @queries.dependency_runtime_count(tx, id)
+
       guard count < 128L else {
         raise @domain.BadRequest(message="too many dependency grants")
       }
       let credential = @identity.random_hex(32)
       ignore(
-        tx.execute(
-          "INSERT INTO pipeline_dependency_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES(?,?,?,?)",
-          params=[
-            @identity.hash_token(credential),
-            id,
-            request.execution_id,
-            row.deadline_ms,
-          ],
+        @queries.insert_dependency_runtime(
+          tx,
+          @identity.hash_token(credential),
+          id,
+          request.execution_id,
+          row.deadline_ms,
         ),
       )
       ignore(
-        tx.execute(
-          "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-          params=[
-            id,
-            "@dependency",
-            @identity.hash_token(credential),
-            credential,
-          ],
+        @queries.mask_dependency(
+          tx,
+          id,
+          "@dependency",
+          @identity.hash_token(credential),
+          credential,
         ),
       )
       { token: credential, }
@@ -205,17 +171,19 @@ async fn Coordinator::dependency_attempt(
   count_request~ : Bool = true,
 ) -> LiveAttempt {
   check_token(token)
-  let grant = tx.query_opt(
-    "SELECT * FROM pipeline_dependency_runtime WHERE token_hash=? AND expires_ms>?",
-    params=[@identity.hash_token(token), (self.clock)()],
+  let grant = @queries.active_dependency(
+    tx,
+    @identity.hash_token(token),
+    (self.clock)(),
   )
+
   guard grant is Some(grant) else {
     raise @domain.Unauthorized(message="invalid dependency credential")
   }
   let row = live_attempt(
     tx.reader(),
-    grant.get_name("attempt_id"),
-    grant.get_name("execution_id"),
+    grant.attempt_id,
+    grant.execution_id,
     (self.clock)(),
   )
   guard row.job().dependency_access() == RepositoryGrants else {
@@ -224,21 +192,12 @@ async fn Coordinator::dependency_attempt(
   if !count_request {
     return row
   }
-  let count : Int64 = tx
-    .query_one(
-      "SELECT COALESCE(SUM(requests),0) n FROM pipeline_dependency_runtime WHERE attempt_id=?",
-      params=[row.id],
-    )
-    .get_name("n")
+  let count : Int64 = @queries.dependency_requests(tx, row.id)
+
   guard count < 4096L else {
     raise @domain.BadRequest(message="dependency request budget exceeded")
   }
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_dependency_runtime SET requests=requests+1 WHERE token_hash=?",
-      params=[@identity.hash_token(token)],
-    ),
-  )
+  ignore(@queries.count_dependency_request(tx, @identity.hash_token(token)))
   row
 }
 
@@ -252,32 +211,16 @@ priv struct DependencyScope {
 }
 
 ///|
-async fn dependency_run(
-  tx : @database.DbTransaction,
-  row : LiveAttempt,
-) -> @ids.PublicRunId {
-  tx
-  .query_one(
-    "SELECT COALESCE(public_run_id,id) id FROM pipeline_current_run WHERE id=?",
-    params=[row.run_id],
-  )
-  .get_name("id")
-}
-
-///|
 async fn require_trusted_dependency(
   tx : @database.DbTransaction,
   row : LiveAttempt,
 ) -> Unit {
-  let run = tx.query_one(
-    "SELECT merge_check_id,context_json FROM pipeline_current_run WHERE id=?",
-    params=[row.run_id],
-  )
-  let context : @workflow.RunContext = @workflow.parse_run_context(
-    (run.get_name("context_json") : String?).unwrap_or("{}"),
-  )
+  let run = @queries.dependency_context(tx, row.run_id)
+
+  let context = run.context
+
   require_secret_event(Some(context))
-  guard (run.get_name("merge_check_id") : Int64?) is None &&
+  guard (run.merge_check_id : Int64?) is None &&
     ["push", "workflow_dispatch", "schedule"].contains(context.event_name) else {
     raise @domain.Forbidden(
       message="private dependencies require a trusted run",
@@ -303,7 +246,7 @@ async fn Coordinator::dependency_scope(
   self.pool.with_client(c => {
     c.with_transaction(tx => {
       let row = self.dependency_attempt(tx, token, count_request~)
-      let run = dependency_run(tx, row)
+      let run = @queries.dependency_run(tx, row.run_id)
       if kind == "moonhub" {
         guard row.job().permissions.allows(Source) else {
           raise @domain.Forbidden(
@@ -327,19 +270,18 @@ async fn Coordinator::dependency_scope(
         }
       }
       require_trusted_dependency(tx, row)
-      let grant = tx.query_opt(
-        "SELECT * FROM pipeline_dependency_grant WHERE repository_id=? AND kind=? AND target=? AND reference=?",
-        params=[
-          row.repository_id,
-          kind,
-          target,
-          if kind == "github" {
-            ""
-          } else {
-            reference
-          },
-        ],
+      let grant = @queries.find_dependency_grant(
+        tx,
+        row.repository_id,
+        kind,
+        target,
+        if kind == "github" {
+          ""
+        } else {
+          reference
+        },
       )
+
       guard grant is Some(grant) else {
         raise @domain.Forbidden(
           message="dependency repository/ref is not explicitly granted",
@@ -347,12 +289,12 @@ async fn Coordinator::dependency_scope(
       }
       let repository_id = if kind == "moonhub" {
         let repo = @domain.parse_transport_repo(target)
-        let id : @domain.RepositoryId = grant.get_name("source_repository_id")
-        guard tx.query_opt(
-            "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=? AND r.ready=1 AND r.name=? AND t.name_key=?",
-            params=[id, repo.name, repo.owner],
+        guard grant.source_repository_id is Some(id) else {
+          raise @domain.Forbidden(
+            message="source repository grant is no longer current",
           )
-          is Some(_) else {
+        }
+        guard @queries.source_repo_matches(tx, id, repo.name, repo.owner) else {
           raise @domain.Forbidden(
             message="source repository grant is no longer current",
           )
@@ -361,15 +303,12 @@ async fn Coordinator::dependency_scope(
       } else {
         None
       }
-      let pinned = tx.query_opt(
-        "SELECT sha FROM pipeline_dependency_snapshot WHERE public_run_id=? AND kind=? AND target=? AND reference=?",
-        params=[run, kind, target, reference],
-      )
+      let pinned = @queries.pinned_dependency(tx, run, kind, target, reference)
       {
         run_id: run,
-        grant_id: grant.get_name("id"),
-        sha: pinned.map(row => row.get_name("sha")).unwrap_or(""),
-        credential: grant.get_name("credential"),
+        grant_id: grant.id,
+        sha: pinned.unwrap_or(""),
+        credential: grant.credential,
         repository_id,
       }
     })
@@ -398,37 +337,29 @@ async fn Coordinator::pin_dependency(
   self.pool.with_client(c => {
     c.with_transaction(tx => {
       let row = self.dependency_attempt(tx, token)
-      guard dependency_run(tx, row) == scope.run_id else {
+      guard @queries.dependency_run(tx, row.run_id) == scope.run_id else {
         raise @domain.Unauthorized(message="dependency run changed")
       }
-      let existing = tx.query_opt(
-        "SELECT sha FROM pipeline_dependency_snapshot WHERE public_run_id=? AND kind=? AND target=? AND reference=?",
-        params=[scope.run_id, kind, target, reference],
+      let existing = @queries.pinned_dependency(
+        tx,
+        scope.run_id,
+        kind,
+        target,
+        reference,
       )
+
       if existing is Some(row) {
-        return row.get_name("sha")
+        return row
       }
-      let count : Int64 = tx
-        .query_one(
-          "SELECT count(*) n FROM pipeline_dependency_snapshot WHERE public_run_id=?",
-          params=[scope.run_id],
-        )
-        .get_name("n")
+      let count : Int64 = @queries.dependency_snapshot_count(tx, scope.run_id)
+
       guard count < 256L else {
         raise @domain.BadRequest(message="dependency snapshot budget exceeded")
       }
       ignore(
-        tx.execute(
-          "INSERT INTO pipeline_dependency_snapshot VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
-          params=[scope.run_id, kind, target, reference, sha],
-        ),
+        @queries.pin_dependency(tx, scope.run_id, kind, target, reference, sha),
       )
-      tx
-      .query_one(
-        "SELECT sha FROM pipeline_dependency_snapshot WHERE public_run_id=? AND kind=? AND target=? AND reference=?",
-        params=[scope.run_id, kind, target, reference],
-      )
-      .get_name("sha")
+      @queries.dependency_sha(tx, scope.run_id, kind, target, reference)
     })
   })
 }

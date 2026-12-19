@@ -5,6 +5,7 @@ import {
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_io/filelock",
+  "hackwaly/moonhub_server/gitops/model",
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async/fs",
   "moonbitlang/async/semaphore",
@@ -86,7 +87,7 @@ pub async fn try_file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock?
 
 pub fn valid_commit_sha(String) -> Bool
 
-pub async fn validate_diff_anchor(String, Revision, String?, String, String, Int64, Int64) -> DiffAnchor
+pub async fn validate_diff_anchor(String, Revision, String?, String, String, Int64, Int64) -> @model.DiffAnchor
 
 // Errors
 pub(all) suberror DiffFailure {
@@ -150,21 +151,6 @@ pub struct CommitInfo {
   date : String
 }
 
-#derive(@json.FromJson, @json.ToJson)
-pub struct DiffAnchor {
-  commit_sha : String
-  base_sha : String
-  head_sha : String
-  old_path : String
-  new_path : String
-  side : String
-  start_line : Int64
-  end_line : Int64
-  context : String
-}
-pub fn DiffAnchor::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn DiffAnchor::to_json(Self) -> @json.Json
-
 pub struct DiffExecutor {
   worker : String
   deadline_ms : Int32
@@ -182,13 +168,13 @@ pub struct DiffExecutor {
 pub async fn DiffExecutor::changed_file_count(Self, String, String, String) -> Int32
 pub async fn DiffExecutor::execute(Self, String, async () -> @moonhub_diff_protocol.Request) -> @moonhub_diff_protocol.Document
 pub async fn DiffExecutor::file(Self, String, @moonhub_diff_protocol.DiffManifest, String, @moonhub_diff_protocol.Options, object_mode? : GitObjectMode) -> @moonhub_diff_protocol.FileDiff
-pub async fn DiffExecutor::locate_anchor(Self, String, DiffAnchor) -> (@moonhub_diff_protocol.DiffManifest, String)?
+pub async fn DiffExecutor::locate_anchor(Self, String, @model.DiffAnchor) -> (@moonhub_diff_protocol.DiffManifest, String)?
 pub async fn DiffExecutor::manifest(Self, String, String, String, page? : Int32, object_mode? : GitObjectMode) -> @moonhub_diff_protocol.DiffManifest
 pub fn DiffExecutor::new(worker? : String, concurrency? : Int32, deadline_ms? : Int32, observe? : (@json.Json) -> Unit, cache_limit_bytes? : Int64) -> Self raise
 pub async fn DiffExecutor::patch_summary(Self, String, String, String, object_mode~ : GitObjectMode) -> @moonhub_diff_protocol.DiffSummary
 pub fn DiffExecutor::retry_unavailable_statistics(Self, String, String, String, object_mode? : GitObjectMode) -> Bool
 pub async fn DiffExecutor::structured(Self, String, String, String, @moonhub_diff_protocol.Options, page? : Int32, file_id? : String, object_mode? : GitObjectMode) -> @json.Json
-pub async fn DiffExecutor::validate_anchor(Self, String, Revision, String?, DiffSelection, String, String, Int64, Int64) -> DiffAnchor
+pub async fn DiffExecutor::validate_anchor(Self, String, Revision, String?, DiffSelection, String, String, Int64, Int64) -> @model.DiffAnchor
 pub async fn DiffExecutor::verify(Self) -> Unit
 
 pub(all) struct DiffSelection {
@@ -263,6 +249,8 @@ pub async fn TreeHistory::revision(Self, String, String?, path? : String) -> Bro
 pub async fn TreeHistory::summary(Self, @ids.Id[@ids.RepositoryTag], String, String, deferred? : Bool) -> BrowseCommit
 
 // Type aliases
+pub using @model {type DiffAnchor}
+
 pub using @moonhub_diff_protocol {type DiffFile}
 
 pub using @moonhub_diff_protocol {type DiffManifest}

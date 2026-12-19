@@ -22,7 +22,7 @@ pub async fn prepare_markdown(@database.Database, String, @repository.Repository
 
 pub async fn read(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String) -> Download
 
-pub async fn replace_references(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], ReferenceTarget, String) -> Unit
+pub async fn replace_references(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], @hackwaly/moonhub_server/database/attachments.ReferenceTarget, String) -> Unit
 
 pub fn start_cleanup_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 
@@ -56,13 +56,7 @@ pub struct ImageLink {
   image : Bool
 }
 
-pub(all) enum ReferenceTarget {
-  MergeRequest(Int64)
-  Issue(Int64)
-  MergeComment(Int64)
-  IssueComment(Int64)
-}
-
 // Type aliases
+pub using @hackwaly/moonhub_server/database/attachments {type ReferenceTarget}
 
 // Traits

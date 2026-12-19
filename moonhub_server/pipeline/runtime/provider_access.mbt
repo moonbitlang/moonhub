@@ -4,18 +4,7 @@ async fn cancel_unscoped_attempts(
   provider_id : Int64,
   now : Int64,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      (
-        #|UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, ?)
-        #|WHERE provider_id = ? AND status <> 'completed'
-        #|AND EXISTS (SELECT 1 FROM pipeline_provider p WHERE p.id = pipeline_job_attempt.provider_id AND p.repository_scope = 'selected')
-        #|AND NOT EXISTS (SELECT 1 FROM pipeline_provider_repository g JOIN pipeline_job j ON j.id = pipeline_job_attempt.job_id
-        #|  JOIN pipeline_current_run r ON r.id = j.run_id WHERE g.provider_id = pipeline_job_attempt.provider_id AND g.repository_id = r.repository_id)
-      ),
-      params=[now, provider_id],
-    ),
-  )
+  ignore(@queries.cancel_provider_jobs(tx, now, provider_id))
 }
 
 ///|
@@ -42,26 +31,12 @@ pub async fn Coordinator::set_provider_scope(
   ]
   self.pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.execute(
-          "UPDATE pipeline_provider SET repository_scope = ? WHERE id = ? AND revoked = 0",
-          params=[scope.value(), id],
-        ) ==
-        1 else {
+      guard @queries.change_scope(tx, scope.value(), id) == 1 else {
         raise @domain.NotFound(message="provider not found")
       }
-      ignore(
-        tx.execute(
-          "DELETE FROM pipeline_provider_repository WHERE provider_id = ?",
-          params=[id],
-        ),
-      )
+      ignore(@queries.clear_provider_repositories(tx, id))
       for repo_id in ids {
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_provider_repository (provider_id, repository_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-            params=[id, repo_id],
-          ),
-        )
+        ignore(@queries.add_repository(tx, id, repo_id))
       }
       cancel_unscoped_attempts(tx, id, (self.clock)())
     })

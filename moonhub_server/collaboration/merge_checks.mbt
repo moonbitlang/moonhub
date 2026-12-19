@@ -13,10 +13,10 @@ pub async fn required_merge_checks(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   branch : String,
-) -> Array[String] {
+) -> Array[@v1.RequiredCheck] {
   pool.with_client(client => {
     client.with_read_snapshot(tx => {
-      required_result_strings(tx, scope.id, branch)
+      @store.required_results(tx, scope.id, branch)
     })
   })
 }
@@ -29,18 +29,13 @@ pub async fn merge_checks(
 ) -> Array[MergeCheck] {
   let version = version.unwrap_or(mr.version)
   pool.with_client(client => {
-    client
-    .query_all(
-      "SELECT c.* FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id WHERE c.merge_request_id = ? AND c.version = ? AND c.generation = CASE WHEN c.version = m.current_version THEN m.check_generation ELSE (SELECT MAX(n.generation) FROM merge_check n WHERE n.merge_request_id = c.merge_request_id AND n.version = c.version) END ORDER BY c.workflow_path",
-      params=[mr.id, version],
-    )
-    .map(row => {
-      workflow_path: row.get_name("workflow_path"),
-      required: !(row.get_name("automatic") : Bool),
-      state: row.get_name("state"),
-      conclusion: row.get_name("conclusion"),
-      run_number: row.get_name("run_number"),
-      error: row.get_name("last_error"),
+    @store.merge_checks(client, mr.id, version).map(row => {
+      workflow_path: row.workflow_path,
+      required: !(row.automatic : Bool),
+      state: row.state,
+      conclusion: row.conclusion,
+      run_number: row.run_number,
+      error: row.last_error,
     })
   })
 }
@@ -62,100 +57,87 @@ pub async fn prepare_merge_checks(
     return
   }
   let revision = merge_revision(pool, mr)
-  let mut approved_by = 0L
+  let mut approved_by : @domain.UserId? = None
   if actor is Some(actor) &&
     @identity.can_manage_team(pool, actor, scope.team_id) &&
     @repository.can_access_repository(pool, actor, scope.repo, Write) {
-    approved_by = actor.id.0
+    approved_by = Some(actor.id)
   }
   pool.with_client(client => {
     client.with_transaction(tx => {
-      if approved_by == 0L {
-        if tx.query_opt(
-            "SELECT e.actor_id FROM repository_ref_event e JOIN \"user\" u ON u.id = e.actor_id LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = ? WHERE e.repository_id = ? AND e.reference = ? AND e.new_sha = ? AND e.state IN ('ready', 'processed') AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin')) ORDER BY e.id DESC LIMIT 1",
-            params=[
-              scope.team_id,
-              scope.id,
-              "refs/heads/" + mr.source,
-              revision.source_sha,
-            ],
+      if approved_by is None {
+        if @store.ref_actor(
+            tx,
+            scope.team_id,
+            scope.id,
+            "refs/heads/" + mr.source,
+            revision.source_sha,
           )
           is Some(row) {
-          approved_by = row.get_name("actor_id")
+          approved_by = Some(row.actor_id)
         }
       }
-      let generation : Int64 = tx
-        .query_one("SELECT check_generation FROM merge_request WHERE id = ?", params=[
-          mr.id,
-        ])
-        .get_name("check_generation")
-      if approved_by != 0L {
+      let generation : Int64 = @store.check_generation(tx, mr.id)
+      if approved_by is Some(approved_by) {
         ignore(
-          tx.execute(
-            "INSERT INTO merge_execution_approval (merge_request_id, generation, source_sha, user_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            params=[mr.id, generation, revision.source_sha, approved_by],
+          @store.approve_execution(
+            tx,
+            mr.id,
+            generation,
+            revision.source_sha,
+            approved_by,
           ),
         )
       }
       // A target advance requires new results, but not renewed permission to
       // execute the identical source within this ready/reopen generation.
-      if approved_by == 0L {
-        if tx.query_opt(
-            "SELECT a.user_id AS requested_by_user_id FROM merge_execution_approval a JOIN \"user\" u ON u.id = a.user_id LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = ? WHERE a.merge_request_id = ? AND a.generation = ? AND a.source_sha = ? AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin')) ORDER BY a.user_id LIMIT 1",
-            params=[scope.team_id, mr.id, generation, revision.source_sha],
+      if approved_by is None {
+        if @store.approved_execution(
+            tx,
+            scope.team_id,
+            mr.id,
+            generation,
+            revision.source_sha,
           )
           is Some(row) {
-          approved_by = row.get_name("requested_by_user_id")
+          approved_by = Some(row.requested_by_user_id)
         }
       }
-      let paths = tx.query_all(
-        "SELECT workflow_path FROM branch_required_check WHERE repository_id = ? AND branch = ?",
-        params=[scope.id, mr.target],
-      )
-      let required : Array[String] = paths.map(row => {
-        row.get_name("workflow_path")
-      })
+      let paths = @store.required_paths(tx, scope.id, mr.target)
+      let required : Array[String] = paths.map(row => row.workflow_path)
       let selected = required.copy()
       for path in workflows {
         if !selected.contains(path) {
           selected.push(path)
         }
       }
-      for
-        row in tx.query_all(
-          "SELECT workflow_path FROM merge_check WHERE merge_request_id = ? AND version = ? AND generation = ?",
-          params=[mr.id, mr.version, generation],
-        ) {
-        let path : String = row.get_name("workflow_path")
+      for row in @store.check_paths(tx, mr.id, mr.version, generation) {
+        let path : String = row.workflow_path
         if !selected.contains(path) {
           selected.push(path)
         }
       }
       for path in selected {
         ignore(
-          tx.execute(
-            "INSERT INTO merge_check (merge_request_id, version, generation, workflow_path, automatic) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            params=[
+          @store.insert_check(
+            tx,
+            mr.id,
+            mr.version,
+            generation,
+            path,
+            !required.contains(path),
+          ),
+        )
+        if approved_by is Some(approved_by) {
+          ignore(
+            @store.request_check(
+              tx,
+              approved_by,
               mr.id,
               mr.version,
               generation,
               path,
-              !required.contains(path),
-            ],
-          ),
-        )
-        if approved_by != 0L {
-          ignore(
-            tx.execute(
-              "UPDATE merge_check SET requested_by_user_id = ?, state = 'pending', last_error = '', retry_after = 0 WHERE merge_request_id = ? AND version = ? AND generation = ? AND workflow_path = ? AND (state = 'awaiting_approval' OR (state = 'error' AND ?))",
-              params=[
-                approved_by,
-                mr.id,
-                mr.version,
-                generation,
-                path,
-                actor is Some(_),
-              ],
+              actor is Some(_),
             ),
           )
         }
@@ -195,23 +177,14 @@ pub async fn approve_merge_checks(
   prepare_merge_checks(pool, scope, mr, actor~)
   pool.with_client(client => {
     client.with_transaction(tx => {
-      ignore(
-        tx.execute(
-          "UPDATE merge_request SET checks_poll_after = 0 WHERE id = ?",
-          params=[mr.id],
-        ),
-      )
+      ignore(@store.poll_checks(tx, mr.id))
       merge_activity(tx, mr, Some(actor.id), "checks_approved")
     })
   })
 }
 
 ///|
-pub enum MergeReadiness {
-  Ready
-  Waiting(String, String)
-  Blocked(String, String)
-}
+pub type MergeReadiness = @v1.MergeReadiness
 
 ///|
 pub async fn observe_merge_checks(
@@ -227,8 +200,12 @@ pub async fn observe_merge_checks(
   } else {
     Some(merge_revision(pool, mr))
   }
-  let readiness = if mr.job_status == "pending" || mr.job_status == "running" {
-    Blocked("merge_in_progress", "A merge is already queued or running.")
+  let readiness : MergeReadiness = if mr.job_status == "pending" ||
+    mr.job_status == "running" {
+    Blocked(
+      code="merge_in_progress",
+      message="A merge is already queued or running.",
+    )
   } else {
     merge_readiness(pool, scope, mr, revision)
   }
@@ -242,9 +219,9 @@ fn incomplete_required_check(
   message : String,
 ) -> MergeReadiness {
   match state {
-    "awaiting_approval" => Blocked("checks_approval_required", message)
-    "completed" | "error" => Blocked("checks_failed", message)
-    _ => Waiting("checks_pending", message)
+    "awaiting_approval" => Blocked(code="checks_approval_required", message~)
+    "completed" | "error" => Blocked(code="checks_failed", message~)
+    _ => Waiting(code="checks_pending", message~)
   }
 }
 
@@ -255,33 +232,27 @@ async fn merge_checks_readiness(
   mr : MergeRequest,
 ) -> MergeReadiness {
   pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT id FROM merge_request WHERE id = ? AND repository_id = ? AND current_version = ?",
-        params=[mr.id, scope.id, mr.version],
-      )
-      is Some(_) else {
+    guard @store.find_version(client, mr.id, scope.id, mr.version) is Some(_) else {
       return Blocked(
-        "stale_version", "Merge request version changed; reload before merging.",
+        code="stale_version",
+        message="Merge request version changed; reload before merging.",
       )
     }
-    let missing = client.query_opt(
-      "SELECT b.workflow_path, COALESCE(c.state, '') AS state FROM branch_required_check b JOIN merge_request m ON m.id = ? LEFT JOIN merge_check c ON c.merge_request_id = m.id AND c.version = m.current_version AND c.generation = m.check_generation AND c.workflow_path = b.workflow_path WHERE b.repository_id = ? AND b.branch = ? AND b.whole_workflow = 1 AND (c.id IS NULL OR c.state <> 'completed' OR (c.conclusion <> 'success' AND NOT (c.conclusion = 'skipped' AND c.run_number IS NULL AND EXISTS (SELECT 1 FROM branch_rule bq WHERE bq.repository_id = b.repository_id AND bq.branch = b.branch AND bq.merge_queue = 1)))) ORDER BY CASE WHEN c.state IN ('awaiting_approval', 'completed', 'error') THEN 0 ELSE 1 END, b.workflow_path LIMIT 1",
-      params=[mr.id, scope.id, mr.target],
-    )
+    let missing = @store.incomplete_check(client, mr.id, scope.id, mr.target)
     let whole = if missing is Some(row) {
-      let path : String = row.get_name("workflow_path")
+      let path : String = row.workflow_path
       incomplete_required_check(
-        row.get_name("state"),
+        row.state,
         "Required check has not passed: " + path,
       )
     } else {
       Ready
     }
-    if whole is Blocked(_, _) {
+    if whole is Blocked(..) {
       return whole
     }
     let named = named_results_readiness(client, scope, mr)
-    if named is Blocked(_, _) || whole is Ready {
+    if named is Blocked(..) || whole is Ready {
       named
     } else {
       whole

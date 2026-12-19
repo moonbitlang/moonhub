@@ -202,17 +202,7 @@ async fn resolve_content_ref(
     // MR history already exposes these exact commits to repository readers.
     // Scope the lookup to recorded revisions because Git also retains other data.
     let recorded = pool.with_client(client => {
-      client.query_opt(
-        (
-          #|SELECT 1
-          #|FROM merge_request AS mr
-          #|JOIN merge_revision AS rev ON rev.merge_request_id = mr.id
-          #|WHERE mr.repository_id = ? AND (rev.source_sha = ? OR rev.target_sha = ?)
-          #|LIMIT 1
-        ),
-        params=[scope.id, value, value],
-      )
-      is Some(_)
+      @repo_db.find_merge_revision(client, scope.id, value) is Some(_)
     })
     if recorded &&
       @gitops.commit_at_ref(git_dir, value, object_mode=RawObjects) ==

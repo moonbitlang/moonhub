@@ -13,50 +13,35 @@ async fn worker_views(
   tx : @database.DbReadSnapshot,
   provider_id : Int64,
 ) -> Array[@protocol.WorkerView] {
-  tx
-  .query_all(
-    "SELECT w.*, (SELECT count(*) FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') AS active FROM pipeline_worker w WHERE w.provider_id=? AND (w.state NOT IN ('drained','failed') OR EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') OR w.id IN (SELECT id FROM pipeline_worker WHERE provider_id=? ORDER BY id DESC LIMIT 100)) ORDER BY w.id",
-    params=[provider_id, provider_id],
-  )
-  .map(worker_view)
+  @queries.workers(tx, provider_id).map(worker_view)
 }
 
 ///|
-fn worker_view(row : @database.DbRow) -> @protocol.WorkerView raise {
+fn worker_view(row : @queries.WorkerViewRecord) -> @protocol.WorkerView {
   {
-    id: (row.get_name("id") : Int64).to_string(),
-    key: row.get_name("worker_key"),
-    state: row.get_name("state"),
-    draining: row.get_name("draining"),
-    applied_revision: (row.get_name("applied_revision") : Int64).to_string(),
-    last_seen_ms: (row.get_name("last_seen_ms") : Int64).to_string(),
-    idle_since_ms: (row.get_name("idle_since_ms") : Int64).to_string(),
-    active_attempts: (row.get_name("active") : Int64).to_int(),
+    id: (row.id : Int64).to_string(),
+    key: row.worker_key,
+    state: row.state,
+    draining: row.draining,
+    applied_revision: (row.applied_revision : Int64).to_string(),
+    last_seen_ms: (row.last_seen_ms : Int64).to_string(),
+    idle_since_ms: (row.idle_since_ms : Int64).to_string(),
+    active_attempts: (row.active : Int64).to_int(),
   }
 }
 
 ///|
 async fn control_snapshot(
   tx : @database.DbReadSnapshot,
-  row : @database.DbRow,
+  row : @queries.ProviderRecord,
 ) -> @protocol.ProviderSnapshot {
-  let id : Int64 = row.get_name("id")
-  let paused : Bool = row.get_name("paused")
+  let id : Int64 = row.id
+  let paused : Bool = row.paused
   let environments = provider_environments(tx, id)
   let queued : Int64 = if paused {
     0L
   } else {
-    tx
-    .query_one(
-      (
-        $|SELECT count(*) AS count FROM (
-        $|  \{provider_job_candidates}
-        $|  AND EXISTS (\{provider_job_route_select} LIMIT 1 OFFSET 0)
-        $|) AS eligible
-      ),
-      params=[id, @workflow.format_version.to_int64()],
-    )
-    .get_name("count")
+    @queries.queued_job_count(tx, id, @workflow.format_version.to_int64())
   }
   {
     environments: if environments.is_empty() {
@@ -66,13 +51,11 @@ async fn control_snapshot(
     },
     version: 1,
     id: id.to_string(),
-    mode: row.get_name("mode"),
+    mode: row.mode,
     paused,
-    config_revision: (row.get_name("config_revision") : Int64).to_string(),
-    schema: @json.from_json(
-      @json.parse((row.get_name("config_schema") : String)),
-    ),
-    config: @json.from_json(@json.parse((row.get_name("config_json") : String))),
+    config_revision: (row.config_revision : Int64).to_string(),
+    schema: row.schema(),
+    config: row.settings.values(),
     queued_jobs: queued.to_int(),
     workers: worker_views(tx, id),
   }
@@ -84,14 +67,6 @@ fn disposable_runner_os(mode : String) -> String? {
     "linux-ci" => Some("linux")
     "windows-vm" => Some("windows")
     "macos-vm" => Some("macos")
-    _ => None
-  }
-}
-
-///|
-fn disposable_provider_os(row : @database.DbRow) -> String? raise {
-  match @json.parse((row.get_name("config_json") : String)) {
-    { "execution_mode": String(mode), .. } => disposable_runner_os(mode)
     _ => None
   }
 }
@@ -143,63 +118,42 @@ pub async fn Coordinator::register_runner(
     client.with_transaction(tx => {
       let hash = @identity.hash_token(registration_token)
       let credential_hash = @identity.hash_token(request.provider_token)
-      let row = tx.query_opt(
-        "SELECT * FROM pipeline_provider WHERE name=? AND (token_hash=? OR registration_hash=?) AND revoked=0",
-        params=[request.name, hash, hash],
-      )
+      let row = @queries.registration_provider(tx, request.name, hash)
       guard row is Some(row) else {
         raise @domain.Unauthorized(message="Invalid provider registration.")
       }
-      let id : Int64 = row.get_name("id")
-      let mode : String = row.get_name("mode")
+      let id : Int64 = row.id
+      let mode : String = row.mode
       if execution_os == Some("macos") {
         validate_macos_asg_labels(
-          tx
-          .query_all(
-            "SELECT label FROM pipeline_provider_label WHERE provider_id=?",
-            params=[id],
-          )
-          .map(label => label.get_name("label")),
+          @queries.provider_labels(tx, id).map(label => label.label),
         )
       }
       if !mode.is_empty() {
         guard mode == request.mode &&
-          (row.get_name("token_hash") : String) == credential_hash &&
-          (row.get_name("config_schema") : String) ==
-          ToJson::to_json(request.schema).stringify() else {
+          (row.token_hash : String) == credential_hash &&
+          row.matches_schema(request.schema) else {
           raise Conflict(
             "Provider already registered with another identity, mode or schema.",
           )
         }
         return ()
       }
-      guard tx.query_opt(
-          "SELECT id FROM pipeline_provider WHERE token_hash=? OR registration_hash=? UNION SELECT id FROM pipeline_worker WHERE token_hash=? UNION SELECT id FROM pipeline_job_attempt WHERE token_hash=?",
-          params=[
-            credential_hash, credential_hash, credential_hash, credential_hash,
-          ],
-        )
-        is None else {
+      guard @queries.credential_conflict(tx, credential_hash) is None else {
         raise Conflict("Credential already in use.")
       }
-      guard tx.query_opt(
-          "SELECT id FROM pipeline_job_attempt WHERE provider_id=? AND status<>'completed'",
-          params=[id],
-        )
-        is None else {
+      guard @queries.active_attempt(tx, id) is None else {
         raise Conflict("Drain the legacy provider before registration.")
       }
       ignore(
-        tx.execute(
-          "UPDATE pipeline_provider SET mode=?,registration_hash=?,token_hash=?,config_schema=?,config_json=?,config_revision=1,control_status='pending' WHERE id=?",
-          params=[
-            request.mode,
-            hash,
-            credential_hash,
-            ToJson::to_json(request.schema).stringify(),
-            ToJson::to_json(request.defaults).stringify(),
-            id,
-          ],
+        @queries.register_controller(
+          tx,
+          request.mode,
+          hash,
+          credential_hash,
+          request.schema,
+          request.defaults,
+          id,
         ),
       )
     })
@@ -221,20 +175,17 @@ pub async fn Coordinator::provider_control(
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
     client.with_read_snapshot(tx => {
-      let row = tx.query_opt(
-        "SELECT * FROM pipeline_provider WHERE id=? AND revoked=0",
-        params=[id],
-      )
+      let row = @queries.control_provider(tx, id)
       guard row is Some(row) else {
         raise @domain.NotFound(message="Provider not found.")
       }
       {
         linux_environments: configurable_environments(tx, row),
-        environment_protocol: (row.get_name("environment_protocol") : Int64).to_int(),
+        environment_protocol: (row.environment_protocol : Int64).to_int(),
         snapshot: control_snapshot(tx, row),
-        observed_revision: row.get_name("observed_revision"),
-        applied_revision: row.get_name("applied_revision"),
-        status: row.get_name("control_status"),
+        observed_revision: row.observed_revision,
+        applied_revision: row.applied_revision,
+        status: row.control_status,
       }
     })
   })
@@ -251,43 +202,31 @@ pub async fn Coordinator::save_provider_config(
   require_provider_admin(self.pool, actor)
   self.pool.with_client(client => {
     client.with_transaction(tx => {
-      let row = tx.query_opt(
-        "SELECT * FROM pipeline_provider WHERE id=? AND revoked=0",
-        params=[id],
-      )
+      let row = @queries.configured_provider(tx, id)
       guard row is Some(row) else {
         raise @domain.NotFound(message="Provider not found.")
       }
-      guard !(row.get_name("mode") : String).is_empty() else {
+      guard !(row.mode : String).is_empty() else {
         raise @domain.BadRequest(
           message="Connect moonhub-runner before editing execution settings.",
         )
       }
-      guard (row.get_name("config_revision") : Int64) == revision else {
+      guard (row.config_revision : Int64) == revision else {
         raise Conflict("Configuration changed. Reload before saving.")
       }
-      let schema : Array[@protocol.ConfigField] = @json.from_json(
-        @json.parse((row.get_name("config_schema") : String)),
-      )
+      let schema : Array[@protocol.ConfigField] = row.schema()
       if @protocol.validate_config(schema, config) is Some(message) {
         raise @domain.BadRequest(message~)
       }
-      if (row.get_name("mode") : String) == "asg" {
-        let old : Map[String, String] = @json.from_json(
-          @json.parse((row.get_name("config_json") : String)),
-        )
+      if (row.mode : String) == "asg" {
+        let old : Map[String, String] = row.settings.values()
         guard config.get("execution_mode") == old.get("execution_mode") else {
           raise Conflict(
             "Changing the execution mode requires a separate provider enrollment.",
           )
         }
       }
-      ignore(
-        tx.execute(
-          "UPDATE pipeline_provider SET config_json=?,config_revision=config_revision+1,control_status='pending' WHERE id=?",
-          params=[ToJson::to_json(config).stringify(), id],
-        ),
-      )
+      ignore(@queries.update_configuration(tx, config, id))
     })
   })
 }
@@ -320,26 +259,26 @@ pub async fn Coordinator::sync_provider(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = authenticate_provider(tx.reader(), token)
-      let id : Int64 = row.get_name("id")
+      let id : Int64 = row.id
       guard [Some(1), Some(2)].contains(request.environment_protocol) ||
         provider_environments(tx.reader(), id).is_empty() else {
         raise Conflict(
           "This provider requires a controller with multiple-environment support.",
         )
       }
-      let registered_revision : Int64 = row.get_name("config_revision")
+      let registered_revision : Int64 = row.config_revision
       let now = (self.clock)()
-      guard !(row.get_name("mode") : String).is_empty() &&
+      guard !(row.mode : String).is_empty() &&
         applied <= observed &&
         observed <= registered_revision else {
         raise @domain.BadRequest(
           message="Invalid configuration acknowledgement.",
         )
       }
-      let owner : String? = row.get_name("controller_id")
+      let owner : String? = row.controller_id
       guard owner is None ||
         owner == Some(request.controller_id) ||
-        (row.get_name("controller_until_ms") : Int64) <= now else {
+        (row.controller_until_ms : Int64) <= now else {
         raise Conflict("Another controller holds this provider lease.")
       }
       match (request.schema, request.defaults) {
@@ -347,9 +286,7 @@ pub async fn Coordinator::sync_provider(
           if @protocol.validate_config(schema, defaults) is Some(message) {
             raise @domain.BadRequest(message~)
           }
-          let old_schema : Array[@protocol.ConfigField] = @json.from_json(
-            @json.parse((row.get_name("config_schema") : String)),
-          )
+          let old_schema : Array[@protocol.ConfigField] = row.schema()
           guard old_schema.length() <= schema.length() else {
             raise Conflict(
               "Controller schema can only append configuration fields.",
@@ -364,14 +301,12 @@ pub async fn Coordinator::sync_provider(
             }
           }
           if old_schema.length() < schema.length() {
-            let config : Map[String, String] = @json.from_json(
-              @json.parse((row.get_name("config_json") : String)),
-            )
+            let config : Map[String, String] = row.settings.values()
             for i in old_schema.length()..<schema.length() {
               let field = schema[i]
               guard field.name != "execution_mode" ||
                 (
-                  (row.get_name("mode") : String) != "asg" &&
+                  (row.mode : String) != "asg" &&
                   defaults.get(field.name).bind(disposable_runner_os) is None
                 ) else {
                 raise Conflict(
@@ -383,16 +318,7 @@ pub async fn Coordinator::sync_provider(
             if @protocol.validate_config(schema, config) is Some(message) {
               raise @domain.BadRequest(message~)
             }
-            ignore(
-              tx.execute(
-                "UPDATE pipeline_provider SET config_schema=?,config_json=?,config_revision=config_revision+1,control_status='pending' WHERE id=?",
-                params=[
-                  ToJson::to_json(schema).stringify(),
-                  ToJson::to_json(config).stringify(),
-                  id,
-                ],
-              ),
-            )
+            ignore(@queries.publish_configuration(tx, schema, config, id))
           }
         }
         (None, None) => ()
@@ -401,34 +327,23 @@ pub async fn Coordinator::sync_provider(
             message="Controller schema and defaults must be sent together.",
           )
       }
-      let revision : Int64 = tx
-        .query_one("SELECT config_revision FROM pipeline_provider WHERE id=?", params=[
+      let revision : Int64 = @queries.config_revision(tx, id)
+      ignore(@queries.drain_stale_workers(tx, id, now - 180000L))
+      ignore(
+        @queries.sync_controller(
+          tx,
+          request.controller_id,
+          now + 60000L,
+          now,
+          observed,
+          applied,
+          if observed < revision {
+            "pending"
+          } else {
+            request.status
+          },
+          request.environment_protocol.unwrap_or(0).to_int64(),
           id,
-        ])
-        .get_name("config_revision")
-      ignore(
-        tx.execute(
-          "UPDATE pipeline_worker SET draining=1,state='failed' WHERE provider_id=? AND last_seen_ms<? AND state NOT IN ('drained','failed') AND NOT EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.worker_id=pipeline_worker.id AND a.status<>'completed')",
-          params=[id, now - 180000L],
-        ),
-      )
-      ignore(
-        tx.execute(
-          "UPDATE pipeline_provider SET controller_id=?,controller_until_ms=?,last_seen_ms=?,observed_revision=?,applied_revision=?,control_status=?,environment_protocol=? WHERE id=?",
-          params=[
-            request.controller_id,
-            now + 60000L,
-            now,
-            observed,
-            applied,
-            if observed < revision {
-              "pending"
-            } else {
-              request.status
-            },
-            request.environment_protocol.unwrap_or(0).to_int64(),
-            id,
-          ],
         ),
       )
       // A zero-standby controller cannot rely on a worker claim to expose demand.
@@ -454,41 +369,23 @@ pub async fn Coordinator::register_worker(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let parent = authenticate_provider(tx.reader(), token)
-      let id : Int64 = parent.get_name("id")
-      guard !(parent.get_name("mode") : String).is_empty() else {
+      let id : Int64 = parent.id
+      guard !(parent.mode : String).is_empty() else {
         raise @domain.BadRequest(message="Not a managed provider.")
       }
       let hash = @identity.hash_token(request.token)
-      if tx.query_opt(
-          "SELECT token_hash FROM pipeline_worker WHERE provider_id=? AND worker_key=?",
-          params=[id, request.key],
-        )
-        is Some(existing) {
-        guard (existing.get_name("token_hash") : String) == hash else {
+      if @queries.worker_key(tx, id, request.key) is Some(existing) {
+        guard (existing.token_hash : String) == hash else {
           raise Conflict("Worker key already registered.")
         }
       } else {
-        guard tx.query_opt(
-            "SELECT id FROM pipeline_provider WHERE token_hash=? OR registration_hash=? UNION SELECT id FROM pipeline_worker WHERE token_hash=? UNION SELECT id FROM pipeline_job_attempt WHERE token_hash=?",
-            params=[hash, hash, hash, hash],
-          )
-          is None else {
+        guard @queries.credential_conflict(tx, hash) is None else {
           raise Conflict("Credential already in use.")
         }
         let now = (self.clock)()
-        ignore(
-          tx.execute(
-            "INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,last_seen_ms,idle_since_ms) VALUES(?,?,?,?,?)",
-            params=[id, request.key, hash, now, now],
-          ),
-        )
+        ignore(@queries.register_worker(tx, id, request.key, hash, now))
       }
-      worker_view(
-        tx.query_one(
-          "SELECT w.*, (SELECT count(*) FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') AS active FROM pipeline_worker w WHERE w.provider_id=? AND w.worker_key=?",
-          params=[id, request.key],
-        ),
-      )
+      worker_view(@queries.worker_view(tx, id, request.key))
     })
   })
 }
@@ -497,12 +394,9 @@ pub async fn Coordinator::register_worker(
 async fn authenticate_worker(
   tx : @database.DbTransaction,
   token : String,
-) -> @database.DbRow {
+) -> @queries.WorkerRecord {
   check_token(token)
-  let row = tx.query_opt(
-    "SELECT w.*, p.paused,p.revoked,p.config_revision,p.config_json,p.mode AS provider_mode, EXISTS (SELECT 1 FROM pipeline_provider_label l WHERE l.provider_id=p.id AND l.label='windows') AS windows_provider FROM pipeline_worker w JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.token_hash=? AND p.revoked=0",
-    params=[@identity.hash_token(token)],
-  )
+  let row = @queries.worker_by_token(tx, @identity.hash_token(token))
   guard row is Some(row) else {
     raise @domain.Unauthorized(message="Invalid worker credentials.")
   }
@@ -531,11 +425,11 @@ pub async fn Coordinator::sync_worker(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = authenticate_worker(tx, token)
-      let id : Int64 = row.get_name("id")
-      let revision : Int64 = row.get_name("config_revision")
+      let id : Int64 = row.id
+      let revision : Int64 = row.config_revision
       let environments = provider_environments(
         tx.reader(),
-        (row.get_name("provider_id") : Int64),
+        (row.provider_id : Int64),
       )
       guard applied <= revision else {
         raise @domain.BadRequest(message="Unknown worker revision.")
@@ -547,7 +441,7 @@ pub async fn Coordinator::sync_worker(
       let historical = if protocol == 2 {
         next_historical_environment(
           tx,
-          (row.get_name("provider_id") : Int64),
+          (row.provider_id : Int64),
           historical_after,
         )
       } else {
@@ -575,12 +469,10 @@ pub async fn Coordinator::sync_worker(
             if !environments.any(profile => profile.id == id) &&
               (
                 protocol != 2 ||
-                tx.query_opt(
-                  "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND provider_id=? AND current_environment_id IS NOT NULL",
-                  params=[
-                    parse_protocol_int64(id, "Invalid environment identity."),
-                    (row.get_name("provider_id") : Int64),
-                  ],
+                @queries.has_environment(
+                  tx,
+                  parse_protocol_int64(id, "Invalid environment identity."),
+                  (row.provider_id : Int64),
                 )
                 is None
               ) {
@@ -597,16 +489,12 @@ pub async fn Coordinator::sync_worker(
           )
         }
       }
-      let active = tx.query_opt(
-          "SELECT id FROM pipeline_job_attempt WHERE worker_id=? AND status<>'completed'",
-          params=[id],
-        )
-        is Some(_)
+      let active = @queries.worker_busy(tx, id) is Some(_)
       guard !active || ["busy", "failed"].contains(request.state) else {
         raise Conflict("Worker still has an active task.")
       }
-      let old_state : String = row.get_name("state")
-      let draining : Bool = row.get_name("draining")
+      let old_state : String = row.state
+      let draining : Bool = row.draining
       guard !["failed", "drained"].contains(old_state) ||
         request.state == old_state else {
         raise Conflict("Worker is terminal.")
@@ -617,9 +505,10 @@ pub async fn Coordinator::sync_worker(
       // Linux Docker/ASG workers retain the legacy ready acknowledgement.
       let state = if draining &&
         request.state == "ready" &&
-        (row.get_name("provider_mode") : String) != "tart" &&
-        disposable_provider_os(row) != Some("macos") &&
-        !(row.get_name("windows_provider") : Bool) {
+        (row.provider_mode : String) != "tart" &&
+        row.settings.execution_mode().bind(disposable_runner_os) !=
+        Some("macos") &&
+        !(row.windows_provider : Bool) {
         "drained"
       } else {
         request.state
@@ -627,20 +516,18 @@ pub async fn Coordinator::sync_worker(
       let idle = if old_state != "ready" && state == "ready" {
         now
       } else {
-        (row.get_name("idle_since_ms") : Int64)
+        (row.idle_since_ms : Int64)
       }
       ignore(
-        tx.execute(
-          "UPDATE pipeline_worker SET state=?,last_seen_ms=?,applied_revision=?,idle_since_ms=?,environment_protocol=?,prepared_environments_json=? WHERE id=?",
-          params=[
-            state,
-            now,
-            applied,
-            idle,
-            protocol.to_int64(),
-            ToJson::to_json(prepared).stringify(),
-            id,
-          ],
+        @queries.sync_worker(
+          tx,
+          state,
+          now,
+          applied,
+          idle,
+          protocol.to_int64(),
+          prepared,
+          id,
         ),
       )
       {
@@ -652,17 +539,13 @@ pub async fn Coordinator::sync_worker(
           Some(environments)
         },
         version: 1,
-        provider_id: (row.get_name("provider_id") : Int64).to_string(),
+        provider_id: (row.provider_id : Int64).to_string(),
         worker_id: id.to_string(),
-        paused: row.get_name("paused"),
+        paused: row.paused,
         draining,
         config_revision: revision.to_string(),
-        isolation_revision: Some(
-          (row.get_name("isolation_revision") : Int64).to_string(),
-        ),
-        config: @json.from_json(
-          @json.parse((row.get_name("config_json") : String)),
-        ),
+        isolation_revision: Some((row.isolation_revision : Int64).to_string()),
+        config: row.settings.values(),
       }
     })
   })
@@ -677,12 +560,8 @@ pub async fn Coordinator::drain_worker(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let parent = authenticate_provider(tx.reader(), token)
-      let id : Int64 = parent.get_name("id")
-      guard tx.execute(
-          "UPDATE pipeline_worker SET draining=1 WHERE id=? AND provider_id=?",
-          params=[worker_id, id],
-        ) ==
-        1 else {
+      let id : Int64 = parent.id
+      guard @queries.drain_worker(tx, worker_id, id) == 1 else {
         raise @domain.NotFound(message="Worker not found.")
       }
     })
@@ -700,16 +579,18 @@ pub async fn Coordinator::arm_ci_worker(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let parent = authenticate_provider(tx.reader(), token)
-      guard (parent.get_name("mode") : String) == "asg" &&
-        disposable_provider_os(parent) is Some(_) &&
-        (parent.get_name("controller_id") : String) == controller_id &&
-        (parent.get_name("controller_until_ms") : Int64) > (self.clock)() &&
-        (parent.get_name("config_revision") : Int64) == revision else {
+      guard (parent.mode : String) == "asg" &&
+        parent.settings.execution_mode().bind(disposable_runner_os) is Some(_) &&
+        parent.controller_id == Some(controller_id) &&
+        (parent.controller_until_ms : Int64) > (self.clock)() &&
+        (parent.config_revision : Int64) == revision else {
         raise Conflict("CI isolation acknowledgement is stale or unauthorized.")
       }
-      guard tx.execute(
-          "UPDATE pipeline_worker SET isolation_revision=? WHERE id=? AND provider_id=? AND draining=0 AND state NOT IN ('failed','drained') AND NOT EXISTS (SELECT 1 FROM pipeline_job_attempt WHERE worker_id=pipeline_worker.id)",
-          params=[revision, worker_id, (parent.get_name("id") : Int64)],
+      guard @queries.isolate_worker(
+          tx,
+          revision,
+          worker_id,
+          (parent.id : Int64),
         ) ==
         1 else {
         raise Conflict("CI worker has already been used or retired.")
@@ -724,32 +605,15 @@ async fn next_historical_environment(
   provider_id : Int64,
   after : Int64?,
 ) -> @environment.Profile? {
-  let row = tx.query_opt(
-    (
-      $|SELECT e.id, e.environment_json
-      $|FROM (\{provider_job_candidates}) queued
-      $|JOIN pipeline_provider_environment e ON e.provider_id=? AND e.current_environment_id IS NOT NULL
-      $|WHERE EXISTS (
-      $|  SELECT 1 FROM pipeline_provider_job_routing route
-      $|  WHERE route.provider_id=e.provider_id AND route.job_id=queued.id AND route.environment_id=e.id
-      $|  LIMIT 1 OFFSET 0
-      $|)
-      $|ORDER BY CASE WHEN CAST(? AS BIGINT)<0 THEN queued.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END, e.id
-      $|LIMIT 1
-    ),
-    params=[
-      provider_id,
-      @workflow.format_version.to_int64(),
-      provider_id,
-      after.unwrap_or(-1L),
-      after.unwrap_or(-1L),
-    ],
+  let row = @queries.queued_environment(
+    tx,
+    provider_id,
+    @workflow.format_version.to_int64(),
+    after.unwrap_or(-1L),
   )
   row.map(row => {
-    id: (row.get_name("id") : Int64).to_string(),
-    environment: @json.from_json(
-      @json.parse((row.get_name("environment_json") : String)),
-    ),
+    id: (row.id : Int64).to_string(),
+    environment: row.environment,
     is_default: false,
   })
 }

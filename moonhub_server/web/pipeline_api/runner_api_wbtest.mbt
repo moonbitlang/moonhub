@@ -454,8 +454,8 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         409,
       )
       assert_true(
-        @runtime.get_run(pool, actor, repo, run.number).conclusion
-        is Some(Success),
+        @runtime.get_run(pool, actor, repo, run.number).state
+        is Completed(Success),
       )
     })
   })

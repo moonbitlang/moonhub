@@ -161,43 +161,20 @@ pub async fn save_mail_settings(
     }
   }
   pool.with_client(client => {
-    let _ = client.execute(
-      (
-        #|INSERT INTO mail_settings (
-        #|  id, transport, smtp_host, smtp_port, smtp_security, smtp_auth,
-        #|  smtp_username, smtp_password, smtp_tls_trust,
-        #|  smtp_tls_root_cert_file, smtp_helo_name, smtp_from,
-        #|  updated_by_user_id
-        #|) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        #|ON CONFLICT (id) DO UPDATE SET
-        #|  transport = excluded.transport,
-        #|  smtp_host = excluded.smtp_host,
-        #|  smtp_port = excluded.smtp_port,
-        #|  smtp_security = excluded.smtp_security,
-        #|  smtp_auth = excluded.smtp_auth,
-        #|  smtp_username = excluded.smtp_username,
-        #|  smtp_password = excluded.smtp_password,
-        #|  smtp_tls_trust = excluded.smtp_tls_trust,
-        #|  smtp_tls_root_cert_file = excluded.smtp_tls_root_cert_file,
-        #|  smtp_helo_name = excluded.smtp_helo_name,
-        #|  smtp_from = excluded.smtp_from,
-        #|  updated_by_user_id = excluded.updated_by_user_id,
-        #|  updated_at = datetime('now')
-      ),
-      params=[
-        transport as &@database.DbParam,
-        host as &@database.DbParam,
-        port.to_int64() as &@database.DbParam,
-        security as &@database.DbParam,
-        auth as &@database.DbParam,
-        username as &@database.DbParam,
-        password as &@database.DbParam,
-        tls_trust as &@database.DbParam,
-        tls_root_cert_file as &@database.DbParam,
-        helo_name as &@database.DbParam,
-        from as &@database.DbParam,
-        actor.id as &@database.DbParam,
-      ],
+    let _ = @queries.save_settings(
+      client,
+      transport,
+      host,
+      port.to_int64(),
+      security,
+      auth,
+      username,
+      password,
+      tls_trust,
+      tls_root_cert_file,
+      helo_name,
+      from,
+      actor.id,
     )
   })
 }

@@ -126,9 +126,14 @@ async fn prepare_queue_group(
   })
   pool.with_client(client => {
     ignore(
-      client.execute(
-        "INSERT INTO merge_queue_group (entry_id, base_sha, parent_sha, head_sha, head_ref, deadline) VALUES (?, ?, ?, ?, ?, CAST(strftime('%s', 'now') AS BIGINT) + ?)",
-        params=[entry, base, parent, sha, name, policy.timeout_minutes * 60L],
+      @store.insert_group(
+        client,
+        entry,
+        base,
+        parent,
+        sha,
+        name,
+        policy.timeout_minutes.0 * 60L,
       ),
     )
   })
@@ -138,58 +143,64 @@ async fn prepare_queue_group(
 async fn queue_group_readiness(
   pool : @database.Database,
   mr : MergeRequest,
-  group : @database.DbRow,
+  group : @store.QueueGroup,
 ) -> MergeReadiness {
-  let state : String = group.get_name("state")
-  let group_id : Int64 = group.get_name("id")
-  let sha : String = group.get_name("head_sha")
-  let expired : Bool = group.get_name("expired")
-  let deadline_ms = (group.get_name("deadline") : Int64) * 1000L
+  let state : String = group.state
+  let group_id : Int64 = group.id
+  let sha : String = group.head_sha
+  let expired : Bool = group.expired
+  let deadline_ms = (group.deadline : Int64) * 1000L
   pool.with_client(client => {
-    let mut waiting = if state == "pending" {
-      Waiting("checks_pending", "Discovering merge group workflows.")
+    let mut waiting : MergeReadiness = if state == "pending" {
+      Waiting(
+        code="checks_pending",
+        message="Discovering merge group workflows.",
+      )
     } else {
       Ready
     }
-    for
-      rule in client.query_all(
-        "SELECT workflow_path, '' AS kind, '' AS name FROM branch_required_check WHERE repository_id = ? AND branch = ? AND whole_workflow = 1 UNION ALL SELECT workflow_path, kind, name FROM branch_required_result WHERE repository_id = ? AND branch = ? ORDER BY workflow_path, kind, name",
-        params=[mr.repository_id, mr.target, mr.repository_id, mr.target],
-      ) {
-      let path : String = rule.get_name("workflow_path")
-      let kind : String = rule.get_name("kind")
-      let run = client.query_opt(
-        "SELECT id, commit_sha, status AS state, conclusion, finished_at_ms FROM pipeline_current_run WHERE merge_group_id = ? AND workflow_path = ? AND commit_sha = ? AND repository_id = ?",
-        params=[group_id, path, sha, mr.repository_id],
+    for rule in @store.queue_checks(client, mr.repository_id, mr.target) {
+      let (path, kind, name) = rule.parts()
+      let run = @store.candidate_run(
+        client,
+        group_id,
+        path,
+        sha,
+        mr.repository_id,
       )
-      let result = match run {
+      let result : MergeReadiness = match run {
         None if state == "pending" =>
-          Waiting("checks_pending", "Discovering " + path)
+          Waiting(code="checks_pending", message="Discovering " + path)
         None => {
-          let diagnostic : String = group.get_name("last_error")
+          let diagnostic : String = group.last_error
           let detail = if diagnostic.is_empty() { "" } else { " " + diagnostic }
           Blocked(
-            "checks_failed",
-            "Required merge_group workflow did not run: " + path + "." + detail,
+            code="checks_failed",
+            message="Required merge_group workflow did not run: " +
+              path +
+              "." +
+              detail,
           )
         }
         Some(run) if kind.is_empty() =>
-          if (run.get_name("conclusion") : String?) == Some("success") &&
-            (run.get_name("state") : String) == "completed" {
-            let finished : Int64? = run.get_name("finished_at_ms")
+          if (run.conclusion : String?) == Some("success") &&
+            (run.state : String) == "completed" {
+            let finished : Int64? = run.finished_at_ms
             if finished is Some(time) && time >= deadline_ms {
-              Blocked("checks_failed", "Merge group required checks timed out.")
+              Blocked(
+                code="checks_failed",
+                message="Merge group required checks timed out.",
+              )
             } else {
               Ready
             }
           } else {
             incomplete_required_check(
-              run.get_name("state"),
+              run.state,
               "Required merge group check did not pass: " + path,
             )
           }
-        Some(_) => {
-          let name : String = rule.get_name("name")
+        Some(_) =>
           named_result_readiness(
             client,
             mr.repository_id,
@@ -199,16 +210,18 @@ async fn queue_group_readiness(
             path + " :: " + kind + " :: " + name,
             deadline_ms~,
           )
-        }
       }
       match result {
-        Blocked(_, _) => return result
-        Waiting(_, _) if waiting is Ready => waiting = result
+        Blocked(..) => return result
+        Waiting(..) if waiting is Ready => waiting = result
         _ => ()
       }
     }
-    if expired && waiting is Waiting(_, _) {
-      Blocked("checks_failed", "Merge group required checks timed out.")
+    if expired && waiting is Waiting(..) {
+      Blocked(
+        code="checks_failed",
+        message="Merge group required checks timed out.",
+      )
     } else {
       waiting
     }
@@ -302,17 +315,14 @@ async fn recover_queue_batch(
   branch : String,
 ) -> Bool {
   let recovery = pool.with_client(client => {
-    client.query_all(
-      "SELECT q.id, m.number, j.actor_id, j.result_sha, q.batch_base_sha, q.batch_position FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id JOIN merge_job j ON j.merge_request_id = m.id WHERE m.repository_id = ? AND m.target_branch = ? AND q.active = 1 AND j.result_sha IS NOT NULL ORDER BY q.batch_position, q.id",
-      params=[scope.id, branch],
-    )
+    @store.recovery_entries(client, scope.id, branch)
   })
   guard !recovery.is_empty() else { return false }
   let completed : Array[(MergeRequest, @domain.UserId, String)] = []
-  let base : String = recovery[0].get_name("batch_base_sha")
+  let base : String = recovery[0].batch_base_sha
   for row in recovery {
-    let mr = require_merge_request(pool, scope, row.get_name("number"))
-    let result : String = row.get_name("result_sha")
+    let mr = require_merge_request(pool, scope, row.number)
+    let result : String = row.result_sha
     let (code, output) = @gitops.merge_git_command(dir, [
       "rev-parse",
       "--verify",
@@ -325,12 +335,12 @@ async fn recover_queue_batch(
     guard code == 0 &&
       @gitops.valid_commit_sha(result) &&
       output.trim() == result &&
-      (row.get_name("batch_base_sha") : String) == base else {
+      (row.batch_base_sha : String) == base else {
       raise @domain.BadRequest(
         message="Merge queue recovery receipt does not match its saved batch.",
       )
     }
-    completed.push((mr, row.get_name("actor_id"), result))
+    completed.push((mr, row.actor_id, result))
   }
   if completed.is_empty() {
     // Git did not commit the ref transaction. Clear the intent before a new
@@ -338,19 +348,9 @@ async fn recover_queue_batch(
     pool.with_client(client => {
       client.with_transaction(tx => {
         for row in recovery {
-          let id : Int64 = row.get_name("id")
-          ignore(
-            tx.execute(
-              "UPDATE merge_queue_entry SET batch_base_sha = NULL, batch_group_id = NULL, batch_position = NULL, batch_last = 0 WHERE id = ?",
-              params=[id],
-            ),
-          )
-          ignore(
-            tx.execute(
-              "UPDATE merge_job SET status = 'pending', result_sha = NULL WHERE merge_request_id = (SELECT merge_request_id FROM merge_queue_entry WHERE id = ?)",
-              params=[id],
-            ),
-          )
+          let id : Int64 = row.id
+          ignore(@store.reset_batch(tx, id))
+          ignore(@store.reset_job(tx, id))
         }
       })
     })
@@ -395,23 +395,16 @@ async fn publish_queue_batch(
     client.with_transaction(tx => {
       for position, item in batch {
         ignore(
-          tx.execute(
-            "UPDATE merge_queue_entry SET batch_base_sha = ?, batch_group_id = ?, batch_position = ?, batch_last = ? WHERE id = ?",
-            params=[
-              base,
-              item.group,
-              position.to_int64(),
-              position + 1 == batch.length(),
-              item.entry,
-            ],
+          @store.start_batch(
+            tx,
+            base,
+            item.group,
+            position.to_int64(),
+            position + 1 == batch.length(),
+            item.entry,
           ),
         )
-        ignore(
-          tx.execute(
-            "UPDATE merge_job SET status = 'running', result_sha = ?, updated_at = datetime('now') WHERE merge_request_id = ?",
-            params=[item.sha, item.mr.id],
-          ),
-        )
+        ignore(@store.start_job(tx, item.sha, item.mr.id))
       }
     })
   })
@@ -441,18 +434,13 @@ async fn process_merge_queue(
   }
   let policy = merge_queue_policy(pool, scope.id, branch)
   let limit = policy
-    .map(policy => policy.build_concurrency + policy.maximum_batch)
+    .map(policy => policy.build_concurrency.0 + policy.maximum_batch.0)
     .unwrap_or(1L)
   let entries = pool.with_client(client => {
-    client.query_all(
-      "SELECT q.id, m.number, j.actor_id, j.version FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id JOIN merge_job j ON j.merge_request_id = m.id WHERE m.repository_id = ? AND m.target_branch = ? AND q.active = 1 ORDER BY q.priority, q.id LIMIT ?",
-      params=[scope.id, branch, limit],
-    )
+    @store.batch_entries(client, scope.id, branch, limit)
   })
   let requests = [
-    for row in entries => {
-      require_merge_request(pool, scope, row.get_name("number"))
-    }
+    for row in entries => require_merge_request(pool, scope, row.number)
   ]
   let branches = [branch]
   for mr in requests {
@@ -470,9 +458,9 @@ async fn process_merge_queue(
   let mut following_pending = false
   let mut leader_failure : (MergeRequest, Int64, @domain.UserId, String)? = None
   for position, entry in entries {
-    let id : Int64 = entry.get_name("id")
+    let id : Int64 = entry.id
     let mr = requests[position]
-    let actor_id : @domain.UserId = entry.get_name("actor_id")
+    let actor_id : @domain.UserId = entry.actor_id
     try {
       guard policy is Some(policy) else {
         raise @domain.BadRequest(
@@ -480,7 +468,7 @@ async fn process_merge_queue(
         )
       }
       if leader_failure is Some(_) &&
-        position.to_int64() >= policy.maximum_batch {
+        position.to_int64() >= policy.maximum_batch.0 {
         break
       }
       guard !base.is_empty() else {
@@ -491,27 +479,21 @@ async fn process_merge_queue(
         scope,
         mr,
         actor_id,
-        entry.get_name("version"),
+        entry.version,
         heads.get(mr.source),
       )
-      let group = pool.with_client(client => {
-        client.query_opt(
-          "SELECT *, deadline <= CAST(strftime('%s', 'now') AS BIGINT) AS expired FROM merge_queue_group WHERE entry_id = ? AND state IN ('pending', 'checking')",
-          params=[id],
-        )
-      })
-      if group is Some(group) &&
-        (group.get_name("parent_sha") : String) == parent {
-        let sha : String = group.get_name("head_sha")
-        let group_id : Int64 = group.get_name("id")
+      let group = pool.with_client(client => @store.queue_group(client, id))
+      if group is Some(group) && (group.parent_sha : String) == parent {
+        let sha : String = group.head_sha
+        let group_id : Int64 = group.id
         let readiness = queue_group_readiness(pool, mr, group)
-        if readiness is Waiting(_, _) {
+        if readiness is Waiting(..) {
           building += 1L
           if leader_failure is Some(_) {
             following_pending = true
           }
         }
-        if readiness is Blocked(_, message) && position == 0 {
+        if readiness is Blocked(message~, ..) && position == 0 {
           if policy.only_passing {
             remove_queue_entry(pool, mr, id, actor_id, message)
             return
@@ -521,7 +503,7 @@ async fn process_merge_queue(
         if batch_open &&
           (
             readiness is Ready ||
-            (!policy.only_passing && readiness is Blocked(_, _))
+            (!policy.only_passing && readiness is Blocked(..))
           ) {
           batch.push({
             mr,
@@ -534,7 +516,7 @@ async fn process_merge_queue(
           if readiness is Ready {
             passing = batch.length()
           }
-          if batch.length().to_int64() == policy.maximum_batch {
+          if batch.length().to_int64() == policy.maximum_batch.0 {
             break
           }
         } else {
@@ -542,7 +524,7 @@ async fn process_merge_queue(
         }
         parent = sha
       } else {
-        if building >= policy.build_concurrency {
+        if building >= policy.build_concurrency.0 {
           break
         }
         if group is Some(_) {
@@ -587,14 +569,13 @@ async fn process_merge_queue(
   guard policy is Some(policy) else { return }
   if passing > 0 {
     let wait_done : Bool = pool.with_client(client => {
-      client
-      .query_one(
-        "UPDATE merge_queue_group SET ready_since = COALESCE(ready_since, CAST(strftime('%s', 'now') AS BIGINT)) WHERE id = ? RETURNING ready_since + ? <= CAST(strftime('%s', 'now') AS BIGINT) AS wait_done",
-        params=[batch[0].group, policy.batch_wait_minutes * 60L],
+      @store.wait_done(
+        client,
+        batch[0].group,
+        policy.batch_wait_minutes.0 * 60L,
       )
-      .get_name("wait_done")
     })
-    if passing.to_int64() >= policy.minimum_batch || wait_done {
+    if passing.to_int64() >= policy.minimum_batch.0 || wait_done {
       publish_queue_batch(pool, dir, branch, base, batch[:passing].to_owned())
     }
   } else if !following_pending &&
@@ -609,27 +590,18 @@ pub async fn run_next_merge_queue(
   root : String,
 ) -> Bool {
   let cleaned = clean_merge_queue_ref(pool, root)
-  let row = pool.with_client(client => {
-    client.query_opt(
-      "SELECT r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.target_branch FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = 1 AND q.active = 1 AND q.poll_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY q.poll_after, q.id LIMIT 1",
-    )
-  })
+  let row = pool.with_client(client => @store.next_queue(client))
   guard row is Some(row) else { return cleaned }
   let scope : @repository.RepositoryScope = {
-    id: row.get_name("repository_id"),
-    team_id: row.get_name("team_id"),
-    repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
+    id: row.repository_id,
+    team_id: row.team_id,
+    repo: { owner: row.owner, name: row.name, },
   }
-  let branch : String = row.get_name("target_branch")
+  let branch : String = row.target_branch
   // Advance the cursor before touching Git so a busy or broken repository
   // leaves room for the other branches on this worker.
   pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE merge_queue_entry SET poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 2 WHERE id IN (SELECT q.id \{active_queue_entries})",
-        params=[scope.id, branch],
-      ),
-    )
+    ignore(@store.defer_queue(client, scope.id, branch))
   })
   guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
     return true
@@ -655,26 +627,12 @@ async fn clean_merge_queue_ref(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let row = pool.with_client(client => {
-    client.query_opt(
-      "SELECT g.id, g.head_ref, g.head_sha, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner FROM merge_queue_group g JOIN merge_queue_entry q ON q.id = g.entry_id JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE g.ref_cleaned = 0 AND g.state IN ('merged', 'failed', 'obsolete') AND g.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) AND r.ready = 1 ORDER BY g.retry_after, g.id LIMIT 1",
-    )
-  })
+  let row = pool.with_client(client => @store.cleanup_group(client))
   guard row is Some(row) else { return false }
-  let id : Int64 = row.get_name("id")
-  let repository : @domain.RepositoryId = row.get_name("repository_id")
-  let repo : @domain.RepoId = {
-    owner: row.get_name("owner"),
-    name: row.get_name("name"),
-  }
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE merge_queue_group SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = ?",
-        params=[id],
-      ),
-    )
-  })
+  let id : Int64 = row.id
+  let repository : @domain.RepositoryId = row.repository_id
+  let repo : @domain.RepoId = { owner: row.owner, name: row.name, }
+  pool.with_client(client => ignore(@store.delay_cleanup(client, id)))
   guard @repository.try_repository_reader_lock(root, repository) is Some(reader) else {
     return true
   }
@@ -685,12 +643,12 @@ async fn clean_merge_queue_ref(
   defer lock.close()
   @repository.require_current_scope(pool, {
     id: repository,
-    team_id: row.get_name("team_id"),
+    team_id: row.team_id,
     repo,
   })
   let dir = @repository.resolve_repository_dir(root, repo)
-  let head : String = row.get_name("head_ref")
-  let sha : String = row.get_name("head_sha")
+  let head : String = row.head_ref
+  let sha : String = row.head_sha
   let (status, value) = @gitops.merge_git_command(dir, [
     "rev-parse", "--verify", "--quiet", head,
   ])
@@ -703,13 +661,6 @@ async fn clean_merge_queue_ref(
   let pin = "refs/moonhub/merge-queue/" +
     head.strip_prefix("refs/heads/").unwrap().to_owned()
   ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", "-d", pin, sha]))
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE merge_queue_group SET ref_cleaned = 1 WHERE id = ?",
-        params=[id],
-      ),
-    )
-  })
+  pool.with_client(client => ignore(@store.complete_cleanup(client, id)))
   true
 }

@@ -22,8 +22,7 @@ pub async fn repository_scope_tx(
   operation~ : RepoOperation = Read,
 ) -> RepositoryScope {
   guard query_accessible_repository_scope(
-      (sql, params) => tx.query_opt(sql, params~),
-      actor,
+      @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
       repo,
       operation,
     )
@@ -52,22 +51,19 @@ pub async fn require_current_scope(
   expected : RepositoryScope,
 ) -> Unit {
   pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT r.id,r.team_id,r.name,t.name_key AS owner FROM repository r JOIN team t ON t.id=r.team_id WHERE r.ready=1 AND (r.id=? OR (t.name_key=? AND r.name=?)) ORDER BY (r.id=?) DESC LIMIT 1",
-        params=[
-          expected.id,
-          expected.repo.owner,
-          expected.repo.name,
-          expected.id,
-        ],
+    guard @repo_db.lookup_scope(
+        client,
+        expected.id,
+        expected.repo.owner,
+        expected.repo.name,
       )
       is Some(row) else {
       raise @domain.NotFound(message="repository not found")
     }
-    guard (row.get_name("id") : @domain.RepositoryId) == expected.id &&
-      (row.get_name("team_id") : Int64) == expected.team_id &&
-      (row.get_name("owner") : String) == expected.repo.owner &&
-      (row.get_name("name") : String) == expected.repo.name else {
+    guard (row.id : @domain.RepositoryId) == expected.id &&
+      (row.team_id : Int64) == expected.team_id &&
+      (row.owner : String) == expected.repo.owner &&
+      (row.name : String) == expected.repo.name else {
       raise @domain.BadRequest(
         message="repository has changed; reload its settings",
       )
@@ -82,16 +78,12 @@ pub async fn require_current_scope_tx(
   tx : @database.DbTransaction,
   expected : RepositoryScope,
 ) -> Unit {
-  guard tx.query_opt(
-      "SELECT r.id,r.team_id,r.name,t.name_key AS owner FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=? AND r.ready=1",
-      params=[expected.id],
-    )
-    is Some(row) else {
+  guard @repo_db.current_scope(tx, expected.id) is Some(row) else {
     raise @domain.NotFound(message="repository not found")
   }
-  guard (row.get_name("team_id") : Int64) == expected.team_id &&
-    (row.get_name("owner") : String) == expected.repo.owner &&
-    (row.get_name("name") : String) == expected.repo.name else {
+  guard (row.team_id : Int64) == expected.team_id &&
+    (row.owner : String) == expected.repo.owner &&
+    (row.name : String) == expected.repo.name else {
     raise @domain.NotFound(message="repository has changed")
   }
 }

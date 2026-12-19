@@ -65,9 +65,9 @@ async fn release_access(
           token,
           repo,
           if write {
-            "contents:write"
+            ContentsWrite
           } else {
-            "contents:read"
+            ContentsRead
           },
         )
       err => raise err
@@ -257,7 +257,7 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
       }
       let actor = @identity.authenticate_access_token(pool, token, "read") catch {
         @domain.Unauthorized(_) =>
-          coordinator.authenticate_job_api(token, repo, "actions:read")
+          coordinator.authenticate_job_api(token, repo, ActionsRead)
         err => raise err
       }
       let path = ".github/workflows/" +
@@ -283,11 +283,16 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
           head_sha: run.commit_sha,
           head_branch: run.source_branch,
           status: match run.state {
-            Completed => "completed"
+            Completed(_) => "completed"
             Running => "in_progress"
             Queued => "queued"
           },
-          conclusion: @v1.Nullable(run.conclusion),
+          conclusion: @v1.Nullable(
+            match run.state {
+              Completed(c) => Some(@v1.JobConclusion::parse(c.to_string()))
+              _ => None
+            },
+          ),
         }),
       }
       res.send_json(ToJson::to_json(response), headers={

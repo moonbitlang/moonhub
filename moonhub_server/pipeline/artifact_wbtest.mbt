@@ -171,7 +171,8 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
     let blob = c.results.artifact_blob(root, id, read_sig)
     assert_eq(artifact_test_text(blob), "defabc")
     try c.results.authorize_artifact_blob(id, read_sig, "write") catch {
-      @domain.Unauthorized(_) => ()
+      @domain.Unauthorized(message~) =>
+        assert_eq(message, "artifact capability expired or invalid")
       err => raise err
     } noraise {
       _ => fail("download capability permitted upload")
@@ -218,7 +219,8 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
       ),
     )
     try ignore(c.results.artifact_blob(root, id, read_sig)) catch {
-      @domain.Forbidden(_) => ()
+      @domain.Forbidden(message~) =>
+        assert_eq(message, "artifact capability scope mismatch")
       err => raise err
     } noraise {
       _ => fail("deleted artifact remained readable")

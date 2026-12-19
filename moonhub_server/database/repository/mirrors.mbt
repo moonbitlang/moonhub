@@ -1,0 +1,218 @@
+///|
+pub struct Mirror {
+  id : Int64
+  url : String
+  branch : String?
+  public_key : String
+  host_keys : String
+  challenge : String?
+  candidate_keys : String?
+  active : Bool
+  force_push : Bool
+  prune : Bool
+  version : Int64
+  status : String
+  attempts : Int64
+  last_error : String
+  last_success_at : String?
+  next_attempt_at : String
+}
+
+///|
+pub async fn list_mirrors(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+) -> Array[Mirror] {
+  client
+  .query_all(
+    "SELECT m.id,m.url,m.branch,m.host_keys,m.active,m.force_push,m.prune,m.version,m.status,m.attempts,m.last_error,m.last_success_at,m.next_attempt_at,COALESCE(k.public_key,'') AS public_key,c.challenge AS challenge,c.host_keys AS candidate_keys FROM repository_mirror m LEFT JOIN mirror_ssh_key k ON k.mirror_id=m.id LEFT JOIN mirror_host_check c ON c.mirror_id=m.id AND c.version=m.version AND c.url=m.url AND c.created_at>=datetime('now','-10 minutes') WHERE m.repository_id=? ORDER BY m.id",
+    params=[repository_id],
+  )
+  .map(row => Mirror::{
+    id: row.get_name("id"),
+    url: row.get_name("url"),
+    branch: row.get_name("branch"),
+    public_key: row.get_name("public_key"),
+    host_keys: row.get_name("host_keys"),
+    challenge: row.get_name("challenge"),
+    candidate_keys: row.get_name("candidate_keys"),
+    active: row.get_name("active"),
+    force_push: row.get_name("force_push"),
+    prune: row.get_name("prune"),
+    version: row.get_name("version"),
+    status: row.get_name("status"),
+    attempts: row.get_name("attempts"),
+    last_error: row.get_name("last_error"),
+    last_success_at: row.get_name("last_success_at"),
+    next_attempt_at: row.get_name("next_attempt_at"),
+  })
+}
+
+///|
+pub struct Attempt {
+  status : String
+  error : String
+  started_at : String
+  completed_at : String?
+}
+
+///|
+pub async fn mirror_history(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  id : Int64,
+) -> Array[Attempt] {
+  client
+  .query_all(
+    "SELECT a.* FROM mirror_attempt a JOIN repository_mirror m ON m.id=a.mirror_id WHERE m.repository_id=? AND m.id=? ORDER BY a.id DESC LIMIT 10",
+    params=[repository_id, id],
+  )
+  .map(row => Attempt::{
+    status: row.get_name("status"),
+    error: row.get_name("error"),
+    started_at: row.get_name("started_at"),
+    completed_at: row.get_name("completed_at"),
+  })
+}
+
+///|
+pub struct MirrorHost {
+  url : String
+  host_keys : String
+}
+
+///|
+pub async fn mirror_host(
+  client : @database.DbClient,
+  id : Int64,
+  repository_id : @domain.RepositoryId,
+  version : Int64,
+) -> MirrorHost? {
+  client
+  .query_opt(
+    "SELECT url,host_keys FROM repository_mirror WHERE id=? AND repository_id=? AND version=?",
+    params=[id, repository_id, version],
+  )
+  .map(row => MirrorHost::{
+    url: row.get_name("url"),
+    host_keys: row.get_name("host_keys"),
+  })
+}
+
+///|
+pub async fn find_key(client : @database.DbClient, id : Int64?) -> Unit? {
+  client
+  .query_opt("SELECT mirror_id FROM mirror_ssh_key WHERE mirror_id=?", params=[
+    id,
+  ])
+  .map(_ => ())
+}
+
+///|
+pub async fn duplicate_destination(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  url : String,
+  id : Int64?,
+) -> Unit? {
+  tx
+  .query_opt(
+    "SELECT id FROM repository_mirror WHERE repository_id=? AND url=? AND id IS DISTINCT FROM ?",
+    params=[repository_id, url, id],
+  )
+  .map(_ => ())
+}
+
+///|
+pub async fn mirror_ids(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+) -> Array[Identifier] {
+  tx
+  .query_all("SELECT id FROM repository_mirror WHERE repository_id=?", params=[
+    repository_id,
+  ])
+  .map(row => Identifier::{ id: row.get_name("id"), })
+}
+
+///|
+pub async fn create_mirror(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  actor_id : @domain.UserId,
+  url : String,
+  branch : String,
+  active : Bool,
+  force_push : Bool,
+  prune : Bool,
+  status : String,
+  host_keys : String,
+) -> Int64 {
+  tx
+  .query_one(
+    "INSERT INTO repository_mirror(repository_id,creator_id,url,branch,active,force_push,prune,status,host_keys) VALUES(?,?,?,NULLIF(?,''),?,?,?,?,?) RETURNING id",
+    params=[
+      repository_id, actor_id, url, branch, active, force_push, prune, status, host_keys,
+    ],
+  )
+  .get_name("id")
+}
+
+///|
+pub async fn update_mirror(
+  tx : @database.DbTransaction,
+  actor_id : @domain.UserId,
+  url : String,
+  branch : String,
+  host_keys : String,
+  active : Bool,
+  force_push : Bool,
+  prune : Bool,
+  status : String,
+  id : Int64,
+  repository_id : @domain.RepositoryId,
+  version : Int64,
+) -> Identifier? {
+  tx
+  .query_opt(
+    "UPDATE repository_mirror SET creator_id=?,url=?,branch=NULLIF(?,''),host_keys=?,active=?,force_push=?,prune=?,version=version+1,generation=generation+1,status=?,attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=? AND repository_id=? AND version=? RETURNING id",
+    params=[
+      actor_id, url, branch, host_keys, active, force_push, prune, status, id, repository_id,
+      version,
+    ],
+  )
+  .map(row => Identifier::{ id: row.get_name("id"), })
+}
+
+///|
+pub struct Active {
+  active : Bool
+}
+
+///|
+pub async fn mirror_active(
+  tx : @database.DbTransaction,
+  id : Int64,
+  repository_id : @domain.RepositoryId,
+  version : Int64,
+) -> Active? {
+  tx
+  .query_opt(
+    "SELECT active FROM repository_mirror WHERE id=? AND repository_id=? AND version=?",
+    params=[id, repository_id, version],
+  )
+  .map(row => Active::{ active: row.get_name("active"), })
+}
+
+///|
+pub async fn delete_mirror(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  tx.execute("DELETE FROM repository_mirror WHERE id=?", params=[id])
+}
+
+///|
+pub async fn request_sync(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  tx.execute(
+    "UPDATE repository_mirror SET generation=generation+1,version=version+1,status='pending',attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=?",
+    params=[id],
+  )
+}

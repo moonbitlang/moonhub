@@ -8,6 +8,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/repository/model",
   "hackwaly/moonhub_shared_types/environment",
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
@@ -18,9 +19,9 @@ import {
 // Values
 pub async fn cancel_run_in_transaction(@database.DbTransaction, @ids.Id[@ids.RunTag], now? : Int64?) -> Unit
 
-pub async fn check_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64) -> CheckRunPage
+pub async fn check_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64) -> @hackwaly/moonhub_server/database/runtime.CheckRunPage
 
-pub async fn commit_workflow_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, branch? : String, sha~ : String) -> Array[CommitWorkflowRun]
+pub async fn commit_workflow_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, branch? : String, sha~ : String) -> Array[@hackwaly/moonhub_server/database/runtime.CommitWorkflowRun]
 
 pub async fn delete_secret(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64) -> Unit
 
@@ -28,53 +29,51 @@ pub async fn delete_variable(@database.Database, @moonhub_domain.CurrentUser, @m
 
 pub async fn dependency_grants(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@v1.DependencyGrant]
 
-pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Run
+pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> @hackwaly/moonhub_server/database/runtime.Run
 
-pub async fn insert_run_snapshot(@database.DbTransaction, RunSnapshotRequest, now? : Int64) -> Run
+pub async fn insert_run_snapshot(@database.DbTransaction, RunSnapshotRequest, now? : Int64) -> @hackwaly/moonhub_server/database/runtime.Run
 
-pub async fn job_deployments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[JobDeployment]
+pub async fn job_deployments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[@v1.JobDeployment]
 
-pub async fn list_deployment_environments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[DeploymentEnvironment]
+pub async fn list_deployment_environments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/runtime.DeploymentEnvironment]
 
-pub async fn list_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[JobRun]
+pub async fn list_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[@hackwaly/moonhub_server/database/runtime.JobRun]
 
-pub async fn list_run_summaries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[RunSummary]
+pub async fn list_run_summaries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[@hackwaly/moonhub_server/database/runtime.RunSummary]
 
-pub async fn list_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, page? : Int64, status? : String, branch? : String, workflow? : String) -> Array[Run]
+pub async fn list_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, page? : Int64, status? : String, branch? : String, workflow? : String) -> Array[@hackwaly/moonhub_server/database/runtime.Run]
 
-pub async fn list_secrets(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[RepositorySecret]
+pub async fn list_secrets(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/runtime.RepositorySecret]
 
-pub async fn list_trigger_events(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[TriggerEvent]
+pub async fn list_trigger_events(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/runtime.TriggerEvent]
 
-pub async fn list_variables(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[RepositoryVariable]
+pub async fn list_variables(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@v1.Variable]
 
 pub async fn live_attempt(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], String, Int64) -> LiveAttempt
 
-pub async fn merge_check_context(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> MergeCheckContext?
+pub async fn merge_check_context(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> @hackwaly/moonhub_server/database/runtime.MergeCheckContext?
 
 pub fn parse_attempt_id(String) -> @ids.Id[@ids.AttemptTag] raise
 
 pub fn push_event(String, String, String, String) -> Map[String, @json.Json]
 
-pub fn release_event(String, String, @repository.PublishedRelease, published~ : Bool) -> Map[String, @json.Json]
+pub fn release_event(String, String, @model.PublishedRelease, published~ : Bool) -> Map[String, @json.Json]
 
 pub async fn require_run_author(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
-pub async fn rerun_environment_change(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> RerunEnvironmentChange
+pub async fn rerun_environment_change(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> @hackwaly/moonhub_server/database/runtime.RerunEnvironmentChange
 
-pub async fn run_attempts(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[Run]
+pub async fn run_attempts(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[@hackwaly/moonhub_server/database/runtime.Run]
 
 pub fn run_event_ref(@v1.RunContext?, String, mr_number? : Int64?) -> String
-
-pub let running_attempt_sql : String
 
 pub async fn save_dependency_grant(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String, String?, Int64, delete? : Bool) -> Unit
 
 pub async fn save_deployment_value(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit
 
-pub async fn save_secret(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> RepositorySecret
+pub async fn save_secret(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> @hackwaly/moonhub_server/database/runtime.RepositorySecret
 
-pub async fn save_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, Int64) -> RepositoryVariable
+pub async fn save_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, Int64) -> @v1.Variable
 
 pub async fn source_archive_needs_freeze(String, String, @workflow.Workflow) -> Bool
 
@@ -82,9 +81,9 @@ pub fn validate_workflow_path(String) -> Unit raise
 
 pub async fn[A] with_source_archive(@database.Database, String, String, String, @workflow.Workflow, async () -> (A, Bool), freeze? : Bool) -> A
 
-pub async fn workflow_run_history(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[Run])
+pub async fn workflow_run_history(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64, status? : String, branch? : String) -> (Int64, Array[@hackwaly/moonhub_server/database/runtime.Run])
 
-pub async fn workflow_run_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.PublicRunTag], page~ : Int32, per_page~ : Int32) -> (Int64, Array[WorkflowRunJob])
+pub async fn workflow_run_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.PublicRunTag], page~ : Int32, per_page~ : Int32) -> (Int64, Array[@hackwaly/moonhub_server/database/runtime.WorkflowRunJob])
 
 // Errors
 pub(all) suberror ExecutionError {
@@ -93,50 +92,15 @@ pub(all) suberror ExecutionError {
 }
 
 // Types and methods
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
-pub(all) struct CheckOutput {
-  title : String
-  summary : String
-  text : String?
-}
-
-#derive(Eq, @debug.Debug)
-pub struct CheckRun {
-  id : Int64
-  name : String
-  head_sha : String
-  status : String
-  conclusion : String?
-  output : CheckOutput?
-  writer_id : Int64
-  attempt_id : @ids.Id[@ids.AttemptTag]
-  run_id : @ids.Id[@ids.RunTag]
-  created_at : String
-  updated_at : String
-}
-
-#derive(Eq, @debug.Debug)
-pub struct CheckRunPage {
-  total_count : Int64
-  check_runs : Array[CheckRun]
-}
-
 #derive(Eq, @debug.Debug)
 pub(all) struct CheckRunWrite {
   name : String?
   head_sha : String?
   status : String?
   conclusion : String?
-  output : CheckOutput?
+  output : @hackwaly/moonhub_server/database/runtime.CheckOutput?
 }
-pub fn CheckRunWrite::new(name? : String, head_sha? : String, status? : String, conclusion? : String, output? : CheckOutput) -> Self
-
-pub struct CommitWorkflowRun {
-  number : Int64
-  workflow_name : String
-  state : RunState
-  conclusion : @v1.JobConclusion?
-}
+pub fn CheckRunWrite::new(name? : String, head_sha? : String, status? : String, conclusion? : String, output? : @hackwaly/moonhub_server/database/runtime.CheckOutput) -> Self
 
 pub struct Coordinator {
   // private fields
@@ -145,7 +109,7 @@ pub async fn Coordinator::api_runtime(Self, @ids.Id[@ids.AttemptTag], String, @p
 pub async fn Coordinator::append_log(Self, @ids.Id[@ids.AttemptTag], String, @protocol.LogRequest) -> @protocol.LeaseState
 pub async fn Coordinator::arm_ci_worker(Self, String, String, Int64, Int64) -> Unit
 pub async fn Coordinator::authenticate_attempt(Self, @ids.Id[@ids.AttemptTag], String) -> Unit
-pub async fn Coordinator::authenticate_job_api(Self, String, @moonhub_domain.RepoId, String) -> @moonhub_domain.CurrentUser
+pub async fn Coordinator::authenticate_job_api(Self, String, @moonhub_domain.RepoId, JobApiOperation) -> @moonhub_domain.CurrentUser
 pub async fn Coordinator::cancel_run(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Unit
 pub async fn Coordinator::claim(Self, String, @protocol.ClaimRequest) -> @protocol.Assignment?
 pub async fn Coordinator::complete(Self, @ids.Id[@ids.AttemptTag], String, @protocol.CompleteRequest) -> @protocol.LeaseState
@@ -157,8 +121,8 @@ pub async fn Coordinator::drain_worker(Self, String, Int64) -> Unit
 pub async fn Coordinator::ensure_provider(Self, @moonhub_domain.CurrentUser, String, String, Array[String], Array[@moonhub_domain.RepoId], scope? : ProviderScope?, preserve_existing? : Bool) -> Provider
 pub async fn Coordinator::expire_attempts(Self) -> Int32
 pub async fn Coordinator::heartbeat(Self, @ids.Id[@ids.AttemptTag], String, Int32) -> @protocol.LeaseState
-pub async fn Coordinator::job_api_access(Self, String, @moonhub_domain.RepoId, String) -> (@moonhub_domain.CurrentUser, LiveAttempt)
-pub async fn Coordinator::job_api_access_hash(Self, String, @moonhub_domain.RepoId, String) -> (@moonhub_domain.CurrentUser, LiveAttempt)
+pub async fn Coordinator::job_api_access(Self, String, @moonhub_domain.RepoId, JobApiOperation) -> (@moonhub_domain.CurrentUser, LiveAttempt)
+pub async fn Coordinator::job_api_access_hash(Self, String, @moonhub_domain.RepoId, JobApiOperation) -> (@moonhub_domain.CurrentUser, LiveAttempt)
 pub async fn Coordinator::job_environments(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Map[String, @environment.Definition]
 pub async fn Coordinator::list_providers(Self, @moonhub_domain.CurrentUser) -> Array[Provider]
 pub fn Coordinator::new(@database.Database, clock? : () -> Int64) -> Self
@@ -173,7 +137,7 @@ pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub
 pub async fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView
 pub async fn Coordinator::require_active_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Provider
-pub async fn Coordinator::rerun_environment_changes(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Array[@ids.Id[@ids.RunNumberTag]]) -> Map[@ids.Id[@ids.RunNumberTag], RerunEnvironmentChange]
+pub async fn Coordinator::rerun_environment_changes(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Array[@ids.Id[@ids.RunNumberTag]]) -> Map[@ids.Id[@ids.RunNumberTag], @hackwaly/moonhub_server/database/runtime.RerunEnvironmentChange]
 pub async fn Coordinator::resolve_private_action(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> String?
 pub async fn Coordinator::review_deployment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.JobTag], Int64, Int64, String) -> Unit
 pub async fn Coordinator::revoke_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Unit
@@ -195,64 +159,16 @@ pub async fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequ
 pub async fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot
 pub async fn Coordinator::update_step(Self, @ids.Id[@ids.AttemptTag], String, @protocol.StepRequest) -> @protocol.LeaseState
 pub async fn Coordinator::with_source_git(Self, String, @ids.Id[@ids.AttemptTag], String, @moonhub_domain.RepoId, String?, async (String, String, String?, Map[String, String], async () -> Unit) -> Unit) -> Unit
-pub async fn Coordinator::write_check_run(Self, String, @moonhub_domain.RepoId, CheckRunWrite, id? : Int64) -> CheckRun
+pub async fn Coordinator::write_check_run(Self, String, @moonhub_domain.RepoId, CheckRunWrite, id? : Int64) -> @hackwaly/moonhub_server/database/runtime.CheckRun
 pub async fn Coordinator::write_report(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ReportRequest) -> @protocol.LeaseState
 
-#derive(@debug.Debug, @json.ToJson)
-pub struct DeploymentEnvironment {
-  id : Int64
-  name : String
-  version : Int64
-  reviewers : Array[Int64]
-  reviewer_names : Array[String]
-  reviewer_users : Array[(Int64, String)]
-  variables : Map[String, String]
-  variable_versions : Map[String, Int64]
-  secrets : Map[String, Int64]
-}
-
-#derive(@debug.Debug, @json.ToJson)
-pub struct DeploymentReview {
-  actor_id : @ids.Id[@ids.UserTag]?
-  decision : String
-  policy_version : Int64
-  created_at : String
-}
-
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct DispatchEvent {
-  action : String
-  client_payload : Map[String, @json.Json]
-  repository : @database.EventRepository
-  reference : String
-}
-
-#derive(@json.ToJson)
-pub(all) struct GroupRefs {
-  head_sha : String
-  head_ref : String
-  base_sha : String
-  base_ref : String
-}
-
-#derive(@json.ToJson)
-pub(all) struct GroupSender {
-  login : String
-  username : String
-  id : String
-}
-
-#derive(@debug.Debug, @json.ToJson)
-pub struct JobDeployment {
-  job_id : @ids.Id[@ids.JobTag]
-  job_key : String
-  environment_id : Int64
-  name : String
-  url : String
-  policy_version : Int64
-  state : String
-  can_review : Bool
-  reviews : Array[DeploymentReview]
+pub(all) enum JobApiOperation {
+  ContentsRead
+  ContentsWrite
+  GitWrite
+  ActionsRead
+  PullRequestsWrite
+  ChecksWrite
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -266,21 +182,6 @@ pub struct JobDisplay {
   finished_at_ms : Int64?
   steps : Array[StepDisplay]
 }
-
-#derive(@debug.Debug)
-pub struct JobRun {
-  id : @ids.Id[@ids.JobTag]
-  run_id : @ids.Id[@ids.RunTag]
-  job_key : String
-  state : @v1.JobStatus
-  conclusion : @v1.JobConclusion?
-  attempt_id : @ids.Id[@ids.AttemptTag]?
-  report_revision : Int64
-  actual_conclusion : @v1.JobConclusion?
-  scheduling_error : String
-  reused_from : @ids.Id[@ids.RunNumberTag]?
-}
-pub fn JobRun::to_repr(Self) -> @debug.Repr
 
 pub struct LiveAttempt {
   id : @ids.Id[@ids.AttemptTag]
@@ -296,31 +197,6 @@ pub struct LiveAttempt {
   // private fields
 }
 pub fn LiveAttempt::job(Self) -> @workflow.Job raise
-
-pub struct MergeCheckContext {
-  number : Int64
-  version : Int64
-  source_sha : String
-  target_sha : String
-}
-
-pub enum MergeCheckTag {
-}
-
-#derive(@json.ToJson)
-pub(all) struct MergeGroupEvent {
-  action : String
-  reference : String
-  merge_group : GroupRefs
-  repository : @database.WebhookRepository
-  sender : GroupSender
-  schema_version : Int32?
-  event : String?
-  occurred_at : String?
-}
-
-pub enum MergeGroupTag {
-}
 
 #derive(@debug.Debug)
 pub struct Provider {
@@ -384,82 +260,24 @@ pub fn QueueReason::equal(Self, Self) -> Bool
 pub fn QueueReason::not_equal(Self, Self) -> Bool
 pub fn QueueReason::to_repr(Self) -> @debug.Repr
 
-pub enum RefEventTag {
-}
-
 pub(all) enum ReleaseAction {
   Published
   Released
 }
 
-#derive(@debug.Debug)
-pub struct RepositorySecret {
-  name : String
-  branch : String
-  workflow_path : String
-  version : Int64
-  created_at : String
-  updated_at : String
-}
-pub fn RepositorySecret::to_repr(Self) -> @debug.Repr
-
-#derive(@debug.Debug)
-pub struct RepositoryVariable {
-  name : String
-  value : String
-  version : Int64
-  created_at : String
-  updated_at : String
-}
-pub fn RepositoryVariable::to_repr(Self) -> @debug.Repr
-
-pub enum RerunEnvironmentChange {
-  Unchanged
-  Changed
-  MayChange
-  SavedUnavailable
-}
-
 pub struct RerunRequest {
   actor_id : @ids.Id[@ids.UserTag]
   pin : String
-  previous : Run
+  previous : @hackwaly/moonhub_server/database/runtime.Run
   selection : RerunSelection
 }
-pub fn RerunRequest::new(@ids.Id[@ids.UserTag], String, Run, RerunSelection) -> Self raise
+pub fn RerunRequest::new(@ids.Id[@ids.UserTag], String, @hackwaly/moonhub_server/database/runtime.Run, RerunSelection) -> Self raise
 
 pub(all) enum RerunSelection {
   AllJobs
   FailedJobs
   AllJobsOnSavedRunner
 }
-
-#derive(@debug.Debug)
-pub struct Run {
-  id : @ids.Id[@ids.RunTag]
-  public_id : @ids.Id[@ids.PublicRunTag]
-  run_attempt : @ids.Id[@ids.RunAttemptTag]
-  merge_check_id : Int64?
-  repository_id : @ids.Id[@ids.RepositoryTag]
-  number : @ids.Id[@ids.RunNumberTag]
-  requested_by_user_id : @ids.Id[@ids.UserTag]
-  workflow_path : String
-  workflow_name : String
-  display_title : String
-  source_branch : String
-  commit_sha : String
-  source_ref : String
-  definition_version : Int32
-  workflow_source : String
-  definition : @workflow.Workflow
-  context : @v1.RunContext?
-  state : RunState
-  conclusion : @v1.JobConclusion?
-  created_at : String
-  // private fields
-}
-pub fn Run::summary(Self) -> RunSummary
-pub fn Run::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug, @json.ToJson)
 pub struct RunDisplay {
@@ -475,44 +293,21 @@ pub struct RunDisplay {
 }
 
 pub(all) enum RunSnapshotRequest {
-  Initial(RunTrigger, SnapshotData)
+  Initial(RunTrigger, @hackwaly/moonhub_server/database/runtime.SnapshotData)
   Rerun(RerunRequest)
 }
 pub fn RunSnapshotRequest::source_run(Self) -> @ids.Id[@ids.RunTag]?
 
-#derive(Eq, @debug.Debug)
-pub enum RunState {
-  Queued
-  Running
-  Completed
-}
-pub fn RunState::equal(Self, Self) -> Bool
-pub fn RunState::not_equal(Self, Self) -> Bool
-pub fn RunState::to_repr(Self) -> @debug.Repr
-
-pub struct RunSummary {
-  public_id : @ids.Id[@ids.PublicRunTag]
-  run_attempt : @ids.Id[@ids.RunAttemptTag]
-  number : @ids.Id[@ids.RunNumberTag]
-  workflow_path : String
-  workflow_name : String
-  source_branch : String
-  commit_sha : String
-  state : RunState
-  conclusion : @v1.JobConclusion?
-  created_at : String
-}
-
 pub(all) enum RunTrigger {
   Manual(Map[String, @json.Json])
   Schedule
-  Push(@ids.Id[RefEventTag], PushRefs)
-  Release(@ids.Id[RefEventTag], @repository.PublishedRelease, ReleaseAction)
-  RepositoryDispatch(@ids.Id[WorkflowEventTag], DispatchEvent)
-  WorkflowCompleted(@ids.Id[WorkflowEventTag], @database.CompletedEvent)
-  PullRequest(@ids.Id[WorkflowEventTag], @database.PullEvent)
-  MergeCheck(@ids.Id[MergeCheckTag], head~ : String, base~ : String)
-  MergeGroup(@ids.Id[MergeGroupTag], MergeGroupEvent)
+  Push(@ids.Id[@hackwaly/moonhub_server/database/runtime.RefEventTag], PushRefs)
+  Release(@ids.Id[@hackwaly/moonhub_server/database/runtime.RefEventTag], @model.PublishedRelease, ReleaseAction)
+  RepositoryDispatch(@ids.Id[@hackwaly/moonhub_server/database/runtime.WorkflowEventTag], @database.DispatchEvent)
+  WorkflowCompleted(@ids.Id[@hackwaly/moonhub_server/database/runtime.WorkflowEventTag], @database.CompletedEvent)
+  PullRequest(@ids.Id[@hackwaly/moonhub_server/database/runtime.WorkflowEventTag], @database.PullEvent)
+  MergeCheck(@ids.Id[@ids.MergeCheckTag], head~ : String, base~ : String)
+  MergeGroup(@ids.Id[@hackwaly/moonhub_server/database/runtime.MergeGroupTag], @database.MergeGroupEvent)
 }
 pub fn RunTrigger::context(Self, String, String) -> @v1.RunContext
 
@@ -521,19 +316,6 @@ pub struct RunnerGroup {
   revision : Int64
   providers : Array[Int64]
   repositories : Array[String]
-}
-
-pub(all) struct SnapshotData {
-  repository_id : @ids.Id[@ids.RepositoryTag]
-  actor_id : @ids.Id[@ids.UserTag]
-  workflow_path : String
-  workflow_name : String
-  branch : String
-  sha : String
-  pin : String
-  source : String
-  definition : @workflow.Workflow
-  repository : String
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -548,45 +330,77 @@ pub struct StepDisplay {
   finished_at_ms : Int64?
 }
 
-pub struct TriggerEvent {
-  id : Int64
-  reference : String
-  commit_sha : String
-  state : String
-  error : String
-  created_at : String
-  runs : Array[Run]
-}
-
-pub enum WorkflowEventTag {
-}
-
-pub struct WorkflowRunJob {
-  id : @ids.Id[@ids.JobTag]
-  name : String
-  status : String
-  conclusion : String?
-}
-
 // Type aliases
 pub type AttemptId = @ids.Id[@ids.AttemptTag]
 
+pub using @hackwaly/moonhub_server/database/runtime {type CheckOutput}
+
+pub using @hackwaly/moonhub_server/database/runtime {type CheckRun}
+
+pub using @hackwaly/moonhub_server/database/runtime {type CheckRunPage}
+
+pub using @hackwaly/moonhub_server/database/runtime {type CommitWorkflowRun}
+
 pub using @v1 {type JobConclusion as Conclusion}
+
+pub using @hackwaly/moonhub_server/database/runtime {type DeploymentEnvironment}
+
+pub using @v1 {type DeploymentReview}
+
+pub using @database {type DispatchEvent}
+
+pub using @database {type GroupRefs}
+
+pub using @database {type GroupSender}
+
+pub using @v1 {type JobDeployment}
 
 pub type JobId = @ids.Id[@ids.JobTag]
 
+pub using @hackwaly/moonhub_server/database/runtime {type JobRun}
+
 pub using @v1 {type JobStatus as JobState}
 
-pub type MergeCheckId = @ids.Id[MergeCheckTag]
+pub using @hackwaly/moonhub_server/database/runtime {type MergeCheckContext}
 
-pub type MergeGroupId = @ids.Id[MergeGroupTag]
+pub type MergeCheckId = @ids.Id[@ids.MergeCheckTag]
 
-pub type RefEventId = @ids.Id[RefEventTag]
+pub using @ids {type MergeCheckTag}
+
+pub using @database {type MergeGroupEvent}
+
+pub type MergeGroupId = @ids.Id[@hackwaly/moonhub_server/database/runtime.MergeGroupTag]
+
+pub using @hackwaly/moonhub_server/database/runtime {type MergeGroupTag}
+
+pub type RefEventId = @ids.Id[@hackwaly/moonhub_server/database/runtime.RefEventTag]
+
+pub using @hackwaly/moonhub_server/database/runtime {type RefEventTag}
+
+pub using @hackwaly/moonhub_server/database/runtime {type RepositorySecret}
+
+pub using @v1 {type Variable as RepositoryVariable}
+
+pub using @hackwaly/moonhub_server/database/runtime {type RerunEnvironmentChange}
+
+pub using @hackwaly/moonhub_server/database/runtime {type Run}
 
 pub type RunId = @ids.Id[@ids.RunTag]
 
 pub type RunNumber = @ids.Id[@ids.RunNumberTag]
 
-pub type WorkflowEventId = @ids.Id[WorkflowEventTag]
+pub using @v1 {type RunState}
+
+pub using @hackwaly/moonhub_server/database/runtime {type RunSummary}
+
+pub using @hackwaly/moonhub_server/database/runtime {type SnapshotData}
+
+pub using @hackwaly/moonhub_server/database/runtime {type TriggerEvent}
+
+pub type WorkflowEventId = @ids.Id[@hackwaly/moonhub_server/database/runtime.WorkflowEventTag]
+
+pub using @hackwaly/moonhub_server/database/runtime {type WorkflowEventTag}
+
+pub using @hackwaly/moonhub_server/database/runtime {type WorkflowRunJob}
 
 // Traits

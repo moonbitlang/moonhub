@@ -1,0 +1,43 @@
+///|
+pub async fn mirror_version(
+  client : @database.DbClient,
+  id : Int64,
+  repository_id : @domain.RepositoryId,
+  version : Int64,
+) -> Unit? {
+  client
+  .query_opt(
+    "SELECT id FROM repository_mirror WHERE id=? AND repository_id=? AND version=?",
+    params=[id, repository_id, version],
+  )
+  .map(_ => ())
+}
+
+///|
+pub async fn rotate_mirror_key(
+  tx : @database.DbTransaction,
+  actor_id : @domain.UserId,
+  id : Int64,
+  repository_id : @domain.RepositoryId,
+  version : Int64,
+) -> Unit? {
+  tx
+  .query_opt(
+    "UPDATE repository_mirror SET creator_id=?,active=0,status='disabled',version=version+1,generation=generation+1,attempts=0,last_error='',lease=NULL,locked_at=NULL WHERE id=? AND repository_id=? AND version=? RETURNING id",
+    params=[actor_id, id, repository_id, version],
+  )
+  .map(_ => ())
+}
+
+///|
+pub async fn insert_key(
+  tx : @database.DbTransaction,
+  id : Int64,
+  private_key : String,
+  public_key : String,
+) -> Int32 {
+  tx.execute(
+    "INSERT INTO mirror_ssh_key(mirror_id,private_key,public_key) VALUES(?,?,?) ON CONFLICT(mirror_id) DO UPDATE SET private_key=excluded.private_key,public_key=excluded.public_key",
+    params=[id, private_key, public_key],
+  )
+}

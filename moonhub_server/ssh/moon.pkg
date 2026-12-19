@@ -1,4 +1,6 @@
 import {
+  "hackwaly/moonhub_server/database/repository" @repo_db,
+  "hackwaly/moonhub_server/database/ssh" @queries,
   "moonbitlang/async",
   "hackwaly/moonhub_server/identity",
   "moonbitlang/core/encoding/base64",

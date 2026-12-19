@@ -1,8 +1,8 @@
 ///|
-fn step_progress(row : @database.DbRow) -> @protocol.StepProgress raise {
+fn step_progress(row : @queries.StepRecord) -> @protocol.StepProgress raise {
   guard @protocol.StepProgress::parse(
-      row.get_name("state"),
-      (row.get_name("exit_code") : Int64).to_int(),
+      row.state,
+      (row.exit_code : Int64).to_int(),
     )
     is Some(progress) else {
     raise InvalidRecord
@@ -27,10 +27,7 @@ async fn finish_interrupted_steps(
     "cancelled" => Reported(Finished(Cancelled(exit)))
     _ => raise InvalidRecord
   }
-  let _ = tx.execute(
-    "UPDATE pipeline_step SET state = CASE WHEN state='running' THEN ? ELSE 'skipped' END, exit_code = CASE WHEN state='running' THEN -1 ELSE exit_code END, finished_at_ms = COALESCE(finished_at_ms, ?) WHERE attempt_id = ? AND state IN ('running','pending')",
-    params=[running.state(), now, id],
-  )
+  let _ = @queries.cancel_steps(tx, running.state(), now, id)
 }
 
 ///|
@@ -47,13 +44,10 @@ pub async fn Coordinator::update_step(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = load_live_attempt(tx, id, token, (self.clock)())
-      guard (row.get_name("execution_id") : String?) is Some(_) else {
+      guard (row.execution_id : String?) is Some(_) else {
         raise Conflict("execution instance is not bound")
       }
-      let step = tx.query_opt(
-        "SELECT * FROM pipeline_step WHERE attempt_id = ? AND step_id = ? FOR UPDATE",
-        params=[id, request.step_id],
-      )
+      let step = @queries.current_step(tx, id, request.step_id)
       guard step is Some(step) else {
         raise @domain.BadRequest(message="unknown step")
       }
@@ -61,26 +55,18 @@ pub async fn Coordinator::update_step(
       if current == next {
         return lease_state(row, (self.clock)())
       }
-      let ordinal : Int64 = step.get_name("ordinal")
+      let ordinal : Int64 = step.ordinal
       match (current, request.report) {
         (Pending, Running) => {
-          guard (row.get_name("status") : String) == "running" &&
-            (row.get_name("cancel_at_ms") : Int64?) is None &&
-            tx.query_opt(
-              "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND ordinal < ? AND state NOT IN ('success', 'failure', 'skipped') LIMIT 1",
-              params=[id, ordinal],
-            )
-            is None else {
+          guard (row.status : String) == "running" &&
+            (row.cancel_at_ms : Int64?) is None &&
+            @queries.earlier_step(tx, id, ordinal) is None else {
             raise Conflict("step cannot start")
           }
         }
         (Pending, Finished(Skipped)) => {
-          guard (row.get_name("cancel_at_ms") : Int64?) is Some(_) ||
-            tx.query_opt(
-              "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND ordinal < ? AND state IN ('failure', 'timed_out', 'cancelled', 'lost') LIMIT 1",
-              params=[id, ordinal],
-            )
-            is Some(_) else {
+          guard (row.cancel_at_ms : Int64?) is Some(_) ||
+            @queries.running_step(tx, id, ordinal) is Some(_) else {
             raise Conflict("step cannot be skipped")
           }
         }
@@ -90,18 +76,14 @@ pub async fn Coordinator::update_step(
         _ => raise Conflict("step has not started or already ended")
       }
       let state = next.state()
-      let _ = tx.execute(
-        "UPDATE pipeline_step SET state = ?, exit_code = ?, started_at_ms = CASE WHEN ? = 'running' THEN COALESCE(started_at_ms, ?) ELSE started_at_ms END, finished_at_ms = CASE WHEN ? <> 'running' THEN COALESCE(finished_at_ms, ?) ELSE finished_at_ms END WHERE attempt_id = ? AND step_id = ?",
-        params=[
-          state,
-          next.exit_code().to_int64(),
-          state,
-          (self.clock)(),
-          state,
-          (self.clock)(),
-          id,
-          request.step_id,
-        ],
+      let _ = @queries.update_step(
+        tx,
+        state,
+        next.exit_code().to_int64(),
+        (self.clock)(),
+        (self.clock)(),
+        id,
+        request.step_id,
       )
       lease_state(row, (self.clock)())
     })
@@ -118,20 +100,11 @@ pub async fn Coordinator::read_steps(
 ) -> Array[@protocol.StepState] {
   let run = get_run(self.pool, actor, repo, number)
   self.pool.with_client(client => {
-    guard client.query_opt(
-        "SELECT a.id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE a.id = ? AND j.run_id = ?",
-        params=[id, run.id],
-      )
-      is Some(_) else {
+    guard @queries.attempt_in_run(client, id, run.id) is Some(_) else {
       raise @domain.NotFound(message="attempt not found")
     }
-    client
-    .query_all(
-      "SELECT * FROM pipeline_step WHERE attempt_id = ? ORDER BY ordinal",
-      params=[id],
-    )
-    .map(row => {
-      step_id: row.get_name("step_id"),
+    @queries.attempt_steps(client, id).map(row => {
+      step_id: row.step_id,
       progress: step_progress(row),
     })
   })

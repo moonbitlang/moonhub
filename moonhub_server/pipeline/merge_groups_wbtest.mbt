@@ -93,7 +93,11 @@ async fn with_queue_fixture(
       "master",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/build.yml::job::Required tests"],
+        checks: [
+          @collaboration.parse_required_check(
+            ".github/workflows/build.yml::job::Required tests",
+          ),
+        ],
         allow_self_approval: false,
         merge_queue: Set(policy),
       }),
@@ -137,7 +141,7 @@ async fn with_queue_fixture(
 
 ///|
 async test "merge queue verifies speculative heads and rebuilds after a failed predecessor" {
-  with_queue_fixture(@collaboration.default_merge_queue_policy(), (
+  with_queue_fixture(@collaboration.MergeQueuePolicy::default(), (
     pool,
     root,
     scope,
@@ -157,14 +161,14 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       "master",
     )
     assert_eq(groups.length(), 2)
-    assert_eq(groups[0].number, first.number)
-    assert_eq(groups[1].number, second.number)
+    assert_eq(groups[0].number.0, first.number)
+    assert_eq(groups[1].number.0, second.number)
     assert_eq(@gitops.branch_sha(dir, "master"), base)
     let build = @runtime.get_run(
       pool,
       actor,
       protocol_repo,
-      @runtime.RunNumber::new(groups[1].run_numbers[0]),
+      groups[1].run_numbers[0],
     )
     let context = build.context.unwrap()
     assert_eq(context.event_name, "merge_group")
@@ -269,8 +273,8 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       "failed",
     )
     assert_true(
-      @runtime.get_run(pool, actor, protocol_repo, build.number).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, build.number).state
+      is Completed(Cancelled),
     )
     poll_queue_fixture(pool, root)
     let rebuilt = @collaboration.merge_queue_items(
@@ -280,7 +284,7 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
       "master",
     )
     assert_eq(rebuilt.length(), 1)
-    assert_eq(rebuilt[0].number, second.number)
+    assert_eq(rebuilt[0].number.0, second.number)
     assert_true(rebuilt[0].candidate_sha != groups[1].candidate_sha)
     let checked = rebuilt[0].candidate_sha
     let (rebuilt_assignment, rebuilt_token) = claim_dag_attempt(
@@ -316,9 +320,9 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
 ///|
 async test "merge queue publishes passing batches at their tested tip" {
   let policy = {
-    ..@collaboration.default_merge_queue_policy(),
-    minimum_batch: 2L,
-    maximum_batch: 2L,
+    ..@collaboration.MergeQueuePolicy::default(),
+    minimum_batch: @v1.Count::new(2L),
+    maximum_batch: @v1.Count::new(2L),
     merge_method: "squash",
   }
   with_queue_fixture(policy, (pool, root, scope, actor, first, second, base) => {
@@ -363,9 +367,9 @@ async test "merge queue publishes passing batches at their tested tip" {
 ///|
 async test "merge queue rebase can batch a failing predecessor with a passing combined candidate" {
   let policy = {
-    ..@collaboration.default_merge_queue_policy(),
+    ..@collaboration.MergeQueuePolicy::default(),
     merge_method: "rebase",
-    maximum_batch: 2L,
+    maximum_batch: @v1.Count::new(2L),
     only_passing: false,
   }
   with_queue_fixture(policy, (pool, root, scope, actor, first, second, base) => {
@@ -435,7 +439,7 @@ async test "merge queue rebase can batch a failing predecessor with a passing co
 
 ///|
 async test "jumping and removing a queue entry invalidates old builds and deadlines evict the leader" {
-  with_queue_fixture(@collaboration.default_merge_queue_policy(), (
+  with_queue_fixture(@collaboration.MergeQueuePolicy::default(), (
     pool,
     root,
     scope,
@@ -459,7 +463,7 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
       dir,
       actor,
       second.number,
-      groups[1].id,
+      groups[1].id.0,
     )
     @collaboration.enqueue_merge(
       pool,
@@ -475,7 +479,10 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
       Some(actor),
       "master",
     )
-    assert_eq(reordered.map(item => item.number), [second.number, first.number])
+    assert_eq(reordered.map(item => item.number.0), [
+      second.number,
+      first.number,
+    ])
     assert_true(reordered.all(item => item.candidate_sha.is_empty()))
     try
       @collaboration.dequeue_merge(
@@ -484,7 +491,7 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
         dir,
         actor,
         second.number,
-        groups[1].id,
+        groups[1].id.0,
       )
     catch {
       @domain.StaleVersion(_) => ()
@@ -524,8 +531,8 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
 ///|
 async test "merge queue recovers a published batch once after an interrupted database finish" {
   let policy = {
-    ..@collaboration.default_merge_queue_policy(),
-    maximum_batch: 2L,
+    ..@collaboration.MergeQueuePolicy::default(),
+    maximum_batch: @v1.Count::new(2L),
   }
   with_queue_fixture(policy, (pool, root, scope, actor, first, second, base) => {
     let dir = protocol_repo.git_dir(root)
@@ -612,7 +619,7 @@ async test "merge queue recovers a published batch once after an interrupted dat
 
 ///|
 async test "a changed queued source drops its old checks before rebuild" {
-  with_queue_fixture(@collaboration.default_merge_queue_policy(), (
+  with_queue_fixture(@collaboration.MergeQueuePolicy::default(), (
     pool,
     root,
     scope,
@@ -647,13 +654,8 @@ async test "a changed queued source drops its old checks before rebuild" {
     assert_eq(invalidated.job_status, "failed")
     assert_true(invalidated.job_error.contains("source branch changed"))
     assert_true(
-      @runtime.get_run(
-        pool,
-        actor,
-        protocol_repo,
-        @runtime.RunNumber::new(before[1].run_numbers[0]),
-      ).conclusion
-      is Some(Cancelled),
+      @runtime.get_run(pool, actor, protocol_repo, before[1].run_numbers[0]).state
+      is Completed(Cancelled),
     )
     poll_queue_fixture(pool, root)
     let after = @collaboration.merge_queue_items(
@@ -662,7 +664,7 @@ async test "a changed queued source drops its old checks before rebuild" {
       Some(actor),
       "master",
     )
-    assert_eq(after.map(item => item.number), [second.number])
+    assert_eq(after.map(item => item.number.0), [second.number])
     assert_eq(@gitops.branch_sha(dir, "master"), base)
     assert_true(after[0].candidate_sha != before[1].candidate_sha)
   })

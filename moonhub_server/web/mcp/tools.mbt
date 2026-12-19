@@ -765,10 +765,15 @@ async fn invoke_tool(
   match action {
     ListMergeQueue(branch) =>
       (
-        @dto.merge_queue_response(
+        @v1.MergeQueue::{
           branch,
-          @collaboration.merge_queue_items(pool, scope, Some(actor), branch),
-        ) : &ToJson)
+          items: @collaboration.merge_queue_items(
+            pool,
+            scope,
+            Some(actor),
+            branch,
+          ),
+        } : &ToJson)
     ListMergeRequests(status, page) => {
       let rows = @collaboration.list_merge_requests(pool, scope, status, page)
       @dto.page(rows, @dto.mr_response)

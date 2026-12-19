@@ -188,7 +188,10 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       "master",
       Protect({
         approvals: 0L,
-        checks: [".github/workflows/build.yml", ".github/workflows/verify.yml"],
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/build.yml"),
+          @collaboration.parse_required_check(".github/workflows/verify.yml"),
+        ],
         allow_self_approval: false,
         merge_queue: Clear,
       }),

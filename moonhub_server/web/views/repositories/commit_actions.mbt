@@ -2,19 +2,14 @@
 fn commit_workflow_status(
   run : @runtime.CommitWorkflowRun,
 ) -> (String, String, String) {
-  match run.conclusion {
-    Some(Success) => ("success", "check", "Passed")
-    Some(Failure) => ("failure", "x", "Failed")
-    Some(TimedOut) => ("failure", "x", "Timed out")
-    Some(Lost) => ("failure", "x", "Runner lost")
-    Some(Cancelled) => ("neutral", "ellipsis", "Cancelled")
-    Some(Skipped) => ("neutral", "ellipsis", "Skipped")
-    None =>
-      match run.state {
-        Queued => ("pending", "circle-dot", "Queued")
-        Running => ("pending", "circle-dot", "Running")
-        Completed => ("neutral", "ellipsis", "Completed")
-      }
+  match run.state {
+    Completed(Success) => ("success", "check", "Passed")
+    Completed(Failure) => ("failure", "x", "Failed")
+    Completed(TimedOut) => ("failure", "x", "Timed out")
+    Completed(Lost) => ("failure", "x", "Runner lost")
+    Completed(Cancelled) => ("neutral", "ellipsis", "Cancelled")
+    Queued => ("pending", "circle-dot", "Queued")
+    Running => ("pending", "circle-dot", "Running")
   }
 }
 
@@ -35,7 +30,7 @@ fn render_commit_actions(
     ("failure", "x", "Failed")
   } else if checks.iter().any(check => check.1.0 == "pending") {
     ("pending", "circle-dot", "In progress")
-  } else if runs.iter().any(run => run.conclusion is Some(Cancelled)) {
+  } else if runs.iter().any(run => run.state is Completed(Cancelled)) {
     ("neutral", "ellipsis", "Cancelled")
   } else if passed > 0 {
     ("success", "check", "Passed")

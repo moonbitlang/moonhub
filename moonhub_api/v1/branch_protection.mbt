@@ -1,5 +1,5 @@
 ///|
-#derive(ToJson, FromJson)
+#derive(Eq, ToJson, FromJson)
 pub(all) struct MergeQueuePolicy {
   merge_method : String
   build_concurrency : Count
@@ -60,9 +60,9 @@ pub(all) struct QueueItem {
   id : ResourceId
   number : ResourceNumber
   title : String
-  state : String
+  state : QueueState
   candidate_sha : String
-  run_numbers : Array[ResourceNumber]
+  run_numbers : Array[RunNumber]
 }
 
 ///|
@@ -150,4 +150,103 @@ pub impl WriteRequest for SetBranchProtection with fn valid_nested(fields) {
     }
   }
   true
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum QueueState {
+  Queued
+  Pending
+  Checking
+}
+
+///|
+pub fn QueueState::to_string(self : QueueState) -> String {
+  match self {
+    Queued => "queued"
+    Pending => "pending"
+    Checking => "checking"
+  }
+}
+
+///|
+pub fn QueueState::parse(value : String) -> QueueState raise Failure {
+  match value {
+    "queued" => Queued
+    "pending" => Pending
+    "checking" => Checking
+    _ => raise Failure::Failure("invalid queue state")
+  }
+}
+
+///|
+pub impl ToJson for QueueState with fn to_json(self) {
+  Json::string(self.to_string())
+}
+
+///|
+pub impl @json.FromJson for QueueState with fn from_json(json, path) {
+  QueueState::parse(@json.FromJson::from_json(json, path)) catch {
+    _ => raise path.error("invalid queue state")
+  }
+}
+
+///|
+pub fn RequiredCheck::parts(self : RequiredCheck) -> (String, String, String) {
+  match self {
+    Workflow(path) => (path, "", "")
+    Job(path, name) => (path, "job", name)
+    Check(path, name) => (path, "check", name)
+  }
+}
+
+///|
+pub fn MergeQueuePolicy::default() -> MergeQueuePolicy {
+  {
+    merge_method: "merge",
+    build_concurrency: Count(5L),
+    timeout_minutes: Count(60L),
+    minimum_batch: Count(1L),
+    maximum_batch: Count(1L),
+    batch_wait_minutes: Count(5L),
+    only_passing: true,
+  }
+}
+
+///|
+pub fn MergeQueuePolicy::valid(self : MergeQueuePolicy) -> Bool {
+  self.build_concurrency.0 >= 1L &&
+  self.build_concurrency.0 <= 100L &&
+  self.timeout_minutes.0 >= 1L &&
+  self.timeout_minutes.0 <= 1440L &&
+  self.minimum_batch.0 >= 1L &&
+  self.minimum_batch.0 <= self.maximum_batch.0 &&
+  self.maximum_batch.0 <= 100L &&
+  self.batch_wait_minutes.0 >= 1L &&
+  self.batch_wait_minutes.0 <= 1440L &&
+  ["merge", "squash", "rebase"].contains(self.merge_method)
+}
+
+///|
+pub fn MergeQueueOptions::policy(self : MergeQueueOptions) -> MergeQueuePolicy {
+  let defaults = MergeQueuePolicy::default()
+  {
+    merge_method: self.merge_method.unwrap_or(defaults.merge_method),
+    only_passing: self.only_passing.unwrap_or(defaults.only_passing),
+    build_concurrency: self.build_concurrency
+    .map(n => Count(n.0))
+    .unwrap_or(defaults.build_concurrency),
+    timeout_minutes: self.timeout_minutes
+    .map(n => Count(n.0))
+    .unwrap_or(defaults.timeout_minutes),
+    minimum_batch: self.minimum_batch
+    .map(n => Count(n.0))
+    .unwrap_or(defaults.minimum_batch),
+    maximum_batch: self.maximum_batch
+    .map(n => Count(n.0))
+    .unwrap_or(defaults.maximum_batch),
+    batch_wait_minutes: self.batch_wait_minutes
+    .map(n => Count(n.0))
+    .unwrap_or(defaults.batch_wait_minutes),
+  }
 }

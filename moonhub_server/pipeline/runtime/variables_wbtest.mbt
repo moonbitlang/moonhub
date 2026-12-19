@@ -14,7 +14,7 @@ async test "repository variables expose nonsecret values to readers and restrict
     let variable = list_variables(pool, alice, repo)[0]
     assert_eq(variable.name, "OPENSEEK_S3_REGION")
     assert_eq(variable.value, "us-east-1")
-    assert_true(variable.version > 0L)
+    assert_true(variable.version.0 > 0L)
     assert_true(!variable.created_at.is_empty())
     assert_true(!variable.updated_at.is_empty())
     assert_eq(
@@ -48,7 +48,7 @@ async test "repository variables expose nonsecret values to readers and restrict
         repo,
         variable.name,
         "member-change",
-        variable.version,
+        variable.version.0,
       )
     catch {
       @domain.Forbidden(_) => ()
@@ -57,7 +57,7 @@ async test "repository variables expose nonsecret values to readers and restrict
       _ => fail("ordinary team member changed repository variables")
     }
     try
-      delete_variable(pool, bob, repo, variable.name, variable.version)
+      delete_variable(pool, bob, repo, variable.name, variable.version.0)
     catch {
       @domain.Forbidden(_) => ()
       err => raise err
@@ -71,7 +71,7 @@ async test "repository variables expose nonsecret values to readers and restrict
       repo,
       variable.name,
       "admin-change",
-      variable.version,
+      variable.version.0,
     )
     assert_eq(list_variables(pool, alice, repo)[0].value, "admin-change")
     pool.with_client(client => {
@@ -97,7 +97,7 @@ async test "repository variables normalize names preserve exact strings and reje
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let value = "  first\n${{ vars.OTHER }}\nlast  "
     let first = save_variable(pool, alice, repo, "message", value, 0L)
-    assert_eq(first.version, list_variables(pool, alice, repo)[0].version)
+    assert_eq(first.version.0, list_variables(pool, alice, repo)[0].version.0)
     assert_eq(first.value, value)
     try save_variable(pool, alice, repo, "MESSAGE", "stale", 0L) catch {
       Conflict(_) => ()
@@ -105,20 +105,27 @@ async test "repository variables normalize names preserve exact strings and reje
     } noraise {
       _ => fail("case variant or stale create overwrote an existing variable")
     }
-    let updated = save_variable(pool, alice, repo, "mEsSaGe", "", first.version)
-    assert_eq(updated.version, list_variables(pool, alice, repo)[0].version)
+    let updated = save_variable(
+      pool,
+      alice,
+      repo,
+      "mEsSaGe",
+      "",
+      first.version.0,
+    )
+    assert_eq(updated.version.0, list_variables(pool, alice, repo)[0].version.0)
     assert_eq(updated.name, "MESSAGE")
     assert_eq(updated.value, "")
-    assert_true(updated.version > first.version)
-    try delete_variable(pool, alice, repo, "MESSAGE", first.version) catch {
+    assert_true(updated.version.0 > first.version.0)
+    try delete_variable(pool, alice, repo, "MESSAGE", first.version.0) catch {
       Conflict(_) => ()
       err => raise err
     } noraise {
       _ => fail("stale delete removed current variable")
     }
-    delete_variable(pool, alice, repo, "message", updated.version)
+    delete_variable(pool, alice, repo, "message", updated.version.0)
     try
-      save_variable(pool, alice, repo, "message", "stale", updated.version)
+      save_variable(pool, alice, repo, "message", "stale", updated.version.0)
     catch {
       Conflict(_) => ()
       err => raise err
@@ -126,9 +133,12 @@ async test "repository variables normalize names preserve exact strings and reje
       _ => fail("stale update recreated a deleted variable")
     }
     let recreated = save_variable(pool, alice, repo, "message", "recreated", 0L)
-    assert_eq(recreated.version, list_variables(pool, alice, repo)[0].version)
-    assert_true(recreated.version > updated.version)
-    try delete_variable(pool, alice, repo, "MESSAGE", updated.version) catch {
+    assert_eq(
+      recreated.version.0,
+      list_variables(pool, alice, repo)[0].version.0,
+    )
+    assert_true(recreated.version.0 > updated.version.0)
+    try delete_variable(pool, alice, repo, "MESSAGE", updated.version.0) catch {
       Conflict(_) => ()
       err => raise err
     } noraise {
@@ -146,9 +156,11 @@ async test "repository variables normalize names preserve exact strings and reje
         "SELECT id FROM repository WHERE name='public'",
       )
       client.with_transaction(tx => {
-        assert_true(snapshot_variables(tx, other.get_name("id")).is_empty())
+        assert_true(
+          @queries.snapshot_variables(tx, other.get_name("id")).is_empty(),
+        )
         assert_eq(
-          snapshot_variables(tx, @domain.RepositoryId::new(1L))["MESSAGE"],
+          @queries.snapshot_variables(tx, @domain.RepositoryId::new(1L))["MESSAGE"],
           "recreated",
         )
       })
@@ -229,7 +241,7 @@ async test "repository variable count and escaped JSON snapshot limits are atomi
       repo,
       current.name,
       "updated",
-      current.version,
+      current.version.0,
     )
     assert_eq(list_variables(pool, alice, repo).length(), 500)
     pool.with_client(client => {
@@ -258,7 +270,7 @@ async test "repository variable count and escaped JSON snapshot limits are atomi
         repo,
         "FIRST",
         "\u{0001}".repeat(44000),
-        values[0].version,
+        values[0].version.0,
       )
     catch {
       @domain.BadRequest(message~) => assert_true(message.contains("256 KiB"))
@@ -266,7 +278,10 @@ async test "repository variable count and escaped JSON snapshot limits are atomi
     } noraise {
       _ => fail("oversized JSON snapshot update accepted")
     }
-    assert_eq(list_variables(pool, alice, repo)[0].version, values[0].version)
+    assert_eq(
+      list_variables(pool, alice, repo)[0].version.0,
+      values[0].version.0,
+    )
     assert_eq(list_variables(pool, alice, repo)[0].value, first)
   })
 }

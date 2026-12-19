@@ -154,12 +154,10 @@ pub async fn effective_ssh_endpoint(
     return Some(endpoint)
   }
   pool.with_client(client => {
-    let row = client.query_opt(
-      "SELECT ssh_public_host, ssh_public_port FROM site_settings WHERE id = 1",
-    )
+    let row = @repo_db.ssh_settings(client)
     guard row is Some(row) else { return None }
-    let host : String = row.get_name("ssh_public_host")
-    let port : Int64 = row.get_name("ssh_public_port")
+    let host : String = row.ssh_public_host
+    let port : Int64 = row.ssh_public_port
     Some(SshEndpoint::from_fields(host, port.to_string()))
   })
 }
@@ -182,14 +180,11 @@ pub async fn save_ssh_endpoint(
   }
   let endpoint = SshEndpoint::from_fields(host, port)
   pool.with_client(client => {
-    let _ = client.execute(
-      (
-        #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port, updated_by_user_id)
-        #|VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
-        #|  ssh_public_host = excluded.ssh_public_host, ssh_public_port = excluded.ssh_public_port,
-        #|  updated_by_user_id = excluded.updated_by_user_id, updated_at = datetime('now')
-      ),
-      params=[endpoint.host, endpoint.port.to_int().to_int64(), actor.id],
+    let _ = @repo_db.set_ssh(
+      client,
+      endpoint.host,
+      endpoint.port.to_int().to_int64(),
+      actor.id,
     )
   })
 }

@@ -3,34 +3,17 @@ async fn flush_log_tails(
   tx : @database.DbTransaction,
   attempt_id : AttemptId,
 ) -> Unit {
-  for
-    row in tx.query_all(
-      "SELECT step_id, stream, content FROM pipeline_log_tail WHERE attempt_id = ? ORDER BY step_id, stream",
-      params=[attempt_id],
-    ) {
-    let step : String = row.get_name("step_id")
-    let stream : String = row.get_name("stream")
-    let text : String = row.get_name("content")
+  for row in @queries.log_tails(tx, attempt_id) {
+    let step : String = row.step_id
+    let stream : String = row.stream
+    let text : String = row.content
     if !text.is_empty() {
-      let _ = tx.execute(
-        "INSERT INTO pipeline_log_chunk (attempt_id, step_id, stream, content, payload_hash) VALUES (?, ?, ?, ?, '')",
-        params=[attempt_id, step, stream, "***"],
-      )
+      let _ = @queries.flush_tail(tx, attempt_id, step, stream, "***")
     }
   }
-  let _ = tx.execute("DELETE FROM pipeline_log_tail WHERE attempt_id = ?", params=[
-    attempt_id,
-  ])
-  ignore(
-    tx.execute("DELETE FROM pipeline_oidc_runtime WHERE attempt_id=?", params=[
-      attempt_id,
-    ]),
-  )
-  ignore(
-    tx.execute("DELETE FROM pipeline_secret_delivery WHERE attempt_id = ?", params=[
-      attempt_id,
-    ]),
-  )
+  let _ = @queries.clear_tails(tx, attempt_id)
+  ignore(@queries.clear_oidc(tx, attempt_id))
+  ignore(@queries.clear_deliveries(tx, attempt_id))
 }
 
 ///|
@@ -59,21 +42,17 @@ pub async fn Coordinator::append_log(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = load_live_attempt(tx, id, token, (self.clock)())
-      guard (row.get_name("status") : String) == "running" else {
+      guard (row.status : String) == "running" else {
         raise Conflict("attempt has not started")
       }
-      if tx.query_opt(
-          "SELECT payload_hash FROM pipeline_log_chunk WHERE attempt_id = ? AND sequence = ?",
-          params=[id, wire_sequence],
-        )
-        is Some(existing) {
-        guard (existing.get_name("payload_hash") : String) == hash else {
+      if @queries.existing_chunk(tx, id, wire_sequence) is Some(existing) {
+        guard (existing.payload_hash : String) == hash else {
           raise Conflict("log sequence was reused with different content")
         }
         return lease_state(row, (self.clock)())
       }
-      let current_sequence : Int64 = row.get_name("log_sequence")
-      let bytes : Int64 = row.get_name("log_bytes")
+      let current_sequence : Int64 = row.log_sequence
+      let bytes : Int64 = row.log_bytes
       guard wire_sequence == current_sequence + 1L else {
         raise Conflict("log chunks must be uploaded in sequence")
       }
@@ -85,43 +64,33 @@ pub async fn Coordinator::append_log(
         job.steps.any(step => step.id == request.step_id) else {
         raise @domain.BadRequest(message="unknown log step")
       }
-      let previous : String = if tx.query_opt(
-          "SELECT content FROM pipeline_log_tail WHERE attempt_id = ? AND step_id = ? AND stream = ?",
-          params=[id, request.step_id, request.stream],
+      let previous : String = if @queries.log_tail(
+          tx,
+          id,
+          request.step_id,
+          request.stream,
         )
         is Some(row) {
-        row.get_name("content")
+        row.content
       } else {
         ""
       }
       let masks = [token]
-      for
-        delivery in tx.query_all(
-          "SELECT DISTINCT value FROM pipeline_secret_delivery WHERE attempt_id = ?",
-          params=[id],
-        ) {
-        masks.push_iter(secret_masks(delivery.get_name("value")).iter())
+      for delivery in @queries.log_secrets(tx, id) {
+        masks.push_iter(secret_masks(delivery.value).iter())
       }
       let (content, tail) = mask_log(previous + request.text, masks)
-      let _ = tx.execute(
-        "INSERT INTO pipeline_log_chunk (attempt_id, sequence, step_id, stream, content, payload_hash) VALUES (?, ?, ?, ?, ?, ?)",
-        params=[
-          id,
-          wire_sequence,
-          request.step_id,
-          request.stream,
-          content,
-          hash,
-        ],
+      let _ = @queries.append_log(
+        tx,
+        id,
+        wire_sequence,
+        request.step_id,
+        request.stream,
+        content,
+        hash,
       )
-      let _ = tx.execute(
-        "INSERT INTO pipeline_log_tail (attempt_id, step_id, stream, content) VALUES (?, ?, ?, ?) ON CONFLICT (attempt_id, step_id, stream) DO UPDATE SET content = excluded.content",
-        params=[id, request.step_id, request.stream, tail],
-      )
-      let _ = tx.execute(
-        "UPDATE pipeline_job_attempt SET log_sequence = ?, log_bytes = log_bytes + ? WHERE id = ?",
-        params=[wire_sequence, size.to_int64(), id],
-      )
+      let _ = @queries.save_tail(tx, id, request.step_id, request.stream, tail)
+      let _ = @queries.advance_log(tx, wire_sequence, size.to_int64(), id)
       lease_state(attempt_row(tx, id, token), (self.clock)())
     })
   })
@@ -143,38 +112,30 @@ pub async fn Coordinator::read_log_page(
   self.pool.with_client(client => {
     // Completion and the final flushed log tail must come from one snapshot.
     client.with_read_snapshot(tx => {
-      guard tx.query_opt(
-          "SELECT a.status FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE a.id = ? AND j.run_id = ?",
-          params=[attempt_id, run.id],
-        )
-        is Some(attempt) else {
+      guard @queries.log_attempt(tx, attempt_id, run.id) is Some(attempt) else {
         raise @domain.NotFound(message="attempt not found")
       }
-      let rows = tx.query_all(
-        "SELECT id, step_id, stream, content FROM pipeline_log_chunk WHERE attempt_id = ? AND id > ? ORDER BY id LIMIT 101",
-        params=[attempt_id, after],
-      )
+      let rows = @queries.log_chunks(tx, attempt_id, after)
       let has_more = rows.length() > 100
       if has_more {
         ignore(rows.pop())
       }
       let chunks : Array[@v1.LogChunk] = rows.map(row => {
-        id: (row.get_name("id") : Int64).to_string(),
-        step: row.get_name("step_id"),
-        stream: row.get_name("stream"),
-        text: row.get_name("content"),
+        id: (row.id : Int64).to_string(),
+        step: row.step_id,
+        stream: row.stream,
+        text: row.content,
       })
       {
         chunks,
         next_cursor: @v1.Cursor::new(
           match rows.last() {
-            Some(row) => row.get_name("id")
+            Some(row) => row.id
             None => after
           },
         ),
         has_more,
-        complete: (attempt.get_name("status") : String) == "completed" &&
-        !has_more,
+        complete: (attempt.status : String) == "completed" && !has_more,
       }
     })
   })

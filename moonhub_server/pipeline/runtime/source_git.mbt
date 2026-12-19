@@ -18,20 +18,11 @@ pub async fn Coordinator::source_runtime(
       guard attempt.job().permissions.allows(Source) else {
         raise @domain.Forbidden(message="job permissions deny contents access")
       }
-      if tx.query_opt(
-          "SELECT value FROM pipeline_secret_delivery WHERE attempt_id=? AND step_id='@source-git' AND env_name='token'",
-          params=[id],
-        )
-        is Some(old) {
-        return { token: old.get_name("value"), }
+      if @queries.git_token(tx, id) is Some(old) {
+        return { token: old.value, }
       }
       let token = @identity.random_hex(32)
-      ignore(
-        tx.execute(
-          "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,'@source-git','token',?)",
-          params=[id, token],
-        ),
-      )
+      ignore(@queries.insert_git_token(tx, id, token))
       { token, }
     })
   })
@@ -42,12 +33,7 @@ async fn source_pull_request_head(
   tx : @database.DbReadSnapshot,
   run_id : RunId,
 ) -> String? {
-  tx
-  .query_opt(
-    "SELECT v.source_sha FROM pipeline_current_run r JOIN merge_check c ON c.id=r.merge_check_id JOIN merge_revision v ON v.merge_request_id=c.merge_request_id AND v.version=c.version WHERE r.id=?",
-    params=[run_id],
-  )
-  .map(row => row.get_name("source_sha"))
+  @queries.source_revision(tx, run_id).map(row => row.source_sha)
 }
 
 ///|
@@ -61,17 +47,13 @@ async fn Coordinator::source_git_snapshot(
   check_token(token)
   self.pool.with_client(client => {
     client.with_read_snapshot(tx => {
-      guard tx.query_opt(
-          "SELECT a.execution_id FROM pipeline_secret_delivery s JOIN pipeline_job_attempt a ON a.id=s.attempt_id WHERE s.attempt_id=? AND s.step_id='@source-git' AND s.env_name='token' AND s.value=?",
-          params=[id, token],
-        )
-        is Some(credential) else {
+      guard @queries.git_execution(tx, id, token) is Some(credential) else {
         raise @domain.Unauthorized(message="invalid Git source credential")
       }
       let attempt = live_attempt(
         tx,
         id,
-        credential.get_name("execution_id"),
+        credential.execution_id,
         (self.clock)(),
       )
       guard attempt.owner_name == repo.owner &&
@@ -81,12 +63,8 @@ async fn Coordinator::source_git_snapshot(
           message="Git source is outside the authorized snapshot",
         )
       }
-      let run = tx.query_one(
-        "SELECT context_json FROM pipeline_current_run WHERE id=?",
-        params=[attempt.run_id],
-      )
-      let saved : @workflow.RunContext? = (
-        run.get_name("context_json") : String?).map(@workflow.parse_run_context)
+      let run = @queries.git_context(tx, attempt.run_id)
+      let saved : @workflow.RunContext? = run.context
       let tag = run_event_ref(saved, "")
       let pr_head = if saved is Some({ event_name: "pull_request", .. }) {
         source_pull_request_head(tx, attempt.run_id)

@@ -172,7 +172,7 @@ async test "real runner carries typed dispatch inputs event files and outputs ac
         }
         let runs = @runtime.list_runs(pool, actor, repo)
         assert_eq(runs.length(), 1)
-        assert_true(runs[0].conclusion is Some(Success))
+        assert_true(runs[0].state is Completed(Success))
       })
     },
     workflow~,

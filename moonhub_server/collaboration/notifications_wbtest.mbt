@@ -56,7 +56,7 @@ async test "review requests are versioned idempotent and separate from the merge
     )
     let latest = require_merge_request(pool, scope, mr.number)
     assert_eq(latest.version, 2L)
-    assert_eq(review_requests(pool, alice, scope, latest)[0].version, 2L)
+    assert_eq(review_requests(pool, alice, scope, latest)[0].version.0, 2L)
     let count = unread_notification_count(pool, admin)
     ignore(refresh_merge_request(pool, scope, git_dir, latest))
     assert_eq(unread_notification_count(pool, admin), count)

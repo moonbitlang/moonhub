@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/gitops/model"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DiffAnchor {
+  commit_sha : String
+  base_sha : String
+  head_sha : String
+  old_path : String
+  new_path : String
+  side : String
+  start_line : Int64
+  end_line : Int64
+  context : String
+}
+pub fn DiffAnchor::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn DiffAnchor::to_json(Self) -> @json.Json
+
+// Type aliases
+
+// Traits

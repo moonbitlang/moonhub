@@ -100,21 +100,15 @@ async fn create_run_event(
     })
     if scheduled_minute >= 0L {
       let previous = pool.with_client(c => {
-        let config = c.query_opt(
-          "SELECT actor_id FROM pipeline_schedule_config WHERE repository_id=? AND enabled=1",
-          params=[scope.id],
-        )
+        let config = @queries.schedule_actor(c, scope.id)
         guard config is Some(config) &&
-          (config.get_name("actor_id") : @domain.UserId) == actor.id else {
+          (config.actor_id : @domain.UserId) == actor.id else {
           raise @domain.Forbidden(message="scheduled execution is disabled")
         }
-        c.query_opt(
-          "SELECT r.* FROM pipeline_schedule_tick t JOIN pipeline_run r ON r.id=t.run_id WHERE t.repository_id=? AND t.workflow_path=? AND t.minute=?",
-          params=[scope.id, workflow_path, scheduled_minute],
-        )
+        @queries.scheduled_run(c, scope.id, workflow_path, scheduled_minute)
       })
       if previous is Some(previous) {
-        return @runtime.get_run(pool, actor, repo, previous.get_name("number"))
+        return @runtime.get_run(pool, actor, repo, previous.number)
       }
     }
     let sha = @gitops.branch_sha(git_dir, branch)
@@ -208,27 +202,14 @@ async fn create_run_event(
         let run = pool.with_client(client => {
           client.with_transaction(tx => {
             if scheduled_minute >= 0L {
-              guard tx.query_opt(
-                  (
-                    #|SELECT s.repository_id FROM pipeline_schedule_config s
-                    #|JOIN repository r ON r.id=s.repository_id
-                    #|JOIN "user" u ON u.id=s.actor_id
-                    #|LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id
-                    #|WHERE s.repository_id=? AND s.enabled=1 AND s.actor_id=?
-                    #|AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin'))
-                    #|AND r.ready=1 AND r.team_id=? AND r.default_branch=? AND s.scan_revision=?
-                    #|AND (s.polled_minute<? OR EXISTS (SELECT 1 FROM pipeline_schedule_retry f
-                    #|  WHERE f.repository_id=s.repository_id AND f.minute=?))
-                  ),
-                  params=[
-                    scope.id,
-                    actor.id,
-                    scope.team_id,
-                    branch,
-                    schedule_revision,
-                    scheduled_minute,
-                    scheduled_minute,
-                  ],
+              guard @queries.current_schedule(
+                  tx,
+                  scope.id,
+                  actor.id,
+                  scope.team_id,
+                  branch,
+                  schedule_revision,
+                  scheduled_minute,
                 )
                 is Some(_) else {
                 raise @domain.Forbidden(
@@ -237,10 +218,7 @@ async fn create_run_event(
               }
             }
             if runner_group is Some(group) {
-              guard tx.query_opt(
-                  "SELECT g.id FROM pipeline_runner_group g JOIN pipeline_runner_group_repository r ON r.group_id=g.id WHERE g.name=? AND r.repository_id=?",
-                  params=[group, scope.id],
-                )
+              guard @queries.available_runner_group(tx, group, scope.id)
                 is Some(_) else {
                 raise @domain.BadRequest(
                   message="runner group is unavailable to this repository",
@@ -264,9 +242,12 @@ async fn create_run_event(
             )
             if scheduled_minute >= 0L {
               ignore(
-                tx.execute(
-                  "INSERT INTO pipeline_schedule_tick(repository_id,workflow_path,minute,run_id) VALUES(?,?,?,?)",
-                  params=[scope.id, workflow_path, scheduled_minute, run.id],
+                @queries.record_schedule(
+                  tx,
+                  scope.id,
+                  workflow_path,
+                  scheduled_minute,
+                  run.id,
                 ),
               )
             }
@@ -374,12 +355,12 @@ pub async fn rerun_run(
         }
         if selection is AllJobsOnSavedRunner {
           match @runtime.rerun_environment_change(tx.reader(), previous.id) {
-            @runtime.Changed | @runtime.MayChange => ()
-            @runtime.SavedUnavailable =>
+            Changed | MayChange => ()
+            SavedUnavailable =>
               raise @domain.BadRequest(
                 message="A saved runner image is no longer available. Rerun this check with the current runner configuration.",
               )
-            @runtime.Unchanged =>
+            Unchanged =>
               raise @domain.BadRequest(
                 message="There is no different saved runner environment to replay. Rerun this check with the current runner configuration.",
               )
@@ -387,12 +368,7 @@ pub async fn rerun_run(
         }
         let rerun = insert_run_snapshot(tx, Rerun(rerun_request))
         if merge_check_id is None {
-          ignore(
-            tx.execute(
-              "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT current.id,pinned.environment_json FROM pipeline_job current JOIN pipeline_job old ON old.job_key=current.job_key JOIN pipeline_job_environment pinned ON pinned.job_id=old.id WHERE current.run_id=? AND old.run_id=?",
-              params=[rerun.id, previous.id],
-            ),
-          )
+          ignore(@queries.copy_environments(tx, rerun.id, previous.id))
         }
         rerun
       })

@@ -406,7 +406,7 @@ fn render_merge_detail(
   csrf : String,
   _clone : String?,
   checks : Array[@collaboration.MergeCheckDetail],
-  reviewers : Array[@collaboration.ReviewRequest],
+  reviewers : Array[@collaboration.Reviewer],
   candidates : Array[@collaboration.IssueAssignee],
   subscription : @collaboration.ThreadSubscription,
   notification_csrf : String,
@@ -441,7 +441,7 @@ fn render_merge_detail(
   let can_withdraw = mr.job_status == "pending" &&
     contributor &&
     (user.id == mr.author_id || manager) &&
-    queue_items.any(item => item.number == mr.number)
+    queue_items.any(item => item.number.0 == mr.number)
   let state_action = if editable || can_withdraw {
     let action = if mr.status == "open" { "close" } else { "reopen" }
     let label = if action == "close" {
@@ -743,14 +743,14 @@ fn render_merge_detail(
           b <+ "<ul class=\"mr-list\">"
           for reviewer in reviewers {
             b <+
-              "<li><div class=\"mr-actions\"><strong>\{reviewer.display_name}</strong><span class=\"muted\">\{if reviewer.pending { "Review requested" } else { "Review submitted" }} · v\{reviewer.version.to_string()}</span>"
+              "<li><div class=\"mr-actions\"><strong>\{reviewer.display_name}</strong><span class=\"muted\">\{if reviewer.pending { "Review requested" } else { "Review submitted" }} · v\{reviewer.version.0.to_string()}</span>"
             if editable &&
               mr.status == "open" &&
               !mr.draft &&
               !reviewer.pending &&
               version == mr.version {
               b <+
-                "<form method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"reviewer\" value=\"\{reviewer.user_id.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Request review again</button></form>"
+                "<form method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"reviewer\" value=\"\{reviewer.id.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Request review again</button></form>"
             }
             b <+ "</div></li>"
           }
@@ -812,9 +812,10 @@ fn render_branch_rules(
           "<li class=\"mr-rule\"><div><strong class=\"path\">\{branch}</strong><p class=\"muted\">Pull requests only · \{approvals.to_string()} approvals required · \{if rule.allow_self_approval { "Author approval allowed" } else { "Author approval disabled" }}</p></div>"
         if rule.merge_queue is Some(queue) {
           b <+
-            "<p><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-queue?branch=\{@web_context.url_escape_path(branch)}\">View merge queue</a> · \{queue.merge_method} · \{queue.build_concurrency.to_string()} concurrent builds</p>"
+            "<p><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-queue?branch=\{@web_context.url_escape_path(branch)}\">View merge queue</a> · \{queue.merge_method} · \{queue.build_concurrency.0.to_string()} concurrent builds</p>"
         }
-        for path in rule.checks {
+        for check in rule.checks {
+          let path = check.selector()
           b <+ "<p class=\"path\">\{path}</p>"
         }
         let editing = error is Some(_) &&
@@ -867,14 +868,18 @@ fn render_branch_rule_form(
     })
   let checks = submitted
     .get("checks")
-    .unwrap_or(rule.map(rule => rule.checks.join("\n")).unwrap_or(""))
+    .unwrap_or(
+      rule
+      .map(rule => rule.checks.map(check => check.selector()).join("\n"))
+      .unwrap_or(""),
+    )
   let self_approval = if submitted.is_empty() {
     rule.map(rule => rule.allow_self_approval).unwrap_or(false)
   } else {
     submitted.get("allow_self_approval") == Some("on")
   }
   let saved_queue = rule.bind(rule => rule.merge_queue)
-  let queue = saved_queue.unwrap_or(@collaboration.default_merge_queue_policy())
+  let queue = saved_queue.unwrap_or(@collaboration.MergeQueuePolicy::default())
   let enabled = if submitted.is_empty() {
     saved_queue is Some(_)
   } else {
@@ -935,31 +940,31 @@ fn render_branch_rule_form(
         (
           "queue_build_concurrency",
           "Concurrent builds",
-          queue.build_concurrency,
+          queue.build_concurrency.0,
           100,
         ),
         (
           "queue_timeout_minutes",
           "Check timeout in minutes",
-          queue.timeout_minutes,
+          queue.timeout_minutes.0,
           1440,
         ),
         (
           "queue_minimum_batch",
           "Minimum pull requests per merge",
-          queue.minimum_batch,
+          queue.minimum_batch.0,
           100,
         ),
         (
           "queue_maximum_batch",
           "Maximum pull requests per merge",
-          queue.maximum_batch,
+          queue.maximum_batch.0,
           100,
         ),
         (
           "queue_batch_wait_minutes",
           "Wait for minimum batch in minutes",
-          queue.batch_wait_minutes,
+          queue.batch_wait_minutes.0,
           1440,
         ),
       ] {
@@ -997,8 +1002,8 @@ fn render_merge_queue(
       b <+ "<ol class=\"mr-list\">"
       for item in items {
         let state = match item.state {
-          "queued" => "Waiting in queue"
-          "pending" => "Preparing checks"
+          Queued => "Waiting in queue"
+          Pending => "Preparing checks"
           _ => "Checking candidate"
         }
         b <+

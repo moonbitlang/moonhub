@@ -1,0 +1,326 @@
+///|
+pub async fn insert_group(
+  client : @database.DbClient,
+  entry : Int64,
+  base : String,
+  parent : String,
+  sha : String,
+  name : String,
+  timeout : Int64,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO merge_queue_group (entry_id, base_sha, parent_sha, head_sha, head_ref, deadline) VALUES (?, ?, ?, ?, ?, CAST(strftime('%s', 'now') AS BIGINT) + ?)",
+    params=[entry, base, parent, sha, name, timeout],
+  )
+}
+
+///|
+fn decode_requirement(row : @database.DbRow) -> @v1.RequiredCheck raise {
+  let path : String = row.get_name("workflow_path")
+  match (row.get_name("kind") : String) {
+    "" => Workflow(path)
+    "job" => Job(path, row.get_name("name"))
+    "check" => Check(path, row.get_name("name"))
+    _ => raise Failure::Failure("invalid required result")
+  }
+}
+
+///|
+pub async fn queue_checks(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  target : String,
+) -> Array[@v1.RequiredCheck] {
+  client
+  .query_all(
+    "SELECT workflow_path, '' AS kind, '' AS name FROM branch_required_check WHERE repository_id = ? AND branch = ? AND whole_workflow = 1 UNION ALL SELECT workflow_path, kind, name FROM branch_required_result WHERE repository_id = ? AND branch = ? ORDER BY workflow_path, kind, name",
+    params=[repository_id, target, repository_id, target],
+  )
+  .map(decode_requirement)
+}
+
+///|
+pub struct Run {
+  id : @ids.RunId?
+  commit_sha : String?
+  state : String
+  conclusion : String?
+  finished_at_ms : Int64?
+}
+
+///|
+fn decode_run(row : @database.DbRow) -> Run raise {
+  {
+    id: row.get_name("id"),
+    commit_sha: row.get_name("commit_sha"),
+    state: row.get_name("state"),
+    conclusion: row.get_name("conclusion"),
+    finished_at_ms: row.get_name("finished_at_ms"),
+  }
+}
+
+///|
+pub async fn candidate_run(
+  client : @database.DbClient,
+  group_id : Int64,
+  path : String,
+  sha : String,
+  repository_id : @domain.RepositoryId,
+) -> Run? {
+  client
+  .query_opt(
+    "SELECT id, commit_sha, status AS state, conclusion, finished_at_ms FROM pipeline_current_run WHERE merge_group_id = ? AND workflow_path = ? AND commit_sha = ? AND repository_id = ?",
+    params=[group_id, path, sha, repository_id],
+  )
+  .map(decode_run)
+}
+
+///|
+pub struct Recovery {
+  id : Int64
+  number : Int64
+  actor_id : @domain.UserId
+  result_sha : String
+  batch_base_sha : String
+}
+
+///|
+fn decode_recovery(row : @database.DbRow) -> Recovery raise {
+  {
+    id: row.get_name("id"),
+    number: row.get_name("number"),
+    actor_id: row.get_name("actor_id"),
+    result_sha: row.get_name("result_sha"),
+    batch_base_sha: row.get_name("batch_base_sha"),
+  }
+}
+
+///|
+pub async fn recovery_entries(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Array[Recovery] {
+  client
+  .query_all(
+    "SELECT q.id, m.number, j.actor_id, j.result_sha, q.batch_base_sha, q.batch_position FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id JOIN merge_job j ON j.merge_request_id = m.id WHERE m.repository_id = ? AND m.target_branch = ? AND q.active = 1 AND j.result_sha IS NOT NULL ORDER BY q.batch_position, q.id",
+    params=[repository_id, branch],
+  )
+  .map(decode_recovery)
+}
+
+///|
+pub async fn reset_batch(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  tx.execute(
+    "UPDATE merge_queue_entry SET batch_base_sha = NULL, batch_group_id = NULL, batch_position = NULL, batch_last = 0 WHERE id = ?",
+    params=[id],
+  )
+}
+
+///|
+pub async fn reset_job(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  tx.execute(
+    "UPDATE merge_job SET status = 'pending', result_sha = NULL WHERE merge_request_id = (SELECT merge_request_id FROM merge_queue_entry WHERE id = ?)",
+    params=[id],
+  )
+}
+
+///|
+pub async fn start_batch(
+  tx : @database.DbTransaction,
+  base : String,
+  group : Int64,
+  position : Int64,
+  last : Bool,
+  entry : Int64,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_queue_entry SET batch_base_sha = ?, batch_group_id = ?, batch_position = ?, batch_last = ? WHERE id = ?",
+    params=[base, group, position, last, entry],
+  )
+}
+
+///|
+pub async fn start_job(
+  tx : @database.DbTransaction,
+  sha : String,
+  merge_id : Int64,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_job SET status = 'running', result_sha = ?, updated_at = datetime('now') WHERE merge_request_id = ?",
+    params=[sha, merge_id],
+  )
+}
+
+///|
+pub struct BatchEntry {
+  id : Int64
+  number : Int64
+  actor_id : @domain.UserId
+  version : Int64
+}
+
+///|
+fn decode_batchentry(row : @database.DbRow) -> BatchEntry raise {
+  {
+    id: row.get_name("id"),
+    number: row.get_name("number"),
+    actor_id: row.get_name("actor_id"),
+    version: row.get_name("version"),
+  }
+}
+
+///|
+pub async fn batch_entries(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+  limit : Int64,
+) -> Array[BatchEntry] {
+  client
+  .query_all(
+    "SELECT q.id, m.number, j.actor_id, j.version FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id JOIN merge_job j ON j.merge_request_id = m.id WHERE m.repository_id = ? AND m.target_branch = ? AND q.active = 1 ORDER BY q.priority, q.id LIMIT ?",
+    params=[repository_id, branch, limit],
+  )
+  .map(decode_batchentry)
+}
+
+///|
+pub struct QueueGroup {
+  id : Int64
+  state : String
+  head_sha : String
+  parent_sha : String
+  expired : Bool
+  deadline : Int64
+  last_error : String
+}
+
+///|
+fn decode_queuegroup(row : @database.DbRow) -> QueueGroup raise {
+  {
+    id: row.get_name("id"),
+    state: row.get_name("state"),
+    head_sha: row.get_name("head_sha"),
+    parent_sha: row.get_name("parent_sha"),
+    expired: row.get_name("expired"),
+    deadline: row.get_name("deadline"),
+    last_error: row.get_name("last_error"),
+  }
+}
+
+///|
+pub async fn queue_group(
+  client : @database.DbClient,
+  id : Int64,
+) -> QueueGroup? {
+  client
+  .query_opt(
+    "SELECT *, deadline <= CAST(strftime('%s', 'now') AS BIGINT) AS expired FROM merge_queue_group WHERE entry_id = ? AND state IN ('pending', 'checking')",
+    params=[id],
+  )
+  .map(decode_queuegroup)
+}
+
+///|
+pub async fn wait_done(
+  client : @database.DbClient,
+  group : Int64,
+  wait_seconds : Int64,
+) -> Bool {
+  client
+  .query_one(
+    "UPDATE merge_queue_group SET ready_since = COALESCE(ready_since, CAST(strftime('%s', 'now') AS BIGINT)) WHERE id = ? RETURNING ready_since + ? <= CAST(strftime('%s', 'now') AS BIGINT) AS wait_done",
+    params=[group, wait_seconds],
+  )
+  .get_name("wait_done")
+}
+
+///|
+pub struct NextQueue {
+  repository_id : @domain.RepositoryId
+  team_id : Int64
+  owner : String
+  name : String
+  target_branch : String
+}
+
+///|
+fn decode_nextqueue(row : @database.DbRow) -> NextQueue raise {
+  {
+    repository_id: row.get_name("repository_id"),
+    team_id: row.get_name("team_id"),
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+    target_branch: row.get_name("target_branch"),
+  }
+}
+
+///|
+pub async fn next_queue(client : @database.DbClient) -> NextQueue? {
+  client
+  .query_opt(
+    "SELECT r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.target_branch FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = 1 AND q.active = 1 AND q.poll_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY q.poll_after, q.id LIMIT 1",
+  )
+  .map(decode_nextqueue)
+}
+
+///|
+pub async fn defer_queue(
+  client : @database.DbClient,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_queue_entry SET poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 2 WHERE id IN (SELECT q.id \{active_queue_entries})",
+    params=[repository_id, branch],
+  )
+}
+
+///|
+pub struct Cleanup {
+  id : Int64
+  repository_id : @domain.RepositoryId
+  team_id : Int64
+  owner : String
+  name : String
+  head_ref : String
+  head_sha : String
+}
+
+///|
+fn decode_cleanup(row : @database.DbRow) -> Cleanup raise {
+  {
+    id: row.get_name("id"),
+    repository_id: row.get_name("repository_id"),
+    team_id: row.get_name("team_id"),
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+    head_ref: row.get_name("head_ref"),
+    head_sha: row.get_name("head_sha"),
+  }
+}
+
+///|
+pub async fn cleanup_group(client : @database.DbClient) -> Cleanup? {
+  client
+  .query_opt(
+    "SELECT g.id, g.head_ref, g.head_sha, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner FROM merge_queue_group g JOIN merge_queue_entry q ON q.id = g.entry_id JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE g.ref_cleaned = 0 AND g.state IN ('merged', 'failed', 'obsolete') AND g.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) AND r.ready = 1 ORDER BY g.retry_after, g.id LIMIT 1",
+  )
+  .map(decode_cleanup)
+}
+
+///|
+pub async fn delay_cleanup(client : @database.DbClient, id : Int64) -> Int32 {
+  client.execute(
+    "UPDATE merge_queue_group SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = ?",
+    params=[id],
+  )
+}
+
+///|
+pub async fn complete_cleanup(client : @database.DbClient, id : Int64) -> Int32 {
+  client.execute("UPDATE merge_queue_group SET ref_cleaned = 1 WHERE id = ?", params=[
+    id,
+  ])
+}

@@ -14,8 +14,7 @@ async fn accessible_repository_scope(
 ) -> RepositoryScope? {
   pool.with_client(client => {
     query_accessible_repository_scope(
-      (sql, params) => client.query_opt(sql, params~),
-      actor,
+      @repo_db.access(client, actor.id, repo.owner, repo.name),
       repo,
       operation,
     )
@@ -23,34 +22,21 @@ async fn accessible_repository_scope(
 }
 
 ///|
-async fn query_accessible_repository_scope(
-  query_opt : async (String, Array[&@database.DbParam]) -> @database.DbRow?,
-  actor : @domain.CurrentUser,
+fn query_accessible_repository_scope(
+  row : @repo_db.Access?,
   repo : @domain.RepoId,
   operation : RepoOperation,
 ) -> RepositoryScope? {
-  let row = query_opt(
-    (
-      #|SELECT repository.id, repository.team_id, repository.visibility, actor.is_site_admin, team_member.role
-      #|FROM repository
-      #|JOIN team ON team.id = repository.team_id
-      #|JOIN "user" AS actor ON actor.id = ? AND actor.status = 'active'
-      #|LEFT JOIN team_member ON team_member.team_id = team.id
-      #|  AND team_member.user_id = actor.id
-      #|WHERE team.name_key = ? AND repository.name = ? AND repository.ready = 1
-    ),
-    [actor.id, repo.owner, repo.name],
-  )
   guard row is Some(row) else { return None }
-  let is_admin : Bool = row.get_name("is_site_admin")
-  let role : String? = row.get_name("role")
-  let visibility : String = row.get_name("visibility")
+  let is_admin : Bool = row.is_site_admin
+  let role : String? = row.role
+  let visibility : String = row.visibility
   guard is_admin ||
     role is Some("owner" | "admin" | "member") ||
     (operation == Read && visibility == "public") else {
     return None
   }
-  Some({ id: row.get_name("id"), team_id: row.get_name("team_id"), repo, })
+  Some({ id: row.id, team_id: row.team_id, repo, })
 }
 
 ///|
@@ -88,19 +74,9 @@ async fn try_readable_repository_scope(
     accessible_repository_scope(pool, actor, repo, Read)
   } else {
     pool.with_client(client => {
-      client
-      .query_opt(
-        (
-          #|SELECT repository.id, repository.team_id FROM repository
-          #|JOIN team ON team.id = repository.team_id
-          #|WHERE team.name_key = ? AND repository.name = ?
-          #|  AND repository.ready = 1 AND repository.visibility = 'public'
-        ),
-        params=[repo.owner, repo.name],
-      )
-      .map(row => {
-        id: row.get_name("id"),
-        team_id: row.get_name("team_id"),
+      @repo_db.public_scope(client, repo.owner, repo.name).map(row => {
+        id: row.id,
+        team_id: row.team_id,
         repo,
       })
     })
@@ -193,21 +169,11 @@ pub async fn list_accessible_repositories(
   }
   let owner = owner.unwrap_or("")
   let rows = pool.with_client(client => {
-    client.query_all(
-      (
-        #|SELECT t.name_key AS owner, r.name
-        #|FROM repository r JOIN team t ON t.id = r.team_id
-        #|JOIN collaboration_access access ON access.repository_id = r.id
-        #|WHERE access.user_id = ? AND (? = '' OR t.name_key = ?)
-        #|ORDER BY t.name_key, r.name
-        #|LIMIT 51 OFFSET ?
-      ),
-      params=[actor.id, owner, owner, (page - 1L) * 50L],
-    )
+    @repo_db.visible_names(client, actor.id, owner, (page - 1L) * 50L)
   })
   let items : Array[@domain.RepoId] = []
   for row in rows.iter().take(50) {
-    items.push({ owner: row.get_name("owner"), name: row.get_name("name"), })
+    items.push({ owner: row.owner, name: row.name, })
   }
   (items, rows.length() > 50)
 }

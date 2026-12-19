@@ -1,14 +1,5 @@
 ///|
-pub struct DeployKey {
-  id : Int64
-  title : String
-  fingerprint : String
-  write_access : Bool
-  creator : String
-  created_at : String
-  last_used_at : String?
-  revoked_at : String?
-}
+pub type DeployKey = @queries.DeployKey
 
 ///|
 pub async fn require_deploy_key_manager(
@@ -24,33 +15,26 @@ pub async fn require_deploy_key_manager(
 }
 
 ///|
+async fn deploy_key_manager_tx(
+  tx : @database.DbTransaction,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+) -> @repository.RepositoryScope {
+  let scope = @repository.repository_scope_tx(tx, actor, repo)
+  guard @identity.can_manage_team_tx(tx, actor, scope.team_id) else {
+    raise @domain.Forbidden(message="repository owner or admin required")
+  }
+  scope
+}
+
+///|
 pub async fn repository_deploy_keys(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
 ) -> Array[DeployKey] {
   let scope = require_deploy_key_manager(pool, actor, repo)
-  pool.with_client(client => {
-    client
-    .query_all(
-      (
-        #|SELECT k.*, u.name_key AS creator FROM repository_deploy_key k
-        #|JOIN "user" u ON u.id = k.creator_id WHERE k.repository_id = ?
-        #|ORDER BY (k.revoked_at IS NOT NULL), k.id DESC
-      ),
-      params=[scope.id],
-    )
-    .map(row => {
-      id: row.get_name("id"),
-      title: row.get_name("title"),
-      fingerprint: row.get_name("fingerprint"),
-      write_access: row.get_name("write_access"),
-      creator: row.get_name("creator"),
-      created_at: row.get_name("created_at"),
-      last_used_at: row.get_name("last_used_at"),
-      revoked_at: row.get_name("revoked_at"),
-    })
-  })
+  pool.with_client(client => @queries.list_deploy_keys(client, scope.id))
 }
 
 ///|
@@ -71,30 +55,23 @@ pub async fn add_repository_deploy_key(
   let key = parse_ssh_public_key(key.public_key)
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let scope = require_deploy_key_manager(pool, actor, repo)
+      let scope = deploy_key_manager_tx(tx, actor, repo)
       require_unused_public_key(tx, key)
-      let id : Int64 = tx
-        .query_one(
-          "INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, write_access, creator_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-          params=[
-            scope.id,
-            title,
-            key.public_key,
-            key.fingerprint,
-            write_access,
-            actor.id,
-          ],
-        )
-        .get_name("id")
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_added', ?)",
-          params=[
-            scope.id,
-            actor.id,
-            "key=\{id}; fingerprint=\{key.fingerprint}; write_access=\{write_access}",
-          ],
-        ),
+      let id = @queries.insert_deploy_key(
+        tx,
+        scope.id,
+        title,
+        key.public_key,
+        key.fingerprint,
+        write_access,
+        actor.id,
+      )
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "deploy_key_added",
+        "key=\{id}; fingerprint=\{key.fingerprint}; write_access=\{write_access}",
       )
       id
     })
@@ -111,33 +88,20 @@ pub async fn set_repository_deploy_key_access(
 ) -> Unit {
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let scope = require_deploy_key_manager(pool, actor, repo)
-      let row = tx.query_opt(
-        "SELECT write_access FROM repository_deploy_key WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
-        params=[key_id, scope.id],
-      )
-      guard row is Some(row) else {
+      let scope = deploy_key_manager_tx(tx, actor, repo)
+      guard @queries.deploy_key_access(tx, key_id, scope.id) is Some(previous) else {
         raise @domain.NotFound(message="active deploy key not found")
       }
-      let previous : Bool = row.get_name("write_access")
       if previous == write_access {
         return
       }
-      ignore(
-        tx.execute(
-          "UPDATE repository_deploy_key SET write_access = ? WHERE id = ?",
-          params=[write_access, key_id],
-        ),
-      )
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_access_changed', ?)",
-          params=[
-            scope.id,
-            actor.id,
-            "key=\{key_id}; write_access=\{previous}->\{write_access}",
-          ],
-        ),
+      @queries.update_access(tx, key_id, write_access)
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "deploy_key_access_changed",
+        "key=\{key_id}; write_access=\{previous}->\{write_access}",
       )
     })
   })
@@ -152,19 +116,17 @@ pub async fn revoke_repository_deploy_key(
 ) -> Unit {
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let scope = require_deploy_key_manager(pool, actor, repo)
-      let changed = tx.execute(
-        "UPDATE repository_deploy_key SET revoked_at = datetime('now') WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
-        params=[key_id, scope.id],
-      )
+      let scope = deploy_key_manager_tx(tx, actor, repo)
+      let changed = @queries.revoke_deploy_key(tx, key_id, scope.id)
       guard changed == 1 else {
         raise @domain.NotFound(message="active deploy key not found")
       }
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit (repository_id, actor_id, kind, detail) VALUES (?, ?, 'deploy_key_revoked', ?)",
-          params=[scope.id, actor.id, "key=\{key_id}"],
-        ),
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "deploy_key_revoked",
+        "key=\{key_id}",
       )
     })
   })
@@ -175,14 +137,7 @@ async fn require_unused_public_key(
   tx : @database.DbTransaction,
   key : SshPublicKey,
 ) -> Unit {
-  guard tx.query_opt(
-      (
-        #|SELECT 1 FROM ssh_key WHERE fingerprint = ? OR public_key = ?
-        #|UNION ALL SELECT 1 FROM repository_deploy_key WHERE fingerprint = ? OR public_key = ? LIMIT 1
-      ),
-      params=[key.fingerprint, key.public_key, key.fingerprint, key.public_key],
-    )
-    is None else {
+  guard !@queries.key_exists(tx, key.fingerprint, key.public_key) else {
     raise @domain.BadRequest(
       message="this public key is already registered (possibly revoked); use a new key",
     )

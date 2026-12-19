@@ -170,7 +170,7 @@ async test "environment API preserves revisions hides credentials and binds revi
     )
     let response : @v1.RunDetail = @json.from_json(detail)
     let approval = response.deployments[0].reviews[0]
-    assert_eq(approval.decision, "approved")
+    assert_eq(approval.decision, Approved)
     assert_eq(approval.actor_id.0.unwrap().0, actor.id.0)
     assert_false(detail.stringify().contains("environment-private-token"))
   })

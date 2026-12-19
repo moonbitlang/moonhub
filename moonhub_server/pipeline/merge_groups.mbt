@@ -4,13 +4,13 @@ async fn publish_merge_group_workflows(
   scope : @repository.RepositoryScope,
   dir : String,
   actor : @domain.CurrentUser,
-  row : @database.DbRow,
+  row : @queries.GroupCandidate,
   event : @runtime.MergeGroupEvent,
 ) -> String {
-  let id : Int64 = row.get_name("id")
-  let target : String = row.get_name("target_branch")
-  let sha : String = row.get_name("head_sha")
-  let head_ref : String = row.get_name("head_ref")
+  let id : Int64 = row.id
+  let target : String = row.target_branch
+  let sha : String = row.head_sha
+  let head_ref : String = row.head_ref
   let branch = head_ref
     .strip_prefix("refs/heads/")
     .unwrap_or(head_ref)
@@ -34,12 +34,7 @@ async fn publish_merge_group_workflows(
   }
   let mut diagnostic = ""
   for path in paths {
-    if pool.with_client(client => {
-        client.query_opt(
-          "SELECT id FROM pipeline_run WHERE merge_group_id = ? AND workflow_path = ?",
-          params=[id, path],
-        )
-      })
+    if pool.with_client(client => @queries.group_run(client, id, path))
       is Some(_) {
       continue
     }
@@ -100,15 +95,13 @@ async fn publish_merge_group_workflows(
 ///|
 async fn cancel_obsolete_merge_groups(pool : @database.Database) -> Bool {
   pool.with_client(client => {
-    let rows = client.query_all(
-      "SELECT p.id FROM pipeline_current_run p JOIN merge_queue_group g ON g.id = p.merge_group_id WHERE g.state IN ('obsolete', 'failed') AND p.status <> 'completed' AND p.cancel_requested = 0 ORDER BY p.id LIMIT 16",
-    )
+    let rows = @queries.obsolete_group_runs(client)
     if rows.is_empty() {
       return false
     }
     client.with_transaction(tx => {
       for row in rows {
-        @runtime.cancel_run_in_transaction(tx, row.get_name("id"))
+        @runtime.cancel_run_in_transaction(tx, row.id)
       }
     })
     true
@@ -121,47 +114,21 @@ pub async fn run_next_merge_group_workflow(
   root : String,
 ) -> Bool {
   let cancelled = cancel_obsolete_merge_groups(pool)
-  let row = pool.with_client(client => {
-    client.query_opt(
-      (
-        #|SELECT g.*, m.target_branch, u.name_key AS actor, t.name_key AS owner, r.name AS repository_name
-        #|FROM merge_queue_group g JOIN merge_queue_entry q ON q.id = g.entry_id
-        #|JOIN merge_job j ON j.merge_request_id = q.merge_request_id
-        #|JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id
-        #|JOIN team t ON t.id = r.team_id JOIN "user" u ON u.id = j.actor_id
-        #|WHERE g.state = 'pending' AND q.active = 1 AND r.ready = 1
-        #|  AND g.retry_after <= CAST(strftime('%s', 'now') AS BIGINT)
-        #|ORDER BY g.retry_after, g.id LIMIT 1
-      ),
-    )
-  })
+  let row = pool.with_client(client => @queries.next_group(client))
   guard row is Some(row) else { return cancelled }
-  let id : Int64 = row.get_name("id")
-  let repo : @domain.RepoId = {
-    owner: row.get_name("owner"),
-    name: row.get_name("repository_name"),
-  }
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE merge_queue_group SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = ? AND state = 'pending'",
-        params=[id],
-      ),
-    )
-  })
+  let id : Int64 = row.id
+  let repo : @domain.RepoId = { owner: row.owner, name: row.repository_name, }
+  pool.with_client(client => ignore(@queries.defer_group(client, id)))
   try {
-    let actor = @identity.active_user_by_name(pool, row.get_name("actor"))
+    let actor = @identity.active_user_by_name(pool, row.actor)
     let scope = @runtime.require_run_author(pool, actor, repo)
     @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
       let pending = pool.with_client(client => {
-        client.query_opt(
-          "SELECT g.id FROM merge_queue_group g JOIN merge_queue_entry q ON q.id = g.entry_id JOIN merge_request m ON m.id = q.merge_request_id WHERE g.id = ? AND g.state = 'pending' AND q.active = 1 AND m.repository_id = ?",
-          params=[id, scope.id],
-        )
+        @queries.group_current(client, id, scope.id)
       })
       guard pending is Some(_) else { return }
-      let head_ref : String = row.get_name("head_ref")
-      let head_sha : String = row.get_name("head_sha")
+      let head_ref : String = row.head_ref
+      let head_sha : String = row.head_sha
       let (exists, value) = @gitops.merge_git_command(dir, [
         "rev-parse", "--verify", "--quiet", head_ref,
       ])
@@ -178,8 +145,8 @@ pub async fn run_next_merge_group_workflow(
           raise @domain.BadRequest(message="Merge group ref is already in use.")
         }
       }
-      let target : String = row.get_name("target_branch")
-      let base_sha : String = row.get_name("base_sha")
+      let target : String = row.target_branch
+      let base_sha : String = row.base_sha
       let group : @runtime.MergeGroupEvent = {
         action: "checks_requested",
         reference: head_ref,
@@ -204,20 +171,14 @@ pub async fn run_next_merge_group_workflow(
           ..group,
           schema_version: Some(1),
           event: Some("merge_group"),
-          occurred_at: Some(
-            client
-            .query_one("SELECT datetime('now') AS occurred_at")
-            .get_name("occurred_at"),
-          ),
+          occurred_at: Some(@webhook_db.group_timestamp(client)),
         }
         ignore(
-          client.execute(
-            "INSERT INTO webhook_event(repository_id, event_key, kind, payload) VALUES (?, ?, 'merge_group', ?) ON CONFLICT DO NOTHING",
-            params=[
-              scope.id,
-              "merge-group:" + id.to_string(),
-              ToJson::to_json(webhook).stringify(),
-            ],
+          @webhook_db.publish_group_event(
+            client,
+            scope.id,
+            "merge-group:" + id.to_string(),
+            webhook,
           ),
         )
       })
@@ -229,18 +190,8 @@ pub async fn run_next_merge_group_workflow(
       }
       pool.with_client(client => {
         client.with_transaction(tx => {
-          ignore(
-            tx.execute(
-              "UPDATE merge_queue_group SET state = 'checking', last_error = ? WHERE id = ? AND state = 'pending'",
-              params=[diagnostic, id],
-            ),
-          )
-          ignore(
-            tx.execute(
-              "UPDATE merge_queue_entry SET poll_after = 0 WHERE id = ? AND active = 1",
-              params=[(row.get_name("entry_id") : Int64)],
-            ),
-          )
+          ignore(@queries.mark_group_started(tx, diagnostic, id))
+          ignore(@queries.wake_queue_entry(tx, (row.entry_id : Int64)))
         })
       })
     })
@@ -248,12 +199,7 @@ pub async fn run_next_merge_group_workflow(
     @domain.Forbidden(_) | @domain.Unauthorized(_) | @domain.NotFound(_) => ()
     @domain.BadRequest(message~) =>
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE merge_queue_group SET state = 'checking', last_error = ? WHERE id = ? AND state = 'pending'",
-            params=[message, id],
-          ),
-        )
+        ignore(@queries.fail_group(client, message, id))
       })
     err => raise err
   }

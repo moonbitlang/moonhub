@@ -1,0 +1,45 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/attachments"
+
+import {
+  "hackwaly/moonhub_domain",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn available_media_type(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> String?
+
+pub async fn discard_upload(@database.DbClient, String) -> Unit
+
+pub async fn download_metadata(@database.DbClient, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> (String, String)?
+
+pub async fn due_cleanup_ids(@database.DbClient) -> Array[String]
+
+pub async fn expire_unclaimed(@database.DbTransaction) -> Unit
+
+pub async fn finish_cleanup(@database.DbClient, String) -> Unit
+
+pub async fn mark_ready(@database.DbTransaction, String) -> Unit
+
+pub async fn reference_repository(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], ReferenceTarget) -> @moonhub_domain.RepoId?
+
+pub async fn replace_references(@database.DbTransaction, ReferenceTarget, Array[String]) -> Unit
+
+pub async fn reserve_upload(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Int64, String) -> Unit
+
+pub async fn retry_cleanup(@database.DbClient, String, String) -> Unit
+
+// Errors
+
+// Types and methods
+pub(all) enum ReferenceTarget {
+  MergeRequest(Int64)
+  Issue(Int64)
+  MergeComment(Int64)
+  IssueComment(Int64)
+}
+
+// Type aliases
+
+// Traits

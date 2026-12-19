@@ -1,4 +1,6 @@
 import {
+  "hackwaly/moonhub_server/repository/model" @release_model,
+  "hackwaly/moonhub_server/database/repository" @repo_db,
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_io/filelock",
   "moonbitlang/core/debug",

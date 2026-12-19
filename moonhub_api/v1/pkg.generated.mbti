@@ -121,7 +121,7 @@ pub(all) struct CommentDetail {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct CommitId(GitObjectId)
+pub struct CommitId(@moonhub_shared_types.GitObjectId)
 pub fn CommitId::parse(String) -> Self raise Failure
 pub impl @json.FromJson for CommitId
 pub impl @json.ToJson for CommitId
@@ -307,6 +307,16 @@ pub(all) struct DependencyGrant {
 }
 pub impl @json.FromJson for DependencyGrant
 
+#derive(Eq, @debug.Debug)
+pub(all) enum DeploymentDecision {
+  Approved
+  Rejected
+}
+pub fn DeploymentDecision::parse(String) -> Self raise Failure
+pub fn DeploymentDecision::to_string(Self) -> String
+pub impl @json.FromJson for DeploymentDecision
+pub impl @json.ToJson for DeploymentDecision
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DeploymentEnvironment {
   id : @ids.Id[@ids.ResourceTag]
@@ -320,7 +330,7 @@ pub(all) struct DeploymentEnvironment {
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DeploymentReview {
   actor_id : Nullable[@ids.Id[@ids.UserTag]]
-  decision : String
+  decision : ReviewOutcome
   policy_version : @ids.Version[@ids.ResourceTag]
   created_at : String
 }
@@ -332,6 +342,18 @@ pub(all) struct DeploymentReviewRequest {
   decision : String
 }
 pub impl WriteRequest for DeploymentReviewRequest
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DeploymentState {
+  Pending
+  Approved
+  Rejected
+  Cancelled
+}
+pub fn DeploymentState::parse(String) -> Self raise Failure
+pub fn DeploymentState::to_string(Self) -> String
+pub impl @json.FromJson for DeploymentState
+pub impl @json.ToJson for DeploymentState
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DequeueMerge {
@@ -501,12 +523,6 @@ pub fn FileEncoding::parse(String) -> Self raise Failure
 pub impl @json.FromJson for FileEncoding
 pub impl @json.ToJson for FileEncoding
 
-#derive(Eq, @debug.Debug)
-pub struct GitObjectId(String)
-pub fn GitObjectId::parse(String) -> Self raise Failure
-pub impl @json.FromJson for GitObjectId
-pub impl @json.ToJson for GitObjectId
-
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Hook {
   id : @ids.Id[@ids.ResourceTag]
@@ -622,7 +638,7 @@ pub(all) struct JobDeployment {
   name : String
   url : String
   policy_version : @ids.Version[@ids.ResourceTag]
-  state : String
+  state : DeploymentState
   can_review : Bool
   reviews : Array[DeploymentReview]
 }
@@ -747,8 +763,9 @@ pub(all) struct MergeQueueOptions {
   batch_wait_minutes : QueueNumber?
   only_passing : Bool?
 }
+pub fn MergeQueueOptions::policy(Self) -> MergeQueuePolicy
 
-#derive(@json.FromJson, @json.ToJson)
+#derive(Eq, @json.FromJson, @json.ToJson)
 pub(all) struct MergeQueuePolicy {
   merge_method : String
   build_concurrency : Count
@@ -758,6 +775,8 @@ pub(all) struct MergeQueuePolicy {
   batch_wait_minutes : Count
   only_passing : Bool
 }
+pub fn MergeQueuePolicy::default() -> Self
+pub fn MergeQueuePolicy::valid(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MergeReadiness {
@@ -916,14 +935,25 @@ pub(all) struct QueueItem {
   id : @ids.Id[@ids.ResourceTag]
   number : @ids.Id[@ids.ResourceNumberTag]
   title : String
-  state : String
+  state : QueueState
   candidate_sha : String
-  run_numbers : Array[@ids.Id[@ids.ResourceNumberTag]]
+  run_numbers : Array[@ids.Id[@ids.RunNumberTag]]
 }
 
 pub struct QueueNumber(Int64)
 pub impl @json.FromJson for QueueNumber
 pub impl @json.ToJson for QueueNumber
+
+#derive(Eq, @debug.Debug)
+pub(all) enum QueueState {
+  Queued
+  Pending
+  Checking
+}
+pub fn QueueState::parse(String) -> Self raise Failure
+pub fn QueueState::to_string(Self) -> String
+pub impl @json.FromJson for QueueState
+pub impl @json.ToJson for QueueState
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Release {
@@ -1043,6 +1073,7 @@ pub(all) enum RequiredCheck {
   Job(String, String)
   Check(String, String)
 }
+pub fn RequiredCheck::parts(Self) -> (String, String, String)
 pub fn RequiredCheck::selector(Self) -> String
 pub impl @json.FromJson for RequiredCheck
 pub impl @json.ToJson for RequiredCheck
@@ -1064,6 +1095,17 @@ pub fn ReviewDecision::parse(String) -> Self raise Failure
 pub fn ReviewDecision::to_string(Self) -> String
 pub impl @json.FromJson for ReviewDecision
 pub impl @json.ToJson for ReviewDecision
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ReviewOutcome {
+  Approved
+  Rejected
+  Cancelled
+}
+pub fn ReviewOutcome::parse(String) -> Self raise Failure
+pub fn ReviewOutcome::to_string(Self) -> String
+pub impl @json.FromJson for ReviewOutcome
+pub impl @json.ToJson for ReviewOutcome
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ReviewRequest {
@@ -1258,7 +1300,7 @@ pub(all) struct ToolErrorResponse {
 pub(all) struct TreeEntry {
   name : String
   kind : TreeEntryKind
-  sha : GitObjectId
+  sha : @moonhub_shared_types.GitObjectId
 }
 pub impl @json.FromJson for TreeEntry
 
@@ -1312,6 +1354,8 @@ pub type AttemptId = @ids.Id[@ids.AttemptTag]
 pub type DiscussionStateVersion = @ids.Version[@ids.DiscussionStateTag]
 
 pub type EditVersion = @ids.Version[@ids.MergeEditTag]
+
+pub using @moonhub_shared_types {type GitObjectId}
 
 pub type IssueEditVersion = @ids.Version[@ids.IssueEditTag]
 

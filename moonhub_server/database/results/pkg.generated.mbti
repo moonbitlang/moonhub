@@ -1,0 +1,206 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/results"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub async fn active_cache_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn active_capability_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Int64
+
+pub async fn api_artifact_exists(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Bool
+
+pub async fn api_download_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn api_download_grant(@database.DbClient, String, Int64, Int64) -> (String, @ids.Id[@ids.RunTag])?
+
+pub async fn artifact_count(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64
+
+pub async fn artifact_exists(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Bool
+
+pub async fn begin_assembly(@database.DbTransaction, String, String, Int64) -> Unit
+
+pub async fn block_usage(@database.DbTransaction, Bool, Int64, Int64) -> (Int64, Int64, Int64)
+
+pub async fn cache_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn cache_reservation(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String) -> Reservation?
+
+pub async fn cache_scopes(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> Array[String]?
+
+pub async fn cache_victims(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Array[(Int64, Int64)]
+
+pub async fn capture_storage_location(@database.DbTransaction, Int64, String) -> Unit
+
+pub async fn copy_cache_scope(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Unit
+
+pub async fn default_branch(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> String
+
+pub async fn defer_blob_cleanup(@database.DbTransaction, String, String, String, Int64) -> Unit
+
+pub async fn delete_artifact(@database.DbTransaction, Int64) -> Unit
+
+pub async fn delete_expired_api_downloads(@database.DbTransaction, Int64) -> Unit
+
+pub async fn due_blob_cleanup(@database.DbClient, Int64) -> Array[(String, String, String)]
+
+pub async fn evict_cache(@database.DbTransaction, Int64) -> Unit
+
+pub async fn expire_artifacts(@database.DbClient, Int64) -> Array[ExpiredArtifact]
+
+pub async fn expire_cache(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Unit
+
+pub async fn expire_run_artifacts(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64) -> Unit
+
+pub async fn expire_runtime(@database.DbClient, Int64) -> Unit
+
+pub async fn finalize_cache(@database.DbTransaction, Int64, Int64) -> Unit
+
+pub async fn finalize_upload(@database.DbTransaction, Int64) -> Unit
+
+pub async fn find_cache_upload(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, @ids.Id[@ids.AttemptTag], Int64) -> CacheUpload?
+
+pub async fn find_producer(@database.DbTransaction, @ids.Id[@ids.RunTag], String, Int64) -> Producer?
+
+pub async fn find_upload(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.AttemptTag], String, Int64) -> Upload?
+
+pub async fn finish_assembly(@database.DbTransaction, Int64, String, Int64, String) -> Bool
+
+pub async fn finish_blob_cleanup(@database.DbClient, String, String, String) -> Unit
+
+pub async fn finish_namespace_cleanup(@database.DbTransaction, Int64, String, String) -> Unit
+
+pub async fn grant_api_download(@database.DbTransaction, String, String, Int64, Int64) -> Unit
+
+pub async fn grant_capability(@database.DbTransaction, String, String, Int64, String, Int64) -> Unit
+
+pub async fn grant_runtime(@database.DbTransaction, String, @ids.Id[@ids.AttemptTag], String, String, Int64) -> Unit
+
+pub async fn insert_artifact(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunTag], @ids.Id[@ids.AttemptTag], String, String, Int64, Int64) -> Int64
+
+pub async fn insert_cache_artifact(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunTag], @ids.Id[@ids.AttemptTag], String, String, Int64) -> Int64
+
+pub async fn insert_cache_scope(@database.DbTransaction, @ids.Id[@ids.RunTag], String, String, String) -> Unit
+
+pub async fn latest_run(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> @ids.Id[@ids.RunTag]?
+
+pub async fn list_ready(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64) -> Array[ArtifactRecord]
+
+pub async fn list_run_artifacts(@database.DbClient, @ids.Id[@ids.RunTag], Int64, String, Int64, Int64) -> ArtifactPage
+
+pub async fn lookup_cache(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64, String) -> CacheHit?
+
+pub async fn merge_request(@database.DbTransaction, Int64) -> Int64
+
+pub async fn namespace_in_use(@database.DbClient, String) -> Bool
+
+pub async fn oldest_entry(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64?
+
+pub async fn parse_expiry(@database.DbTransaction, String) -> Int64?
+
+pub async fn pending_cache_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn release_blob(@database.DbTransaction, String, String) -> Unit
+
+pub async fn remaining_grants(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Int32
+
+pub async fn reserve_blob(@database.DbTransaction, String, String, Int64) -> Unit
+
+pub async fn reserve_cache(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], String, String, String, Int64) -> Unit
+
+pub async fn reset_assembly(@database.DbClient, Int64, String) -> Unit
+
+pub async fn stage_block(@database.DbTransaction, Int64, String, String, Int64, String) -> Unit
+
+pub async fn staged_blocks(@database.DbTransaction, Int64) -> Map[String, Block]
+
+pub async fn touch_cache(@database.DbTransaction, Int64, Int64) -> Unit
+
+pub async fn user_artifact(@database.DbClient, Int64, @ids.Id[@ids.RunTag], @ids.Id[@ids.RepositoryTag], Int64) -> StoredArtifact?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct ArtifactPage {
+  total_count : Int64
+  artifacts : Array[ArtifactSummary]
+}
+
+pub struct ArtifactRecord {
+  run_id : @ids.Id[@ids.RunTag]
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  id : Int64
+  name : String
+  size : Int64
+  digest : String
+  created_iso : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ArtifactSummary {
+  id : Int64
+  name : String
+  size : Int64
+  digest : String
+  created_at : String
+  expires_at : String
+  public_run_id : @ids.Id[@ids.PublicRunTag]
+  head_sha : String
+}
+
+pub struct Block {
+  file_key : String
+  size : Int64
+  digest : String
+}
+
+pub struct CacheHit {
+  id : Int64
+  key : String
+}
+
+pub struct CacheUpload {
+  state : String
+  id : Int64
+  size : Int64
+}
+
+pub struct ExpiredArtifact {
+  id : Int64
+  storage_key : String
+  location : String
+}
+
+pub struct Producer {
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  id : Int64
+}
+
+pub struct Reservation {
+  id : Int64
+  state : String
+  attempt_id : @ids.Id[@ids.AttemptTag]
+}
+
+pub struct StoredArtifact {
+  storage_location : String
+  storage_key : String
+  generation : String
+  size : Int64
+  digest : String
+}
+
+pub struct Upload {
+  size : Int64
+  digest : String
+  id : Int64
+}
+
+// Type aliases
+
+// Traits

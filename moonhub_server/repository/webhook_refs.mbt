@@ -23,32 +23,27 @@ async fn record_webhook_refs(
     let (old_sha, new_sha) = update.change.object_ids()
     if phase is Prepared {
       ignore(
-        tx.execute(
-          "INSERT INTO webhook_ref_intent(repository_id,actor_id,deploy_key_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_webhook WHERE repository_id=? AND active=1 AND instr(',' || events || ',',',push,')>0) ON CONFLICT DO NOTHING",
-          params=[
-            scope.id,
-            actor_id,
-            deploy_key_id,
-            source_key,
-            reference,
-            old_sha,
-            new_sha,
-            scope.id,
-          ],
+        @repo_db.prepare_webhook(
+          tx,
+          scope.id,
+          actor_id,
+          deploy_key_id,
+          source_key,
+          reference,
+          old_sha,
+          new_sha,
         ),
       )
     } else {
       ignore(
-        tx.execute(
-          "UPDATE webhook_ref_intent SET state=? WHERE repository_id=? AND source_key=? AND reference=? AND old_sha=? AND new_sha=? AND state='prepared'",
-          params=[
-            phase.intent_state(),
-            scope.id,
-            source_key,
-            reference,
-            old_sha,
-            new_sha,
-          ],
+        @repo_db.finish_webhook(
+          tx,
+          phase.intent_state(),
+          scope.id,
+          source_key,
+          reference,
+          old_sha,
+          new_sha,
         ),
       )
     }
@@ -61,17 +56,12 @@ pub async fn recover_webhook_refs_locked(
   scope : RepositoryScope,
   git_dir : String,
 ) -> Unit {
-  let rows = pool.with_client(client => {
-    client.query_all(
-      "SELECT id,reference,old_sha,new_sha FROM webhook_ref_intent WHERE repository_id=? AND state='prepared' ORDER BY id",
-      params=[scope.id],
-    )
-  })
+  let rows = pool.with_client(client => @repo_db.webhook_refs(client, scope.id))
   for row in rows {
-    let reference : String = row.get_name("reference")
-    let old : String = row.get_name("old_sha")
-    let next : String = row.get_name("new_sha")
-    let id : Int64 = row.get_name("id")
+    let reference : String = row.reference
+    let old : String = row.old_sha
+    let next : String = row.new_sha
+    let id : Int64 = row.id
     let (code, output) = @gitops.merge_git_command(git_dir, [
       "rev-parse", "--verify", "--quiet", reference,
     ])
@@ -89,12 +79,7 @@ pub async fn recover_webhook_refs_locked(
       )
     }
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE webhook_ref_intent SET state=? WHERE id=? AND state='prepared'",
-          params=[state, id],
-        ),
-      )
+      ignore(@repo_db.recover_webhook(client, state, id))
     })
   }
 }
@@ -111,11 +96,7 @@ pub async fn record_deploy_key_webhook_transaction(
   guard ref_phase(source_key, phase) is Some(phase) else { return }
   pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.query_opt(
-          "SELECT id FROM repository_deploy_key WHERE id=? AND repository_id=? AND write_access=1 AND revoked_at IS NULL",
-          params=[key_id, scope.id],
-        )
-        is Some(_) else {
+      guard @repo_db.deploy_key(tx, key_id, scope.id) is Some(_) else {
         raise @domain.Forbidden(
           message="deploy key cannot write this repository",
         )

@@ -40,41 +40,17 @@ pub fn Service::new(
 }
 
 ///|
-pub(all) struct Asset {
-  id : Int64
-  release_id : Int64
-  name : String
-  label : String
-  media_type : String
-  size : Int64
-  digest : String
-  created_at : String
-  priv location : String
-  priv storage_key : String
-}
+pub type Asset = @queries.Asset
 
 ///|
-pub(all) struct Release {
-  id : Int64
-  tag : String
-  commit_sha : String
-  title : String
-  body : String
-  draft : Bool
-  prerelease : Bool
-  revision : Int64
-  author : String
-  created_at : String
-  published_at : String?
-  assets : Array[Asset]
-}
+pub type Release = @queries.Release
 
 ///|
 async fn Service::authorize(
   self : Service,
   access : Access,
   write : Bool,
-) -> Int64 {
+) -> @domain.RepositoryId {
   (access.recheck)(write)
   if write {
     guard access.actor is Some(actor) else {
@@ -86,14 +62,7 @@ async fn Service::authorize(
       raise @domain.NotFound(message="release not found or access denied")
     }
   }
-  self.pool.with_client(c => {
-    c
-    .query_one(
-      "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE t.name_key=? AND r.name=? AND r.ready=1",
-      params=[access.repo.owner, access.repo.name],
-    )
-    .get_name("id")
-  })
+  self.pool.with_client(c => @queries.ready_repository_id(c, access.repo))
 }
 
 ///|
@@ -103,52 +72,6 @@ async fn Service::writer(self : Service, access : Access) -> Bool {
   }
   true
 }
-
-///|
-fn asset(row : @database.DbRow) -> Asset raise {
-  {
-    id: row.get_name("id"),
-    release_id: row.get_name("release_id"),
-    name: row.get_name("name"),
-    label: row.get_name("label"),
-    media_type: row.get_name("media_type"),
-    size: row.get_name("size"),
-    digest: row.get_name("digest"),
-    created_at: row.get_name("created_at"),
-    location: row.get_name("location"),
-    storage_key: row.get_name("storage_key"),
-  }
-}
-
-///|
-async fn decode_release(
-  c : @database.DbClient,
-  row : @database.DbRow,
-) -> Release {
-  let id : Int64 = row.get_name("id")
-  {
-    id,
-    tag: row.get_name("tag"),
-    commit_sha: row.get_name("commit_sha"),
-    title: row.get_name("title"),
-    body: row.get_name("body"),
-    draft: row.get_name("draft"),
-    prerelease: row.get_name("prerelease"),
-    revision: row.get_name("revision"),
-    author: row.get_name("author"),
-    created_at: row.get_name("created_at"),
-    published_at: row.get_name("published_at"),
-    assets: c
-    .query_all(
-      "SELECT * FROM release_asset WHERE release_id=? AND state='ready' ORDER BY id",
-      params=[id],
-    )
-    .map(asset),
-  }
-}
-
-///|
-let release_select = "SELECT r.*,u.name_key author FROM repository_release r JOIN \"user\" u ON u.id=r.author_id"
 
 ///|
 pub async fn Service::list(
@@ -164,19 +87,7 @@ pub async fn Service::list(
   }
   let drafts = self.writer(access)
   self.pool.with_client(c => {
-    let rows = c.query_all(
-      release_select +
-      " WHERE r.repository_id=? AND r.deleted=0 AND (r.draft=0 OR ?=1) ORDER BY r.id DESC LIMIT ? OFFSET ?",
-      params=[
-        repo,
-        drafts,
-        (if lookahead { per_page + 1 } else { per_page }).to_int64(),
-        ((page - 1) * per_page).to_int64(),
-      ],
-    )
-    [
-      for row in rows => decode_release(c, row)
-    ]
+    @queries.list_releases(c, repo, drafts, page, per_page, lookahead)
   })
 }
 
@@ -188,17 +99,11 @@ pub async fn Service::get(
 ) -> Release {
   let repo = self.authorize(access, false)
   let drafts = self.writer(access)
-  self.pool.with_client(c => {
-    let row = c.query_opt(
-      release_select +
-      " WHERE r.repository_id=? AND r.id=? AND r.deleted=0 AND (r.draft=0 OR ?=1)",
-      params=[repo, id, drafts],
-    )
-    guard row is Some(row) else {
-      raise @domain.NotFound(message="release not found")
-    }
-    decode_release(c, row)
-  })
+  guard self.pool.with_client(c => @queries.find_release(c, repo, id, drafts))
+    is Some(result) else {
+    raise @domain.NotFound(message="release not found")
+  }
+  result
 }
 
 ///|
@@ -208,32 +113,18 @@ pub async fn Service::by_tag(
   tag : String,
 ) -> Release {
   let repo = self.authorize(access, false)
-  let id = self.pool.with_client(c => {
-    let r = c.query_opt(
-      "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND deleted=0",
-      params=[repo, tag],
-    )
-    guard r is Some(r) else {
-      raise @domain.NotFound(message="release not found")
-    }
-    (r.get_name("id") : Int64)
-  })
+  guard self.pool.with_client(c => @queries.id_by_tag(c, repo, tag)) is Some(id) else {
+    raise @domain.NotFound(message="release not found")
+  }
   self.get(access, id)
 }
 
 ///|
 pub async fn Service::latest(self : Service, access : Access) -> Release {
   let repo = self.authorize(access, false)
-  let id = self.pool.with_client(c => {
-    let row = c.query_opt(
-      "SELECT r.id FROM repository_release r LEFT JOIN repository_release_latest l ON l.release_id=r.id AND l.repository_id=r.repository_id WHERE r.repository_id=? AND r.deleted=0 AND r.draft=0 AND r.prerelease=0 ORDER BY (l.release_id IS NOT NULL) DESC,r.published_at DESC,r.id DESC LIMIT 1",
-      params=[repo],
-    )
-    guard row is Some(row) else {
-      raise @domain.NotFound(message="no published release")
-    }
-    (row.get_name("id") : Int64)
-  })
+  guard self.pool.with_client(c => @queries.latest_id(c, repo)) is Some(id) else {
+    raise @domain.NotFound(message="no published release")
+  }
   self.get(access, id)
 }
 
@@ -374,29 +265,20 @@ pub async fn Service::create(
       ignore(self.authorize(access, true))
       let id = self.pool.with_client(c => {
         c.with_transaction(tx => {
-          guard tx.query_opt(
-              "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND deleted=0",
-              params=[scope.id, tag],
-            )
-            is None else {
+          guard !@queries.tag_exists(tx, scope.id, tag) else {
             raise Conflict("release tag already exists")
           }
-          (
-            tx
-            .query_one(
-              "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,body,prerelease,author_id) VALUES(?,?,?,?,?,?,?,?) RETURNING id",
-              params=[
-                scope.id,
-                tag,
-                sha,
-                pin,
-                title,
-                body,
-                prerelease,
-                actor.id,
-              ],
-            )
-            .get_name("id") : Int64)
+          @queries.insert_draft(
+            tx,
+            scope.id,
+            tag,
+            sha,
+            pin,
+            title,
+            body,
+            prerelease,
+            actor.id,
+          )
         })
       })
       committed.val = true
@@ -476,19 +358,7 @@ pub async fn Service::edit(
         ignore(self.authorize(access, true))
         self.pool.with_client(c => {
           c.with_transaction(tx => {
-            guard tx.execute(
-                "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
-                params=[
-                  next.title,
-                  next.body,
-                  next.commit_sha,
-                  pin.unwrap_or(""),
-                  next.prerelease,
-                  id,
-                  before.revision,
-                ],
-              ) ==
-              1 else {
+            guard @queries.edit_release(tx, next, pin) else {
               raise Conflict("release changed; reload and retry")
             }
           })
@@ -544,13 +414,7 @@ async fn Service::publish_locked(
   let id = release.id
   ignore(self.authorize(access, true))
   self.pool.with_client(c => {
-    guard c
-      .query_one(
-        "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
-        params=[id, release.commit_sha],
-      )
-      .get_name("n") ==
-      0L else {
+    guard @queries.assets_ready(c, release) else {
       raise Conflict(
         "release assets are unfinished or target a different commit",
       )
@@ -640,68 +504,33 @@ async fn Service::publish_locked(
   }
   self.pool.with_client(c => {
     c.with_transaction(tx => {
-      guard (
-          tx
-          .query_one(
-            "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
-            params=[id, release.commit_sha],
-          )
-          .get_name("n") : Int64) ==
-        0L else {
+      guard @queries.check_assets_tx(tx, release) else {
         raise Conflict("release assets changed during publication")
       }
-      guard tx.execute(
-          "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,draft=0,published_at=COALESCE(published_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')),revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
-          params=[
-            release.title,
-            release.body,
-            release.commit_sha,
-            pin.unwrap_or(""),
-            release.prerelease,
-            id,
-            release.revision,
-          ],
-        ) ==
-        1 else {
+      guard @queries.publish_release(tx, release, pin) else {
         raise Conflict("release changed before publication")
       }
       if placement is Latest && !release.prerelease {
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_release_latest(repository_id,release_id) SELECT repository_id,id FROM repository_release WHERE id=? ON CONFLICT(repository_id) DO UPDATE SET release_id=excluded.release_id",
-            params=[id],
-          ),
-        )
+        @queries.pin_latest(tx, id)
       }
       if trigger is Some((branch, diagnostic)) {
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error,release_branch,release_payload) VALUES(?,?,?,?,'',?,?,?,?,?)",
-            params=[
-              scope.id,
-              actor.id,
-              "release:" + id.to_string(),
-              reference,
-              release.commit_sha,
-              if diagnostic.is_empty() {
-                "ready"
-              } else {
-                "processed"
-              },
-              diagnostic,
-              branch,
-              (
-                ToJson::to_json(@repository.ReleasePublication::{
-                  action: "published",
-                  release: @repository.PublishedRelease::{
-                    tag_name: release.tag,
-                    target_commitish: release.commit_sha,
-                    draft: false,
-                    prerelease: release.prerelease,
-                  },
-                }) : Json).stringify(),
-            ],
-          ),
+        @repo_db.insert_publication(
+          tx,
+          scope.id,
+          actor.id,
+          id,
+          reference,
+          branch,
+          diagnostic,
+          @repository.ReleasePublication::{
+            action: "published",
+            release: @repository.PublishedRelease::{
+              tag_name: release.tag,
+              target_commitish: release.commit_sha,
+              draft: false,
+              prerelease: release.prerelease,
+            },
+          },
         )
       }
     })
@@ -769,19 +598,10 @@ pub async fn Service::delete(
   guard r.draft else { raise Conflict("published releases are immutable") }
   self.pool.with_client(c => {
     c.with_transaction(tx => {
-      guard tx.execute(
-          "UPDATE repository_release SET deleted=1,revision=revision+1 WHERE id=? AND draft=1 AND revision=?",
-          params=[id, r.revision],
-        ) ==
-        1 else {
+      guard @queries.delete_draft(tx, id, r.revision) else {
         raise Conflict("release changed")
       }
-      ignore(
-        tx.execute(
-          "UPDATE release_asset SET state='deleted',expires_ms=? WHERE release_id=?",
-          params=[(self.clock)() + 600000L, id],
-        ),
-      )
+      @queries.expire_assets(tx, id, (self.clock)() + 600000L)
     })
   })
 }

@@ -55,11 +55,7 @@ pub async fn rotate_mirror_key(
   require_current_scope(pool, scope)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   guard pool.with_client(client => {
-    client.query_opt(
-      "SELECT id FROM repository_mirror WHERE id=? AND repository_id=? AND version=?",
-      params=[id, scope.id, version],
-    )
-    is Some(_)
+    @repo_db.mirror_version(client, id, scope.id, version) is Some(_)
   }) else {
     raise @domain.BadRequest(
       message="mirror changed or was removed; reload before rotating its key",
@@ -69,26 +65,19 @@ pub async fn rotate_mirror_key(
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   pool.with_client(client => {
     client.with_transaction(tx => {
-      guard tx.query_opt(
-          "UPDATE repository_mirror SET creator_id=?,active=0,status='disabled',version=version+1,generation=generation+1,attempts=0,last_error='',lease=NULL,locked_at=NULL WHERE id=? AND repository_id=? AND version=? RETURNING id",
-          params=[actor.id, id, scope.id, version],
-        )
+      guard @repo_db.rotate_mirror_key(tx, actor.id, id, scope.id, version)
         is Some(_) else {
         raise @domain.BadRequest(
           message="mirror changed or was removed; reload before rotating its key",
         )
       }
-      ignore(
-        tx.execute(
-          "INSERT INTO mirror_ssh_key(mirror_id,private_key,public_key) VALUES(?,?,?) ON CONFLICT(mirror_id) DO UPDATE SET private_key=excluded.private_key,public_key=excluded.public_key",
-          params=[id, key.private_key, key.public_key],
-        ),
-      )
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'push_mirror_key_rotated',?)",
-          params=[scope.id, actor.id, id.to_string()],
-        ),
+      ignore(@repo_db.insert_key(tx, id, key.private_key, key.public_key))
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "push_mirror_key_rotated",
+        id.to_string(),
       )
     })
   })

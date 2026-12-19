@@ -1,0 +1,7 @@
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_domain" @domain,
+  "hackwaly/moonhub_api/v1",
+}
+
+supported_targets = "native"

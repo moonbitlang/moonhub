@@ -1,0 +1,225 @@
+///|
+pub async fn mark_merged(
+  tx : @database.DbTransaction,
+  sha : String,
+  merge_id : Int64,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_request SET status = 'merged', merged_sha = ?, updated_at = datetime('now') WHERE id = ? AND status <> 'merged'",
+    params=[sha, merge_id],
+  )
+}
+
+///|
+pub async fn succeed_job(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_job SET status = 'succeeded', last_error = NULL, updated_at = datetime('now') WHERE merge_request_id = ?",
+    params=[merge_id],
+  )
+}
+
+///|
+pub async fn merge_group(
+  tx : @database.DbTransaction,
+  sha : String,
+  merge_id : Int64,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_queue_group SET state = 'merged' WHERE head_sha = ? AND state IN ('pending', 'checking', 'obsolete') AND id IN (SELECT batch_group_id FROM merge_queue_entry WHERE merge_request_id = ? AND active = 1)",
+    params=[sha, merge_id],
+  )
+}
+
+///|
+pub async fn leave_queue(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_queue_entry SET active = 0 WHERE merge_request_id = ? AND active = 1",
+    params=[merge_id],
+  )
+}
+
+///|
+pub async fn poll_branch(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  target : String,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_queue_entry SET poll_after = 0 WHERE id IN (SELECT q.id \{active_queue_entries})",
+    params=[repository_id, target],
+  )
+}
+
+///|
+pub async fn closing_issue(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  number : Int64,
+) -> Identifier? {
+  tx
+  .query_opt(
+    "SELECT id FROM issue WHERE repository_id = ? AND number = ? AND status = 'open'",
+    params=[repository_id, number],
+  )
+  .map(decode_identifier)
+}
+
+///|
+pub async fn close_issue(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  tx.execute(
+    "UPDATE issue SET status = 'closed', closed_at = datetime('now'), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND status = 'open'",
+    params=[id],
+  )
+}
+
+///|
+pub async fn record_close(
+  tx : @database.DbTransaction,
+  id : Int64,
+  actor_id : @domain.UserId,
+  body : String,
+) -> Int32 {
+  tx.execute(
+    "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, 'close', ?)",
+    params=[id, actor_id, body],
+  )
+}
+
+///|
+pub struct ActorName {
+  name_key : String
+}
+
+///|
+fn decode_actorname(row : @database.DbRow) -> ActorName raise {
+  { name_key: row.get_name("name_key"), }
+}
+
+///|
+pub async fn actor_name(
+  client : @database.DbClient,
+  actor_id : @domain.UserId,
+) -> ActorName? {
+  client
+  .query_opt(
+    "SELECT name_key FROM \"user\" WHERE id = ? AND status = 'active'",
+    params=[actor_id],
+  )
+  .map(decode_actorname)
+}
+
+///|
+pub async fn save_result(
+  client : @database.DbClient,
+  result : String,
+  merge_id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_job SET result_sha = ?, updated_at = datetime('now') WHERE merge_request_id = ?",
+    params=[result, merge_id],
+  )
+}
+
+///|
+pub struct Job {
+  repository_id : @domain.RepositoryId
+  team_id : Int64
+  owner : String
+  name : String
+  number : Int64
+}
+
+///|
+fn decode_job(row : @database.DbRow) -> Job raise {
+  {
+    repository_id: row.get_name("repository_id"),
+    team_id: row.get_name("team_id"),
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+    number: row.get_name("number"),
+  }
+}
+
+///|
+pub async fn next_job(client : @database.DbClient) -> Job? {
+  client
+  .query_opt(
+    "SELECT j.merge_request_id, j.actor_id, j.version, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.number FROM merge_job AS j JOIN merge_request AS m ON m.id = j.merge_request_id JOIN repository AS r ON r.id = m.repository_id JOIN team AS t ON t.id = r.team_id WHERE j.status IN ('pending', 'running') AND NOT EXISTS (SELECT 1 FROM merge_queue_entry q WHERE q.merge_request_id = j.merge_request_id AND q.active = 1) ORDER BY j.updated_at, j.merge_request_id LIMIT 1",
+  )
+  .map(decode_job)
+}
+
+///|
+pub struct JobState {
+  actor_id : @domain.UserId
+  version : Int64
+  result_sha : String
+}
+
+///|
+fn decode_jobstate(row : @database.DbRow) -> JobState raise {
+  {
+    actor_id: row.get_name("actor_id"),
+    version: row.get_name("version"),
+    result_sha: row.get_name("result_sha"),
+  }
+}
+
+///|
+pub async fn job(client : @database.DbClient, merge_id : Int64) -> JobState? {
+  client
+  .query_opt(
+    "SELECT actor_id, version, COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = ?",
+    params=[merge_id],
+  )
+  .map(decode_jobstate)
+}
+
+///|
+pub async fn run_job(client : @database.DbClient, merge_id : Int64) -> Int32 {
+  client.execute(
+    "UPDATE merge_job SET status = 'running', updated_at = datetime('now') WHERE merge_request_id = ?",
+    params=[merge_id],
+  )
+}
+
+///|
+pub struct Saved {
+  result_sha : String
+}
+
+///|
+fn decode_saved(row : @database.DbRow) -> Saved raise {
+  { result_sha: row.get_name("result_sha"), }
+}
+
+///|
+pub async fn job_result(
+  client : @database.DbClient,
+  merge_id : Int64,
+) -> Saved? {
+  client
+  .query_opt(
+    "SELECT COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = ?",
+    params=[merge_id],
+  )
+  .map(decode_saved)
+}
+
+///|
+pub async fn fail_job(
+  tx : @database.DbTransaction,
+  message : String,
+  merge_id : Int64,
+) -> Int32 {
+  tx.execute(
+    "UPDATE merge_job SET status = 'failed', last_error = ?, updated_at = datetime('now') WHERE merge_request_id = ? AND status IN ('pending', 'running')",
+    params=[message, merge_id],
+  )
+}

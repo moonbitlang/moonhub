@@ -1,0 +1,102 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/webhooks"
+
+import {
+  "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_domain",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn cancel_deliveries(@database.DbTransaction, Int64) -> Unit
+
+pub async fn claim_delivery(@database.DbTransaction, String) -> Assignment?
+
+pub async fn delete_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, Int64) -> Int32
+
+pub async fn deliveries(@database.DbClient, Int64, Int64, Bool) -> Array[Delivery]
+
+pub async fn delivery_detail(@database.DbClient, Int64, Int64) -> @v1.DeliveryDetail?
+
+pub let event_kinds : Array[Event]
+
+pub async fn finish_delivery(@database.DbTransaction, Assignment, Bool, Int32, String) -> Unit
+
+pub async fn group_timestamp(@database.DbClient) -> String
+
+pub async fn hook_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn insert_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Array[Event], Bool) -> Int64
+
+pub async fn insert_ping(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, String, String) -> Unit
+
+pub async fn is_current(@database.DbClient, Assignment) -> Bool
+
+pub async fn list_hooks(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[Hook]
+
+pub fn parse_events(Array[String]) -> Array[Event]?
+
+pub async fn publish_group_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, @database.MergeGroupEvent) -> Int32
+
+pub async fn recovery_page(@database.DbClient, Int64) -> Array[Recovery]
+
+pub async fn redeliver(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn update_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Array[Event], Bool, Int64, Int64) -> Int32
+
+// Errors
+
+// Types and methods
+pub struct Assignment {
+  id : Int64
+  event_id : Int64
+  kind : String
+  body : String
+  url : String
+  secret : String
+  attempt : Int64
+  lease : String
+}
+
+pub struct Delivery {
+  id : Int64
+  event_id : Int64
+  kind : String
+  status : String
+  attempts : Int64
+  response_code : Int64
+  error : String
+  created_at : String
+  next_attempt_at : String
+}
+
+#derive(Eq)
+pub(all) enum Event {
+  Push
+  Issue
+  MergeRequest
+  MergeGroup
+  Review
+  WorkflowRun
+  Ping
+}
+pub fn Event::name(Self) -> String
+
+pub(all) struct Hook {
+  id : Int64
+  url : String
+  events : Array[Event]
+  active : Bool
+  version : Int64
+}
+
+pub struct Recovery {
+  id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  repo : @moonhub_domain.RepoId
+}
+
+// Type aliases
+
+// Traits

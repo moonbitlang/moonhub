@@ -26,13 +26,8 @@ async fn cleanup_attachment_garbage(
   pool : @database.Database,
   root : String,
 ) -> Unit {
-  let rows = pool.with_client(client => {
-    client.query_all(
-      "SELECT id FROM attachment_file_garbage WHERE next_attempt_at<=datetime('now') LIMIT 100",
-    )
-  })
-  for row in rows {
-    let id : String = row.get_name("id")
+  let rows = pool.with_client(client => @queries.due_cleanup_ids(client))
+  for id in rows {
     try {
       guard valid_id(id) else {
         raise @domain.BadRequest(message="invalid attachment cleanup ID")
@@ -52,13 +47,7 @@ async fn cleanup_attachment_garbage(
           @fs.remove(path)
         }
       }
-      pool.with_client(client => {
-        ignore(
-          client.execute("DELETE FROM attachment_file_garbage WHERE id=?", params=[
-            id,
-          ]),
-        )
-      })
+      pool.with_client(client => @queries.finish_cleanup(client, id))
     } catch {
       err if @async.is_being_cancelled() => raise err
       err => {
@@ -67,14 +56,7 @@ async fn cleanup_attachment_garbage(
           _ => "\{err}"
         }
         println("attachment cleanup failed for \{id}: \{message}")
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "UPDATE attachment_file_garbage SET attempts=attempts+1,last_error=?,next_attempt_at=datetime('now','+1 minute') WHERE id=?",
-              params=[message, id],
-            ),
-          )
-        })
+        pool.with_client(client => @queries.retry_cleanup(client, message, id))
       }
     }
   }

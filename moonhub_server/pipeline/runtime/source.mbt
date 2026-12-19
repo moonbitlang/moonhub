@@ -7,22 +7,18 @@ async fn Coordinator::source_snapshot(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let row = load_live_attempt(tx, id, token, (self.clock)())
-      guard (row.get_name("status") : String) == "running" &&
-        (row.get_name("cancel_at_ms") : Int64?) is None else {
+      guard (row.status : String) == "running" &&
+        (row.cancel_at_ms : Int64?) is None else {
         raise Conflict("source requires a running, authorized attempt")
       }
       guard attempt_job(row).permissions.allows(Source) else {
         raise @domain.Forbidden(message="job permissions deny contents access")
       }
       let repo : @domain.RepoId = {
-        owner: row.get_name("owner_name"),
-        name: row.get_name("repo_name"),
+        owner: row.owner_name,
+        name: row.repo_name,
       }
-      (
-        repo,
-        (row.get_name("commit_sha") : String),
-        (row.get_name("run_id") : Int64),
-      )
+      (repo, (row.commit_sha : String), (row.run_id.0 : Int64))
     })
   })
 }

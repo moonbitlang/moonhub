@@ -42,7 +42,7 @@ async test "a run snapshots its configuration and pins source across force pushe
     assert_eq(run.commit_sha, sha)
     assert_eq(run.workflow_source, sample_workflow)
     assert_true(run.state is Queued)
-    assert_eq(run.conclusion, None)
+    assert_false(run.state is Completed(_))
     assert_eq(run.definition_version, @workflow.format_version)
     assert_eq(run.definition.jobs.length(), 2)
     assert_eq(

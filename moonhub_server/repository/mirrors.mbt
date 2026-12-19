@@ -64,30 +64,25 @@ pub async fn push_mirrors(
 ) -> Array[PushMirror] {
   let scope = require_mirror_manager(pool, actor, repo)
   pool.with_client(client => {
-    client
-    .query_all(
-      "SELECT m.id,m.url,m.branch,m.host_keys,m.active,m.force_push,m.prune,m.version,m.status,m.attempts,m.last_error,m.last_success_at,m.next_attempt_at,COALESCE(k.public_key,'') AS public_key,c.challenge AS challenge,c.host_keys AS candidate_keys FROM repository_mirror m LEFT JOIN mirror_ssh_key k ON k.mirror_id=m.id LEFT JOIN mirror_host_check c ON c.mirror_id=m.id AND c.version=m.version AND c.url=m.url AND c.created_at>=datetime('now','-10 minutes') WHERE m.repository_id=? ORDER BY m.id",
-      params=[scope.id],
-    )
-    .map(row => {
-      id: row.get_name("id"),
-      url: row.get_name("url"),
-      branch: row.get_name("branch"),
-      public_key: row.get_name("public_key"),
-      host_keys: row.get_name("host_keys"),
-      host_check: (row.get_name("challenge") : String?).map(challenge => {
+    @repo_db.list_mirrors(client, scope.id).map(row => {
+      id: row.id,
+      url: row.url,
+      branch: row.branch,
+      public_key: row.public_key,
+      host_keys: row.host_keys,
+      host_check: (row.challenge : String?).map(challenge => {
         challenge,
-        fingerprints: mirror_host_fingerprints(row.get_name("candidate_keys")),
+        fingerprints: mirror_host_fingerprints(row.candidate_keys.unwrap_or("")),
       }),
-      active: row.get_name("active"),
-      force_push: row.get_name("force_push"),
-      prune: row.get_name("prune"),
-      version: row.get_name("version"),
-      status: row.get_name("status"),
-      attempts: row.get_name("attempts"),
-      error: row.get_name("last_error"),
-      last_success_at: row.get_name("last_success_at"),
-      next_attempt_at: row.get_name("next_attempt_at"),
+      active: row.active,
+      force_push: row.force_push,
+      prune: row.prune,
+      version: row.version,
+      status: row.status,
+      attempts: row.attempts,
+      error: row.last_error,
+      last_success_at: row.last_success_at,
+      next_attempt_at: row.next_attempt_at,
     })
   })
 }
@@ -115,16 +110,11 @@ pub async fn mirror_history(
 ) -> Array[MirrorAttempt] {
   let scope = require_mirror_manager(pool, actor, repo)
   pool.with_client(client => {
-    client
-    .query_all(
-      "SELECT a.* FROM mirror_attempt a JOIN repository_mirror m ON m.id=a.mirror_id WHERE m.repository_id=? AND m.id=? ORDER BY a.id DESC LIMIT 10",
-      params=[scope.id, id],
-    )
-    .map(row => {
-      status: row.get_name("status"),
-      error: row.get_name("error"),
-      started_at: row.get_name("started_at"),
-      completed_at: row.get_name("completed_at"),
+    @repo_db.mirror_history(client, scope.id, id).map(row => {
+      status: row.status,
+      error: row.error,
+      started_at: row.started_at,
+      completed_at: row.completed_at,
     })
   })
 }
@@ -249,16 +239,12 @@ pub async fn save_push_mirror(
   }
   let inherited : String = if mutation is Update(id, version) {
     let previous = pool.with_client(client => {
-      guard client.query_opt(
-          "SELECT url,host_keys FROM repository_mirror WHERE id=? AND repository_id=? AND version=?",
-          params=[id, scope.id, version],
-        )
-        is Some(row) else {
+      guard @repo_db.mirror_host(client, id, scope.id, version) is Some(row) else {
         raise @domain.BadRequest(
           message="mirror changed or was removed; reload before saving",
         )
       }
-      ((row.get_name("url") : String), (row.get_name("host_keys") : String))
+      ((row.url : String), (row.host_keys : String))
     })
     let old = parse_ssh_import_source(previous.0)
     if old.host == target.host && old.port == target.port {
@@ -274,13 +260,7 @@ pub async fn save_push_mirror(
     ignore(mirror_known_hosts(target, host_keys))
   }
   let key = if id is None ||
-    !pool.with_client(client => {
-      client.query_opt(
-        "SELECT mirror_id FROM mirror_ssh_key WHERE mirror_id=?",
-        params=[id],
-      )
-      is Some(_)
-    }) {
+    !pool.with_client(client => @repo_db.find_key(client, id) is Some(_)) {
     Some(generate_mirror_key(root))
   } else {
     None
@@ -289,36 +269,42 @@ pub async fn save_push_mirror(
   pool.with_client(client => {
     client.with_transaction(tx => {
       require_mirror_write_tx(tx, actor, scope, write_token)
-      guard tx.query_opt(
-          "SELECT id FROM repository_mirror WHERE repository_id=? AND url=? AND id IS DISTINCT FROM ?",
-          params=[scope.id, target.url, id],
-        )
-        is None else {
+      guard @repo_db.duplicate_destination(tx, scope.id, target.url, id) is None else {
         raise @domain.BadRequest(
           message="this mirror destination already exists",
         )
       }
       let saved = match mutation {
         Create => {
-          guard tx
-            .query_all(
-              "SELECT id FROM repository_mirror WHERE repository_id=?",
-              params=[scope.id],
-            )
-            .length() <
-            5 else {
+          guard @repo_db.mirror_ids(tx, scope.id).length() < 5 else {
             raise @domain.BadRequest(
               message="a repository supports up to five push mirrors",
             )
           }
-          tx
-          .query_one(
-            "INSERT INTO repository_mirror(repository_id,creator_id,url,branch,active,force_push,prune,status,host_keys) VALUES(?,?,?,NULLIF(?,''),?,?,?,?,?) RETURNING id",
-            params=[
-              scope.id,
+          @repo_db.create_mirror(
+            tx,
+            scope.id,
+            actor.id,
+            target.url,
+            branch.unwrap_or(""),
+            active,
+            force_push,
+            prune,
+            if active {
+              "pending"
+            } else {
+              "disabled"
+            },
+            host_keys,
+          )
+        }
+        Update(id, version) => {
+          guard @repo_db.update_mirror(
+              tx,
               actor.id,
               target.url,
               branch.unwrap_or(""),
+              host_keys,
               active,
               force_push,
               prune,
@@ -327,58 +313,28 @@ pub async fn save_push_mirror(
               } else {
                 "disabled"
               },
-              host_keys,
-            ],
-          )
-          .get_name("id")
-        }
-        Update(id, version) => {
-          guard tx.query_opt(
-              "UPDATE repository_mirror SET creator_id=?,url=?,branch=NULLIF(?,''),host_keys=?,active=?,force_push=?,prune=?,version=version+1,generation=generation+1,status=?,attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=? AND repository_id=? AND version=? RETURNING id",
-              params=[
-                actor.id,
-                target.url,
-                branch.unwrap_or(""),
-                host_keys,
-                active,
-                force_push,
-                prune,
-                if active {
-                  "pending"
-                } else {
-                  "disabled"
-                },
-                id,
-                scope.id,
-                version,
-              ],
+              id,
+              scope.id,
+              version,
             )
             is Some(row) else {
             raise @domain.BadRequest(
               message="mirror changed or was removed; reload before saving",
             )
           }
-          (row.get_name("id") : Int64)
+          (row.id : Int64)
         }
       }
-      ignore(
-        tx.execute("DELETE FROM mirror_host_check WHERE mirror_id=?", params=[
-          saved,
-        ]),
-      )
+      ignore(@repo_db.clear_host_check(tx, saved))
       if key is Some(key) {
-        ignore(
-          tx.execute(
-            "INSERT INTO mirror_ssh_key(mirror_id,private_key,public_key) VALUES(?,?,?)",
-            params=[saved, key.private_key, key.public_key],
-          ),
-        )
+        ignore(@repo_db.insert_key(tx, saved, key.private_key, key.public_key))
       }
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'push_mirror',?)",
-          params=[scope.id, actor.id, saved.to_string()],
-        ),
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "push_mirror",
+        saved.to_string(),
       )
       saved
     })
@@ -406,35 +362,25 @@ pub async fn push_mirror_action(
   pool.with_client(client => {
     client.with_transaction(tx => {
       require_mirror_write_tx(tx, actor, scope, write_token)
-      guard tx.query_opt(
-          "SELECT active FROM repository_mirror WHERE id=? AND repository_id=? AND version=?",
-          params=[id, scope.id, version],
-        )
-        is Some(row) else {
+      guard @repo_db.mirror_active(tx, id, scope.id, version) is Some(row) else {
         raise @domain.BadRequest(
           message="mirror changed or was removed; reload before continuing",
         )
       }
       if action == "delete" {
-        ignore(
-          tx.execute("DELETE FROM repository_mirror WHERE id=?", params=[id]),
-        )
+        ignore(@repo_db.delete_mirror(tx, id))
       } else {
-        guard action == "sync" && (row.get_name("active") : Bool) else {
+        guard action == "sync" && (row.active : Bool) else {
           raise @domain.BadRequest(message="enable the mirror before syncing")
         }
-        ignore(
-          tx.execute(
-            "UPDATE repository_mirror SET generation=generation+1,version=version+1,status='pending',attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=?",
-            params=[id],
-          ),
-        )
+        ignore(@repo_db.request_sync(tx, id))
       }
-      ignore(
-        tx.execute(
-          "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,'push_mirror_action',?)",
-          params=[scope.id, actor.id, action + ":" + id.to_string()],
-        ),
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "push_mirror_action",
+        action + ":" + id.to_string(),
       )
     })
   })

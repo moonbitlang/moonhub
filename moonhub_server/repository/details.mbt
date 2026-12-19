@@ -46,31 +46,17 @@ pub async fn repository_details(
   expected_id? : @domain.RepositoryId,
 ) -> @v1.RepositoryResponse {
   let row = pool.with_client(client => {
-    client.query_opt(
-      (
-        #|SELECT r.id, r.team_id, r.visibility, r.ready, j.status, x.repository_id AS transfer_id
-        #|FROM repository AS r
-        #|JOIN team AS t ON t.id = r.team_id
-        #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
-        #|LEFT JOIN repository_transfer AS x ON x.repository_id = r.id
-        #|WHERE t.name_key = ? AND r.name = ?
-      ),
-      params=[repo.owner, repo.name],
-    )
+    @repo_db.details(client, repo.owner, repo.name)
   })
   guard row is Some(row) else {
     raise @domain.NotFound(message="repository not found or access denied")
   }
-  let scope : RepositoryScope = {
-    id: row.get_name("id"),
-    team_id: row.get_name("team_id"),
-    repo,
-  }
+  let scope : RepositoryScope = { id: row.id, team_id: row.team_id, repo, }
   guard expected_id is None || expected_id == Some(scope.id) else {
     raise @domain.NotFound(message="repository not found or access denied")
   }
-  let ready : Bool = row.get_name("ready")
-  let transferring = (row.get_name("transfer_id") : Int64?) is Some(_)
+  let ready : Bool = row.ready
+  let transferring = (row.transfer_id : Int64?) is Some(_)
   let default_branch = if ready && !transferring {
     authorize_repository(pool, actor, repo, Read)
     let (reader, dir) = open_repository_read(pool, root, Some(actor), scope)
@@ -89,12 +75,12 @@ pub async fn repository_details(
     }
     None
   }
-  let status : String? = row.get_name("status")
+  let status : String? = row.status
   {
     owner: repo.owner,
     name: repo.name,
     full_name: repo.path(),
-    visibility: @v1.RepositoryVisibility::parse(row.get_name("visibility")),
+    visibility: @v1.RepositoryVisibility::parse(row.visibility),
     state: @v1.RepositoryState::parse(
       if transferring {
         "transferring"

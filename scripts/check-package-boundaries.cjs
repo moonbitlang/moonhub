@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
+const db = require('./database-boundaries.cjs');
+require('./database-boundaries-test.cjs');
 const root = path.resolve(__dirname, '..');
 const { modules, directories, dependencies } = require('./workspace-modules.cjs');
 const { readFileSync } = require('node:fs');
@@ -26,6 +28,7 @@ function packageGraph(directory, target = 'native') {
   }));
   assert.equal(graph.status, 'success', JSON.stringify(graph.error));
   assert.ok([2, 3].includes(graph.version), 'Update this check for the new moon tree schema');
+  db.checkDependencies(graph, target);
   return graph;
 }
 
@@ -38,6 +41,20 @@ const packages = Object.fromEntries(Object.entries(modules).map(([key, value]) =
 const packageRules = {
   server: {
     allowed: [
+      'database/webhooks', 'database/repository',
+      'identity/model',
+      'database/identity',
+      'database/mail',
+      'repository/model',
+      'database/attachments',
+      'database/ssh',
+      'database/releases',
+      'database/collaboration',
+      'gitops/model',
+      'database/pipeline',
+      'database/oidc',
+      'database/results',
+      'database/runtime',
       '', 'attachments', 'cmd/moonhub-diff-worker', 'collaboration', 'config', 'database',
       'diff/compute', 'git_transport', 'gitops', 'identity', 'mail', 'pipeline',
       'pipeline/oidc', 'pipeline/results', 'pipeline/runtime', 'pipeline/workflow',
@@ -50,38 +67,53 @@ const packageRules = {
       'web/views/repositories', 'web/views/settings', 'webhooks',
     ],
     edges: {
-      '': [
+      '': ['database/ssh',
         'config', 'database', 'identity', 'gitops', 'git_transport', 'repository', 'ssh', 'web',
         'pipeline', 'storage', 'pipeline/runtime', 'pipeline/oidc', 'provider',
       ],
-      attachments: ['filelock', 'domain', 'database', 'identity', 'repository'],
+      attachments: ['database/attachments', 'filelock', 'domain', 'database', 'identity', 'repository'],
       'cmd/moonhub-diff-worker': ['diff/protocol', 'diff/compute'],
-      collaboration: ['domain', 'database', 'identity', 'gitops', 'repository', 'attachments'],
+      collaboration: ['database/repository', 'database/collaboration', 'domain', 'database', 'identity', 'gitops', 'repository', 'attachments'],
+      'identity/model': [],
+      'database/identity': ['identity/model', 'database'],
+      'database/mail': ['database'],
+      'repository/model': [],
+      'database/attachments': ['database'],
+      'database/ssh': ['database'],
+      'database/releases': ['database'],
+      'database/collaboration': ['gitops/model', 'database'],
+      'gitops/model': [],
+      'database/pipeline': ['repository/model', 'database'],
+      'database/oidc': ['database', 'pipeline/workflow'],
+      'database/results': ['database'],
+      'database/runtime': ['database', 'pipeline/workflow'],
       database: ['domain', 'mail', 'repository'],
+      'database/webhooks': ['database'],
+      'database/repository': ['repository/model', 'database'],
       diff: [],
       'diff/compute': ['diff/protocol'],
       git_transport: ['collaboration', 'database', 'domain', 'identity', 'repository'],
-      gitops: ['filelock', 'domain', 'diff/protocol'],
-      identity: ['domain', 'database'],
-      mail: ['domain', 'database', 'identity', 'repository'],
-      pipeline: [
+      gitops: ['gitops/model', 'filelock', 'domain', 'diff/protocol'],
+      identity: ['database/mail', 'database/identity', 'identity/model', 'domain', 'database'],
+      mail: ['database/mail', 'domain', 'database', 'identity', 'repository'],
+      pipeline: ['database/collaboration', 'database/webhooks', 'database/pipeline',
         'domain', 'database', 'identity', 'gitops', 'repository', 'collaboration',
         'pipeline/workflow', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc',
         'pipeline/environment', 'pipeline/protocol', 'storage',
       ],
-      'pipeline/oidc': [
+      'pipeline/oidc': ['database/oidc', 'database/runtime',
         'domain', 'database', 'identity', 'pipeline/runtime', 'pipeline/protocol', 'pipeline/workflow', 'repository',
       ],
-      'pipeline/results': [
+      'pipeline/results': ['database/results', 'database/runtime', 'database/oidc',
         'domain', 'database', 'identity', 'repository', 'storage', 'pipeline/runtime', 'pipeline/protocol',
       ],
-      'pipeline/runtime': [
+      'pipeline/runtime': ['database/collaboration', 'database/runtime', 'database/repository',
         'pipeline/actions', 'domain', 'database', 'identity', 'gitops', 'repository', 'pipeline/workflow',
         'pipeline/protocol', 'pipeline/environment',
       ],
       'pipeline/workflow': ['api/v1', 'pipeline/protocol', 'pipeline/actions', 'pipeline/environment'],
-      releases: ['domain', 'database', 'identity', 'repository', 'gitops', 'storage'],
-      repository: ['filelock', 'domain', 'config', 'database', 'identity', 'gitops'],
+      releases: ['database/releases', 'database/repository', 'domain', 'database', 'identity', 'repository', 'gitops', 'storage'],
+      repository: ['repository/model', 'database/repository', 'filelock', 'domain', 'config', 'database', 'identity', 'gitops'],
       test_support: ['database', 'gitops', 'repository'],
       web: [
         'attachments', 'collaboration', 'config', 'database', 'domain', 'gitops', 'identity',
@@ -92,8 +124,8 @@ const packageRules = {
         'web/views/namespaces', 'web/views/notifications', 'web/views/pipelines',
         'web/views/releases', 'web/views/repositories', 'web/views/settings', 'webhooks',
       ],
-      ssh: ['domain', 'database', 'identity', 'gitops', 'git_transport', 'repository', 'collaboration'],
-      webhooks: ['domain', 'database', 'identity', 'repository', 'gitops'],
+      ssh: ['database/ssh', 'database/repository', 'domain', 'database', 'identity', 'gitops', 'git_transport', 'repository', 'collaboration'],
+      webhooks: ['database/webhooks', 'database/repository', 'domain', 'database', 'identity', 'repository', 'gitops'],
       'web/views/releases': ['releases', 'domain', 'repository', 'web/context', 'web/ui'],
       'web/git_http': ['database', 'domain', 'git_transport', 'identity', 'pipeline/runtime', 'repository', 'web/context'],
       'web/api/native': [
@@ -189,6 +221,12 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
   const rules = packageRules[moduleKey];
   for (const id of local) {
     const rel = graph.nodes[id].rel;
+    if (moduleKey === 'server' && rel !== 'database' && rel !== 'web/client') {
+      const api = read(path.join('moonhub_server', rel, 'pkg.generated.mbti'));
+      if (!db.checkInterface(api)) {
+        failures.push(rel + ' exposes a database implementation type');
+      }
+    }
     if (!rules.allowed.includes(rel)) failures.push(`Unclassified package in ${moduleName}: ${rel}`);
   }
   for (const edge of graph.edges) {
@@ -285,5 +323,7 @@ for (const moduleKey of Object.keys(modules)) {
 }
 
 assert.deepEqual(failures, [], failures.join('\n'));
+const violations = db.inventory();
+assert.deepEqual(violations, [], violations.join('\n'));
 const count = Object.values(packages).reduce((total, local) => total + local.size, 0);
 console.log(`Package boundaries verified for ${count} packages across ${Object.keys(modules).length} modules.`);

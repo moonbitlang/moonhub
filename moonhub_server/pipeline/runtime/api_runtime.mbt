@@ -1,4 +1,14 @@
 ///|
+pub(all) enum JobApiOperation {
+  ContentsRead
+  ContentsWrite
+  GitWrite
+  ActionsRead
+  PullRequestsWrite
+  ChecksWrite
+}
+
+///|
 pub async fn Coordinator::api_runtime(
   self : Coordinator,
   id : AttemptId,
@@ -14,31 +24,27 @@ pub async fn Coordinator::api_runtime(
       guard row.job().permissions.api_mask() != 0 else {
         raise @domain.Forbidden(message="job API permissions required")
       }
-      let count : Int64 = tx
-        .query_one(
-          "SELECT count(*) n FROM pipeline_api_runtime WHERE attempt_id=?",
-          params=[id],
-        )
-        .get_name("n")
+      let count : Int64 = @queries.api_grant_count(tx, id)
       guard count < 128L else {
         raise @domain.BadRequest(message="too many job API grants")
       }
       let credential = @identity.random_hex(32)
       ignore(
-        tx.execute(
-          "INSERT INTO pipeline_api_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES(?,?,?,?)",
-          params=[
-            @identity.hash_token(credential),
-            id,
-            request.execution_id,
-            row.deadline_ms,
-          ],
+        @queries.insert_api_grant(
+          tx,
+          @identity.hash_token(credential),
+          id,
+          request.execution_id,
+          row.deadline_ms,
         ),
       )
       ignore(
-        tx.execute(
-          "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-          params=[id, "@api", @identity.hash_token(credential), credential],
+        @queries.deliver_api_token(
+          tx,
+          id,
+          "@api",
+          @identity.hash_token(credential),
+          credential,
         ),
       )
       { token: credential, }
@@ -51,7 +57,7 @@ pub async fn Coordinator::authenticate_job_api(
   self : Coordinator,
   token : String,
   repo : @domain.RepoId,
-  permission : String,
+  permission : JobApiOperation,
 ) -> @domain.CurrentUser {
   self.job_api_access(token, repo, permission).0
 }
@@ -61,7 +67,7 @@ pub async fn Coordinator::job_api_access(
   self : Coordinator,
   token : String,
   repo : @domain.RepoId,
-  permission : String,
+  permission : JobApiOperation,
 ) -> (@domain.CurrentUser, LiveAttempt) {
   check_token(token)
   self.job_api_access_hash(@identity.hash_token(token), repo, permission)
@@ -73,63 +79,44 @@ pub async fn Coordinator::job_api_access_hash(
   self : Coordinator,
   digest : String,
   repo : @domain.RepoId,
-  permission : String,
+  permission : JobApiOperation,
 ) -> (@domain.CurrentUser, LiveAttempt) {
   let (username, attempt) = self.pool.with_client(c => {
     c.with_read_snapshot(tx => {
       let now = (self.clock)()
-      let grant = tx.query_opt(
-        "SELECT * FROM pipeline_api_runtime WHERE token_hash=? AND expires_ms>?",
-        params=[digest, now],
-      )
+      let grant = @queries.api_grant(tx, digest, now)
       guard grant is Some(grant) else {
         raise @domain.Unauthorized(message="invalid job API credential")
       }
-      let row = live_attempt(
-        tx,
-        grant.get_name("attempt_id"),
-        grant.get_name("execution_id"),
-        now,
-      )
+      let row = live_attempt(tx, grant.attempt_id, grant.execution_id, now)
       guard row.owner_name == repo.owner && row.repo_name == repo.name else {
         raise @domain.Forbidden(message="job API repository mismatch")
       }
       let permissions = row.job().permissions
       let allowed = match permission {
-        "contents:read" => permissions.allows(ContentsRead)
-        "contents:write" | "git:write" => permissions.allows(ContentsWrite)
-        "actions:read" => permissions.allows(ActionsRead)
-        "pull-requests:write" => permissions.allows(PullRequestsWrite)
-        "checks:write" => permissions.allows(ChecksWrite)
-        _ => false
+        ContentsRead => permissions.allows(ContentsRead)
+        ContentsWrite | GitWrite => permissions.allows(ContentsWrite)
+        ActionsRead => permissions.allows(ActionsRead)
+        PullRequestsWrite => permissions.allows(PullRequestsWrite)
+        ChecksWrite => permissions.allows(ChecksWrite)
       }
       guard allowed else {
         raise @domain.Forbidden(message="job API permission denied")
       }
-      if ["contents:write", "git:write"].contains(permission) {
-        let run = tx.query_one(
-          "SELECT merge_check_id,context_json FROM pipeline_current_run WHERE id=?",
-          params=[row.run_id],
-        )
-        let context : @workflow.RunContext = @workflow.parse_run_context(
-          (run.get_name("context_json") : String?).unwrap_or("{}"),
-        )
-        if permission == "git:write" {
+      if permission is (ContentsWrite | GitWrite) {
+        let run = @queries.api_run(tx, row.run_id)
+        let context : @workflow.RunContext = run.context
+        if permission is GitWrite {
           require_secret_event(Some(context))
         }
-        guard (run.get_name("merge_check_id") : Int64?) is None &&
+        guard (run.merge_check_id : Int64?) is None &&
           ["push", "workflow_dispatch", "schedule"].contains(context.event_name) else {
           raise @domain.Forbidden(
             message="untrusted runs cannot publish releases",
           )
         }
       }
-      let name : String = tx
-        .query_one(
-          "SELECT name_key FROM \"user\" WHERE id=? AND status='active'",
-          params=[row.requested_by_user_id],
-        )
-        .get_name("name_key")
+      let name : String = @queries.api_actor(tx, row.requested_by_user_id)
       (name, row)
     })
   })

@@ -22,15 +22,16 @@ pub async fn create_managed_repository(
     raise @domain.NotFound(message="repository team no longer matches")
   }
   let exists = pool.with_client(client => {
-    client.query_opt(
-      "SELECT id FROM repository WHERE team_id = ? AND name = ?",
-      params=[team.id, repo.name],
-    )
+    @repo_db.find_name(client, team.id, repo.name)
   })
   guard exists is None else {
     raise @domain.BadRequest(message="repository is already registered")
   }
-  pool.with_client(client => require_repository_name_available(client, repo))
+  pool.with_client(c => {
+    c.with_read_snapshot(client => {
+      require_repository_name_available(client, repo)
+    })
+  })
   let root = @domain.trim_trailing_slash(@fs.realpath(root))
   let git_dir = repo.git_dir(root)
   if import_existing {
@@ -62,9 +63,6 @@ pub async fn create_managed_repository(
     raise @domain.BadRequest(message="only bare repositories can be registered")
   }
   pool.with_client(client => {
-    let _ = client.execute(
-      "INSERT INTO repository (team_id, name, visibility) VALUES (?, ?, ?)",
-      params=[team.id, repo.name, visibility],
-    )
+    let _ = @repo_db.register(client, team.id, repo.name, visibility)
   })
 }

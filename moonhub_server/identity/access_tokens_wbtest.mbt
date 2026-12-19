@@ -112,3 +112,71 @@ async test "access token permission sets retain independent and implied capabili
     })
   })
 }
+
+///|
+async test "malformed permission sets fail authentication and delegation while legacy NULL falls back" {
+  @test_support.with_ssh_test_db(pool => {
+    let alice = active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let parent = create_access_token(pool, alice, "issuer", "read,git:write", 1)
+    let child = issue_repository_token(
+      pool, parent, repo, "delegate", "read", 60L,
+    )
+    pool.with_client(client => {
+      ignore(
+        client.execute(
+          "UPDATE access_token SET permission_set=NULL WHERE token_hash=?",
+          params=[hash_token(parent)],
+        ),
+      )
+      ignore(
+        client.execute(
+          "UPDATE access_token SET permission_set='unknown' WHERE id=?",
+          params=[child.id],
+        ),
+      )
+    })
+    assert_eq(authenticate_access_token(pool, parent, "read").id, alice.id)
+    assert_eq(
+      access_tokens(pool, alice)[1].permission.unwrap().encode(),
+      "read",
+    )
+    assert_invalid_permission(() => {
+      ignore(authenticate_repository_token(pool, child.token, "read", repo))
+    })
+    for malformed in ["git:write,read", "read,read", "unknown"] {
+      pool.with_client(client => {
+        ignore(
+          client.execute(
+            "UPDATE access_token SET permission_set=? WHERE token_hash=?",
+            params=[malformed, hash_token(parent)],
+          ),
+        )
+      })
+      assert_true(access_tokens(pool, alice)[1].permission is None)
+      assert_invalid_permission(() => {
+        ignore(authenticate_access_token(pool, parent, "read"))
+      })
+      for write in [false, true] {
+        assert_invalid_permission(() => {
+          ignore(authenticate_git_token(pool, hash_token(parent), write~))
+        })
+      }
+      assert_invalid_permission(() => {
+        ignore(
+          issue_repository_token(pool, parent, repo, "delegate", "read", 60L),
+        )
+      })
+    }
+  })
+}
+
+///|
+async fn assert_invalid_permission(action : async () -> Unit) -> Unit {
+  try action() catch {
+    @domain.Unauthorized(message="invalid token permission") => ()
+    err => raise err
+  } noraise {
+    _ => fail("accepted malformed token permissions")
+  }
+}

@@ -49,6 +49,9 @@ pub enum IssueTag {
 pub enum JobTag {
 }
 
+pub enum MergeCheckTag {
+}
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub enum MergeEditTag {
 }
@@ -111,6 +114,8 @@ pub type IssueId = Id[IssueTag]
 pub type IssueNumber = Id[IssueNumberTag]
 
 pub type JobId = Id[JobTag]
+
+pub type MergeCheckId = Id[MergeCheckTag]
 
 pub type MergeEditVersion = Version[MergeEditTag]
 

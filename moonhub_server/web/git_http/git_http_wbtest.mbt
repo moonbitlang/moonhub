@@ -100,7 +100,10 @@ async test "native Git clones and pushes over TLS with repository authorization 
 
       let id = @identity.access_tokens(pool, alice)
         .iter()
-        .find_first(token => token.permission == "git:write")
+        .find_first(token => {
+          token.permission is Some(permission) &&
+          permission.encode() == "git:write"
+        })
         .unwrap().id
       @identity.revoke_access_token(pool, alice, id)
       let auth = @base64.encode(@utf8.encode("alice:" + write))

@@ -43,14 +43,11 @@ pub async fn Coordinator::write_report(
         )
       }
       let row = load_live_attempt(tx, id, token, now)
-      let previous = tx.query_opt(
-        "SELECT revision,payload_hash,content_json FROM pipeline_attempt_report WHERE attempt_id=?",
-        params=[id],
-      )
+      let previous = @queries.previous_report(tx, id)
       if previous is Some(old) {
-        let revision : Int64 = old.get_name("revision")
+        let revision : Int64 = old.revision
         if revision == report.revision.to_int64() &&
-          (old.get_name("payload_hash") : String) == digest {
+          (old.payload_hash : String) == digest {
           return lease_state(row, now)
         }
         guard report.revision.to_int64() > revision else {
@@ -73,11 +70,7 @@ pub async fn Coordinator::write_report(
       let entries = []
       for entry in report.entries {
         guard !seen.contains(entry.step_id) &&
-          tx.query_opt(
-            "SELECT step_id FROM pipeline_step WHERE attempt_id=? AND step_id=? AND state<>'pending'",
-            params=[id, entry.step_id],
-          )
-          is Some(_) else {
+          @queries.reported_step(tx, id, entry.step_id) is Some(_) else {
           raise @domain.BadRequest(
             message="unknown duplicate or unstarted report step",
           )
@@ -144,37 +137,34 @@ pub async fn Coordinator::write_report(
         }
         entries.push({ ..entry, summary, annotations, })
       }
-      let content = ToJson::to_json({ ..report, entries, truncated, }).stringify()
-      let existing_size : Int64 = tx
-        .query_one(
-          "SELECT COALESCE(SUM(octet_length(p.content_json)),0) n FROM pipeline_attempt_report p JOIN pipeline_job_attempt a ON a.id=p.attempt_id JOIN pipeline_job j ON j.id=a.job_id WHERE j.run_id=? AND p.attempt_id<>?",
-          params=[live.run_id, id],
-        )
-        .get_name("n")
+      let content = { ..report, entries, truncated, }
+      let existing_size : Int64 = @queries.report_size(tx, live.run_id, id)
       let remaining = 8388608L - existing_size
-      let content = if @utf8.encode(content).length().to_int64() <= remaining {
+      let content = if @utf8.encode(ToJson::to_json(content).stringify())
+        .length()
+        .to_int64() <=
+        remaining {
         content
       } else {
         // Keep the last published entries when the shared storage budget
         // fills while this job is running.
         let entries = match previous {
-          Some(old) => {
-            let saved : @protocol.JobReport = @json.from_json(
-              @json.parse((old.get_name("content_json") : String)),
-            )
-            saved.entries
-          }
+          Some(old) => old.report().entries
           None => []
         }
-        ToJson::to_json({ ..report, entries, truncated: true, }).stringify()
+        { ..report, entries, truncated: true, }
       }
-      if @utf8.encode(content).length().to_int64() > remaining {
+      if @utf8.encode(ToJson::to_json(content).stringify()).length().to_int64() >
+        remaining {
         return lease_state(row, now)
       }
       ignore(
-        tx.execute(
-          "INSERT INTO pipeline_attempt_report(attempt_id,revision,payload_hash,content_json) VALUES(?,?,?,?) ON CONFLICT(attempt_id) DO UPDATE SET revision=excluded.revision,payload_hash=excluded.payload_hash,content_json=excluded.content_json",
-          params=[id, report.revision.to_int64(), digest, content],
+        @queries.save_report(
+          tx,
+          id,
+          report.revision.to_int64(),
+          digest,
+          content,
         ),
       )
       lease_state(row, now)
@@ -192,20 +182,11 @@ pub async fn Coordinator::read_report(
 ) -> @protocol.JobReport {
   let run = get_run(self.pool, actor, repo, number)
   self.pool.with_client(c => {
-    guard c.query_opt(
-        "SELECT a.id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id WHERE a.id=? AND j.run_id=?",
-        params=[id, run.id],
-      )
-      is Some(_) else {
+    guard @queries.attempt_in_run(c, id, run.id) is Some(_) else {
       raise @domain.NotFound(message="attempt not found")
     }
-    match
-      c.query_opt(
-        "SELECT content_json FROM pipeline_attempt_report WHERE attempt_id=?",
-        params=[id],
-      ) {
-      Some(row) =>
-        @json.from_json(@json.parse((row.get_name("content_json") : String)))
+    match @queries.attempt_report(c, id) {
+      Some(report) => report
       None => { revision: 0, entries: [], truncated: false, }
     }
   })

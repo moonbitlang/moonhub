@@ -69,7 +69,7 @@ async test "retargeting identical commits versions reviews and merges only the n
     assert_eq(merge_review_counts(pool, scope, current).0, 0L)
     assert_eq(merge_review_counts(pool, scope, mr).0, 1L)
     let requests = review_requests(pool, actor, scope, current)
-    assert_eq(requests[0].version, 2L)
+    assert_eq(requests[0].version.0, 2L)
     assert_true(requests[0].pending)
     let saved = merge_discussion(pool, scope, actor, current, discussion)
     assert_eq(saved.version, 1L)

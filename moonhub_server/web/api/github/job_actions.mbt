@@ -64,14 +64,14 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       let token = release_token(req).unwrap_or("")
       let actor = coordinator.authenticate_job_api(
-        token, repo, "pull-requests:write",
+        token,
+        repo,
+        PullRequestsWrite,
       )
       let scope = @repository.repository_scope(pool, actor, repo)
       let body = @common.json_body(req, ["title", "body"])
       // No await separates reauthorization and the existing optimistic edit policy.
-      ignore(
-        coordinator.authenticate_job_api(token, repo, "pull-requests:write"),
-      )
+      ignore(coordinator.authenticate_job_api(token, repo, PullRequestsWrite))
       let mr = @collaboration.require_merge_request(
         pool,
         scope,
@@ -107,7 +107,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
     let handler = release_handler((req, res) => {
       let repo = @web_context.repo_param(req)
       let token = release_token(req).unwrap_or("")
-      ignore(coordinator.authenticate_job_api(token, repo, "checks:write"))
+      ignore(coordinator.authenticate_job_api(token, repo, ChecksWrite))
       let fields = @common.json_body(
         req,
         ["name", "head_sha", "status", "conclusion", "output"],
@@ -142,7 +142,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
       let token = release_token(req).unwrap_or("")
       let actor = @identity.authenticate_access_token(pool, token, "read") catch {
         @domain.Unauthorized(_) =>
-          coordinator.authenticate_job_api(token, repo, "checks:write")
+          coordinator.authenticate_job_api(token, repo, ChecksWrite)
         err => raise err
       }
       let result = @runtime.check_runs(
@@ -166,7 +166,7 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
       let token = release_token(req).unwrap_or("")
       let actor = @identity.authenticate_access_token(pool, token, "read") catch {
         @domain.Unauthorized(_) =>
-          coordinator.authenticate_job_api(token, repo, "actions:read")
+          coordinator.authenticate_job_api(token, repo, ActionsRead)
         err => raise err
       }
       let id = @v1.PublicRunId::new(@common.resource_id(req, "workflow run"))

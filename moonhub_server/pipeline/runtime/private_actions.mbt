@@ -97,11 +97,7 @@ pub async fn Coordinator::resolve_private_action(
   let granted = self.pool.with_client(c => {
     c.with_transaction(tx => {
       let row = self.dependency_attempt(tx, token)
-      tx.query_opt(
-        "SELECT id FROM pipeline_dependency_grant WHERE repository_id=? AND kind='github' AND target=?",
-        params=[row.repository_id, target],
-      )
-      is Some(_)
+      @queries.private_dependency(tx, row.repository_id, target) is Some(_)
     })
   })
   if !granted {

@@ -50,7 +50,7 @@ let pipeline_updates_module : @moonback.Module = Module(ctx => {
       deployment_signature: ToJson::to_json(
         @runtime.job_deployments(pool, actor, repo, number),
       ).stringify(),
-      run: @dto.run_state(run.summary()),
+      run: run.state,
       jobs,
     }
     res.send_json(

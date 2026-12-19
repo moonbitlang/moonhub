@@ -14,15 +14,17 @@ pub async fn delete_hook(@database.Database, @moonhub_domain.CurrentUser, @moonh
 
 pub async fn deliver_next(@database.Database, Policy) -> Bool
 
-pub async fn deliveries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, page? : Int64, lookahead? : Bool) -> Array[Delivery]
+pub async fn deliveries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, page? : Int64, lookahead? : Bool) -> Array[@hackwaly/moonhub_server/database/webhooks.Delivery]
 
 pub async fn delivery_detail(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> @v1.DeliveryDetail
 
-pub let event_kinds : Array[String]
+pub let event_kinds : Array[@hackwaly/moonhub_server/database/webhooks.Event]
 
-pub async fn get_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Hook
+pub async fn get_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> @hackwaly/moonhub_server/database/webhooks.Hook
 
-pub async fn list_hooks(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[Hook]
+pub async fn list_hooks(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/webhooks.Hook]
+
+pub fn parse_events(Array[String]) -> Array[@hackwaly/moonhub_server/database/webhooks.Event] raise
 
 pub async fn ping(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Unit
 
@@ -30,7 +32,7 @@ pub async fn redeliver(@database.Database, @moonhub_domain.CurrentUser, @moonhub
 
 pub async fn require_manager(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
-pub async fn save_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, String, String, Array[String], Bool, Policy) -> Int64
+pub async fn save_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, String, String, Array[@hackwaly/moonhub_server/database/webhooks.Event], Bool, Policy) -> Int64
 
 pub fn signature(String, String) -> String
 
@@ -39,31 +41,16 @@ pub fn start_worker(@database.Database, String, Policy, @async.TaskGroup[Unit]) 
 // Errors
 
 // Types and methods
-pub struct Delivery {
-  id : Int64
-  event_id : Int64
-  kind : String
-  status : String
-  attempts : Int64
-  response_code : Int64
-  error : String
-  created_at : String
-  next_attempt_at : String
-}
-
-pub(all) struct Hook {
-  id : Int64
-  url : String
-  events : String
-  active : Bool
-  version : Int64
-}
-
 pub(all) struct Policy {
   allowed_origins : Array[String]
 }
 pub fn Policy::new(allowed_origins? : Array[String]) -> Self
 
 // Type aliases
+pub using @hackwaly/moonhub_server/database/webhooks {type Delivery}
+
+pub using @hackwaly/moonhub_server/database/webhooks {type Event}
+
+pub using @hackwaly/moonhub_server/database/webhooks {type Hook}
 
 // Traits

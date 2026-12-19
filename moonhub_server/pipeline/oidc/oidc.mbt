@@ -65,33 +65,24 @@ pub async fn Service::oidc_runtime(
       let row = oidc_live(tx, id, request.execution_id, now)
       // Retain expired grants until completion so issuance budgets cannot
       // reset during a long-running attempt.
-      let count : Int64 = tx
-        .query_one(
-          "SELECT COUNT(*) AS count FROM pipeline_oidc_runtime WHERE attempt_id=?",
-          params=[id],
-        )
-        .get_name("count")
+      let count : Int64 = @queries.grant_count(tx, id)
       guard count < 128L else {
         raise @domain.BadRequest(message="too many OIDC runtime grants")
       }
       let credential = @identity.random_hex(32)
       let expires = Int64::min(now + 3600000L, row.deadline_ms)
-      ignore(
-        tx.execute(
-          "INSERT INTO pipeline_oidc_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES(?,?,?,?)",
-          params=[
-            @identity.hash_token(credential),
-            id,
-            request.execution_id,
-            expires,
-          ],
-        ),
+      @queries.insert_grant(
+        tx,
+        id,
+        @identity.hash_token(credential),
+        request.execution_id,
+        expires,
       )
-      ignore(
-        tx.execute(
-          "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-          params=[id, "@oidc", @identity.hash_token(credential), credential],
-        ),
+      @runtime_db.mask_oidc_credential(
+        tx,
+        id,
+        @identity.hash_token(credential),
+        credential,
       )
       {
         token: credential,
@@ -128,44 +119,25 @@ async fn Service::oidc_claims(
     client.with_transaction(tx => {
       let now = (self.clock)()
       let hash = @identity.hash_token(token)
-      let grant = tx.query_opt(
-        "SELECT * FROM pipeline_oidc_runtime WHERE token_hash=? AND attempt_id=? AND expires_ms>?",
-        params=[hash, id, now],
-      )
-      guard grant is Some(grant) else {
+      guard @queries.grant_execution(tx, id, hash, now) is Some(execution) else {
         raise @domain.Unauthorized(message="invalid OIDC request credential")
       }
-      let row = oidc_live(tx, id, grant.get_name("execution_id"), now)
-      let count : Int64 = tx
-        .query_one(
-          "SELECT COALESCE(SUM(requests),0) AS count FROM pipeline_oidc_runtime WHERE attempt_id=?",
-          params=[id],
-        )
-        .get_name("count")
+      let row = oidc_live(tx, id, execution, now)
+      let count : Int64 = @queries.request_count(tx, id)
       guard !consume || count < 256L else {
         raise @domain.BadRequest(message="OIDC request limit exceeded")
       }
       if consume {
-        ignore(
-          tx.execute(
-            "UPDATE pipeline_oidc_runtime SET requests=requests+1 WHERE token_hash=?",
-            params=[hash],
-          ),
-        )
+        @queries.consume_request(tx, hash)
       }
-      let run = tx.query_one(
-        "SELECT r.*, m.number AS mr_number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
-        params=[row.run_id],
-      )
-      let context : @workflow.RunContext = @workflow.parse_run_context(
-        (run.get_name("context_json") : String?).unwrap_or("{}"),
-      )
+      let run = @queries.claim_source(tx, row.run_id)
+      let context = run.context
       let repository_id : @domain.RepositoryId = row.repository_id
       let repo = context.repository
-      let mr_number : Int64? = run.get_name("mr_number")
+      let mr_number : Int64? = run.mr_number
       let event_ref = @runtime.run_event_ref(
         Some(context),
-        run.get_name("source_branch"),
+        run.source_branch,
         mr_number~,
       )
       let subject = "repo_id:" +
@@ -194,17 +166,11 @@ async fn Service::oidc_claims(
         repository_id: repository_id.to_string(),
         reference: event_ref,
         sha: row.commit_sha,
-        run_id: (run.get_name("public_run_id") : Int64?)
-        .unwrap_or(row.run_id.0)
-        .to_string(),
-        run_attempt: (run.get_name("run_attempt") : Int64).to_string(),
+        run_id: run.public_run_id.unwrap_or(row.run_id.0).to_string(),
+        run_attempt: run.run_attempt.to_string(),
         job_id: row.job_key,
         event_name: context.event_name,
-        workflow_ref: repo +
-        "/" +
-        (run.get_name("workflow_path") : String) +
-        "@" +
-        row.commit_sha,
+        workflow_ref: repo + "/" + run.workflow_path + "@" + row.commit_sha,
       }
     })
   })
@@ -227,12 +193,7 @@ pub async fn Service::oidc_token(
   let jwt = issuer.sign(claims)
   ignore(self.oidc_claims(id, token, audience, false))
   self.pool.with_client(client => {
-    ignore(
-      client.execute(
-        "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-        params=[id, "@oidc", @identity.hash_token(jwt), jwt],
-      ),
-    )
+    @runtime_db.mask_oidc_token(client, id, @identity.hash_token(jwt), jwt)
   })
   ToJson::to_json(OidcToken::{ value: jwt, })
 }

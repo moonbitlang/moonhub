@@ -98,15 +98,15 @@ fn artifact_name(name : String) -> String raise {
 }
 
 ///|
-fn artifact_wire_row(row : @database.DbRow) -> ArtifactRecord raise {
+fn artifact_wire_row(row : @queries.ArtifactRecord) -> ArtifactRecord {
   {
-    workflow_run_backend_id: (row.get_name("run_id") : @ids.RunId).to_string(),
-    workflow_job_run_backend_id: (row.get_name("attempt_id") : @ids.AttemptId).to_string(),
-    database_id: (row.get_name("id") : Int64).to_string(),
-    name: row.get_name("name"),
-    size: (row.get_name("size") : Int64).to_string(),
-    digest: row.get_name("digest"),
-    created_at: row.get_name("created_iso"),
+    workflow_run_backend_id: row.run_id.to_string(),
+    workflow_job_run_backend_id: row.attempt_id.to_string(),
+    database_id: row.id.to_string(),
+    name: row.name,
+    size: row.size.to_string(),
+    digest: row.digest,
+    created_at: row.created_iso,
   }
 }
 
@@ -123,11 +123,7 @@ pub async fn Service::artifact_rpc(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let now = (self.clock)()
-      let access = artifact_access(
-        tx.reader(),
-        @identity.hash_token(token),
-        now,
-      )
+      let access = require_artifact_access(tx.reader(), token, now)
       let scope : ArtifactScope = decode_rpc(payload)
       guard scope.workflow_run_backend_id == access.run_id.to_string() else {
         raise @domain.Forbidden(message="artifact run scope mismatch")
@@ -160,16 +156,7 @@ pub async fn Service::artifact_rpc(
               guard text.length() <= 40 else {
                 raise @domain.BadRequest(message="invalid artifact expiry")
               }
-              let value : Int64? = tx
-                .query_one(
-                  (
-                    #|SELECT CASE WHEN value ~ '^[0-9]{4}-' AND pg_input_is_valid(value, 'timestamptz')
-                    #|  THEN floor(extract(epoch FROM value::timestamptz))::bigint*1000
-                    #|END AS expiry FROM (VALUES (?::text)) AS input(value)
-                  ),
-                  params=[text],
-                )
-                .get_name("expiry")
+              let value : Int64? = @queries.parse_expiry(tx, text)
               guard value is Some(value) &&
                 value > now &&
                 value <= now + 7776000000L else {
@@ -180,44 +167,26 @@ pub async fn Service::artifact_rpc(
               value
             }
           }
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_artifact SET state='deleted' WHERE run_id=? AND expires_ms<=?",
-              params=[access.run_id, now],
-            ),
-          )
-          guard tx.query_opt(
-              "SELECT id FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND name=? AND state <> 'deleted'",
-              params=[access.run_id, name],
-            )
-            is None else {
+          @queries.expire_run_artifacts(tx, access.run_id, now)
+          guard !@queries.artifact_exists(tx, access.run_id, name) else {
             raise @runtime.Conflict(
               "artifact name already exists; use overwrite",
             )
           }
-          let count : Int64 = tx
-            .query_one(
-              "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE kind='artifact' AND run_id=?",
-              params=[access.run_id],
-            )
-            .get_name("count")
+          let count : Int64 = @queries.artifact_count(tx, access.run_id)
           guard count < 500L else {
             raise @domain.BadRequest(message="artifact count quota exceeded")
           }
-          let id : Int64 = tx
-            .query_one(
-              "INSERT INTO pipeline_artifact(repository_id,run_id,attempt_id,name,storage_key,state,created_ms,expires_ms) VALUES(?,?,?,?,?,'pending',?,?) RETURNING id",
-              params=[
-                access.repository_id,
-                access.run_id,
-                access.attempt_id,
-                name,
-                @identity.random_hex(32),
-                now,
-                expires,
-              ],
-            )
-            .get_name("id")
+          let id : Int64 = @queries.insert_artifact(
+            tx,
+            access.repository_id,
+            access.run_id,
+            access.attempt_id,
+            name,
+            @identity.random_hex(32),
+            now,
+            expires,
+          )
           self.capture_storage_location(tx, id, false)
           ToJson::to_json(UploadResponse::{
             ok: true,
@@ -225,10 +194,7 @@ pub async fn Service::artifact_rpc(
           })
         }
         "ListArtifacts" => {
-          let rows = tx.query_all(
-            "SELECT *,strftime('%Y-%m-%dT%H:%M:%fZ',created_ms/1000.0,'unixepoch') AS created_iso FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND state='ready' AND expires_ms>? ORDER BY id",
-            params=[access.run_id, now],
-          )
+          let rows = @queries.list_ready(tx, access.run_id, now)
           guard fields.get("name_filter") != Some(Json::null()) &&
             fields.get("id_filter") != Some(Json::null()) else {
             raise @domain.BadRequest(message="invalid artifact filter")
@@ -239,11 +205,8 @@ pub async fn Service::artifact_rpc(
           ToJson::to_json(ArtifactList::{
             artifacts: rows
             .filter(row => {
-              (name is None || name == Some((row.get_name("name") : String))) &&
-              (
-                id is None ||
-                id == Some((row.get_name("id") : Int64).to_string())
-              )
+              (name is None || name == Some(row.name)) &&
+              (id is None || id == Some(row.id.to_string()))
             })
             .map(row => artifact_wire_row(row)),
           })
@@ -253,24 +216,22 @@ pub async fn Service::artifact_rpc(
           let name = artifact_name(request.name)
           let size = request.size
           let hash = request.hash
-          let row = tx.query_opt(
-            "SELECT * FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND attempt_id=? AND name=? AND state IN ('uploaded','ready') AND expires_ms>?",
-            params=[access.run_id, access.attempt_id, name, now],
+          let row = @queries.find_upload(
+            tx,
+            access.run_id,
+            access.attempt_id,
+            name,
+            now,
           )
           guard row is Some(row) &&
-            size == (row.get_name("size") : Int64).to_string() &&
-            hash == (row.get_name("digest") : String) else {
+            size == row.size.to_string() &&
+            hash == row.digest else {
             raise @domain.BadRequest(
               message="artifact upload is incomplete or digest/size mismatch",
             )
           }
-          let id : Int64 = row.get_name("id")
-          ignore(
-            tx.execute(
-              "UPDATE pipeline_artifact SET state='ready' WHERE id=? AND state='uploaded'",
-              params=[id],
-            ),
-          )
+          let id : Int64 = row.id
+          @queries.finalize_upload(tx, id)
           ToJson::to_json(ArtifactResult::{
             ok: true,
             artifact_id: id.to_string(),
@@ -279,23 +240,13 @@ pub async fn Service::artifact_rpc(
         "GetSignedArtifactURL" | "DeleteArtifact" => {
           let request : NamedArtifact = decode_rpc(payload)
           let name = artifact_name(request.name)
-          let row = tx.query_opt(
-            "SELECT * FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND name=? AND state='ready' AND expires_ms>?",
-            params=[access.run_id, name, now],
-          )
-          guard row is Some(row) &&
-            requested_job ==
-            (row.get_name("attempt_id") : @ids.AttemptId).to_string() else {
+          let row = @queries.find_producer(tx, access.run_id, name, now)
+          guard row is Some(row) && requested_job == row.attempt_id.to_string() else {
             raise @domain.NotFound(message="artifact not found")
           }
-          let id : Int64 = row.get_name("id")
+          let id : Int64 = row.id
           if operation == "DeleteArtifact" {
-            ignore(
-              tx.execute(
-                "UPDATE pipeline_artifact SET state='deleted' WHERE id=?",
-                params=[id],
-              ),
-            )
+            @queries.delete_artifact(tx, id)
             ToJson::to_json(ArtifactResult::{
               ok: true,
               artifact_id: id.to_string(),

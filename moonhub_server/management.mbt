@@ -321,23 +321,15 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
       "ssh-key-list" => {
         let user = single_value(options, "user").unwrap_or("")
         pool.with_client(client => {
-          let rows = client.query_all(
-            (
-              #|SELECT ssh_key.id, "user".name_key, ssh_key.title, ssh_key.fingerprint,
-              #|  ssh_key.last_used_at, ssh_key.revoked_at
-              #|FROM ssh_key JOIN "user" ON "user".id = ssh_key.user_id
-              #|WHERE ? = '' OR "user".name_key = ? ORDER BY ssh_key.id
-            ),
-            params=[user, user],
-          )
+          let rows = @queries.list_managed_keys(client, user)
           println("ID\tUSER\tTITLE\tFINGERPRINT\tLAST_USED\tREVOKED")
           for row in rows {
-            let id : Int64 = row.get_name("id")
-            let name : String = row.get_name("name_key")
-            let title : String = row.get_name("title")
-            let fingerprint : String = row.get_name("fingerprint")
-            let last_used : String? = row.get_name("last_used_at")
-            let revoked : String? = row.get_name("revoked_at")
+            let id : Int64 = row.id
+            let name : String = row.name_key
+            let title : String = row.title
+            let fingerprint : String = row.fingerprint
+            let last_used : String? = row.last_used_at
+            let revoked : String? = row.revoked_at
             println(
               "\{id}\t\{name}\t\{title}\t\{fingerprint}\t\{last_used.unwrap_or("-")}\t\{revoked.unwrap_or("-")}",
             )
@@ -347,10 +339,7 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
       "ssh-key-revoke" => {
         let id = cli_key_id(options)
         let changed = pool.with_client(client => {
-          client.execute(
-            "UPDATE ssh_key SET revoked_at = datetime('now') WHERE id = ? AND revoked_at IS NULL",
-            params=[id],
-          )
+          @queries.admin_revoke_key(client, id)
         })
         guard changed == 1 else {
           raise @domain.NotFound(message="active SSH key not found")
