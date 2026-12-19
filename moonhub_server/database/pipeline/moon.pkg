@@ -1,6 +1,5 @@
 import {
   "moonbitlang/core/json",
-  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/repository/model" @release_model,
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_shared_types/ids",

@@ -16,7 +16,7 @@ pub async fn expire_runtime(@database.DbClient, Int64) -> Unit
 
 pub async fn grant_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
 
-pub async fn grant_execution(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, Int64) -> String
+pub async fn grant_execution(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, Int64) -> String?
 
 pub async fn insert_grant(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, Int64) -> Unit
 

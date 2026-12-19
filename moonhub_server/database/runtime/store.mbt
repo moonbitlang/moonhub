@@ -193,15 +193,13 @@ pub async fn get_run(
   client : @database.DbClient,
   repository_id : @domain.RepositoryId,
   number : RunNumber,
-) -> Run {
+) -> Run? {
   let row = client.query_opt(
     "SELECT * FROM pipeline_current_run WHERE repository_id = ? AND number = ?",
     params=[repository_id, number],
   )
-  guard row is Some(row) else {
-    raise @domain.NotFound(message="pipeline run not found")
-  }
-  Run::from_row(row)
+  guard row is Some(row) else { return None }
+  Some(Run::from_row(row))
 }
 
 ///|

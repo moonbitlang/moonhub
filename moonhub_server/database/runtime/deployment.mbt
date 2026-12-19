@@ -7,56 +7,82 @@ pub struct DeploymentSnapshot {
 }
 
 ///|
-pub async fn snapshot_deployments(
+pub struct EncodedDeploymentSnapshot {
+  priv data : String
+}
+
+///|
+pub fn EncodedDeploymentSnapshot::byte_length(
+  self : EncodedDeploymentSnapshot,
+) -> Int32 {
+  @utf8.encode(self.data).length()
+}
+
+///|
+pub fn DeploymentSnapshot::variable_bytes(self : DeploymentSnapshot) -> Int32 {
+  @utf8.encode(ToJson::to_json(self.variables).stringify()).length()
+}
+
+///|
+pub fn encode_deployment_snapshot(
+  environments : Array[DeploymentSnapshot],
+) -> EncodedDeploymentSnapshot {
+  let snapshots : Map[String, DeploymentSnapshot] = Map([])
+  for environment in environments {
+    snapshots[environment.name.to_lower()] = environment
+  }
+  { data: ToJson::to_json(snapshots).stringify(), }
+}
+
+///|
+pub async fn historical_deployment_snapshot(
+  tx : @database.DbTransaction,
+  source : RunId,
+) -> EncodedDeploymentSnapshot? {
+  tx
+  .query_opt(
+    "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=?",
+    params=[source],
+  )
+  .map(row => EncodedDeploymentSnapshot::{ data: row.get_name("data_json"), })
+}
+
+///|
+pub async fn deployment_environments(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
-  run_id : RunId,
-  rerun_source : RunId?,
-) -> Unit {
-  let snapshots : Map[String, DeploymentSnapshot] = Map([])
-  let data = if rerun_source is Some(rerun_source) {
-    tx
-    .query_opt(
-      "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=?",
-      params=[rerun_source],
-    )
-    .map(row => (row.get_name("data_json") : String))
-    .unwrap_or("{}")
-  } else {
+) -> Array[DeploymentSnapshot] {
+  let environments = []
+  for
+    row in tx.query_all(
+      "SELECT id,name FROM repository_deployment_environment WHERE repository_id=? ORDER BY id",
+      params=[repository_id],
+    ) {
+    let id : Int64 = row.get_name("id")
+    let name : String = row.get_name("name")
+    let variables : Map[String, String] = Map([])
     for
-      row in tx.query_all(
-        "SELECT id,name FROM repository_deployment_environment WHERE repository_id=? ORDER BY id",
-        params=[repository_id],
+      value in tx.query_all(
+        "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
+        params=[id],
       ) {
-      let id : Int64 = row.get_name("id")
-      let name : String = row.get_name("name")
-      let variables : Map[String, String] = Map([])
-      for
-        value in tx.query_all(
-          "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
-          params=[id],
-        ) {
-        variables[value.get_name("name")] = value.get_name("value")
-      }
-      guard @utf8.encode(ToJson::to_json(variables).stringify()).length() <=
-        262144 else {
-        raise @domain.BadRequest(
-          message="Environment variable snapshot exceeds 256 KiB.",
-        )
-      }
-      snapshots[name.to_lower()] = { id, name, variables, }
+      variables[value.get_name("name")] = value.get_name("value")
     }
-    ToJson::to_json(snapshots).stringify()
+    environments.push(DeploymentSnapshot::{ id, name, variables, })
   }
-  guard @utf8.encode(data).length() <= 1048576 else {
-    raise @domain.BadRequest(
-      message="Deployment configuration snapshot exceeds 1 MiB.",
-    )
-  }
+  environments
+}
+
+///|
+pub async fn insert_deployment_snapshot(
+  tx : @database.DbTransaction,
+  run_id : RunId,
+  snapshot : EncodedDeploymentSnapshot,
+) -> Unit {
   ignore(
     tx.execute(
       "INSERT INTO pipeline_run_deployment_snapshot(run_id,data_json) VALUES(?,?)",
-      params=[run_id, data],
+      params=[run_id, snapshot.data],
     ),
   )
 }

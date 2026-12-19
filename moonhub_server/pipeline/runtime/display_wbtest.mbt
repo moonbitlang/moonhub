@@ -37,7 +37,7 @@ async test "display loader uses four data queries for one and 256 jobs" {
             run.repository_id,
             run.number,
             calls~,
-          )
+          ).unwrap()
         })
       })
       assert_eq(calls.val, 4)

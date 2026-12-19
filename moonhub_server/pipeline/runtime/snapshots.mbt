@@ -323,7 +323,7 @@ pub async fn insert_run_snapshot(
   if request is Rerun({ selection: AllJobsOnSavedRunner, previous, .. }) {
     @queries.copy_saved_environments(tx, run.id, previous.id)
   }
-  @queries.snapshot_deployments(tx, repository_id, run.id, request.source_run())
+  snapshot_deployments(tx, repository_id, run.id, request.source_run())
   if merge_check_id is Some(id) {
     @check_db.queue_merge_check(tx, number, actor_id, id)
   }
@@ -335,4 +335,35 @@ pub async fn insert_run_snapshot(
   schedule_run(tx, run, now)
   advance_run_and_successors(tx, run.id, now)
   @queries.current_run(tx, run.id)
+}
+
+///|
+async fn snapshot_deployments(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  run_id : RunId,
+  rerun_source : RunId?,
+) -> Unit {
+  let snapshot = if rerun_source is Some(source) {
+    match @queries.historical_deployment_snapshot(tx, source) {
+      Some(previous) => previous
+      None => @queries.encode_deployment_snapshot([])
+    }
+  } else {
+    let environments = @queries.deployment_environments(tx, repository_id)
+    for environment in environments {
+      guard environment.variable_bytes() <= 262144 else {
+        raise @domain.BadRequest(
+          message="Environment variable snapshot exceeds 256 KiB.",
+        )
+      }
+    }
+    @queries.encode_deployment_snapshot(environments)
+  }
+  guard snapshot.byte_length() <= 1048576 else {
+    raise @domain.BadRequest(
+      message="Deployment configuration snapshot exceeds 1 MiB.",
+    )
+  }
+  @queries.insert_deployment_snapshot(tx, run_id, snapshot)
 }

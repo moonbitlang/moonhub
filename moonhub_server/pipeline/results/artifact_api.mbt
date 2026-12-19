@@ -26,7 +26,9 @@ pub async fn Service::list_run_artifacts(
     raise @domain.BadRequest(message="invalid artifact query")
   }
   self.pool.with_client(c => {
-    let run_id = @queries.latest_run(c, scope.id, public_run)
+    guard @queries.latest_run(c, scope.id, public_run) is Some(run_id) else {
+      raise @domain.NotFound(message="workflow run not found")
+    }
     let now = (self.clock)()
     @queries.list_run_artifacts(c, run_id, now, name, page, per_page)
   })
@@ -45,7 +47,10 @@ pub async fn Service::artifact_api_download(
   self.pool.with_client(c => {
     c.with_transaction(tx => {
       let now = (self.clock)()
-      @queries.prepare_api_download(tx, id, attempt.repository_id, now)
+      guard @queries.api_artifact_exists(tx, id, attempt.repository_id, now) else {
+        raise @domain.NotFound(message="artifact not found")
+      }
+      @queries.delete_expired_api_downloads(tx, now)
       let digest = @identity.hash_token(token)
       let count : Int64 = @queries.api_download_count(tx, attempt.id)
       guard count < 4096L else {
@@ -85,14 +90,17 @@ pub async fn Service::artifact_api_blob(
   guard capability.length() == 64 else {
     raise @domain.Unauthorized(message="invalid artifact download grant")
   }
-  let (digest, run_id) = self.pool.with_client(c => {
-    @queries.api_download_grant(
-      c,
-      @identity.hash_token(capability),
-      id,
-      (self.clock)(),
-    )
-  })
+  guard self.pool.with_client(c => {
+      @queries.api_download_grant(
+        c,
+        @identity.hash_token(capability),
+        id,
+        (self.clock)(),
+      )
+    })
+    is Some((digest, run_id)) else {
+    raise @domain.Unauthorized(message="expired artifact download grant")
+  }
   let (actor, _) = coordinator.job_api_access_hash(digest, repo, ActionsRead)
   self.user_artifact(root, actor, repo, run_id, id)
 }

@@ -13,14 +13,12 @@ pub async fn workflow_run_jobs(
   public_run_id : @ids.PublicRunId,
   page : Int32,
   per_page : Int32,
-) -> (Int64, Array[WorkflowRunJob]) {
+) -> (Int64, Array[WorkflowRunJob])? {
   let run = tx.query_opt(
     "SELECT id,definition_json FROM pipeline_current_run WHERE repository_id=? AND COALESCE(public_run_id,id)=? ORDER BY run_attempt DESC LIMIT 1",
     params=[repository_id, public_run_id],
   )
-  guard run is Some(run) else {
-    raise @domain.NotFound(message="workflow run not found")
-  }
+  guard run is Some(run) else { return None }
   let id : @ids.RunId = run.get_name("id")
   let count : Int64 = tx
     .query_one("SELECT count(*) n FROM pipeline_job WHERE run_id=?", params=[id])
@@ -41,29 +39,31 @@ pub async fn workflow_run_jobs(
   for job in workflow.jobs {
     definitions[job.id] = job
   }
-  (
-    count,
-    rows.map(row => {
-      let key : String = row.get_name("job_key")
-      let definition = stored_job_definition(
-        definitions,
-        key,
-        row.get_name("definition_json"),
-      )
-      {
-        id: row.get_name("id"),
-        name: if definition.name.is_empty() {
-          key
-        } else {
-          definition.name
-        },
-        status: match (row.get_name("status") : String) {
-          "completed" => "completed"
-          "leased" | "running" => "in_progress"
-          _ => "queued"
-        },
-        conclusion: row.get_name("conclusion"),
-      }
-    }),
+  Some(
+    (
+      count,
+      rows.map(row => {
+        let key : String = row.get_name("job_key")
+        let definition = stored_job_definition(
+          definitions,
+          key,
+          row.get_name("definition_json"),
+        )
+        {
+          id: row.get_name("id"),
+          name: if definition.name.is_empty() {
+            key
+          } else {
+            definition.name
+          },
+          status: match (row.get_name("status") : String) {
+            "completed" => "completed"
+            "leased" | "running" => "in_progress"
+            _ => "queued"
+          },
+          conclusion: row.get_name("conclusion"),
+        }
+      }),
+    ),
   )
 }

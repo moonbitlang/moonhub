@@ -23,15 +23,13 @@ pub async fn latest_run(
   c : @database.DbClient,
   repo : @domain.RepositoryId,
   public_run : @ids.PublicRunId,
-) -> @ids.RunId {
+) -> @ids.RunId? {
   let run = c.query_opt(
     "SELECT id FROM pipeline_current_run WHERE repository_id=? AND COALESCE(public_run_id,id)=? ORDER BY run_attempt DESC LIMIT 1",
     params=[repo, public_run],
   )
-  guard run is Some(run) else {
-    raise @domain.NotFound(message="workflow run not found")
-  }
-  run.get_name("id")
+  guard run is Some(run) else { return None }
+  Some(run.get_name("id"))
 }
 
 ///|
@@ -69,19 +67,24 @@ pub async fn list_run_artifacts(
 }
 
 ///|
-pub async fn prepare_api_download(
+pub async fn api_artifact_exists(
   tx : @database.DbTransaction,
   id : Int64,
   repo : @domain.RepositoryId,
   now : Int64,
+) -> Bool {
+  tx.query_opt(
+    "SELECT a.id FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id WHERE a.id=? AND a.repository_id=? AND kind='artifact' AND state='ready' AND expires_ms>?",
+    params=[id, repo, now],
+  )
+  is Some(_)
+}
+
+///|
+pub async fn delete_expired_api_downloads(
+  tx : @database.DbTransaction,
+  now : Int64,
 ) -> Unit {
-  guard tx.query_opt(
-      "SELECT a.id FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id WHERE a.id=? AND a.repository_id=? AND kind='artifact' AND state='ready' AND expires_ms>?",
-      params=[id, repo, now],
-    )
-    is Some(_) else {
-    raise @domain.NotFound(message="artifact not found")
-  }
   ignore(
     tx.execute(
       "DELETE FROM pipeline_artifact_api_capability WHERE expires_ms<=?",
@@ -125,13 +128,13 @@ pub async fn api_download_grant(
   hash : String,
   id : Int64,
   now : Int64,
-) -> (String, @ids.RunId) {
+) -> (String, @ids.RunId)? {
   let row = c.query_opt(
     "SELECT c.api_hash,a.run_id FROM pipeline_artifact_api_capability c JOIN pipeline_artifact a ON a.id=c.artifact_id JOIN pipeline_current_run r ON r.id=a.run_id WHERE c.token_hash=? AND c.artifact_id=? AND c.expires_ms>?",
     params=[hash, id, now],
   )
-  guard row is Some(row) else {
-    raise @domain.Unauthorized(message="expired artifact download grant")
-  }
-  ((row.get_name("api_hash") : String), (row.get_name("run_id") : @ids.RunId))
+  guard row is Some(row) else { return None }
+  Some(
+    ((row.get_name("api_hash") : String), (row.get_name("run_id") : @ids.RunId)),
+  )
 }

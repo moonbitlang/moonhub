@@ -66,18 +66,16 @@ pub async fn insert_cache_scope(
 pub async fn cache_scopes(
   tx : @database.DbReadSnapshot,
   run_id : @ids.RunId,
-) -> Array[String] {
+) -> Array[String]? {
   let row = tx.query_opt("SELECT * FROM pipeline_cache_scope WHERE run_id=?", params=[
     run_id,
   ])
-  guard row is Some(row) else {
-    raise @domain.Forbidden(message="cache requires a captured run scope")
-  }
-  [
+  guard row is Some(row) else { return None }
+  Some([
     row.get_name("scope"),
     row.get_name("base_scope"),
     row.get_name("default_scope"),
-  ]
+  ])
 }
 
 ///|

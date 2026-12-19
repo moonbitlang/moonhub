@@ -257,7 +257,7 @@ pub struct WorkflowEvent {
   commit_sha : String?
   // private fields
 }
-pub fn WorkflowEvent::payload(Self) -> WorkflowPayload raise
+pub fn WorkflowEvent::payload(Self) -> WorkflowPayload? raise
 
 pub(all) enum WorkflowPayload {
   Completed(@database.CompletedEvent)

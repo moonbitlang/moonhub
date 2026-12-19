@@ -28,7 +28,9 @@ pub async fn live_attempt(
   execution : String,
   now : Int64,
 ) -> LiveAttempt {
-  let row = @queries.live_attempt(tx, attempt, execution, now)
+  guard @queries.live_attempt(tx, attempt, execution, now) is Some(row) else {
+    raise @domain.Unauthorized(message="artifact runtime is no longer live")
+  }
   {
     id: attempt,
     run_id: row.run_id,

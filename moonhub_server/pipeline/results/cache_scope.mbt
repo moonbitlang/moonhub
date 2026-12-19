@@ -55,7 +55,10 @@ async fn cache_scopes(
   tx : @database.DbReadSnapshot,
   access : ArtifactAccess,
 ) -> Array[String] {
-  nonempty_cache_scopes(@queries.cache_scopes(tx, access.run_id))
+  guard @queries.cache_scopes(tx, access.run_id) is Some(scopes) else {
+    raise @domain.Forbidden(message="cache requires a captured run scope")
+  }
+  nonempty_cache_scopes(scopes)
 }
 
 ///|

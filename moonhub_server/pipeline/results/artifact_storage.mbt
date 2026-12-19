@@ -20,14 +20,23 @@ async fn artifact_blob_access(
   guard sig.length() == 64 else {
     raise @domain.Unauthorized(message="invalid artifact capability")
   }
-  let row = @runtime_db.blob_grant(
-    tx,
-    id,
-    @identity.hash_token(sig),
-    operation,
-    now,
-    block,
-  )
+  let row = match
+    @runtime_db.blob_grant(
+      tx,
+      id,
+      @identity.hash_token(sig),
+      operation,
+      now,
+      block,
+    ) {
+    InvalidCapability =>
+      raise @domain.Unauthorized(
+        message="artifact capability expired or invalid",
+      )
+    ScopeMismatch =>
+      raise @domain.Forbidden(message="artifact capability scope mismatch")
+    Granted(row) => row
+  }
   guard operation == "read" || row.attempt_id == row.live_attempt_id else {
     raise @domain.Forbidden(message="artifact capability scope mismatch")
   }
@@ -425,13 +434,10 @@ pub async fn Service::user_artifact(
   let scope = @repository.repository_scope(self.pool, actor, repo)
   @repository.authorize_repository(self.pool, actor, repo, Read)
   self.pool.with_client(client => {
-    let row = @queries.user_artifact(
-      client,
-      id,
-      run_id,
-      scope.id,
-      (self.clock)(),
-    )
+    guard @queries.user_artifact(client, id, run_id, scope.id, (self.clock)())
+      is Some(row) else {
+      raise @domain.NotFound(message="artifact not found")
+    }
     {
       id,
       store: self.blob_store(root, row.storage_location),

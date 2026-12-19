@@ -87,11 +87,7 @@ pub async fn Service::cache_rpc(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let now = (self.clock)()
-      let access = @runtime_db.artifact_access(
-        tx.reader(),
-        @identity.hash_token(token),
-        now,
-      )
+      let access = require_artifact_access(tx.reader(), token, now)
       let scopes = cache_scopes(tx.reader(), access)
       @queries.expire_cache(tx, access.repository_id, now)
       match operation {

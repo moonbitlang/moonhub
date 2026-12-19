@@ -119,3 +119,16 @@ async fn artifact_capability(
   )
   access.origin + "/-/artifact-blobs/" + artifact_id.to_string() + "?sig=" + key
 }
+
+///|
+async fn require_artifact_access(
+  reader : @database.DbReadSnapshot,
+  token : String,
+  now : Int64,
+) -> ArtifactAccess {
+  guard @runtime_db.artifact_access(reader, @identity.hash_token(token), now)
+    is Some(access) else {
+    raise @domain.Unauthorized(message="invalid artifact runtime")
+  }
+  access
+}

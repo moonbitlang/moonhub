@@ -12,7 +12,7 @@ pub async fn artifact_access(
   tx : @database.DbReadSnapshot,
   hash : String,
   now : Int64,
-) -> ArtifactAccess {
+) -> ArtifactAccess? {
   let grant = tx.query_opt(
     (
       $|SELECT runtime.attempt_id, runtime.origin, live.run_id, live.repository_id
@@ -22,16 +22,14 @@ pub async fn artifact_access(
     ),
     params=[now, hash],
   )
-  guard grant is Some(grant) else {
-    raise @domain.Unauthorized(message="invalid artifact runtime")
-  }
-  {
+  guard grant is Some(grant) else { return None }
+  Some({
     runtime_hash: hash,
     attempt_id: grant.get_name("attempt_id"),
     run_id: grant.get_name("run_id"),
     repository_id: grant.get_name("repository_id"),
     origin: grant.get_name("origin"),
-  }
+  })
 }
 
 ///|
@@ -60,6 +58,13 @@ pub struct BlobGrant {
 }
 
 ///|
+pub(all) enum BlobGrantLookup {
+  InvalidCapability
+  ScopeMismatch
+  Granted(BlobGrant)
+}
+
+///|
 pub async fn blob_grant(
   tx : @database.DbReadSnapshot,
   id : Int64,
@@ -67,7 +72,7 @@ pub async fn blob_grant(
   operation : String,
   now : Int64,
   block : String,
-) -> BlobGrant {
+) -> BlobGrantLookup {
   let row = tx.query_opt(
     (
       $|SELECT art.*, live.id AS live_attempt_id, live.run_id AS live_run_id,
@@ -89,13 +94,9 @@ pub async fn blob_grant(
     ),
     params=[now, hash, id, operation, block],
   )
-  guard row is Some(row) else {
-    raise @domain.Unauthorized(message="artifact capability expired or invalid")
-  }
-  guard (row.get_name("id") : Int64?) is Some(_) else {
-    raise @domain.Forbidden(message="artifact capability scope mismatch")
-  }
-  {
+  guard row is Some(row) else { return InvalidCapability }
+  guard (row.get_name("id") : Int64?) is Some(_) else { return ScopeMismatch }
+  Granted({
     id: row.get_name("id"),
     kind: row.get_name("kind"),
     repository_id: row.get_name("repository_id"),
@@ -117,5 +118,5 @@ pub async fn blob_grant(
     size: row.get_name("size"),
     digest: row.get_name("digest"),
     block_order: row.get_name("block_order"),
-  }
+  })
 }

@@ -128,7 +128,10 @@ pub async fn run_next_workflow_event(
       ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", pin, sha]))
       pool.with_client(c => ignore(@queries.pin_event(c, sha, id)))
       let event_id = @runtime.WorkflowEventId::new(id)
-      let run_trigger : @runtime.RunTrigger = match row.payload() {
+      guard row.payload() is Some(payload) else {
+        raise @domain.BadRequest(message="unknown workflow event")
+      }
+      let run_trigger : @runtime.RunTrigger = match payload {
         Completed(value) => WorkflowCompleted(event_id, value)
         Pull(value) => PullRequest(event_id, value)
         Dispatch(value) => RepositoryDispatch(event_id, value)

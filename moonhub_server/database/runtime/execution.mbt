@@ -117,15 +117,13 @@ pub async fn authenticated_attempt(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
   hash : String,
-) -> Attempt {
+) -> Attempt? {
   let row = tx.query_opt(
     "\{attempt_select} WHERE a.id = ? AND a.token_hash = ?",
     params=[id, hash],
   )
-  guard row is Some(row) else {
-    raise @domain.Unauthorized(message="invalid runner credentials")
-  }
-  {
+  guard row is Some(row) else { return None }
+  Some({
     id: row.get_name("id"),
     job_id: row.get_name("job_id"),
     run_id: row.get_name("run_id"),
@@ -148,7 +146,7 @@ pub async fn authenticated_attempt(
     environment: (row.get_name("environment_json") : String?).map(text => {
       @json.from_json(@json.parse(text))
     }),
-  }
+  })
 }
 
 ///|
@@ -156,14 +154,12 @@ pub async fn authenticate_attempt(
   client : @database.DbClient,
   id : @ids.AttemptId,
   hash : String,
-) -> Unit {
-  guard client.query_opt(
-      "SELECT a.id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id JOIN pipeline_current_run r ON r.id=j.run_id WHERE a.id = ? AND a.token_hash = ?",
-      params=[id, hash],
-    )
-    is Some(_) else {
-    raise @domain.Unauthorized(message="invalid runner credentials")
-  }
+) -> Bool {
+  client.query_opt(
+    "SELECT a.id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id JOIN pipeline_current_run r ON r.id=j.run_id WHERE a.id = ? AND a.token_hash = ?",
+    params=[id, hash],
+  )
+  is Some(_)
 }
 
 ///|

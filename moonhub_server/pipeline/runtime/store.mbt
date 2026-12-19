@@ -43,7 +43,11 @@ pub async fn get_run(
   number : @ids.RunNumber,
 ) -> Run {
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(client => @queries.get_run(client, scope.id, number))
+  guard pool.with_client(client => @queries.get_run(client, scope.id, number))
+    is Some(run) else {
+    raise @domain.NotFound(message="pipeline run not found")
+  }
+  run
 }
 
 ///|

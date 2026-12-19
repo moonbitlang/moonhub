@@ -48,7 +48,11 @@ async fn attempt_row(
   token : String,
 ) -> @queries.Attempt {
   check_token(token)
-  @queries.authenticated_attempt(tx, id, @identity.hash_token(token))
+  guard @queries.authenticated_attempt(tx, id, @identity.hash_token(token))
+    is Some(record) else {
+    raise @domain.Unauthorized(message="invalid runner credentials")
+  }
+  record
 }
 
 ///|
@@ -59,7 +63,9 @@ pub async fn Coordinator::authenticate_attempt(
 ) -> Unit {
   check_token(token)
   self.pool.with_client(client => {
-    @queries.authenticate_attempt(client, id, @identity.hash_token(token))
+    guard @queries.authenticate_attempt(client, id, @identity.hash_token(token)) else {
+      raise @domain.Unauthorized(message="invalid runner credentials")
+    }
   })
 }
 

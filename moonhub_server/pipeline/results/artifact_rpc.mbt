@@ -123,11 +123,7 @@ pub async fn Service::artifact_rpc(
   self.pool.with_client(client => {
     client.with_transaction(tx => {
       let now = (self.clock)()
-      let access = @runtime_db.artifact_access(
-        tx.reader(),
-        @identity.hash_token(token),
-        now,
-      )
+      let access = require_artifact_access(tx.reader(), token, now)
       let scope : ArtifactScope = decode_rpc(payload)
       guard scope.workflow_run_backend_id == access.run_id.to_string() else {
         raise @domain.Forbidden(message="artifact run scope mismatch")

@@ -119,7 +119,9 @@ async fn Service::oidc_claims(
     client.with_transaction(tx => {
       let now = (self.clock)()
       let hash = @identity.hash_token(token)
-      let execution = @queries.grant_execution(tx, id, hash, now)
+      guard @queries.grant_execution(tx, id, hash, now) is Some(execution) else {
+        raise @domain.Unauthorized(message="invalid OIDC request credential")
+      }
       let row = oidc_live(tx, id, execution, now)
       let count : Int64 = @queries.request_count(tx, id)
       guard !consume || count < 256L else {

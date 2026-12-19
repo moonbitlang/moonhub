@@ -12,9 +12,11 @@ pub async fn active_cache_count(@database.DbTransaction, @ids.Id[@ids.Repository
 
 pub async fn active_capability_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Int64
 
+pub async fn api_artifact_exists(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Bool
+
 pub async fn api_download_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
 
-pub async fn api_download_grant(@database.DbClient, String, Int64, Int64) -> (String, @ids.Id[@ids.RunTag])
+pub async fn api_download_grant(@database.DbClient, String, Int64, Int64) -> (String, @ids.Id[@ids.RunTag])?
 
 pub async fn artifact_count(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64
 
@@ -28,7 +30,7 @@ pub async fn cache_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -
 
 pub async fn cache_reservation(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String) -> Reservation?
 
-pub async fn cache_scopes(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> Array[String]
+pub async fn cache_scopes(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> Array[String]?
 
 pub async fn cache_victims(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Array[(Int64, Int64)]
 
@@ -41,6 +43,8 @@ pub async fn default_branch(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]
 pub async fn defer_blob_cleanup(@database.DbTransaction, String, String, String, Int64) -> Unit
 
 pub async fn delete_artifact(@database.DbTransaction, Int64) -> Unit
+
+pub async fn delete_expired_api_downloads(@database.DbTransaction, Int64) -> Unit
 
 pub async fn due_blob_cleanup(@database.DbClient, Int64) -> Array[(String, String, String)]
 
@@ -82,7 +86,7 @@ pub async fn insert_cache_artifact(@database.DbTransaction, @ids.Id[@ids.Reposit
 
 pub async fn insert_cache_scope(@database.DbTransaction, @ids.Id[@ids.RunTag], String, String, String) -> Unit
 
-pub async fn latest_run(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> @ids.Id[@ids.RunTag]
+pub async fn latest_run(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> @ids.Id[@ids.RunTag]?
 
 pub async fn list_ready(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64) -> Array[ArtifactRecord]
 
@@ -100,8 +104,6 @@ pub async fn parse_expiry(@database.DbTransaction, String) -> Int64?
 
 pub async fn pending_cache_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
 
-pub async fn prepare_api_download(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Unit
-
 pub async fn release_blob(@database.DbTransaction, String, String) -> Unit
 
 pub async fn remaining_grants(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Int32
@@ -118,7 +120,7 @@ pub async fn staged_blocks(@database.DbTransaction, Int64) -> Map[String, Block]
 
 pub async fn touch_cache(@database.DbTransaction, Int64, Int64) -> Unit
 
-pub async fn user_artifact(@database.DbClient, Int64, @ids.Id[@ids.RunTag], @ids.Id[@ids.RepositoryTag], Int64) -> StoredArtifact
+pub async fn user_artifact(@database.DbClient, Int64, @ids.Id[@ids.RunTag], @ids.Id[@ids.RepositoryTag], Int64) -> StoredArtifact?
 
 // Errors
 

@@ -205,19 +205,17 @@ pub async fn user_artifact(
   run_id : @ids.RunId,
   repo : @domain.RepositoryId,
   now : Int64,
-) -> StoredArtifact {
+) -> StoredArtifact? {
   let row = client.query_opt(
     "SELECT a.*, COALESCE(l.location,'legacy-fs') AS storage_location FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id LEFT JOIN pipeline_artifact_location l ON l.artifact_id=a.id WHERE a.id=? AND a.run_id=? AND a.repository_id=? AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>?",
     params=[id, run_id, repo, now],
   )
-  guard row is Some(row) else {
-    raise @domain.NotFound(message="artifact not found")
-  }
-  {
+  guard row is Some(row) else { return None }
+  Some({
     storage_location: row.get_name("storage_location"),
     storage_key: row.get_name("storage_key"),
     generation: row.get_name("generation"),
     size: row.get_name("size"),
     digest: row.get_name("digest"),
-  }
+  })
 }

@@ -33,15 +33,13 @@ pub async fn grant_execution(
   id : @ids.AttemptId,
   hash : String,
   now : Int64,
-) -> String {
+) -> String? {
   let grant = tx.query_opt(
     "SELECT * FROM pipeline_oidc_runtime WHERE token_hash=? AND attempt_id=? AND expires_ms>?",
     params=[hash, id, now],
   )
-  guard grant is Some(grant) else {
-    raise @domain.Unauthorized(message="invalid OIDC request credential")
-  }
-  grant.get_name("execution_id")
+  guard grant is Some(grant) else { return None }
+  Some(grant.get_name("execution_id"))
 }
 
 ///|

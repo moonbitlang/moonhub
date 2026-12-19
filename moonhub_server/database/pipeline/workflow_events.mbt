@@ -163,12 +163,12 @@ pub(all) enum WorkflowPayload {
 }
 
 ///|
-pub fn WorkflowEvent::payload(self : WorkflowEvent) -> WorkflowPayload raise {
+pub fn WorkflowEvent::payload(self : WorkflowEvent) -> WorkflowPayload? raise {
   let payload = @json.parse(self.payload_json)
   match self.event_name {
-    "workflow_run" => Completed(@json.from_json(payload))
-    "pull_request" => Pull(@json.from_json(payload))
-    "repository_dispatch" => Dispatch(@json.from_json(payload))
-    _ => raise @domain.BadRequest(message="unknown workflow event")
+    "workflow_run" => Some(Completed(@json.from_json(payload)))
+    "pull_request" => Some(Pull(@json.from_json(payload)))
+    "repository_dispatch" => Some(Dispatch(@json.from_json(payload)))
+    _ => None
   }
 }

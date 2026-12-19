@@ -39,7 +39,7 @@ pub async fn load_display_rows(
   repository_id : @domain.RepositoryId,
   number : RunNumber,
   calls? : Ref[Int32],
-) -> (DisplayRun, Array[DisplayJob], Array[DisplayStep], Array[DisplayEdge]) {
+) -> (DisplayRun, Array[DisplayJob], Array[DisplayStep], Array[DisplayEdge])? {
   let query = async fn(sql : String, params : Array[&@database.DbParam]) {
     if calls is Some(counter) {
       counter.val += 1
@@ -50,9 +50,7 @@ pub async fn load_display_rows(
     "SELECT r.*,u.name_key AS actor_name,(SELECT MIN(a.started_at_ms) FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id WHERE j.run_id=r.id) AS started_at_ms FROM pipeline_current_run r JOIN \"user\" u ON u.id=r.requested_by_user_id WHERE r.repository_id=? AND r.number=?",
     [repository_id, number],
   )
-  guard runs.length() == 1 else {
-    raise @domain.NotFound(message="pipeline run not found")
-  }
+  guard runs.length() == 1 else { return None }
   let run = runs[0]
   let run_id : RunId = run.get_name("id")
   let jobs = query(
@@ -67,36 +65,38 @@ pub async fn load_display_rows(
     "SELECT n.job_key,j.id AS needs_id FROM pipeline_job_need n JOIN pipeline_job j ON j.run_id=n.run_id AND j.job_key=n.needs_job_key WHERE n.run_id=? ORDER BY j.ordinal",
     [run_id],
   )
-  (
-    {
-      run: Run::from_row(run),
-      actor_name: run.get_name("actor_name"),
-      started_at_ms: run.get_name("started_at_ms"),
-      finished_at_ms: run.get_name("finished_at_ms"),
-    },
-    jobs.map(row => DisplayJob::{
-      id: row.get_name("id"),
-      job_key: row.get_name("job_key"),
-      job_status: JobState::parse(row.get_name("job_status")),
-      attempt_id: row.get_name("attempt_id"),
-      started_at_ms: row.get_name("started_at_ms"),
-      finished_at_ms: row.get_name("finished_at_ms"),
-      definition: (row.get_name("job_definition_json") : String?).map(text => {
-        @json.from_json(@json.parse(text))
+  Some(
+    (
+      {
+        run: Run::from_row(run),
+        actor_name: run.get_name("actor_name"),
+        started_at_ms: run.get_name("started_at_ms"),
+        finished_at_ms: run.get_name("finished_at_ms"),
+      },
+      jobs.map(row => DisplayJob::{
+        id: row.get_name("id"),
+        job_key: row.get_name("job_key"),
+        job_status: JobState::parse(row.get_name("job_status")),
+        attempt_id: row.get_name("attempt_id"),
+        started_at_ms: row.get_name("started_at_ms"),
+        finished_at_ms: row.get_name("finished_at_ms"),
+        definition: (row.get_name("job_definition_json") : String?).map(text => {
+          @json.from_json(@json.parse(text))
+        }),
       }),
-    }),
-    steps.map(row => DisplayStep::{
-      attempt_id: row.get_name("attempt_id"),
-      step_id: row.get_name("step_id"),
-      state: row.get_name("state"),
-      exit_code: row.get_name("exit_code"),
-      started_at_ms: row.get_name("started_at_ms"),
-      finished_at_ms: row.get_name("finished_at_ms"),
-    }),
-    needs.map(row => DisplayEdge::{
-      job_key: row.get_name("job_key"),
-      needs_id: row.get_name("needs_id"),
-    }),
+      steps.map(row => DisplayStep::{
+        attempt_id: row.get_name("attempt_id"),
+        step_id: row.get_name("step_id"),
+        state: row.get_name("state"),
+        exit_code: row.get_name("exit_code"),
+        started_at_ms: row.get_name("started_at_ms"),
+        finished_at_ms: row.get_name("finished_at_ms"),
+      }),
+      needs.map(row => DisplayEdge::{
+        job_key: row.get_name("job_key"),
+        needs_id: row.get_name("needs_id"),
+      }),
+    ),
   )
 }
 

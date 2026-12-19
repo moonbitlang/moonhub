@@ -1,7 +1,6 @@
 import {
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_shared_types/ids",
 }
 

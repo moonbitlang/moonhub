@@ -50,7 +50,11 @@ pub async fn Coordinator::read_display(
   let scope = @repository.repository_scope(self.pool, actor, repo)
   let (row, rows, records, edges) = self.pool.with_client(client => {
     client.with_read_snapshot(snapshot => {
-      @queries.load_display_rows(snapshot, scope.id, number)
+      guard @queries.load_display_rows(snapshot, scope.id, number)
+        is Some(record) else {
+        raise @domain.NotFound(message="pipeline run not found")
+      }
+      record
     })
   })
   let run = row.run
