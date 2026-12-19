@@ -8,6 +8,12 @@ async test "draft assets publish immutable versions preserve bytes and reclaim d
     let service = Service::new(pool, root, clock=() => now.val)
     let sha = @gitops.branch_sha(repo.git_dir(root), "master")
     let release = service.create(access, "v1.0.0", sha, "Release", "notes")
+    try service.latest(access) catch {
+      @domain.NotFound(message~) => assert_eq(message, "no published release")
+      err => raise err
+    } noraise {
+      _ => fail("expected no published release")
+    }
     assert_true(release.draft)
     let sent = Ref(false)
     let asset = service.upload(
@@ -81,6 +87,13 @@ async test "draft assets publish immutable versions preserve bytes and reclaim d
     service.cleanup()
     now.val += 600001L
     service.cleanup()
+    try service.download(access, disposable.id, (_, _, _) => ()) catch {
+      @domain.NotFound(message~) =>
+        assert_eq(message, "release asset not found")
+      err => raise err
+    } noraise {
+      _ => fail("expected release asset not found")
+    }
     assert_true(service.get(access, temporary.id).assets.is_empty())
     assert_true(
       pool.with_client(c => {

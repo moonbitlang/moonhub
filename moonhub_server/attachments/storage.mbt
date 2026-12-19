@@ -142,7 +142,11 @@ pub async fn read(
     raise @domain.NotFound(message="attachment not found")
   }
   let (filename, media_type) : (String, String) = pool.with_client(client => {
-    @queries.download_metadata(client, id, scope.id, actor.id)
+    guard @queries.download_metadata(client, id, scope.id, actor.id)
+      is Some(result) else {
+      raise @domain.NotFound(message="attachment not found")
+    }
+    result
   })
   let bytes = @fs.read_file(storage_path(root, id)).binary() catch {
     _ => raise @domain.NotFound(message="attachment not found")

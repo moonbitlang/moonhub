@@ -8,9 +8,9 @@ import {
 }
 
 // Values
-pub async fn active_key_user(@database.DbClient, Int64) -> @moonhub_domain.CurrentUser
+pub async fn active_key_user(@database.DbClient, Int64) -> @moonhub_domain.CurrentUser?
 
-pub async fn active_user_key(@database.DbClient, @ids.Id[@ids.UserTag], Int64) -> UserSshKey
+pub async fn active_user_key(@database.DbClient, @ids.Id[@ids.UserTag], Int64) -> UserSshKey?
 
 pub async fn admin_revoke_key(@database.DbClient, Int64) -> Int32
 
@@ -18,13 +18,13 @@ pub async fn authorized_deploy_key(@database.DbClient, String) -> (Int64, String
 
 pub async fn authorized_user_key(@database.DbClient, String) -> (Int64, String)?
 
-pub async fn deploy_key_access(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Bool
+pub async fn deploy_key_access(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Bool?
 
-pub async fn deploy_key_binding(@database.DbClient, Int64) -> DeployBinding
+pub async fn deploy_key_binding(@database.DbClient, Int64) -> DeployBinding?
 
 pub async fn insert_deploy_key(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, Bool, @ids.Id[@ids.UserTag]) -> Int64
 
-pub async fn insert_user_key(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String) -> Int64
+pub async fn insert_user_key(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String) -> Int64?
 
 pub async fn key_exists(@database.DbTransaction, String, String) -> Bool
 

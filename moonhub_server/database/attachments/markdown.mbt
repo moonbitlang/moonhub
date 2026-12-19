@@ -33,10 +33,10 @@ pub async fn reference_repository(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
   target : ReferenceTarget,
-) -> @domain.RepoId {
+) -> @domain.RepoId? {
   let (_, owner_id, owner_scope) = reference_owner(target)
   guard tx.query_opt(owner_scope, params=[owner_id, repository_id]) is Some(_) else {
-    raise @domain.NotFound(message="attachment owner not found")
+    return None
   }
   let repo_row = tx.query_one(
     "SELECT t.name_key AS owner, r.name AS name FROM repository r JOIN team t ON t.id = r.team_id WHERE r.id = ?",
@@ -46,7 +46,7 @@ pub async fn reference_repository(
     owner: repo_row.get_name("owner"),
     name: repo_row.get_name("name"),
   }
-  repo
+  Some(repo)
 }
 
 ///|
@@ -55,15 +55,15 @@ pub async fn available_media_type(
   id : String,
   repository_id : @domain.RepositoryId,
   uploader_id : @domain.UserId,
-) -> String {
+) -> String? {
   guard tx.query_opt(
       "SELECT media_type FROM attachment a WHERE a.id = ? AND a.repository_id = ? AND a.ready = 1 AND (a.uploader_id = ? OR EXISTS (SELECT 1 FROM attachment_reference ar WHERE ar.attachment_id = a.id))",
       params=[id, repository_id, uploader_id],
     )
     is Some(row) else {
-    raise @domain.BadRequest(message="attachment is unavailable")
+    return None
   }
-  row.get_name("media_type")
+  Some(row.get_name("media_type"))
 }
 
 ///|

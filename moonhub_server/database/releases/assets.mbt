@@ -109,15 +109,13 @@ pub async fn find_asset(
   repo : @domain.RepositoryId,
   id : Int64,
   drafts : Bool,
-) -> Asset {
+) -> Asset? {
   let row = c.query_opt(
     "SELECT a.* FROM release_asset a JOIN repository_release r ON r.id=a.release_id WHERE a.id=? AND a.state='ready' AND r.repository_id=? AND r.deleted=0 AND (r.draft=0 OR ?=1)",
     params=[id, repo, drafts],
   )
-  guard row is Some(row) else {
-    raise @domain.NotFound(message="release asset not found")
-  }
-  asset(row)
+  guard row is Some(row) else { return None }
+  Some(asset(row))
 }
 
 ///|

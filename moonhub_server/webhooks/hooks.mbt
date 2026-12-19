@@ -9,12 +9,17 @@ priv struct PingEvent {
 }
 
 ///|
-pub using @queries {
-  type Hook,
-  type Delivery,
-  type Event,
-  event_kinds,
-  parse_events,
+pub using @queries {type Hook, type Delivery, type Event, event_kinds}
+
+///|
+pub fn parse_events(names : Array[String]) -> Array[Event] raise {
+  guard names.length() <= event_kinds.length() &&
+    @queries.parse_events(names) is Some(events) else {
+    raise @domain.BadRequest(
+      message="select at least one supported webhook event",
+    )
+  }
+  events
 }
 
 ///|
@@ -192,7 +197,11 @@ pub async fn delivery_detail(
   id : Int64,
 ) -> @v1.DeliveryDetail {
   ignore(get_hook(pool, actor, repo, hook_id))
-  pool.with_client(client => @queries.delivery_detail(client, hook_id, id))
+  guard pool.with_client(client => @queries.delivery_detail(client, hook_id, id))
+    is Some(result) else {
+    raise @domain.NotFound(message="delivery not found")
+  }
+  result
 }
 
 ///|

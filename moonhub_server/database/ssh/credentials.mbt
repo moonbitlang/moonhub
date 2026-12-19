@@ -10,7 +10,7 @@ pub struct DeployBinding {
 pub async fn deploy_key_binding(
   client : @database.DbClient,
   key_id : Int64,
-) -> DeployBinding {
+) -> DeployBinding? {
   let row = client.query_opt(
     (
       #|SELECT r.id, r.team_id, t.name_key AS owner, r.name, k.write_access
@@ -20,13 +20,11 @@ pub async fn deploy_key_binding(
     ),
     params=[key_id],
   )
-  guard row is Some(row) else {
-    raise @domain.Unauthorized(message="SSH key is not authorized")
-  }
-  {
+  guard row is Some(row) else { return None }
+  Some({
     id: row.get_name("id"),
     team_id: row.get_name("team_id"),
     repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
     write_access: row.get_name("write_access"),
-  }
+  })
 }

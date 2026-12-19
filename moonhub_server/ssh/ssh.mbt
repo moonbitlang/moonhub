@@ -90,13 +90,19 @@ pub async fn add_ssh_key(
   pool.with_client(client => {
     client.with_transaction(tx => {
       require_unused_public_key(tx, key)
-      @queries.insert_user_key(
-        tx,
-        user.id,
-        title,
-        key.public_key,
-        key.fingerprint,
-      )
+      guard @queries.insert_user_key(
+          tx,
+          user.id,
+          title,
+          key.public_key,
+          key.fingerprint,
+        )
+        is Some(result) else {
+        raise @domain.BadRequest(
+          message="this public key is already registered (possibly revoked)",
+        )
+      }
+      result
     })
   })
 }
@@ -106,7 +112,11 @@ async fn ssh_key_user(
   pool : @database.Database,
   key_id : Int64,
 ) -> @domain.CurrentUser {
-  pool.with_client(client => @queries.active_key_user(client, key_id))
+  guard pool.with_client(client => @queries.active_key_user(client, key_id))
+    is Some(result) else {
+    raise @domain.Unauthorized(message="SSH key is not authorized")
+  }
+  result
 }
 
 ///|

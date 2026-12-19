@@ -117,16 +117,14 @@ pub async fn find_release(
   repo : @domain.RepositoryId,
   id : Int64,
   drafts : Bool,
-) -> Release {
+) -> Release? {
   let row = c.query_opt(
     release_select +
     " WHERE r.repository_id=? AND r.id=? AND r.deleted=0 AND (r.draft=0 OR ?=1)",
     params=[repo, id, drafts],
   )
-  guard row is Some(row) else {
-    raise @domain.NotFound(message="release not found")
-  }
-  decode_release(c, row)
+  guard row is Some(row) else { return None }
+  Some(decode_release(c, row))
 }
 
 ///|
@@ -134,30 +132,26 @@ pub async fn id_by_tag(
   c : @database.DbClient,
   repo : @domain.RepositoryId,
   tag : String,
-) -> Int64 {
+) -> Int64? {
   let r = c.query_opt(
     "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND deleted=0",
     params=[repo, tag],
   )
-  guard r is Some(r) else {
-    raise @domain.NotFound(message="release not found")
-  }
-  (r.get_name("id") : Int64)
+  guard r is Some(r) else { return None }
+  Some((r.get_name("id") : Int64))
 }
 
 ///|
 pub async fn latest_id(
   c : @database.DbClient,
   repo : @domain.RepositoryId,
-) -> Int64 {
+) -> Int64? {
   let row = c.query_opt(
     "SELECT r.id FROM repository_release r LEFT JOIN repository_release_latest l ON l.release_id=r.id AND l.repository_id=r.repository_id WHERE r.repository_id=? AND r.deleted=0 AND r.draft=0 AND r.prerelease=0 ORDER BY (l.release_id IS NOT NULL) DESC,r.published_at DESC,r.id DESC LIMIT 1",
     params=[repo],
   )
-  guard row is Some(row) else {
-    raise @domain.NotFound(message="no published release")
-  }
-  (row.get_name("id") : Int64)
+  guard row is Some(row) else { return None }
+  Some((row.get_name("id") : Int64))
 }
 
 ///|

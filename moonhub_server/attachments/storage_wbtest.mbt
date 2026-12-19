@@ -211,7 +211,7 @@ async test "managed images enforce repository access and transactional claims" {
       _ => fail("another writer read an unclaimed image")
     }
     try read(pool, root, other, alice, image.id) catch {
-      @domain.NotFound(_) => ()
+      @domain.NotFound(message~) => assert_eq(message, "attachment not found")
       err => raise err
     } noraise {
       _ => fail("image leaked across repositories")

@@ -5,7 +5,7 @@ pub async fn insert_user_key(
   title : String,
   public_key : String,
   fingerprint : String,
-) -> Int64 {
+) -> Int64? {
   let row = tx.query_opt(
     (
       #|INSERT INTO ssh_key (user_id, title, public_key, fingerprint)
@@ -13,19 +13,15 @@ pub async fn insert_user_key(
     ),
     params=[user, title, public_key, fingerprint],
   )
-  guard row is Some(row) else {
-    raise @domain.BadRequest(
-      message="this public key is already registered (possibly revoked)",
-    )
-  }
-  row.get_name("id")
+  guard row is Some(row) else { return None }
+  Some(row.get_name("id"))
 }
 
 ///|
 pub async fn active_key_user(
   client : @database.DbClient,
   key_id : Int64,
-) -> @domain.CurrentUser {
+) -> @domain.CurrentUser? {
   let row = client.query_opt(
     (
       #|SELECT "user".id, "user".name_key, "user".display_name, "user".is_site_admin
@@ -34,16 +30,14 @@ pub async fn active_key_user(
     ),
     params=[key_id],
   )
-  guard row is Some(row) else {
-    raise @domain.Unauthorized(message="SSH key is not authorized")
-  }
-  {
+  guard row is Some(row) else { return None }
+  Some({
     id: row.get_name("id"),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     is_site_admin: row.get_name("is_site_admin"),
     time_zone: None,
-  }
+  })
 }
 
 ///|

@@ -89,7 +89,9 @@ pub async fn set_repository_deploy_key_access(
   pool.with_client(client => {
     client.with_transaction(tx => {
       let scope = deploy_key_manager_tx(tx, actor, repo)
-      let previous = @queries.deploy_key_access(tx, key_id, scope.id)
+      guard @queries.deploy_key_access(tx, key_id, scope.id) is Some(previous) else {
+        raise @domain.NotFound(message="active deploy key not found")
+      }
       if previous == write_access {
         return
       }

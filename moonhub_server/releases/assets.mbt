@@ -152,7 +152,11 @@ pub async fn Service::get_asset(
 ) -> Asset {
   let repo = self.authorize(access, false)
   let drafts = self.writer(access)
-  self.pool.with_client(c => @queries.find_asset(c, repo, id, drafts))
+  guard self.pool.with_client(c => @queries.find_asset(c, repo, id, drafts))
+    is Some(result) else {
+    raise @domain.NotFound(message="release asset not found")
+  }
+  result
 }
 
 ///|

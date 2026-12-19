@@ -93,7 +93,9 @@ pub async fn replace_references(
   target : ReferenceTarget,
   markdown : String,
 ) -> Unit {
-  let repo = @queries.reference_repository(tx, repository_id, target)
+  guard @queries.reference_repository(tx, repository_id, target) is Some(repo) else {
+    raise @domain.NotFound(message="attachment owner not found")
+  }
   let ids : Array[String] = []
   for image in attachment_links(markdown) {
     if image.url.contains("/attachments/") && image.url.has_prefix("/") {
@@ -107,9 +109,10 @@ pub async fn replace_references(
       guard valid_id(id) else {
         raise @domain.BadRequest(message="invalid attachment URL")
       }
-      let media_type = @queries.available_media_type(
-        tx, id, repository_id, uploader_id,
-      )
+      guard @queries.available_media_type(tx, id, repository_id, uploader_id)
+        is Some(media_type) else {
+        raise @domain.BadRequest(message="attachment is unavailable")
+      }
       guard !image.image || media_type != "application/octet-stream" else {
         raise @domain.BadRequest(
           message="only supported images can be embedded; use a file link",

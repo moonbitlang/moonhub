@@ -17,7 +17,7 @@ pub async fn delete_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], I
 
 pub async fn deliveries(@database.DbClient, Int64, Int64, Bool) -> Array[Delivery]
 
-pub async fn delivery_detail(@database.DbClient, Int64, Int64) -> @v1.DeliveryDetail
+pub async fn delivery_detail(@database.DbClient, Int64, Int64) -> @v1.DeliveryDetail?
 
 pub let event_kinds : Array[Event]
 
@@ -35,7 +35,7 @@ pub async fn is_current(@database.DbClient, Assignment) -> Bool
 
 pub async fn list_hooks(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[Hook]
 
-pub fn parse_events(Array[String]) -> Array[Event] raise
+pub fn parse_events(Array[String]) -> Array[Event]?
 
 pub async fn publish_group_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, @database.MergeGroupEvent) -> Int32
 

@@ -36,19 +36,19 @@ pub async fn expire_assets(@database.DbTransaction, Int64, Int64) -> Unit
 
 pub async fn expire_pending_assets(@database.DbClient, Int64) -> Unit
 
-pub async fn find_asset(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Asset
+pub async fn find_asset(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Asset?
 
-pub async fn find_release(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Release
+pub async fn find_release(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Release?
 
 pub async fn finish_cleanup(@database.DbClient, Int64) -> Unit
 
-pub async fn id_by_tag(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Int64
+pub async fn id_by_tag(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Int64?
 
 pub async fn insert_draft(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, String, String, Bool, @ids.Id[@ids.UserTag]) -> Int64
 
 pub async fn is_draft(@database.DbTransaction, Int64) -> Bool
 
-pub async fn latest_id(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int64
+pub async fn latest_id(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int64?
 
 pub async fn list_releases(@database.DbClient, @ids.Id[@ids.RepositoryTag], Bool, Int32, Int32, Bool) -> Array[Release]
 

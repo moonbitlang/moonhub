@@ -39,15 +39,15 @@ pub async fn download_metadata(
   id : String,
   repo : @domain.RepositoryId,
   user : @domain.UserId,
-) -> (String, String) {
+) -> (String, String)? {
   guard client.query_opt(
       "SELECT filename, media_type FROM attachment a WHERE id = ? AND repository_id = ? AND ready = 1 AND (uploader_id = ? OR EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id = a.id))",
       params=[id, repo, user],
     )
     is Some(row) else {
-    raise @domain.NotFound(message="attachment not found")
+    return None
   }
-  (row.get_name("filename"), row.get_name("media_type"))
+  Some((row.get_name("filename"), row.get_name("media_type")))
 }
 
 ///|

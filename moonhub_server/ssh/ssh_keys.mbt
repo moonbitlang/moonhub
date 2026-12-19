@@ -15,7 +15,11 @@ pub async fn own_active_ssh_key(
   user : @domain.CurrentUser,
   id : Int64,
 ) -> UserSshKey {
-  pool.with_client(client => @queries.active_user_key(client, user.id, id))
+  guard pool.with_client(client => @queries.active_user_key(client, user.id, id))
+    is Some(result) else {
+    raise @domain.NotFound(message="SSH key not found")
+  }
+  result
 }
 
 ///|

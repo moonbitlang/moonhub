@@ -35,14 +35,9 @@ pub let event_kinds : Array[Event] = [
 ]
 
 ///|
-pub fn parse_events(names : Array[String]) -> Array[Event] raise {
-  guard names.length() <= event_kinds.length() &&
-    names.all(n => event_kinds.any(e => e.name() == n)) else {
-    raise @domain.BadRequest(
-      message="select at least one supported webhook event",
-    )
-  }
-  event_kinds.filter(e => names.contains(e.name()))
+pub fn parse_events(names : Array[String]) -> Array[Event]? {
+  guard names.all(n => event_kinds.any(e => e.name() == n)) else { return None }
+  Some(event_kinds.filter(e => names.contains(e.name())))
 }
 
 ///|
@@ -72,12 +67,16 @@ fn hook_row(row : @database.DbRow) -> Hook raise {
   {
     id: row.get_name("id"),
     url: row.get_name("url"),
-    events: parse_events(
-      (row.get_name("events") : String)
-      .split(",")
-      .map(s => s.to_owned())
-      .collect(),
-    ),
+    events: match
+      parse_events(
+        (row.get_name("events") : String)
+        .split(",")
+        .map(s => s.to_owned())
+        .collect(),
+      ) {
+      Some(events) => events
+      None => raise Failure::Failure("invalid stored webhook events")
+    },
     active: row.get_name("active"),
     version: row.get_name("version"),
   }
@@ -231,15 +230,15 @@ pub async fn delivery_detail(
   client : @database.DbClient,
   hook_id : Int64,
   id : Int64,
-) -> @v1.DeliveryDetail {
+) -> @v1.DeliveryDetail? {
   guard client.query_opt(
       "SELECT e.payload FROM webhook_delivery d JOIN webhook_event e ON e.id=d.event_id WHERE d.id=? AND d.webhook_id=?",
       params=[id, hook_id],
     )
     is Some(row) else {
-    raise @domain.NotFound(message="delivery not found")
+    return None
   }
-  {
+  Some({
     payload: (row.get_name("payload") : String),
     attempts: client
     .query_all(
@@ -261,7 +260,7 @@ pub async fn delivery_detail(
           completed_at: Nullable(a.get_name("completed_at")),
         } : @v1.DeliveryAttempt)
     }),
-  }
+  })
 }
 
 ///|

@@ -59,15 +59,13 @@ pub async fn deploy_key_access(
   tx : @database.DbTransaction,
   key_id : Int64,
   repo : @domain.RepositoryId,
-) -> Bool {
+) -> Bool? {
   let row = tx.query_opt(
     "SELECT write_access FROM repository_deploy_key WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
     params=[key_id, repo],
   )
-  guard row is Some(row) else {
-    raise @domain.NotFound(message="active deploy key not found")
-  }
-  row.get_name("write_access")
+  guard row is Some(row) else { return None }
+  Some(row.get_name("write_access"))
 }
 
 ///|

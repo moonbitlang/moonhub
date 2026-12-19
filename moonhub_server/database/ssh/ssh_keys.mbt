@@ -42,7 +42,7 @@ pub async fn active_user_key(
   client : @database.DbClient,
   user : @domain.UserId,
   id : Int64,
-) -> UserSshKey {
+) -> UserSshKey? {
   let row = client.query_opt(
     (
       #|SELECT id, title, fingerprint, created_at, last_used_at, revoked_at
@@ -50,10 +50,8 @@ pub async fn active_user_key(
     ),
     params=[id, user],
   )
-  guard row is Some(row) else {
-    raise @domain.NotFound(message="SSH key not found")
-  }
-  user_key(row)
+  guard row is Some(row) else { return None }
+  Some(user_key(row))
 }
 
 ///|

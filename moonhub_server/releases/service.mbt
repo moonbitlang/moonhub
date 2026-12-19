@@ -99,7 +99,11 @@ pub async fn Service::get(
 ) -> Release {
   let repo = self.authorize(access, false)
   let drafts = self.writer(access)
-  self.pool.with_client(c => @queries.find_release(c, repo, id, drafts))
+  guard self.pool.with_client(c => @queries.find_release(c, repo, id, drafts))
+    is Some(result) else {
+    raise @domain.NotFound(message="release not found")
+  }
+  result
 }
 
 ///|
@@ -109,14 +113,18 @@ pub async fn Service::by_tag(
   tag : String,
 ) -> Release {
   let repo = self.authorize(access, false)
-  let id = self.pool.with_client(c => @queries.id_by_tag(c, repo, tag))
+  guard self.pool.with_client(c => @queries.id_by_tag(c, repo, tag)) is Some(id) else {
+    raise @domain.NotFound(message="release not found")
+  }
   self.get(access, id)
 }
 
 ///|
 pub async fn Service::latest(self : Service, access : Access) -> Release {
   let repo = self.authorize(access, false)
-  let id = self.pool.with_client(c => @queries.latest_id(c, repo))
+  guard self.pool.with_client(c => @queries.latest_id(c, repo)) is Some(id) else {
+    raise @domain.NotFound(message="no published release")
+  }
   self.get(access, id)
 }
 

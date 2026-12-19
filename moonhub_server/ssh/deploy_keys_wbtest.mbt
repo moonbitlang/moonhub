@@ -99,9 +99,15 @@ async test "deploy identity is repository scoped and read-only until explicitly 
       @repository.Read,
     )
     assert_eq(scope.repo.path(), "alice/demo")
-    reject_deploy_operation(() => {
-      ignore(authorize_git_operation(pool, credential, repo, @repository.Write))
-    })
+    try
+      authorize_git_operation(pool, credential, repo, @repository.Write)
+    catch {
+      @domain.NotFound(message~) =>
+        assert_eq(message, "repository not found or access denied")
+      err => raise err
+    } noraise {
+      _ => fail("expected repository not found or access denied")
+    }
     reject_deploy_operation(() => ignore(ssh_key_user(pool, id)))
     for path in ["alice/public", "bob/demo", "alice/missing"] {
       for operation in [@repository.Read, @repository.Write] {
@@ -193,7 +199,22 @@ async test "duplicates reuse and user-key collisions remain denied after revocat
         add_repository_deploy_key(pool, alice, repo, "Collision", user_key),
       )
     })
+    try add_ssh_key(pool, alice, "Duplicate", user_key) catch {
+      @domain.BadRequest(message~) =>
+        assert_eq(
+          message, "this public key is already registered (possibly revoked); use a new key",
+        )
+      err => raise err
+    } noraise {
+      _ => fail("duplicate SSH key was accepted")
+    }
     revoke_own_ssh_key(pool, alice, user_id)
+    try own_active_ssh_key(pool, alice, user_id) catch {
+      @domain.NotFound(message~) => assert_eq(message, "SSH key not found")
+      err => raise err
+    } noraise {
+      _ => fail("expected SSH key not found")
+    }
     reject_deploy_operation(() => {
       ignore(
         add_repository_deploy_key(pool, alice, repo, "Revoked user", user_key),

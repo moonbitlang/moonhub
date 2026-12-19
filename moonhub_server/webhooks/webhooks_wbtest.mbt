@@ -39,6 +39,12 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
     pool.with_client(client => {
       ignore(client.execute("UPDATE issue SET title='After' WHERE id=1"))
     })
+    try delivery_detail(pool, actor, repo, id, 0L) catch {
+      @domain.NotFound(message~) => assert_eq(message, "delivery not found")
+      err => raise err
+    } noraise {
+      _ => fail("expected delivery not found")
+    }
     let detail = delivery_detail(pool, actor, repo, id, rows[0].id)
     assert_true(
       detail is { payload: value, .. } &&
@@ -618,4 +624,17 @@ test "subscription order is canonical and duplicate choices collapse" {
     event_kinds.map(e => e.name()).join(" "),
     "push issue merge_request merge_group review workflow_run ping",
   )
+}
+
+///|
+test "unsupported and excessive webhook subscriptions are rejected" {
+  for names in [["future"], Array::make(event_kinds.length() + 1, "push")] {
+    try parse_events(names) catch {
+      @domain.BadRequest(message~) =>
+        assert_eq(message, "select at least one supported webhook event")
+      err => raise err
+    } noraise {
+      _ => fail("accepted invalid webhook subscriptions")
+    }
+  }
 }
