@@ -4,41 +4,36 @@ const { appendFileSync } = require('node:fs');
 
 const commitPattern = /^[0-9a-f]{40}$/;
 const releasePattern = /^moonhub-release-([0-9a-f]{40})$/;
-const runnerReleasePaths = [
-  /^Dockerfile$/,
+const sharedRunnerPaths = [
   /^LICENSE$/,
-  /^deploy\/(?:base\.Dockerfile|production-dind-release\.py)$/,
-  /^deploy\/build-production-images\.sh$/,
-  /^deploy\/(?:configure-apt\.sh|install-moonbit\.sh)$/,
-  /^deploy\/(?:package-linux-runner-release\.sh|runner-release-linux\.sh|runner_release\.py)$/,
-  /^deploy\/(?:package\.json|package-lock\.json)$/,
-  /^deploy\/ubuntu\//,
-  /^deploy\/windows\//,
-  /^js\/package(?:-lock)?\.json$/,
-  /^moonhub_server\/storage\/s3\/package(?:-lock)?\.json$/,
-  /^scripts\/build-windows-runner\.ps1$/,
-  /^moonhub_runner(?:_runtime|_protocol)?\/moon\.mod$/,
+  /^deploy\/base\.Dockerfile$/,
+  /^deploy\/runner_release\.py$/,
   /^moon\.work$/,
-  /^\.dockerignore$/,
-  /^moonhub_(?:runner|runner_runtime|runner_protocol|shared_types|domain|api|diff_protocol|io)\//,
-  /^moonhub_runner_runtime\/runner\/actions\/(?:package(?:-lock)?\.json|.*\.mjs)$/,
-  /^scripts\/managed-images-ci\.sh$/,
+  /^moonhub_(?:runner|runner_runtime|runner_protocol|shared_types|io)\//,
   /^scripts\/(?:resolve-dependencies|workspace-modules)\.cjs$/,
   /^\.github\/workflows\/ci\.yml$/,
 ];
-const runnerReleaseBootstrapPaths = new Set([
-  'deploy/production_runner_release.py',
-]);
+const linuxRunnerPaths = [
+  /^Dockerfile$/,
+  /^deploy\/production-dind-release\.py$/,
+  /^deploy\/build-production-images\.sh$/,
+  /^deploy\/(?:configure-apt\.sh|install-moonbit\.sh)$/,
+  /^deploy\/(?:package-linux-runner-release\.sh|runner-release-linux\.sh)$/,
+  /^deploy\/(?:package\.json|package-lock\.json)$/,
+  /^deploy\/ubuntu\//,
+  /^js\/package(?:-lock)?\.json$/,
+  /^moonhub_server\/storage\/s3\/package(?:-lock)?\.json$/,
+  /^\.dockerignore$/,
+  /^scripts\/managed-images-ci\.sh$/,
+];
+const windowsRunnerPaths = [/^deploy\/windows\//, /^scripts\/build-windows-runner\.ps1$/];
 
-function runnerReleaseRequired(baseline, candidate, git = execFileSync) {
-  const changes = git('git', ['diff', '--name-status', baseline, candidate], { encoding: 'utf8' })
-    .split(/\r?\n/).filter(Boolean).map(line => {
-      const [status, ...files] = line.split('\t');
-      return { status, files };
-    });
-  return changes.some(({ status, files }) => files.some(file =>
-    runnerReleasePaths.some(pattern => pattern.test(file)) ||
-    status !== 'A' && runnerReleaseBootstrapPaths.has(file)));
+function runnerReleasePlatforms(baseline, candidate, git = execFileSync) {
+  const files = git('git', ['diff', '--name-only', '--no-renames', '-z', baseline, candidate], { encoding: 'utf8' })
+    .split('\0').filter(Boolean);
+  const changed = patterns => files.some(file => patterns.some(pattern => pattern.test(file)));
+  const shared = changed(sharedRunnerPaths);
+  return { linux: shared || changed(linuxRunnerPaths), windows: shared || changed(windowsRunnerPaths) };
 }
 
 function releaseEnvironment(repo, api) {
@@ -126,11 +121,14 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.match(baseline || '', commitPattern, 'Set RELEASE_BASELINE_SHA to the last verified production deployment');
   if (mode === 'baseline') {
     output('sha', baseline);
-    const updateRunners = refreshRunnerImages === 'true' || runnerReleaseRequired(baseline, sha, git);
+    const platforms = refreshRunnerImages === 'true' ? { linux: true, windows: true } : runnerReleasePlatforms(baseline, sha, git);
+    const selected = Object.keys(platforms).filter(platform => platforms[platform]);
+    const updateRunners = selected.length > 0;
     output('update-runners', updateRunners);
+    output('runner-platforms', selected.join(','));
     if (env.GITHUB_STEP_SUMMARY) {
       appendFileSync(env.GITHUB_STEP_SUMMARY,
-        `Candidate \`${sha}\`\n\nPrevious release \`${baseline}\`\n\nRunner images ${updateRunners ? 'will be refreshed' : 'will stay pinned'}\n`);
+        `Candidate \`${sha}\`\n\nPrevious release \`${baseline}\`\n\nRunner AMI builds: ${selected.join(', ') || 'none, keep current AMIs pinned'}\n`);
     }
     log(`Release candidate ${sha} from baseline ${baseline}; runner update ${updateRunners ? 'required' : 'not required'}`);
     return;
@@ -188,4 +186,4 @@ if (require.main === module) {
   try { release(process.argv[2]); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = { release, runnerReleaseRequired };
+module.exports = { release, runnerReleasePlatforms };

@@ -14,7 +14,10 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, HTTPSHandler, HTTPRedirectHandler, build_opener
 
-from runner_release import aws, BUCKET, canonical, checksum, DIGEST, digest, get_object, IMAGE, manifest_path, match, POOL, SHA
+from runner_release import (
+    BUCKET, DIGEST, IMAGE, POOL, SHA, aws, canonical, checksum, digest, get_object,
+    manifest_path, manifest_pool_set_matches, match,
+)
 
 
 ID = r'[1-9][0-9]*'
@@ -94,10 +97,12 @@ def verify_ami(pool, image, revision):
     tags = {entry['Key']: entry['Value'] for entry in actual['Tags']}
     root = next((entry.get('Ebs', {}) for entry in actual['BlockDeviceMappings']
                  if entry['DeviceName'] == actual['RootDeviceName']), {})
+    tagged_revision = match(SHA, tags.get('MoonHubRelease'), 'AMI source SHA')
+    tagged_bundle = match(DIGEST, tags.get('MoonHubRuntimeSHA256'), 'AMI runner bundle checksum')
     if (actual['State'] != 'available' or actual['Public'] or actual['Architecture'] != 'x86_64' or
             (actual.get('Platform') == 'windows') != (image['platform'] == 'Windows') or
-            tags.get('MoonHubRelease') != revision or tags.get('MoonHubRunnerPool') != pool or
-            tags.get('MoonHubRuntimeSHA256') != match(DIGEST, image['bundle_sha256'], 'runner bundle checksum') or
+            tags.get('MoonHubRunnerPool') != pool or
+            (revision is not None and (tagged_revision != revision or tagged_bundle != image['bundle_sha256'])) or
             root.get('Encrypted') is not True):
         raise RuntimeError(f'Release AMI {ami_id} has invalid provenance, platform or storage')
     return actual['RootDeviceName'], root['VolumeSize']
@@ -236,8 +241,8 @@ def check_targets(settings, pools, dind):
 
 def configure_targets(settings, manifest):
     pools = settings['pools']
-    if set(pools) != set(manifest['pools']):
-        raise ValueError('Release AMIs do not cover exactly the configured production ASGs')
+    if not manifest_pool_set_matches(manifest, pools):
+        raise ValueError('Runner manifest must account for every configured production pool')
     ids = set()
     groups = set()
     for key, pool in pools.items():
@@ -250,7 +255,7 @@ def configure_targets(settings, manifest):
         ids.add(pool['id'])
         groups.update(match(NAME, group, 'ASG name') for group in pool['groups'])
     return {key: dict(pool, ami=match(IMAGE, manifest['pools'][key]['ami'], 'release AMI'))
-            for key, pool in pools.items()}
+            if key in manifest['pools'] else dict(pool) for key, pool in pools.items()}
 
 
 def dind_targets(settings, revision, journal_path=None):
@@ -431,22 +436,30 @@ def prepare(settings, manifest, manifest_sha, directory, dind_manifest_path):
     check_targets(settings, pools, [dict(target, id=dind_id) for target in settings['dind'].values()])
     before = state('state', providers=list(pools.values()))
     after = []
+    images = dict(manifest['pools'])
     for row, (key, pool) in zip(before, pools.items()):
         platform = PLATFORMS.get(row['config'].get('execution_mode'))
+        image = manifest['pools'].get(key)
         if (row['name'] != pool['name'] or row['paused'] or row['mode'] != 'asg' or not row['applied'] or
-                platform != manifest['pools'][key]['platform']):
+                platform is None or (image is not None and platform != image['platform'])):
             raise RuntimeError(f'{pool["name"]} must be the active, applied ASG provider in the release policy')
         version = match(ID, row['config']['template_version'], 'applied template version')
         if not group_ready(pool, version):
             raise RuntimeError(f'Current ASG binding differs from MoonHub for {row["name"]}')
-        root = verify_ami(key, manifest['pools'][key], manifest['revision'])
+        if image is None:
+            ami = match(IMAGE, template(pool, version)['ImageId'], 'currently applied runner AMI')
+            images[key] = dict(ami=ami, platform=platform)
+            verify_ami(key, images[key], None)
+            after.append(row)
+            continue
+        root = verify_ami(key, image, manifest['revision'])
         config = dict(row['config'], template_version=stage_template(dict(pool, root=root), version, pool['ami'], manifest['revision']))
         if platform == 'Linux':
             config['runner_image'] = 'moonhub-linux-ci:release-' + manifest['revision']
         after.append(dict(row, config=config, revision=str(int(row['revision']) + int(config != row['config']))))
     journal = dict(revision=manifest['revision'], manifest=manifest_sha, deployment_policy=digest(canonical(settings)),
          dind_manifest=str(Path(dind_manifest_path).resolve()), dind_manifest_sha=dind_manifest_sha,
-         pools=manifest['pools'], before=before, after=after, runs=[])
+         pools=images, before=before, after=after, runs=[])
     save(pending_path, journal)
 
 
@@ -467,12 +480,16 @@ def rollout(settings, manifest, manifest_sha, directory, dind_manifest_path=None
     if saved.get('rollback'):
         raise RuntimeError(f'Runner rollback remains pending: {path}')
     before, after = saved['before'], saved['after']
+    images = dict(manifest['pools'])
+    for key in manifest.get('retained_pools', []):
+        images[key] = saved['pools'][key]
+        pools[key]['ami'] = match(IMAGE, images[key]['ami'], 'journaled retained runner AMI')
     dind_manifest_path = dind_manifest_path or saved.get('dind_manifest')
     if path != journal:
         if dind_manifest_path and saved.get('dind_manifest_sha') != checksum(private_file(dind_manifest_path)):
             raise RuntimeError('Prepared DinD manifest changed since checkout verification. Retry the release to prepare it again.')
-        for key, image in manifest['pools'].items():
-            verify_ami(key, image, manifest['revision'])
+        for key, image in images.items():
+            verify_ami(key, image, manifest['revision'] if key in manifest['pools'] else None)
         await_applied(after, by_name, paused=0)
         dind = dind_targets(settings, manifest['revision'], dind_manifest_path)
         check_targets(settings, pools, dind)
@@ -498,8 +515,8 @@ def rollout(settings, manifest, manifest_sha, directory, dind_manifest_path=None
         canary.cancel_many(saved['runs'])
         saved['runs'] = []
         save(journal, saved)
-        for key, image in manifest['pools'].items():
-            verify_ami(key, image, manifest['revision'])
+        for key, image in images.items():
+            verify_ami(key, image, manifest['revision'] if key in manifest['pools'] else None)
         dind = dind_targets(settings, manifest['revision'], dind_manifest_path)
         canary.check_branch()
         check_targets(settings, pools, dind)
@@ -569,7 +586,7 @@ def main():
             if checksum(path) != manifest_sha:
                 raise ValueError('Fetched runner release manifest does not match the approved checksum')
             manifest = json.loads(path.read_bytes())
-            if manifest['format'] != 1 or manifest['revision'] != revision:
+            if manifest['revision'] != revision or not manifest_pool_set_matches(manifest, settings['pools']):
                 raise ValueError('Runner release manifest does not belong to this deployment')
             operation = {'prepare': prepare, 'apply': rollout, 'recover': recover}[args.operation]
             if args.operation in ('prepare', 'apply'):

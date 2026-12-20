@@ -19,7 +19,7 @@ const ci = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
 const releaseWorkflow = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
 const deployDocument = JSON.parse(fs.readFileSync(path.join(root, 'deploy/github-deploy-document.json'), 'utf8'));
 const mooncakesRelease = fs.readFileSync(path.join(root, 'deploy/mooncakes-release.sh'), 'utf8');
-const { release, runnerReleaseRequired } = require('./github-release.cjs');
+const { release, runnerReleasePlatforms } = require('./github-release.cjs');
 const development = fs.readFileSync(path.join(root, '.github/workflows/development.yml'), 'utf8');
 const results = ['success', 'failure', 'cancelled', 'skipped'];
 
@@ -36,7 +36,7 @@ test('the actual aggregate gate rejects every non-success combination', () => {
   const combinations = jobs.flatMap((job, index) => results.map(result => jobs.map((_, other) => other === index ? result : 'success')));
   for (const combination of combinations) {
     const result = spawnSync('bash', ['-e', '-c', gate], {
-      env: { ...process.env, ...Object.fromEntries(variables.map((variable, index) => [variable, combination[index]])), UPDATE_RUNNERS: 'true' },
+      env: { ...process.env, ...Object.fromEntries(variables.map((variable, index) => [variable, combination[index]])), UPDATE_WINDOWS_AMI: 'true' },
       encoding: 'utf8',
     });
     const expected = combination.every(value => value === 'success');
@@ -44,7 +44,7 @@ test('the actual aggregate gate rejects every non-success combination', () => {
   }
   const applicationOnly = spawnSync('bash', ['-e', '-c', gate], {
     env: { ...process.env, ...Object.fromEntries(variables.map((variable, index) => [variable,
-      jobs[index] === 'windows-runner-bundle' ? 'skipped' : 'success'])), UPDATE_RUNNERS: 'false' },
+      jobs[index] === 'windows-runner-bundle' ? 'skipped' : 'success'])), UPDATE_WINDOWS_AMI: 'false' },
     encoding: 'utf8',
   });
   assert.equal(applicationOnly.status, 0);
@@ -392,13 +392,15 @@ test('one approved job publishes tested images, verifies deployment and publishe
   assert.match(releaseWorkflow, /steps\.release\.outputs\.refresh-only != 'true'[\s\S]*run: node scripts\/github-release\.cjs finish/);
   assert.match(releaseWorkflow, /update-runners: \$\{\{ steps\.baseline\.outputs\.update-runners \}\}/);
   assert.match(releaseWorkflow, /needs: candidate[\s\S]*update-runners: \$\{\{ needs\.candidate\.outputs\.update-runners == 'true' \}\}/);
+  assert.match(releaseWorkflow, /update-windows-ami: \$\{\{ contains\(needs\.candidate\.outputs\.runner-platforms, 'windows'\) \}\}/);
+  assert.match(releaseWorkflow, /update-linux-amis: \$\{\{ contains\(needs\.candidate\.outputs\.runner-platforms, 'linux'\) \}\}/);
   assert.match(releaseWorkflow, /AWS_RUNNER_IMAGE_ROLE_ARN[\s\S]*needs\.candidate\.outputs\.update-runners == 'true'/);
-  assert.match(releaseWorkflow, /environment: production[\s\S]*artifact-ids: \$\{\{ needs\.checks\.outputs\.windows-artifact \}\}[\s\S]*windows-vm-runner\.zip[\s\S]*release-images\.tar\.gz[\s\S]*runner_release\.py build[\s\S]*RUNNER_MANIFEST_SHA:[\s\S]*github-deploy\.cjs/);
-  assert.match(releaseWorkflow, /name: Require verified production health[\s\S]*test "\$DEPLOYED" = true[\s\S]*role-session-name: moonhub-runner-cleanup-[\s\S]*name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.deployed == 'true'[\s\S]*runner_release\.py cleanup/);
-  assert.match(releaseWorkflow, /name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.deployed == 'true'[\s\S]*continue-on-error: true[\s\S]*runner_release\.py cleanup[\s\S]*name: Report runner cleanup failure/);
+  assert.match(releaseWorkflow, /environment: production[\s\S]*release-images\.tar\.gz[\s\S]*artifact-ids: \$\{\{ needs\.checks\.outputs\.windows-artifact \}\}[\s\S]*windows-vm-runner\.zip[\s\S]*runner_release\.py build[\s\S]*RUNNER_MANIFEST_SHA:[\s\S]*github-deploy\.cjs/);
+  assert.match(releaseWorkflow, /name: Require verified production health[\s\S]*test "\$DEPLOYED" = true[\s\S]*role-session-name: moonhub-runner-cleanup-[\s\S]*name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.deployed == 'true'[\s\S]*runner_release_cleanup\.py/);
+  assert.match(releaseWorkflow, /name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.deployed == 'true'[\s\S]*continue-on-error: true[\s\S]*runner_release_cleanup\.py[\s\S]*name: Report runner cleanup failure/);
   assert.match(ci, /name: tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}[\s\S]*?windows-vm-runner\.zip[\s\S]*windows-vm-runner\.sha256/);
-  assert.match(ci, /windows-runner-bundle:[\s\S]*if: inputs\.update-runners[\s\S]*tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}/);
-  assert.match(ci, /inputs\.update-runners && \(github\.event_name != 'pull_request'/);
+  assert.match(ci, /windows-runner-bundle:[\s\S]*if: inputs\.update-windows-ami[\s\S]*tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(ci, /inputs\.update-windows-ami && \(github\.event_name != 'pull_request'/);
   assert.equal((releaseWorkflow.match(/^    environment:/gm) || []).length, 1);
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*REFRESH_RUNNER_IMAGES:[\s\S]*run: node scripts\/github-release\.cjs check/);
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*run: node scripts\/github-release\.cjs finish/);
@@ -414,28 +416,33 @@ test('one approved job publishes tested images, verifies deployment and publishe
   }
 });
 
-test('runner image refresh follows runner source and artifact inputs only', () => {
-  const runDiff = (...changes) => runnerReleaseRequired('a'.repeat(40), 'b'.repeat(40), () => changes.join('\n'));
+test('runner AMI builds follow shared and platform-specific inputs', () => {
+  const runDiff = (...files) => runnerReleasePlatforms('a'.repeat(40), 'b'.repeat(40), (_, args) => {
+    assert.deepEqual(args.slice(0, 4), ['diff', '--name-only', '--no-renames', '-z']);
+    return files.join('\0');
+  });
   for (const file of [
-    'Dockerfile', 'deploy/base.Dockerfile', 'deploy/ubuntu/Dockerfile', 'deploy/windows/install-vm-image.ps1',
-    'deploy/runner-release-linux.sh', 'deploy/production-dind-release.py', 'deploy/build-production-images.sh', '.github/workflows/ci.yml',
-    '.dockerignore', 'LICENSE', 'deploy/package-linux-runner-release.sh', 'deploy/runner_release.py',
-    'deploy/package-lock.json', 'js/package.json', 'js/package-lock.json',
-    'moonhub_server/storage/s3/package.json', 'moonhub_server/storage/s3/package-lock.json',
-    'scripts/build-windows-runner.ps1',
-    'moonhub_runner/moon.mod', 'moonhub_runner/provider/client.mbt', 'moonhub_runner_runtime/runner/actions/runtime.mjs',
-    'moonhub_runner_protocol/pipeline/protocol/types.mbt', 'moonhub_domain/types.mbt',
-    'scripts/resolve-dependencies.cjs',
-  ]) assert.equal(runDiff(`M\t${file}`), true, file);
+    'deploy/base.Dockerfile', 'deploy/runner_release.py', 'LICENSE', 'moon.work',
+    'moonhub_runner/provider/client.mbt', 'moonhub_runner_runtime/runner/actions/runtime.mjs',
+    'moonhub_runner_protocol/pipeline/protocol/types.mbt', 'moonhub_shared_types/types.mbt',
+    'scripts/resolve-dependencies.cjs', '.github/workflows/ci.yml',
+  ]) assert.deepEqual(runDiff(file), { linux: true, windows: true }, file);
   for (const file of [
-    'moonhub_server/web/views/issues/issues.mbt', 'moonhub_server/database/schema.mbt',
-    'deploy/production.md', 'deploy/runner-releases.md', 'README.md',
-  ]) assert.equal(runDiff(`M\t${file}`), false, file);
-  assert.equal(runDiff(`A\tdeploy/production_runner_release.py`), false);
-  assert.equal(runDiff(`M\tdeploy/production_runner_release.py`), true);
-  assert.equal(runDiff(`M\t.github/workflows/development.yml`), false);
-  assert.equal(runDiff(`R100\tmoonhub_runner/provider/old.mbt\tmoonhub_server/web/new.mbt`), true);
-  assert.equal(runDiff(), false);
+    'Dockerfile', 'deploy/ubuntu/Dockerfile', 'deploy/runner-release-linux.sh',
+    'deploy/production-dind-release.py', 'deploy/build-production-images.sh',
+    'deploy/package-linux-runner-release.sh', 'deploy/package-lock.json', '.dockerignore',
+  ]) assert.deepEqual(runDiff(file), { linux: true, windows: false }, file);
+  for (const file of ['deploy/windows/install-vm-image.ps1', 'scripts/build-windows-runner.ps1']) {
+    assert.deepEqual(runDiff(file), { linux: false, windows: true }, file);
+  }
+  for (const file of [
+    'moonhub_server/web/views/issues/issues.mbt', 'moonhub_server/database/schema.mbt', 'moonhub_domain/types.mbt',
+    'moonhub_api/v1/types.mbt', 'moonhub_diff_protocol/types.mbt',
+    'deploy/runner_release_cleanup.py', 'deploy/production_runner_release.py',
+    'deploy/runner-releases.md', '.github/workflows/release.yml', 'README.md',
+  ]) assert.deepEqual(runDiff(file), { linux: false, windows: false }, file);
+  assert.deepEqual(runDiff('deploy/ubuntu/ci-host.sh', 'deploy/windows/ci-host.ps1'), { linux: true, windows: true });
+  assert.deepEqual(runDiff(), { linux: false, windows: false });
 });
 
 test('release drafts prevent competing publication and retries preserve exact release identity', () => {
@@ -506,16 +513,19 @@ test('release drafts prevent competing publication and retries preserve exact re
       },
     });
     run('baseline');
-    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=false\n`);
+    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=false\nrunner-platforms=\n`);
     fs.writeFileSync(output, '');
-    run('baseline', { CHANGED_FILES: 'M\tmoonhub_server/web/views/issues/issues.mbt\n' });
-    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=false\n`);
+    run('baseline', { CHANGED_FILES: 'moonhub_server/web/views/issues/issues.mbt' });
+    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=false\nrunner-platforms=\n`);
     fs.writeFileSync(output, '');
-    run('baseline', { CHANGED_FILES: 'M\tmoonhub_runner/provider/client.mbt\n' });
-    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=true\n`);
+    run('baseline', { CHANGED_FILES: 'moonhub_runner/provider/client.mbt' });
+    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=true\nrunner-platforms=linux,windows\n`);
     fs.writeFileSync(output, '');
-    run('baseline', { REFRESH_RUNNER_IMAGES: 'true', CHANGED_FILES: 'M\tmoonhub_server/web/views/issues/issues.mbt\n' });
-    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=true\n`);
+    run('baseline', { CHANGED_FILES: 'deploy/ubuntu/ci-host.sh' });
+    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=true\nrunner-platforms=linux\n`);
+    fs.writeFileSync(output, '');
+    run('baseline', { REFRESH_RUNNER_IMAGES: 'true', CHANGED_FILES: 'moonhub_server/web/views/issues/issues.mbt' });
+    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=true\nrunner-platforms=linux,windows\n`);
     assert.throws(() => run('baseline', { REFRESH_RUNNER_IMAGES: 'maybe' }), /Invalid runner image refresh input/);
     review = false;
     assert.throws(() => run('baseline'), /disable prevent-self-review/);
