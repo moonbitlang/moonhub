@@ -102,15 +102,23 @@ test('application releases use SSM version 5 and omit runner rollout parameters'
 test('release SSM uses v5 for its separately verified drain operation', async () => {
   for (const [mode, expectedDrain] of [['drain', 'true'], ['deploy', 'false']]) {
     const expectedMarker = mode === 'drain' ? `MOONHUB_DRAIN_OK:${revision}` : `MOONHUB_DEPLOY_OK:${revision}`;
+    let reserved = false;
     await deploy({ mode, env: { ...env, MOONHUB_RELEASE: '1' }, sleep: async () => {}, log: () => {}, aws: args => {
       if (args[1] !== 'send-command') return { Status: 'Success', StandardOutputContent: expectedMarker };
+      assert.equal(reserved, mode === 'deploy');
       assert.equal(args[args.indexOf('--document-version') + 1], '5');
       assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
       Revision: [revision], DrainOnly: [expectedDrain],
       });
       return { Command: { CommandId: `command-${mode}` } };
-    } });
+    }, reserve: () => { reserved = true; } });
   }
+});
+
+test('a failed release reservation prevents SSM submission', async () => {
+  await assert.rejects(deploy({ env: { ...env, MOONHUB_RELEASE: '1' },
+    reserve: () => { throw new Error('Existing release is pending'); }, aws: () => assert.fail('called AWS') }),
+  /Existing release is pending/);
 });
 
 test('only an SSM health verification marker enables downstream publication', async () => {
@@ -144,8 +152,10 @@ test('invalid inputs never send a production command', async () => {
   for (const extra of [{ GITHUB_SHA: 'master; id' }, { MOONHUB_DEPLOY_INSTANCE_ID: '' }, { MOONHUB_DEPLOY_DOCUMENT: 'AWS-RunShellScript' },
     { PRODUCTION_IMAGE_SOURCE: 'ci' }, { PRODUCTION_IMAGE_SOURCE: 'ci', RELEASE_IMAGE_SET: '123; id' },
     { RELEASE_IMAGE_SET: '123-2' }, { PRODUCTION_IMAGE_SOURCE: 'wrong' },
-    { MOONHUB_RELEASE: '1', RUNNER_MANIFEST_SHA: 'invalid' }, { RUNNER_MANIFEST_SHA: 'a'.repeat(64) }]) {
-    await assert.rejects(deploy({ env: { ...env, ...extra }, aws: () => assert.fail('called AWS') }));
+    { RUNNER_MANIFEST_SHA: 'invalid' }, { MOONHUB_RELEASE: '0', RUNNER_MANIFEST_SHA: 'a'.repeat(64) }]) {
+    await assert.rejects(deploy({ env: { ...env, MOONHUB_RELEASE: '1', ...extra },
+      reserve: () => assert.fail('reserved an invalid release'), aws: () => assert.fail('called AWS') }),
+    /GITHUB_SHA must|Missing\/invalid|Unexpected deployment|Invalid release|Invalid production image source/);
   }
 });
 
