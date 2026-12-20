@@ -2,11 +2,31 @@ import { windows } from './platform.mjs';
 import { hashFiles } from './hash-files.mjs';
 // A small, parsed Actions expression language; never evaluates JavaScript.
 const forbidden = new Set(['__proto__', 'prototype', 'constructor']);
+function readPath(value, path, index, missing, root, filtered = false) {
+  if (index === path.length) return value;
+  if (value == null) return missing;
+  const segment = path[index];
+  if (segment === '*') {
+    if (typeof value !== 'object') return [];
+    return readPath(Object.keys(value).map(key => value[key]), path, index + 1, missing, root, true);
+  }
+  if (typeof segment === 'object') {
+    if (!Array.isArray(value)) return missing;
+    return readPath(value[Number(segment.index)], path, index + 1, missing, root);
+  }
+  if (filtered && Array.isArray(value)) {
+    const projected = value.map(item => readPath(item, [segment], 0, missing, root));
+    return readPath(projected, path, index + 1, missing, root, true);
+  }
+  const field = root === 'env' && !windows ? segment : Object.keys(Object(value)).find(name => name.toLowerCase() === segment.toLowerCase());
+  if (field === undefined || !Object.hasOwn(Object(value), field)) return missing;
+  return readPath(value[field], path, index + 1, missing, root, filtered);
+}
 function* expression(source, context = {}, implicitSuccess = false) {
   source = source.trim();
   if (source.startsWith('${{') && source.endsWith('}}')) source = source.slice(3, -2);
   const tokens = [];
-  const pattern = /\s*(?:('(?:[^']|'')*')|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([a-zA-Z_][\w-]*)|(==|!=|<=|>=|&&|\|\||[!<>().,\[\]]))/gy;
+  const pattern = /\s*(?:('(?:[^']|'')*')|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([a-zA-Z_][\w-]*)|(==|!=|<=|>=|&&|\|\||[!<>().,\[\]*]))/gy;
   let offset = 0;
   while (offset < source.length && source.slice(offset).trim()) {
     pattern.lastIndex = offset;
@@ -36,18 +56,22 @@ function* expression(source, context = {}, implicitSuccess = false) {
     }
     const path = [name];
     while (true) {
-      if (take('.')) { const part = take('name')?.[1]; if (!part) throw new Error('Invalid context field'); path.push(part); }
+      if (take('.')) {
+        const part = take('name')?.[1] ?? (take('*') ? '*' : undefined);
+        if (!part) throw new Error('Invalid context field');
+        path.push(part);
+      }
       else if (take('[')) {
         const token = take('value');
         const part = token?.[1];
         if (typeof part === 'string') path.push(part);
-        else if (token?.[2] && /^(0|[1-9]\d*)$/.test(token[2])) path.push(token[2]);
+        else if (token?.[2] && /^(0|[1-9]\d*)$/.test(token[2])) path.push({ index: token[2] });
         else throw new Error('Only string or nonnegative integer literal field indexes are supported');
         expect(']');
       }
       else break;
     }
-    if (path.some(part => forbidden.has(part.toLowerCase()))) throw new Error('Invalid context field');
+    if (path.some(part => typeof part === 'string' && forbidden.has(part.toLowerCase()))) throw new Error('Invalid context field');
     return ['path', path];
   };
   const precedence = { '||': 1, '&&': 2, '==': 3, '!=': 3, '<': 4, '<=': 4, '>': 4, '>=': 4 };
@@ -68,11 +92,7 @@ function* expression(source, context = {}, implicitSuccess = false) {
       const root = Object.keys(context).find(key => key.toLowerCase() === a[0]);
       if (root === undefined) throw new Error(`Unsupported Actions context: ${a[0]}`);
       const missing = a[0] === 'matrix' ? null : '';
-      return a.slice(1).reduce((value, key) => {
-        if (value == null) return missing;
-        const field = root === 'env' && !windows ? key : Object.keys(Object(value)).find(name => name.toLowerCase() === key.toLowerCase());
-        return field !== undefined && Object.hasOwn(Object(value), field) ? value[field] : missing;
-      }, context[root]);
+      return readPath(context[root], a.slice(1), 0, missing, root);
     }
     if (type === 'not') return !truthy(yield* visit(a));
     if (type === '&&') { const value = yield* visit(a); return truthy(value) ? yield* visit(b) : value; }

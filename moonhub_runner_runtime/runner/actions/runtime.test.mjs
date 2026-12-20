@@ -87,6 +87,23 @@ test('Docker action manifests validate and pass interpolated runs.env values', a
   );
 });
 
+test('object filters project job results through wildcard context fields', () => {
+  const context = {
+    needs: {
+      check: { result: 'success', outputs: { value: 'checked' } },
+      stages: { result: 'failure', outputs: {} },
+      package: { result: 'success', outputs: {} },
+    },
+  };
+  assert.deepEqual(evaluate('needs.*.result', context), ['success', 'failure', 'success']);
+  assert.equal(evaluate("contains(needs.*.result, 'failure')", context), true);
+  assert.equal(evaluate('toJSON(needs.*.result)', context), '["success","failure","success"]');
+  assert.deepEqual(evaluate('needs.*.outputs.value', context), ['checked', '', '']);
+  assert.deepEqual(evaluate('needs.*.outputs.missing', context), ['', '', '']);
+  assert.equal(evaluate('needs.*.result[0]', context), 'success');
+  assert.equal(evaluate('needs.*.outputs.value[0]', context), 'checked');
+  assert.deepEqual(evaluate('needs.*.outputs.value', { needs: {} }), []);
+});
 test('scheduler and runner share literal index fixtures', async () => {
   const fixture = JSON.parse(await fs.readFile(new URL('../../../moonhub_server/pipeline/workflow/fixtures/expression-indexes.json', import.meta.url), 'utf8'));
   for (const [expression, expected] of fixture.valid) {
