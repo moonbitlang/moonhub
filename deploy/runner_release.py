@@ -630,8 +630,6 @@ def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha,
                          if item['region'] == region and item['accountId'] == account]
             if len(available) != 1:
                 raise RuntimeError(f'Expected one private AMI for {name} in {region}')
-            aws('ec2', 'create-tags', request=dict(Resources=available, Tags=[
-                dict(Key='MoonHubImageBuilderBuildArn', Value=image_arn)]))
             return dict(ami=match(IMAGE, available[0], 'built AMI'), base_ami=pool['base_ami'],
                         platform=pool['platform'], bundle_sha256=bundle_sha, image_build=image_arn)
         if state in ('FAILED', 'CANCELLED', 'DELETED', 'DEPRECATED', 'DISABLED'):

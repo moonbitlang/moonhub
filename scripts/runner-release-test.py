@@ -126,7 +126,10 @@ class ImageBuilderTest(unittest.TestCase):
         with patch.object(release, 'aws', aws):
             found = release.prepare_image('linux', LINUX, REVISION, ACCOUNT, REGION, 's3://runner/bundle', MANIFEST, '10-2')
         self.assertEqual(found['ami'], 'ami-' + 'a' * 17)
+        self.assertEqual(found['image_build'], 'build-1')
         self.assertNotIn('create-image', [call[0] for call in calls])
+        self.assertNotIn('create-tags', [call[0] for call in calls])
+        self.assertEqual(calls[1][1]['amiTags']['MoonHubRelease'], REVISION)
         self.assertTrue(calls[1][1]['blockDeviceMappings'][0]['ebs']['encrypted'])
         self.assertEqual(calls[1][1]['additionalInstanceConfiguration'],
                          {'systemsManagerAgent': {'uninstallAfterBuild': False}})
