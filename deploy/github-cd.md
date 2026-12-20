@@ -314,10 +314,14 @@ After checking the previous SSM command, use `gh run rerun "$run_id" --repo
 The approved job uses a fresh ECR batch tag, re-verifies a healthy deployment
 of the same SHA, and resumes Mooncakes publication. Existing module packages
 and skills from a previous attempt must match the packaged content before the
-workflow accepts them. A draft records in-progress publication and blocks a
-newer release from starting publication until the original run finishes. If
-the OCI image archive expired, or the Windows bundle expired before an AMI
-manifest was saved, rerun the entire original workflow with `gh run rerun
+workflow accepts them. After approval, the eligibility check reads existing
+release records. A new draft is created after the images are ready and the
+drain succeeds, immediately before sending the production deployment command.
+Failures in image preparation or drain leave no new draft. Once reserved, the
+release blocks a newer SHA until the original run finishes. The draft links to
+the workflow that created it. If the OCI image archive expired, or the Windows
+bundle expired before an AMI manifest was saved, rerun the entire original
+workflow with `gh run rerun
 "$run_id" --repo "$repo"`. This rebuilds and retests the same candidate.
 A reviewer may need to approve the retry through the same CLI steps. The retry
 uses the original pinned SHA and the same runner input comparison.
@@ -326,6 +330,12 @@ To stop future deployments, run `gh workflow disable release.yml --repo "$repo"`
 For rollback, use the matching PostgreSQL, Web and controller backups described in
 [production.md](production.md). Resolve any pending draft and partial registry
 publication before starting a different release.
+
+Older workflows created the draft before image preparation. If one of those
+drafts blocks a newer release, inspect every attempt for its SHA. A draft can
+be removed if the production deployment and Mooncakes publication never ran
+and no release tag exists. If any attempt reached deployment, inspect the SSM
+command and resume the original run.
 
 If the final step reports a mutable Release, enable immutable releases and
 remove only the failed, mutable release record while retaining its exact tag.

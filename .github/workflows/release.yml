@@ -86,13 +86,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - name: Reserve this release
+      - name: Check release eligibility
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
-        run: node scripts/github-release.cjs begin
+        run: node scripts/github-release.cjs check
       - name: Require the tested image archive
         if: steps.release.outputs.completed != 'true'
         env:
@@ -202,6 +202,8 @@ jobs:
           MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
           MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
           MOONHUB_RELEASE: '1'
+          GH_TOKEN: ${{ github.token }}
+          REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
           RUNNER_MANIFEST_SHA: ${{ needs.candidate.outputs.update-runners == 'true' && (steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest) || '' }}
           RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
@@ -214,6 +216,7 @@ jobs:
             printf 'Runner manifest was produced without runner source changes.\n' >&2
             exit 1
           fi
+          node scripts/github-release.cjs begin
           node scripts/github-deploy.cjs
       - name: Require verified production health
         if: steps.release.outputs.completed != 'true'

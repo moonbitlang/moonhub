@@ -76,7 +76,7 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.equal(env.GITHUB_REPOSITORY, 'moonbitlang/moonhub');
   assert.equal(env.GITHUB_REF, 'refs/heads/development');
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch');
-  assert.ok(['baseline', 'begin', 'finish'].includes(mode), 'Unknown release operation');
+  assert.ok(['baseline', 'check', 'begin', 'finish'].includes(mode), 'Unknown release operation');
   const tag = `moonhub-release-${sha}`;
   const repo = `repos/${env.GITHUB_REPOSITORY}`;
   const releases = api(`${repo}/releases`, { paginate: true }).flat()
@@ -94,9 +94,10 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   const output = (key, value) => appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
   const refreshRunnerImages = env.REFRESH_RUNNER_IMAGES || 'false';
   assert.ok(['true', 'false'].includes(refreshRunnerImages), 'Invalid runner image refresh input');
+  const requiresApproval = mode === 'check' || mode === 'begin';
   if (mode !== 'finish') {
     const environmentId = releaseEnvironment(repo, api);
-    if (mode === 'begin') {
+    if (requiresApproval) {
       assert.match(env.GITHUB_RUN_ID || '', /^[1-9][0-9]*$/, 'Expected a GitHub Actions run ID');
       const reviews = api(`${repo}/actions/runs/${env.GITHUB_RUN_ID}/approvals`);
       assert.ok(reviews.some(review => review.state === 'approved' &&
@@ -107,17 +108,11 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   const completed = published.find(entry => entry.tag_name === tag);
   if (completed) {
     requireImmutable(completed);
-    if (mode === 'begin') {
+    if (requiresApproval && refreshRunnerImages === 'false') {
+      assert.equal(mode, 'check', 'This release was published after eligibility was checked');
       checkTag(sha);
-      if (refreshRunnerImages === 'true') {
-        assert.equal(env.UPDATE_RUNNERS, 'true', 'A completed release refresh must run runner release CI');
-        assert.equal(published[0]?.tag_name, tag, 'Only the latest published release can be refreshed');
-        output('refresh-only', true);
-        log(`Refreshing runner images for completed release ${tag}`);
-      } else {
-        output('completed', true);
-        log(`Release ${tag} is already published`);
-      }
+      output('completed', true);
+      log(`Release ${tag} is already published`);
       return;
     }
   }
@@ -150,10 +145,23 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   const refs = api(`${repo}/git/matching-refs/tags/${tag}`);
   const tagExists = refs.some(ref => ref.ref === `refs/tags/${tag}`);
   if (tagExists) checkTag(sha);
+  if (completed && requiresApproval) {
+    assert.equal(env.UPDATE_RUNNERS, 'true', 'A completed release refresh must run runner release CI');
+    assert.equal(published[0]?.tag_name, tag, 'Only the latest published release can be refreshed');
+    if (mode === 'check') {
+      output('refresh-only', true);
+      log(`Refreshing runner images for completed release ${tag}`);
+    }
+    return;
+  }
+  if (mode === 'check') return;
+
+  const run = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
   if (mode === 'begin') {
     if (!draft) api(`${repo}/releases`, {
       method: 'POST',
-      body: { tag_name: tag, target_commitish: sha, name: `MoonHub ${sha.slice(0, 12)}`, draft: true },
+      body: { tag_name: tag, target_commitish: sha, name: `MoonHub ${sha.slice(0, 12)}`, draft: true,
+        body: `Production release pending for ${sha}.\n\nRelease workflow: ${run}` },
     });
     log(`Reserved ${tag}. Rerun this release to recover incomplete publication.`);
     return;
@@ -162,7 +170,6 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.ok(draft, 'Missing release draft');
   if (!tagExists) api(`${repo}/git/refs`, { method: 'POST', body: { ref: `refs/tags/${tag}`, sha } });
   checkTag(sha);
-  const run = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
   const publishedRelease = api(`${repo}/releases/${draft.id}`, {
     method: 'PATCH',
     body: { draft: false, make_latest: 'true', body: `Production deployment verified for ${sha}.\n\nRelease workflow: ${run}` },
