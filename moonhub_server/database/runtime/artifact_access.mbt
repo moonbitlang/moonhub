@@ -41,6 +41,7 @@ pub struct BlobGrant {
   attempt_id : @ids.AttemptId
   live_attempt_id : @ids.AttemptId
   live_run_id : @ids.RunId
+  reused_by_live_run : Bool
   cache_scope : String?
   scope : String?
   base_scope : String?
@@ -76,6 +77,14 @@ pub async fn blob_grant(
   let row = tx.query_opt(
     (
       $|SELECT art.*, live.id AS live_attempt_id, live.run_id AS live_run_id,
+      $| (?4='read' AND art.kind='artifact' AND art.run_id<>live.run_id AND EXISTS(
+      $|   SELECT 1 FROM pipeline_job consumer
+      $|   JOIN pipeline_job_reuse reuse ON reuse.job_id=consumer.id
+      $|   JOIN pipeline_job source ON source.id=reuse.source_job_id
+      $|   JOIN pipeline_job_attempt producer ON producer.job_id=source.id
+      $|   WHERE consumer.run_id=live.run_id AND source.run_id=art.run_id
+      $|     AND producer.id=art.attempt_id
+      $| )) AS reused_by_live_run,
       $| COALESCE(loc.location,'legacy-fs') AS storage_location,
       $| old.file_key AS old_file, old.digest AS old_digest, COALESCE(old.size,0) AS old_size,
       $| cache.scope AS cache_scope, scopes.scope, scopes.base_scope, scopes.default_scope
@@ -104,6 +113,7 @@ pub async fn blob_grant(
     attempt_id: row.get_name("attempt_id"),
     live_attempt_id: row.get_name("live_attempt_id"),
     live_run_id: row.get_name("live_run_id"),
+    reused_by_live_run: row.get_name("reused_by_live_run"),
     cache_scope: row.get_name("cache_scope"),
     scope: row.get_name("scope"),
     base_scope: row.get_name("base_scope"),

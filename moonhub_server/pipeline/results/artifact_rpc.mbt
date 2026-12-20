@@ -98,9 +98,13 @@ fn artifact_name(name : String) -> String raise {
 }
 
 ///|
-fn artifact_wire_row(row : @queries.ArtifactRecord) -> ArtifactRecord {
+fn artifact_wire_row(
+  row : @queries.ArtifactRecord,
+  run_id : @ids.RunId,
+) -> ArtifactRecord {
   {
-    workflow_run_backend_id: row.run_id.to_string(),
+    // The upstream client sends this ID back using the current run's grant.
+    workflow_run_backend_id: run_id.to_string(),
     workflow_job_run_backend_id: row.attempt_id.to_string(),
     database_id: row.id.to_string(),
     name: row.name,
@@ -208,7 +212,7 @@ pub async fn Service::artifact_rpc(
               (name is None || name == Some(row.name)) &&
               (id is None || id == Some(row.id.to_string()))
             })
-            .map(row => artifact_wire_row(row)),
+            .map(row => artifact_wire_row(row, access.run_id)),
           })
         }
         "FinalizeArtifact" => {
@@ -240,12 +244,20 @@ pub async fn Service::artifact_rpc(
         "GetSignedArtifactURL" | "DeleteArtifact" => {
           let request : NamedArtifact = decode_rpc(payload)
           let name = artifact_name(request.name)
-          let row = @queries.find_producer(tx, access.run_id, name, now)
-          guard row is Some(row) && requested_job == row.attempt_id.to_string() else {
+          let attempt = @ids.AttemptId::parse(requested_job) catch {
+            _ => raise @domain.NotFound(message="artifact not found")
+          }
+          guard @queries.find_producer(tx, access.run_id, attempt, name, now)
+            is Some(row) else {
             raise @domain.NotFound(message="artifact not found")
           }
           let id : Int64 = row.id
           if operation == "DeleteArtifact" {
+            guard row.run_id == access.run_id else {
+              raise @domain.Forbidden(
+                message="cannot delete an artifact from a reused job",
+              )
+            }
             @queries.delete_artifact(tx, id)
             ToJson::to_json(ArtifactResult::{
               ok: true,

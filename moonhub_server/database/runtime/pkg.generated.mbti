@@ -755,6 +755,7 @@ pub struct BlobGrant {
   attempt_id : @ids.Id[@ids.AttemptTag]
   live_attempt_id : @ids.Id[@ids.AttemptTag]
   live_run_id : @ids.Id[@ids.RunTag]
+  reused_by_live_run : Bool
   cache_scope : String?
   scope : String?
   base_scope : String?

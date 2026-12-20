@@ -64,7 +64,7 @@ pub async fn finalize_upload(@database.DbTransaction, Int64) -> Unit
 
 pub async fn find_cache_upload(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, @ids.Id[@ids.AttemptTag], Int64) -> CacheUpload?
 
-pub async fn find_producer(@database.DbTransaction, @ids.Id[@ids.RunTag], String, Int64) -> Producer?
+pub async fn find_producer(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.AttemptTag], String, Int64) -> Producer?
 
 pub async fn find_upload(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.AttemptTag], String, Int64) -> Upload?
 
@@ -132,7 +132,6 @@ pub struct ArtifactPage {
 }
 
 pub struct ArtifactRecord {
-  run_id : @ids.Id[@ids.RunTag]
   attempt_id : @ids.Id[@ids.AttemptTag]
   id : Int64
   name : String
@@ -177,7 +176,7 @@ pub struct ExpiredArtifact {
 }
 
 pub struct Producer {
-  attempt_id : @ids.Id[@ids.AttemptTag]
+  run_id : @ids.Id[@ids.RunTag]
   id : Int64
 }
 

@@ -834,8 +834,9 @@ are separate from worker leases/attempt IDs. Reruns require assignment v15.
 jobs** on the run page) reexecutes failed, timed-out, lost and cancelled jobs,
 plus their dependent closure. Unaffected completed jobs keep their saved
 conclusions and outputs through immutable result references. Reused jobs have no
-new worker attempt; their logs and artifacts remain available on the linked
-original record. Artifact RPC continues to enforce its current-attempt run scope.
+new worker attempt. Their logs and artifacts retain the original run record.
+Jobs in the rerun can also list and download artifacts from explicitly reused
+jobs through Artifact v4. The original run owns retention and deletion.
 A completed run with no failures rejects failed-only rerun.
 It never reparses the current branch, so a force-push cannot change what the
 rerun executes. Active Runs cannot be implicitly rerun; cancellation and
