@@ -216,7 +216,6 @@ jobs:
             printf 'Runner manifest was produced without runner source changes.\n' >&2
             exit 1
           fi
-          node scripts/github-release.cjs begin
           node scripts/github-deploy.cjs
       - name: Require verified production health
         if: steps.release.outputs.completed != 'true'

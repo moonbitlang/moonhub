@@ -1,7 +1,8 @@
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 
-async function deploy({ mode = 'deploy', env = process.env, aws = callAws, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = console.log } = {}) {
+async function deploy({ mode = 'deploy', env = process.env, aws = callAws, reserve = () => {},
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = console.log } = {}) {
   const revision = env.GITHUB_SHA;
   const instance = env.MOONHUB_DEPLOY_INSTANCE_ID;
   const document = env.MOONHUB_DEPLOY_DOCUMENT;
@@ -24,6 +25,7 @@ async function deploy({ mode = 'deploy', env = process.env, aws = callAws, sleep
   if (!drainOnly && imageSet) parameters.ImageSet = [imageSet];
   if (manifest) parameters.RunnerManifest = [manifest];
   if (release) parameters.DrainOnly = [String(drainOnly)];
+  if (release && !drainOnly) reserve();
   const sent = aws(['ssm', 'send-command', '--instance-ids', instance, '--document-name', document,
     '--document-version', release ? '5' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
     '--timeout-seconds', '600', '--comment', `GitHub production ${revision}`]);
@@ -79,4 +81,8 @@ function callAws(args) {
 }
 
 module.exports = { deploy };
-if (require.main === module) deploy({ mode: process.argv[2] || 'deploy' }).catch(error => { console.error(error.message); process.exitCode = 1; });
+if (require.main === module) {
+  const { release } = require('./github-release.cjs');
+  deploy({ mode: process.argv[2] || 'deploy', reserve: () => release('begin') })
+    .catch(error => { console.error(error.message); process.exitCode = 1; });
+}
