@@ -68,3 +68,16 @@ test "distribution checks verify exact userspace version and architecture" {
   assert_false(debian.matches_system("ID=debian\nVERSION_ID=12\n", "aarch64"))
   assert_false(debian.matches_system("", "x64"))
 }
+
+///|
+test "environment probes accept legacy runners without V20 capability fields" {
+  let legacy = @json.parse(
+    "{\"environment_protocol\":1,\"os_release\":\"ID=debian\\nVERSION_ID=12\\n\",\"architecture\":\"x64\"}",
+  )
+  let decoded : Probe = @json.from_json(legacy)
+  assert_eq(decoded.environment_protocol, 1)
+  assert_eq(decoded.assignment_version, 0)
+  assert_eq(decoded.capabilities, [])
+  assert_eq(decoded.os_release, "ID=debian\nVERSION_ID=12\n")
+  assert_eq(decoded.architecture, "x64")
+}

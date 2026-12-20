@@ -10,13 +10,43 @@ pub(all) struct Profile {
 }
 
 ///|
-#derive(ToJson, FromJson)
+#derive(ToJson)
 pub(all) struct Probe {
   assignment_version : Int32
   capabilities : Array[String]
   environment_protocol : Int32
   os_release : String
   architecture : String
+}
+
+///|
+pub impl @json.FromJson for Probe with fn from_json(json, path) {
+  guard json is Object(fields) else {
+    raise @json.JsonDecodeError((path, "expected environment probe"))
+  }
+  {
+    assignment_version: match fields.get("assignment_version") {
+      Some(value) =>
+        @json.from_json(value, path=path.add_key("assignment_version"))
+      None => 0
+    },
+    capabilities: match fields.get("capabilities") {
+      Some(value) => @json.from_json(value, path=path.add_key("capabilities"))
+      None => []
+    },
+    environment_protocol: @json.from_json(
+      fields.get("environment_protocol").unwrap_or(Json::null()),
+      path=path.add_key("environment_protocol"),
+    ),
+    os_release: @json.from_json(
+      fields.get("os_release").unwrap_or(Json::null()),
+      path=path.add_key("os_release"),
+    ),
+    architecture: @json.from_json(
+      fields.get("architecture").unwrap_or(Json::null()),
+      path=path.add_key("architecture"),
+    ),
+  }
 }
 
 ///|
