@@ -43,13 +43,23 @@ pub async fn list_run_artifacts(
 ) -> ArtifactPage {
   let count : Int64 = c
     .query_one(
-      "SELECT count(*) n FROM pipeline_artifact WHERE run_id=? AND kind='artifact' AND state='ready' AND expires_ms>? AND (?='' OR name=?)",
-      params=[run_id, now, name, name],
+      (
+        $|\{visible_run_artifacts_sql}
+        $|SELECT count(*) n FROM visible_artifacts WHERE (?3='' OR name=?3)
+      ),
+      params=[run_id, now, name],
     )
     .get_name("n")
   let items = c.query_all(
-    "SELECT a.*,COALESCE(r.public_run_id,r.id) public_id,r.commit_sha,strftime('%Y-%m-%dT%H:%M:%fZ',a.created_ms/1000.0,'unixepoch') created_iso,strftime('%Y-%m-%dT%H:%M:%fZ',a.expires_ms/1000.0,'unixepoch') expires_iso FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id WHERE a.run_id=? AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>? AND (?='' OR a.name=?) ORDER BY a.id DESC LIMIT ? OFFSET ?",
-    params=[run_id, now, name, name, per_page, (page - 1L) * per_page],
+    (
+      $|\{visible_run_artifacts_sql}
+      $|SELECT a.*,COALESCE(r.public_run_id,r.id) public_id,r.commit_sha,
+      $|strftime('%Y-%m-%dT%H:%M:%fZ',a.created_ms/1000.0,'unixepoch') created_iso,
+      $|strftime('%Y-%m-%dT%H:%M:%fZ',a.expires_ms/1000.0,'unixepoch') expires_iso
+      $|FROM visible_artifacts a JOIN pipeline_current_run r ON r.id=?1
+      $|WHERE (?3='' OR a.name=?3) ORDER BY a.id DESC LIMIT ?4 OFFSET ?5
+    ),
+    params=[run_id, now, name, per_page, (page - 1L) * per_page],
   )
   {
     total_count: count,

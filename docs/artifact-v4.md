@@ -23,9 +23,11 @@ The runtime implements these Results Twirp JSON RPCs at the root path
 
 - `CreateArtifact` returns a signed upload URL.
 - `FinalizeArtifact` verifies the archive size/digest and publishes its identity.
-- `ListArtifacts` returns finalized, unexpired artifacts in the current run.
+- `ListArtifacts` returns finalized, unexpired artifacts in the current run and
+  artifacts from jobs it explicitly reuses during a failed-only rerun.
 - `GetSignedArtifactURL` returns a short-lived download capability.
-- `DeleteArtifact` tombstones an artifact, allowing upstream overwrite behavior.
+- `DeleteArtifact` tombstones an artifact owned by the current run for upstream
+  overwrite behavior.
 
 Upstream v4 uses the Azure Blob SDK for its data transfer. MoonHub implements the
 necessary Block Blob HTTP subset: stage a block with `PUT ?comp=block`, commit
@@ -48,8 +50,10 @@ repository APIs. Only hashes are stored in their credential tables.
 
 Every RPC and blob request rechecks the issuing execution, lease, deadline,
 cancellation, provider grant and repository authorization. The runtime can read
-artifacts produced by other jobs in the same run; caller-supplied producer IDs
-cannot widen its scope. Writes require the producing attempt. Runtime credentials
+artifacts produced by other jobs in the same run and jobs explicitly reused by
+that run. Reused artifacts keep their original IDs and expiration and are
+read-only from the rerun. Caller-supplied producer IDs cannot widen the scope.
+Writes require the producing attempt. Runtime credentials
 expire after at most one hour, or at the execution deadline, whichever is sooner.
 Blob capabilities expire after ten minutes and remain subject to the live runtime
 checks. Completing or canceling an attempt invalidates its access immediately.
@@ -98,7 +102,7 @@ downloads. Existing whole-data-volume backups include the fs
 artifact directory; S3 objects require the separate recovery policy described in
 [blob storage](blob-storage.md).
 
-Cross-run downloads use the separate repository API described below. Cross-repository
+Explicit cross-run downloads use the separate repository API described below. Cross-repository
 job credentials remain denied. Cache v4 retains its own Results service; see
 [Cache v4](cache-v4.md). An interrupted pending upload reserves
 its name until cleanup; upstream overwrite can replace finalized artifacts, but does not
@@ -116,16 +120,18 @@ With `permissions: {actions: read}`, an updated runner can execute
 
 Only `/api/v3` exposes these compatibility routes. They require a live job
 token with Actions-read permission for that repository and current repository
-read access. The stable run ID selects its latest workflow attempt; names are
-restricted to that attempt. Only ready, unexpired artifacts are visible. The
-10-minute download capability binds the artifact and issuing API grant; streaming
-rechecks the job lease, cancellation, repository access and artifact expiry.
+read access. The stable run ID selects the latest workflow attempt, including
+artifacts from jobs that attempt explicitly reuses. Only ready, unexpired
+artifacts are visible. The 10-minute download capability binds the artifact
+and issuing API grant. Streaming rechecks the job lease, cancellation,
+repository access and artifact expiry.
 Configure the public API origin as for releases so redirects reach the service.
 
-The existing Results token and Twirp RPCs remain restricted to their own run.
-A REST read grant cannot upload, delete, read another repository, or broaden those
-RPCs. Assignments before v17 retain their explicit cross-run rejection. The
-compatibility contract follows the [GitHub artifact endpoints](https://docs.github.com/en/rest/actions/artifacts).
+Results tokens authorize reads within the current run and its reused jobs.
+A REST read grant cannot upload, delete, read another repository, or broaden
+Results RPC access. Assignments before v17 retain their explicit cross-run
+rejection. The compatibility contract follows the
+[GitHub artifact endpoints](https://docs.github.com/en/rest/actions/artifacts).
 
 ## Validation
 
@@ -142,7 +148,8 @@ node scripts/check-package-boundaries.cjs
 
 Opt-in acceptance downloads pinned, unmodified upstream upload v4.6.2 and download
 v4.3.0, executes them against a disposable real MoonHub HTTP server and gives
-producer and consumer separate attempts/workspaces:
+producer and consumer separate attempts/workspaces. It repeats the downloads
+after a failed-only rerun reuses the original producer:
 
 ```sh
 MOONHUB_ARTIFACT_UPSTREAM=1 \

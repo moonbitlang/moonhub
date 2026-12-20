@@ -56,7 +56,8 @@ async fn artifact_blob_access(
       raise @domain.Forbidden(message="cache scope is read-only")
     }
   } else {
-    guard row.run_id == row.live_run_id else {
+    guard row.run_id == row.live_run_id ||
+      (operation == "read" && row.reused_by_live_run) else {
       raise @domain.Forbidden(message="artifact run mismatch")
     }
   }

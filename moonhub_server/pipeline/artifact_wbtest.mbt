@@ -472,6 +472,234 @@ async test "later jobs download same-run artifacts while old credentials and oth
 }
 
 ///|
+async fn upload_rerun_fixture_artifact(
+  c : PipelineFixture,
+  root : String,
+  assignment : @protocol.Assignment,
+  grant : @protocol.ArtifactRuntime,
+  name : String,
+  contents : Bytes,
+) -> Int64 {
+  let (id, sig) = artifact_test_url(
+    c.results.artifact_rpc(
+      grant.token,
+      "CreateArtifact",
+      artifact_test_request(assignment, { "name": name, "version": 4 }),
+    ),
+    "signed_upload_url",
+  )
+  c.results.stage_artifact_block(root, id, sig, "YQ==", contents)
+  c.results.commit_artifact_blocks(root, id, sig, ["YQ=="])
+  let digest = "sha256:" + @crypto.bytes_to_hex_string(@crypto.sha256(contents))
+  assert_eq(
+    c.results.artifact_rpc(
+      grant.token,
+      "FinalizeArtifact",
+      artifact_test_request(assignment, {
+        "name": name,
+        "size": contents.length().to_string(),
+        "hash": digest,
+      }),
+    ),
+    { "ok": true, "artifact_id": id.to_string() },
+  )
+  id
+}
+
+///|
+async test "failed-only reruns can read artifacts from reused successful jobs" {
+  with_protocol_fixture(
+    (c, pool, root, run, _, _) => {
+      let (build, build_runtime) = artifact_test_start(c)
+      let build_id = @runtime.parse_attempt_id(build.attempt_id)
+      let artifact_id = upload_rerun_fixture_artifact(
+        c, root, build, build_runtime, "goldens", b"goldens",
+      )
+      for step in build.job.steps {
+        ignore(
+          c.runtime.update_step(build_id, attempt_secret, {
+            version: 1,
+            step_id: step.id,
+            report: Running,
+          }),
+        )
+        ignore(
+          c.runtime.update_step(build_id, attempt_secret, {
+            version: 1,
+            step_id: step.id,
+            report: Finished(Success),
+          }),
+        )
+      }
+      ignore(c.runtime.complete(build_id, attempt_secret, completion()))
+
+      let failed = c.runtime
+        .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
+        .unwrap()
+      assert_eq(failed.job.id, "test")
+      let failed_id = @runtime.parse_attempt_id(failed.attempt_id)
+      ignore(
+        c.runtime.start(
+          failed_id,
+          "c".repeat(64),
+          1,
+          execution_id="1".repeat(32),
+        ),
+      )
+      let failed_runtime = c.results.artifact_runtime(
+        failed_id,
+        "c".repeat(64),
+        {
+          version: 1,
+          execution_id: "1".repeat(32),
+          origin: "https://moonhub.example",
+        },
+      )
+      ignore(
+        upload_rerun_fixture_artifact(
+          c, root, failed, failed_runtime, "diagnostics", b"failed",
+        ),
+      )
+      ignore(
+        complete_output_job(
+          c,
+          failed,
+          "c".repeat(64),
+          Map([]),
+          conclusion="failure",
+        ),
+      )
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let rerun = rerun_run(
+        pool,
+        root,
+        actor,
+        protocol_repo,
+        run.number,
+        selection=FailedJobs,
+      )
+      let retry = c.runtime
+        .claim(provider_secret, claim_request(id="3", secret="d".repeat(64)))
+        .unwrap()
+      assert_eq(retry.job.id, "test")
+      let retry_id = @runtime.parse_attempt_id(retry.attempt_id)
+      ignore(
+        c.runtime.start(
+          retry_id,
+          "d".repeat(64),
+          1,
+          execution_id="1".repeat(32),
+        ),
+      )
+      let runtime = c.results.artifact_runtime(retry_id, "d".repeat(64), {
+        version: 1,
+        execution_id: "1".repeat(32),
+        origin: "https://moonhub.example",
+      })
+      let listed = c.results.artifact_rpc(
+        runtime.token,
+        "ListArtifacts",
+        artifact_test_request(retry, {}),
+      )
+      guard listed is { "artifacts": [artifact], .. } else {
+        fail("rerun did not list reused artifact")
+      }
+      assert_eq(
+        artifact_test_string(artifact, "database_id"),
+        artifact_id.to_string(),
+      )
+      assert_eq(
+        artifact_test_string(artifact, "workflow_run_backend_id"),
+        retry.run_id,
+      )
+      assert_eq(
+        artifact_test_string(artifact, "workflow_job_run_backend_id"),
+        build.attempt_id,
+      )
+      let download : Json = {
+        "workflow_run_backend_id": retry.run_id,
+        "workflow_job_run_backend_id": build.attempt_id,
+        "name": "goldens",
+      }
+      let replacement_id = upload_rerun_fixture_artifact(
+        c, root, retry, runtime, "goldens", b"new goldens",
+      )
+      let replacement = artifact_test_request(retry, { "name": "goldens" })
+      for
+        (request, id, text) in [
+          (download, artifact_id, "goldens"),
+          (replacement, replacement_id, "new goldens"),
+        ] {
+        let (signed_id, sig) = artifact_test_url(
+          c.results.artifact_rpc(runtime.token, "GetSignedArtifactURL", request),
+          "signed_url",
+        )
+        assert_eq(signed_id, id)
+        assert_eq(
+          artifact_test_text(c.results.artifact_blob(root, id, sig)),
+          text,
+        )
+      }
+      try
+        ignore(
+          c.results.artifact_rpc(runtime.token, "DeleteArtifact", download),
+        )
+      catch {
+        @domain.Forbidden(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("rerun deleted the original artifact")
+      }
+      assert_eq(
+        c.results.artifact_rpc(runtime.token, "DeleteArtifact", replacement),
+        { "ok": true, "artifact_id": replacement_id.to_string() },
+      )
+      let unrelated : Json = {
+        "workflow_run_backend_id": retry.run_id,
+        "workflow_job_run_backend_id": failed.attempt_id,
+        "name": "diagnostics",
+      }
+      try
+        ignore(
+          c.results.artifact_rpc(
+            runtime.token,
+            "GetSignedArtifactURL",
+            unrelated,
+          ),
+        )
+      catch {
+        @domain.NotFound(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("rerun accepted the attempt ID of a job it did not reuse")
+      }
+      let (_, read_sig) = artifact_test_url(
+        c.results.artifact_rpc(runtime.token, "GetSignedArtifactURL", download),
+        "signed_url",
+      )
+      assert_eq(
+        artifact_test_text(c.results.artifact_blob(root, artifact_id, read_sig)),
+        "goldens",
+      )
+      let api = c.runtime.api_runtime(retry_id, "d".repeat(64), {
+        version: 1,
+        execution_id: "1".repeat(32),
+      })
+      let page = c.results.list_run_artifacts(
+        c.runtime,
+        api.token,
+        protocol_repo,
+        rerun.public_id,
+      )
+      assert_eq(page.total_count, 1L)
+      assert_eq(page.artifacts[0].name, "goldens")
+      assert_eq(page.artifacts[0].id, artifact_id)
+    },
+    workflow=dag_workflow + "\npermissions: {actions: read}",
+  )
+}
+
+///|
 async test "artifact upload exceeds the old byte and block limits while cache limits remain bounded" {
   with_protocol_fixture((c, pool, root, _, _, _) => {
     let (a, grant) = artifact_test_start(c)

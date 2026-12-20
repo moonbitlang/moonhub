@@ -276,15 +276,28 @@ test "Azure block list parser rejects arbitrary XML and preserves block order" {
 ///|
 // Network opt-in: run unmodified, pinned upstream v4 Actions against the actual
 // HTTP service, with producer and consumer credentials from separate attempts.
-async fn upstream_service_smoke(enabled : String, script_name : String) -> Unit {
+async fn upstream_service_smoke(
+  enabled : String,
+  script_name : String,
+  rerun~ : Bool = false,
+) -> Unit {
   guard @env.get_env_vars().get(enabled) == Some("1") else { return }
-  with_artifact_http((port, c, pool, _, first, lease) => {
+  with_artifact_http((port, c, pool, repository_root, first, lease) => {
     let root = @fs.tmpdir(prefix="moonhub-artifact-upstream-")
     defer @fs.rmdir(root, recursive=true)
     let origin = "http://127.0.0.1:\{port}"
     let script = @fs.realpath("../scripts/" + script_name)
-    for phase in ["produce", "consume"] {
-      let token = if phase == "produce" { lease } else { "d".repeat(64) }
+    let phases = if rerun {
+      ["produce", "consume", "rerun"]
+    } else {
+      ["produce", "consume"]
+    }
+    for index, phase in phases {
+      let token = match phase {
+        "produce" => lease
+        "consume" => "d".repeat(64)
+        _ => "e".repeat(64)
+      }
       let a = if phase == "produce" {
         first
       } else {
@@ -298,11 +311,19 @@ async fn upstream_service_smoke(enabled : String, script_name : String) -> Unit 
             "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
             "secrets", "reports", "containers",
           ],
-          request_id: "2".repeat(32),
+          request_id: (index + 1).to_string().repeat(32),
           attempt_token: token,
         })
         .unwrap()
       }
+      assert_eq(
+        a.job.id,
+        if phase == "produce" {
+          "produce"
+        } else {
+          "consume"
+        },
+      )
       let attempt = @runtime.parse_attempt_id(a.attempt_id)
       let execution = @identity.random_hex(16)
       ignore(c.runtime.start(attempt, token, 1, execution_id=execution))
@@ -349,26 +370,46 @@ async fn upstream_service_smoke(enabled : String, script_name : String) -> Unit 
       assert_eq(code, 0, msg=output.text())
       assert_false(output.text().contains(grant.token))
       assert_false(output.text().contains("http://moonhub.localhost/"))
+      let failed = rerun && phase == "consume"
       let request : @protocol.StepRequest = {
         version: 1,
-        step_id: phase,
+        step_id: a.job.id,
         report: Running,
       }
       ignore(c.runtime.update_step(attempt, token, request))
       ignore(
         c.runtime.update_step(attempt, token, {
           ..request,
-          report: Finished(Success),
+          report: if failed {
+            Finished(Failure(@protocol.StepExitCode::new(1)))
+          } else {
+            Finished(Success)
+          },
         }),
       )
       ignore(
         c.runtime.complete(attempt, token, {
           version: 1,
-          conclusion: "success",
+          conclusion: if failed {
+            "failure"
+          } else {
+            "success"
+          },
           last_log_sequence: "0",
           outputs: Map([]),
         }),
       )
+      if failed {
+        let rerun = @pipeline.rerun_run(
+          pool,
+          repository_root,
+          @identity.active_user_by_name(pool, "alice"),
+          { owner: "alice", name: "demo", },
+          @ids.RunNumber::parse(first.job.context.run_number.unwrap()),
+          selection=FailedJobs,
+        )
+        assert_eq(rerun.run_attempt.to_string(), "2")
+      }
     }
     pool.with_client(client => {
       let row = client.query_one(
@@ -678,9 +719,11 @@ async test "artifact streams stop on authorization revocation before the next ch
 }
 
 ///|
-async test "upstream Artifact v4 actions upload overwrite and download across jobs" {
+async test "upstream Artifact v4 actions upload overwrite and download across jobs and failed-job reruns" {
   upstream_service_smoke(
-    "MOONHUB_ARTIFACT_UPSTREAM", "artifact-upstream-smoke.mjs",
+    "MOONHUB_ARTIFACT_UPSTREAM",
+    "artifact-upstream-smoke.mjs",
+    rerun=true,
   )
 }
 

@@ -1,6 +1,5 @@
 ///|
 pub struct ArtifactRecord {
-  run_id : @ids.RunId
   attempt_id : @ids.AttemptId
   id : Int64
   name : String
@@ -8,6 +7,23 @@ pub struct ArtifactRecord {
   digest : String
   created_iso : String
 }
+
+///|
+// Bind the consuming run and timestamp first in both Results and REST queries.
+let visible_run_artifacts_sql : String =
+  #|WITH visible_artifacts AS (
+  #|  SELECT a.* FROM pipeline_artifact a
+  #|  WHERE a.run_id=?1 AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>?2
+  #|  UNION ALL
+  #|  SELECT a.* FROM pipeline_job consumer
+  #|  JOIN pipeline_current_run r ON r.id=consumer.run_id
+  #|  JOIN pipeline_job_reuse reuse ON reuse.job_id=consumer.id
+  #|  JOIN pipeline_job source ON source.id=reuse.source_job_id
+  #|  JOIN pipeline_job_attempt producer ON producer.job_id=source.id
+  #|  JOIN pipeline_artifact a ON a.run_id=source.run_id AND a.attempt_id=producer.id
+  #|  WHERE consumer.run_id=?1 AND a.run_id<>?1 AND a.repository_id=r.repository_id
+  #|    AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>?2
+  #|)
 
 ///|
 pub async fn parse_expiry(
@@ -93,11 +109,14 @@ pub async fn list_ready(
 ) -> Array[ArtifactRecord] {
   tx
   .query_all(
-    "SELECT *,strftime('%Y-%m-%dT%H:%M:%fZ',created_ms/1000.0,'unixepoch') AS created_iso FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND state='ready' AND expires_ms>? ORDER BY id",
+    (
+      $|\{visible_run_artifacts_sql}
+      $|SELECT a.*,strftime('%Y-%m-%dT%H:%M:%fZ',a.created_ms/1000.0,'unixepoch') AS created_iso
+      $|FROM visible_artifacts a ORDER BY a.id
+    ),
     params=[run, now],
   )
   .map(row => {
-    run_id: row.get_name("run_id"),
     attempt_id: row.get_name("attempt_id"),
     id: row.get_name("id"),
     name: row.get_name("name"),
@@ -146,7 +165,7 @@ pub async fn finalize_upload(tx : @database.DbTransaction, id : Int64) -> Unit {
 
 ///|
 pub struct Producer {
-  attempt_id : @ids.AttemptId
+  run_id : @ids.RunId
   id : Int64
 }
 
@@ -154,18 +173,19 @@ pub struct Producer {
 pub async fn find_producer(
   tx : @database.DbTransaction,
   run : @ids.RunId,
+  attempt : @ids.AttemptId,
   name : String,
   now : Int64,
 ) -> Producer? {
   tx
   .query_opt(
-    "SELECT * FROM pipeline_artifact WHERE kind='artifact' AND run_id=? AND name=? AND state='ready' AND expires_ms>?",
-    params=[run, name, now],
+    (
+      $|\{visible_run_artifacts_sql}
+      $|SELECT id,run_id FROM visible_artifacts WHERE attempt_id=?3 AND name=?4
+    ),
+    params=[run, now, attempt, name],
   )
-  .map(row => {
-    attempt_id: row.get_name("attempt_id"),
-    id: row.get_name("id"),
-  })
+  .map(row => { run_id: row.get_name("run_id"), id: row.get_name("id"), })
 }
 
 ///|
