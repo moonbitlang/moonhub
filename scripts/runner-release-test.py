@@ -587,6 +587,32 @@ class ImageBuilderTest(unittest.TestCase):
 
 
 class RolloutTest(unittest.TestCase):
+    def test_retained_ami_must_be_a_private_encrypted_release_image_for_its_pool(self):
+        ami = 'ami-' + '1' * 17
+        old_revision = 'c' * 40
+        image = dict(ami=ami, platform='Windows', bundle_sha256=MANIFEST)
+        tags = [{'Key': key, 'Value': value} for key, value in {
+            'MoonHubRelease': old_revision, 'MoonHubRunnerPool': 'windows',
+            'MoonHubRuntimeSHA256': MANIFEST,
+        }.items()]
+        root = {'DeviceName': '/dev/sda1', 'Ebs': {'Encrypted': True, 'VolumeSize': 120}}
+        record = dict(ImageId=ami, State='available', Public=False, Architecture='x86_64',
+                      Platform='windows', Tags=tags, RootDeviceName='/dev/sda1', BlockDeviceMappings=[root])
+        with patch.object(production, 'aws', return_value={'Images': [record]}) as aws:
+            self.assertEqual(production.verify_ami('windows', image, None), ('/dev/sda1', 120))
+            aws.assert_called_once_with('ec2', 'describe-images', '--owners', 'self', '--image-ids', ami)
+            with self.assertRaisesRegex(RuntimeError, 'invalid provenance'):
+                production.verify_ami('windows', image, REVISION)
+            with self.assertRaisesRegex(RuntimeError, 'invalid provenance'):
+                production.verify_ami('another-pool', image, None)
+            record['Public'] = True
+            with self.assertRaisesRegex(RuntimeError, 'invalid provenance'):
+                production.verify_ami('windows', image, None)
+            record['Public'] = False
+            root['Ebs']['Encrypted'] = False
+            with self.assertRaisesRegex(RuntimeError, 'invalid provenance'):
+                production.verify_ami('windows', image, None)
+
     def test_canary_requires_native_account_credential(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(production.os.environ, MOONHUB_SERVER='https://moonhub.example'):
             token = Path(directory) / 'token'
