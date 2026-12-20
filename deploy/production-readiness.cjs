@@ -1,4 +1,4 @@
-// Read only: the controller must be stopped before the final readiness check.
+// Confirm claims are paused and no worker can carry active work across the switch.
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
 const { openDeploymentPostgres } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
@@ -13,7 +13,7 @@ async function main() {
     if (active) throw new Error(`${active} active attempts prevent production switch`);
     const provider = providerName && await db.prepare('SELECT * FROM pipeline_provider WHERE name=?').get(providerName);
     if (provider && (provider.repository_scope !== 'all' || provider.revoked)) throw new Error('Production provider needs active all-repository authorization');
-    if (allowIdle) {
+    if (allowIdle && providerName) {
       if (!provider || provider.mode !== 'asg' || !provider.paused) throw new Error('Production ASG provider must be paused before keeping idle workers');
       if (provider.config_revision !== provider.applied_revision) throw new Error('Production provider has unapplied configuration; drain workers before upgrading');
     }
@@ -26,7 +26,11 @@ async function main() {
       if (provider && worker.provider_id === provider.id) return !allowIdle || worker.state === 'busy';
       // Other controllers are unchanged. Only a paused, fully configured idle
       // worker has acknowledged cleanup and can safely survive the Web switch.
-      return !provider || worker.state !== 'ready' || !worker.paused || worker.revoked || worker.config_revision !== worker.applied_revision;
+      if (allowIdle && !providerName && worker.revoked) {
+        // A revoked worker cannot claim or refresh its historical row.
+        return worker.state === 'busy';
+      }
+      return (!provider && !allowIdle) || worker.state !== 'ready' || !worker.paused || worker.revoked || worker.config_revision !== worker.applied_revision;
     }).length;
     if (unsafe) throw new Error(`${unsafe} workers still cleaning up or needing drain`);
     console.log('No active attempts; all providers paused and remaining workers safe for the switch.');

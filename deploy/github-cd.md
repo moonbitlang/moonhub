@@ -12,7 +12,7 @@ policy. The workflow runs full release CI and prepares a verified image archive
 before requesting approval from `production`. The approved job publishes those
 images to ECR and deploys the pinned SHA via SSM. It builds and tests AMIs for
 the Linux or Windows pools whose inputs changed, or for all pools on a manual
-refresh. Runner rollouts verify checkout on every managed pool. The workflow
+refresh. Runner rollouts verify checkout on each unpaused ASG pool. The workflow
 publishes changed Mooncakes modules and the MoonHub skill, followed
 by an immutable GitHub Release tagged `moonhub-release-<full SHA>`.
 
@@ -29,6 +29,10 @@ runner policy changed without a corresponding tracked source change:
 ```sh
 gh workflow run release.yml --repo "$repo" --ref development -f refresh_runner_images=true
 ```
+
+For an application-only recovery release, dispatch with `skip_runner_images=true`.
+Full release CI still runs. To catch up deferred runner changes, dispatch with
+`refresh_runner_images=true` after the application release completes.
 
 If `gh` does not return a run ID, use `gh run list --repo "$repo" --workflow
 release.yml --branch development --event workflow_dispatch` to find your run.
@@ -80,12 +84,12 @@ gh release view "moonhub-release-$candidate" --repo "$repo" \
   --json isDraft,isImmutable,tagName,url
 ```
 
-The deployment marker confirms the controller, public login endpoint, and the
-Web and SSH containers' health and exact image revision. When the candidate job
+The deployment marker confirms the public login endpoint and the Web and SSH
+containers' health and exact image revision. When the candidate job
 selects or the dispatch requests a runner refresh, also verify
 `MOONHUB_RUNNERS_OK:<SHA>:<MANIFEST>` in
 the logs. That marker confirms the manifest checksum, applied ASG versions and
-checkout canaries on the intended AMIs and DinD digests. Check that `isDraft` is
+checkout canaries on the intended ASG AMIs. Check that `isDraft` is
 false and `isImmutable` is true. A published Release records
 that deployment and the Mooncakes stage completed. The module publication order
 is shared types, domain, API, diff protocol, I/O, runner protocol, runner runtime, runner/provider, then CLI. The skill
@@ -258,12 +262,9 @@ pause state on success or failure. Ready workers in unchanged secondary provider
 can remain paused through the Web update; they do not have to be destroyed.
 On a timeout or refusal, let tasks finish and rerun the original release.
 
-An installed standalone DinD controller participates in that switch as well.
-Deployment loads the matching image into its dedicated daemon and updates its
-binary, startup image and saved provider image together. The tracked `status`
-command verifies its release and configuration acknowledgement, so an older
-independent executor prevents `MOONHUB_DEPLOY_OK` even when Web/SSH are healthy.
-See the local DinD upgrade and recovery procedure in [production.md](production.md).
+GitHub Release deploys Web and SSH and can roll out release-managed ASG AMIs.
+The standalone DinD controller and its task images have a separate upgrade and
+recovery procedure in [production.md](production.md).
 
 ## CI checkout transport upgrade
 

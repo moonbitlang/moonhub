@@ -4,15 +4,16 @@ const { openDeploymentPostgres } = require(require('node:path').resolve(__dirnam
 const { isDeepStrictEqual } = require('node:util');
 
 async function runnerState(db, request) {
-  const provider = async id => {
-    const query = db.prepare(`SELECT id,name,mode,paused,config_json,config_revision,observed_revision,
-      applied_revision,control_status,controller_until_ms FROM pipeline_provider WHERE id=? AND revoked=0`);
+  const provider = async (id, includeRevoked = false) => {
+    const query = db.prepare(`SELECT id,name,mode,paused,config_json,config_revision,observed_revision,revoked,
+      applied_revision,control_status,controller_until_ms FROM pipeline_provider WHERE id=?`);
     query.setReadBigInts(true);
     const row = await query.get(BigInt(id));
-    if (!row) throw new Error(`Missing release provider ${id}`);
+    if (!row || (!includeRevoked && Number(row.revoked))) throw new Error(`Missing release provider ${id}`);
     return {
       id: String(row.id), name: row.name, mode: row.mode, paused: Number(row.paused),
       config: JSON.parse(row.config_json), revision: String(row.config_revision),
+      ...(includeRevoked ? { revoked: Number(row.revoked) } : {}),
       applied: String(row.config_revision) === String(row.applied_revision) &&
         String(row.config_revision) === String(row.observed_revision) && row.control_status === 'applied' &&
         Number(row.controller_until_ms) > Date.now(),
@@ -21,7 +22,7 @@ async function runnerState(db, request) {
   if (request.operation === 'state') {
     const snapshots = [];
     for (const entry of request.providers) {
-      const row = await provider(entry.id);
+      const row = await provider(entry.id, request.include_revoked === true);
       const active = await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE provider_id=? AND status<>'completed'").get(BigInt(entry.id));
       snapshots.push({ ...row, active: Number(active.count) });
     }
@@ -37,7 +38,7 @@ async function runnerState(db, request) {
         throw new Error(`Enabled ASG provider is missing from the release policy: ${row.name}`);
       }
     }
-    const findGroup = db.prepare(`SELECT member.provider_id, p.mode, p.paused, p.revoked,
+    const findGroup = db.prepare(`SELECT member.provider_id, p.mode, p.revoked,
       CASE WHEN p.repository_scope='all' OR binding.repository_id IS NOT NULL THEN 1 ELSE 0 END AS authorized
       FROM pipeline_runner_group g
       JOIN pipeline_runner_group_repository grant_repo ON grant_repo.group_id=g.id
@@ -55,27 +56,25 @@ async function runnerState(db, request) {
         throw new Error(`Canary group ${target.group} must grant the canary repository access to exactly provider ${target.id}`);
       }
       if (Number(member.revoked) || !Number(member.authorized) ||
-          (!ids.has(target.id) && (member.mode !== 'docker' || Number(member.paused)))) {
+          (!ids.has(target.id) || member.mode !== 'asg')) {
         throw new Error(`Provider ${target.id} cannot accept the canary repository through ${target.group}`);
       }
     }
     return true;
   }
   if (request.operation === 'attempt') {
-    const matches = await db.prepare(`SELECT a.provider_id,a.conclusion,w.worker_key,e.environment_json,
+    const matches = await db.prepare(`SELECT a.provider_id,a.conclusion,w.worker_key,
       CASE WHEN EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='checkout' AND s.state='success')
             AND EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='verify-head' AND s.state='success')
            THEN 1 ELSE 0 END AS checked_out
       FROM pipeline_run r JOIN pipeline_job j ON j.run_id=r.id
       JOIN pipeline_job_attempt a ON a.job_id=j.id LEFT JOIN pipeline_worker w ON w.id=a.worker_id
-      LEFT JOIN pipeline_job_environment e ON e.job_id=j.id
       JOIN repository repo ON repo.id=r.repository_id JOIN team t ON t.id=repo.team_id
       WHERE t.name_key=? AND repo.name=? AND r.number=? AND j.job_key=? AND r.commit_sha=?`).all(
       request.owner, request.repo, BigInt(request.number), request.job, request.commit);
     if (matches.length !== 1) throw new Error('Expected exactly one canary attempt and runner binding');
     const row = matches[0];
-    return { provider: String(row.provider_id), worker: row.worker_key, actual: row.conclusion, checked_out: Number(row.checked_out) === 1,
-      environment: row.environment_json ? JSON.parse(row.environment_json) : null };
+    return { provider: String(row.provider_id), worker: row.worker_key, actual: row.conclusion, checked_out: Number(row.checked_out) === 1 };
   }
   if (!['pause', 'change', 'resume'].includes(request.operation)) throw new Error('Invalid runner deployment operation');
   for (const entry of request.providers) {

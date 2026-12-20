@@ -177,7 +177,7 @@ if(process.argv[2]==='check-upgrade'){
 }
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['web-upgrade'])+String.fromCharCode(10));
 const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);
-require('node:assert/strict').equal(db.prepare('SELECT COUNT(*) AS count FROM pipeline_provider WHERE paused=0').get().count,0);
+require('node:assert/strict').equal(db.prepare('SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=0 AND paused=0').get().count,0);
 db.close();
 if(process.env.TEST_WEB_FAIL==='1')process.exit(9);
 `,{mode:0o755});
@@ -430,6 +430,7 @@ else if(a[0]==='autoscaling'){
   assert.equal(fallback.status,0,fallback.stderr);
   assert.ok(fallback.calls.some(a=>a[0]==='tag'&&a[1]==='moonhub-runner:'+short&&a[2].endsWith('/runner:'+short)));
   assert.ok(fs.existsSync(serviceState));
+  upgradeDb.exec("UPDATE pipeline_provider SET revoked=1 WHERE id=1");
   const applicationRelease = runUpgrade({ ...releaseEnv, MOONHUB_SKIP_DIND_UPDATE: '1' }, ['123-2']);
   assert.equal(applicationRelease.status,0,applicationRelease.stderr);
   assert.ok(!applicationRelease.calls.some(a=>a[0]==='tag'&&a.at(-1).includes('/runner:')),
@@ -443,6 +444,7 @@ else if(a[0]==='autoscaling'){
   assert.ok(!applicationRelease.calls.some(a=>a[0]==='dind-images'&&['prepare','prune'].includes(a[1])||
     a[0]==='systemctl'&&['stop','start','restart'].includes(a[1])&&a[2]==='moonhub-dind-controller.service'),
     'application release switched the production DinD controller');
+  upgradeDb.exec("UPDATE pipeline_provider SET revoked=0 WHERE id=1");
   upgraded=runUpgrade({TEST_SERVICE_INACTIVE:'1'});
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.ok(fs.existsSync(serviceState),'successful upgrade left controller stopped');

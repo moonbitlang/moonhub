@@ -631,23 +631,35 @@ class RolloutTest(unittest.TestCase):
                 with self.subTest(outcome=outcome, retain_windows=retain_windows), tempfile.TemporaryDirectory() as directory:
                     self.exercise(Path(directory), outcome, retain_windows)
 
-    def exercise(self, path, outcome, retain_windows):
+    def test_paused_asg_does_not_receive_canaries_or_resume(self):
+        for outcome in ('success', 'failure', 'interrupted'):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                self.exercise(Path(directory), outcome, False, pause_linux=True)
+
+    def test_revoked_asg_is_excluded_from_rollout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.exercise(Path(directory), 'success', False, revoke_linux=True)
+
+    def exercise(self, path, outcome, retain_windows, pause_linux=False, revoke_linux=False):
         pools = {
             'linux': dict(id='1', name='linux', group='release-linux', job='linux',
                           template='lt-' + '1' * 17, groups=['linux-asg']),
             'windows': dict(id='2', name='windows', group='release-windows', job='windows',
                             template='lt-' + '2' * 17, groups=['windows-asg']),
         }
-        dind = dict(id='3', name='debian', group='release-dind', job='debian', image='runner@sha256:' + MANIFEST)
         configs = {
             '1': {'execution_mode': 'linux-ci', 'template_version': '6', 'runner_image': 'linux:previous'},
             '2': {'execution_mode': 'windows-vm', 'template_version': '6'},
         }
         providers = {pool['id']: dict(id=pool['id'], name=name, mode='asg', config=configs[pool['id']],
-                                     paused=0, revision='21', applied=True) for name, pool in pools.items()}
-        policy = path / 'policy.json'
-        production.save(policy, {'provider': {'id': '3'}, 'environments': [{'name': 'debian'}]})
-        settings = dict(canary={'repository': 'operations/checkout'}, dind={'debian': dind}, pools=pools)
+                                     paused=int(pause_linux and name == 'linux'), revision='21', applied=True)
+                     for name, pool in pools.items()}
+        if revoke_linux:
+            providers['1']['revoked'] = 1
+        initial_pause = {key: row['paused'] for key, row in providers.items()}
+        managed_ids = {'2'} if revoke_linux else {'1', '2'}
+        canary_ids = {'2'} if pause_linux or revoke_linux else managed_ids
+        settings = dict(canary={'repository': 'operations/checkout'}, pools=pools)
         retained_ami = 'ami-' + '2' * 17
         manifest = dict(format=1, revision=REVISION, pools={
             'linux': {'platform': 'Linux', 'ami': 'ami-' + '1' * 17},
@@ -660,8 +672,6 @@ class RolloutTest(unittest.TestCase):
         failure = outcome in ('failure', 'rollback interrupted')
         pending = path / 'pending.json'
         receipt = path / f'{REVISION}-{MANIFEST}-{production.digest(production.canonical(settings))}.json'
-        dind_manifest = path / 'dind-release.json'
-        production.save(dind_manifest, {'source_sha': REVISION, 'variants': []})
         self_check = self
 
         def state(operation, **request):
@@ -669,8 +679,8 @@ class RolloutTest(unittest.TestCase):
             if operation == 'state':
                 return [dict(providers[entry['id']]) for entry in request['providers']]
             if operation == 'release-targets':
-                self.assertEqual({target['id'] for target in request['providers']}, {'1', '2'})
-                self.assertEqual({target['id'] for target in request['targets']}, {'1', '2', '3'})
+                self.assertEqual({target['id'] for target in request['providers']}, managed_ids)
+                self.assertEqual({target['id'] for target in request['targets']}, canary_ids)
                 return True
             for snapshot in request['providers']:
                 provider = providers[snapshot['id']]
@@ -696,9 +706,11 @@ class RolloutTest(unittest.TestCase):
 
             def dispatch(self, target):
                 for provider in providers.values():
+                    if provider['id'] not in managed_ids:
+                        continue
                     version = '6' if retain_windows and provider['id'] == '2' else '7'
                     self_check.assertEqual(provider['config']['template_version'], version)
-                    self_check.assertEqual(provider['paused'], 0)
+                    self_check.assertEqual(provider['paused'], initial_pause[provider['id']])
                 if target['name'] == 'windows':
                     self_check.assertEqual(target['ami'], retained_ami)
                 attempted.append(target['name'])
@@ -713,70 +725,57 @@ class RolloutTest(unittest.TestCase):
                 operations.extend('cancel' for number in numbers)
 
         with patch.object(production, 'Canary', Canary), patch.object(production, 'state', state), \
-             patch.object(production, 'dind_targets', return_value=[dind]), \
              patch.object(production, 'verify_ami', return_value=('/dev/sda1', 40)), \
              patch.object(production, 'template', return_value={'ImageId': retained_ami}), \
              patch.object(production, 'stage_template', return_value='7'), \
              patch.object(production, 'group_ready', return_value=True), \
-             patch.object(production, 'drain'), patch.dict(production.os.environ, MOONHUB_DIND_ENVIRONMENTS_FILE=str(policy)):
-            production.prepare(settings, manifest, MANIFEST, path, dind_manifest)
+             patch.object(production, 'drain'):
+            production.prepare(settings, manifest, MANIFEST, path)
             for provider in providers.values():
-                provider['paused'] = 1
+                if provider['id'] in managed_ids:
+                    provider['paused'] = 1
             if outcome == 'interrupted':
                 saved = json.loads(pending.read_bytes())
                 saved['runs'] = ['9']
                 production.save(pending, saved)
                 for row in saved['after']:
-                    providers[row['id']].update(config=row['config'], revision=row['revision'], paused=0)
-                production.prepare(settings, manifest, MANIFEST, path, dind_manifest)
+                    providers[row['id']].update(config=row['config'], revision=row['revision'], paused=initial_pause[row['id']])
+                production.prepare(settings, manifest, MANIFEST, path)
             if outcome == 'rollback interrupted':
                 with patch.object(production, 'restore', side_effect=RuntimeError('interrupted')), \
                      self.assertRaisesRegex(RuntimeError, 'Windows checkout failed.*interrupted'):
-                    production.rollout(settings, manifest, MANIFEST, path, dind_manifest)
+                    production.rollout(settings, manifest, MANIFEST, path)
                 self.assertTrue(json.loads(pending.read_bytes())['rollback'])
                 self.assertFalse(receipt.exists())
-                production.prepare(settings, manifest, MANIFEST, path, dind_manifest)
+                production.prepare(settings, manifest, MANIFEST, path)
                 self.assertNotIn('rollback', json.loads(pending.read_bytes()))
                 failure = False
                 attempted.clear()
             if failure:
                 with self.assertRaisesRegex(RuntimeError, 'Windows checkout failed'):
-                    production.rollout(settings, manifest, MANIFEST, path, dind_manifest)
+                    production.rollout(settings, manifest, MANIFEST, path)
                 for provider in providers.values():
                     self.assertEqual(provider['config'], configs[provider['id']])
-                    self.assertEqual(provider['paused'], 0)
+                    self.assertEqual(provider['paused'], initial_pause[provider['id']])
                     revision = '21' if retain_windows and provider['id'] == '2' else '23'
                     self.assertEqual(provider['revision'], revision)
                 self.assertIn('cancel', operations)
                 self.assertFalse(pending.exists())
                 self.assertFalse(receipt.exists())
             else:
-                production.rollout(settings, manifest, MANIFEST, path, dind_manifest)
+                production.rollout(settings, manifest, MANIFEST, path)
                 self.assertTrue(receipt.exists())
-                self.assertEqual(providers['1']['config']['runner_image'], 'moonhub-linux-ci:release-' + REVISION)
-                self.assertEqual([row['paused'] for row in providers.values()], [0, 0])
+                expected_image = 'linux:previous' if revoke_linux else 'moonhub-linux-ci:release-' + REVISION
+                self.assertEqual(providers['1']['config']['runner_image'], expected_image)
+                self.assertEqual([row['paused'] for row in providers.values()], list(initial_pause.values()))
                 if outcome == 'interrupted':
                     self.assertIn('cancel', operations)
                     self.assertEqual([row['revision'] for row in providers.values()], ['22', '21' if retain_windows else '22'])
                 operations.clear()
-                production.prepare(settings, manifest, MANIFEST, path, dind_manifest)
-                production.rollout(settings, manifest, MANIFEST, path, dind_manifest)
-                self.assertEqual(set(operations), {'state', 'release-targets'})
-            self.assertEqual(attempted, ['linux', 'windows', 'debian'])
-            if outcome == 'success':
-                production.save(dind_manifest, {'source_sha': REVISION, 'variants': [], 'image_set': '42-2'})
-                with self.assertRaisesRegex(RuntimeError, 'changed since checkout verification'):
-                    production.rollout(settings, manifest, MANIFEST, path)
-                self.assertFalse(pending.exists())
-                self.assertTrue(receipt.exists())
-                self.assertEqual(len(attempted), 3)
-                production.prepare(settings, manifest, MANIFEST, path, dind_manifest)
-                self.assertFalse(receipt.exists())
-                self.assertTrue(pending.exists())
+                production.prepare(settings, manifest, MANIFEST, path)
                 production.rollout(settings, manifest, MANIFEST, path)
-                self.assertFalse(pending.exists())
-                self.assertTrue(receipt.exists())
-                self.assertEqual(attempted, ['linux', 'windows', 'debian'] * 2)
+                self.assertEqual(set(operations), {'state', 'release-targets'})
+            self.assertEqual(attempted, ['windows'] if pause_linux or revoke_linux else ['linux', 'windows'])
 
     def test_unacknowledged_asg_still_has_to_drain(self):
         row = dict(id='1', mode='asg', name='linux', config={'template_version': '7'}, revision='22', paused=1,
@@ -823,8 +822,6 @@ class RolloutTest(unittest.TestCase):
             describe['Reservations'][0]['Instances'][0]['ImageId'] = 'ami-' + '9' * 17
             with self.assertRaisesRegex(RuntimeError, 'wrong AMI'):
                 canary.verify(target, '1')
-            with self.assertRaisesRegex(RuntimeError, 'wrong DinD digest'):
-                canary.verify(dict(name='debian', id='1', job='checkout', image='runner@sha256:' + MANIFEST), '1')
 
     def test_launch_template_restates_snapshot_mappings(self):
         ami = 'ami-' + '1' * 17

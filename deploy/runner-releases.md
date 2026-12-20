@@ -16,9 +16,9 @@ The existing deployment pause holds release-managed ASGs across that switch.
 The deploy creates numeric launch template versions for new AMIs, changes the
 selected provider bindings and waits for controller acknowledgements and ASG
 configuration. It records the currently applied AMIs and template versions
-for the other pools in the deployment journal. Each pool and managed DinD
-environment then runs a checkout on MoonHub. The deploy checks the actual
-attempt conclusion, provider ID, and EC2 AMI or Docker digest. Publication to
+for the other pools in the deployment journal. Each unpaused pool then runs
+a checkout on MoonHub. The deploy checks the actual attempt conclusion,
+provider ID, and EC2 AMI. Paused pools apply the new template while paused. Publication to
 Mooncakes and GitHub requires `MOONHUB_DEPLOY_OK`. A runner update also requires
 `MOONHUB_RUNNERS_OK` after all canaries pass.
 
@@ -26,9 +26,9 @@ The candidate job selects pools by platform based on tracked build inputs.
 Changes to the runner binary, shared dependencies, protocol, or shared
 toolchain select both platforms. Ubuntu image and Linux AMI inputs select
 Linux, and Windows bundle and install inputs select Windows. Application and
-cleanup-only changes keep existing runner bindings. A selected rollout still
-publishes the controller and DinD images and verifies checkout on all managed
-pools. If only the external `RUNNER_RELEASE_POLICY` or its base AMIs changed,
+cleanup-only changes keep existing runner bindings. A selected rollout verifies
+the managed ASG pools. DinD images are updated through the standalone host
+procedure. If only the external `RUNNER_RELEASE_POLICY` or its base AMIs changed,
 dispatch Release with `refresh_runner_images=true` to rebuild all pools.
 
 ## One-time setup
@@ -36,11 +36,8 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
 1. Inventory the production Linux and Windows disposable pools, including any
    Ubuntu 22.04 or project-specific Linux providers and both ASGs of a Spot
    provider. Identify each provider ID, ASG name, numeric launch template and
-   its independently prepared base AMI. Use `production.sh inventory` for the
-   local DinD environments. Include the DinD default in
-   `MOONHUB_DIND_ENVIRONMENTS_FILE`. Include any other release-managed named
-   environment in both this policy and the canary settings below. Standalone
-   providers and macOS use their existing lifecycle. Preflight rejects enabled
+   its independently prepared base AMI. Standalone providers, DinD and macOS
+   use their own lifecycle. Preflight rejects enabled
    Linux and Windows ASG providers missing from the release policy.
 2. Set up a private S3 bucket in the AWS release region with public access
    blocked. Use the `moonhub-runner-releases/` prefix. The release builder
@@ -157,9 +154,8 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
    expiry. Set up one [runner group](../docs/cli.md#repository-and-output)
    per provider and grant it to the canary repository. Each group must contain
    exactly its intended provider. Preflight checks the group membership and
-   both the group and provider's repository access. DinD must be unpaused.
-   A DinD group can serve several canaries, and each job
-   selects its own environment using the workflow's `runs-on` labels. Keep
+   both the group and provider's repository access. Each job selects its own
+   environment using the workflow's `runs-on` labels. Keep
    the `checkout` and `verify-head` step IDs. The deploy requires both steps
    to succeed on the verified attempt. Store the approved canary SHA in the
    host policy. For example:
@@ -189,28 +185,17 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
          - id: verify-head
            shell: bash
            run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-     debian12:
-       runs-on: [self-hosted, linux, debian-12]
-       timeout-minutes: 3
-       steps:
-         - id: checkout
-           uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-           with: {persist-credentials: false}
-         - id: verify-head
-           run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
    ```
 
    Confirm each job routes to its intended production provider before enabling
    the release. Write the host settings to a root-owned JSON file (mode `0600`)
    and point `MOONHUB_RUNNER_RELEASE_FILE` in `production.env` to it.
-   `dind_journal` is the existing DinD controller's `current-release.json` file.
    The live policy and canary token files must belong to the deploy user with
    mode `0600`. The runner release state directory uses mode `0700`.
 
    ```json
    {
      "bucket": "moonhub-runner-release-example",
-     "dind_journal": "/srv/moonhub/dind/controller/current-release.json",
      "canary": {
        "repository": "operations/runner-checkout",
        "branch": "release-canary",
@@ -227,8 +212,7 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
          "id": "4", "name": "windows-vm-asg", "template": "lt-00000000000000002",
          "groups": ["release-windows-on-demand"], "group": "release-windows", "job": "windows"
        }
-     },
-     "dind": {"dind-debian-12": {"group": "release-dind", "job": "debian12"}}
+     }
    }
    ```
 
@@ -259,8 +243,8 @@ The Web receipt and runner receipt are separate. An already verified Web
 revision is reused while a failed runner rollout retries. The root-private
 `MOONHUB_RUNNER_RELEASE_STATE` directory holds the runner journal and verified
 receipts. The journal records the old and new configuration revisions, template
-versions, AMIs and canary runs. The receipt is valid for the recorded DinD
-manifest checksum. A changed manifest requires a fresh canary run. A failed checkout rollout cancels its outstanding
+versions, AMIs and canary runs. A changed AMI manifest requires a fresh
+verification. A failed checkout rollout cancels its outstanding
 canaries, pauses the affected ASGs, drains attempts and reapplies their previous
 bindings. A failed Web health check after handoff also restores the ASG bindings
 and claim state. DinD retains its independently verified deployment. A recovery conflict

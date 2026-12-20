@@ -320,9 +320,7 @@ esac
     assert.equal(fs.readFileSync(calls, 'utf8'), '');
 
     const digest = 'd'.repeat(64);
-    const runnerEnv = { MOONHUB_AWS_REGION: 'us-west-2', MOONHUB_RUNNER_RELEASE_FILE: '/test/policy',
-      MOONHUB_DIND_ENVIRONMENTS_FILE: path.join(root, 'dind-policy') };
-    fs.writeFileSync(runnerEnv.MOONHUB_DIND_ENVIRONMENTS_FILE, '{}');
+    const runnerEnv = { MOONHUB_AWS_REGION: 'us-west-2', MOONHUB_RUNNER_RELEASE_FILE: '/test/policy' };
     fs.mkdirSync(runnerState);
     fs.writeFileSync(path.join(runnerState, 'pending.json'), JSON.stringify({ revision: candidate }));
     result = check(advanced, runnerEnv, ['123-3'], true, digest);
@@ -333,14 +331,14 @@ esac
     assert.notEqual(result.status, 0);
     assert.match(result.stdout, /checkout failed/);
     assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
-    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nrecover-dind\nstatus 123-2\nrunner-release-manifest 123-2\nprepare\napply\n');
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nrecover-dind\nstatus 123-2\nprepare\napply\n');
     fs.writeFileSync(path.join(root, 'runner-flags'), '');
     fs.writeFileSync(calls, '');
     result = check(candidate, runnerEnv, ['123-3'], true, digest);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, new RegExp(`MOONHUB_RUNNERS_OK:${candidate}:${digest}`));
     assert.match(result.stdout, new RegExp(`MOONHUB_DEPLOY_OK:${candidate}`));
-    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nstatus 123-2\nrunner-release-manifest 123-2\nprepare\napply\nstatus 123-2\n');
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nstatus 123-2\nprepare\napply\nstatus 123-2\n');
     assert.equal(fs.readFileSync(path.join(root, 'runner-flags'), 'utf8'), '');
     fs.unlinkSync(path.join(source, '.git', 'moonhub-verified-deployment'));
     fs.writeFileSync(calls, '');
@@ -348,13 +346,13 @@ esac
     assert.notEqual(result.status, 0);
     assert.match(result.stdout, /Production health check failed/);
     assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
-    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nprepare-release 123-2\nrunner-release-manifest 123-2\nprepare\nupgrade 123-2\nstatus 123-2\nrecover\n');
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nprepare-release 123-2\nprepare\nupgrade 123-2\nstatus 123-2\nrecover\n');
     fs.writeFileSync(calls, '');
     result = check(candidate, { ...runnerEnv, TEST_CANARY_FAIL: '1' }, [], true, digest);
     assert.notEqual(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /checkout failed/);
     assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
-    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nprepare-release\nrunner-release-manifest\nprepare\nupgrade\nstatus\napply\n');
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nprepare-release\nprepare\nupgrade\nstatus\napply\n');
     const receipt = path.join(source, '.git', 'moonhub-verified-deployment');
     for (const reuseWeb of [true, false]) {
       if (!reuseWeb) fs.unlinkSync(receipt);

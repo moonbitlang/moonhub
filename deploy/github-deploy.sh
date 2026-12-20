@@ -42,12 +42,7 @@ set -a
 set +a
 export MOONHUB_RUNNER_RELEASE_STATE=${MOONHUB_RUNNER_RELEASE_STATE:-/var/lib/moonhub-runner/releases}
 if $release; then
-  if [ -n "$runner_manifest" ]; then
-    export MOONHUB_SKIP_DIND_UPDATE=0
-    export MOONHUB_RUNNER_RELEASE_PREPARED=1
-  else
-    export MOONHUB_SKIP_DIND_UPDATE=1
-  fi
+  export MOONHUB_SKIP_DIND_UPDATE=1
 fi
 apply_runner_release() {
   if [ -n "$runner_manifest" ]; then
@@ -73,10 +68,6 @@ if [ -n "$runner_manifest" ]; then
   fi
   export AWS_DEFAULT_REGION=$MOONHUB_AWS_REGION
   : "${MOONHUB_RUNNER_RELEASE_FILE:?Set the private runner release policy before approving a release.}"
-  [ -n "${MOONHUB_DIND_ENVIRONMENTS_FILE:-}" ] && [ -f "$MOONHUB_DIND_ENVIRONMENTS_FILE" ] || {
-    printf 'Set the private DinD release image policy before approving a release.\n' >&2
-    exit 1
-  }
 fi
 
 verify_deployment() {
@@ -93,7 +84,9 @@ verify_deployment() {
     fi
     [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] || return 1
   done
-  [ "$(systemctl is-active moonhub-runner-controller.service)" = active ] || return 1
+  if ! $release; then
+    [ "$(systemctl is-active moonhub-runner-controller.service)" = active ] || return 1
+  fi
   curl --fail --silent --show-error --output /dev/null "${MOONHUB_SERVER:?}/-/login"
 }
 
@@ -161,6 +154,13 @@ fi
 # Recover an interrupted DinD transaction before preparing runner or Web state.
 ./deploy/production.sh recover-dind
 
+prepare_deploy_runner_release() {
+  if [ -n "$runner_manifest" ]; then
+    export MOONHUB_RUNNER_RELEASE_PREPARED=1
+    python3 deploy/production_runner_release.py prepare "$revision" "$runner_manifest"
+  fi
+}
+
 # An approved rerun can finish publication without replacing healthy services.
 receipt=$(git rev-parse --git-path moonhub-verified-deployment)
 if $release && [[ -f "$receipt" ]] && read -r deployed batch < "$receipt" && [[ "$deployed" == "$revision" ]]; then
@@ -172,28 +172,19 @@ if $release && [[ -f "$receipt" ]] && read -r deployed batch < "$receipt" && [[ 
   # Bash 3 treats an empty array as unset under nounset.
   if verify_deployment ${deployed_images[@]+"${deployed_images[@]}"}; then
     if [ -n "$runner_manifest" ]; then
-      export MOONHUB_RUNNER_RELEASE_PREPARED=1
-      dind_manifest=$(./deploy/production.sh runner-release-manifest ${deployed_images[@]+"${deployed_images[@]}"})
-      python3 deploy/production_runner_release.py prepare "$revision" "$runner_manifest" --dind-manifest "$dind_manifest"
+      prepare_deploy_runner_release
       apply_runner_release ${deployed_images[@]+"${deployed_images[@]}"}
     fi
     printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
     exit 0
   fi
 fi
-prepare_deploy_runner_release() {
-  if [ -n "$runner_manifest" ]; then
-    export MOONHUB_RUNNER_RELEASE_PREPARED=1
-    dind_manifest=$(./deploy/production.sh runner-release-manifest "$@")
-    python3 deploy/production_runner_release.py prepare "$revision" "$runner_manifest" --dind-manifest "$dind_manifest"
-  fi
-}
 
 # Prepare images before recording the runner journal or pausing provider claims.
 ./deploy/production.sh prepare-release "$@"
 export MOONHUB_PRODUCTION_IMAGES_PREPARED=1
 wait_for_active_attempts
-prepare_deploy_runner_release "$@"
+prepare_deploy_runner_release
 ./deploy/production.sh upgrade "$@"
 if ! verify_deployment "$@"; then
   printf 'Production health check failed after the upgrade.\n' >&2
