@@ -3,6 +3,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      skip_runner_images:
+        description: Deploy the application without building or rolling out runner AMIs
+        type: boolean
+        default: false
       refresh_runner_images:
         description: Refresh runners after changing the external AMI or runner image policy
         type: boolean
@@ -48,6 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BASELINE_SHA: ${{ vars.RELEASE_BASELINE_SHA }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
+          SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
         run: node scripts/github-release.cjs baseline
       - name: Show runner image decision
         env:
@@ -91,6 +96,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
+          SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
         run: node scripts/github-release.cjs check
       - name: Require the tested image archive
@@ -204,6 +210,7 @@ jobs:
           MOONHUB_RELEASE: '1'
           GH_TOKEN: ${{ github.token }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
+          SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
           RUNNER_MANIFEST_SHA: ${{ needs.candidate.outputs.update-runners == 'true' && (steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest) || '' }}
           RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}

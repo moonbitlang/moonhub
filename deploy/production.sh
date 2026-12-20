@@ -91,7 +91,7 @@ matching_images() {
     local -a runner_requirement=()
     if [ "$DIND_UPDATE" = 1 ]; then runner_requirement+=(--runner-image "$LOCAL_RUNNER_IMAGE"); fi
     python3 "$ROOT/deploy/production-dind-release.py" sources --revision "$REVISION" \
-      "${runner_requirement[@]}" \
+      ${runner_requirement[@]+"${runner_requirement[@]}"} \
       --images "$images" >/dev/null
     return
   fi
@@ -104,7 +104,7 @@ matching_images() {
     runner_image=(--runner-image "$LOCAL_RUNNER_IMAGE")
   fi
   python3 "$ROOT/deploy/production-dind-release.py" sources --revision "$REVISION" \
-    "${runner_image[@]}" \
+    ${runner_image[@]+"${runner_image[@]}"} \
     --images "$(printf '%s\n' "${images[@]}" | jq -Rsc 'split("\n")[:-1]')" >/dev/null
   for image in "${images[@]}"; do
     [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)" = "$REVISION" ] || return 1
@@ -246,7 +246,7 @@ pull_release() {
   local -a source_runner_requirement=()
   if [ "$DIND_UPDATE" = 1 ]; then source_runner_requirement=(--runner-image "${references[1]}"); fi
   python3 "$ROOT/deploy/production-dind-release.py" sources --revision "$REVISION" \
-    "${source_runner_requirement[@]}" \
+    ${source_runner_requirement[@]+"${source_runner_requirement[@]}"} \
     --images "$(printf '%s\n' "${references[@]}" | jq -Rsc 'split("\n")[:-1]')" >/dev/null
   for i in "${!references[@]}"; do
     docker tag "${references[i]}" "${local_images[i]}"
@@ -292,12 +292,6 @@ prepare_controller() {
   python3 "$ROOT/deploy/controller-unit.py" > "$CONTROLLER_STAGE/controller.service"
 }
 controller_unchanged() {
-  if [ "$DIND_UPDATE" = 0 ]; then
-    [ -f "$STATE/registered.json" ] &&
-      [ -f /etc/systemd/system/$SERVICE ] &&
-      [ -f /usr/local/bin/moonhub-runner ]
-    return
-  fi
   [ -f "$STATE/registered.json" ] &&
     [ -f /etc/systemd/system/$SERVICE ] &&
     [ -f /usr/local/bin/moonhub-runner ] &&
@@ -383,10 +377,7 @@ upgrade() {
   local backup unchanged=0
   local drain_timeout=${MOONHUB_PRODUCTION_DRAIN_TIMEOUT:-600}
   [[ "$drain_timeout" =~ ^[0-9]+$ ]] && [ "$drain_timeout" -le 3600 ] || { printf 'Drain timeout must be 0 through 3600 seconds.\n' >&2; return 1; }
-  if [ "$DIND_UPDATE" = 0 ]; then
-    controller_unchanged || { printf 'Application-only release requires the installed runner controller.\n' >&2; return 1; }
-    unchanged=1
-  elif controller_unchanged; then
+  if [ "$DIND_UPDATE" = 0 ] || controller_unchanged; then
     unchanged=1
   fi
   local backup_root=${MOONHUB_BACKUP_DIR:-$ROOT/backups}
@@ -399,10 +390,12 @@ upgrade() {
   RESTORE_PROVIDER=1
   # Pause every provider atomically: a Docker provider may coexist with ASG.
   # Builds and publication finish first, keeping the pause window short.
-  docker exec -i --user git "$PROJECT-web-1" node --no-warnings - pause-all "${MOONHUB_PROVIDER_NAME:-asg}" < "$ROOT/deploy/production-provider-state.cjs" > "$PROVIDER_STATE_FILE"
+  local primary=${MOONHUB_PROVIDER_NAME:-asg}
+  if [ "$DIND_UPDATE" = 0 ]; then primary=; fi
+  docker exec -i --user git "$PROJECT-web-1" node --no-warnings - pause-all "$primary" < "$ROOT/deploy/production-provider-state.cjs" > "$PROVIDER_STATE_FILE"
   printf 'All provider claims paused for production switch.\n'
   if [ "$DIND_ENABLED" = 1 ] && [ "$DIND_UPDATE" = 1 ]; then stop_dind; fi
-  local readiness=("${MOONHUB_PROVIDER_NAME:-asg}")
+  local readiness=("$primary")
   if [ "$unchanged" = 1 ]; then
     readiness+=(--allow-idle-workers)
     printf 'Waiting for paused workers to finish task cleanup.\n'
@@ -420,7 +413,7 @@ upgrade() {
     }
     sleep 5
   done
-  if systemctl cat "$SERVICE" >/dev/null 2>&1; then
+  if [ "$DIND_UPDATE" = 1 ] && systemctl cat "$SERVICE" >/dev/null 2>&1; then
     if [ "$unchanged" = 0 ]; then
       stop_controller
     fi
@@ -441,7 +434,7 @@ upgrade() {
   fi
   if [ "$unchanged" = 1 ]; then
     if [ "${MOONHUB_RUNNER_RELEASE_PREPARED:-}" = 1 ]; then
-      systemctl start "$SERVICE"
+      if [ "$DIND_UPDATE" = 1 ]; then systemctl start "$SERVICE"; fi
       restore_provider handoff
     else
       # Restore claims before starting an unchanged controller so its first
@@ -524,12 +517,14 @@ case "${1:-help}" in
     dind_state inventory
     ;;
   status)
-    web_deploy status
-    systemctl show "$SERVICE" -p ActiveState -p SubState
-    discover_dind
-    if [ "$DIND_ENABLED" = 1 ]; then
-      [ ! -f "$DIND_STATE/pending-release.json" ] || { printf 'Unfinished DinD recovery: %s/pending-release.json\n' "$DIND_STATE" >&2; exit 1; }
-      verify_dind_status
+    web_deploy status || exit 1
+    if [ "$DIND_UPDATE" = 1 ]; then
+      systemctl show "$SERVICE" -p ActiveState -p SubState
+      discover_dind
+      if [ "$DIND_ENABLED" = 1 ]; then
+        [ ! -f "$DIND_STATE/pending-release.json" ] || { printf 'Unfinished DinD recovery: %s/pending-release.json\n' "$DIND_STATE" >&2; exit 1; }
+        verify_dind_status
+      fi
     fi
     ;;
   *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | inventory | status [IMAGE_SET]\n';;

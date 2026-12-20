@@ -527,6 +527,10 @@ test('release drafts prevent competing publication and retries preserve exact re
     run('baseline', { REFRESH_RUNNER_IMAGES: 'true', CHANGED_FILES: 'moonhub_server/web/views/issues/issues.mbt' });
     assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=true\nrunner-platforms=linux,windows\n`);
     assert.throws(() => run('baseline', { REFRESH_RUNNER_IMAGES: 'maybe' }), /Invalid runner image refresh input/);
+    fs.writeFileSync(output, '');
+    run('baseline', { SKIP_RUNNER_IMAGES: 'true', CHANGED_FILES: 'moonhub_runner/provider/client.mbt' });
+    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=false\nrunner-platforms=\n`);
+    assert.throws(() => run('baseline', { SKIP_RUNNER_IMAGES: 'true', REFRESH_RUNNER_IMAGES: 'true' }), /Choose either skip or refresh/);
     review = false;
     assert.throws(() => run('baseline'), /disable prevent-self-review/);
     review = true;

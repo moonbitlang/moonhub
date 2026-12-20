@@ -12,7 +12,7 @@ async function main() {
     if (operation === 'pause' || operation === 'pause-all') {
       const query = db.prepare('SELECT id, name, paused, revoked, repository_scope FROM pipeline_provider WHERE name=?');
       query.setReadBigInts(true);
-      const row = await query.get(argument);
+      const row = argument && await query.get(argument);
       if (row && (row.revoked !== 0n || row.repository_scope !== 'all')) throw new Error('Production provider needs active all-repository authorization');
       const active = (await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE status <> 'completed'").get()).count;
       if (active) throw new Error(`${active} active attempts prevent production switch`);

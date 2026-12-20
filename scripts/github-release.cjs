@@ -94,6 +94,9 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   const output = (key, value) => appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
   const refreshRunnerImages = env.REFRESH_RUNNER_IMAGES || 'false';
   assert.ok(['true', 'false'].includes(refreshRunnerImages), 'Invalid runner image refresh input');
+  const skipRunnerImages = env.SKIP_RUNNER_IMAGES || 'false';
+  assert.ok(['true', 'false'].includes(skipRunnerImages), 'Invalid runner image skip input');
+  assert.ok(skipRunnerImages !== 'true' || refreshRunnerImages !== 'true', 'Choose either skip or refresh runner images');
   const requiresApproval = mode === 'check' || mode === 'begin';
   if (mode !== 'finish') {
     const environmentId = releaseEnvironment(repo, api);
@@ -122,13 +125,13 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   if (mode === 'baseline') {
     output('sha', baseline);
     const platforms = refreshRunnerImages === 'true' ? { linux: true, windows: true } : runnerReleasePlatforms(baseline, sha, git);
-    const selected = Object.keys(platforms).filter(platform => platforms[platform]);
+    const selected = Object.keys(platforms).filter(platform => skipRunnerImages !== 'true' && platforms[platform]);
     const updateRunners = selected.length > 0;
     output('update-runners', updateRunners);
     output('runner-platforms', selected.join(','));
     if (env.GITHUB_STEP_SUMMARY) {
       appendFileSync(env.GITHUB_STEP_SUMMARY,
-        `Candidate \`${sha}\`\n\nPrevious release \`${baseline}\`\n\nRunner AMI builds: ${selected.join(', ') || 'none, keep current AMIs pinned'}\n`);
+        `Candidate \`${sha}\`\n\nPrevious release \`${baseline}\`\n\nRunner AMI builds: ${selected.join(', ') || (skipRunnerImages === 'true' ? 'skipped by dispatch input' : 'none, keep current AMIs pinned')}\n`);
     }
     log(`Release candidate ${sha} from baseline ${baseline}; runner update ${updateRunners ? 'required' : 'not required'}`);
     return;
