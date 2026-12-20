@@ -1,5 +1,4 @@
 ///|
-#derive(FromJson)
 priv struct MacGuestHealth {
   version : Int32
   os : String
@@ -10,6 +9,54 @@ priv struct MacGuestHealth {
   capabilities : Array[String]
   runtime : Int32
   product_version : String?
+}
+
+///|
+impl @json.FromJson for MacGuestHealth with fn from_json(json, path) {
+  guard json is Object(fields) else {
+    raise @json.JsonDecodeError((path, "expected Mac guest health response"))
+  }
+  {
+    version: @json.from_json(
+      fields.get("version").unwrap_or(Json::null()),
+      path=path.add_key("version"),
+    ),
+    os: @json.from_json(
+      fields.get("os").unwrap_or(Json::null()),
+      path=path.add_key("os"),
+    ),
+    arch: @json.from_json(
+      fields.get("arch").unwrap_or(Json::null()),
+      path=path.add_key("arch"),
+    ),
+    clean: @json.from_json(
+      fields.get("clean").unwrap_or(Json::null()),
+      path=path.add_key("clean"),
+    ),
+    administrator: match fields.get("administrator") {
+      None | Some(Null) => None
+      Some(value) =>
+        Some(@json.from_json(value, path=path.add_key("administrator")))
+    },
+    assignment_version: match fields.get("assignment_version") {
+      None => 0
+      Some(value) =>
+        @json.from_json(value, path=path.add_key("assignment_version"))
+    },
+    capabilities: match fields.get("capabilities") {
+      None => []
+      Some(value) => @json.from_json(value, path=path.add_key("capabilities"))
+    },
+    runtime: @json.from_json(
+      fields.get("runtime").unwrap_or(Json::null()),
+      path=path.add_key("runtime"),
+    ),
+    product_version: match fields.get("product_version") {
+      None | Some(Null) => None
+      Some(value) =>
+        Some(@json.from_json(value, path=path.add_key("product_version")))
+    },
+  }
 }
 
 ///|

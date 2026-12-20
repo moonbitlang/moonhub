@@ -22,7 +22,7 @@ pub fn validate_set(Array[@hackwaly/moonhub_shared_types/environment.Definition]
 // Errors
 
 // Types and methods
-#derive(@json.FromJson, @json.ToJson)
+#derive(@json.ToJson)
 pub(all) struct Probe {
   assignment_version : Int32
   capabilities : Array[String]
@@ -32,6 +32,7 @@ pub(all) struct Probe {
 }
 pub fn Probe::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Probe::to_json(Self) -> @json.Json
+pub impl @json.FromJson for Probe
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Profile {

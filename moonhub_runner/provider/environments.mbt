@@ -89,11 +89,9 @@ fn negotiated_capabilities(
   version : Int32,
   actual : Array[String],
   containers~ : Bool,
-) -> Array[String] raise ProviderError {
-  guard version == @protocol.assignment_version && actual.contains("scripts") else {
-    raise InvalidConfiguration(
-      "runner probe has no compatible assignment protocol",
-    )
+) -> Array[String] {
+  if version != @protocol.assignment_version || !actual.contains("scripts") {
+    return []
   }
   @protocol.capabilities(containers~).filter(c => actual.contains(c))
 }

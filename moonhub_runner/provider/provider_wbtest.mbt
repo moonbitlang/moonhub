@@ -67,6 +67,20 @@ test "provider validates origins and builds a constrained runner command" {
 }
 
 ///|
+test "legacy runner probes preserve OS verification and offer no V20 capabilities" {
+  let legacy = negotiated_capabilities(0, [], containers=true)
+  assert_true(legacy.is_empty())
+  let current = negotiated_capabilities(
+    @protocol.assignment_version,
+    ["scripts", "actions", "containers"],
+    containers=true,
+  )
+  assert_true(current.contains("scripts"))
+  assert_true(current.contains("containers"))
+  assert_false(current.contains("moonbit"))
+}
+
+///|
 test "workspaces are isolated disk volumes while scratch memory stays bounded" {
   let options = test_options()
   let args = container_args(

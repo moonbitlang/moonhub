@@ -28,8 +28,7 @@ test "standalone and managed guests enforce distinct administrator and OS polici
       (key, value) in (
         {
           "clean": false,
-          "assignment_version": 19,
-          "capabilities": ["unknown"],
+          "capabilities": "unknown",
           "arch": "x64",
           "administrator": "true",
           "os": "linux",
@@ -74,4 +73,12 @@ test "image and guest negotiation only advertises supported worker capabilities"
   assert_eq(MacGuestHealth::validate(partial, managed=false), [
     "scripts", "checkout",
   ])
+  let legacy : Json = {
+    "version": 1,
+    "runtime": 1,
+    "os": "macos",
+    "arch": "arm64",
+    "clean": true,
+  }
+  assert_true(MacGuestHealth::validate(legacy, managed=false).is_empty())
 }
