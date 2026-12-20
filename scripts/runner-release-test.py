@@ -10,6 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'deploy'))
 import production_runner_release as production
 import runner_release as release
+import runner_release_cleanup as cleanup
 
 
 REVISION = 'a' * 40
@@ -154,6 +155,74 @@ class ImageBuilderTest(unittest.TestCase):
         self.assertNotEqual(release.manifest_path(REVISION, MANIFEST),
                             release.manifest_path(REVISION, 'c' * 64))
 
+    def test_platform_build_pins_selected_pools_and_retry_reuses_manifest(self):
+        for platform in ('linux', 'windows'):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:
+                self.exercise_platform_build(platform, Path(directory))
+
+    def exercise_platform_build(self, platform, path):
+        pools = dict(linux=LINUX, openseek=LINUX, windows=WINDOWS)
+        selected = {name for name, pool in pools.items() if pool['platform'].lower() == platform}
+        policy = dict(bucket='runner', pools=pools)
+        objects = {}
+        builds = []
+
+        def aws(service, action, *args):
+            if (service, action) == ('sts', 'get-caller-identity'):
+                return {'Account': ACCOUNT}
+            self.assertEqual((service, action), ('s3api', 'list-objects-v2'))
+            return {'Contents': [{'Key': key} for key in sorted(objects)]}
+
+        def prepare(name, pool, *_):
+            self.assertEqual(pool['platform'].lower(), platform)
+            builds.append(name)
+            return dict(ami='ami-' + 'a' * 17, base_ami=pool['base_ami'])
+
+        def put(bucket, key, source, expected):
+            self.assertEqual(expected, release.checksum(source))
+            objects[key] = source.read_bytes()
+
+        bundle = path / ('ubuntu-22.04.tar' if platform == 'linux' else 'runner.zip')
+        bundle.write_bytes(b'tested runtime')
+        artifact_args = (['--linux', str(path)] if platform == 'linux' else
+                         ['--windows', str(bundle), '--checksum', release.checksum(bundle)])
+        output = path / 'output'
+        summary = path / 'summary'
+        env = dict(GITHUB_SHA=REVISION, AWS_REGION=REGION, RUNNER_RELEASE_POLICY=json.dumps(policy),
+                   GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary), GITHUB_RUN_ID='10', GITHUB_RUN_ATTEMPT='1')
+        full = dict(format=1, revision=REVISION, policy_sha256=release.digest(release.canonical(policy)), pools=pools)
+        full_bytes = release.canonical(full)
+        objects[release.manifest_path(REVISION, release.digest(full_bytes))] = full_bytes
+        find_args = ['runner_release.py', 'find', '--platforms', platform]
+        with patch.dict(release.os.environ, env), patch.object(release, 'aws', aws), \
+             patch.object(release, 'get_object', side_effect=lambda bucket, key, target: target.write_bytes(objects[key])), \
+             patch.object(release, 'put_object', side_effect=put), patch.object(release, 'prepare_image', side_effect=prepare):
+            with patch.object(sys, 'argv', find_args):
+                release.main()
+            self.assertFalse(output.exists())
+            with patch.object(sys, 'argv', ['runner_release.py', 'build', '--platforms', platform, *artifact_args]):
+                release.main()
+            checksum = output.read_text().strip().removeprefix('manifest=')
+            saved = json.loads(objects[release.manifest_path(REVISION, checksum)])
+            self.assertEqual(saved['format'], 2)
+            self.assertEqual(saved['retained_pools'], sorted(pools.keys() - selected))
+            self.assertEqual(set(saved['pools']), selected)
+            self.assertEqual(sum(key.endswith(bundle.suffix) for key in objects), 1)
+            for name in saved['retained_pools']:
+                self.assertIn(f'`{name}` retains its currently applied AMI', summary.read_text())
+            with patch.object(sys, 'argv', find_args):
+                release.main()
+            self.assertEqual(output.read_text().splitlines(), [f'manifest={checksum}'] * 2)
+        self.assertCountEqual(builds, selected)
+
+    def test_partial_manifest_must_account_for_every_pool_once(self):
+        pools = dict(linux=LINUX, windows=WINDOWS)
+        manifest = dict(format=2, pools={'linux': {}}, retained_pools=['windows'])
+        self.assertTrue(release.manifest_pool_set_matches(manifest, pools))
+        for retained in ([], ['linux'], ['windows', 'windows'], ['other'], [{}]):
+            self.assertFalse(release.manifest_pool_set_matches(dict(manifest, retained_pools=retained), pools))
+        self.assertFalse(release.manifest_pool_set_matches(dict(manifest, format=1), pools))
+
     def test_cleanup_protects_live_and_recent_images_and_removes_only_expired_managed_resources(self):
         now = datetime.now(timezone.utc)
         old = lambda number: (now - timedelta(days=number)).isoformat().replace('+00:00', 'Z')
@@ -221,9 +290,10 @@ class ImageBuilderTest(unittest.TestCase):
                 return {'Contents': []}
             return {}
 
-        manifest = {'revision': 'a' * 40, 'pools': {'windows': {'ami': image_rows[2]['ImageId']}}}
-        with patch.object(release, 'aws', aws):
-            release.clean_runner_resources('runner', {'windows': {}}, manifest, ACCOUNT, REGION)
+        manifest = dict(format=2, revision='a' * 40, retained_pools=['linux'],
+                        pools={'windows': {'ami': image_rows[2]['ImageId']}})
+        with patch.object(cleanup, 'aws', aws):
+            cleanup.clean_runner_resources('runner', {'windows': {}, 'linux': {}}, manifest, ACCOUNT, REGION)
 
         deleted_amis = [call for call in calls if call[1] == 'deregister-image']
         self.assertEqual(deleted_amis, [])
@@ -280,8 +350,8 @@ class ImageBuilderTest(unittest.TestCase):
                 return {'Versions': [dict(old_object, VersionId='version-1')], 'DeleteMarkers': []}
             return {}
 
-        with patch.object(release, 'aws', aws):
-            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+        with patch.object(cleanup, 'aws', aws):
+            cleanup.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
         actions = [(service, action) for service, action, _, _ in calls]
         self.assertNotIn(('ec2', 'deregister-image'), actions)
         self.assertIn(('s3api', 'delete-object'), actions)
@@ -331,8 +401,8 @@ class ImageBuilderTest(unittest.TestCase):
                 return {'Contents': [old_object], 'IsTruncated': False}
             return {}
 
-        with patch.object(release, 'aws', aws):
-            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+        with patch.object(cleanup, 'aws', aws):
+            cleanup.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
 
         self.assertIn(('s3api', 'list-objects-v2'), [(service, action) for service, action, _, _ in calls])
         self.assertNotIn(('s3api', 'list-object-versions'), [(service, action) for service, action, _, _ in calls])
@@ -371,8 +441,8 @@ class ImageBuilderTest(unittest.TestCase):
                         'NextKeyMarker': old_object['Key'], 'NextVersionIdMarker': 'version-1'}
             return {}
 
-        with patch.object(release, 'aws', aws):
-            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+        with patch.object(cleanup, 'aws', aws):
+            cleanup.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
 
         deleted = [call for call in calls if call[1] == 'delete-object']
         self.assertEqual(len(deleted), 1)
@@ -435,8 +505,8 @@ class ImageBuilderTest(unittest.TestCase):
                 self.fail('The canceled Image Builder build still pins its S3 release revision')
             return {}
 
-        with patch.object(release, 'aws', aws):
-            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+        with patch.object(cleanup, 'aws', aws):
+            cleanup.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
 
         self.assertTrue(any(action == 'cancel-image-creation' for _, action, _, _ in calls))
         self.assertFalse(any(action == 'deregister-image' for _, action, _, _ in calls))
@@ -507,8 +577,8 @@ class ImageBuilderTest(unittest.TestCase):
                 return {'Versions': [], 'DeleteMarkers': []}
             return {}
 
-        with patch.object(release, 'aws', aws):
-            release.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
+        with patch.object(cleanup, 'aws', aws):
+            cleanup.clean_runner_resources('runner', {'windows': {}}, None, ACCOUNT, REGION)
 
         deregistrations = [call for call in calls if call[1] == 'deregister-image']
         self.assertEqual(len(deregistrations), 1)
@@ -531,13 +601,16 @@ class RolloutTest(unittest.TestCase):
 
     def test_rollout_canaries_and_recovery(self):
         for outcome in ('success', 'failure', 'interrupted', 'rollback interrupted'):
-            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
-                self.exercise(Path(directory), outcome)
+            for retain_windows in (False, True):
+                with self.subTest(outcome=outcome, retain_windows=retain_windows), tempfile.TemporaryDirectory() as directory:
+                    self.exercise(Path(directory), outcome, retain_windows)
 
-    def exercise(self, path, outcome):
+    def exercise(self, path, outcome, retain_windows):
         pools = {
-            'linux': {'id': '1', 'name': 'linux', 'group': 'release-linux', 'job': 'linux', 'ami': 'ami-' + '1' * 17},
-            'windows': {'id': '2', 'name': 'windows', 'group': 'release-windows', 'job': 'windows', 'ami': 'ami-' + '2' * 17},
+            'linux': dict(id='1', name='linux', group='release-linux', job='linux',
+                          template='lt-' + '1' * 17, groups=['linux-asg']),
+            'windows': dict(id='2', name='windows', group='release-windows', job='windows',
+                            template='lt-' + '2' * 17, groups=['windows-asg']),
         }
         dind = dict(id='3', name='debian', group='release-dind', job='debian', image='runner@sha256:' + MANIFEST)
         configs = {
@@ -549,7 +622,14 @@ class RolloutTest(unittest.TestCase):
         policy = path / 'policy.json'
         production.save(policy, {'provider': {'id': '3'}, 'environments': [{'name': 'debian'}]})
         settings = dict(canary={'repository': 'operations/checkout'}, dind={'debian': dind}, pools=pools)
-        manifest = dict(revision=REVISION, pools={'linux': {'platform': 'Linux'}, 'windows': {'platform': 'Windows'}})
+        retained_ami = 'ami-' + '2' * 17
+        manifest = dict(format=1, revision=REVISION, pools={
+            'linux': {'platform': 'Linux', 'ami': 'ami-' + '1' * 17},
+            'windows': {'platform': 'Windows', 'ami': retained_ami},
+        })
+        if retain_windows:
+            del manifest['pools']['windows']
+            manifest.update(format=2, retained_pools=['windows'])
         operations, attempted = [], []
         failure = outcome in ('failure', 'rollback interrupted')
         pending = path / 'pending.json'
@@ -590,8 +670,11 @@ class RolloutTest(unittest.TestCase):
 
             def dispatch(self, target):
                 for provider in providers.values():
-                    self_check.assertEqual(provider['config']['template_version'], '7')
+                    version = '6' if retain_windows and provider['id'] == '2' else '7'
+                    self_check.assertEqual(provider['config']['template_version'], version)
                     self_check.assertEqual(provider['paused'], 0)
+                if target['name'] == 'windows':
+                    self_check.assertEqual(target['ami'], retained_ami)
                 attempted.append(target['name'])
                 return str(10 + len(attempted))
 
@@ -603,10 +686,10 @@ class RolloutTest(unittest.TestCase):
             def cancel_many(self, numbers):
                 operations.extend('cancel' for number in numbers)
 
-        with patch.object(production, 'configure_targets', return_value=pools), \
-             patch.object(production, 'Canary', Canary), patch.object(production, 'state', state), \
+        with patch.object(production, 'Canary', Canary), patch.object(production, 'state', state), \
              patch.object(production, 'dind_targets', return_value=[dind]), \
              patch.object(production, 'verify_ami', return_value=('/dev/sda1', 40)), \
+             patch.object(production, 'template', return_value={'ImageId': retained_ami}), \
              patch.object(production, 'stage_template', return_value='7'), \
              patch.object(production, 'group_ready', return_value=True), \
              patch.object(production, 'drain'), patch.dict(production.os.environ, MOONHUB_DIND_ENVIRONMENTS_FILE=str(policy)):
@@ -636,7 +719,8 @@ class RolloutTest(unittest.TestCase):
                 for provider in providers.values():
                     self.assertEqual(provider['config'], configs[provider['id']])
                     self.assertEqual(provider['paused'], 0)
-                    self.assertEqual(provider['revision'], '23')
+                    revision = '21' if retain_windows and provider['id'] == '2' else '23'
+                    self.assertEqual(provider['revision'], revision)
                 self.assertIn('cancel', operations)
                 self.assertFalse(pending.exists())
                 self.assertFalse(receipt.exists())
@@ -647,7 +731,7 @@ class RolloutTest(unittest.TestCase):
                 self.assertEqual([row['paused'] for row in providers.values()], [0, 0])
                 if outcome == 'interrupted':
                     self.assertIn('cancel', operations)
-                    self.assertTrue(all(row['revision'] == '22' for row in providers.values()))
+                    self.assertEqual([row['revision'] for row in providers.values()], ['22', '21' if retain_windows else '22'])
                 operations.clear()
                 production.prepare(settings, manifest, MANIFEST, path, dind_manifest)
                 production.rollout(settings, manifest, MANIFEST, path, dind_manifest)

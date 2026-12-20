@@ -27,6 +27,7 @@ jobs:
     outputs:
       baseline: ${{ steps.baseline.outputs.sha }}
       update-runners: ${{ steps.baseline.outputs.update-runners }}
+      runner-platforms: ${{ steps.baseline.outputs.runner-platforms }}
     steps:
       - name: Require a development dispatch
         run: |
@@ -50,8 +51,8 @@ jobs:
         run: node scripts/github-release.cjs baseline
       - name: Show runner image decision
         env:
-          UPDATE_RUNNERS: ${{ steps.baseline.outputs.update-runners }}
-        run: 'echo "Runner image rollout required: $UPDATE_RUNNERS"'
+          RUNNER_PLATFORMS: ${{ steps.baseline.outputs.runner-platforms }}
+        run: 'echo "Runner AMI builds: ${RUNNER_PLATFORMS:-none}"'
 
   checks:
     name: Full release CI
@@ -60,6 +61,8 @@ jobs:
     with:
       baseline: ${{ needs.candidate.outputs.baseline }}
       update-runners: ${{ needs.candidate.outputs.update-runners == 'true' }}
+      update-windows-ami: ${{ contains(needs.candidate.outputs.runner-platforms, 'windows') }}
+      update-linux-amis: ${{ contains(needs.candidate.outputs.runner-platforms, 'linux') }}
 
   publish:
     name: Publish to production
@@ -136,14 +139,15 @@ jobs:
         id: saved-runners
         env:
           RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
-        run: python3 deploy/runner_release.py find
+          RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
+        run: python3 deploy/runner_release.py find --platforms "$RUNNER_PLATFORMS"
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true' && steps.saved-runners.outputs.manifest == ''
+        if: steps.release.outputs.completed != 'true' && contains(needs.candidate.outputs.runner-platforms, 'windows') && steps.saved-runners.outputs.manifest == ''
         with:
           artifact-ids: ${{ needs.checks.outputs.windows-artifact }}
           path: ${{ runner.temp }}/tested-runners/windows
       - name: Verify tested runner artifacts
-        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true' && steps.saved-runners.outputs.manifest == ''
+        if: steps.release.outputs.completed != 'true' && contains(needs.candidate.outputs.runner-platforms, 'windows') && steps.saved-runners.outputs.manifest == ''
         env:
           WINDOWS_CHECKSUM: ${{ needs.checks.outputs.windows-checksum }}
         run: |
@@ -155,14 +159,19 @@ jobs:
         id: runners
         env:
           RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
+          RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
+          WINDOWS_CHECKSUM: ${{ needs.checks.outputs.windows-checksum }}
         run: |
-          checksum=$(sha256sum "$RUNNER_TEMP/tested-runners/windows/windows-vm-runner.zip")
-          checksum=${checksum%% *}
-          docker load --input "$RUNNER_TEMP/tested-release/release-images.tar.gz"
-          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/tested-runners/linux"
-          python3 deploy/runner_release.py build \
-            --windows "$RUNNER_TEMP/tested-runners/windows/windows-vm-runner.zip" \
-            --linux "$RUNNER_TEMP/tested-runners/linux" --checksum "$checksum"
+          arguments=(--platforms "$RUNNER_PLATFORMS")
+          if [[ "$RUNNER_PLATFORMS" == *linux* ]]; then
+            bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/tested-runners/linux"
+            arguments+=(--linux "$RUNNER_TEMP/tested-runners/linux")
+          fi
+          if [[ "$RUNNER_PLATFORMS" == *windows* ]]; then
+            arguments+=(--windows "$RUNNER_TEMP/tested-runners/windows/windows-vm-runner.zip"
+                        --checksum "$WINDOWS_CHECKSUM")
+          fi
+          python3 deploy/runner_release.py build "${arguments[@]}"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         if: steps.release.outputs.completed != 'true'
         with:
@@ -234,9 +243,9 @@ jobs:
             exit 1
           fi
           if [[ -n "$RUNNER_MANIFEST_SHA" ]]; then
-            python3 deploy/runner_release.py cleanup --manifest "$RUNNER_MANIFEST_SHA"
+            python3 deploy/runner_release_cleanup.py --manifest "$RUNNER_MANIFEST_SHA"
           else
-            python3 deploy/runner_release.py cleanup
+            python3 deploy/runner_release_cleanup.py
           fi
       - name: Report runner cleanup failure
         if: steps.runner-cleanup-credentials.outcome == 'failure' || steps.runner-cleanup.outcome == 'failure'

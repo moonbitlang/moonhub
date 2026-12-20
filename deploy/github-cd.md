@@ -10,9 +10,10 @@ compares runner build inputs against the last successful release. A dispatch
 can also explicitly request a refresh after changing the external runner AMI
 policy. The workflow runs full release CI and prepares a verified image archive
 before requesting approval from `production`. The approved job publishes those
-images to ECR and deploys the pinned SHA via SSM. It builds and tests runner AMIs
-when runner inputs changed or refresh was requested, then verifies pool checkout
-canaries. It publishes changed Mooncakes modules and the MoonHub skill, followed
+images to ECR and deploys the pinned SHA via SSM. It builds and tests AMIs for
+the Linux or Windows pools whose inputs changed, or for all pools on a manual
+refresh. Runner rollouts verify checkout on every managed pool. The workflow
+publishes changed Mooncakes modules and the MoonHub skill, followed
 by an immutable GitHub Release tagged `moonhub-release-<full SHA>`.
 
 Start the run and capture its ID and URL from `gh`:

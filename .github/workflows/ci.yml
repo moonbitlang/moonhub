@@ -8,7 +8,15 @@ on:
         required: true
         type: string
       update-runners:
-        description: Package the Windows runner bundle when runner inputs changed
+        description: Build and package production OCI runner images for a runner rollout
+        required: true
+        type: boolean
+      update-windows-ami:
+        description: Package the tested Windows runner bundle for Image Builder
+        required: true
+        type: boolean
+      update-linux-amis:
+        description: Validate the tested Ubuntu runner bundles for Image Builder
         required: true
         type: boolean
     outputs:
@@ -127,7 +135,7 @@ jobs:
           fi
           bash scripts/linux-runner-tools-smoke.sh "${images[@]}"
       - name: Validate the tested Ubuntu runner bundles
-        if: inputs.update-runners
+        if: inputs.update-linux-amis
         run: bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
       - name: Package tested release images
         id: pack-images
@@ -234,7 +242,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Standalone Windows provider smoke failed' }
       - name: Package Windows VM runner
         id: pack-windows
-        if: matrix.os == 'windows-2025' && inputs.update-runners && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: matrix.os == 'windows-2025' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         shell: pwsh
         run: |
           tar.exe -a -cf windows-vm-runner.zip -C .tmp windows-runner
@@ -243,7 +251,7 @@ jobs:
           [IO.File]::WriteAllText('windows-vm-runner.sha256', "$checksum  windows-vm-runner.zip`n", [Text.Encoding]::ASCII)
       - name: Upload Windows VM runner
         id: upload-windows
-        if: matrix.os == 'windows-2025' && inputs.update-runners && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: matrix.os == 'windows-2025' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-vm-runner-${{ github.sha }}
@@ -257,7 +265,7 @@ jobs:
 
   windows-runner-bundle:
     name: Pin tested Windows runner artifact
-    if: inputs.update-runners
+    if: inputs.update-windows-ami
     needs: windows-runner
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -403,7 +411,7 @@ jobs:
           DOCKER_SSH_RESULT: ${{ needs.docker-ssh.result }}
           WINDOWS_RUNNER_RESULT: ${{ needs.windows-runner.result }}
           WINDOWS_RUNNER_BUNDLE_RESULT: ${{ needs.windows-runner-bundle.result }}
-          UPDATE_RUNNERS: ${{ inputs.update-runners }}
+          UPDATE_WINDOWS_AMI: ${{ inputs.update-windows-ami }}
           MACOS_RUNNER_RESULT: ${{ needs.macos-runner.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           BUILD_DEPLOY_RESULT: ${{ needs.build-deploy-regressions.result }}
@@ -411,7 +419,7 @@ jobs:
           test "$SELF_CHECK_RESULT" = success
           test "$DOCKER_SSH_RESULT" = success
           test "$WINDOWS_RUNNER_RESULT" = success
-          if [ "$UPDATE_RUNNERS" = true ]; then
+          if [ "$UPDATE_WINDOWS_AMI" = true ]; then
             test "$WINDOWS_RUNNER_BUNDLE_RESULT" = success
           else
             test "$WINDOWS_RUNNER_BUNDLE_RESULT" = skipped

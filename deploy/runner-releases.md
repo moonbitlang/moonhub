@@ -2,28 +2,34 @@
 
 The `Release` workflow compares runner inputs with the last successful release
 before requesting its existing `production` approval. Full release CI always
-tests runner code, and packages the Windows Server 2025 bundle when runner
-inputs changed. After approval, the workflow publishes OCI images, extracts the
-Linux runtime from the tested Ubuntu images in the verified release archive, and supplies that runtime and the
-checksum-verified Windows bundle to EC2 Image Builder. Each declared ASG pool
-gets a private, encrypted AMI that passes a test on a fresh EC2 instance.
+tests runner code. After approval, the workflow publishes OCI images and builds
+AMIs for the selected Linux or Windows pools. It extracts the Linux runtime
+from the tested Ubuntu images in the verified release archive and uses the
+checksum-verified Windows bundle for Windows builds. Each selected pool gets
+a private, encrypted AMI that passes a test on a fresh EC2 instance.
 The Linux test starts the task image through its configured entrypoint and
 requires its Docker daemon and runner probe to start within the job lease.
 It also runs `xxd` as the task user in the assembled image.
 
 The production deploy checks the AMI manifest checksum before updating Web/SSH.
 The existing deployment pause holds release-managed ASGs across that switch.
-The deploy creates numeric launch template versions cloned from the currently
-applied versions, changes the saved provider bindings and waits for controller
-acknowledgements and the corresponding ASG configuration. Each pool and managed
-DinD environment then runs a checkout on MoonHub. The deploy checks the actual
+The deploy creates numeric launch template versions for new AMIs, changes the
+selected provider bindings and waits for controller acknowledgements and ASG
+configuration. It records the currently applied AMIs and template versions
+for the other pools in the deployment journal. Each pool and managed DinD
+environment then runs a checkout on MoonHub. The deploy checks the actual
 attempt conclusion, provider ID, and EC2 AMI or Docker digest. Publication to
 Mooncakes and GitHub requires `MOONHUB_DEPLOY_OK`. A runner update also requires
 `MOONHUB_RUNNERS_OK` after all canaries pass.
 
-The candidate job automatically selects runner changes from tracked build
-inputs. If only the external `RUNNER_RELEASE_POLICY` or its base AMIs changed,
-dispatch the same Release workflow with `refresh_runner_images=true`.
+The candidate job selects pools by platform based on tracked build inputs.
+Changes to the runner binary, shared dependencies, protocol, or shared
+toolchain select both platforms. Ubuntu image and Linux AMI inputs select
+Linux, and Windows bundle and install inputs select Windows. Application and
+cleanup-only changes keep existing runner bindings. A selected rollout still
+publishes the controller and DinD images and verifies checkout on all managed
+pools. If only the external `RUNNER_RELEASE_POLICY` or its base AMIs changed,
+dispatch Release with `refresh_runner_images=true` to rebuild all pools.
 
 ## One-time setup
 
@@ -239,8 +245,11 @@ dispatch the same Release workflow with `refresh_runner_images=true`.
 
 ## Retry and recovery
 
-The source-SHA and manifest-checksum-scoped S3 object pins the built AMIs and bundle checksums. Rerunning a
-release selected for runner refresh reuses that manifest. Before publication,
+The source-SHA and manifest-checksum-scoped S3 object pins the built AMIs,
+bundle checksums and the names of retained pools. A retry reuses the manifest
+for the same candidate, selected pools and AWS release policy. The production
+journal pins which AMI each retained pool was using at deployment preparation.
+Before publication,
 Image Builder can resume an in-progress build for the same recipe or reuse its
 `AVAILABLE` AMI. If the AWS
 build failed, inspect its image-build ARN in the Actions log and rerun the
