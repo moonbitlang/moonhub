@@ -232,7 +232,7 @@ async test "notification transaction rollback pagination and read watermark" {
     }
     assert_eq(list_issue_activity(pool, issue, 1L).length(), before)
     assert_eq(unread_notification_count(pool, admin), 1L)
-    @db_test.assert_foreign_keys_valid(pool)
+    assert_true(pool.with_client(@db_test.foreign_keys_valid))
   })
 }
 

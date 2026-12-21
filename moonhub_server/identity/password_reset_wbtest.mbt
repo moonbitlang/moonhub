@@ -177,7 +177,8 @@ async test "password reset and outbox insertion failures roll back atomically" {
   @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => @db_test.reject_reset_mail(client))
     try request_password_reset(pool, "alice@example.com") catch {
-      err => @db_test.assert_check_violation(err)
+      err =>
+        assert_eq(@db_test.server_error_details(err).sqlstate, Some("23514"))
     } noraise {
       _ => fail("expected mail failure")
     }
@@ -201,7 +202,8 @@ async test "password reset and outbox insertion failures roll back atomically" {
     try
       reset_password(pool, "alice@example.com", code, "NewPassword123")
     catch {
-      err => @db_test.assert_check_violation(err)
+      err =>
+        assert_eq(@db_test.server_error_details(err).sqlstate, Some("23514"))
     } noraise {
       _ => fail("expected reset failure")
     }

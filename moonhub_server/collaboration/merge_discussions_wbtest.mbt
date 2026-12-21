@@ -311,7 +311,7 @@ async test "discussions reject cross MR access invalid bodies and bound paginati
     } noraise {
       _ => fail("invalid filter accepted")
     }
-    @db_test.assert_foreign_keys_valid(pool)
+    assert_true(pool.with_client(@db_test.foreign_keys_valid))
   })
 }
 
@@ -399,6 +399,6 @@ async test "discussion notifications preserve exact targets across paging and de
     } noraise {
       _ => fail("cross discussion comment target accepted")
     }
-    @db_test.assert_foreign_keys_valid(pool)
+    assert_true(pool.with_client(@db_test.foreign_keys_valid))
   })
 }

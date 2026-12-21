@@ -25,15 +25,24 @@ async fn transfer_counters(
 }
 
 ///|
+pub struct TransferMetrics {
+  chunks : Int64
+  checks : Int64
+  locks : Int64
+  renewals : Int64
+}
+
+///|
 pub async fn measure_transfer(
   pool : @database.Database,
   archive~ : Bool,
   transfer : async (Ref[Int64]) -> Unit,
-) -> Unit {
+) -> TransferMetrics? {
   let chunks = Ref(0L)
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONTAINER") is Some(_) &&
     @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(path) else {
-    return transfer(chunks)
+    transfer(chunks)
+    return None
   }
   let name : String = pool.with_client(client => {
     client.query_one("SELECT current_database()::text AS name").get_name("name")
@@ -68,19 +77,12 @@ pub async fn measure_transfer(
       if result is Err(err) {
         raise err
       }
-      if archive {
-        // Initial snapshot, pre-generation check, then exactly one per chunk.
-        assert_eq(checks - checks0, chunks.val + 2L)
-        assert_eq(locks - locks0, 0L)
-      } else {
-        // Include the final block-list PUT. A heartbeat can be in flight at
-        // either sample boundary, between acquiring the lock and renewing.
-        assert_eq(chunks.val, 256L)
-        assert_eq(checks - checks0, 4L * (chunks.val + 1L))
-        assert_true(
-          locks - locks0 <= 2L * (chunks.val + 1L) + renewals - renewals0 + 1L,
-        )
-      }
+      Some({
+        chunks: chunks.val,
+        checks: checks - checks0,
+        locks: locks - locks0,
+        renewals: renewals - renewals0,
+      })
     })
   })
 }

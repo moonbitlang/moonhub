@@ -82,7 +82,7 @@ async test "merge requests require version-bound approval and publish a two-pare
     )
     assert_eq(@gitops.branch_sha(git_dir, "feature/one"), source)
     assert_true(!run_next_merge_job(pool, root))
-    @db_test.assert_foreign_keys_valid(pool)
+    assert_true(pool.with_client(@db_test.foreign_keys_valid))
   })
 }
 

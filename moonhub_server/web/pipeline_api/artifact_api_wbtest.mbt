@@ -207,7 +207,7 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
         fail("missing upload URL")
       }
       let path = url.strip_prefix(origin).unwrap().to_owned()
-      @db_test.measure_transfer(pool, archive=false, chunks => {
+      let metrics = @db_test.measure_transfer(pool, archive=false, chunks => {
         let upload = client.put(
           path + "&comp=block&blockid=YQ%3D%3D",
           b"archive",
@@ -234,6 +234,13 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
         assert_true(commit.headers.get("etag") is Some(_))
         ignore(client.read_all())
       })
+      if metrics is Some(m) {
+        // Include the final block-list PUT. A heartbeat can be in flight at
+        // either sample boundary, between acquiring the lock and renewing.
+        assert_eq(m.chunks, 256L)
+        assert_eq(m.checks, 4L * (m.chunks + 1L))
+        assert_true(m.locks <= 2L * (m.chunks + 1L) + m.renewals + 1L)
+      }
       let oversized = client.put(path + "&comp=blocklist", " ".repeat(65537))
       assert_eq(oversized.code, 413)
       ignore(client.read_all())
