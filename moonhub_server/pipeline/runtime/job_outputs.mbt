@@ -51,6 +51,16 @@ pub fn run_event_ref(
 }
 
 ///|
+fn github_ref_name(reference : String) -> String {
+  for prefix in ["refs/heads/", "refs/tags/", "refs/pull/"] {
+    if reference.strip_prefix(prefix) is Some(name) {
+      return name.to_owned()
+    }
+  }
+  reference
+}
+
+///|
 fn run_event_context(
   context : @workflow.RunContext,
   event_ref~ : String,
@@ -148,14 +158,7 @@ async fn run_job_github(tx : @database.DbTransaction, run : Run) -> JobGithub {
   let event_ref = run_event_ref(run.context, run.source_branch, mr_number~)
   {
     reference: event_ref,
-    ref_name: event_ref
-    .strip_prefix("refs/heads/")
-    .unwrap_or(
-      event_ref
-      .strip_prefix("refs/tags/")
-      .unwrap_or(event_ref.strip_prefix("refs/pull/").unwrap_or(event_ref)),
-    )
-    .to_owned(),
+    ref_name: github_ref_name(event_ref),
     actor: @queries.actor_name(tx, run.requested_by_user_id),
     repository: run.context.map(c => c.repository).unwrap_or(""),
     sha: run.commit_sha,

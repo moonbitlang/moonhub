@@ -1,7 +1,7 @@
 ///|
 let variables_workflow : String =
   #|name: Repository configuration
-  #|run-name: Deploy to ${{ vars.OPENSEEK_S3_REGION }}
+  #|run-name: Deploy ${{ github.ref_name }} to ${{ vars.OPENSEEK_S3_REGION }}
   #|on: [workflow_dispatch, push, pull_request]
   #|concurrency:
   #|  group: release-${{ vars.OPENSEEK_S3_REGION }}-${{ github.ref }}
@@ -49,7 +49,7 @@ async test "repository variables snapshot atomically and survive edits deletion 
     assert_eq(captured.get("OPENSEEK_S3_REGION"), Some("ap-southeast-1"))
     assert_eq(captured.get("ENABLED"), Some("yes"))
     assert_eq(captured.get("LITERAL"), Some("${{ secrets.NOT_A_SECRET }}"))
-    assert_eq(run.display_title, "Deploy to ap-southeast-1")
+    assert_eq(run.display_title, "Deploy pipeline to ap-southeast-1")
     let scheduled = @db_test.schedule_group(pool, run.id)
     assert_eq(
       (scheduled : String),
@@ -103,7 +103,7 @@ async test "repository variables snapshot atomically and survive edits deletion 
       ToJson::to_json(again.context.unwrap().variables),
       ToJson::to_json(captured),
     )
-    assert_eq(again.display_title, "Deploy to ap-southeast-1")
+    assert_eq(again.display_title, "Deploy pipeline to ap-southeast-1")
     let (assignment, _) = claim_dag_attempt(c, provider_secret)
     assert_eq(assignment.job.id, "prepare")
     assert_eq(
