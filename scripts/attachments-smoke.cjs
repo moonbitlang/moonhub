@@ -23,13 +23,13 @@ module.exports = async function attachmentSmoke({ page, cli, query, base, root, 
   cli(['mr', 'reply', mr.number, '--discussion', thread, '--body-file', bodyFile]);
   const inline = cli(['mr', 'inline-comment', mr.number, '--version', mr.version, '--path', 'README.md', '--side', 'new', '--start-line', '1', '--body-file', bodyFile]);
   assert.ok(inline.discussion.root.body.includes('/root/demo/attachments/'));
-  const count = query('SELECT COUNT(*) AS count FROM attachment')[0].count;
+  const count = query('SELECT COUNT(*)::int AS count FROM attachment')[0].count;
   const largeFile = path.join(temp, 'large-image-body.md');
   const large = Buffer.concat([png, Buffer.alloc(96 * 1024)]);
   fs.writeFileSync(largeFile, '![larger](data:image/png;base64,' + large.toString('base64') + ')');
   const largeIssue = cli(['issue', 'create', '--title', 'Large inline screenshot', '--body-file', largeFile]);
   assert.ok(largeIssue.description.includes('/root/demo/attachments/'));
-  assert.equal(query('SELECT COUNT(*) AS count FROM attachment')[0].count, count + 1);
+  assert.equal(query('SELECT COUNT(*)::int AS count FROM attachment')[0].count, count + 1);
   const imageUrl = imageIssue.description.match(/\]\(([^)]+)\)/)[1];
   const privateImage = await context.request.get(base + imageUrl);
   assert.equal(privateImage.status(), 200);
@@ -66,7 +66,7 @@ module.exports = async function attachmentSmoke({ page, cli, query, base, root, 
   assert.equal(fileDownload.headers()['x-content-type-options'], 'nosniff');
   assert.ok(fileDownload.headers()['content-disposition'].includes("filename*=UTF-8''%E6%9E%84%E5%BB%BA%20%5Blogs%5D.zip"));
   assert.deepEqual(await fileDownload.body(), archiveBytes);
-  assert.ok(query("SELECT COUNT(*) AS count FROM attachment_reference WHERE attachment_id='" + file.id + "'")[0].count >= 6);
+  assert.ok(query('SELECT COUNT(*)::int AS count FROM attachment_reference WHERE attachment_id=$1', [file.id])[0].count >= 6);
   const unauthorized = await browser.newContext();
   assert.notEqual((await unauthorized.request.get(base + file.url, { maxRedirects: 0 })).status(), 200);
   await unauthorized.close();
