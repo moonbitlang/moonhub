@@ -78,7 +78,9 @@ test "event path survives workflow resolution for runner-time delivery" {
       old="echo hello",
       new="echo hello\n        env: {EVENT_PATH: '${{ github.event_path }}'}",
     ),
-  )
+  ) catch {
+    InvalidWorkflow(message) => fail(message)
+  }
   let resolved = resolve_context(workflow, {
     ..mr_context,
     event_name: "merge_group",
@@ -109,16 +111,32 @@ test "runtime expressions retain templates while invalid interpolation is reject
   assert_true(
     dynamic.jobs[0].steps[0].kind is Run(script) && script.run.contains("${{"),
   )
-  expect_invalid(
+  let metadata = parse(
     basic_workflow.replace_all(
-      old="name: Build",
-      new="name: '${{ github.sha }}'",
-    ),
-    "expressions",
+      old="    runs-on: [self-hosted, linux]",
+      new="    name: '${{ github.sha }}'\n    runs-on: [self-hosted, linux]",
+    ) +
+    "\n        working-directory: '${{ github.head_ref }}'",
+  ) catch {
+    InvalidWorkflow(message) => fail(message)
+  }
+  assert_eq(metadata.jobs[0].name, "build")
+  assert_true(
+    metadata.jobs[0].steps[0].kind is Run(script) &&
+    script.working_directory == ".",
   )
-  expect_invalid(
-    basic_workflow + "\n        working-directory: '${{ github.head_ref }}'",
-    "expressions",
+  let resolved = metadata.jobs[0].resolve_scheduled_fields({
+    "github": { "sha": "revision", "head_ref": "feature/one" },
+    "inputs": {},
+    "vars": {},
+    "needs": {},
+    "matrix": {},
+    "strategy": {},
+  })
+  assert_eq(resolved.name, "revision")
+  assert_true(
+    resolved.steps[0].kind is Run(script) &&
+    script.working_directory == "feature/one",
   )
   expect_invalid(
     basic_workflow + "\n        env: {GITHUB_SHA: '${{ github.sha }}'}",
@@ -164,6 +182,118 @@ test "metadata interpolation is not recursive and missing MR fields are empty" {
       resolved.jobs[0].steps[0].settings.literals().get("EVENT"),
       Some(event),
     )
+  }
+}
+
+///|
+test "scheduled display fields and default working directories defer direct needs" {
+  let workflow = parse(
+    (
+      #|on: workflow_dispatch
+      #|jobs:
+      #|  prepare:
+      #|    runs-on: self-hosted
+      #|    steps: [{run: echo prepare}]
+      #|  build:
+      #|    needs: prepare
+      #|    defaults:
+      #|      run:
+      #|        working-directory: '${{ needs.prepare.outputs.directory }}'
+      #|    name: '${{ inputs.label }} · ${{ vars.SUFFIX }}'
+      #|    timeout-minutes: ${{ fromJSON(needs.prepare.outputs.minutes) }}
+      #|    runs-on: self-hosted
+      #|    steps: [{run: echo build, timeout-minutes: '${{ 20 }}'}]
+    ),
+  ) catch {
+    InvalidWorkflow(message) => fail(message)
+  }
+  let unresolved = workflow.jobs[1]
+  assert_eq(unresolved.timeout_minutes, 360)
+  let needs : Map[String, @protocol.JobNeed] = {
+    "prepare": {
+      result: "success",
+      outputs: { "directory": "generated", "minutes": "45" },
+    },
+  }
+  let resolved = unresolved.resolve_scheduled_fields({
+    "github": {},
+    "inputs": { "label": "Build" },
+    "vars": { "SUFFIX": "linux" },
+    "needs": ToJson::to_json(needs),
+    "matrix": {},
+    "strategy": {},
+  })
+  assert_eq(resolved.name, "Build · linux")
+  assert_eq(resolved.timeout_minutes, 45)
+  guard resolved.steps[0].kind is Run(script) else { fail("run step missing") }
+  assert_eq(script.working_directory, "generated")
+  assert_eq(resolved.steps[0].timeout_minutes, Some(20))
+}
+
+///|
+test "scheduled working directories retain path and context restrictions" {
+  let workflow = parse(
+    "on: workflow_dispatch\njobs:\n  build:\n    runs-on: self-hosted\n    steps: [{run: echo build, working-directory: '${{ inputs.directory }}'}]\n",
+  )
+  for directory in ["../outside", "/absolute", "bad\\path"] {
+    try
+      ignore(
+        workflow.jobs[0].resolve_scheduled_fields({
+          "github": {},
+          "inputs": { "directory": directory },
+          "vars": {},
+          "needs": {},
+          "matrix": {},
+          "strategy": {},
+        }),
+      )
+    catch {
+      InvalidWorkflow(_) => ()
+    } noraise {
+      _ => fail("invalid scheduled directory accepted")
+    }
+  }
+  try
+    ignore(
+      parse(
+        "on: workflow_dispatch\njobs:\n  build:\n    runs-on: self-hosted\n    steps: [{run: echo build, working-directory: '${{ secrets.PATH }}'}]\n",
+      ),
+    )
+  catch {
+    InvalidWorkflow(_) => ()
+  } noraise {
+    _ => fail("secret context accepted for working-directory")
+  }
+}
+
+///|
+test "scheduled fields reject non-direct needs references" {
+  try
+    ignore(
+      parse(
+        (
+          #|on: workflow_dispatch
+          #|jobs:
+          #|  first:
+          #|    runs-on: self-hosted
+          #|    steps: [{run: echo first}]
+          #|  second:
+          #|    needs: first
+          #|    runs-on: self-hosted
+          #|    steps: [{run: echo second}]
+          #|  third:
+          #|    needs: second
+          #|    name: '${{ needs.first.outputs.value }}'
+          #|    runs-on: self-hosted
+          #|    steps: [{run: echo third}]
+        ),
+      ),
+    )
+  catch {
+    InvalidWorkflow(message) =>
+      assert_true(message.contains("direct dependencies"))
+  } noraise {
+    _ => fail("non-direct needs reference accepted")
   }
 }
 

@@ -55,6 +55,7 @@ pub struct ReusableCall {
 ///|
 #derive(Debug, ToJson, FromJson)
 pub struct Job {
+  scheduled_fields : Array[ScheduledField]?
   continue_on_error : String
   concurrency : Concurrency?
   dynamic_matrix : DynamicMatrix?
@@ -96,6 +97,7 @@ pub struct Step {
 priv struct RunDefaults {
   shell : String?
   working_directory : String?
+  working_directory_template : String?
 }
 
 ///|

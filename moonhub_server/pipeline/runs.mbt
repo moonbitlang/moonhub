@@ -224,6 +224,20 @@ async fn create_run_event(
               )
             }
           }
+          if scheduled_minute < 0L {
+            for input in triggers.inputs {
+              if input.kind == "environment" &&
+                inputs.get(input.name) is Some(String(name)) &&
+                !name.is_empty() {
+                guard @queries.has_environment(tx, scope.id, name.to_lower()) else {
+                  raise @domain.BadRequest(
+                    message="Unknown repository deployment environment for input " +
+                      input.name,
+                  )
+                }
+              }
+            }
+          }
           let run = insert_run_snapshot(
             tx,
             Initial(run_trigger, {

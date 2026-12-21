@@ -394,9 +394,13 @@ fn render_pipeline_form(
                 b <+ " (required)"
               }
               b <+ "</span>"
-              if input.kind == "boolean" || input.kind == "choice" {
+              if input.kind == "boolean" ||
+                input.kind == "choice" ||
+                input.kind == "environment" {
                 let options = if input.kind == "boolean" {
                   ["false", "true"]
+                } else if input.kind == "environment" {
+                  choices.environments
                 } else {
                   input.options
                 }
@@ -405,13 +409,35 @@ fn render_pipeline_form(
                   b <+ " required"
                 }
                 b <+ ">"
-                if !options.contains(value) {
+                let selected = if input.kind == "environment" {
+                  options
+                  .iter()
+                  .find_first(option => option.to_lower() == value.to_lower())
+                  .unwrap_or(value)
+                } else {
+                  value
+                }
+                if input.kind == "environment" &&
+                  (!input.required || selected.is_empty()) {
+                  b <+ "<option value=\"\""
+                  if selected.is_empty() {
+                    b <+ " selected"
+                  }
+                  let label = if input.required {
+                    "Choose an environment"
+                  } else {
+                    "No environment"
+                  }
+                  b <+ ">\{label}</option>"
+                }
+                if !options.contains(selected) &&
+                  (input.kind != "environment" || !selected.is_empty()) {
                   b <+
                     "<option value=\"\{value}\" selected>\{value} (invalid)</option>"
                 }
                 for option in options {
                   b <+ "<option value=\"\{option}\""
-                  if option == value {
+                  if option == selected {
                     b <+ " selected"
                   }
                   b <+ ">\{option}</option>"

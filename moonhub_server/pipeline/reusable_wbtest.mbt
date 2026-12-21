@@ -222,13 +222,17 @@ async test "failed-only reusable reruns preserve inputs shared by reused and ret
     new="label: 'attempt-${{ github.run_attempt }}'",
   )
   let callee = "concurrency: '${{ inputs.label }}'\n" +
-    called_workflow +
-    "\n  verify:\n    runs-on: self-hosted\n    steps: [{run: echo verify}]\n"
+    called_workflow.replace(
+      old="  build:",
+      new="  build:\n    name: 'Build ${{ inputs.label }} (run ${{ github.run_attempt }})'",
+    ) +
+    "\n  verify:\n    needs: build\n    runs-on: self-hosted\n    steps: [{run: echo verify}]\n"
   with_reusable_fixture(
     (c, pool, root, run, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let child = c.runtime.claim(provider_secret, claim_request()).unwrap()
       assert_eq(child.job.id, "build")
+      assert_eq(child.job.name, "Build attempt-1 (run 1)")
       assert_eq(
         child.job.dispatch_inputs.get("label"),
         Some(Json::string("attempt-1")),
@@ -260,6 +264,20 @@ async test "failed-only reusable reruns preserve inputs shared by reused and ret
         jobs.iter().find_first(job => job.job_key == "call/build").unwrap().reused_from,
         Some(run.number),
       )
+      assert_true(
+        c.runtime.read_display(actor, protocol_repo, again.number).jobs.any(job => {
+          job.name == "Build attempt-1 (run 1)"
+        }),
+      )
+      let (_, displayed) = @runtime.workflow_run_jobs(
+        pool,
+        actor,
+        protocol_repo,
+        again.public_id,
+        page=1,
+        per_page=30,
+      )
+      assert_true(displayed.any(job => job.name == "Build attempt-1 (run 1)"))
       {
         let key : String = @db_test.concurrency_group(pool, again.id)
         assert_eq(key, "attempt-1")
@@ -288,6 +306,83 @@ async test "failed-only reusable reruns preserve inputs shared by reused and ret
     },
     caller~,
     callee~,
+  )
+}
+
+///|
+async test "waiting reusable children resolve metadata after dependencies and isolate invalid values" {
+  let downstream =
+    #|
+    #|  package:
+    #|    needs: build
+    #|    name: '${{ inputs.label }} ${{ needs.build.outputs.version }}'
+    #|    timeout-minutes: '${{ needs.build.outputs.version }}'
+    #|    runs-on: self-hosted
+    #|    defaults:
+    #|      run: {working-directory: 'dist/${{ inputs.label }}'}
+    #|    steps:
+    #|      - run: echo package
+    #|        name: 'Pack ${{ needs.build.outputs.version }}'
+    #|        timeout-minutes: '${{ fromJSON(needs.build.outputs.version) }}'
+    #|  invalid:
+    #|    needs: build
+    #|    runs-on: self-hosted
+    #|    steps: [{run: echo invalid, working-directory: '${{ needs.build.outputs.version }}/..'}]
+    #|  skipped:
+    #|    needs: build
+    #|    if: false
+    #|    timeout-minutes: '${{ fromJSON(inputs.label) }}'
+    #|    runs-on: self-hosted
+    #|    steps: [{run: echo skipped}]
+  with_reusable_fixture(
+    (c, pool, _, run, _) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      assert_eq(
+        c.runtime.read_display(actor, protocol_repo, run.number).jobs.length(),
+        6,
+      )
+      let (count, displayed) = @runtime.workflow_run_jobs(
+        pool,
+        actor,
+        protocol_repo,
+        run.public_id,
+        page=1,
+        per_page=30,
+      )
+      assert_eq(count, 6L)
+      assert_true(
+        displayed.any(job => job.name == "package" && job.status == "queued"),
+      )
+      let build = c.runtime.claim(provider_secret, claim_request()).unwrap()
+      ignore(complete_output_job(c, build, attempt_secret, { "version": "8" }))
+      let packed = c.runtime
+        .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
+        .unwrap()
+      assert_eq(packed.job.name, "pinned 8")
+      assert_eq(packed.job.timeout_minutes, 8)
+      assert_eq(packed.job.steps[0].name, "Pack 8")
+      assert_eq(packed.job.steps[0].timeout_minutes, 8)
+      assert_true(
+        packed.job.steps[0].kind
+        is Run({ working_directory: "dist/pinned", .. }),
+      )
+      ignore(complete_output_job(c, packed, "c".repeat(64), Map([])))
+      let jobs = @runtime.list_jobs(pool, actor, protocol_repo, run.number)
+      for
+        (key, expected) in [
+          ("build", "success"),
+          ("invalid", "failure"),
+          ("skipped", "skipped"),
+        ] {
+        assert_eq(
+          jobs.iter().find_first(job => job.job_key == "call/" + key).unwrap().conclusion
+          .unwrap()
+          .to_string(),
+          expected,
+        )
+      }
+    },
+    callee=called_workflow + downstream,
   )
 }
 

@@ -44,9 +44,12 @@ jobs:
 
 Supported types are `string` (also the default when omitted), `boolean`, `number`
 and `choice`. Definitions support `description`, `required`, `default` and choice
-`options`. Unknown fields, unsupported types and invalid defaults fail workflow
-validation. Environment inputs are rejected: environment selection and approval
-policy are not implemented.
+`options`. The `environment` type is also available and presents configured
+repository deployment environments as a select input. Submitted values are
+checked against the repository again when the run snapshot is created. An empty
+optional input stays empty. A job that uses the selected name still passes
+through the saved deployment environment and its reviewer approval policy.
+Unknown fields, unsupported types and invalid defaults fail workflow validation.
 
 Names are identifiers beginning with an ASCII letter or underscore, followed by
 ASCII letters, digits, underscores or hyphens, up to 100 characters. Case-colliding

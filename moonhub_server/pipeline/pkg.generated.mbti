@@ -51,6 +51,7 @@ pub(all) struct DispatchChoices {
   branches : Array[String]
   branch : String
   commit : String
+  environments : Array[String]
   workflows : Array[WorkflowChoice]
 }
 

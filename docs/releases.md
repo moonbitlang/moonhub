@@ -199,7 +199,8 @@ Disabling schedules clears retries and stops future runs. Existing runs
 require explicit cancellation.
 
 `run-name` supports the bounded expression engine's github/inputs contexts and
-is captured as a display title, separate from the workflow's stable name.
+captured repository `vars`, and is saved as a display title separate from the
+workflow's stable name.
 `GET /api/v3/repos/OWNER/REPO/actions/workflows/FILE/runs` exposes authorized
 history, including `head_sha`, `head_branch`, `display_title`, status and
 conclusion, and requires `actions: read` for job credentials.

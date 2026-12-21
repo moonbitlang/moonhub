@@ -14,6 +14,24 @@ pub async fn saved_job(
 }
 
 ///|
+pub async fn save_job_definition(
+  tx : @database.DbTransaction,
+  job_id : JobId,
+  definition : @workflow.Job,
+) -> Unit {
+  ignore(
+    tx.execute(
+      // Job definitions are immutable snapshots. Unresolved jobs do not get a
+      // row at expansion time, so this insert is the single publication point
+      // for the evaluated definition. A duplicate can only be a retry of the
+      // same scheduling pass and must retain the first snapshot.
+      "INSERT INTO pipeline_job_definition(job_id,definition_json) VALUES($1,$2) ON CONFLICT(job_id) DO NOTHING",
+      params=[job_id.0, ToJson::to_json(definition).stringify()],
+    ),
+  )
+}
+
+///|
 pub async fn saved_matrix(
   tx : @database.DbTransaction,
   run_id : RunId,
@@ -54,6 +72,21 @@ pub async fn matrix_conclusions(
 }
 
 ///|
+pub async fn matrix_definition_bytes(
+  tx : @database.DbTransaction,
+  run_id : RunId,
+  key : String,
+) -> Int32 {
+  let bytes : Int64 = tx
+    .query_one(
+      "SELECT COALESCE(SUM(octet_length(COALESCE(previous.definition_json,d.definition_json))),0) AS bytes FROM pipeline_job j LEFT JOIN pipeline_job_definition d ON d.job_id=j.id LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_definition previous ON previous.job_id=reuse.source_job_id WHERE j.run_id=$1 AND j.matrix_group=$2",
+      params=[run_id.0, key],
+    )
+    .get_name("bytes")
+  bytes.to_int()
+}
+
+///|
 pub async fn complete_barrier(
   tx : @database.DbTransaction,
   conclusion : Conclusion,
@@ -74,19 +107,36 @@ pub struct ExpandedJob {
 ///|
 pub async fn expanded_jobs(
   tx : @database.DbTransaction,
-  run_id : RunId,
+  run : Run,
 ) -> Array[ExpandedJob] {
+  let sql =
+    #| SELECT j.job_key,COALESCE(previous.definition_json,d.definition_json) AS definition_json,e.inputs_json
+    #| FROM pipeline_job j
+    #| LEFT JOIN pipeline_job_definition d ON d.job_id=j.id
+    #| LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id
+    #| LEFT JOIN pipeline_job_definition previous ON previous.job_id=reuse.source_job_id
+    #| LEFT JOIN pipeline_job parent ON parent.run_id=j.run_id AND strpos(j.job_key,'/')>0
+    #|   AND parent.job_key=left(j.job_key,length(j.job_key)-strpos(reverse(j.job_key),'/'))
+    #| LEFT JOIN pipeline_call_expansion e ON e.job_id=parent.id
+    #| WHERE j.run_id=$1 AND (d.job_id IS NOT NULL OR previous.job_id IS NOT NULL OR e.job_id IS NOT NULL)
   tx
-  .query_all(
-    "SELECT d.definition_json FROM pipeline_job_definition d JOIN pipeline_job j ON j.id=d.job_id WHERE j.run_id=$1",
-    params=[run_id.0],
-  )
+  .query_all(sql, params=[run.id.0])
   .map(row => {
-    let text : String = row.get_name("definition_json")
-    {
-      job: @json.from_json(@json.parse(text)),
-      bytes: @utf8.encode(text).length(),
+    let (job, text) = match (row.get_name("definition_json") : String?) {
+      Some(text) => (@json.from_json(@json.parse(text)), text)
+      None => {
+        // Pending or skipped reusable children still occupy plan capacity.
+        let inputs = @json.from_json(
+          @json.parse((row.get_name("inputs_json") : String)),
+        )
+        guard run.definition.reusable_job(row.get_name("job_key"), inputs)
+          is Some(job) else {
+          raise InvalidRecord
+        }
+        (job, ToJson::to_json(job).stringify())
+      }
     }
+    { job, bytes: @utf8.encode(text).length(), }
   })
 }
 
@@ -125,12 +175,13 @@ pub async fn insert_expanded_job(
     )
     .get_name("id"),
   )
-  ignore(
-    tx.execute(
-      "INSERT INTO pipeline_job_definition(job_id,definition_json) VALUES($1,$2)",
-      params=[id.0, ToJson::to_json(child).stringify()],
-    ),
-  )
+  // A reusable child can still contain needs-based scheduled fields. Its
+  // immutable definition is published by the scheduler after those direct
+  // dependencies have completed. Matrix children and already concrete calls
+  // are safe to publish here.
+  if child.scheduled_fields is None {
+    save_job_definition(tx, id, child)
+  }
   for label in child.runs_on {
     ignore(
       tx.execute("INSERT INTO pipeline_job_label(job_id,label) VALUES($1,$2)", params=[

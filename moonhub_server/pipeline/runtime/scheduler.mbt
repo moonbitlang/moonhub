@@ -24,6 +24,7 @@ async fn advance_run_jobs(
     return
   }
   let run = @queries.current_run(tx, run_id)
+  let github = run_job_github(tx, run)
 
   // Expanded workflows are bounded to 256 jobs. A fixed point keeps
   // deeper branches from remaining waiting after an upstream failure.
@@ -64,7 +65,6 @@ async fn advance_run_jobs(
       let success = ancestors.all(row => row is Some(Success))
       let failure = ancestors.any(row => row is Some(Failure | TimedOut | Lost))
       let cancelled = ancestors.any(row => row is Some(Cancelled))
-      let github = run_job_github(tx, run)
       let context = job_needs_context(tx, run_id, job)
       let allowed = Some(
         @workflow.job_condition(
@@ -87,12 +87,12 @@ async fn advance_run_jobs(
       let allowed = if allowed == Some(true) {
         try {
           let scheduling : SchedulingContext = {
-            github: run_job_github(tx, run),
+            github,
             inputs: job.call_inputs.unwrap_or(
               run.context.map(c => c.inputs).unwrap_or(Map([])),
             ),
             vars: run.context.map(c => c.variables).unwrap_or(Map([])),
-            needs: job_needs_context(tx, run_id, job),
+            needs: context,
             matrix: job.matrix,
             strategy: job.strategy,
           }
@@ -121,6 +121,23 @@ async fn advance_run_jobs(
             raise @domain.BadRequest(
               message="Workflow containers require an isolated Linux CI provider.",
             )
+          }
+          let job = if job.scheduled_fields is Some(_) {
+            let resolved = job.resolve_scheduled_fields(context)
+            let original_bytes = @utf8.encode(ToJson::to_json(job).stringify()).length()
+            let resolved_bytes = @utf8.encode(
+              ToJson::to_json(resolved).stringify(),
+            ).length()
+            let (_, _, bytes) = expansion_budget(tx, run)
+            guard bytes - original_bytes + resolved_bytes <= 1048576 else {
+              raise @domain.BadRequest(
+                message="resolved workflow exceeds 1 MiB",
+              )
+            }
+            @queries.save_job_definition(tx, job_id, resolved)
+            resolved
+          } else {
+            job
           }
           if !admit_deployment(tx, run, job_id, job, context) {
             continue

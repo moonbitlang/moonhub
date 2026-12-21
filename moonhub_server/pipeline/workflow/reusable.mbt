@@ -226,9 +226,19 @@ fn parse_reusable_job(
   let fields = yaml_as_obj(value, "jobs." + id)
   check_fields(
     fields,
-    ["name", "uses", "needs", "if", "with", "permissions", "concurrency"],
+    [
+      "name", "uses", "needs", "if", "with", "secrets", "permissions", "concurrency",
+    ],
     "jobs." + id,
   )
+  if fields.get("secrets") is Some(value) {
+    let secrets = yaml_as_obj(value, "job.secrets")
+    guard secrets.is_empty() else {
+      raise InvalidWorkflow(
+        "reusable workflow secrets forwarding is not supported",
+      )
+    }
+  }
   let path = reusable_path(required_string(fields.get("uses"), "job.uses"))
   guard stack.length() < 10 && !stack.contains(path) else {
     raise InvalidWorkflow("reusable workflow cycle or nesting exceeds 10")
@@ -290,6 +300,7 @@ fn parse_reusable_job(
   let placeholder = fields.copy()
   ignore(placeholder.remove("uses"))
   ignore(placeholder.remove("with"))
+  ignore(placeholder.remove("secrets"))
   placeholder["runs-on"] = @yaml.String("self-hosted")
   placeholder["steps"] = @yaml.Array([
     @yaml.Map({ "run": @yaml.String("true") }),
@@ -298,7 +309,7 @@ fn parse_reusable_job(
     id,
     @yaml.Map(placeholder),
     Map([]),
-    { shell: None, working_directory: None, },
+    { shell: None, working_directory: None, working_directory_template: None, },
     permissions,
   )
   guard job.concurrency is None || definition.concurrency is None else {
@@ -321,6 +332,31 @@ fn parse_reusable_job(
       None => definition.concurrency
     },
   }
+}
+
+///|
+/// Find the pinned template for a reusable child whose execution plan has yet
+/// to be published. Only the immediate caller's inputs apply to that child.
+pub fn Workflow::reusable_job(
+  self : Workflow,
+  key : String,
+  inputs : Map[String, Json],
+) -> Job? {
+  guard key.split_once("/") is Some((root, rest)) else { return None }
+  let root = root.to_owned()
+  let mut job = self.jobs.iter().find_first(item => item.id == root)
+  for part in rest.to_owned().split("/") {
+    guard job is Some(parent) && parent.reusable_call is Some(call) else {
+      return None
+    }
+    let child_key = part.to_owned()
+    guard call.definition.jobs.iter().find_first(item => item.id == child_key)
+      is Some(child) else {
+      return None
+    }
+    job = Some(namespace_child(parent, child, inputs))
+  }
+  job
 }
 
 ///|
@@ -358,8 +394,13 @@ pub fn instantiate_reusable(
   guard job.reusable_call is Some(call) else {
     raise InvalidWorkflow("missing reusable call")
   }
+  call.definition.jobs.map(child => namespace_child(job, child, inputs))
+}
+
+///|
+fn namespace_child(job : Job, child : Job, inputs : Map[String, Json]) -> Job {
   let prefix = job.id + "/"
-  call.definition.jobs.map(child => {
+  {
     ..child.limit_permissions(job),
     id: prefix + child.id,
     needs: child.needs.map(need => prefix + need),
@@ -370,7 +411,7 @@ pub fn instantiate_reusable(
     },
     context_prefix: prefix,
     call_inputs: Some(inputs),
-  })
+  }
 }
 
 ///|

@@ -11,6 +11,10 @@ test "deployment association supports the reusable deployment syntax and typed c
     ),
   )
   assert_eq(workflow.jobs[0].deployment_environment, "production")
+  let explicit = parse(
+    "on: workflow_dispatch\njobs:\n  deploy:\n    environment: {name: production, deployment: true}\n    runs-on: self-hosted\n    steps: [{run: echo deploy}]\n",
+  )
+  assert_eq(explicit.jobs[0].deployment_environment, "production")
   let decoded : Workflow = @json.from_json(ToJson::to_json(workflow))
   assert_eq(decoded.jobs[0].deployment_environment, "production")
   let mapped = parse(
@@ -34,7 +38,7 @@ test "deployment association supports the reusable deployment syntax and typed c
   for
     source in [
       "environment: {url: https://example.test}", "environment: '${{ secrets.NAME }}'",
-      "environment: {name: prod, unknown: true}",
+      "environment: {name: prod, unknown: true}", "environment: {name: production, deployment: false}",
     ] {
     try
       ignore(

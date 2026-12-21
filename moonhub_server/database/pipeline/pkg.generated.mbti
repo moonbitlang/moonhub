@@ -43,6 +43,8 @@ pub async fn defer_ref(@database.Database, Int64) -> Int32
 
 pub async fn due_schedules(@database.Database, Int64, Int64) -> Array[DueSchedule]
 
+pub async fn environment_names(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[String]
+
 pub async fn event_run(@database.Database, Int64, String) -> Unit?
 
 pub async fn existing_event(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> ExistingEvent?
@@ -60,6 +62,8 @@ pub async fn group_current(@database.Database, Int64, @ids.Id[@ids.RepositoryTag
 pub async fn group_run(@database.Database, Int64, String) -> Unit?
 
 pub async fn has_cancellations(@database.Database, Int64) -> Unit?
+
+pub async fn has_environment(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Bool
 
 pub async fn insert_event(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, @database.DispatchEvent) -> Int64
 

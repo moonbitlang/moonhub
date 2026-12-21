@@ -13,6 +13,7 @@ pub(all) struct DispatchChoices {
   branches : Array[String]
   branch : String
   commit : String
+  environments : Array[String]
   workflows : Array[WorkflowChoice]
 }
 
@@ -25,6 +26,7 @@ pub async fn dispatch_choices(
   requested : String,
 ) -> DispatchChoices {
   let scope = @runtime.require_run_author(pool, actor, repo)
+  let environments = @queries.environment_names(pool, scope.id)
   let (reader, git_dir) = @repository.open_repository_read(
     pool,
     root,
@@ -50,7 +52,7 @@ pub async fn dispatch_choices(
     branches.get(0).unwrap_or("")
   }
   if branch.is_empty() {
-    return { branches, branch, commit: "", workflows: [], }
+    return { branches, branch, commit: "", environments, workflows: [], }
   }
   let commit = @gitops.branch_sha(git_dir, branch)
   let paths = @domain.split_lines(
@@ -100,5 +102,5 @@ pub async fn dispatch_choices(
     workflows.push({ path, name, reason, inputs, jobs, dispatch, })
   }
   ignore(@runtime.require_run_author(pool, actor, scope.repo))
-  { branches, branch, commit, workflows, }
+  { branches, branch, commit, environments, workflows, }
 }

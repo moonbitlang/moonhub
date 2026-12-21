@@ -5,13 +5,24 @@ async fn saved_job(
   job_id : JobId,
   key : String,
 ) -> (@workflow.Job, Bool) {
+  let original = run.definition.jobs.iter().find_first(job => job.id == key)
   if @queries.saved_job(tx, job_id) is Some(job) {
-    return (job, true)
+    return (job, original is None)
   }
-  guard run.definition.jobs.iter().find_first(job => job.id == key) is Some(job) else {
+  if original is Some(job) {
+    return (job, false)
+  }
+  // Reusable children with needs-based metadata deliberately have no row in
+  // the immutable definition table until their dependencies are complete.
+  // Rebuild the child from the saved caller inputs and the pinned workflow
+  // closure. This follows nested calls one segment at a time.
+  guard key.rev_find("/") is Some(slash) else { raise InvalidRecord }
+  let parent = key[:slash].to_owned()
+  guard @queries.current_call_inputs(tx, run.id, parent) is Some(inputs) &&
+    run.definition.reusable_job(key, inputs) is Some(job) else {
     raise InvalidRecord
   }
-  (job, false)
+  (job, true)
 }
 
 ///|
@@ -35,9 +46,42 @@ async fn expand_run_matrix(
     remaining_bytes=1048576 - bytes,
     saved_matrix~,
   )
-  persist_expanded_jobs(tx, run, job, children)
+  let ids = persist_expanded_jobs(tx, run, job, children)
   ignore(@queries.insert_matrix(tx, job_id, matrix))
   reuse_expanded_jobs(tx, run.id)
+  if children.any(child => child.scheduled_fields is Some(_)) {
+    let pending : Array[(JobId, @workflow.Job, Int32)] = []
+    let mut bytes = bytes + @queries.matrix_definition_bytes(tx, run.id, job.id)
+    for index, child in children {
+      let id = ids[index]
+      if child.scheduled_fields is Some(_) && @queries.still_waiting(tx, id) {
+        let template_bytes = @utf8.encode(ToJson::to_json(child).stringify()).length()
+        bytes += template_bytes
+        pending.push((id, child, template_bytes))
+      }
+    }
+    for (id, child, template_bytes) in pending {
+      let context = context.copy()
+      context["matrix"] = ToJson::to_json(child.matrix)
+      context["strategy"] = ToJson::to_json(child.strategy)
+      try {
+        let resolved = child.resolve_scheduled_fields(context)
+        let resolved_bytes = @utf8.encode(ToJson::to_json(resolved).stringify()).length()
+        guard bytes - template_bytes + resolved_bytes <= 1048576 else {
+          raise @domain.BadRequest(message="resolved workflow exceeds 1 MiB")
+        }
+        @queries.save_job_definition(tx, id, resolved)
+        bytes += resolved_bytes - template_bytes
+      } catch {
+        @workflow.InvalidWorkflow(message) | @domain.BadRequest(message~) => {
+          @queries.save_job_definition(tx, id, child)
+          ignore(@queries.record_scheduling_error(tx, message, id))
+          ignore(@queries.resolve_waiting_job(tx, id, None))
+        }
+        err => raise err
+      }
+    }
+  }
 }
 
 ///|
@@ -66,7 +110,7 @@ async fn expansion_budget(
   tx : @database.DbTransaction,
   run : Run,
 ) -> (Int32, Int32, Int32) {
-  let persisted = @queries.expanded_jobs(tx, run.id)
+  let expanded = @queries.expanded_jobs(tx, run)
 
   let mut count = run.definition.jobs
     .filter(job => job.dynamic_matrix is None && job.reusable_call is None)
@@ -80,10 +124,14 @@ async fn expansion_budget(
     })
   })
   let mut bytes = @utf8.encode(ToJson::to_json(run.definition).stringify()).length()
-  for row in persisted {
+  let originals = Map(run.definition.jobs.map(job => (job.id, job)))
+  for row in expanded {
     let saved = row.job
-
-    if saved.dynamic_matrix is None && saved.reusable_call is None {
+    // A concrete plan for an original job replaces its template in the
+    // effective plan. Only matrix and reusable children add jobs and steps.
+    if originals.get(saved.id) is Some(original) {
+      bytes -= @utf8.encode(ToJson::to_json(original).stringify()).length()
+    } else if saved.dynamic_matrix is None && saved.reusable_call is None {
       count += 1
       steps += saved.steps.length()
     }
@@ -98,11 +146,11 @@ async fn persist_expanded_jobs(
   run : Run,
   job : @workflow.Job,
   children : Array[@workflow.Job],
-) -> Unit {
+) -> Array[JobId] {
   let ordinal : Int64 = @queries.next_ordinal(tx, run.id)
-
+  let inserted : Array[JobId] = []
   for index, child in children {
-    ignore(
+    inserted.push(
       @queries.insert_expanded_job(
         tx,
         run.id,
@@ -123,6 +171,7 @@ async fn persist_expanded_jobs(
     }
     ignore(@queries.insert_need(tx, run.id, job.id, child.id))
   }
+  inserted
 }
 
 ///|

@@ -5,7 +5,13 @@ fn parse_deployment_environment(
   guard value is Some(value) else { return ("", "") }
   let (name, url) = match value {
     Map(fields) => {
-      check_fields(fields, ["name", "url"], "job.environment")
+      check_fields(fields, ["name", "url", "deployment"], "job.environment")
+      guard fields.get("deployment") is None ||
+        fields.get("deployment") == Some(@yaml.Boolean(true)) else {
+        raise InvalidWorkflow(
+          "job.environment.deployment: false is not supported",
+        )
+      }
       (
         template_string(fields.get("name"), "job.environment.name").unwrap_or(
           "",

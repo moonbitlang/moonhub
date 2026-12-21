@@ -71,6 +71,23 @@ test "dispatch form strings normalize once into typed values" {
 }
 
 ///|
+test "environment dispatch inputs remain string values for repository validation" {
+  let inputs = triggers(
+      "on: {workflow_dispatch: {inputs: {target: {type: environment, required: true}}}}",
+    ).inputs
+  assert_eq(inputs[0].kind, "environment")
+  assert_eq(
+    resolve_dispatch_inputs(inputs, { "target": "production" }).get("target"),
+    Some(Json::string("production")),
+  )
+  try ignore(resolve_dispatch_inputs(inputs, Map([]))) catch {
+    InvalidWorkflow(message) => assert_true(message.contains("required"))
+  } noraise {
+    _ => fail("missing required environment accepted")
+  }
+}
+
+///|
 test "omitted optional dispatch inputs have type appropriate empty values" {
   let inputs = triggers(
       "on: {workflow_dispatch: {inputs: {text: {}, flag: {type: boolean}, count: {type: number}, target: {type: choice, options: [one, two]}}}}",
@@ -129,9 +146,9 @@ test "dispatch rejects missing required unknown and incorrectly typed inputs" {
 test "dispatch rejects unsupported schemas and invalid defaults" {
   for
     definition in [
-      "value: {type: environment}", "value: {type: unknown}", "value: {type: 1}",
-      "value: {required: 'true'}", "value: {description: 1}", "value: {unknown: true}",
-      "value: {type: choice}", "value: {type: choice, options: []}", "value: {type: choice, options: [same, same]}",
+      "value: {type: unknown}", "value: {type: 1}", "value: {required: 'true'}",
+      "value: {description: 1}", "value: {unknown: true}", "value: {type: choice}",
+      "value: {type: choice, options: []}", "value: {type: choice, options: [same, same]}",
       "value: {type: choice, options: ['', other]}", "value: {type: choice, options: [1, other]}",
       "value: {options: [one]}", "value: {type: choice, options: [one], default: two}",
       "value: {type: boolean, default: yes}", "value: {type: number, default: .inf}",

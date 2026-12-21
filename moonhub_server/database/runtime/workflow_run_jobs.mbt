@@ -26,8 +26,10 @@ pub async fn workflow_run_jobs(
     ])
     .get_name("n")
   let list_jobs =
-    #| SELECT j.id,j.job_key,j.status,COALESCE(j.actual_conclusion,j.conclusion) AS conclusion,d.definition_json
+    #| SELECT j.id,j.job_key,j.status,COALESCE(j.actual_conclusion,j.conclusion) AS conclusion,COALESCE(previous.definition_json,d.definition_json) AS definition_json
     #| FROM pipeline_job j LEFT JOIN pipeline_job_definition d ON d.job_id=j.id
+    #| LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id
+    #| LEFT JOIN pipeline_job_definition previous ON previous.job_id=reuse.source_job_id
     #| WHERE j.run_id=$1 ORDER BY j.ordinal LIMIT $2 OFFSET $3
   let rows = tx.query_all(list_jobs, params=[
     id.0,
@@ -46,17 +48,27 @@ pub async fn workflow_run_jobs(
       count,
       rows.map(row => {
         let key : String = row.get_name("job_key")
-        let definition = stored_job_definition(
-          definitions,
-          key,
-          row.get_name("definition_json"),
-        )
+        let name = match (row.get_name("definition_json") : String?) {
+          Some(text) => {
+            let job : @workflow.Job = @json.from_json(@json.parse(text))
+            job.name
+          }
+          None =>
+            match definitions.get(key) {
+              Some(job) => job.name
+              None =>
+                workflow
+                .reusable_job(key, Map([]))
+                .map(job => job.name)
+                .unwrap_or("")
+            }
+        }
         {
           id: @ids.Id::new(row.get_name("id")),
-          name: if definition.name.is_empty() {
+          name: if name.is_empty() {
             key
           } else {
-            definition.name
+            name
           },
           status: match (row.get_name("status") : String) {
             "completed" => "completed"

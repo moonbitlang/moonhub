@@ -20,12 +20,16 @@ fn definition(row : @pgclient.Row) -> JobDefinition raise {
 pub fn JobDefinition::decode(self : JobDefinition) -> @workflow.Job? raise {
   guard self.version == @workflow.format_version.to_int64() else { return None }
   if self.expanded is Some(text) {
-    return Some(@json.from_json(@json.parse(text)))
+    let job : @workflow.Job = @json.from_json(@json.parse(text))
+    guard job.scheduled_fields is None else { return None }
+    return Some(job)
   }
   let workflow : @workflow.Workflow = @json.from_json(
     @json.parse(self.workflow),
   )
-  workflow.jobs.iter().find_first(job => job.id == self.key)
+  workflow.jobs
+  .iter()
+  .find_first(job => job.id == self.key && job.scheduled_fields is None)
 }
 
 ///|

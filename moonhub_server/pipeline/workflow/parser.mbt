@@ -43,6 +43,22 @@ fn yaml_as_optional_string(
 }
 
 ///|
+fn schema_string(
+  value : @yaml.Yaml?,
+  ctx : String,
+) -> String? raise InvalidWorkflow {
+  match value {
+    None => None
+    Some(Null) => Some("")
+    Some(Boolean(value)) => Some(value.to_string())
+    Some(Integer(value)) => Some(value.to_string())
+    Some(Real(_, repr~)) => Some(repr)
+    Some(String(text)) => Some(text)
+    _ => raise InvalidWorkflow("\{ctx} must be a scalar string value")
+  }
+}
+
+///|
 fn required_string(
   value : @yaml.Yaml?,
   ctx : String,
@@ -165,21 +181,18 @@ fn inherit_defaults(base : RunDefaults, overlay : RunDefaults) -> RunDefaults {
     },
     working_directory: if overlay.working_directory is Some(_) {
       overlay.working_directory
+    } else if overlay.working_directory_template is Some(_) {
+      None
     } else {
       base.working_directory
     },
-  }
-}
-
-///|
-fn parse_timeout(
-  value : @yaml.Yaml?,
-  ctx : String,
-) -> Int32? raise InvalidWorkflow {
-  match value {
-    None => None
-    Some(Integer(n)) if n >= 1L && n <= 360L => Some(n.to_int())
-    _ => raise InvalidWorkflow("\{ctx} must be an integer between 1 and 360")
+    working_directory_template: if overlay.working_directory is Some(_) {
+      None
+    } else if overlay.working_directory_template is Some(_) {
+      overlay.working_directory_template
+    } else {
+      base.working_directory_template
+    },
   }
 }
 
@@ -206,42 +219,84 @@ fn parse_directory(
 ) -> String? raise InvalidWorkflow {
   let directory = yaml_as_optional_string(value, ctx)
   if directory is Some(path) {
-    guard !path.is_empty() &&
-      path.length() <= 512 &&
-      !path.has_prefix("/") &&
-      !path.contains("\\") &&
-      !path.contains(":") &&
-      path.iter().all(ch => ch.to_int() >= 32 && ch.to_int() != 127) &&
-      path.split("/").all(part => !part.is_empty() && part != "..") else {
-      raise InvalidWorkflow(
-        "\{ctx} must be a relative workspace path without '..'",
-      )
-    }
+    validate_directory(path, ctx)
   }
   directory
+}
+
+///|
+fn validate_directory(
+  path : String,
+  ctx : String,
+) -> Unit raise InvalidWorkflow {
+  guard !path.is_empty() &&
+    path.length() <= 512 &&
+    !path.has_prefix("/") &&
+    !path.contains("\\") &&
+    !path.contains(":") &&
+    path.iter().all(ch => ch.to_int() >= 32 && ch.to_int() != 127) &&
+    path.split("/").all(part => !part.is_empty() && part != "..") else {
+    raise InvalidWorkflow(
+      "\{ctx} must be a relative workspace path without '..'",
+    )
+  }
 }
 
 ///|
 fn parse_run_defaults(
   value : @yaml.Yaml?,
   ctx : String,
+  needs? : Array[String],
 ) -> RunDefaults raise InvalidWorkflow {
   guard value is Some(value) else {
-    return { shell: None, working_directory: None, }
+    return {
+      shell: None,
+      working_directory: None,
+      working_directory_template: None,
+    }
   }
   let defaults = yaml_as_obj(value, ctx)
   check_fields(defaults, ["run"], ctx)
   guard defaults.get("run") is Some(value) else {
-    return { shell: None, working_directory: None, }
+    return {
+      shell: None,
+      working_directory: None,
+      working_directory_template: None,
+    }
   }
   let fields = yaml_as_obj(value, "\{ctx}.run")
   check_fields(fields, ["shell", "working-directory"], "\{ctx}.run")
-  {
-    shell: parse_shell(fields.get("shell"), "\{ctx}.run.shell"),
-    working_directory: parse_directory(
-      fields.get("working-directory"),
-      "\{ctx}.run.working-directory",
-    ),
+  let directory = fields.get("working-directory")
+  match directory {
+    Some(String(text)) if text.contains("${{") => {
+      guard needs is Some(direct) else {
+        raise InvalidWorkflow(
+          "\{ctx}.run.working-directory does not support expressions",
+        )
+      }
+      ignore(
+        schedule_template(
+          text,
+          validation_context(JobPolicy),
+          validate_output=true,
+          needs=direct,
+        ),
+      )
+      {
+        shell: parse_shell(fields.get("shell"), "\{ctx}.run.shell"),
+        working_directory: None,
+        working_directory_template: Some(text),
+      }
+    }
+    _ =>
+      {
+        shell: parse_shell(fields.get("shell"), "\{ctx}.run.shell"),
+        working_directory: parse_directory(
+          directory,
+          "\{ctx}.run.working-directory",
+        ),
+        working_directory_template: None,
+      }
   }
 }
 
@@ -252,6 +307,7 @@ fn parse_job(
   workflow_env : Map[String, String],
   defaults : RunDefaults,
   permissions : @protocol.JobPermissions,
+  available~ : Map[String, Json] = Map([]),
 ) -> Job raise InvalidWorkflow {
   guard valid_identifier(id) else {
     raise InvalidWorkflow("invalid job id: \{id}")
@@ -268,6 +324,59 @@ fn parse_job(
     ctx,
   )
   let containers = parse_containers(fields)
+  let needs = yaml_as_string_list(fields.get("needs"), "\{ctx}.needs")
+  let scheduled : Array[ScheduledField] = []
+  fn display_name(
+    value : @yaml.Yaml?,
+    fallback : String,
+    ctx : String,
+    step : Int32?,
+  ) -> String raise InvalidWorkflow {
+    let name = schema_string(value, ctx).unwrap_or(fallback)
+    guard name.contains("${{") else { return name }
+    if template_ready(name, needs, available) {
+      return scheduling_template(name, available, extended=true)
+    }
+    scheduled.push(
+      if step is Some(i) {
+        StepName(i, name)
+      } else {
+        JobName(name)
+      },
+    )
+    fallback
+  }
+  fn timeout(
+    value : @yaml.Yaml?,
+    ctx : String,
+    step : Int32?,
+  ) -> Int32? raise InvalidWorkflow {
+    match value {
+      None => None
+      Some(Integer(_) | Real(_, ..) as number) =>
+        Some(timeout_value(yaml_snapshot(number), ctx))
+      Some(String(text)) if whole_scheduling_expression(text) => {
+        if template_ready(text, needs, available) {
+          return Some(scheduled_timeout(text, available, ctx))
+        }
+        scheduled.push(
+          if step is Some(i) {
+            StepTimeout(i, text)
+          } else {
+            JobTimeout(text)
+          },
+        )
+        None
+      }
+      _ => raise InvalidWorkflow("\{ctx} must be an integer between 1 and 360")
+    }
+  }
+  let name = display_name(fields.get("name"), id, "\{ctx}.name", None)
+  let timeout_minutes = timeout(
+    fields.get("timeout-minutes"),
+    "\{ctx}.timeout-minutes",
+    None,
+  ).unwrap_or(360)
   let (deployment_environment, deployment_url) = parse_deployment_environment(
     fields.get("environment"),
   )
@@ -330,7 +439,7 @@ fn parse_job(
   )
   let job_defaults = inherit_defaults(
     defaults,
-    parse_run_defaults(fields.get("defaults"), "\{ctx}.defaults"),
+    parse_run_defaults(fields.get("defaults"), "\{ctx}.defaults", needs~),
   )
   guard fields.get("steps") is Some(Array(items)) &&
     !items.is_empty() &&
@@ -465,12 +574,35 @@ fn parse_job(
       guard !run.unwrap_or("").trim().is_empty() else {
         raise InvalidWorkflow("\{ctx}.run requires a nonempty string")
       }
+      let directory = match fields.get("working-directory") {
+        Some(String(text)) if text.contains("${{") =>
+          if template_ready(text, needs, available) {
+            let path = scheduling_template(text, available, extended=true)
+            validate_directory(path, "\{ctx}.working-directory")
+            Some(path)
+          } else {
+            scheduled.push(Directory(index, text))
+            None
+          }
+        None =>
+          match job_defaults.working_directory_template {
+            Some(text) if template_ready(text, needs, available) => {
+              let path = scheduling_template(text, available, extended=true)
+              validate_directory(path, "\{ctx}.working-directory")
+              Some(path)
+            }
+            Some(text) => {
+              scheduled.push(Directory(index, text))
+              None
+            }
+            None => parse_directory(None, "\{ctx}.working-directory")
+          }
+        value => parse_directory(value, "\{ctx}.working-directory")
+      }
       let step_defaults = inherit_defaults(job_defaults, {
         shell: parse_shell(fields.get("shell"), "\{ctx}.shell"),
-        working_directory: parse_directory(
-          fields.get("working-directory"),
-          "\{ctx}.working-directory",
-        ),
+        working_directory: directory,
+        working_directory_template: None,
       })
       Run({
         run: run.unwrap(),
@@ -542,8 +674,11 @@ fn parse_job(
     }
     steps.push({
       id: step_id,
-      name: yaml_as_optional_string(fields.get("name"), "\{ctx}.name").unwrap_or(
+      name: display_name(
+        fields.get("name"),
         step_id,
+        "\{ctx}.name",
+        Some(index),
       ),
       kind,
       settings: {
@@ -551,9 +686,10 @@ fn parse_job(
         condition: expression("if"),
         continue_on_error: expression("continue-on-error"),
       },
-      timeout_minutes: parse_timeout(
+      timeout_minutes: timeout(
         fields.get("timeout-minutes"),
         "\{ctx}.timeout-minutes",
+        Some(index),
       ),
     })
   }
@@ -564,10 +700,12 @@ fn parse_job(
   )
   let outputs = parse_job_outputs(fields.get("outputs"))
   {
-    continue_on_error: parse_job_policy(
-      fields.get("continue-on-error"),
-      yaml_as_string_list(fields.get("needs"), "job.needs"),
-    ),
+    scheduled_fields: if scheduled.is_empty() {
+      None
+    } else {
+      Some(scheduled)
+    },
+    continue_on_error: parse_job_policy(fields.get("continue-on-error"), needs),
     concurrency: parse_concurrency(fields.get("concurrency"), job=true),
     dynamic_matrix: None,
     reusable_call: None,
@@ -586,14 +724,9 @@ fn parse_job(
       containers
     },
     id,
-    name: yaml_as_optional_string(fields.get("name"), "\{ctx}.name").unwrap_or(
-      id,
-    ),
-    needs: yaml_as_string_list(fields.get("needs"), "\{ctx}.needs"),
-    condition: parse_job_condition(
-      fields.get("if"),
-      yaml_as_string_list(fields.get("needs"), "\{ctx}.needs"),
-    ),
+    name,
+    needs,
+    condition: parse_job_condition(fields.get("if"), needs),
     outputs,
     runs_on,
     runner_group,
@@ -603,10 +736,7 @@ fn parse_job(
     fail_fast: false,
     max_parallel: 256,
     permissions,
-    timeout_minutes: parse_timeout(
-      fields.get("timeout-minutes"),
-      "\{ctx}.timeout-minutes",
-    ).unwrap_or(360),
+    timeout_minutes,
     steps,
   }
 }
@@ -632,10 +762,18 @@ fn parse_definition(
   check_fields(
     fields,
     [
-      "name", "run-name", "on", "env", "defaults", "jobs", "permissions", "concurrency",
+      "name", "description", "run-name", "on", "env", "defaults", "jobs", "permissions",
+      "concurrency",
     ],
     "workflow",
   )
+  for key in ["description", "name"] {
+    if schema_string(fields.get(key), key) is Some(text) {
+      guard !text.contains("${{") else {
+        raise InvalidWorkflow(key + ": expressions are not supported")
+      }
+    }
+  }
   ignore(parse_trigger(fields.get("on")))
   let env = yaml_to_string_map(fields.get("env"), "env")
   let defaults = parse_run_defaults(fields.get("defaults"), "defaults")
@@ -750,10 +888,19 @@ fn parse_definition(
     }
   }
   let workflow : Workflow = {
-    run_name: template_string(fields.get("run-name"), "run-name").unwrap_or(""),
-    name: yaml_as_optional_string(fields.get("name"), "name").unwrap_or(""),
+    run_name: schema_string(fields.get("run-name"), "run-name").unwrap_or(""),
+    name: schema_string(fields.get("name"), "name").unwrap_or(""),
     concurrency: parse_concurrency(fields.get("concurrency")),
     jobs,
+  }
+  if !workflow.run_name.is_empty() {
+    ignore(
+      schedule_template(
+        workflow.run_name,
+        validation_context(WorkflowPolicy),
+        validate_output=true,
+      ),
+    )
   }
   guard @utf8.encode(ToJson::to_json(workflow).stringify()).length() <= 1048576 else {
     raise InvalidWorkflow("normalized workflow exceeds 1 MiB")

@@ -180,6 +180,8 @@ pub async fn creates_group_cycle(@database.DbTransaction, @ids.Id[@ids.Repositor
 
 pub async fn credential_conflict(@database.DbTransaction, String) -> Unit?
 
+pub async fn current_call_inputs(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Map[String, @json.Json]?
+
 pub async fn current_run(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Run
 
 pub async fn current_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> StepRecord?
@@ -260,7 +262,7 @@ pub async fn environments(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Ar
 
 pub async fn existing_chunk(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> ChunkHash?
 
-pub async fn expanded_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[ExpandedJob]
+pub async fn expanded_jobs(@database.DbTransaction, Run) -> Array[ExpandedJob]
 
 pub async fn expire_provider_attempts(@database.DbTransaction, Int64, Int64) -> Int32
 
@@ -448,6 +450,8 @@ pub async fn mask_owner(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> MaskOw
 
 pub async fn matrix_conclusions(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Array[@v1.JobConclusion?]
 
+pub async fn matrix_definition_bytes(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Int32
+
 pub async fn matrix_expanded(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
 
 pub async fn matrix_group(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> MatrixGroup
@@ -599,6 +603,8 @@ pub async fn runner_groups(@database.Database) -> Array[GroupRecord]
 pub async fn running_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Unit?
 
 pub async fn save_environment_value(@database.DbTransaction, Int64, String, String, Bool) -> Int32
+
+pub async fn save_job_definition(@database.DbTransaction, @ids.Id[@ids.JobTag], @workflow.Job) -> Unit
 
 pub async fn save_report(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64, String, @protocol.JobReport) -> Int32
 

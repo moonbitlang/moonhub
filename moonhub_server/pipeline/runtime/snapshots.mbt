@@ -3,6 +3,7 @@
 priv struct TitleContext {
   github : TitleGithub
   inputs : Map[String, Json]
+  vars : Map[String, String]
 }
 
 ///|
@@ -12,8 +13,12 @@ priv struct TitleGithub {
   sha : String
   event_name : String
   reference : String
+  ref_name : String
+  head_ref : String
+  base_ref : String
   actor : String
   workflow : String
+  run_attempt : String
   run_number : String?
   event : Map[String, Json]
 }
@@ -297,16 +302,28 @@ pub async fn insert_run_snapshot(
       sha,
       event_name: context.event_name,
       reference: event_ref,
+      ref_name: github_ref_name(event_ref),
+      head_ref: context.head_ref,
+      base_ref: context.base_ref,
       actor: @queries.actor_name(tx, actor_id),
       workflow: workflow_name,
+      run_attempt: run_attempt.to_string(),
       run_number: workflow_run_number.map(n => n.to_string()),
       event: run_event_context(context, event_ref~),
     }
-    guard ToJson::to_json(TitleContext::{ github, inputs: context.inputs, })
+    guard ToJson::to_json(TitleContext::{
+        github,
+        inputs: context.inputs,
+        vars: context.variables,
+      })
       is Object(fields) else {
       abort("expected title context")
     }
-    let title = @workflow.scheduling_template(definition.run_name, fields) catch {
+    let title = @workflow.scheduling_template(
+      definition.run_name,
+      fields,
+      extended=true,
+    ) catch {
       @workflow.InvalidWorkflow(message) => raise @domain.BadRequest(message~)
     }
     guard !title.is_empty() &&

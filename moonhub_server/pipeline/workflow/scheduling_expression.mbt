@@ -424,20 +424,24 @@ fn ScheduleExpr::check_context(
   self : ScheduleExpr,
   context : Map[String, Json],
   output~ : Bool = false,
+  referenced? : Set[String],
 ) -> Unit raise InvalidWorkflow {
   match self {
     Field(parts) => {
       guard context.contains(parts[0]) else {
         raise InvalidWorkflow("unavailable scheduling context: " + parts[0])
       }
+      if referenced is Some(roots) {
+        roots.insert(parts[0])
+      }
     }
-    Unary(expr) => expr.check_context(context, output~)
+    Unary(expr) => expr.check_context(context, output~, referenced?)
     Binary(op, left, right) => {
       guard output || !["<", "<=", ">", ">="].contains(op) else {
         raise InvalidWorkflow("unsupported scheduling operator: " + op)
       }
-      left.check_context(context, output~)
-      right.check_context(context, output~)
+      left.check_context(context, output~, referenced?)
+      right.check_context(context, output~, referenced?)
     }
     Call(name, args) => {
       guard output || !["join", "fromjson", "tojson"].contains(name) else {
@@ -462,7 +466,7 @@ fn ScheduleExpr::check_context(
         raise InvalidWorkflow("invalid scheduling function arity")
       }
       for arg in args {
-        arg.check_context(context, output~)
+        arg.check_context(context, output~, referenced?)
       }
     }
     Value(_) => ()
@@ -520,6 +524,8 @@ fn schedule_template(
   context : Map[String, Json],
   validate_output~ : Bool,
   extended~ : Bool = false,
+  needs? : Array[String],
+  referenced? : Set[String],
 ) -> String raise InvalidWorkflow {
   guard @utf8.encode(source).length() <= max_source_bytes &&
     !source.contains("\u{0000}") else {
@@ -560,7 +566,10 @@ fn schedule_template(
       raise InvalidWorkflow("unterminated scheduling template")
     }
     let expr = schedule_parse(String::from_array(chars[:end].to_owned()))
-    expr.check_context(context, output=validate_output || extended)
+    expr.check_context(context, output=validate_output || extended, referenced?)
+    if needs is Some(direct) {
+      expr.check_needs(direct)
+    }
     if !validate_output {
       append(schedule_string(expr.evaluate(context)))
     }

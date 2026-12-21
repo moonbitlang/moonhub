@@ -7,7 +7,12 @@ fn parse_container(
     String(image) => { "image": @yaml.String(image) }
     _ => yaml_as_obj(value, ctx)
   }
-  check_fields(fields, ["image", "env", "ports", "options"], ctx)
+  check_fields(fields, ["image", "env", "ports", "options", "volumes"], ctx)
+  if fields.get("volumes") is Some(value) {
+    guard value is Array(items) && items.is_empty() else {
+      raise InvalidWorkflow("container volumes are not supported")
+    }
+  }
   let image = template_string(fields.get("image"), ctx + ".image").unwrap_or("")
   guard image.contains("${{") || @actions.valid_container_image(image) else {
     raise InvalidWorkflow("invalid container image")

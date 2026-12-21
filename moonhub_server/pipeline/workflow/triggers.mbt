@@ -138,7 +138,18 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     None | Some(Null) => Map([])
     Some(value) => yaml_as_obj(value, "on.workflow_call")
   }
-  check_fields(call_options, ["inputs", "outputs"], "on.workflow_call")
+  check_fields(
+    call_options,
+    ["inputs", "outputs", "secrets"],
+    "on.workflow_call",
+  )
+  if call_options.get("secrets") is Some(value) {
+    guard yaml_as_obj(value, "on.workflow_call.secrets").is_empty() else {
+      raise InvalidWorkflow(
+        "on.workflow_call.secrets accepts only an empty mapping",
+      )
+    }
+  }
   let call_inputs = parse_call_inputs(call_options.get("inputs"))
   let call_outputs = parse_call_outputs(call_options.get("outputs"))
   let dispatch_options = match fields.get("workflow_dispatch") {

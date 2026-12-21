@@ -10,10 +10,12 @@ test "container plans retain services options and bounded public expressions" {
       #|      image: '${{ vars.IMAGE }}'
       #|      env: {REGION: '${{ vars.REGION }}'}
       #|      options: --cpus 1 --memory 1g
+      #|      volumes: []
       #|    services:
       #|      database:
       #|        image: postgres:16-bookworm
       #|        ports: [5432, '15432:5432/tcp']
+      #|        volumes: []
       #|        options: --health-cmd "pg_isready -U postgres" --health-retries 5 --user postgres
       #|    steps: [{uses: 'docker://busybox:1.37'}]
     ),
@@ -46,6 +48,21 @@ test "container plans retain services options and bounded public expressions" {
     } noraise {
       _ => fail("unsafe container plan accepted")
     }
+  }
+}
+
+///|
+test "empty volume lists are equivalent to no mounts" {
+  for
+    field in [
+      "container: {image: debian, volumes: []}", "services: {database: {image: postgres:16, volumes: []}}",
+    ] {
+    let job = parse(
+        "on: workflow_dispatch\njobs:\n  build:\n    runs-on: [self-hosted, linux]\n    " +
+        field +
+        "\n    steps: [{run: echo ok}]\n",
+      ).jobs[0]
+    assert_true(job.containers is Some(_))
   }
 }
 

@@ -83,11 +83,17 @@ async test "manual workflow choices expose input definitions from the selected r
     ignore(
       @test_support.workflow_commit(
         git_dir,
-        source.replace_all(old="type: number", new="type: environment"),
+        source.replace_all(
+          old="type: number, default: 2.5",
+          new="type: environment, default: preview",
+        ),
       ),
     )
-    let invalid = dispatch_choices(pool, root, actor, repo, "pipeline").workflows[0]
-    assert_eq(invalid.reason, "environment dispatch inputs are not supported")
-    assert_true(invalid.inputs.is_empty())
+    let choice = dispatch_choices(pool, root, actor, repo, "pipeline").workflows[0]
+    assert_eq(choice.reason, "")
+    assert_eq(
+      choice.inputs.iter().find_first(input => input.name == "count").unwrap().kind,
+      "environment",
+    )
   })
 }

@@ -431,3 +431,65 @@ async test "browser dispatch accepts maximum UTF8 inputs after percent encoding"
     assert_eq(@runtime.list_runs(pool, actor, repo).length(), 1)
   })
 }
+
+///|
+async test "browser dispatch selects a configured environment and preserves approval" {
+  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let c = @runtime.Coordinator::new(pool)
+    c.save_deployment_environment(actor, repo, "production", 0L, [actor.id.0])
+    let source = @test_support.single_job_workflow
+      .replace(
+        old="on: workflow_dispatch",
+        new="on:\n  workflow_dispatch:\n    inputs:\n      target: {type: environment, required: true, default: Production}\n      preview: {type: environment}",
+      )
+      .replace(
+        old="    runs-on:",
+        new="    environment: {name: '${{ inputs.target }}', deployment: true}\n    runs-on:",
+      )
+    ignore(@test_support.workflow_commit(repo.git_dir(root), source))
+    let path = "/alice/demo/pipelines"
+    let (response, page) = @web_testkit.http_get_path_with_cookie(
+      port,
+      path + "/new?branch=pipeline",
+      cookie,
+    )
+    assert_eq(response.code, 200)
+    assert_true(
+      page.contains(
+        "<option value=\"production\" selected=\"\">production</option>",
+      ),
+    )
+    assert_true(
+      page.contains("<option value=\"\" selected=\"\">No environment</option>"),
+    )
+    let csrf = @web_testkit.extract_attr(
+      page, "name=\"csrf_token\"", "value=\"",
+    )
+    let fields = "csrf_token=\{csrf}&branch=pipeline&workflow=.github/workflows/build.yml&input:preview=&input:target="
+    let (invalid, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      path,
+      fields + "missing",
+      cookie,
+    )
+    assert_eq(invalid.code, 400)
+    assert_true(@runtime.list_runs(pool, actor, repo).is_empty())
+    let (created, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      path,
+      fields + "production",
+      cookie,
+    )
+    assert_eq(created.code, 303)
+    let run = @runtime.get_run(pool, actor, repo, @runtime.RunNumber::new(1L))
+    assert_eq(
+      run.context.unwrap().inputs.get("target"),
+      Some(Json("production")),
+    )
+    let deployment = @runtime.job_deployments(pool, actor, repo, run.number)[0]
+    assert_eq(deployment.name, "production")
+    assert_eq(deployment.state, Pending)
+  })
+}

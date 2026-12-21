@@ -638,6 +638,7 @@ pub struct ResultEntry {
   job_id : @ids.Id[@ids.JobTag]
   job_key : String
   name : String?
+  name_pending : Bool
   status : String
   conclusion : String
   finished_at_ms : Int64?
