@@ -71,16 +71,7 @@ pub async fn lookup_session_user(
   pool : @database.Database,
   token : String,
 ) -> @domain.CurrentUser? {
-  pool.with_client(client => {
-    let token_hash = hash_token(token)
-    if @queries.session_user(client, token_hash) is Some(row) {
-      let _ = @queries.touch_session(client, token_hash)
-
-      Some(row)
-    } else {
-      None
-    }
-  })
+  pool.with_client(client => @queries.session_user(client, hash_token(token)))
 }
 
 ///|

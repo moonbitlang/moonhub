@@ -165,8 +165,6 @@ pub async fn team_role(@database.DbClient, Int64, @ids.Id[@ids.UserTag]) -> Stri
 
 pub async fn team_role_tx(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> String?
 
-pub async fn touch_session(@database.DbClient, String) -> Int32
-
 pub async fn upsert_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
 
 pub async fn user_profile(@database.DbClient, @ids.Id[@ids.UserTag]) -> UserProfile?

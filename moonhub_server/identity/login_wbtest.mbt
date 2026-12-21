@@ -153,3 +153,46 @@ async test "existing accounts never fall back to matching invitation credentials
     })
   })
 }
+
+///|
+async test "concurrent session lookups preserve the row and enforce account and session state" {
+  @test_support.with_ssh_test_db(pool => {
+    let alice = @domain.UserId::new(1L)
+    let token = pool.with_client(client => {
+      client.with_transaction(tx => create_session_token(tx, alice))
+    })
+    let params : Array[&@database.DbParam] = [hash_token(token)]
+    let version = "SELECT xmin::text AS revision FROM session WHERE token_hash = ?"
+    let before : String = pool.with_client(client => {
+      client.query_one(version, params~).get_name("revision")
+    })
+    @async.with_task_group(group => {
+      for _ in 0..<4 {
+        group.spawn_bg(() => {
+          assert_eq(lookup_session_user(pool, token).unwrap().id, alice)
+        })
+      }
+    })
+    assert_eq(lookup_session_user(pool, token).unwrap().id, alice)
+    pool.with_client(client => {
+      assert_eq(
+        (client.query_one(version, params~).get_name("revision") : String),
+        before,
+      )
+      client.batch_execute(
+        "UPDATE \"user\" SET status = 'disabled' WHERE id = 1",
+      )
+    })
+    assert_true(lookup_session_user(pool, token) is None)
+    pool.with_client(client => {
+      client.batch_execute("UPDATE \"user\" SET status = 'active' WHERE id = 1")
+      ignore(
+        client.execute(
+          "UPDATE session SET expires_at = datetime('now') WHERE token_hash = ?",
+          params~,
+        ),
+      )
+    })
+    assert_true(lookup_session_user(pool, token) is None)
+  })
+}
