@@ -104,7 +104,7 @@ async test "PostgreSQL schema 78 preserves credentials and authenticates under t
           client
           .query_one("SELECT version FROM moonhub_schema")
           .get_name("version") : Int64),
-        79L,
+        @database.database_schema_version,
       )
       assert_eq(
         client.query_all(columns).map(row => (row.get_name("name") : String)),
