@@ -41,10 +41,7 @@ test "push and manual triggers accept exact branch filters and preserve serializ
     ToJson::to_json(parse(source)),
     ToJson::to_json(parse(basic_workflow)),
   )
-  for
-    trigger in [
-      "{push: {branches: []}}", "{push: {branches: master}}", "[push, push]", "{}",
-    ] {
+  for trigger in ["{push: {branches: []}}", "[push, push]", "{}"] {
     try
       parse(
         basic_workflow.replace_all(
@@ -69,7 +66,7 @@ test "pull request types default correctly and unsupported filters fail closed" 
     assert_true(trigger.matches_pull_request(event))
   }
   assert_false(trigger.matches_pull_request("closed"))
-  for config in ["{types: []}", "{types: opened}", "{types: [opened, opened]}"] {
+  for config in ["{types: []}", "{types: [opened, opened]}"] {
     expect_invalid(
       basic_workflow.replace_all(
         old="on: workflow_dispatch",
@@ -133,7 +130,7 @@ test "stable release triggers can coexist with workflow dispatch" {
   assert_false(triggers(basic_workflow).release)
   for
     config in [
-      "{types: []}", "{types: released}", "{types: [released, prereleased]}", "{types: [released, released]}",
+      "{types: []}", "{types: [released, prereleased]}", "{types: [released, released]}",
       "{branches: [master]}",
     ] {
     expect_invalid(
@@ -143,6 +140,80 @@ test "stable release triggers can coexist with workflow dispatch" {
       ),
       "on.release",
     )
+  }
+}
+
+///|
+test "event filters and activity names accept schema scalar and sequence forms" {
+  let push = triggers(
+    basic_workflow.replace_all(
+      old="on: workflow_dispatch",
+      new="on: {push: {branches: main, tags-ignore: v*-beta*, paths: src/**}}",
+    ),
+  )
+  assert_true(push.matches_push("main", paths=Some(["src/app.mbt"])))
+  assert_false(push.matches_push("feature", paths=Some(["src/app.mbt"])))
+  assert_false(push.matches_push("main", paths=Some(["README.md"])))
+  assert_false(push.matches_push("v1-beta", tag=true))
+
+  let pull_request = triggers(
+    basic_workflow.replace_all(
+      old="on: workflow_dispatch",
+      new="on: {pull_request: {types: opened, branches: main, paths: [src/**]}}",
+    ),
+  )
+  assert_true(
+    pull_request.matches_pull_request(
+      "opened",
+      branch="main",
+      paths=Some(["src/app.mbt"]),
+    ),
+  )
+  assert_false(
+    pull_request.matches_pull_request(
+      "synchronize",
+      branch="main",
+      paths=Some(["src/app.mbt"]),
+    ),
+  )
+
+  let release = triggers(
+    basic_workflow.replace_all(
+      old="on: workflow_dispatch",
+      new="on: {release: {types: published}, repository_dispatch: {types: [deploy]}}",
+    ),
+  )
+  assert_eq(release.release_types, ["published"])
+  assert_eq(release.dispatch_types, ["deploy"])
+
+  let workflow_run = triggers(
+    basic_workflow.replace_all(
+      old="on: workflow_dispatch",
+      new="on: {workflow_run: {workflows: Build, types: completed, branches: main}}",
+    ),
+  )
+  assert_true(workflow_run.matches_workflow_run("Build", "main"))
+  assert_false(workflow_run.matches_workflow_run("Build", "feature"))
+
+  for
+    config in [
+      "{repository_dispatch: {types: deploy}}", "{workflow_run: {workflows: []}}",
+      "{pull_request: {types: assigned}}", "{workflow_run: {workflows: Build, types: requested}}",
+    ] {
+    try
+      ignore(
+        triggers(
+          basic_workflow.replace_all(
+            old="on: workflow_dispatch",
+            new="on: " + config,
+          ),
+        ),
+      )
+    catch {
+      InvalidWorkflow(_) => ()
+    } noraise {
+      _ => fail("invalid scalar/list event filter accepted: " + config)
+    }
   }
 }
 
