@@ -72,13 +72,26 @@ test "empty reusable secret declarations and mappings are accepted" {
     new="    secrets: {}\n    outputs:",
   )
   let caller = reusable_caller_fixture.replace(
-    old="  #|    with: {enabled: true, count: 3, label: release}",
-    new="  #|    with: {enabled: true, count: 3, label: release}\n  #|    secrets: {}",
+    old="    with: {enabled: true, count: 3, label: release}",
+    new="    with: {enabled: true, count: 3, label: release}\n    secrets: {}",
   )
   assert_true(
     parse(caller, reusable={ ".github/workflows/callee.yml": callee }).jobs[0].reusable_call
     is Some(_),
   )
+  for mapping in ["inherit", "{token: ${{ secrets.TOKEN }}}"] {
+    let rejected = try {
+      ignore(
+        parse(caller.replace(old="secrets: {}", new="secrets: " + mapping), reusable={
+          ".github/workflows/callee.yml": callee,
+        }),
+      )
+      false
+    } catch {
+      InvalidWorkflow(_) => true
+    }
+    assert_true(rejected)
+  }
 }
 
 ///|

@@ -262,7 +262,7 @@ pub async fn environments(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Ar
 
 pub async fn existing_chunk(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> ChunkHash?
 
-pub async fn expanded_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[ExpandedJob]
+pub async fn expanded_jobs(@database.DbTransaction, Run) -> Array[ExpandedJob]
 
 pub async fn expire_provider_attempts(@database.DbTransaction, Int64, Int64) -> Int32
 

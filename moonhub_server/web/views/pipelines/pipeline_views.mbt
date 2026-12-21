@@ -409,20 +409,35 @@ fn render_pipeline_form(
                   b <+ " required"
                 }
                 b <+ ">"
-                if input.kind == "environment" && !input.required {
+                let selected = if input.kind == "environment" {
+                  options
+                  .iter()
+                  .find_first(option => option.to_lower() == value.to_lower())
+                  .unwrap_or(value)
+                } else {
+                  value
+                }
+                if input.kind == "environment" &&
+                  (!input.required || selected.is_empty()) {
                   b <+ "<option value=\"\""
-                  if value.is_empty() {
+                  if selected.is_empty() {
                     b <+ " selected"
                   }
-                  b <+ "></option>"
+                  let label = if input.required {
+                    "Choose an environment"
+                  } else {
+                    "No environment"
+                  }
+                  b <+ ">\{label}</option>"
                 }
-                if !options.contains(value) {
+                if !options.contains(selected) &&
+                  (input.kind != "environment" || !selected.is_empty()) {
                   b <+
                     "<option value=\"\{value}\" selected>\{value} (invalid)</option>"
                 }
                 for option in options {
                   b <+ "<option value=\"\{option}\""
-                  if option == value {
+                  if option == selected {
                     b <+ " selected"
                   }
                   b <+ ">\{option}</option>"

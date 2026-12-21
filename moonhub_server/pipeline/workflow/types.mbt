@@ -38,7 +38,6 @@ pub struct DynamicMatrix {
   env : Map[String, String]
   shell : String?
   directory : String?
-  directory_template : String?
   permissions : @protocol.JobPermissions
 }
 

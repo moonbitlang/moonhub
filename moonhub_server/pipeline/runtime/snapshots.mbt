@@ -311,7 +311,11 @@ pub async fn insert_run_snapshot(
       is Object(fields) else {
       abort("expected title context")
     }
-    let title = @workflow.scheduling_template(definition.run_name, fields) catch {
+    let title = @workflow.scheduling_template(
+      definition.run_name,
+      fields,
+      extended=true,
+    ) catch {
       @workflow.InvalidWorkflow(message) => raise @domain.BadRequest(message~)
     }
     guard !title.is_empty() &&

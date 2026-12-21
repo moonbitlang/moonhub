@@ -177,7 +177,6 @@ fn expand_job(
       env,
       shell: defaults.shell,
       directory: defaults.working_directory,
-      directory_template: defaults.working_directory_template,
       permissions,
     }
     let placeholder = fields.copy()

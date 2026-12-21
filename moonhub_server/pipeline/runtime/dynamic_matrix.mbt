@@ -16,33 +16,12 @@ async fn saved_job(
   // the immutable definition table until their dependencies are complete.
   // Rebuild the child from the saved caller inputs and the pinned workflow
   // closure. This follows nested calls one segment at a time.
-  let parts : Array[String] = key
-    .split("/")
-    .map(text => text.to_owned())
-    .collect()
-  guard parts.length() > 1 else { raise InvalidRecord }
-  let mut parent_key = parts[0]
-  let mut parent = run.definition.jobs
-    .iter()
-    .find_first(job => job.id == parent_key)
-  let mut offset = 1
-  while offset < parts.length() {
-    guard parent is Some(parent_job) && parent_job.reusable_call is Some(_) else {
-      raise InvalidRecord
-    }
-    let inputs : Map[String, Json] = match
-      @queries.current_call_inputs(tx, run.id, parent_key) {
-      Some(value) => value
-      None =>
-        @queries.saved_call_inputs(tx, run.id, parent_key).unwrap_or(Map([]))
-    }
-    let children = @workflow.instantiate_reusable(parent_job, inputs)
-    let child_key = parent_key + "/" + parts[offset]
-    parent = children.iter().find_first(child => child.id == child_key)
-    parent_key = child_key
-    offset += 1
+  guard key.rev_find("/") is Some(slash) else { raise InvalidRecord }
+  let parent = key[:slash].to_owned()
+  guard @queries.current_call_inputs(tx, run.id, parent) is Some(inputs) &&
+    run.definition.reusable_job(key, inputs) is Some(job) else {
+    raise InvalidRecord
   }
-  guard parent is Some(job) else { raise InvalidRecord }
   (job, true)
 }
 
@@ -54,17 +33,6 @@ async fn expand_run_matrix(
   job : @workflow.Job,
   context : Map[String, Json],
 ) -> Unit {
-  // Matrix expressions and child metadata use the same job policy roots as
-  // ordinary scheduling. The dependency map is only the `needs` root, so add
-  // the pinned run roots before evaluating or parsing children.
-  let available = context.copy()
-  available["github"] = ToJson::to_json(run_job_github(tx, run))
-  available["inputs"] = ToJson::to_json(
-    job.call_inputs.unwrap_or(run.context.map(c => c.inputs).unwrap_or(Map([]))),
-  )
-  available["vars"] = ToJson::to_json(
-    run.context.map(c => c.variables).unwrap_or(Map([])),
-  )
   let (count, steps, bytes) = expansion_budget(tx, run)
   // Failed-only attempts retain the previously expanded instance identities.
   // Evaluating again can associate an old successful ordinal with a new target
@@ -72,7 +40,7 @@ async fn expand_run_matrix(
   let saved_matrix = @queries.saved_matrix(tx, run.id, job.id)
   let (matrix, children) = @workflow.expand_dynamic_matrix(
     job,
-    available,
+    context,
     remaining_jobs=256 - count,
     remaining_steps=4096 - steps,
     remaining_bytes=1048576 - bytes,
@@ -109,7 +77,7 @@ async fn expansion_budget(
   tx : @database.DbTransaction,
   run : Run,
 ) -> (Int32, Int32, Int32) {
-  let persisted = @queries.expanded_jobs(tx, run.id)
+  let expanded = @queries.expanded_jobs(tx, run)
 
   let mut count = run.definition.jobs
     .filter(job => job.dynamic_matrix is None && job.reusable_call is None)
@@ -124,7 +92,7 @@ async fn expansion_budget(
   })
   let mut bytes = @utf8.encode(ToJson::to_json(run.definition).stringify()).length()
   let originals = Map(run.definition.jobs.map(job => (job.id, job)))
-  for row in persisted {
+  for row in expanded {
     let saved = row.job
     // A concrete plan for an original job replaces its template in the
     // effective plan. Only matrix and reusable children add jobs and steps.

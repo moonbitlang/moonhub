@@ -246,7 +246,7 @@ fn validate_directory(
 fn parse_run_defaults(
   value : @yaml.Yaml?,
   ctx : String,
-  allow_expressions~ : Bool = false,
+  needs? : Array[String],
 ) -> RunDefaults raise InvalidWorkflow {
   guard value is Some(value) else {
     return {
@@ -269,7 +269,7 @@ fn parse_run_defaults(
   let directory = fields.get("working-directory")
   match directory {
     Some(String(text)) if text.contains("${{") => {
-      guard allow_expressions else {
+      guard needs is Some(direct) else {
         raise InvalidWorkflow(
           "\{ctx}.run.working-directory does not support expressions",
         )
@@ -279,6 +279,7 @@ fn parse_run_defaults(
           text,
           validation_context(JobPolicy),
           validate_output=true,
+          needs=direct,
         ),
       )
       {
@@ -318,19 +319,12 @@ fn parse_job(
     [
       "name", "runs-on", "needs", "env", "defaults", "timeout-minutes", "steps",
       "permissions", "if", "outputs", "continue-on-error", "concurrency", "environment",
-      "container", "services", "strategy", "fail-fast", "max-parallel",
+      "container", "services",
     ],
     ctx,
   )
   let containers = parse_containers(fields)
   let needs = yaml_as_string_list(fields.get("needs"), "\{ctx}.needs")
-  if fields.get("strategy") is None {
-    for key in ["fail-fast", "max-parallel"] {
-      guard fields.get(key) is None else {
-        raise InvalidWorkflow("\{ctx}.\{key} requires a static matrix")
-      }
-    }
-  }
   let scheduled : Array[ScheduledField] = []
   fn display_name(
     value : @yaml.Yaml?,
@@ -445,11 +439,7 @@ fn parse_job(
   )
   let job_defaults = inherit_defaults(
     defaults,
-    parse_run_defaults(
-      fields.get("defaults"),
-      "\{ctx}.defaults",
-      allow_expressions=true,
-    ),
+    parse_run_defaults(fields.get("defaults"), "\{ctx}.defaults", needs~),
   )
   guard fields.get("steps") is Some(Array(items)) &&
     !items.is_empty() &&
@@ -777,18 +767,16 @@ fn parse_definition(
     ],
     "workflow",
   )
-  if schema_string(fields.get("description"), "description") is Some(text) {
-    guard !text.contains("${{") else {
-      raise InvalidWorkflow("description: expressions are not supported")
+  for key in ["description", "name"] {
+    if schema_string(fields.get(key), key) is Some(text) {
+      guard !text.contains("${{") else {
+        raise InvalidWorkflow(key + ": expressions are not supported")
+      }
     }
   }
   ignore(parse_trigger(fields.get("on")))
   let env = yaml_to_string_map(fields.get("env"), "env")
-  let defaults = parse_run_defaults(
-    fields.get("defaults"),
-    "defaults",
-    allow_expressions=true,
-  )
+  let defaults = parse_run_defaults(fields.get("defaults"), "defaults")
   let permissions = read_permissions(
     fields.get("permissions"),
     {

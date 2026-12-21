@@ -41,7 +41,7 @@ pub async fn jobs(
 ) -> Array[ResultEntry] {
   client
   .query_all(
-    "SELECT j.id AS job_id, j.job_key, (COALESCE(d.definition_json,(SELECT value FROM jsonb_array_elements_text(CASE jsonb_typeof(r.definition_json::jsonb->'jobs') WHEN 'array' THEN r.definition_json::jsonb->'jobs' WHEN 'object' THEN jsonb_path_query_array(r.definition_json::jsonb->'jobs', '$.*') ELSE '[]'::jsonb END) WHERE (value::jsonb->>'id')=j.job_key))::jsonb->>'name') AS name, j.status, COALESCE(j.conclusion,'') AS conclusion, COALESCE((SELECT MAX(a.finished_at_ms) FROM pipeline_job_attempt a WHERE a.job_id = j.id), r.finished_at_ms) AS finished_at_ms FROM pipeline_job j JOIN pipeline_current_run r ON r.id=j.run_id LEFT JOIN pipeline_job_definition d ON d.job_id=j.id WHERE j.run_id=$1 ORDER BY j.ordinal,j.id",
+    "SELECT j.id AS job_id, j.job_key, (COALESCE(previous.definition_json,d.definition_json,(SELECT value FROM jsonb_array_elements_text(CASE jsonb_typeof(r.definition_json::jsonb->'jobs') WHEN 'array' THEN r.definition_json::jsonb->'jobs' WHEN 'object' THEN jsonb_path_query_array(r.definition_json::jsonb->'jobs', '$.*') ELSE '[]'::jsonb END) WHERE (value::jsonb->>'id')=j.job_key))::jsonb->>'name') AS name, j.status, COALESCE(j.conclusion,'') AS conclusion, COALESCE((SELECT MAX(a.finished_at_ms) FROM pipeline_job_attempt a WHERE a.job_id = j.id), r.finished_at_ms) AS finished_at_ms FROM pipeline_job j JOIN pipeline_current_run r ON r.id=j.run_id LEFT JOIN pipeline_job_definition d ON d.job_id=j.id LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_definition previous ON previous.job_id=reuse.source_job_id WHERE j.run_id=$1 ORDER BY j.ordinal,j.id",
     params=[run_id.0],
   )
   .map(decode_resultentry)

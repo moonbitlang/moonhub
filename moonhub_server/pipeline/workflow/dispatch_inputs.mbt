@@ -17,8 +17,7 @@ fn dispatch_input_value(
   ctx : String,
 ) -> Json raise InvalidWorkflow {
   let result = match (kind, value) {
-    ("string", String(_)) => value
-    ("environment", String(_)) => value
+    ("string" | "environment", String(_)) => value
     ("choice", String(text)) if options.contains(text) => value
     ("boolean", True | False) => value
     ("boolean", String("true")) => Json::boolean(true)
@@ -78,13 +77,12 @@ fn parse_dispatch_inputs(
     }
     let kind = match fields.get("type") {
       None => "string"
-      Some(String(kind)) if ["string", "boolean", "number", "choice"].contains(
-          kind,
-        ) => kind
-      Some(String("environment")) => "environment"
+      Some(String(kind)) if [
+          "string", "boolean", "number", "choice", "environment",
+        ].contains(kind) => kind
       _ =>
         raise InvalidWorkflow(
-          ctx + ".type requires string, boolean, number or choice",
+          ctx + ".type requires string, boolean, number, choice or environment",
         )
     }
     let required = match fields.get("required") {

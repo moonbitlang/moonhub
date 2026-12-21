@@ -150,7 +150,11 @@ async fn run_job_github(tx : @database.DbTransaction, run : Run) -> JobGithub {
     reference: event_ref,
     ref_name: event_ref
     .strip_prefix("refs/heads/")
-    .unwrap_or(event_ref.strip_prefix("refs/tags/").unwrap_or(event_ref))
+    .unwrap_or(
+      event_ref
+      .strip_prefix("refs/tags/")
+      .unwrap_or(event_ref.strip_prefix("refs/pull/").unwrap_or(event_ref)),
+    )
     .to_owned(),
     actor: @queries.actor_name(tx, run.requested_by_user_id),
     repository: run.context.map(c => c.repository).unwrap_or(""),

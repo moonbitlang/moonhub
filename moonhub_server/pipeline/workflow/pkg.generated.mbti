@@ -88,7 +88,6 @@ pub struct DynamicMatrix {
   env : Map[String, String]
   shell : String?
   directory : String?
-  directory_template : String?
   permissions : @protocol.JobPermissions
 }
 
@@ -210,6 +209,7 @@ pub struct Workflow {
   jobs : Array[Job]
 }
 pub fn Workflow::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Workflow::reusable_job(Self, String, Map[String, @json.Json]) -> Job?
 pub fn Workflow::to_json(Self) -> @json.Json
 pub fn Workflow::to_repr(Self) -> @debug.Repr
 

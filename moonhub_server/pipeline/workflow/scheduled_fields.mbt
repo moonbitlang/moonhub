@@ -62,18 +62,23 @@ pub fn Job::resolve_scheduled_fields(
   let mut name = self.name
   let mut timeout_minutes = self.timeout_minutes
   let steps = self.steps.copy()
+  let mut bytes = 0
+  let render = (source : String) => {
+    let value = scheduling_template(source, context, extended=true)
+    bytes += @utf8.encode(value).length()
+    guard bytes <= 1048576 else {
+      raise InvalidWorkflow("resolved job exceeds 1 MiB")
+    }
+    value
+  }
   for field in fields {
     match field {
-      JobName(text) => name = scheduling_template(text, context, extended=true)
+      JobName(text) => name = render(text)
       JobTimeout(text) =>
         timeout_minutes = scheduled_timeout(
           text, context, "job.timeout-minutes",
         )
-      StepName(i, text) =>
-        steps[i] = {
-          ..steps[i],
-          name: scheduling_template(text, context, extended=true),
-        }
+      StepName(i, text) => steps[i] = { ..steps[i], name: render(text), }
       StepTimeout(i, text) =>
         steps[i] = {
           ..steps[i],
@@ -85,7 +90,7 @@ pub fn Job::resolve_scheduled_fields(
         guard i >= 0 && steps[i].kind is Run(script) else {
           raise InvalidWorkflow("working-directory requires a run step")
         }
-        let directory = scheduling_template(text, context, extended=true)
+        let directory = render(text)
         validate_directory(directory, "step.working-directory")
         steps[i] = {
           ..steps[i],

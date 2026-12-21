@@ -92,19 +92,36 @@ pub struct ExpandedJob {
 ///|
 pub async fn expanded_jobs(
   tx : @database.DbTransaction,
-  run_id : RunId,
+  run : Run,
 ) -> Array[ExpandedJob] {
+  let sql =
+    #| SELECT j.job_key,COALESCE(previous.definition_json,d.definition_json) AS definition_json,e.inputs_json
+    #| FROM pipeline_job j
+    #| LEFT JOIN pipeline_job_definition d ON d.job_id=j.id
+    #| LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id
+    #| LEFT JOIN pipeline_job_definition previous ON previous.job_id=reuse.source_job_id
+    #| LEFT JOIN pipeline_job parent ON parent.run_id=j.run_id AND strpos(j.job_key,'/')>0
+    #|   AND parent.job_key=left(j.job_key,length(j.job_key)-strpos(reverse(j.job_key),'/'))
+    #| LEFT JOIN pipeline_call_expansion e ON e.job_id=parent.id
+    #| WHERE j.run_id=$1 AND (d.job_id IS NOT NULL OR previous.job_id IS NOT NULL OR e.job_id IS NOT NULL)
   tx
-  .query_all(
-    "SELECT d.definition_json FROM pipeline_job_definition d JOIN pipeline_job j ON j.id=d.job_id WHERE j.run_id=$1",
-    params=[run_id.0],
-  )
+  .query_all(sql, params=[run.id.0])
   .map(row => {
-    let text : String = row.get_name("definition_json")
-    {
-      job: @json.from_json(@json.parse(text)),
-      bytes: @utf8.encode(text).length(),
+    let (job, text) = match (row.get_name("definition_json") : String?) {
+      Some(text) => (@json.from_json(@json.parse(text)), text)
+      None => {
+        // Pending or skipped reusable children still occupy plan capacity.
+        let inputs = @json.from_json(
+          @json.parse((row.get_name("inputs_json") : String)),
+        )
+        guard run.definition.reusable_job(row.get_name("job_key"), inputs)
+          is Some(job) else {
+          raise InvalidRecord
+        }
+        (job, ToJson::to_json(job).stringify())
+      }
     }
+    { job, bytes: @utf8.encode(text).length(), }
   })
 }
 

@@ -64,7 +64,7 @@ pub fn expand_dynamic_matrix(
     {
       shell: template.shell,
       working_directory: template.directory,
-      working_directory_template: template.directory_template,
+      working_directory_template: None,
     },
     permissions,
     remaining_jobs~,
