@@ -180,7 +180,9 @@ async test "repository transfer rechecks destination authorization after waiting
           @async.sleep(10)
         }
       })
-      pool.with_client(client => @db_test.demote_workshop_owner(client))
+      pool.with_client(client => {
+        @db_test.set_team_role(client, 3L, @db_test.alice_id, "member")
+      })
       lock.close()
       pending.wait()
     })

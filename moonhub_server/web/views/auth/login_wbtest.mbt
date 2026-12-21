@@ -42,7 +42,7 @@ async test "HTTP login accepts usernames and emails and preserves only the ident
     assert_eq(response.code, 401)
     assert_true(!body.contains("value=\"\"><script>"))
     pool.with_client(client => {
-      let _ = @db_test.disable_alice(client)
+      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
     })
     let response = client.post(
       "/-/login",

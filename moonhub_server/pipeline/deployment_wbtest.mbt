@@ -524,7 +524,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
       "approved",
     )
     pool.with_client(client => {
-      ignore(@db_test.revoke_site_admin(client, reviewer.id))
+      @db_test.set_site_admin(client, reviewer.id, false)
     })
     let claimed = c.runtime
       .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
@@ -536,7 +536,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
     )
     pool.with_client(client => {
       assert_eq((@db_test.job_slot_count(client, pending.job_id) : Int64), 0L)
-      ignore(@db_test.restore_site_admin(client, reviewer.id))
+      @db_test.set_site_admin(client, reviewer.id, true)
     })
     for _ in 0..<2 {
       c.runtime.review_deployment(

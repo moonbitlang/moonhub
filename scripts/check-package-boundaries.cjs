@@ -41,7 +41,7 @@ const packages = Object.fromEntries(Object.entries(modules).map(([key, value]) =
 const packageRules = {
   server: {
     allowed: [
-      'database/webhooks', 'database/repository',
+      'database/test_support', 'database/webhooks', 'database/repository',
       'identity/model',
       'database/identity',
       'database/mail',
@@ -75,6 +75,7 @@ const packageRules = {
       'cmd/moonhub-diff-worker': ['diff/protocol', 'diff/compute'],
       collaboration: ['database/repository', 'database/collaboration', 'domain', 'database', 'identity', 'gitops', 'repository', 'attachments'],
       'identity/model': [],
+      'database/test_support': ['database'],
       'database/identity': ['identity/model', 'database'],
       'database/mail': ['database'],
       'repository/model': [],
@@ -114,7 +115,7 @@ const packageRules = {
       'pipeline/workflow': ['api/v1', 'pipeline/protocol', 'pipeline/actions', 'pipeline/environment'],
       releases: ['database/releases', 'database/repository', 'domain', 'database', 'identity', 'repository', 'gitops', 'storage'],
       repository: ['repository/model', 'database/repository', 'filelock', 'domain', 'config', 'database', 'identity', 'gitops'],
-      test_support: ['database', 'gitops', 'repository'],
+      test_support: ['database/test_support', 'database', 'gitops', 'repository'],
       web: [
         'attachments', 'collaboration', 'config', 'database', 'domain', 'gitops', 'identity',
         'mail', 'pipeline', 'pipeline/oidc', 'pipeline/results', 'pipeline/runtime', 'releases',
@@ -177,6 +178,7 @@ const packageRules = {
         'pipeline/environment', 'web/assets', 'web/context', 'web/ui',
       ],
       'web/testkit': [
+        'database/test_support',
         'domain', 'database', 'gitops', 'identity', 'repository', 'releases', 'test_support', 'web',
         'web/context', 'web/views/repositories',
       ],

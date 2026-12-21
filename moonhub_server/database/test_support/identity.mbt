@@ -22,16 +22,6 @@ pub async fn expire_access_token(
 }
 
 ///|
-pub async fn disable_user(
-  client : @database.DbClient,
-  alice_id : @ids.UserId,
-) -> Int32 {
-  client.execute("UPDATE \"user\" SET status = 'disabled' WHERE id = ?", params=[
-    alice_id,
-  ])
-}
-
-///|
 pub struct TokenPermissionsRow {
   permission : String
   permission_set : String
@@ -307,11 +297,6 @@ pub async fn seed_alice_invitation(
 }
 
 ///|
-pub async fn disable_alice(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE \"user\" SET status = 'disabled' WHERE id = 1")
-}
-
-///|
 pub async fn session_count(client : @database.DbClient) -> Int32 {
   client.query_all("SELECT id FROM session").length()
 }
@@ -332,11 +317,6 @@ pub async fn session_revision(
     params=[token_hash],
   )
   .get_name("revision")
-}
-
-///|
-pub async fn activate_alice(client : @database.DbClient) -> Unit {
-  client.batch_execute("UPDATE \"user\" SET status = 'active' WHERE id = 1")
 }
 
 ///|
@@ -1031,17 +1011,6 @@ pub async fn seed_invitation_mail(
 }
 
 ///|
-pub async fn set_workshop_role(
-  client : @database.DbClient,
-  role : String,
-) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role = ? WHERE team_id = 3 AND user_id = 1",
-    params=[role],
-  )
-}
-
-///|
 pub async fn set_invitation_delivery(
   client : @database.DbClient,
   status : String,
@@ -1094,11 +1063,6 @@ pub async fn seed_sent_invitation_mail(
     ),
     params=[id, body, id],
   )
-}
-
-///|
-pub async fn disable_admin_account(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE \"user\" SET status = 'disabled' WHERE id = 3")
 }
 
 ///|
@@ -1195,4 +1159,61 @@ pub async fn reset_auth_test_data(pool : @database.Database) -> Unit {
       ),
     )
   })
+}
+
+///|
+pub let alice_id : @ids.UserId = @ids.UserId::new(1L) catch {
+  _ => abort("invalid fixture user ID")
+}
+
+///|
+pub let bob_id : @ids.UserId = @ids.UserId::new(2L) catch {
+  _ => abort("invalid fixture user ID")
+}
+
+///|
+pub let admin_id : @ids.UserId = @ids.UserId::new(3L) catch {
+  _ => abort("invalid fixture user ID")
+}
+
+///|
+pub async fn set_user_status(
+  client : @database.DbClient,
+  user_id : @ids.UserId,
+  status : String,
+) -> Unit {
+  ignore(
+    client.execute("UPDATE \"user\" SET status = ? WHERE id = ?", params=[
+      status, user_id,
+    ]),
+  )
+}
+
+///|
+pub async fn set_site_admin(
+  client : @database.DbClient,
+  user_id : @ids.UserId,
+  enabled : Bool,
+) -> Unit {
+  let flag = if enabled { 1L } else { 0L }
+  ignore(
+    client.execute("UPDATE \"user\" SET is_site_admin = ? WHERE id = ?", params=[
+      flag, user_id,
+    ]),
+  )
+}
+
+///|
+pub async fn set_team_role(
+  client : @database.DbClient,
+  team_id : Int64,
+  user_id : @ids.UserId,
+  role : String,
+) -> Unit {
+  ignore(
+    client.execute(
+      "UPDATE team_member SET role = ? WHERE team_id = ? AND user_id = ?",
+      params=[role, team_id, user_id],
+    ),
+  )
 }

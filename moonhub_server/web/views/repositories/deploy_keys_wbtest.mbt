@@ -170,7 +170,9 @@ async test "deploy key HTTP authorization is scoped to manager repository and se
       port, route, bob,
     )
     assert_eq(member_response.code, 403)
-    pool.with_client(client => ignore(@db_test.promote_bob(client)))
+    pool.with_client(client => {
+      @db_test.set_team_role(client, 1L, @db_test.bob_id, "admin")
+    })
     let bob_token = deploy_form_token(port, bob)
     let (saved, _) = @web_testkit.http_post_path_with_cookie(
       port,

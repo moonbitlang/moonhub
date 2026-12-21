@@ -127,7 +127,7 @@ async test "waiting settings writes recheck identity and authorization" {
           @async.sleep(50)
           pool.with_client(client => {
             if mode == "permission" {
-              ignore(@db_test.demote_alice(client))
+              @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
             } else {
               @db_test.replace_demo(client)
             }
@@ -135,7 +135,9 @@ async test "waiting settings writes recheck identity and authorization" {
           lock.close()
           waiting.wait()
         })
-        pool.with_client(client => ignore(@db_test.promote_alice(client)))
+        pool.with_client(client => {
+          @db_test.set_team_role(client, 1L, @db_test.alice_id, "owner")
+        })
         assert_eq(repository_settings(pool, alice, repo).visibility, "private")
       }
     })

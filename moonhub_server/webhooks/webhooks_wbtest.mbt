@@ -230,7 +230,7 @@ async test "expired leases retry and revoked owners cancel without network" {
       let row = @db_test.first_attempt_error(client)
       assert_eq((row.error : String), "Delivery lease expired")
       ignore(@db_test.expire_delivery_claim(client))
-      ignore(@db_test.disable_alice(client))
+      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
     })
     assert_true(claim(pool) is None)
     pool.with_client(client => {

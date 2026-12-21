@@ -223,8 +223,8 @@ async test "one unavailable backend does not block reclaiming another backend" {
     let bad = @storage.filesystem(root + "/bad-root").location()
     let good = @storage.filesystem(root + "/good-root").location()
     pool.with_client(client => {
-      ignore(@db_test.enqueue_bad_blob(client, bad, clock.val - 1L))
-      ignore(@db_test.enqueue_good_blob(client, good, clock.val))
+      ignore(@db_test.enqueue_blob_cleanup(client, bad, "bad", clock.val - 1L))
+      ignore(@db_test.enqueue_blob_cleanup(client, good, "good", clock.val))
     })
     try c.results.cleanup_artifacts(root) catch {
       _ => ()
@@ -257,13 +257,11 @@ async test "failed garbage batch yields to later healthy destinations and retrie
       let key = "bad-" + i.to_string()
       @fs.mkdir(root + "/offline-data/" + key)
       pool.with_client(client => {
-        ignore(
-          @db_test.enqueue_unreachable_blob(client, bad, key, clock.val - 1L),
-        )
+        ignore(@db_test.enqueue_blob_cleanup(client, bad, key, clock.val - 1L))
       })
     }
     pool.with_client(client => {
-      ignore(@db_test.enqueue_healthy_blob(client, good, clock.val))
+      ignore(@db_test.enqueue_blob_cleanup(client, good, "healthy", clock.val))
     })
     try c.results.cleanup_artifacts(root) catch {
       _ => ()

@@ -325,7 +325,7 @@ async test "SSH key settings require a full active login" {
       assert_true(response.headers.get("location") is Some("/-/login"))
     }
     pool.with_client(client => {
-      let _ = @db_test.disable_alice(client)
+      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
     })
     let (disabled, _) = @web_testkit.http_get_path_with_cookie(
       port, "/-/settings/ssh-keys", alice,

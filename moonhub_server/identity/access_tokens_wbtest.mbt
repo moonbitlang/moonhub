@@ -47,7 +47,9 @@ async test "API token scope expiry revocation disabled accounts and secret stora
       _ => fail("expired token authenticated")
     }
     let token = create_access_token(pool, alice, "Disabled", "merge", 1)
-    pool.with_client(client => ignore(@db_test.disable_user(client, alice.id)))
+    pool.with_client(client => {
+      @db_test.set_user_status(client, alice.id, "disabled")
+    })
     try authenticate_access_token(pool, token, "merge") catch {
       @domain.Unauthorized(_) => ()
       err => raise err

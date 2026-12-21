@@ -268,7 +268,7 @@ async test "delegated issue edits recheck site administrator access before writi
           "{\"title\":\"Changed title\",\"edit_version\":\"1\"}",
           () => {
             pool.with_client(client => {
-              ignore(@db_test.revoke_site_admin(client, admin.id))
+              @db_test.set_site_admin(client, admin.id, false)
             })
           },
         ),

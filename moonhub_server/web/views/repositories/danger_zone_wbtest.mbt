@@ -111,7 +111,9 @@ async test "Danger Zone permissions follow settings for owners admins members an
           )
           assert_eq(ordinary.code, 403)
         }
-        pool.with_client(client => ignore(@db_test.promote_bob(client)))
+        pool.with_client(client => {
+          @db_test.set_team_role(client, 1L, @db_test.bob_id, "admin")
+        })
         let token = danger_form_token(port, bob, "visibility")
         let (changed, _) = @web_testkit.http_post_path_with_cookie(
           port,
@@ -120,7 +122,9 @@ async test "Danger Zone permissions follow settings for owners admins members an
           bob,
         )
         assert_eq(changed.code, 303)
-        pool.with_client(client => ignore(@db_test.demote_bob(client)))
+        pool.with_client(client => {
+          @db_test.set_team_role(client, 1L, @db_test.bob_id, "member")
+        })
         let (revoked, _) = @web_testkit.http_post_path_with_cookie(
           port,
           base + "/visibility",
@@ -315,7 +319,9 @@ async test "repository transfer form restricts destinations and preserves data a
 ///|
 async test "repository transfer has no form when the actor cannot manage another namespace" {
   @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
-    pool.with_client(client => @db_test.demote_workshop_owner(client))
+    pool.with_client(client => {
+      @db_test.set_team_role(client, 3L, @db_test.alice_id, "member")
+    })
     let (page, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo/settings/danger-zone/transfer", alice,
     )

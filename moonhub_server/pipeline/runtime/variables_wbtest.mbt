@@ -68,7 +68,9 @@ async test "repository variables expose nonsecret values to readers and restrict
       variable.version.0,
     )
     assert_eq(list_variables(pool, alice, repo)[0].value, "admin-change")
-    pool.with_client(client => ignore(@db_test.disable_user(client, bob.id)))
+    pool.with_client(client => {
+      @db_test.set_user_status(client, bob.id, "disabled")
+    })
     try ignore(list_variables(pool, bob, public_repo)) catch {
       @domain.NotFound(_) => ()
       err => raise err

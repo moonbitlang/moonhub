@@ -358,11 +358,11 @@ async test "expired schedule failure survives idle scans until a later due succe
 ///|
 async test "schedule retries respect revoked access and reconfiguration" {
   with_failed_scan((pool, root, actor) => {
-    pool.with_client(c => ignore(@db_test.demote_scheduler(c, actor.id)))
+    pool.with_client(c => @db_test.set_team_role(c, 1L, actor.id, "member"))
     run_due_schedules(pool, root, now_ms=daily_due + 60000L)
     pool.with_client(c => {
       assert_true(@db_test.schedule_tick_count(c) == 0)
-      ignore(@db_test.restore_scheduler(c, actor.id))
+      @db_test.set_team_role(c, 1L, actor.id, "owner")
     })
     set_scheduled_runs(
       pool,

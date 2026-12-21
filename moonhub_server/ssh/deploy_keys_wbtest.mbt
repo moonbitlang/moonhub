@@ -331,7 +331,7 @@ async test "only managers can administer bindings and deploy credentials do not 
       )
     })
     pool.with_client(client => {
-      ignore(@db_test.disable_user(client, admin.id))
+      @db_test.set_user_status(client, admin.id, "disabled")
       ignore(@db_test.mark_demo_unready(client))
     })
     assert_true(authorized_ssh_key(pool, key) is None)

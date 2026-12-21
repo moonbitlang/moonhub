@@ -14,7 +14,9 @@ async test "PostgreSQL reference transactions preserve execution permissions wit
           ("alice", "member"),
           ("admin", "member"),
         ] {
-        pool.with_client(client => ignore(@db_test.set_alice_role(client, role)))
+        pool.with_client(client => {
+          @db_test.set_team_role(client, 1L, @db_test.alice_id, role)
+        })
         let actor = @identity.active_user_by_name(pool, name)
         assert_eq(actor.is_site_admin, name == "admin")
         let key = (index + 1).to_string().repeat(32)

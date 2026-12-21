@@ -115,7 +115,7 @@ async test "existing accounts never fall back to matching invitation credentials
       )
     }
     pool.with_client(client => {
-      let _ = @db_test.disable_alice(client)
+      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
     })
     for identifier in ["alice", "ALICE@EXAMPLE.COM"] {
       assert_true(authenticate_user(pool, identifier, password) is None)
@@ -154,11 +154,11 @@ async test "concurrent session lookups preserve the row and enforce account and 
         (@db_test.session_revision(client, token_hash) : String),
         before,
       )
-      ignore(@db_test.disable_alice(client))
+      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
     })
     assert_true(lookup_session_user(pool, token) is None)
     pool.with_client(client => {
-      @db_test.activate_alice(client)
+      @db_test.set_user_status(client, @db_test.alice_id, "active")
       ignore(@db_test.expire_session(client, token_hash))
     })
     assert_true(lookup_session_user(pool, token) is None)

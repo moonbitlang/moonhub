@@ -14,8 +14,6 @@ pub async fn accepted_invitation(@database.DbClient) -> AcceptedInvitationRow
 
 pub async fn accepted_user_id(@database.DbClient, Int64) -> Int64
 
-pub async fn activate_alice(@database.DbClient) -> Unit
-
 pub async fn add_artifact_location(@database.DbClient, Int64, String) -> Int32
 
 pub async fn add_bob_to_alice(@database.DbClient) -> Int32
@@ -25,6 +23,8 @@ pub async fn add_build_labels(@database.DbClient, @ids.Id[@ids.RunTag]) -> Int32
 pub async fn add_job_label(@database.DbClient, Int64, String) -> Int32
 
 pub async fn add_webhook_comment(@database.DbTransaction) -> Int32
+
+pub let admin_id : @ids.Id[@ids.UserTag]
 
 pub async fn admin_invitation(@database.DbClient) -> AdminInvitationRow
 
@@ -39,6 +39,8 @@ pub async fn age_reset(@database.DbClient) -> Int32
 pub async fn age_reset_past_limit(@database.DbClient) -> Int32
 
 pub async fn age_worker(@database.DbClient, Int64) -> Int32
+
+pub let alice_id : @ids.Id[@ids.UserTag]
 
 pub async fn alice_password_hash(@database.DbClient) -> AlicePasswordHashRow
 
@@ -117,6 +119,8 @@ pub async fn blob_garbage_total(@database.DbClient) -> Int64
 pub async fn blob_pending_cleanup(@database.DbClient, String) -> Bool
 
 pub async fn block_revision(@database.DbTransaction, String, Int64) -> Int32
+
+pub let bob_id : @ids.Id[@ids.UserTag]
 
 pub async fn bob_membership(@database.DbClient) -> Bool
 
@@ -248,35 +252,15 @@ pub async fn delivery_delay(@database.DbClient, Int64) -> Int64
 
 pub async fn delivery_status(@database.DbClient) -> String
 
-pub async fn demote_alice(@database.DbClient) -> Int32
-
-pub async fn demote_bob(@database.DbClient) -> Int32
-
-pub async fn demote_scheduler(@database.DbClient, @ids.Id[@ids.UserTag]) -> Int32
-
-pub async fn demote_site_admin(@database.DbClient) -> Int32
-
-pub async fn demote_team_member(@database.DbClient, Int64, @ids.Id[@ids.UserTag]) -> Int32
-
-pub async fn demote_workshop_owner(@database.DbClient) -> Unit
-
 pub async fn dependency_credential(@database.DbClient) -> String
 
 pub async fn dependency_version(@database.DbClient) -> Int64
 
 pub async fn deployment_snapshot(@database.DbClient, @ids.Id[@ids.RunTag]) -> String
 
-pub async fn disable_admin_account(@database.DbClient) -> Int32
-
-pub async fn disable_alice(@database.DbClient) -> Int32
-
 pub async fn disable_alice_by_name(@database.DbClient) -> Int32
 
-pub async fn disable_bob(@database.DbClient) -> Int32
-
 pub async fn disable_site_admin(@database.DbClient) -> Int32
-
-pub async fn disable_user(@database.DbClient, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn enable_admin_notifications(@database.DbClient) -> Unit
 
@@ -286,23 +270,17 @@ pub async fn enqueue_alice_mail(@database.DbClient) -> Int32
 
 pub async fn enqueue_attachment_cleanup(@database.DbClient, String) -> Int32
 
-pub async fn enqueue_bad_blob(@database.DbClient, String, Int64) -> Int32
+pub async fn enqueue_blob_cleanup(@database.DbClient, String, String, Int64) -> Int32
 
 pub async fn enqueue_busy_repository(@database.DbClient, Int64, String, Int64, String) -> Int32
 
 pub async fn enqueue_fixture_mail(@database.DbClient) -> Int32
 
-pub async fn enqueue_good_blob(@database.DbClient, String, Int64) -> Int32
-
 pub async fn enqueue_guest_mail(@database.DbClient) -> Int32
-
-pub async fn enqueue_healthy_blob(@database.DbClient, String, Int64) -> Int32
 
 pub async fn enqueue_plain_mail(@database.DbClient) -> Int32
 
 pub async fn enqueue_settings_mail(@database.DbClient) -> Int32
-
-pub async fn enqueue_unreachable_blob(@database.DbClient, String, String, Int64) -> Int32
 
 pub async fn execution_approval_count(@database.DbClient) -> Int32
 
@@ -442,9 +420,7 @@ pub async fn last_used_tables(@database.DbClient) -> Array[LastUsedTablesRow]
 
 pub async fn latest_reset_body(@database.DbClient) -> LatestResetBodyRow
 
-pub async fn lease_first_attempt(@database.DbClient, @ids.Id[@ids.JobTag]) -> Int32
-
-pub async fn lease_second_attempt(@database.DbClient, @ids.Id[@ids.JobTag]) -> Int32
+pub async fn lease_attempt(@database.DbClient, @ids.Id[@ids.JobTag], Int64) -> Unit
 
 pub async fn linked_attachment_count(@database.DbClient) -> Int32
 
@@ -551,10 +527,6 @@ pub async fn poll_merge_checks_now(@database.DbClient) -> Int32
 pub async fn poll_queue_now(@database.DbClient) -> Int32
 
 pub async fn previous_intent_state(@database.DbClient) -> String
-
-pub async fn promote_alice(@database.DbClient) -> Int32
-
-pub async fn promote_bob(@database.DbClient) -> Int32
 
 pub async fn protect_main(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int32
 
@@ -714,10 +686,6 @@ pub async fn restore_public_visibility(@database.DbClient) -> Int32
 
 pub async fn restore_reset(@database.DbClient) -> Unit
 
-pub async fn restore_scheduler(@database.DbClient, @ids.Id[@ids.UserTag]) -> Int32
-
-pub async fn restore_site_admin(@database.DbClient, @ids.Id[@ids.UserTag]) -> Int32
-
 pub async fn restore_transferred_repository(@database.DbClient) -> Unit
 
 pub async fn retry_attachment_cleanup(@database.DbClient) -> Int32
@@ -759,8 +727,6 @@ pub async fn revoke_membership(@database.DbClient, @ids.Id[@ids.UserTag], Int64)
 pub async fn revoke_notification_access(@database.DbClient, String) -> Int32
 
 pub async fn revoke_provider(@database.DbClient, Int64) -> Int32
-
-pub async fn revoke_site_admin(@database.DbClient, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn revoke_ssh_key(@database.DbClient, Int64) -> Int32
 
@@ -966,8 +932,6 @@ pub async fn set_alice_credentials(@database.DbClient, String) -> Int32
 
 pub async fn set_alice_email(@database.DbClient) -> Int32
 
-pub async fn set_alice_role(@database.DbClient, String) -> Int32
-
 pub async fn set_alice_work_credentials(@database.DbClient, String) -> Int32
 
 pub async fn set_all_pipeline_branches(@database.DbClient) -> Int32
@@ -1006,13 +970,17 @@ pub async fn set_schema_68(@database.DbClient) -> Unit
 
 pub async fn set_schema_70(@database.DbClient) -> Int32
 
+pub async fn set_site_admin(@database.DbClient, @ids.Id[@ids.UserTag], Bool) -> Unit
+
 pub async fn set_target_markdown(@database.DbTransaction, String, String, String) -> Int32
+
+pub async fn set_team_role(@database.DbClient, Int64, @ids.Id[@ids.UserTag], String) -> Unit
 
 pub async fn set_token_permissions(@database.DbClient, String, String) -> Int32
 
-pub async fn set_work_email(@database.DbClient) -> Int32
+pub async fn set_user_status(@database.DbClient, @ids.Id[@ids.UserTag], String) -> Unit
 
-pub async fn set_workshop_role(@database.DbClient, String) -> Int32
+pub async fn set_work_email(@database.DbClient) -> Int32
 
 pub fn simulate_database_error(String, String) -> Unit raise
 

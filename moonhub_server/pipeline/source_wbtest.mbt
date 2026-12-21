@@ -29,7 +29,9 @@ async test "checkout requires a live authorized attempt and denies stale source 
             [],
           )
         "actor" =>
-          pool.with_client(client => ignore(@db_test.demote_alice(client)))
+          pool.with_client(client => {
+            @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
+          })
         _ => ()
       }
       try
@@ -657,7 +659,9 @@ async test "archive records revoked access before sending a second chunk" {
     try
       c.runtime.stream_source_archive(root, id, attempt_secret, _ => {
         chunks += 1
-        pool.with_client(client => ignore(@db_test.demote_alice(client)))
+        pool.with_client(client => {
+          @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
+        })
       })
     catch {
       @runtime.Conflict(_) => ()
