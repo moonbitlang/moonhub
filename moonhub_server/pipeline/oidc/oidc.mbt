@@ -59,38 +59,34 @@ pub async fn Service::oidc_runtime(
   }
   let issuer = self.oidc_issuer()
   @runtime.Coordinator::new(self.pool).authenticate_attempt(id, token)
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let now = (self.clock)()
-      let row = oidc_live(tx, id, request.execution_id, now)
-      // Retain expired grants until completion so issuance budgets cannot
-      // reset during a long-running attempt.
-      let count : Int64 = @queries.grant_count(tx, id)
-      guard count < 128L else {
-        raise @domain.BadRequest(message="too many OIDC runtime grants")
-      }
-      let credential = @identity.random_hex(32)
-      let expires = Int64::min(now + 3600000L, row.deadline_ms)
-      @queries.insert_grant(
-        tx,
-        id,
-        @identity.hash_token(credential),
-        request.execution_id,
-        expires,
-      )
-      @runtime_db.mask_oidc_credential(
-        tx,
-        id,
-        @identity.hash_token(credential),
-        credential,
-      )
-      {
-        token: credential,
-        request_url: issuer.issuer +
-        "/-/oidc/token?attempt_id=" +
-        id.to_string(),
-      }
-    })
+  self.pool.with_transaction(tx => {
+    let now = (self.clock)()
+    let row = oidc_live(tx, id, request.execution_id, now)
+    // Retain expired grants until completion so issuance budgets cannot
+    // reset during a long-running attempt.
+    let count : Int64 = @queries.grant_count(tx, id)
+    guard count < 128L else {
+      raise @domain.BadRequest(message="too many OIDC runtime grants")
+    }
+    let credential = @identity.random_hex(32)
+    let expires = Int64::min(now + 3600000L, row.deadline_ms)
+    @queries.insert_grant(
+      tx,
+      id,
+      @identity.hash_token(credential),
+      request.execution_id,
+      expires,
+    )
+    @runtime_db.mask_oidc_credential(
+      tx,
+      id,
+      @identity.hash_token(credential),
+      credential,
+    )
+    {
+      token: credential,
+      request_url: issuer.issuer + "/-/oidc/token?attempt_id=" + id.to_string(),
+    }
   })
 }
 
@@ -115,64 +111,62 @@ async fn Service::oidc_claims(
   guard issuer.audiences.contains(audience) else {
     raise @domain.BadRequest(message="OIDC audience is not allowed")
   }
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let now = (self.clock)()
-      let hash = @identity.hash_token(token)
-      guard @queries.grant_execution(tx, id, hash, now) is Some(execution) else {
-        raise @domain.Unauthorized(message="invalid OIDC request credential")
-      }
-      let row = oidc_live(tx, id, execution, now)
-      let count : Int64 = @queries.request_count(tx, id)
-      guard !consume || count < 256L else {
-        raise @domain.BadRequest(message="OIDC request limit exceeded")
-      }
-      if consume {
-        @queries.consume_request(tx, hash)
-      }
-      let run = @queries.claim_source(tx, row.run_id)
-      let context = run.context
-      let repository_id : @domain.RepositoryId = row.repository_id
-      let repo = context.repository
-      let mr_number : Int64? = run.mr_number
-      let event_ref = @runtime.run_event_ref(
-        Some(context),
-        run.source_branch,
-        mr_number~,
-      )
-      let subject = "repo_id:" +
-        repository_id.to_string() +
-        (if context.event_name == "pull_request" {
-          ":pull_request"
-        } else {
-          ":ref:" +
-          event_ref
-          .replace_all(old="%", new="%25")
-          .replace_all(old=":", new="%3A")
-        })
-      let expires = Int64::min(now + 300000L, row.deadline_ms) / 1000L
-      guard expires > now / 1000L else {
-        raise @domain.Unauthorized(message="job is expiring")
-      }
-      OidcClaims::{
-        iss: issuer.issuer,
-        sub: subject,
-        aud: audience,
-        iat: (now / 1000L).to_double(),
-        nbf: (now / 1000L).to_double(),
-        exp: expires.to_double(),
-        jti: @identity.random_hex(16),
-        repository: repo,
-        repository_id: repository_id.to_string(),
-        reference: event_ref,
-        sha: row.commit_sha,
-        run_id: run.public_run_id.unwrap_or(row.run_id.0).to_string(),
-        run_attempt: run.run_attempt.to_string(),
-        job_id: row.job_key,
-        event_name: context.event_name,
-        workflow_ref: repo + "/" + run.workflow_path + "@" + row.commit_sha,
-      }
-    })
+  self.pool.with_transaction(tx => {
+    let now = (self.clock)()
+    let hash = @identity.hash_token(token)
+    guard @queries.grant_execution(tx, id, hash, now) is Some(execution) else {
+      raise @domain.Unauthorized(message="invalid OIDC request credential")
+    }
+    let row = oidc_live(tx, id, execution, now)
+    let count : Int64 = @queries.request_count(tx, id)
+    guard !consume || count < 256L else {
+      raise @domain.BadRequest(message="OIDC request limit exceeded")
+    }
+    if consume {
+      @queries.consume_request(tx, hash)
+    }
+    let run = @queries.claim_source(tx, row.run_id)
+    let context = run.context
+    let repository_id : @domain.RepositoryId = row.repository_id
+    let repo = context.repository
+    let mr_number : Int64? = run.mr_number
+    let event_ref = @runtime.run_event_ref(
+      Some(context),
+      run.source_branch,
+      mr_number~,
+    )
+    let subject = "repo_id:" +
+      repository_id.to_string() +
+      (if context.event_name == "pull_request" {
+        ":pull_request"
+      } else {
+        ":ref:" +
+        event_ref
+        .replace_all(old="%", new="%25")
+        .replace_all(old=":", new="%3A")
+      })
+    let expires = Int64::min(now + 300000L, row.deadline_ms) / 1000L
+    guard expires > now / 1000L else {
+      raise @domain.Unauthorized(message="job is expiring")
+    }
+    OidcClaims::{
+      iss: issuer.issuer,
+      sub: subject,
+      aud: audience,
+      iat: (now / 1000L).to_double(),
+      nbf: (now / 1000L).to_double(),
+      exp: expires.to_double(),
+      jti: @identity.random_hex(16),
+      repository: repo,
+      repository_id: repository_id.to_string(),
+      reference: event_ref,
+      sha: row.commit_sha,
+      run_id: run.public_run_id.unwrap_or(row.run_id.0).to_string(),
+      run_attempt: run.run_attempt.to_string(),
+      job_id: row.job_key,
+      event_name: context.event_name,
+      workflow_ref: repo + "/" + run.workflow_path + "@" + row.commit_sha,
+    }
   })
 }
 
@@ -192,9 +186,7 @@ pub async fn Service::oidc_token(
   let claims = self.oidc_claims(id, token, audience, true)
   let jwt = issuer.sign(claims)
   ignore(self.oidc_claims(id, token, audience, false))
-  self.pool.with_client(client => {
-    @runtime_db.mask_oidc_token(client, id, @identity.hash_token(jwt), jwt)
-  })
+  @runtime_db.mask_oidc_token(self.pool, id, @identity.hash_token(jwt), jwt)
   ToJson::to_json(OidcToken::{ value: jwt, })
 }
 

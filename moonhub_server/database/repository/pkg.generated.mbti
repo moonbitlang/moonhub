@@ -9,9 +9,9 @@ import {
 }
 
 // Values
-pub async fn abort_ref(@database.DbClient, Int64) -> Int32
+pub async fn abort_ref(@database.Database, Int64) -> Int32
 
-pub async fn access(@database.DbClient, @ids.Id[@ids.UserTag], String, String) -> Access?
+pub async fn access(@database.Database, @ids.Id[@ids.UserTag], String, String) -> Access?
 
 pub async fn access_tx(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String) -> Access?
 
@@ -23,9 +23,9 @@ pub async fn attachment_link(@database.DbTransaction, Document, String, Int64, @
 
 pub async fn begin_transfer(@database.DbTransaction, Int64, Int64, String) -> Int32
 
-pub async fn claim_job(@database.DbClient, String, Int64, String, String) -> Int32
+pub async fn claim_job(@database.Database, String, Int64, String, String) -> Int32
 
-pub async fn cleanup_mirror_refs(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int32
+pub async fn cleanup_mirror_refs(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int32
 
 pub async fn clear_comparisons(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int32
 
@@ -39,9 +39,9 @@ pub async fn create_mirror(@database.DbTransaction, @ids.Id[@ids.RepositoryTag],
 
 pub async fn current_scope(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Scope?
 
-pub async fn defer_garbage(@database.DbClient, Int64) -> Int32
+pub async fn defer_garbage(@database.Database, Int64) -> Int32
 
-pub async fn delete_garbage(@database.DbClient, Int64) -> Int32
+pub async fn delete_garbage(@database.Database, Int64) -> Int32
 
 pub async fn delete_mirror(@database.DbTransaction, Int64) -> Int32
 
@@ -51,9 +51,9 @@ pub async fn deleted_body(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], 
 
 pub async fn deploy_key(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
-pub async fn details(@database.DbClient, String, String) -> Details?
+pub async fn details(@database.Database, String, String) -> Details?
 
-pub async fn discard_job(@database.DbClient, Int64) -> Int32
+pub async fn discard_job(@database.Database, Int64) -> Int32
 
 pub async fn duplicate_destination(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64?) -> Unit?
 
@@ -65,23 +65,23 @@ pub async fn expire_attempt(@database.DbTransaction, Int64) -> Int32
 
 pub async fn expire_mirror(@database.DbTransaction, Int64) -> Int32
 
-pub async fn fail_job(@database.DbClient, String, Int64, String, String) -> Int32
+pub async fn fail_job(@database.Database, String, Int64, String, String) -> Int32
 
-pub async fn fail_mirror(@database.DbClient, Int64) -> Int32
+pub async fn fail_mirror(@database.Database, Int64) -> Int32
 
-pub async fn find_garbage(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag], Int64, String, String, String, String) -> Unit?
+pub async fn find_garbage(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], Int64, String, String, String, String) -> Unit?
 
-pub async fn find_git_owner(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, String) -> Unit?
+pub async fn find_git_owner(@database.Database, @ids.Id[@ids.RepositoryTag], String, String) -> Unit?
 
-pub async fn find_job(@database.DbClient, Int64, String) -> RepositoryJob?
+pub async fn find_job(@database.Database, Int64, String) -> RepositoryJob?
 
-pub async fn find_key(@database.DbClient, Int64?) -> Unit?
+pub async fn find_key(@database.Database, Int64?) -> Unit?
 
-pub async fn find_merge_revision(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> Unit?
+pub async fn find_merge_revision(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?
 
-pub async fn find_name(@database.DbClient, Int64, String) -> Unit?
+pub async fn find_name(@database.Database, Int64, String) -> Unit?
 
-pub async fn find_resource_owner(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
+pub async fn find_resource_owner(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
 
 pub async fn finish_attempt(@database.DbTransaction, String, String, Int64) -> Int32
 
@@ -99,7 +99,7 @@ pub async fn finish_transfer(@database.DbTransaction, Int64, Int64, Int64, Strin
 
 pub async fn finish_webhook(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, String, String, String) -> Int32
 
-pub async fn has_jobs(@database.DbClient) -> Unit?
+pub async fn has_jobs(@database.Database) -> Unit?
 
 pub async fn hide_repository(@database.DbTransaction, Int64) -> Int32
 
@@ -117,15 +117,15 @@ pub async fn linked_markdown(@database.DbTransaction, Document, @ids.Id[@ids.Rep
 
 pub async fn list_comparisons(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Array[Comparison]
 
-pub async fn list_garbage(@database.DbClient) -> Array[Garbage]
+pub async fn list_garbage(@database.Database) -> Array[Garbage]
 
-pub async fn list_mirrors(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[Mirror]
+pub async fn list_mirrors(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[Mirror]
 
-pub async fn local_id(@database.DbClient, String, String) -> Identifier?
+pub async fn local_id(@database.Database, String, String) -> Identifier?
 
-pub async fn local_name(@database.DbClient, Int64) -> Name?
+pub async fn local_name(@database.Database, Int64) -> Name?
 
-pub async fn lookup_scope(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, String) -> Scope?
+pub async fn lookup_scope(@database.Database, @ids.Id[@ids.RepositoryTag], String, String) -> Scope?
 
 pub async fn merged_ref(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String, String, String, @ids.Id[@ids.RepositoryTag]) -> Int32
 
@@ -133,37 +133,37 @@ pub async fn mirror_active(@database.DbTransaction, Int64, @ids.Id[@ids.Reposito
 
 pub async fn mirror_actor(@database.DbReadSnapshot, @ids.Id[@ids.UserTag]) -> Actor?
 
-pub async fn mirror_history(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64) -> Array[Attempt]
+pub async fn mirror_history(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Array[Attempt]
 
-pub async fn mirror_host(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> MirrorHost?
+pub async fn mirror_host(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> MirrorHost?
 
 pub async fn mirror_ids(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Array[Identifier]
 
-pub async fn mirror_refs(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[RefIntent]
+pub async fn mirror_refs(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RefIntent]
 
-pub async fn mirror_scopes(@database.DbClient, Int64) -> Array[Scope]
+pub async fn mirror_scopes(@database.Database, Int64) -> Array[Scope]
 
 pub async fn mirror_url(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Destination?
 
-pub async fn mirror_version(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
+pub async fn mirror_version(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
 
-pub async fn next_job(@database.DbClient) -> RepositoryJob?
+pub async fn next_job(@database.Database) -> RepositoryJob?
 
-pub async fn next_mirror(@database.DbClient) -> Identifier?
+pub async fn next_mirror(@database.Database) -> Identifier?
 
 pub async fn pending_cleanup(@database.DbReadSnapshot, String, String) -> Unit?
 
-pub async fn pending_comparisons(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Unit?
+pub async fn pending_comparisons(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
 pub async fn pending_mirror(@database.DbTransaction, Int64) -> PendingMirror?
 
-pub async fn pending_transfer(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, String, Int64, String, String) -> Unit?
+pub async fn pending_transfer(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, String, Int64, String, String) -> Unit?
 
-pub async fn pin_external(@database.DbClient, Int64) -> Int32
+pub async fn pin_external(@database.Database, Int64) -> Int32
 
-pub async fn pin_local(@database.DbClient, Int64, Int64) -> Int32
+pub async fn pin_local(@database.Database, Int64, Int64) -> Int32
 
-pub async fn pin_ref(@database.DbClient, String, Int64) -> Int32
+pub async fn pin_ref(@database.Database, String, Int64) -> Int32
 
 pub async fn prepare_comparison(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, String) -> Int32
 
@@ -173,17 +173,17 @@ pub async fn prepare_ref(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @
 
 pub async fn prepare_webhook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]?, Int64?, String, String, String, String) -> Int32
 
-pub async fn private_key(@database.DbClient, Int64) -> Key?
+pub async fn private_key(@database.Database, Int64) -> Key?
 
 pub async fn prune_attempts(@database.DbTransaction, Int64) -> Int32
 
-pub async fn public_scope(@database.DbClient, String, String) -> PublicScope?
+pub async fn public_scope(@database.Database, String, String) -> PublicScope?
 
 pub async fn publish(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn published_tag(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Unit?
 
-pub async fn push_enabled(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Bool
+pub async fn push_enabled(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Bool
 
 pub async fn queue_git_cleanup(@database.DbTransaction, Int64, String, String, String) -> Int32
 
@@ -193,13 +193,13 @@ pub async fn record_audit(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], 
 
 pub async fn record_comment_change(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, Int64, Int64, Bool, String) -> Unit
 
-pub async fn recover_mirror_ref(@database.DbClient, String, Int64) -> Int32
+pub async fn recover_mirror_ref(@database.Database, String, Int64) -> Int32
 
-pub async fn recover_webhook(@database.DbClient, String, Int64) -> Int32
+pub async fn recover_webhook(@database.Database, String, Int64) -> Int32
 
-pub async fn ref_events(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[RefEvent]
+pub async fn ref_events(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RefEvent]
 
-pub async fn register(@database.DbClient, Int64, String, String) -> Int32
+pub async fn register(@database.Database, Int64, String, String) -> Int32
 
 pub async fn remove_transfer(@database.DbTransaction, Int64) -> Int32
 
@@ -207,7 +207,7 @@ pub async fn request_comparisons(@database.DbTransaction, @ids.Id[@ids.Repositor
 
 pub async fn request_sync(@database.DbTransaction, Int64) -> Int32
 
-pub async fn requester(@database.DbClient, Int64) -> Actor?
+pub async fn requester(@database.Database, Int64) -> Actor?
 
 pub async fn requires_push(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Bool
 
@@ -217,9 +217,9 @@ pub async fn restore_repository(@database.DbTransaction, @ids.Id[@ids.Repository
 
 pub async fn retarget_email(@database.DbTransaction, String, String, Int64) -> Int32
 
-pub async fn retry_garbage(@database.DbClient, String, Int64) -> Int32
+pub async fn retry_garbage(@database.Database, String, Int64) -> Int32
 
-pub async fn retry_job(@database.DbClient, @ids.Id[@ids.UserTag], Int64, String) -> Int32
+pub async fn retry_job(@database.Database, @ids.Id[@ids.UserTag], Int64, String) -> Int32
 
 pub async fn rotate_mirror_key(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
 
@@ -233,33 +233,33 @@ pub async fn sending_webhook(@database.DbReadSnapshot, Int64) -> Unit?
 
 pub async fn set_push(@database.DbTransaction, Bool, @ids.Id[@ids.RepositoryTag]) -> Int32
 
-pub async fn set_ssh(@database.DbClient, String, Int64, @ids.Id[@ids.UserTag]) -> Int32
+pub async fn set_ssh(@database.Database, String, Int64, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn set_visibility(@database.DbTransaction, String, Int64) -> Int32
 
-pub async fn ssh_settings(@database.DbClient) -> SshSettings?
+pub async fn ssh_settings(@database.Database) -> SshSettings?
 
 pub async fn start_mirror(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn syncing_mirror(@database.DbReadSnapshot, Int64) -> Unit?
 
-pub async fn team_repos(@database.DbClient, Int64) -> Array[TeamRepo]
+pub async fn team_repos(@database.Database, Int64) -> Array[TeamRepo]
 
 pub async fn transfer_conflict(@database.DbTransaction, Int64, String) -> Unit?
 
 pub async fn transfer_name(@database.DbReadSnapshot, @ids.Id[@ids.UserTag], Int64) -> TeamName?
 
-pub async fn transfer_targets(@database.DbClient, @ids.Id[@ids.UserTag], Int64) -> Array[Team]
+pub async fn transfer_targets(@database.Database, @ids.Id[@ids.UserTag], Int64) -> Array[Team]
 
-pub async fn transfers(@database.DbClient, Int64) -> Array[Transfer]
+pub async fn transfers(@database.Database, Int64) -> Array[Transfer]
 
 pub async fn update_markdown(@database.DbTransaction, Document, String, Int64) -> Int32
 
 pub async fn update_mirror(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String, Bool, Bool, Bool, String, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Identifier?
 
-pub async fn visible_names(@database.DbClient, @ids.Id[@ids.UserTag], String, Int64) -> Array[Name]
+pub async fn visible_names(@database.Database, @ids.Id[@ids.UserTag], String, Int64) -> Array[Name]
 
-pub async fn webhook_refs(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[RefIntent]
+pub async fn webhook_refs(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RefIntent]
 
 // Errors
 

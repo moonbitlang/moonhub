@@ -5,31 +5,29 @@ pub async fn request_password_reset(
 ) -> Unit {
   let email = @domain.normalize_email(email)
   guard @domain.valid_email(email) && email.length() <= 254 else { return }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.active_user_id(tx, email) is Some(user) else { return }
-      let user_id = user
-      // Keep throttling history even after a code is consumed. Requesting a new
-      // code does not invalidate an earlier one that is still in transit.
-      let recent = @queries.recent_resets(tx, user_id)
+  pool.with_transaction(tx => {
+    guard @queries.active_user_id(tx, email) is Some(user) else { return }
+    let user_id = user
+    // Keep throttling history even after a code is consumed. Requesting a new
+    // code does not invalidate an earlier one that is still in transit.
+    let recent = @queries.recent_resets(tx, user_id)
 
-      guard !(recent.cooling_down : Bool) && (recent.count : Int64) < 5L else {
-        return
-      }
-      let code = random_hex(16)
-      let reset = @queries.insert_reset(tx, user_id, email, hash_token(code))
+    guard !(recent.cooling_down : Bool) && (recent.count : Int64) < 5L else {
+      return
+    }
+    let code = random_hex(16)
+    let reset = @queries.insert_reset(tx, user_id, email, hash_token(code))
 
-      let reset_id = reset
-      let body =
-        $|A password reset was requested for your Moonhub account.
-        $|
-        $|Reset code: \{code}
-        $|
-        $|On your Moonhub site, choose Forgot password, then I have a reset code.
-        $|Enter your email, this code, and a new password. The code expires in 30 minutes.
-        $|If you did not request this, ignore this email. Your password has not changed.
-      let _ = @outbox.enqueue_reset(tx, reset_id, email, body)
-    })
+    let reset_id = reset
+    let body =
+      $|A password reset was requested for your Moonhub account.
+      $|
+      $|Reset code: \{code}
+      $|
+      $|On your Moonhub site, choose Forgot password, then I have a reset code.
+      $|Enter your email, this code, and a new password. The code expires in 30 minutes.
+      $|If you did not request this, ignore this email. Your password has not changed.
+    let _ = @outbox.enqueue_reset(tx, reset_id, email, body)
   })
 }
 
@@ -60,25 +58,23 @@ pub async fn reset_password(
     code.iter().all(ch => (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) else {
     return false
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.reset_user(tx, hash_token(code), email) is Some(reset) else {
-        return false
-      }
-      let user_id = reset
-      let _ = @queries.change_password(tx, hash_password(password), user_id)
+  pool.with_transaction(tx => {
+    guard @queries.reset_user(tx, hash_token(code), email) is Some(reset) else {
+      return false
+    }
+    let user_id = reset
+    let _ = @queries.change_password(tx, hash_password(password), user_id)
 
-      let _ = @queries.revoke_user_sessions(tx, user_id)
+    let _ = @queries.revoke_user_sessions(tx, user_id)
 
-      let _ = @queries.revoke_user_tokens(tx, user_id)
+    let _ = @queries.revoke_user_tokens(tx, user_id)
 
-      let _ = @queries.consume_resets(tx, user_id)
+    let _ = @queries.consume_resets(tx, user_id)
 
-      let _ = @outbox.invalidate_resets(tx, user_id)
+    let _ = @outbox.invalidate_resets(tx, user_id)
 
-      let _ = @outbox.enqueue_password_changed(tx, email)
+    let _ = @outbox.enqueue_password_changed(tx, email)
 
-      true
-    })
+    true
   })
 }

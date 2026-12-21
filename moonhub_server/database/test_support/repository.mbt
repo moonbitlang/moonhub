@@ -1,31 +1,31 @@
 ///|
 pub async fn enqueue_busy_repository(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
   name : String,
   resource_id : Int64,
   path : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path,next_attempt_at) VALUES(?,'alice',?,'git',?,?,datetime('now','-1 minute'))",
+    "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path,next_attempt_at) VALUES($1,'alice',$2,'git',$3,$4,datetime('now','-1 minute'))",
     params=[id, name, resource_id, path],
   )
 }
 
 ///|
-pub async fn seed_repository_garbage(client : @database.DbClient) -> Unit {
+pub async fn seed_repository_garbage(client : @database.Database) -> Unit {
   client.batch_execute(
     "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path,next_attempt_at) VALUES(998,'alice','gone','git',998,'alice/gone.git',datetime('now','-1 minute')),(999,'alice','mirror','mirror',999,'.mirrors/999',datetime('now','-1 minute'));",
   )
 }
 
 ///|
-pub async fn repository_garbage_count(client : @database.DbClient) -> Int32 {
+pub async fn repository_garbage_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT id FROM repository_file_garbage").length()
 }
 
 ///|
-pub async fn retry_repository_cleanup(client : @database.DbClient) -> Int32 {
+pub async fn retry_repository_cleanup(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE repository_file_garbage SET next_attempt_at=datetime('now') WHERE next_attempt_at>datetime('now')",
   )
@@ -33,7 +33,7 @@ pub async fn retry_repository_cleanup(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn outstanding_repository_cleanup(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> Bool {
   client.query_opt(
     "SELECT id FROM repository_file_garbage WHERE repository_id=998",
@@ -42,7 +42,7 @@ pub async fn outstanding_repository_cleanup(
 }
 
 ///|
-pub async fn failed_cleanup_count(client : @database.DbClient) -> Int32 {
+pub async fn failed_cleanup_count(client : @database.Database) -> Int32 {
   client
   .query_all(
     "SELECT id FROM repository_file_garbage WHERE attempts<>0 OR last_error<>''",
@@ -51,7 +51,7 @@ pub async fn failed_cleanup_count(client : @database.DbClient) -> Int32 {
 }
 
 ///|
-pub async fn defer_repository_cleanup(client : @database.DbClient) -> Int32 {
+pub async fn defer_repository_cleanup(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE repository_file_garbage SET next_attempt_at=datetime('now')",
   )
@@ -65,7 +65,7 @@ pub struct RepositoryCleanupFailureRow {
 
 ///|
 pub async fn repository_cleanup_failure(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> RepositoryCleanupFailureRow {
   let row = client.query_one(
     "SELECT attempts,last_error FROM repository_file_garbage",
@@ -77,14 +77,14 @@ pub async fn repository_cleanup_failure(
 }
 
 ///|
-pub async fn seed_invalid_cleanup(client : @database.DbClient) -> Int32 {
+pub async fn seed_invalid_cleanup(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) VALUES(1,'alice','demo','git',1,'alice/demo.git')",
   )
 }
 
 ///|
-pub async fn seed_cleanup_queue(client : @database.DbClient) -> Unit {
+pub async fn seed_cleanup_queue(client : @database.Database) -> Unit {
   client.batch_execute(
     "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) VALUES(8,'alice','demo','git',8,'alice/demo.git'),(9,'alice','missing','git',9,'alice/missing.git'),(10,'alice','escape','git',10,'../outside');",
   )
@@ -98,7 +98,7 @@ pub struct RemainingCleanupRow {
 
 ///|
 pub async fn remaining_cleanup(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> Array[RemainingCleanupRow] {
   client
   .query_all("SELECT path,attempts FROM repository_file_garbage")
@@ -109,25 +109,25 @@ pub async fn remaining_cleanup(
 }
 
 ///|
-pub async fn seed_mirror(client : @database.DbClient) -> Int32 {
+pub async fn seed_mirror(client : @database.Database) -> Int32 {
   client.execute(
-    "INSERT INTO repository_mirror(id,repository_id,creator_id,url,active,force_push,prune,status) VALUES(45,1,1,'git@example.test:repo',0,0,0,'disabled')",
+    "INSERT INTO repository_mirror(id,repository_id,creator_id,url,active,force_push,prune,status) VALUES(45,1,1,'git@example.test:repo',FALSE,FALSE,FALSE,'disabled')",
   )
 }
 
 ///|
 pub async fn seed_rebuilt_mirror(
-  client : @database.DbClient,
+  client : @database.Database,
   rebuilt_scope_id : @ids.RepositoryId,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO repository_mirror(id,repository_id,creator_id,url,active,force_push,prune,status) VALUES(46,?,1,'git@example.test:repo',0,0,0,'disabled')",
-    params=[rebuilt_scope_id],
+    "INSERT INTO repository_mirror(id,repository_id,creator_id,url,active,force_push,prune,status) VALUES(46,$1,1,'git@example.test:repo',FALSE,FALSE,FALSE,'disabled')",
+    params=[rebuilt_scope_id.0],
   )
 }
 
 ///|
-pub async fn seed_mirror_cleanup(client : @database.DbClient) -> Int32 {
+pub async fn seed_mirror_cleanup(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) VALUES(1,'alice','demo','mirror',46,'.mirrors/46')",
   )
@@ -138,7 +138,7 @@ pub async fn delete_repository_in_transaction(
   client : @database.DbTransaction,
   scope_id : @ids.RepositoryId,
 ) -> Int32 {
-  client.execute("DELETE FROM repository WHERE id=?", params=[scope_id])
+  client.execute("DELETE FROM repository WHERE id=$1", params=[scope_id.0])
 }
 
 ///|
@@ -147,39 +147,39 @@ pub async fn recreate_demo(client : @database.DbTransaction) -> Int32 {
 }
 
 ///|
-pub async fn mirror_attempt_count(client : @database.DbClient) -> Int32 {
+pub async fn mirror_attempt_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT * FROM mirror_attempt").length()
 }
 
 ///|
-pub async fn fail_mirror(client : @database.DbClient, id : Int64) -> Int32 {
-  client.execute("UPDATE repository_mirror SET status='failed' WHERE id=?", params=[
+pub async fn fail_mirror(client : @database.Database, id : Int64) -> Int32 {
+  client.execute("UPDATE repository_mirror SET status='failed' WHERE id=$1", params=[
     id,
   ])
 }
 
 ///|
 pub async fn set_job_stage_token(
-  client : @database.DbClient,
+  client : @database.Database,
   replacement : String,
   job_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_job SET stage_token=? WHERE repository_id=?",
+    "UPDATE repository_job SET stage_token=$1 WHERE repository_id=$2",
     params=[replacement, job_id],
   )
 }
 
 ///|
 pub async fn delete_repository(
-  client : @database.DbClient,
+  client : @database.Database,
   scope_id : @ids.RepositoryId,
 ) -> Int32 {
-  client.execute("DELETE FROM repository WHERE id=?", params=[scope_id])
+  client.execute("DELETE FROM repository WHERE id=$1", params=[scope_id.0])
 }
 
 ///|
-pub async fn expire_host_check(client : @database.DbClient) -> Int32 {
+pub async fn expire_host_check(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE mirror_host_check SET created_at=datetime('now','-11 minutes')",
   )
@@ -187,61 +187,61 @@ pub async fn expire_host_check(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn configure_mirror_host(
-  client : @database.DbClient,
+  client : @database.Database,
   host_keys : String,
   active : Bool,
   status : String,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET host_keys=?,active=?,status=? WHERE id=?",
+    "UPDATE repository_mirror SET host_keys=$1,active=$2,status=$3 WHERE id=$4",
     params=[host_keys, active, status, id],
   )
 }
 
 ///|
-pub async fn retry_mirror(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn retry_mirror(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET next_attempt_at=datetime('now','-1 minute') WHERE id=?",
+    "UPDATE repository_mirror SET next_attempt_at=datetime('now','-1 minute') WHERE id=$1",
     params=[id],
   )
 }
 
 ///|
 pub async fn start_mirror_sync(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET status='syncing',lease='lost',locked_at=datetime('now','-3 hours'),attempts=1 WHERE id=?",
+    "UPDATE repository_mirror SET status='syncing',lease='lost',locked_at=datetime('now','-3 hours'),attempts=1 WHERE id=$1",
     params=[id],
   )
 }
 
 ///|
 pub async fn seed_mirror_attempt(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO mirror_attempt(mirror_id,generation,status) VALUES(?,1,'syncing')",
+    "INSERT INTO mirror_attempt(mirror_id,generation,status) VALUES($1,1,'syncing')",
     params=[id],
   )
 }
 
 ///|
 pub async fn mirror_key_exists(
-  client : @database.DbClient,
+  client : @database.Database,
   first : Int64,
 ) -> Bool {
-  client.query_opt("SELECT mirror_id FROM mirror_ssh_key WHERE mirror_id=?", params=[
+  client.query_opt("SELECT mirror_id FROM mirror_ssh_key WHERE mirror_id=$1", params=[
     first,
   ])
   is Some(_)
 }
 
 ///|
-pub async fn database_time(client : @database.DbClient) -> String {
+pub async fn database_time(client : @database.Database) -> String {
   client.query_one("SELECT datetime('now') AS started").get_name("started")
 }
 
@@ -254,11 +254,11 @@ pub struct DeferredCleanupRow {
 
 ///|
 pub async fn deferred_cleanup(
-  client : @database.DbClient,
+  client : @database.Database,
   started : String,
 ) -> DeferredCleanupRow {
   let row = client.query_one(
-    "SELECT attempts,last_error,next_attempt_at>=datetime(?,'+1 second') AS deferred FROM repository_file_garbage",
+    "SELECT attempts,last_error,next_attempt_at>=datetime($1,'+1 second') AS deferred FROM repository_file_garbage",
     params=[started],
   )
   {
@@ -269,9 +269,9 @@ pub async fn deferred_cleanup(
 }
 
 ///|
-pub async fn enable_push_pipeline(client : @database.DbClient) -> Int32 {
+pub async fn enable_push_pipeline(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE repository SET pipeline_push_enabled = 1 WHERE team_id = 1 AND name = 'demo'",
+    "UPDATE repository SET pipeline_push_enabled = TRUE WHERE team_id = 1 AND name = 'demo'",
   )
 }
 
@@ -284,12 +284,12 @@ pub struct RefEventsForSourceRow {
 
 ///|
 pub async fn ref_events_for_source(
-  client : @database.DbClient,
+  client : @database.Database,
   key : String,
 ) -> Array[RefEventsForSourceRow] {
   client
   .query_all(
-    "SELECT actor_id, new_sha, state FROM repository_ref_event WHERE source_key = ?",
+    "SELECT actor_id, new_sha, state FROM repository_ref_event WHERE source_key = $1",
     params=[key],
   )
   .map(row => {
@@ -301,42 +301,42 @@ pub async fn ref_events_for_source(
 
 ///|
 pub async fn seed_tag_release(
-  client : @database.DbClient,
+  client : @database.Database,
   sha : String,
   actor_id : @ids.UserId,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,draft,author_id) VALUES(1,'v1',?,'refs/moonhub/releases/test','Version',0,?)",
-    params=[sha, actor_id],
+    "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,draft,author_id) VALUES(1,'v1',$1,'refs/moonhub/releases/test','Version',FALSE,$2)",
+    params=[sha, actor_id.0],
   )
 }
 
 ///|
 pub async fn comparison_intent_exists(
-  client : @database.DbClient,
+  client : @database.Database,
   key : String,
 ) -> Bool {
   client.query_opt(
-    "SELECT 1 FROM merge_comparison_ref_intent WHERE source_key=?",
+    "SELECT 1 FROM merge_comparison_ref_intent WHERE source_key=$1",
     params=[key],
   )
   is Some(_)
 }
 
 ///|
-pub async fn hide_public_repository(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE repository SET ready = 0 WHERE name = 'public'")
+pub async fn hide_public_repository(client : @database.Database) -> Int32 {
+  client.execute("UPDATE repository SET ready = FALSE WHERE name = 'public'")
 }
 
 ///|
-pub async fn make_public_repo_private(client : @database.DbClient) -> Int32 {
+pub async fn make_public_repo_private(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE repository SET ready = 1, visibility = 'private' WHERE name = 'public'",
+    "UPDATE repository SET ready = TRUE, visibility = 'private' WHERE name = 'public'",
   )
 }
 
 ///|
-pub async fn restore_public_visibility(client : @database.DbClient) -> Int32 {
+pub async fn restore_public_visibility(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE repository SET visibility = 'public' WHERE name = 'public'",
   )
@@ -344,44 +344,44 @@ pub async fn restore_public_visibility(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn start_repository_job(
-  client : @database.DbClient,
+  client : @database.Database,
   job_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_job SET status = 'running' WHERE repository_id = ?",
+    "UPDATE repository_job SET status = 'running' WHERE repository_id = $1",
     params=[job_id],
   )
 }
 
 ///|
 pub async fn claim_repository_job(
-  client : @database.DbClient,
+  client : @database.Database,
   token : String,
   job_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_job SET status = 'running', stage_token = ? WHERE repository_id = ?",
+    "UPDATE repository_job SET status = 'running', stage_token = $1 WHERE repository_id = $2",
     params=[token, job_id],
   )
 }
 
 ///|
-pub async fn set_bob_role(client : @database.DbClient, role : String) -> Int32 {
+pub async fn set_bob_role(client : @database.Database, role : String) -> Int32 {
   client.execute(
-    "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,?) ON CONFLICT(team_id,user_id) DO UPDATE SET role=excluded.role",
+    "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,$1) ON CONFLICT(team_id,user_id) DO UPDATE SET role=excluded.role",
     params=[role],
   )
 }
 
 ///|
-pub async fn replace_demo(client : @database.DbClient) -> Unit {
+pub async fn replace_demo(client : @database.Database) -> Unit {
   client.batch_execute(
     "DELETE FROM repository WHERE id=1; INSERT INTO repository(team_id,name,visibility) VALUES(1,'demo','private');",
   )
 }
 
 ///|
-pub async fn seed_blocking_run(client : @database.DbClient) -> Unit {
+pub async fn seed_blocking_run(client : @database.Database) -> Unit {
   client.batch_execute(
     "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json) VALUES(1,1,1,'ci.yml','CI','master','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','refs/moonhub/test',10,'','{}');",
   )
@@ -389,13 +389,13 @@ pub async fn seed_blocking_run(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn advance_deletion_blocker(
-  client : @database.DbClient,
+  client : @database.Database,
   label : String,
 ) -> Unit {
   client.batch_execute(
     match label {
       "Actions" =>
-        "UPDATE pipeline_run SET status='completed',conclusion='cancelled'; INSERT INTO repository_mirror(repository_id,creator_id,url,active,force_push,prune,status) VALUES(1,1,'git@example.test:demo',1,0,0,'syncing');"
+        "UPDATE pipeline_run SET status='completed',conclusion='cancelled'; INSERT INTO repository_mirror(repository_id,creator_id,url,active,force_push,prune,status) VALUES(1,1,'git@example.test:demo',TRUE,FALSE,FALSE,'syncing');"
       "mirror" =>
         "UPDATE repository_mirror SET status='succeeded'; INSERT INTO repository_webhook(repository_id,creator_id,url,secret,events) VALUES(1,1,'https://example.test/hook','secret','[]'); INSERT INTO webhook_event(repository_id,event_key,kind,payload) VALUES(1,'test','ping','{}'); INSERT INTO webhook_delivery(webhook_id,event_id,status) VALUES(1,(SELECT id FROM webhook_event WHERE event_key='test'),'sending');"
       "webhook" => "UPDATE webhook_delivery SET status='succeeded';"
@@ -405,7 +405,7 @@ pub async fn advance_deletion_blocker(
 }
 
 ///|
-pub async fn seed_repository_resources(client : @database.DbClient) -> Unit {
+pub async fn seed_repository_resources(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO pipeline_job(id,run_id,job_key,ordinal,status,conclusion) VALUES(1,1,'build',0,'completed','cancelled');
@@ -420,7 +420,7 @@ pub async fn seed_repository_resources(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn repository_child_count(
-  client : @database.DbClient,
+  client : @database.Database,
   table : String,
 ) -> Int32 {
   guard [
@@ -435,12 +435,12 @@ pub async fn repository_child_count(
 }
 
 ///|
-pub async fn pipeline_garbage_count(client : @database.DbClient) -> Int32 {
+pub async fn pipeline_garbage_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT * FROM pipeline_blob_garbage").length()
 }
 
 ///|
-pub async fn seed_transfer_resources(client : @database.DbClient) -> Unit {
+pub async fn seed_transfer_resources(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO issue(repository_id,number,author_id,title) VALUES(1,1,1,'Moved issue');
@@ -458,7 +458,7 @@ pub struct TransferredRepositoryRow {
 
 ///|
 pub async fn transferred_repository(
-  client : @database.DbClient,
+  client : @database.Database,
   table : String,
 ) -> TransferredRepositoryRow {
   guard ["issue", "merge_request", "repository_release", "pipeline_run"].contains(
@@ -477,7 +477,7 @@ pub struct TransferAuditRow {
 }
 
 ///|
-pub async fn transfer_audit(client : @database.DbClient) -> TransferAuditRow {
+pub async fn transfer_audit(client : @database.Database) -> TransferAuditRow {
   let row = client.query_one(
     "SELECT actor_id,detail FROM repository_audit WHERE repository_id=1 AND kind='repository_transferred'",
   )
@@ -485,45 +485,45 @@ pub async fn transfer_audit(client : @database.DbClient) -> TransferAuditRow {
 }
 
 ///|
-pub async fn transfer_count(client : @database.DbClient) -> Int32 {
+pub async fn transfer_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT * FROM repository_transfer").length()
 }
 
 ///|
-pub async fn seed_active_merge(client : @database.DbClient) -> Unit {
+pub async fn seed_active_merge(client : @database.Database) -> Unit {
   client.batch_execute(
     "INSERT INTO merge_request(repository_id,number,author_id,title,source_branch,target_branch) VALUES(1,1,1,'Queued PR','feature','master'); INSERT INTO merge_job(merge_request_id,actor_id,version) VALUES(1,1,1);",
   )
 }
 
 ///|
-pub async fn replace_merge_with_team(client : @database.DbClient) -> Unit {
+pub async fn replace_merge_with_team(client : @database.Database) -> Unit {
   client.batch_execute(
-    "DELETE FROM merge_job; INSERT INTO repository(team_id,name,ready) VALUES(3,'demo',0);",
+    "DELETE FROM merge_job; INSERT INTO repository(team_id,name,ready) VALUES(3,'demo',FALSE);",
   )
 }
 
 ///|
-pub async fn replace_transfer_target(client : @database.DbClient) -> Unit {
+pub async fn replace_transfer_target(client : @database.Database) -> Unit {
   client.batch_execute(
     "DELETE FROM repository WHERE team_id=3; INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path) VALUES(9,'workshop','demo','git',9,'workshop/demo.git');",
   )
 }
 
 ///|
-pub async fn clear_repository_garbage(client : @database.DbClient) -> Unit {
+pub async fn clear_repository_garbage(client : @database.Database) -> Unit {
   client.batch_execute("DELETE FROM repository_file_garbage")
 }
 
 ///|
-pub async fn reject_transfer(client : @database.DbClient) -> Unit {
+pub async fn reject_transfer(client : @database.Database) -> Unit {
   client.batch_execute(
     "ALTER TABLE repository ADD CONSTRAINT \"injected transfer failure\" CHECK (false) NOT VALID",
   )
 }
 
 ///|
-pub async fn repository_audit_count(client : @database.DbClient) -> Int32 {
+pub async fn repository_audit_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT * FROM repository_audit").length()
 }
 
@@ -535,66 +535,66 @@ pub struct BranchRuleAuditRow {
 
 ///|
 pub async fn branch_rule_audit(
-  client : @database.DbClient,
+  client : @database.Database,
   scope_id : @ids.RepositoryId,
 ) -> Array[BranchRuleAuditRow] {
   client
   .query_all(
-    "SELECT actor_id,kind FROM repository_audit WHERE repository_id=? AND kind IN ('branch_protected','branch_unprotected') ORDER BY id",
-    params=[scope_id],
+    "SELECT actor_id,kind FROM repository_audit WHERE repository_id=$1 AND kind IN ('branch_protected','branch_unprotected') ORDER BY id",
+    params=[scope_id.0],
   )
   .map(row => {
-    actor_id: row.get_name("actor_id"),
+    actor_id: @ids.Id::new(row.get_name("actor_id")),
     kind: row.get_name("kind"),
   })
 }
 
 ///|
 pub async fn grant_token_membership(
-  client : @database.DbClient,
+  client : @database.Database,
   admin_id : @ids.UserId,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO team_member(team_id,user_id,role) VALUES (1,?,'member')",
-    params=[admin_id],
+    "INSERT INTO team_member(team_id,user_id,role) VALUES (1,$1,'member')",
+    params=[admin_id.0],
   )
 }
 
 ///|
-pub async fn ref_event_total(client : @database.DbClient) -> Int64 {
+pub async fn ref_event_total(client : @database.Database) -> Int64 {
   client.query_one("SELECT count(*) n FROM repository_ref_event").get_name("n")
 }
 
 ///|
 pub async fn seed_successful_mirror_attempt(
-  client : @database.DbClient,
+  client : @database.Database,
   mirror_id : Int64,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO mirror_attempt(mirror_id,generation,status,completed_at) VALUES(?,1,'succeeded',datetime('now'))",
+    "INSERT INTO mirror_attempt(mirror_id,generation,status,completed_at) VALUES($1,1,'succeeded',datetime('now'))",
     params=[mirror_id],
   )
 }
 
 ///|
 pub async fn check_generation(
-  client : @database.DbClient,
+  client : @database.Database,
   initial_id : Int64,
 ) -> Int64 {
   client
-  .query_one("SELECT check_generation FROM merge_request WHERE id = ?", params=[
+  .query_one("SELECT check_generation FROM merge_request WHERE id = $1", params=[
     initial_id,
   ])
   .get_name("check_generation")
 }
 
 ///|
-pub async fn start_repository_jobs(client : @database.DbClient) -> Int32 {
+pub async fn start_repository_jobs(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository_job SET status = 'running'")
 }
 
 ///|
-pub async fn fail_running_jobs(client : @database.DbClient) -> Int32 {
+pub async fn fail_running_jobs(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE repository_job SET status = 'failed' WHERE status = 'pending'",
   )
@@ -602,21 +602,21 @@ pub async fn fail_running_jobs(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn seed_named_repository(
-  client : @database.DbClient,
+  client : @database.Database,
   name : String,
 ) -> Int32 {
-  client.execute("INSERT INTO repository (team_id, name) VALUES (1, ?)", params=[
+  client.execute("INSERT INTO repository (team_id, name) VALUES (1, $1)", params=[
     name,
   ])
 }
 
 ///|
-pub async fn repository_secret_count(client : @database.DbClient) -> Int32 {
+pub async fn repository_secret_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT * FROM repository_secret").length()
 }
 
 ///|
-pub async fn secret_audit_count(client : @database.DbClient) -> Int32 {
+pub async fn secret_audit_count(client : @database.Database) -> Int32 {
   client
   .query_all("SELECT * FROM repository_audit WHERE kind='secret_saved'")
   .length()
@@ -624,27 +624,27 @@ pub async fn secret_audit_count(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn fail_import_job(
-  client : @database.DbClient,
+  client : @database.Database,
   error : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_job SET status = 'failed', last_error = ?",
+    "UPDATE repository_job SET status = 'failed', last_error = $1",
     params=[error],
   )
 }
 
 ///|
-pub async fn make_repository_public(client : @database.DbClient) -> Int32 {
+pub async fn make_repository_public(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository SET visibility='public' WHERE id=1")
 }
 
 ///|
-pub async fn make_repository_private(client : @database.DbClient) -> Int32 {
+pub async fn make_repository_private(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository SET visibility='private' WHERE id=1")
 }
 
 ///|
-pub async fn reserved_team_count(client : @database.DbClient) -> Int64 {
+pub async fn reserved_team_count(client : @database.Database) -> Int64 {
   client
   .query_one(
     "SELECT count(*) n FROM team WHERE name_key IN ('api','twirp','assets','-')",
@@ -653,22 +653,22 @@ pub async fn reserved_team_count(client : @database.DbClient) -> Int64 {
 }
 
 ///|
-pub async fn repository_job_count(client : @database.DbClient) -> Int64 {
+pub async fn repository_job_count(client : @database.Database) -> Int64 {
   client.query_one("SELECT count(*) n FROM repository_job").get_name("n")
 }
 
 ///|
 pub async fn seed_browser_repository_entry(
-  client : @database.DbClient,
+  client : @database.Database,
   repo_owner : String,
   repo_name : String,
 ) -> Unit {
   let _ = client.execute(
-    "INSERT INTO team (name_key, display_name, kind) VALUES (?, ?, 'org') ON CONFLICT DO NOTHING",
+    "INSERT INTO team (name_key, display_name, kind) VALUES ($1, $2, 'org') ON CONFLICT DO NOTHING",
     params=[repo_owner, repo_owner],
   )
   let _ = client.execute(
-    "INSERT INTO repository (team_id, name, visibility) SELECT id, ?, 'public' FROM team WHERE name_key=?",
+    "INSERT INTO repository (team_id, name, visibility) SELECT id, $1, 'public' FROM team WHERE name_key=$2",
     params=[repo_name, repo_owner],
   )
 }
@@ -680,7 +680,7 @@ pub struct BrowserInvitationMailRow {
 
 ///|
 pub async fn browser_invitation_mail(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> BrowserInvitationMailRow {
   let row = client.query_one(
     (
@@ -695,18 +695,18 @@ pub async fn browser_invitation_mail(
 }
 
 ///|
-pub async fn set_bob_address(client : @database.DbClient) -> Int32 {
+pub async fn set_bob_address(client : @database.Database) -> Int32 {
   client.execute("UPDATE \"user\" SET email = 'bob@example.com' WHERE id = 2")
 }
 
 ///|
-pub async fn seed_repository_issues(client : @database.DbClient) -> Unit {
+pub async fn seed_repository_issues(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO issue (repository_id, number, author_id, title, status)
       #|SELECT 1, n, 1, 'Fixture issue ' || n, CASE WHEN n = 53 THEN 'closed' ELSE 'open' END FROM generate_series(1, 53) AS n;
       #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft, status)
-      #|SELECT 1, n, 1, 'Fixture PR ' || n, 'feature-' || n, 'master', (n = 53)::integer,
+      #|SELECT 1, n, 1, 'Fixture PR ' || n, 'feature-' || n, 'master', (n = 53),
       #|  CASE n WHEN 54 THEN 'closed' WHEN 55 THEN 'merged' ELSE 'open' END FROM generate_series(1, 55) AS n;
       #|INSERT INTO issue (repository_id, number, author_id, title) VALUES (2, 1, 1, 'Other repository issue');
       #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch)
@@ -717,150 +717,150 @@ pub async fn seed_repository_issues(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn fail_run(
-  client : @database.DbClient,
+  client : @database.Database,
   first_id : @ids.RunId,
 ) -> Int32 {
   client.execute(
-    "UPDATE pipeline_run SET status='completed', conclusion='failure' WHERE id=?",
-    params=[first_id],
+    "UPDATE pipeline_run SET status='completed', conclusion='failure' WHERE id=$1",
+    params=[first_id.0],
   )
 }
 
 ///|
 pub async fn seed_commit_run(
-  client : @database.DbClient,
+  client : @database.Database,
   number : Int64,
   latest_id : @ids.RunId,
 ) -> Int32 {
   client.execute(
     (
       #|INSERT INTO pipeline_run (repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json)
-      #|SELECT repository_id, ?, requested_by_user_id, '.github/workflows/lint.yml', 'Lint <nightly>', source_branch, commit_sha, source_ref || '-lint', definition_version, workflow_source, definition_json
-      #|FROM pipeline_run WHERE id=?
+      #|SELECT repository_id, $1, requested_by_user_id, '.github/workflows/lint.yml', 'Lint <nightly>', source_branch, commit_sha, source_ref || '-lint', definition_version, workflow_source, definition_json
+      #|FROM pipeline_run WHERE id=$2
     ),
-    params=[number, latest_id],
+    params=[number, latest_id.0],
   )
 }
 
 ///|
-pub async fn publish_demo(client : @database.DbClient) -> Int32 {
+pub async fn publish_demo(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository SET visibility='public' WHERE name='demo'")
 }
 
 ///|
-pub async fn seed_deleted_repository_data(client : @database.DbClient) -> Unit {
+pub async fn seed_deleted_repository_data(client : @database.Database) -> Unit {
   client.batch_execute(
     "INSERT INTO issue(repository_id,number,author_id,title) VALUES(1,1,1,'Deleted issue'); INSERT INTO merge_request(repository_id,number,author_id,title,source_branch,target_branch) VALUES(1,1,1,'Deleted pull request','feature','master'); INSERT INTO branch_rule(repository_id,branch) VALUES(1,'master'); INSERT INTO attachment(id,repository_id,uploader_id,filename,media_type,byte_size,sha256) VALUES('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,1,'test.txt','application/octet-stream',3,'digest');",
   )
 }
 
 ///|
-pub async fn seed_busy_mirror(client : @database.DbClient) -> Unit {
+pub async fn seed_busy_mirror(client : @database.Database) -> Unit {
   client.batch_execute(
-    "INSERT INTO repository_mirror(repository_id,creator_id,url,active,force_push,prune,status) VALUES(1,1,'git@example.test:repo',1,0,0,'syncing');",
+    "INSERT INTO repository_mirror(repository_id,creator_id,url,active,force_push,prune,status) VALUES(1,1,'git@example.test:repo',TRUE,FALSE,FALSE,'syncing');",
   )
 }
 
 ///|
-pub async fn grant_demo_access(client : @database.DbClient) -> Unit {
+pub async fn grant_demo_access(client : @database.Database) -> Unit {
   client.batch_execute(
     "INSERT INTO team_member(team_id,user_id,role) VALUES(3,2,'member'); INSERT INTO issue(repository_id,number,author_id,title) VALUES(1,1,1,'Transferred issue');",
   )
 }
 
 ///|
-pub async fn make_demo_private(client : @database.DbClient) -> Int32 {
+pub async fn make_demo_private(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository SET visibility='private' WHERE name='demo'")
 }
 
 ///|
 pub async fn trust_mirror_host(
-  client : @database.DbClient,
+  client : @database.Database,
   host_keys : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET host_keys=?,active=1,status='pending'",
+    "UPDATE repository_mirror SET host_keys=$1,active=TRUE,status='pending'",
     params=[host_keys],
   )
 }
 
 ///|
 pub async fn finish_mirror_sync(
-  client : @database.DbClient,
+  client : @database.Database,
   mirror_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET status='succeeded',last_success_at=datetime('now') WHERE id=?",
+    "UPDATE repository_mirror SET status='succeeded',last_success_at=datetime('now') WHERE id=$1",
     params=[mirror_id],
   )
 }
 
 ///|
-pub async fn mark_pending_unready(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE repository SET ready = 0 WHERE name = 'pending'")
+pub async fn mark_pending_unready(client : @database.Database) -> Int32 {
+  client.execute("UPDATE repository SET ready = FALSE WHERE name = 'pending'")
 }
 
 ///|
 pub async fn delete_unregistered_repository(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> Int32 {
   client.execute("DELETE FROM repository WHERE name = 'unregistered'")
 }
 
 ///|
-pub async fn seed_org_repositories(client : @database.DbClient) -> Int32 {
+pub async fn seed_org_repositories(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO repository (team_id, name, visibility) VALUES (3, 'org-public', 'public'), (3, 'org-private', 'private')",
   )
 }
 
 ///|
-pub async fn make_second_repo_private(client : @database.DbClient) -> Int32 {
+pub async fn make_second_repo_private(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository SET visibility = 'private' WHERE id = 2")
 }
 
 ///|
 pub async fn mark_legacy_import(
-  client : @database.DbClient,
+  client : @database.Database,
   external_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_job SET source_kind = 'legacy' WHERE repository_id = ?",
+    "UPDATE repository_job SET source_kind = 'legacy' WHERE repository_id = $1",
     params=[external_id],
   )
 }
 
 ///|
 pub async fn seed_browser_user(
-  client : @database.DbClient,
+  client : @database.Database,
   key : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO \"user\" (name_key, display_name, password_hash) VALUES ('ssh_browser', 'Browser', ?)",
+    "INSERT INTO \"user\" (name_key, display_name, password_hash) VALUES ('ssh_browser', 'Browser', $1)",
     params=[key],
   )
 }
 
 ///|
-pub async fn seed_browser_team(client : @database.DbClient) -> Int32 {
+pub async fn seed_browser_team(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO team (name_key, display_name, kind) VALUES ('alice', 'Alice', 'personal')",
   )
 }
 
 ///|
-pub async fn seed_browser_repository(client : @database.DbClient) -> Int32 {
+pub async fn seed_browser_repository(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO repository (team_id, name, visibility) SELECT id, 'demo', 'private' FROM team WHERE name_key = 'alice'",
   )
 }
 
 ///|
-pub async fn publish_repositories(client : @database.DbClient) -> Int32 {
+pub async fn publish_repositories(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository SET visibility = 'public'")
 }
 
 ///|
-pub async fn delete_repositories(client : @database.DbClient) -> Int32 {
+pub async fn delete_repositories(client : @database.Database) -> Int32 {
   client.execute("DELETE FROM repository")
 }

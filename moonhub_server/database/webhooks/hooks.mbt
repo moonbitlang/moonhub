@@ -63,7 +63,7 @@ pub struct Delivery {
 }
 
 ///|
-fn hook_row(row : @database.DbRow) -> Hook raise {
+fn hook_row(row : @pgclient.Row) -> Hook raise {
   {
     id: row.get_name("id"),
     url: row.get_name("url"),
@@ -84,13 +84,13 @@ fn hook_row(row : @database.DbRow) -> Hook raise {
 
 ///|
 pub async fn list_hooks(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[Hook] {
   client
   .query_all(
-    "SELECT id,url,events,active,version FROM repository_webhook WHERE repository_id=? ORDER BY id",
-    params=[repository_id],
+    "SELECT id,url,events,active,version FROM repository_webhook WHERE repository_id=$1 ORDER BY id",
+    params=[repository_id.0],
   )
   .map(hook_row)
 }
@@ -102,8 +102,8 @@ pub async fn hook_count(
 ) -> Int64 {
   tx
   .query_one(
-    "SELECT COUNT(*) AS count FROM repository_webhook WHERE repository_id=?",
-    params=[repository_id],
+    "SELECT COUNT(*) AS count FROM repository_webhook WHERE repository_id=$1",
+    params=[repository_id.0],
   )
   .get_name("count")
 }
@@ -121,10 +121,10 @@ pub async fn insert_hook(
   (
     tx
     .query_one(
-      "INSERT INTO repository_webhook(repository_id,creator_id,url,secret,events,active) VALUES(?,?,?,?,?,?) RETURNING id",
+      "INSERT INTO repository_webhook(repository_id,creator_id,url,secret,events,active) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
       params=[
-        repository_id,
-        actor_id,
+        repository_id.0,
+        actor_id.0,
         url,
         secret,
         events.map(e => e.name()).join(","),
@@ -147,16 +147,16 @@ pub async fn update_hook(
   expected : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_webhook SET creator_id=?,url=?,secret=CASE WHEN ?='' THEN secret ELSE ? END,events=?,active=?,version=version+1 WHERE id=? AND repository_id=? AND version=?",
+    "UPDATE repository_webhook SET creator_id=$1,url=$2,secret=CASE WHEN $3='' THEN secret ELSE $4 END,events=$5,active=$6,version=version+1 WHERE id=$7 AND repository_id=$8 AND version=$9",
     params=[
-      actor_id,
+      actor_id.0,
       url,
       secret,
       secret,
       events.map(e => e.name()).join(","),
       active,
       id,
-      repository_id,
+      repository_id.0,
       expected,
     ],
   )
@@ -169,7 +169,7 @@ pub async fn cancel_deliveries(
 ) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE webhook_delivery SET status='cancelled',lease=NULL,locked_at=NULL,last_error='Webhook configuration changed',completed_at=datetime('now') WHERE webhook_id=? AND status IN ('pending','sending')",
+      "UPDATE webhook_delivery SET status='cancelled',lease=NULL,locked_at=NULL,last_error='Webhook configuration changed',completed_at=datetime('now') WHERE webhook_id=$1 AND status IN ('pending','sending')",
       params=[id],
     ),
   )
@@ -183,8 +183,8 @@ pub async fn delete_hook(
   expected : Int64,
 ) -> Int32 {
   tx.execute(
-    "DELETE FROM repository_webhook WHERE id=? AND repository_id=? AND version=?",
-    params=[id, repository_id, expected],
+    "DELETE FROM repository_webhook WHERE id=$1 AND repository_id=$2 AND version=$3",
+    params=[id, repository_id.0, expected],
   )
 }
 
@@ -195,21 +195,21 @@ pub async fn redeliver(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE webhook_delivery SET status='pending',max_attempts=attempts+5,next_attempt_at=datetime('now'),last_error='',completed_at=NULL WHERE id=? AND webhook_id=? AND status IN ('failed','succeeded','cancelled')",
+    "UPDATE webhook_delivery SET status='pending',max_attempts=attempts+5,next_attempt_at=datetime('now'),last_error='',completed_at=NULL WHERE id=$1 AND webhook_id=$2 AND status IN ('failed','succeeded','cancelled')",
     params=[id, hook_id],
   )
 }
 
 ///|
 pub async fn deliveries(
-  client : @database.DbClient,
+  client : @database.Database,
   hook_id : Int64,
   page : Int64,
   lookahead : Bool,
 ) -> Array[Delivery] {
   client
   .query_all(
-    "SELECT d.*,e.kind,e.created_at FROM webhook_delivery d JOIN webhook_event e ON e.id=d.event_id WHERE d.webhook_id=? ORDER BY d.id DESC LIMIT ? OFFSET ?",
+    "SELECT d.*,e.kind,e.created_at FROM webhook_delivery d JOIN webhook_event e ON e.id=d.event_id WHERE d.webhook_id=$1 ORDER BY d.id DESC LIMIT $2 OFFSET $3",
     params=[hook_id, if lookahead { 51L } else { 50L }, (page - 1L) * 50L],
   )
   .map(row => {
@@ -227,12 +227,12 @@ pub async fn deliveries(
 
 ///|
 pub async fn delivery_detail(
-  client : @database.DbClient,
+  client : @database.Database,
   hook_id : Int64,
   id : Int64,
 ) -> @v1.DeliveryDetail? {
   guard client.query_opt(
-      "SELECT e.payload FROM webhook_delivery d JOIN webhook_event e ON e.id=d.event_id WHERE d.id=? AND d.webhook_id=?",
+      "SELECT e.payload FROM webhook_delivery d JOIN webhook_event e ON e.id=d.event_id WHERE d.id=$1 AND d.webhook_id=$2",
       params=[id, hook_id],
     )
     is Some(row) else {
@@ -242,7 +242,7 @@ pub async fn delivery_detail(
     payload: (row.get_name("payload") : String),
     attempts: client
     .query_all(
-      "SELECT attempt,response_code,error,replace(started_at,' ','T') || 'Z' AS started_at,replace(completed_at,' ','T') || 'Z' AS completed_at FROM webhook_attempt WHERE delivery_id=? ORDER BY attempt",
+      "SELECT attempt,response_code,error,replace(started_at,' ','T') || 'Z' AS started_at,replace(completed_at,' ','T') || 'Z' AS completed_at FROM webhook_attempt WHERE delivery_id=$1 ORDER BY attempt",
       params=[id],
     )
     .map(a => {
@@ -273,19 +273,19 @@ pub async fn insert_ping(
 ) -> Unit {
   let event_id : Int64 = tx
     .query_one(
-      "INSERT INTO webhook_event(repository_id,event_key,kind,payload) VALUES(?,?,'ping',?) RETURNING id",
-      params=[repository_id, key, payload],
+      "INSERT INTO webhook_event(repository_id,event_key,kind,payload) VALUES($1,$2,'ping',$3) RETURNING id",
+      params=[repository_id.0, key, payload],
     )
     .get_name("id")
   // A test is addressed to exactly this hook, independent of its subscriptions.
   ignore(
-    tx.execute("DELETE FROM webhook_delivery WHERE event_id=?", params=[
+    tx.execute("DELETE FROM webhook_delivery WHERE event_id=$1", params=[
       event_id,
     ]),
   )
   ignore(
     tx.execute(
-      "INSERT INTO webhook_delivery(webhook_id,event_id) VALUES(?,?)",
+      "INSERT INTO webhook_delivery(webhook_id,event_id) VALUES($1,$2)",
       params=[id, event_id],
     ),
   )

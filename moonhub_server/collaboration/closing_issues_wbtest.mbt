@@ -387,7 +387,7 @@ async test "issue closure rolls back with merge finalization and recovery comple
       mr.version,
       edit_version=Some(mr.edit_version),
     )
-    pool.with_client(client => @db_test.reject_issue_closure(client))
+    @db_test.reject_issue_closure(pool)
     try run_next_merge_job(pool, root) catch {
       _ => ()
     } noraise {
@@ -397,7 +397,7 @@ async test "issue closure rolls back with merge finalization and recovery comple
     assert_eq(require_issue(pool, scope, number).status, "open")
     assert_eq(require_issue(pool, scope, number).edit_version.0, 1L)
     assert_true(@gitops.branch_sha(dir, "master") != base)
-    pool.with_client(client => @db_test.allow_issue_closure(client))
+    @db_test.allow_issue_closure(pool)
     assert_true(run_next_merge_job(pool, root))
     assert_eq(require_merge_request(pool, scope, mr.number).status, "merged")
     let issue = require_issue(pool, scope, number)

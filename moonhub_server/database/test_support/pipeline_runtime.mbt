@@ -1,18 +1,18 @@
 ///|
 pub async fn deployment_snapshot(
-  client : @database.DbClient,
+  client : @database.Database,
   run_id : @ids.RunId,
 ) -> String {
   client
   .query_one(
-    "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=?",
-    params=[run_id],
+    "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=$1",
+    params=[run_id.0],
   )
   .get_name("data_json")
 }
 
 ///|
-pub async fn seed_environment(client : @database.DbClient) -> Unit {
+pub async fn seed_environment(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO repository_deployment_environment(id,repository_id,name,reviewers_json)
@@ -25,17 +25,17 @@ pub async fn seed_environment(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn seed_environment_variable(
-  client : @database.DbClient,
+  client : @database.Database,
   value : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO deployment_environment_variable(environment_id,name,value) VALUES(1,'F',?)",
+    "INSERT INTO deployment_environment_variable(environment_id,name,value) VALUES(1,'F',$1)",
     params=[value],
   )
 }
 
 ///|
-pub async fn extend_environment_value(client : @database.DbClient) -> Int32 {
+pub async fn extend_environment_value(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE deployment_environment_variable SET value=value||'x' WHERE name='F'",
   )
@@ -43,17 +43,17 @@ pub async fn extend_environment_value(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn delete_deployment_snapshot(
-  client : @database.DbClient,
+  client : @database.Database,
   first_id : @ids.RunId,
 ) -> Int32 {
   client.execute(
-    "DELETE FROM pipeline_run_deployment_snapshot WHERE run_id=?",
-    params=[first_id],
+    "DELETE FROM pipeline_run_deployment_snapshot WHERE run_id=$1",
+    params=[first_id.0],
   )
 }
 
 ///|
-pub async fn reset_environment_data(client : @database.DbClient) -> Unit {
+pub async fn reset_environment_data(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|UPDATE deployment_environment_variable SET value='' WHERE name='F';
@@ -67,18 +67,18 @@ pub async fn reset_environment_data(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn set_environment_value(
-  client : @database.DbClient,
+  client : @database.Database,
   value : String,
   environment_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE deployment_environment_variable SET value=? WHERE name='F' AND environment_id=?",
+    "UPDATE deployment_environment_variable SET value=$1 WHERE name='F' AND environment_id=$2",
     params=[value, environment_id],
   )
 }
 
 ///|
-pub async fn grow_environment_values(client : @database.DbClient) -> Int32 {
+pub async fn grow_environment_values(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE deployment_environment_variable SET value=value||'x' WHERE name='F' AND environment_id=1",
   )
@@ -90,25 +90,15 @@ pub async fn run_finish_time(
   run_id : @ids.RunId,
 ) -> Int64? {
   client
-  .query_one("SELECT finished_at_ms FROM pipeline_run WHERE id=?", params=[
-    run_id,
+  .query_one("SELECT finished_at_ms FROM pipeline_run WHERE id=$1", params=[
+    run_id.0,
   ])
   .get_name("finished_at_ms")
 }
 
 ///|
-pub async fn revert_run_finish_schema(client : @database.DbClient) -> Unit {
-  client.batch_execute("ALTER TABLE pipeline_run DROP COLUMN finished_at_ms")
-}
-
-///|
-pub async fn set_schema_70(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE moonhub_schema SET version=70")
-}
-
-///|
 pub async fn seed_display_runs(
-  client : @database.DbClient,
+  client : @database.Database,
   sha : String,
 ) -> Unit {
   client.batch_execute(
@@ -131,13 +121,13 @@ pub async fn seed_display_runs(
 
 ///|
 pub async fn seed_display_run(
-  client : @database.DbClient,
+  client : @database.Database,
   number : Int64,
   sha : String,
   source_ref : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json) VALUES(1,?,1,'build.yml','Build','master',?,?,1,'workflow','{}')",
+    "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json) VALUES(1,$1,1,'build.yml','Build','master',$2,$3,1,'workflow','{}')",
     params=[number, sha, source_ref],
   )
 }
@@ -149,7 +139,7 @@ pub struct VariableAuditRow {
 
 ///|
 pub async fn variable_audit(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> Array[VariableAuditRow] {
   client
   .query_all(
@@ -165,14 +155,14 @@ pub struct PublicRepositoryRow {
 
 ///|
 pub async fn public_repository(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> PublicRepositoryRow {
   let row = client.query_one("SELECT id FROM repository WHERE name='public'")
   { id: row.get_name("id"), }
 }
 
 ///|
-pub async fn delete_variables(client : @database.DbClient) -> Int32 {
+pub async fn delete_variables(client : @database.Database) -> Int32 {
   client.execute("DELETE FROM repository_variable WHERE repository_id=1")
 }
 
@@ -183,7 +173,7 @@ pub struct ReadyArtifactCountRow {
 
 ///|
 pub async fn ready_artifact_count(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> ReadyArtifactCountRow {
   let row = client.query_one(
     "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE state='ready'",
@@ -193,7 +183,7 @@ pub async fn ready_artifact_count(
 
 ///|
 pub async fn seed_windows_run(
-  client : @database.DbClient,
+  client : @database.Database,
   workflow_path : String,
   workflow_name : String,
   sha : String,
@@ -203,7 +193,7 @@ pub async fn seed_windows_run(
   context_json : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,context_json) VALUES(1,1,1,?,?,'desktop',?,'refs/moonhub/pipelines/desktop',?,?,?,?)",
+    "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,context_json) VALUES(1,1,1,$1,$2,'desktop',$3,'refs/moonhub/pipelines/desktop',$4,$5,$6,$7)",
     params=[
       workflow_path, workflow_name, sha, definition_version, source, definition_json,
       context_json,
@@ -212,7 +202,7 @@ pub async fn seed_windows_run(
 }
 
 ///|
-pub async fn seed_windows_cache(client : @database.DbClient) -> Int32 {
+pub async fn seed_windows_cache(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO pipeline_cache_scope(run_id,scope,base_scope,default_scope) VALUES(1,'v10:refs/pull/1/merge','v10:refs/heads/main','v10:refs/heads/main')",
   )
@@ -220,39 +210,39 @@ pub async fn seed_windows_cache(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn seed_windows_job(
-  client : @database.DbClient,
+  client : @database.Database,
   job_key : String,
   ordinal : Int64,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO pipeline_job(run_id,job_key,ordinal,status) VALUES(1,?,?,'queued')",
+    "INSERT INTO pipeline_job(run_id,job_key,ordinal,status) VALUES(1,$1,$2,'queued')",
     params=[job_key, ordinal],
   )
 }
 
 ///|
 pub async fn job_id_for_key(
-  client : @database.DbClient,
+  client : @database.Database,
   job_id : String,
 ) -> Int64 {
   client
-  .query_one("SELECT id FROM pipeline_job WHERE job_key=?", params=[job_id])
+  .query_one("SELECT id FROM pipeline_job WHERE job_key=$1", params=[job_id])
   .get_name("id")
 }
 
 ///|
 pub async fn add_job_label(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
   label : String,
 ) -> Int32 {
-  client.execute("INSERT INTO pipeline_job_label(job_id,label) VALUES(?,?)", params=[
+  client.execute("INSERT INTO pipeline_job_label(job_id,label) VALUES($1,$2)", params=[
     id, label,
   ])
 }
 
 ///|
-pub async fn successful_job_count(client : @database.DbClient) -> Int64 {
+pub async fn successful_job_count(client : @database.Database) -> Int64 {
   client
   .query_one(
     "SELECT COUNT(*) AS count FROM pipeline_job WHERE status='completed' AND conclusion='success'",
@@ -261,7 +251,7 @@ pub async fn successful_job_count(client : @database.DbClient) -> Int64 {
 }
 
 ///|
-pub async fn ready_file_count(client : @database.DbClient) -> Int64 {
+pub async fn ready_file_count(client : @database.Database) -> Int64 {
   client
   .query_one(
     "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE kind='artifact' AND state='ready' AND name='SeekMoon-windows-x64'",
@@ -270,7 +260,7 @@ pub async fn ready_file_count(client : @database.DbClient) -> Int64 {
 }
 
 ///|
-pub async fn ready_cache_count(client : @database.DbClient) -> Int64 {
+pub async fn ready_cache_count(client : @database.Database) -> Int64 {
   client
   .query_one("SELECT COUNT(*) AS count FROM pipeline_cache WHERE state='ready'")
   .get_name("count")
@@ -283,12 +273,12 @@ pub struct AttemptLogsRow {
 
 ///|
 pub async fn attempt_logs(
-  client : @database.DbClient,
+  client : @database.Database,
   attempt_id : @ids.AttemptId,
 ) -> Array[AttemptLogsRow] {
   client
-  .query_all("SELECT content FROM pipeline_log_chunk WHERE attempt_id=?", params=[
-    attempt_id,
+  .query_all("SELECT content FROM pipeline_log_chunk WHERE attempt_id=$1", params=[
+    attempt_id.0,
   ])
   .map(row => { content: row.get_name("content"), })
 }
@@ -300,31 +290,31 @@ pub struct JobOutputsRow {
 
 ///|
 pub async fn job_outputs(
-  client : @database.DbClient,
+  client : @database.Database,
   attempt_id : @ids.AttemptId,
 ) -> Array[JobOutputsRow] {
   client
   .query_all(
-    "SELECT outputs_json FROM pipeline_job_output WHERE attempt_id=?",
-    params=[attempt_id],
+    "SELECT outputs_json FROM pipeline_job_output WHERE attempt_id=$1",
+    params=[attempt_id.0],
   )
   .map(row => { outputs_json: row.get_name("outputs_json"), })
 }
 
 ///|
 pub async fn run_repository(
-  client : @database.DbClient,
+  client : @database.Database,
   run_id : Int64,
 ) -> Int64 {
   client
-  .query_one("SELECT repository_id FROM pipeline_run WHERE id=?", params=[
+  .query_one("SELECT repository_id FROM pipeline_run WHERE id=$1", params=[
     run_id,
   ])
   .get_name("repository_id")
 }
 
 ///|
-pub async fn hide_provider_labels(client : @database.DbClient) -> Unit {
+pub async fn hide_provider_labels(client : @database.Database) -> Unit {
   client.batch_execute(
     "ALTER TABLE pipeline_provider_label RENAME TO unavailable_provider_label",
   )
@@ -332,11 +322,11 @@ pub async fn hide_provider_labels(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn exhaust_dependency_requests(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE pipeline_dependency_runtime SET requests=4095 WHERE token_hash=?",
+    "UPDATE pipeline_dependency_runtime SET requests=4095 WHERE token_hash=$1",
     params=[token_hash],
   )
 }

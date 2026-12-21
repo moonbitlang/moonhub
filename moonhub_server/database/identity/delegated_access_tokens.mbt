@@ -12,13 +12,13 @@ pub async fn delegation_target(
     (
       #|SELECT r.id FROM repository r
       #|JOIN team t ON t.id = r.team_id
-      #|LEFT JOIN team_member m ON m.team_id = t.id AND m.user_id = ?
-      #|WHERE t.name_key = ? AND r.name = ? AND r.ready = 1
-      #|  AND (? = 1 OR m.role IN ('owner', 'admin', 'member') OR (? = 'read' AND r.visibility = 'public'))
+      #|LEFT JOIN team_member m ON m.team_id = t.id AND m.user_id = $1
+      #|WHERE t.name_key = $2 AND r.name = $3 AND r.ready = TRUE
+      #|  AND ($4 OR m.role IN ('owner', 'admin', 'member') OR ($5 = 'read' AND r.visibility = 'public'))
     ),
-    params=[user_id, owner, name, if admin { 1L } else { 0L }, permission],
+    params=[user_id.0, owner, name, admin, permission],
   )
-  .map(row => row.get_name("id"))
+  .map(row => @ids.Id::new(row.get_name("id")))
 }
 
 ///|
@@ -26,7 +26,7 @@ pub async fn requested_expiry(
   tx : @database.DbTransaction,
   minutes : Int64,
 ) -> String {
-  let row = tx.query_one("SELECT datetime('now', ?) AS expiry", params=[
+  let row = tx.query_one("SELECT datetime('now', $1) AS expiry", params=[
     "+\{minutes} minutes",
   ])
   row.get_name("expiry")
@@ -42,8 +42,8 @@ pub async fn insert_repository_token(
   expires_at : String,
 ) -> Int64 {
   let row = tx.query_one(
-    "INSERT INTO access_token(user_id, name, token_hash, permission, expires_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
-    params=[user_id, name, token_hash, permission, expires_at],
+    "INSERT INTO access_token(user_id, name, token_hash, permission, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+    params=[user_id.0, name, token_hash, permission, expires_at],
   )
   row.get_name("id")
 }
@@ -56,8 +56,8 @@ pub async fn record_delegation(
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO delegated_access_token(token_id, parent_token_id, repository_id) VALUES (?, ?, ?)",
-    params=[id, parent_id, repository_id],
+    "INSERT INTO delegated_access_token(token_id, parent_token_id, repository_id) VALUES ($1, $2, $3)",
+    params=[id, parent_id, repository_id.0],
   )
 }
 
@@ -71,9 +71,9 @@ pub async fn matches_repository(
   reader.query_opt(
     (
       #|SELECT r.id FROM repository r JOIN team t ON t.id = r.team_id
-      #|WHERE r.id = ? AND t.name_key = ? AND r.name = ? AND r.ready = 1
+      #|WHERE r.id = $1 AND t.name_key = $2 AND r.name = $3 AND r.ready = TRUE
     ),
-    params=[repository_id, owner, name],
+    params=[repository_id.0, owner, name],
   )
   is Some(_)
 }

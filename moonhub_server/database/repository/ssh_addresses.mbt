@@ -5,7 +5,7 @@ pub struct SshSettings {
 }
 
 ///|
-pub async fn ssh_settings(client : @database.DbClient) -> SshSettings? {
+pub async fn ssh_settings(client : @database.Database) -> SshSettings? {
   client
   .query_opt(
     "SELECT ssh_public_host, ssh_public_port FROM site_settings WHERE id = 1",
@@ -18,7 +18,7 @@ pub async fn ssh_settings(client : @database.DbClient) -> SshSettings? {
 
 ///|
 pub async fn set_ssh(
-  client : @database.DbClient,
+  client : @database.Database,
   host : String,
   port : Int64,
   actor_id : @domain.UserId,
@@ -26,10 +26,10 @@ pub async fn set_ssh(
   client.execute(
     (
       #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port, updated_by_user_id)
-      #|VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+      #|VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE SET
       #|  ssh_public_host = excluded.ssh_public_host, ssh_public_port = excluded.ssh_public_port,
       #|  updated_by_user_id = excluded.updated_by_user_id, updated_at = datetime('now')
     ),
-    params=[host, port, actor_id],
+    params=[host, port, actor_id.0],
   )
 }

@@ -94,11 +94,9 @@ pub async fn Coordinator::resolve_private_action(
   reference : String,
   download~ : async (String, String, String, Bool) -> Bytes = github_dependency,
 ) -> String? {
-  let granted = self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      let row = self.dependency_attempt(tx, token)
-      @queries.private_dependency(tx, row.repository_id, target) is Some(_)
-    })
+  let granted = self.pool.with_transaction(tx => {
+    let row = self.dependency_attempt(tx, token)
+    @queries.private_dependency(tx, row.repository_id, target) is Some(_)
   })
   if !granted {
     return None

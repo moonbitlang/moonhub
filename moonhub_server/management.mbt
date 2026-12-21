@@ -320,27 +320,23 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
       }
       "ssh-key-list" => {
         let user = single_value(options, "user").unwrap_or("")
-        pool.with_client(client => {
-          let rows = @queries.list_managed_keys(client, user)
-          println("ID\tUSER\tTITLE\tFINGERPRINT\tLAST_USED\tREVOKED")
-          for row in rows {
-            let id : Int64 = row.id
-            let name : String = row.name_key
-            let title : String = row.title
-            let fingerprint : String = row.fingerprint
-            let last_used : String? = row.last_used_at
-            let revoked : String? = row.revoked_at
-            println(
-              "\{id}\t\{name}\t\{title}\t\{fingerprint}\t\{last_used.unwrap_or("-")}\t\{revoked.unwrap_or("-")}",
-            )
-          }
-        })
+        let rows = @queries.list_managed_keys(pool, user)
+        println("ID\tUSER\tTITLE\tFINGERPRINT\tLAST_USED\tREVOKED")
+        for row in rows {
+          let id : Int64 = row.id
+          let name : String = row.name_key
+          let title : String = row.title
+          let fingerprint : String = row.fingerprint
+          let last_used : String? = row.last_used_at
+          let revoked : String? = row.revoked_at
+          println(
+            "\{id}\t\{name}\t\{title}\t\{fingerprint}\t\{last_used.unwrap_or("-")}\t\{revoked.unwrap_or("-")}",
+          )
+        }
       }
       "ssh-key-revoke" => {
         let id = cli_key_id(options)
-        let changed = pool.with_client(client => {
-          @queries.admin_revoke_key(client, id)
-        })
+        let changed = @queries.admin_revoke_key(pool, id)
         guard changed == 1 else {
           raise @domain.NotFound(message="active SSH key not found")
         }

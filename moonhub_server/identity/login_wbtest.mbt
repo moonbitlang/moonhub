@@ -2,10 +2,10 @@
 async test "login accepts usernames and normalized full emails without changing passwords" {
   @db_test.with_ssh_test_db(pool => {
     let password = " LoginPassword123 "
-    pool.with_client(client => {
-      let _ = @db_test.set_fixture_password(client, hash_password(password))
-      let _ = @db_test.set_work_email(client)
-    })
+    {
+      let _ = @db_test.set_fixture_password(pool, hash_password(password))
+      let _ = @db_test.set_work_email(pool)
+    }
     for
       identifier in [
         "alice", " alice ", "alice+work@example.com", "  ALICE+WORK@EXAMPLE.COM  ",
@@ -45,9 +45,9 @@ async test "login accepts usernames and normalized full emails without changing 
 async test "email login respects invitation activation revocation and expiry" {
   @db_test.with_ssh_test_db(pool => {
     let password = "InvitationPassword123"
-    pool.with_client(client => {
-      let _ = @db_test.seed_guest_invitation(client, hash_password(password))
-    })
+    {
+      let _ = @db_test.seed_guest_invitation(pool, hash_password(password))
+    }
     for
       identifier in [
         "guest", "guest+team@example.com", " GUEST+TEAM@EXAMPLE.COM ",
@@ -67,15 +67,11 @@ async test "email login respects invitation activation revocation and expiry" {
       mutation in [
         "revoke_invitation", "mark_invitation_expired", "accept_invitation", "expire_invitation",
       ] {
-      pool.with_client(client => {
-        @db_test.invalidate_invitation(client, mutation)
-      })
+      @db_test.invalidate_invitation(pool, mutation)
       assert_true(
         authenticate_user(pool, "guest+team@example.com", password) is None,
       )
-      pool.with_client(client => {
-        let _ = @db_test.restore_invitation(client)
-      })
+      let _ = @db_test.restore_invitation(pool)
     }
     let login = authenticate_user(pool, "guest+team@example.com", password).unwrap()
     let invitation = lookup_invitation_session(pool, login.token).unwrap()
@@ -102,31 +98,27 @@ async test "existing accounts never fall back to matching invitation credentials
   @db_test.with_ssh_test_db(pool => {
     let password = "AccountPassword123"
     let invitation_password = "InvitationPassword123"
-    pool.with_client(client => {
-      let _ = @db_test.set_alice_credentials(client, hash_password(password))
+    {
+      let _ = @db_test.set_alice_credentials(pool, hash_password(password))
       let _ = @db_test.seed_alice_invitation(
-        client,
+        pool,
         hash_password(invitation_password),
       )
-    })
+    }
     for identifier in ["alice", "alice@example.com"] {
       assert_true(
         authenticate_user(pool, identifier, invitation_password) is None,
       )
     }
-    pool.with_client(client => {
-      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
-    })
+    @db_test.set_user_status(pool, @db_test.alice_id, "disabled")
     for identifier in ["alice", "ALICE@EXAMPLE.COM"] {
       assert_true(authenticate_user(pool, identifier, password) is None)
       assert_true(
         authenticate_user(pool, identifier, invitation_password) is None,
       )
     }
-    pool.with_client(client => {
-      assert_true(@db_test.session_count(client) == 0)
-      assert_true(@db_test.invitation_session_count(client) == 0)
-    })
+    assert_true(@db_test.session_count(pool) == 0)
+    assert_true(@db_test.invitation_session_count(pool) == 0)
   })
 }
 
@@ -134,13 +126,9 @@ async test "existing accounts never fall back to matching invitation credentials
 async test "concurrent session lookups preserve the row and enforce account and session state" {
   @db_test.with_ssh_test_db(pool => {
     let alice = @domain.UserId::new(1L)
-    let token = pool.with_client(client => {
-      client.with_transaction(tx => create_session_token(tx, alice))
-    })
+    let token = pool.with_transaction(tx => create_session_token(tx, alice))
     let token_hash = hash_token(token)
-    let before : String = pool.with_client(client => {
-      @db_test.session_revision(client, token_hash)
-    })
+    let before : String = @db_test.session_revision(pool, token_hash)
     @async.with_task_group(group => {
       for _ in 0..<4 {
         group.spawn_bg(() => {
@@ -149,18 +137,15 @@ async test "concurrent session lookups preserve the row and enforce account and 
       }
     })
     assert_eq(lookup_session_user(pool, token).unwrap().id, alice)
-    pool.with_client(client => {
-      assert_eq(
-        (@db_test.session_revision(client, token_hash) : String),
-        before,
-      )
-      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
-    })
+    {
+      assert_eq((@db_test.session_revision(pool, token_hash) : String), before)
+      @db_test.set_user_status(pool, @db_test.alice_id, "disabled")
+    }
     assert_true(lookup_session_user(pool, token) is None)
-    pool.with_client(client => {
-      @db_test.set_user_status(client, @db_test.alice_id, "active")
-      ignore(@db_test.expire_session(client, token_hash))
-    })
+    {
+      @db_test.set_user_status(pool, @db_test.alice_id, "active")
+      ignore(@db_test.expire_session(pool, token_hash))
+    }
     assert_true(lookup_session_user(pool, token) is None)
   })
 }

@@ -99,7 +99,7 @@ async test "repository navigation counts all open rows independently of paginati
     defer client.close()
     let repo = "/alice/demo"
     assert_repository_tab_counts(client, repo, Some(alice), 200, Some((0, 0)))
-    pool.with_client(client => @db_test.seed_repository_issues(client))
+    @db_test.seed_repository_issues(pool)
     for
       path in [
         "/issues?page=2", "/issues?status=closed&assigned=me&q=missing", "/merge-requests?page=2",
@@ -115,7 +115,7 @@ async test "repository navigation counts all open rows independently of paginati
     }
     assert_repository_tab_counts(client, repo, None, 404, None)
     assert_repository_tab_counts(client, repo, Some(bob), 404, None)
-    pool.with_client(client => ignore(@db_test.make_repository_public(client)))
+    ignore(@db_test.make_repository_public(pool))
     assert_repository_tab_counts(client, repo, None, 200, Some((52, 53)))
   })
 }

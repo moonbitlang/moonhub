@@ -260,10 +260,10 @@ async test "failed-only reusable reruns preserve inputs shared by reused and ret
         jobs.iter().find_first(job => job.job_key == "call/build").unwrap().reused_from,
         Some(run.number),
       )
-      pool.with_client(client => {
-        let key : String = @db_test.concurrency_group(client, again.id)
+      {
+        let key : String = @db_test.concurrency_group(pool, again.id)
         assert_eq(key, "attempt-1")
-      })
+      }
       let retry = c.runtime
         .claim(provider_secret, claim_request(id="3", secret="d".repeat(64)))
         .unwrap()
@@ -472,12 +472,7 @@ async test "callee concurrency resolves typed callee inputs and run cancellation
   let callee = "concurrency: '${{ inputs.label }}'\n" + called_workflow
   with_reusable_fixture(
     (c, pool, _, run, _) => {
-      pool.with_client(client => {
-        assert_eq(
-          (@db_test.concurrency_group(client, run.id) : String),
-          "pinned",
-        )
-      })
+      assert_eq((@db_test.concurrency_group(pool, run.id) : String), "pinned")
       let actor = @identity.active_user_by_name(pool, "alice")
       let child = c.runtime.claim(provider_secret, claim_request()).unwrap()
       let id = @runtime.parse_attempt_id(child.attempt_id)

@@ -35,21 +35,19 @@ async fn save_fixture_mirror(
     prune,
     branch: None,
   })
-  pool.with_client(client => {
-    ignore(
-      @db_test.configure_mirror_host(
-        client,
-        host_keys,
-        active,
-        if active {
-          "pending"
-        } else {
-          "disabled"
-        },
-        id,
-      ),
-    )
-  })
+  ignore(
+    @db_test.configure_mirror_host(
+      pool,
+      host_keys,
+      active,
+      if active {
+        "pending"
+      } else {
+        "disabled"
+      },
+      id,
+    ),
+  )
   id
 }
 
@@ -355,7 +353,7 @@ async test "mirror configuration requires manager, validates hosts and versions,
       ),
     )
     assert_false(sync_next_mirror(pool, root, config))
-    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+    ignore(@db_test.add_bob_to_alice(pool))
     let contributor = @identity.active_user_by_name(pool, "bob")
     try push_mirrors(pool, contributor, repo) catch {
       @domain.Forbidden(_) => ()
@@ -378,7 +376,7 @@ async test "mirror configuration requires manager, validates hosts and versions,
         host_keys=@test_support.test_ssh_public_key,
       ),
     )
-    pool.with_client(client => ignore(@db_test.remove_alice_membership(client)))
+    ignore(@db_test.remove_alice_membership(pool))
     assert_true(sync_next_mirror(pool, root, config))
     let admin = @identity.active_user_by_name(pool, "admin")
     assert_eq(push_mirrors(pool, admin, repo)[0].status, "failed")
@@ -418,7 +416,7 @@ async test "empty source prunes final refs and failed workers exhaust retry budg
     )
     push_mirror_action(pool, root, actor, repo, id, 2L, "sync")
     for _ in 0..<5 {
-      pool.with_client(client => ignore(@db_test.retry_mirror(client, id)))
+      ignore(@db_test.retry_mirror(pool, id))
       assert_true(sync_next_mirror(pool, root, config))
     }
     assert_eq(push_mirrors(pool, actor, repo)[0].status, "failed")
@@ -428,10 +426,10 @@ async test "empty source prunes final refs and failed workers exhaust retry budg
       mirror_history(pool, actor, repo, id)[0].error.contains("sensitive"),
     )
     push_mirror_action(pool, root, actor, repo, id, 3L, "sync")
-    pool.with_client(client => {
-      ignore(@db_test.start_mirror_sync(client, id))
-      ignore(@db_test.seed_mirror_attempt(client, id))
-    })
+    {
+      ignore(@db_test.start_mirror_sync(pool, id))
+      ignore(@db_test.seed_mirror_attempt(pool, id))
+    }
     assert_true(sync_next_mirror(pool, root, config))
     assert_eq(push_mirrors(pool, actor, repo)[0].attempts, 2L)
     assert_false(
@@ -610,10 +608,8 @@ async test "mirror keys are independent durable rotated with versions and cleane
       _ => fail("rotated another repository's key")
     }
     push_mirror_action(pool, root, actor, repo, first, 4L, "delete")
-    pool.with_client(client => {
-      assert_true(!@db_test.mirror_key_exists(client, first))
-      assert_true(@db_test.mirror_key_exists(client, second))
-    })
+    assert_true(!@db_test.mirror_key_exists(pool, first))
+    assert_true(@db_test.mirror_key_exists(pool, second))
   })
 }
 

@@ -12,12 +12,10 @@ pub async fn review_candidates(
     raise @domain.NotFound(message="merge request not found")
   }
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Read)
-  pool.with_client(client => {
-    @store.reviewers(client, scope.id, mr.author_id).map(row => {
-      id: row.id,
-      display_name: row.display_name,
-      name_key: row.name_key,
-    })
+  @store.reviewers(pool, scope.id, mr.author_id).map(row => {
+    id: row.id,
+    display_name: row.display_name,
+    name_key: row.name_key,
   })
 }
 
@@ -32,7 +30,7 @@ pub async fn review_requests(
     raise @domain.NotFound(message="merge request not found")
   }
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Read)
-  pool.with_client(client => @store.requests(client, scope.id, mr.id))
+  @store.requests(pool, scope.id, mr.id)
 }
 
 ///|
@@ -68,27 +66,25 @@ pub async fn request_merge_review(
       message="the author cannot review their own merge request",
     )
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @store.check_review_version(tx, mr.id, scope.id, version) is Some(_) else {
-        raise @domain.StaleVersion(
-          message="merge request changed; reload before requesting a review",
-        )
-      }
-      guard @store.can_review(tx, reviewer, scope.id) is Some(_) else {
-        raise @domain.BadRequest(
-          message="reviewer must be an active repository contributor",
-        )
-      }
-      let count : Int64 = @store.review_count(tx, mr.id, reviewer)
-      guard count < 16L else {
-        raise @domain.BadRequest(
-          message="a merge request may have at most 16 requested reviewers",
-        )
-      }
-      // Repeated submission of an outstanding request is idempotent. A completed
-      // request can be deliberately sent again without clearing its review gate.
-      ignore(@store.request_review(tx, mr.id, reviewer, actor.id, version))
-    })
+  pool.with_transaction(tx => {
+    guard @store.check_review_version(tx, mr.id, scope.id, version) is Some(_) else {
+      raise @domain.StaleVersion(
+        message="merge request changed; reload before requesting a review",
+      )
+    }
+    guard @store.can_review(tx, reviewer, scope.id) is Some(_) else {
+      raise @domain.BadRequest(
+        message="reviewer must be an active repository contributor",
+      )
+    }
+    let count : Int64 = @store.review_count(tx, mr.id, reviewer)
+    guard count < 16L else {
+      raise @domain.BadRequest(
+        message="a merge request may have at most 16 requested reviewers",
+      )
+    }
+    // Repeated submission of an outstanding request is idempotent. A completed
+    // request can be deliberately sent again without clearing its review gate.
+    ignore(@store.request_review(tx, mr.id, reviewer, actor.id, version))
   })
 }

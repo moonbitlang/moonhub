@@ -12,17 +12,17 @@ pub struct DeployKey {
 
 ///|
 pub async fn list_deploy_keys(
-  client : @database.DbClient,
+  client : @database.Database,
   repo : @domain.RepositoryId,
 ) -> Array[DeployKey] {
   client
   .query_all(
     (
       #|SELECT k.*, u.name_key AS creator FROM repository_deploy_key k
-      #|JOIN "user" u ON u.id = k.creator_id WHERE k.repository_id = ?
+      #|JOIN "user" u ON u.id = k.creator_id WHERE k.repository_id = $1
       #|ORDER BY (k.revoked_at IS NOT NULL), k.id DESC
     ),
-    params=[repo],
+    params=[repo.0],
   )
   .map(row => {
     id: row.get_name("id"),
@@ -48,8 +48,8 @@ pub async fn insert_deploy_key(
 ) -> Int64 {
   tx
   .query_one(
-    "INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, write_access, creator_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-    params=[repo, title, public_key, fingerprint, write_access, actor],
+    "INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, write_access, creator_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+    params=[repo.0, title, public_key, fingerprint, write_access, actor.0],
   )
   .get_name("id")
 }
@@ -61,8 +61,8 @@ pub async fn deploy_key_access(
   repo : @domain.RepositoryId,
 ) -> Bool? {
   let row = tx.query_opt(
-    "SELECT write_access FROM repository_deploy_key WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
-    params=[key_id, repo],
+    "SELECT write_access FROM repository_deploy_key WHERE id = $1 AND repository_id = $2 AND revoked_at IS NULL",
+    params=[key_id, repo.0],
   )
   guard row is Some(row) else { return None }
   Some(row.get_name("write_access"))
@@ -76,7 +76,7 @@ pub async fn update_access(
 ) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE repository_deploy_key SET write_access = ? WHERE id = ?",
+      "UPDATE repository_deploy_key SET write_access = $1 WHERE id = $2",
       params=[write_access, key_id],
     ),
   )
@@ -89,8 +89,8 @@ pub async fn revoke_deploy_key(
   repo : @domain.RepositoryId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_deploy_key SET revoked_at = datetime('now') WHERE id = ? AND repository_id = ? AND revoked_at IS NULL",
-    params=[key_id, repo],
+    "UPDATE repository_deploy_key SET revoked_at = datetime('now') WHERE id = $1 AND repository_id = $2 AND revoked_at IS NULL",
+    params=[key_id, repo.0],
   )
 }
 
@@ -102,8 +102,8 @@ pub async fn key_exists(
 ) -> Bool {
   tx.query_opt(
     (
-      #|SELECT 1 FROM ssh_key WHERE fingerprint = ? OR public_key = ?
-      #|UNION ALL SELECT 1 FROM repository_deploy_key WHERE fingerprint = ? OR public_key = ? LIMIT 1
+      #|SELECT 1 FROM ssh_key WHERE fingerprint = $1 OR public_key = $2
+      #|UNION ALL SELECT 1 FROM repository_deploy_key WHERE fingerprint = $3 OR public_key = $4 LIMIT 1
     ),
     params=[fingerprint, public_key, fingerprint, public_key],
   )

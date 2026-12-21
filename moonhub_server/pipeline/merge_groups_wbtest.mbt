@@ -56,10 +56,10 @@ async fn queue_test_commit(
 
 ///|
 async fn poll_queue_fixture(pool : @database.Database, root : String) -> Unit {
-  pool.with_client(client => {
-    ignore(@db_test.poll_queue_now(client))
-    ignore(@db_test.retry_group_now(client))
-  })
+  {
+    ignore(@db_test.poll_queue_now(pool))
+    ignore(@db_test.retry_group_now(pool))
+  }
   ignore(@collaboration.run_next_merge_queue(pool, root))
   ignore(run_next_merge_group_workflow(pool, root))
 }
@@ -420,13 +420,11 @@ async test "merge queue rebase can batch a failing predecessor with a passing co
       .to_owned(),
       groups[0].candidate_sha,
     )
-    pool.with_client(client => {
-      let rows = @db_test.merge_ref_events(client)
-      assert_eq(rows.length(), 1)
-      assert_eq((rows[0].old_sha : String), base)
-      assert_eq((rows[0].new_sha : String), groups[1].candidate_sha)
-      assert_eq(@db_test.merge_group_event_count(client), 2)
-    })
+    let rows = @db_test.merge_ref_events(pool)
+    assert_eq(rows.length(), 1)
+    assert_eq((rows[0].old_sha : String), base)
+    assert_eq((rows[0].new_sha : String), groups[1].candidate_sha)
+    assert_eq(@db_test.merge_group_event_count(pool), 2)
   })
 }
 
@@ -500,9 +498,7 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
       "master",
     )
     assert_false(active[0].candidate_sha.is_empty())
-    pool.with_client(client => {
-      ignore(@db_test.expire_queue_group(client, active[0].id))
-    })
+    ignore(@db_test.expire_queue_group(pool, active[0].id))
     finish_merge_check(merge_check_provider(pool))
     poll_queue_fixture(pool, root)
     let removed = @collaboration.require_merge_request(
@@ -533,30 +529,28 @@ async test "merge queue recovers a published batch once after an interrupted dat
       "master",
     )
     let tip = candidates[1].candidate_sha
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        for position, mr in [first, second] {
-          let candidate = candidates[position]
-          ignore(
-            @db_test.start_merge_in_transaction(
-              tx,
-              candidate.candidate_sha,
-              mr.id,
-            ),
-          )
-          ignore(
-            @db_test.set_batch_base(
-              tx,
-              base,
-              candidate.id,
-              position.to_int64(),
-              position == 1,
-              candidate.id,
-            ),
-          )
-        }
-        ignore(@db_test.seed_push_webhook(tx, scope.id, actor.id))
-      })
+    pool.with_transaction(tx => {
+      for position, mr in [first, second] {
+        let candidate = candidates[position]
+        ignore(
+          @db_test.start_merge_in_transaction(
+            tx,
+            candidate.candidate_sha,
+            mr.id,
+          ),
+        )
+        ignore(
+          @db_test.set_batch_base(
+            tx,
+            base,
+            candidate.id,
+            position.to_int64(),
+            position == 1,
+            candidate.id,
+          ),
+        )
+      }
+      ignore(@db_test.seed_push_webhook(tx, scope.id, actor.id))
     })
     let first_sha = candidates[0].candidate_sha
     ignore(
@@ -576,17 +570,15 @@ async test "merge queue recovers a published batch once after an interrupted dat
       @collaboration.require_merge_request(pool, scope, second.number).merged_sha,
       tip,
     )
-    pool.with_client(client => {
-      let events = @db_test.merge_push_payloads(client)
-      assert_eq(events.length(), 1)
-      assert_true(
-        @json.parse((events[0].payload : String))
-        is { "before": String(previous), "after": String(next), .. } &&
-        previous == base &&
-        next == tip,
-      )
-      assert_eq(@db_test.merge_ref_event_count(client), 1)
-    })
+    let events = @db_test.merge_push_payloads(pool)
+    assert_eq(events.length(), 1)
+    assert_true(
+      @json.parse((events[0].payload : String))
+      is { "before": String(previous), "after": String(next), .. } &&
+      previous == base &&
+      next == tip,
+    )
+    assert_eq(@db_test.merge_ref_event_count(pool), 1)
   })
 }
 

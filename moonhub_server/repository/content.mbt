@@ -201,9 +201,8 @@ async fn resolve_content_ref(
   if sha is None && revision is Some(value) && @gitops.valid_commit_sha(value) {
     // MR history already exposes these exact commits to repository readers.
     // Scope the lookup to recorded revisions because Git also retains other data.
-    let recorded = pool.with_client(client => {
-      @repo_db.find_merge_revision(client, scope.id, value) is Some(_)
-    })
+    let recorded = @repo_db.find_merge_revision(pool, scope.id, value)
+      is Some(_)
     if recorded &&
       @gitops.commit_at_ref(git_dir, value, object_mode=RawObjects) ==
       Some(value) {

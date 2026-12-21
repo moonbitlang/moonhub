@@ -6,8 +6,8 @@ pub async fn published_tag(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND draft=0 AND deleted=0",
-    params=[repository_id, tag],
+    "SELECT id FROM repository_release WHERE repository_id=$1 AND tag=$2 AND draft=FALSE AND deleted=FALSE",
+    params=[repository_id.0, tag],
   )
   .map(_ => ())
 }

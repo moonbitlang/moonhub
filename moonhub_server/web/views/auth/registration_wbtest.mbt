@@ -32,13 +32,13 @@ async test "a site registration code is required and is redeemed only after emai
       port, "/-/register", request, browser,
     )
     assert_eq(limited.code, 400)
-    let verification_code = pool.with_client(client => {
-      assert_eq(@db_test.outbox_count(client), 1)
-      assert_true(!@db_test.registered_guest_id(client))
-      let body : String = @db_test.verification_message_body(client)
+    let verification_code = {
+      assert_eq(@db_test.outbox_count(pool), 1)
+      assert_true(!@db_test.registered_guest_id(pool))
+      let body : String = @db_test.verification_message_body(pool)
       let start = body.find("code is ").unwrap() + "code is ".length()
       body[start:start + 32].to_owned()
-    })
+    }
     let (verify, html) = @web_testkit.http_get_path_with_cookie(
       port, "/-/register/verify", browser,
     )

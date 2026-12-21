@@ -118,36 +118,32 @@ pub async fn initialize_mirror_host(
   defer repository_lock.close()
   require_current_scope(pool, scope)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
-  let url : String = pool.with_client(client => {
-    client.with_transaction(tx => {
-      require_mirror_write_tx(tx, actor, scope, write_token)
-      guard @repo_db.mirror_url(tx, id, scope.id, version) is Some(row) else {
-        raise @domain.BadRequest(
-          message="Save this mirror with automatic sync disabled, then initialize its destination",
-        )
-      }
-      ignore(@repo_db.clear_host_check(tx, id))
-      row.url
-    })
+  let url : String = pool.with_transaction(tx => {
+    require_mirror_write_tx(tx, actor, scope, write_token)
+    guard @repo_db.mirror_url(tx, id, scope.id, version) is Some(row) else {
+      raise @domain.BadRequest(
+        message="Save this mirror with automatic sync disabled, then initialize its destination",
+      )
+    }
+    ignore(@repo_db.clear_host_check(tx, id))
+    row.url
   })
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
   let keys = scan_mirror_host(config, parse_ssh_import_source(url))
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
-  pool.with_client(client => {
-    // The mirror lock binds the scan to this saved destination and version.
-    client.with_transaction(tx => {
-      require_mirror_write_tx(tx, actor, scope, write_token)
-      ignore(
-        @repo_db.save_host_check(
-          tx,
-          id,
-          version,
-          url,
-          @identity.random_hex(24),
-          keys,
-        ),
-      )
-    })
+  // The mirror lock binds the scan to this saved destination and version.
+  pool.with_transaction(tx => {
+    require_mirror_write_tx(tx, actor, scope, write_token)
+    ignore(
+      @repo_db.save_host_check(
+        tx,
+        id,
+        version,
+        url,
+        @identity.random_hex(24),
+        keys,
+      ),
+    )
   })
 }
 
@@ -169,25 +165,22 @@ pub async fn confirm_mirror_host(
   defer repository_lock.close()
   require_current_scope(pool, scope)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      require_mirror_write_tx(tx, actor, scope, write_token)
-      guard @repo_db.host_check(tx, id, scope.id, version, challenge)
-        is Some(row) else {
-        raise @domain.BadRequest(
-          message="Host confirmation expired or the mirror changed; reload and initialize the destination again",
-        )
-      }
-      let keys : String = row.host_keys
-      ignore(@repo_db.confirm_host(tx, keys, actor.id, id))
-      ignore(@repo_db.clear_host_check(tx, id))
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "push_mirror_host_confirmed",
-        id.to_string(),
+  pool.with_transaction(tx => {
+    require_mirror_write_tx(tx, actor, scope, write_token)
+    guard @repo_db.host_check(tx, id, scope.id, version, challenge) is Some(row) else {
+      raise @domain.BadRequest(
+        message="Host confirmation expired or the mirror changed; reload and initialize the destination again",
       )
-    })
+    }
+    let keys : String = row.host_keys
+    ignore(@repo_db.confirm_host(tx, keys, actor.id, id))
+    ignore(@repo_db.clear_host_check(tx, id))
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "push_mirror_host_confirmed",
+      id.to_string(),
+    )
   })
 }

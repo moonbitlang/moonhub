@@ -87,23 +87,21 @@ pub async fn add_ssh_key(
     )
   }
   let key = parse_ssh_public_key(key.public_key)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      require_unused_public_key(tx, key)
-      guard @queries.insert_user_key(
-          tx,
-          user.id,
-          title,
-          key.public_key,
-          key.fingerprint,
-        )
-        is Some(result) else {
-        raise @domain.BadRequest(
-          message="this public key is already registered (possibly revoked)",
-        )
-      }
-      result
-    })
+  pool.with_transaction(tx => {
+    require_unused_public_key(tx, key)
+    guard @queries.insert_user_key(
+        tx,
+        user.id,
+        title,
+        key.public_key,
+        key.fingerprint,
+      )
+      is Some(result) else {
+      raise @domain.BadRequest(
+        message="this public key is already registered (possibly revoked)",
+      )
+    }
+    result
   })
 }
 
@@ -112,8 +110,7 @@ async fn ssh_key_user(
   pool : @database.Database,
   key_id : Int64,
 ) -> @domain.CurrentUser {
-  guard pool.with_client(client => @queries.active_key_user(client, key_id))
-    is Some(result) else {
+  guard @queries.active_key_user(pool, key_id) is Some(result) else {
     raise @domain.Unauthorized(message="SSH key is not authorized")
   }
   result
@@ -124,19 +121,17 @@ pub async fn authorized_ssh_key(
   pool : @database.Database,
   key : SshPublicKey,
 ) -> String? {
-  pool.with_client(client => {
-    let row = @queries.authorized_user_key(client, key.public_key)
-    if row is Some((id, public_key)) {
-      return Some(
-        "restrict,command=\"/usr/local/bin/moonhub ssh-serve \{id}\" \{public_key}",
-      )
-    }
-    let row = @queries.authorized_deploy_key(client, key.public_key)
-    guard row is Some((id, public_key)) else { return None }
-    Some(
-      "restrict,command=\"/usr/local/bin/moonhub ssh-serve deploy:\{id}\" \{public_key}",
+  let row = @queries.authorized_user_key(pool, key.public_key)
+  if row is Some((id, public_key)) {
+    return Some(
+      "restrict,command=\"/usr/local/bin/moonhub ssh-serve \{id}\" \{public_key}",
     )
-  })
+  }
+  let row = @queries.authorized_deploy_key(pool, key.public_key)
+  guard row is Some((id, public_key)) else { return None }
+  Some(
+    "restrict,command=\"/usr/local/bin/moonhub ssh-serve deploy:\{id}\" \{public_key}",
+  )
 }
 
 ///|
@@ -229,13 +224,13 @@ pub async fn serve_git_ssh(
     authorize_git_operation(pool, credential, request.repo, request.operation),
   )
   @repository.require_current_scope(pool, scope)
-  pool.with_client(client => {
+  {
     let (deploy, key_id) = match credential {
       UserKey(id) => (false, id)
       DeployKey(id) => (true, id)
     }
-    @queries.record_usage(client, key_id, deploy)
-  })
+    @queries.record_usage(pool, key_id, deploy)
+  }
   @signal.set_global_cancellation_signals([SIGINT, SIGTERM, SIGHUP])
   let git = @env.get_env_var("MOONHUB_GIT").unwrap_or("git")
   let args = [..protected_args, git_command]

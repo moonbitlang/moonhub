@@ -81,75 +81,73 @@ async fn load_merge_discussions(
     scope.repo,
     Write,
   )
-  pool.with_client(client => {
-    let rows = if selected is Some(id) {
-      @store.one_discussion(client, mr.id, id)
-    } else if timeline_roots is Some(ids) {
-      if ids.is_empty() {
-        return []
-      }
-
-      @store.selected_discussions(client, mr.id, ids)
-    } else {
-      @store.list_discussions(
-        client,
-        mr.id,
-        filter,
-        filter == "resolved",
-        anchor_version,
-        comparison.map(c => c.base_sha).unwrap_or(""),
-        comparison.map(c => c.head_sha).unwrap_or(""),
-        comparison
-        .map(c => c.commit.map(commit => commit.hash).unwrap_or(""))
-        .unwrap_or(""),
-        (page - 1L) * 50L,
-      )
-    }
-    if rows.is_empty() {
-      if selected is Some(_) {
-        raise @domain.NotFound(message="discussion not found")
-      }
+  let rows = if selected is Some(id) {
+    @store.one_discussion(pool, mr.id, id)
+  } else if timeline_roots is Some(ids) {
+    if ids.is_empty() {
       return []
     }
-    let ids = rows.map(row => row.id)
-    let roots = @store.roots(client, ids)
-    let root_map : Map[Int64, MergeActivity] = Map([])
-    for row in roots {
-      let root = MergeActivity::from_activity(row)
-      root_map[root.id] = root
+
+    @store.selected_discussions(pool, mr.id, ids)
+  } else {
+    @store.list_discussions(
+      pool,
+      mr.id,
+      filter,
+      filter == "resolved",
+      anchor_version,
+      comparison.map(c => c.base_sha).unwrap_or(""),
+      comparison.map(c => c.head_sha).unwrap_or(""),
+      comparison
+      .map(c => c.commit.map(commit => commit.hash).unwrap_or(""))
+      .unwrap_or(""),
+      (page - 1L) * 50L,
+    )
+  }
+  if rows.is_empty() {
+    if selected is Some(_) {
+      raise @domain.NotFound(message="discussion not found")
     }
-    // Overview batches three recent replies per thread; detail pages fifty replies.
-    let replies = if selected is Some(id) {
-      @store.replies(client, id, (page - 1L) * 50L)
-    } else {
-      @store.recent_replies(client, ids)
+    return []
+  }
+  let ids = rows.map(row => row.id)
+  let roots = @store.roots(pool, ids)
+  let root_map : Map[Int64, MergeActivity] = Map([])
+  for row in roots {
+    let root = MergeActivity::from_activity(row)
+    root_map[root.id] = root
+  }
+  // Overview batches three recent replies per thread; detail pages fifty replies.
+  let replies = if selected is Some(id) {
+    @store.replies(pool, id, (page - 1L) * 50L)
+  } else {
+    @store.recent_replies(pool, ids)
+  }
+  let reply_map : Map[Int64, Array[MergeActivity]] = Map([])
+  for row in replies {
+    let reply = MergeActivity::from_activity(row)
+    reply_map.get_or_init(reply.discussion_id.unwrap(), () => []).push(reply)
+  }
+  rows.map(row => {
+    let id : Int64 = row.id
+    {
+      id,
+      version: row.version,
+      resolved: row.resolved,
+      state_version: row.state_version,
+      state_actor: row.state_actor,
+      state_changed_at: row.changed_at,
+      can_resolve: contributor &&
+      (
+        manager ||
+        actor.id == mr.author_id ||
+        Some(actor.id) == (row.author_id : @domain.UserId?)
+      ),
+      root: root_map.get(id).unwrap(),
+      replies: reply_map.get(id).unwrap_or([]),
+      reply_count: row.reply_count,
+      anchor: row.anchor,
     }
-    let reply_map : Map[Int64, Array[MergeActivity]] = Map([])
-    for row in replies {
-      let reply = MergeActivity::from_activity(row)
-      reply_map.get_or_init(reply.discussion_id.unwrap(), () => []).push(reply)
-    }
-    rows.map(row => {
-      let id : Int64 = row.id
-      {
-        id,
-        version: row.version,
-        resolved: row.resolved,
-        state_version: row.state_version,
-        state_actor: row.state_actor,
-        state_changed_at: row.changed_at,
-        can_resolve: contributor &&
-        (
-          manager ||
-          actor.id == mr.author_id ||
-          Some(actor.id) == (row.author_id : @domain.UserId?)
-        ),
-        root: root_map.get(id).unwrap(),
-        replies: reply_map.get(id).unwrap_or([]),
-        reply_count: row.reply_count,
-        anchor: row.anchor,
-      }
-    })
   })
 }
 
@@ -208,7 +206,7 @@ pub async fn merge_conversation_count(
 ) -> Int64 {
   // Match String::trim's Unicode White_Space set for stored review bodies.
   let whitespace = "\t\n\u{B}\u{C}\r \u{85}\u{A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}"
-  pool.with_client(client => @store.count_comments(client, mr.id, whitespace))
+  @store.count_comments(pool, mr.id, whitespace)
 }
 
 ///|
@@ -226,16 +224,14 @@ pub async fn merge_conversation(
   // Replies live inside their root. Opened is represented by the opening card.
   let cursor = before.unwrap_or(0L)
   let target = selected.unwrap_or(0L)
-  let entries = pool.with_client(client => {
-    @store.conversation(
-      client,
-      mr.id,
-      cursor,
-      target,
-      filter,
-      filter == "resolved",
-    ).map(MergeActivity::from_activity)
-  })
+  let entries = @store.conversation(
+    pool,
+    mr.id,
+    cursor,
+    target,
+    filter,
+    filter == "resolved",
+  ).map(MergeActivity::from_activity)
   let roots = entries.filter_map(item => {
     item.discussion_id.filter(id => id == item.id && Some(id) != selected)
   })
@@ -269,7 +265,7 @@ pub async fn unresolved_merge_discussions(
   mr : MergeRequest,
 ) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, false)
-  pool.with_client(client => @store.count_unresolved(client, mr.id))
+  @store.count_unresolved(pool, mr.id)
 }
 
 ///|
@@ -287,30 +283,28 @@ pub async fn reply_merge_discussion(
       message="reply must contain between 1 and 20,000 characters",
     )
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = @store.discussion_version(tx, id, mr.id)
-      guard row is Some(row) else {
-        raise @domain.NotFound(message="discussion not found")
-      }
-      let version : Int64 = row.version
-      let comment_id : Int64 = @store.insert_reply(
-        tx,
-        mr.id,
-        actor.id,
-        body,
-        version,
-        id,
-      )
-      @attachments.replace_references(
-        tx,
-        scope.id,
-        actor.id,
-        MergeComment(comment_id),
-        body,
-      )
-      comment_id
-    })
+  pool.with_transaction(tx => {
+    let row = @store.discussion_version(tx, id, mr.id)
+    guard row is Some(row) else {
+      raise @domain.NotFound(message="discussion not found")
+    }
+    let version : Int64 = row.version
+    let comment_id : Int64 = @store.insert_reply(
+      tx,
+      mr.id,
+      actor.id,
+      body,
+      version,
+      id,
+    )
+    @attachments.replace_references(
+      tx,
+      scope.id,
+      actor.id,
+      MergeComment(comment_id),
+      body,
+    )
+    comment_id
   })
 }
 
@@ -333,39 +327,37 @@ pub async fn set_merge_discussion_resolved(
     Resolve(version) => (version, true)
     Reopen(version) => (version, false)
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let current = @repository.repository_scope_tx(
-        tx,
-        actor,
-        scope.repo,
-        operation=Write,
+  pool.with_transaction(tx => {
+    let current = @repository.repository_scope_tx(
+      tx,
+      actor,
+      scope.repo,
+      operation=Write,
+    )
+    guard current.id == scope.id && mr.repository_id == current.id else {
+      raise @domain.NotFound(message="merge request not found")
+    }
+    let manager = @identity.can_manage_team_tx(tx, actor, current.team_id)
+    let row = @store.discussion_state(tx, id, mr.id)
+    guard row is Some(row) else {
+      raise @domain.NotFound(message="discussion not found")
+    }
+    guard manager ||
+      actor.id == mr.author_id ||
+      Some(actor.id) == (row.author_id : @domain.UserId?) else {
+      raise @domain.Forbidden(
+        message="only the discussion author, MR author or a team administrator may resolve or reopen this discussion",
       )
-      guard current.id == scope.id && mr.repository_id == current.id else {
-        raise @domain.NotFound(message="merge request not found")
-      }
-      let manager = @identity.can_manage_team_tx(tx, actor, current.team_id)
-      let row = @store.discussion_state(tx, id, mr.id)
-      guard row is Some(row) else {
-        raise @domain.NotFound(message="discussion not found")
-      }
-      guard manager ||
-        actor.id == mr.author_id ||
-        Some(actor.id) == (row.author_id : @domain.UserId?) else {
-        raise @domain.Forbidden(
-          message="only the discussion author, MR author or a team administrator may resolve or reopen this discussion",
-        )
-      }
-      guard (row.state_version : @ids.DiscussionStateVersion) == state_version else {
-        raise @domain.StaleVersion(
-          message="discussion state changed; reload before saving",
-        )
-      }
-      if (row.resolved : Bool) == resolved {
-        return
-      }
-      ignore(@store.resolve(tx, resolved, actor.id, id, mr.id, state_version))
-    })
+    }
+    guard (row.state_version : @ids.DiscussionStateVersion) == state_version else {
+      raise @domain.StaleVersion(
+        message="discussion state changed; reload before saving",
+      )
+    }
+    if (row.resolved : Bool) == resolved {
+      return
+    }
+    ignore(@store.resolve(tx, resolved, actor.id, id, mr.id, state_version))
   })
 }
 
@@ -381,13 +373,11 @@ pub async fn merge_discussion_comment_page(
   comment : Int64,
 ) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, false)
-  pool.with_client(client => {
-    let row = @store.comment_position(client, discussion, mr.id, comment)
-    guard row is Some(row) else {
-      raise @domain.NotFound(message="discussion comment not found")
-    }
-    (row.preceding : Int64) / 50L + 1L
-  })
+  let row = @store.comment_position(pool, discussion, mr.id, comment)
+  guard row is Some(row) else {
+    raise @domain.NotFound(message="discussion comment not found")
+  }
+  (row.preceding : Int64) / 50L + 1L
 }
 
 ///|
@@ -469,18 +459,16 @@ pub async fn create_prepared_merge_discussion(
     )
   }
   // Root trigger, anchor and notifications commit atomically.
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let id : Int64 = @store.insert_root(tx, mr.id, actor.id, body, version)
-      ignore(@store.anchor(tx, anchor, id, mr.id))
-      @attachments.replace_references(
-        tx,
-        scope.id,
-        actor.id,
-        MergeComment(id),
-        body,
-      )
-      id
-    })
+  pool.with_transaction(tx => {
+    let id : Int64 = @store.insert_root(tx, mr.id, actor.id, body, version)
+    ignore(@store.anchor(tx, anchor, id, mr.id))
+    @attachments.replace_references(
+      tx,
+      scope.id,
+      actor.id,
+      MergeComment(id),
+      body,
+    )
+    id
   })
 }

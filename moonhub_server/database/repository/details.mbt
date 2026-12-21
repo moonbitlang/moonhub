@@ -10,7 +10,7 @@ pub struct Details {
 
 ///|
 pub async fn details(
-  client : @database.DbClient,
+  client : @database.Database,
   owner : String,
   name : String,
 ) -> Details? {
@@ -22,12 +22,12 @@ pub async fn details(
       #|JOIN team AS t ON t.id = r.team_id
       #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
       #|LEFT JOIN repository_transfer AS x ON x.repository_id = r.id
-      #|WHERE t.name_key = ? AND r.name = ?
+      #|WHERE t.name_key = $1 AND r.name = $2
     ),
     params=[owner, name],
   )
   .map(row => Details::{
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),
     visibility: row.get_name("visibility"),
     ready: row.get_name("ready"),

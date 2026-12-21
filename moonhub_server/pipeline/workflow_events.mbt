@@ -30,9 +30,7 @@ pub async fn dispatch_repository_event(
     (if request_id.is_empty() { @identity.random_hex(16) } else { request_id })
   @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
     ignore(@runtime.require_run_author(pool, actor, repo))
-    let existing = pool.with_client(c => {
-      @queries.existing_event(c, scope.id, key)
-    })
+    let existing = @queries.existing_event(pool, scope.id, key)
     if existing is Some(existing) {
       let saved = existing.dispatch() catch {
         _ =>
@@ -47,9 +45,7 @@ pub async fn dispatch_repository_event(
       }
       return existing.id
     }
-    let branch : String = pool.with_client(c => {
-      @queries.default_branch(c, scope.id)
-    })
+    let branch : String = @queries.default_branch(pool, scope.id)
     let sha = @gitops.branch_sha(dir, branch)
     let pin = "refs/moonhub/dispatch/" + @identity.hash_token(key)
     let mut committed = false
@@ -70,9 +66,15 @@ pub async fn dispatch_repository_event(
       repository: { full_name: repo.owner + "/" + repo.name, },
       reference: "refs/heads/" + branch,
     }
-    let id : Int64 = pool.with_client(c => {
-      @queries.insert_event(c, scope.id, actor.id, key, branch, sha, event)
-    })
+    let id : Int64 = @queries.insert_event(
+      pool,
+      scope.id,
+      actor.id,
+      key,
+      branch,
+      sha,
+      event,
+    )
     committed = true
     id
   })
@@ -83,12 +85,12 @@ pub async fn run_next_workflow_event(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let selected = pool.with_client(c => @queries.next_event(c))
+  let selected = @queries.next_event(pool)
   guard selected is Some(selected) else { return false }
   let id : Int64 = selected.id
   let repo : @domain.RepoId = { owner: selected.owner, name: selected.repo, }
   errdefer @async.protect_from_cancel(() => {
-    pool.with_client(c => ignore(@queries.defer_event(c, id))) catch {
+    ignore(@queries.defer_event(pool, id)) catch {
       _ => ()
     }
   })
@@ -97,7 +99,7 @@ pub async fn run_next_workflow_event(
     let actor = @identity.active_user_by_name(pool, selected.actor)
     let scope = @runtime.require_run_author(pool, actor, repo)
     @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
-      let row = pool.with_client(c => @queries.load_event(c, id))
+      let row = @queries.load_event(pool, id)
       if (row.state : String) != "pending" {
         return
       }
@@ -126,7 +128,7 @@ pub async fn run_next_workflow_event(
         raise @domain.BadRequest(message="invalid workflow event commit")
       }
       ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", pin, sha]))
-      pool.with_client(c => ignore(@queries.pin_event(c, sha, id)))
+      ignore(@queries.pin_event(pool, sha, id))
       let event_id = @runtime.WorkflowEventId::new(id)
       guard row.payload() is Some(payload) else {
         raise @domain.BadRequest(message="unknown workflow event")
@@ -151,7 +153,7 @@ pub async fn run_next_workflow_event(
       let mut changes : Array[String]? = None
       let mut changes_loaded = false
       for path in paths {
-        if pool.with_client(c => @queries.event_run(c, id, path)) is Some(_) {
+        if @queries.event_run(pool, id, path) is Some(_) {
           continue
         }
         try {
@@ -219,30 +221,28 @@ pub async fn run_next_workflow_event(
           )
           @runtime.with_source_archive(pool, dir, run_pin, sha, definition, () => {
             ignore(@runtime.require_run_author(pool, actor, repo))
-            pool.with_client(c => {
-              c.with_transaction(tx => {
-                ignore(
-                  insert_run_snapshot(
-                    tx,
-                    Initial(run_trigger, {
-                      repository_id: scope.id,
-                      actor_id: actor.id,
-                      workflow_path: path,
-                      workflow_name: if definition.name.is_empty() {
-                        path
-                      } else {
-                        definition.name
-                      },
-                      branch,
-                      sha,
-                      pin: run_pin,
-                      source,
-                      definition,
-                      repository: context.repository,
-                    }),
-                  ),
-                )
-              })
+            pool.with_transaction(tx => {
+              ignore(
+                insert_run_snapshot(
+                  tx,
+                  Initial(run_trigger, {
+                    repository_id: scope.id,
+                    actor_id: actor.id,
+                    workflow_path: path,
+                    workflow_name: if definition.name.is_empty() {
+                      path
+                    } else {
+                      definition.name
+                    },
+                    branch,
+                    sha,
+                    pin: run_pin,
+                    source,
+                    definition,
+                    repository: context.repository,
+                  }),
+                ),
+              )
             })
             ((), true)
           })
@@ -262,6 +262,6 @@ pub async fn run_next_workflow_event(
     | @domain.Unauthorized(message~) => diagnostic = message
     err => raise err
   }
-  pool.with_client(c => ignore(@queries.finish_event(c, diagnostic, id)))
+  ignore(@queries.finish_event(pool, diagnostic, id))
   true
 }

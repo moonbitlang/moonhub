@@ -6,7 +6,7 @@ pub async fn user_ssh_keys(
   pool : @database.Database,
   user : @domain.CurrentUser,
 ) -> Array[UserSshKey] {
-  pool.with_client(client => @queries.list_user_keys(client, user.id))
+  @queries.list_user_keys(pool, user.id)
 }
 
 ///|
@@ -15,8 +15,7 @@ pub async fn own_active_ssh_key(
   user : @domain.CurrentUser,
   id : Int64,
 ) -> UserSshKey {
-  guard pool.with_client(client => @queries.active_user_key(client, user.id, id))
-    is Some(result) else {
+  guard @queries.active_user_key(pool, user.id, id) is Some(result) else {
     raise @domain.NotFound(message="SSH key not found")
   }
   result
@@ -28,9 +27,7 @@ pub async fn revoke_own_ssh_key(
   user : @domain.CurrentUser,
   id : Int64,
 ) -> Unit {
-  let changed = pool.with_client(client => {
-    @queries.revoke_user_key(client, user.id, id)
-  })
+  let changed = @queries.revoke_user_key(pool, user.id, id)
   guard changed == 1 else {
     raise @domain.NotFound(message="SSH key not found")
   }

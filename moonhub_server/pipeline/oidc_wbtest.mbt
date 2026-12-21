@@ -178,16 +178,14 @@ async test "OIDC checks permission execution binding cancellation expiration and
       version: 1,
       execution_id: "e".repeat(32),
     })
-    pool.with_client(client => {
-      ignore(@db_test.schedule_cancellation(client, clock.val, id))
-    })
+    ignore(@db_test.schedule_cancellation(pool, clock.val, id))
     try ignore(c.oidc.oidc_token(id, grant.token, "")) catch {
       @domain.Unauthorized(_) => ()
       err => raise err
     } noraise {
       _ => fail("issued during cancellation")
     }
-    pool.with_client(client => ignore(@db_test.clear_cancellation(client, id)))
+    ignore(@db_test.clear_cancellation(pool, id))
     let saved = clock.val
     clock.val += 60001L
     try ignore(c.oidc.oidc_token(id, grant.token, "")) catch {
@@ -197,9 +195,7 @@ async test "OIDC checks permission execution binding cancellation expiration and
       _ => fail("issued on expired lease")
     }
     clock.val = saved
-    pool.with_client(client => {
-      ignore(@db_test.revoke_provider(client, provider.id))
-    })
+    ignore(@db_test.revoke_provider(pool, provider.id))
     try ignore(c.oidc.oidc_token(id, grant.token, "")) catch {
       @domain.Unauthorized(_) => ()
       err => raise err
@@ -242,9 +238,7 @@ async test "OIDC request budgets persist across expired grants and actor access 
       version: 1,
       execution_id: "e".repeat(32),
     })
-    pool.with_client(client => {
-      ignore(@db_test.exhaust_oidc_requests(client, clock.val, id))
-    })
+    ignore(@db_test.exhaust_oidc_requests(pool, clock.val, id))
     let fresh = c.oidc.oidc_runtime(id, attempt_secret, {
       version: 1,
       execution_id: "e".repeat(32),
@@ -261,10 +255,10 @@ async test "OIDC request budgets persist across expired grants and actor access 
     } noraise {
       _ => fail("reset request budget with a fresh grant")
     }
-    pool.with_client(client => {
-      ignore(@db_test.reset_oidc_requests(client, id))
-      ignore(@db_test.disable_alice_by_name(client))
-    })
+    {
+      ignore(@db_test.reset_oidc_requests(pool, id))
+      ignore(@db_test.disable_alice_by_name(pool))
+    }
     try ignore(c.oidc.oidc_token(id, fresh.token, "")) catch {
       @domain.Unauthorized(_) => ()
       err => raise err

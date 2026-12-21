@@ -216,17 +216,15 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     let checks_path = "/repos/alice/demo/mrs/1/checks"
     let read = @identity.create_access_token(pool, alice, "reader", "read", 1)
     // The writer holds the global advisory lock until the GET completes.
-    let (status, checks) = pool.with_client(client => {
-      client.with_transaction(_ => {
-        @async.with_timeout(5000, () => {
-          @web_testkit.api_request(
-            port,
-            checks_path,
-            read,
-            None,
-            prefix="/-/api/v1",
-          )
-        })
+    let (status, checks) = pool.with_transaction(_ => {
+      @async.with_timeout(5000, () => {
+        @web_testkit.api_request(
+          port,
+          checks_path,
+          read,
+          None,
+          prefix="/-/api/v1",
+        )
       })
     })
     assert_eq(status, 200)
@@ -277,15 +275,9 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         ..
       },
     )
-    pool.with_client(client => {
-      ignore(
-        @db_test.fail_workflow_check(
-          client,
-          mr.id,
-          ".github/workflows/verify.yml",
-        ),
-      )
-    })
+    ignore(
+      @db_test.fail_workflow_check(pool, mr.id, ".github/workflows/verify.yml"),
+    )
     let (_, checks) = @web_testkit.api_request(
       port,
       checks_path,
@@ -304,9 +296,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         ..
       },
     )
-    pool.with_client(client => {
-      ignore(@db_test.succeed_workflow_checks(client, mr.id))
-    })
+    ignore(@db_test.succeed_workflow_checks(pool, mr.id))
     let (_, checks) = @web_testkit.api_request(
       port,
       checks_path,
@@ -579,7 +569,7 @@ async test "optional pull request discovery cannot turn API write permission int
       ).0,
       200,
     )
-    pool.with_client(client => ignore(@db_test.poll_all_checks(client)))
+    ignore(@db_test.poll_all_checks(pool))
     assert_true(@pipeline.run_next_merge_check(pool, root))
     assert_eq(@runtime.list_runs(pool, actor, repo).length(), 1)
   })
@@ -671,12 +661,12 @@ async test "API reopen observes closed source updates before a later push synchr
       @collaboration.merge_revision(pool, reopened).source_sha,
       closed_source,
     )
-    pool.with_client(client => {
-      let row = @db_test.workflow_event_status(client, reopened.id)
+    {
+      let row = @db_test.workflow_event_status(pool, reopened.id)
       assert_eq((row.workflow_event : String), "reopened")
       assert_false((row.workflow_event_pending : Bool))
-      assert_true(@db_test.execution_approval_count(client) == 0)
-    })
+      assert_true(@db_test.execution_approval_count(pool) == 0)
+    }
     // No worker poll has occurred between the reopen request and this push.
     let next = @test_support.merge_test_commit(
       dir,

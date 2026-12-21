@@ -11,18 +11,18 @@ pub struct TriggerEvent {
 
 ///|
 pub async fn list_trigger_events(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[TriggerEvent] {
   let rows = client.query_all(
-    "SELECT * FROM repository_ref_event WHERE repository_id = ? ORDER BY id DESC LIMIT 10",
-    params=[repository_id],
+    "SELECT * FROM repository_ref_event WHERE repository_id = $1 ORDER BY id DESC LIMIT 10",
+    params=[repository_id.0],
   )
   let runs : Map[Int64, Array[Run]] = Map([])
   for
     row in client.query_all(
-      "SELECT p.* FROM pipeline_current_run p WHERE p.repository_id = ? AND p.trigger_event_id IN (SELECT id FROM repository_ref_event WHERE repository_id = ? ORDER BY id DESC LIMIT 10) ORDER BY p.number",
-      params=[repository_id, repository_id],
+      "SELECT p.* FROM pipeline_current_run p WHERE p.repository_id = $1 AND p.trigger_event_id IN (SELECT id FROM repository_ref_event WHERE repository_id = $2 ORDER BY id DESC LIMIT 10) ORDER BY p.number",
+      params=[repository_id.0, repository_id.0],
     ) {
     let id : Int64 = row.get_name("trigger_event_id")
     let group = runs.get_or_default(id, [])

@@ -60,44 +60,36 @@ pub async fn save_dependency_grant(
     }
     None
   }
-  pool.with_client(c => {
-    c.with_transaction(tx => {
-      let existing = @queries.grant_version(
+  pool.with_transaction(tx => {
+    let existing = @queries.grant_version(tx, scope.id, kind, target, reference)
+
+    guard existing.unwrap_or(0L) == version else {
+      raise Conflict("dependency grant changed")
+    }
+    let count : Int64 = @queries.grant_count(tx, scope.id)
+
+    guard delete || existing is Some(_) || count < 64L else {
+      raise @domain.BadRequest(
+        message="at most 64 dependency grants per repository",
+      )
+    }
+    // The AUTOINCREMENT identity is also the opaque revision. Replacing
+    // the row atomically prevents stale writes after deletion/recreation;
+    // in-flight downloads also reject the changed grant identity.
+    ignore(@queries.delete_grant(tx, scope.id, kind, target, reference))
+    if !delete {
+      let revision : Int64 = @queries.insert_grant(
         tx,
         scope.id,
         kind,
         target,
         reference,
+        source,
+        credential,
       )
 
-      guard existing.unwrap_or(0L) == version else {
-        raise Conflict("dependency grant changed")
-      }
-      let count : Int64 = @queries.grant_count(tx, scope.id)
-
-      guard delete || existing is Some(_) || count < 64L else {
-        raise @domain.BadRequest(
-          message="at most 64 dependency grants per repository",
-        )
-      }
-      // The AUTOINCREMENT identity is also the opaque revision. Replacing
-      // the row atomically prevents stale writes after deletion/recreation;
-      // in-flight downloads also reject the changed grant identity.
-      ignore(@queries.delete_grant(tx, scope.id, kind, target, reference))
-      if !delete {
-        let revision : Int64 = @queries.insert_grant(
-          tx,
-          scope.id,
-          kind,
-          target,
-          reference,
-          source,
-          credential,
-        )
-
-        ignore(@queries.set_grant_revision(tx, revision))
-      }
-    })
+      ignore(@queries.set_grant_revision(tx, revision))
+    }
   })
 }
 
@@ -109,7 +101,7 @@ pub async fn dependency_grants(
 ) -> Array[@v1.DependencyGrant] {
   require_provider_admin(pool, actor)
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(c => @queries.grants(c, scope.id))
+  @queries.grants(pool, scope.id)
 }
 
 ///|
@@ -121,45 +113,41 @@ pub async fn Coordinator::dependency_runtime(
 ) -> @protocol.ApiRuntime {
   check_version(request.version)
   self.authenticate_attempt(id, token)
-  self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      let row = live_attempt(
-        tx.reader(),
+  self.pool.with_transaction(tx => {
+    let row = live_attempt(
+      tx.reader(),
+      id,
+      request.execution_id,
+      (self.clock)(),
+    )
+    guard row.job().dependency_access() == RepositoryGrants else {
+      raise @domain.Forbidden(message="job does not require dependency access")
+    }
+    let count : Int64 = @queries.dependency_runtime_count(tx, id)
+
+    guard count < 128L else {
+      raise @domain.BadRequest(message="too many dependency grants")
+    }
+    let credential = @identity.random_hex(32)
+    ignore(
+      @queries.insert_dependency_runtime(
+        tx,
+        @identity.hash_token(credential),
         id,
         request.execution_id,
-        (self.clock)(),
-      )
-      guard row.job().dependency_access() == RepositoryGrants else {
-        raise @domain.Forbidden(
-          message="job does not require dependency access",
-        )
-      }
-      let count : Int64 = @queries.dependency_runtime_count(tx, id)
-
-      guard count < 128L else {
-        raise @domain.BadRequest(message="too many dependency grants")
-      }
-      let credential = @identity.random_hex(32)
-      ignore(
-        @queries.insert_dependency_runtime(
-          tx,
-          @identity.hash_token(credential),
-          id,
-          request.execution_id,
-          row.deadline_ms,
-        ),
-      )
-      ignore(
-        @queries.mask_dependency(
-          tx,
-          id,
-          "@dependency",
-          @identity.hash_token(credential),
-          credential,
-        ),
-      )
-      { token: credential, }
-    })
+        row.deadline_ms,
+      ),
+    )
+    ignore(
+      @queries.mask_dependency(
+        tx,
+        id,
+        "@dependency",
+        @identity.hash_token(credential),
+        credential,
+      ),
+    )
+    { token: credential, }
   })
 }
 
@@ -243,75 +231,71 @@ async fn Coordinator::dependency_scope(
   guard parsed is GitHub(repository, None, _) && repository.0 == target else {
     raise @domain.BadRequest(message="invalid dependency repository")
   }
-  self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      let row = self.dependency_attempt(tx, token, count_request~)
-      let run = @queries.dependency_run(tx, row.run_id)
-      if kind == "moonhub" {
-        guard row.job().permissions.allows(Source) else {
+  self.pool.with_transaction(tx => {
+    let row = self.dependency_attempt(tx, token, count_request~)
+    let run = @queries.dependency_run(tx, row.run_id)
+    if kind == "moonhub" {
+      guard row.job().permissions.allows(Source) else {
+        raise @domain.Forbidden(message="job permissions deny contents access")
+      }
+      if target == row.owner_name + "/" + row.repo_name {
+        guard reference == row.commit_sha ||
+          source_pull_request_head(tx.reader(), row.run_id) == Some(reference) else {
           raise @domain.Forbidden(
-            message="job permissions deny contents access",
+            message="primary checkout must retain the run commit or its captured pull request head",
           )
         }
-        if target == row.owner_name + "/" + row.repo_name {
-          guard reference == row.commit_sha ||
-            source_pull_request_head(tx.reader(), row.run_id) == Some(reference) else {
-            raise @domain.Forbidden(
-              message="primary checkout must retain the run commit or its captured pull request head",
-            )
-          }
-          return {
-            run_id: run,
-            grant_id: 0L,
-            sha: reference,
-            credential: None,
-            repository_id: Some(row.repository_id),
-          }
+        return {
+          run_id: run,
+          grant_id: 0L,
+          sha: reference,
+          credential: None,
+          repository_id: Some(row.repository_id),
         }
       }
-      require_trusted_dependency(tx, row)
-      let grant = @queries.find_dependency_grant(
-        tx,
-        row.repository_id,
-        kind,
-        target,
-        if kind == "github" {
-          ""
-        } else {
-          reference
-        },
-      )
+    }
+    require_trusted_dependency(tx, row)
+    let grant = @queries.find_dependency_grant(
+      tx,
+      row.repository_id,
+      kind,
+      target,
+      if kind == "github" {
+        ""
+      } else {
+        reference
+      },
+    )
 
-      guard grant is Some(grant) else {
+    guard grant is Some(grant) else {
+      raise @domain.Forbidden(
+        message="dependency repository/ref is not explicitly granted",
+      )
+    }
+    let repository_id = if kind == "moonhub" {
+      let repo = @domain.parse_transport_repo(target)
+      guard grant.source_repository_id is Some(id) else {
         raise @domain.Forbidden(
-          message="dependency repository/ref is not explicitly granted",
+          message="source repository grant is no longer current",
         )
       }
-      let repository_id = if kind == "moonhub" {
-        let repo = @domain.parse_transport_repo(target)
-        guard grant.source_repository_id is Some(id) else {
-          raise @domain.Forbidden(
-            message="source repository grant is no longer current",
-          )
-        }
-        guard @queries.source_repo_matches(tx, id, repo.name, repo.owner) else {
-          raise @domain.Forbidden(
-            message="source repository grant is no longer current",
-          )
-        }
-        Some(id)
-      } else {
-        None
+      guard @queries.source_repo_matches(tx, id, repo.name, repo.owner) else {
+        raise @domain.Forbidden(
+          message="source repository grant is no longer current",
+        )
       }
-      let pinned = @queries.pinned_dependency(tx, run, kind, target, reference)
-      {
-        run_id: run,
-        grant_id: grant.id,
-        sha: pinned.unwrap_or(""),
-        credential: grant.credential,
-        repository_id,
-      }
-    })
+      Some(id)
+    } else {
+      None
+    }
+    let pinned = @queries.pinned_dependency(tx, run, kind, target, reference)
+    {
+      run_id: run,
+      grant_id: grant.id,
+      sha: pinned.unwrap_or(""),
+      credential: grant.credential,
+      repository_id,
+    }
   })
 }
 
@@ -334,33 +318,31 @@ async fn Coordinator::pin_dependency(
     current.credential == scope.credential else {
     raise @domain.Forbidden(message="dependency grant changed during download")
   }
-  self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      let row = self.dependency_attempt(tx, token)
-      guard @queries.dependency_run(tx, row.run_id) == scope.run_id else {
-        raise @domain.Unauthorized(message="dependency run changed")
-      }
-      let existing = @queries.pinned_dependency(
-        tx,
-        scope.run_id,
-        kind,
-        target,
-        reference,
-      )
+  self.pool.with_transaction(tx => {
+    let row = self.dependency_attempt(tx, token)
+    guard @queries.dependency_run(tx, row.run_id) == scope.run_id else {
+      raise @domain.Unauthorized(message="dependency run changed")
+    }
+    let existing = @queries.pinned_dependency(
+      tx,
+      scope.run_id,
+      kind,
+      target,
+      reference,
+    )
 
-      if existing is Some(row) {
-        return row
-      }
-      let count : Int64 = @queries.dependency_snapshot_count(tx, scope.run_id)
+    if existing is Some(row) {
+      return row
+    }
+    let count : Int64 = @queries.dependency_snapshot_count(tx, scope.run_id)
 
-      guard count < 256L else {
-        raise @domain.BadRequest(message="dependency snapshot budget exceeded")
-      }
-      ignore(
-        @queries.pin_dependency(tx, scope.run_id, kind, target, reference, sha),
-      )
-      @queries.dependency_sha(tx, scope.run_id, kind, target, reference)
-    })
+    guard count < 256L else {
+      raise @domain.BadRequest(message="dependency snapshot budget exceeded")
+    }
+    ignore(
+      @queries.pin_dependency(tx, scope.run_id, kind, target, reference, sha),
+    )
+    @queries.dependency_sha(tx, scope.run_id, kind, target, reference)
   })
 }
 

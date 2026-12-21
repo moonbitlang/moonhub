@@ -16,7 +16,7 @@ pub async fn api_artifact_exists(@database.DbTransaction, Int64, @ids.Id[@ids.Re
 
 pub async fn api_download_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
 
-pub async fn api_download_grant(@database.DbClient, String, Int64, Int64) -> (String, @ids.Id[@ids.RunTag])?
+pub async fn api_download_grant(@database.Database, String, Int64, Int64) -> (String, @ids.Id[@ids.RunTag])?
 
 pub async fn artifact_count(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64
 
@@ -46,17 +46,17 @@ pub async fn delete_artifact(@database.DbTransaction, Int64) -> Unit
 
 pub async fn delete_expired_api_downloads(@database.DbTransaction, Int64) -> Unit
 
-pub async fn due_blob_cleanup(@database.DbClient, Int64) -> Array[(String, String, String)]
+pub async fn due_blob_cleanup(@database.Database, Int64) -> Array[(String, String, String)]
 
 pub async fn evict_cache(@database.DbTransaction, Int64) -> Unit
 
-pub async fn expire_artifacts(@database.DbClient, Int64) -> Array[ExpiredArtifact]
+pub async fn expire_artifacts(@database.Database, Int64) -> Array[ExpiredArtifact]
 
 pub async fn expire_cache(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Unit
 
 pub async fn expire_run_artifacts(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64) -> Unit
 
-pub async fn expire_runtime(@database.DbClient, Int64) -> Unit
+pub async fn expire_runtime(@database.Database, Int64) -> Unit
 
 pub async fn finalize_cache(@database.DbTransaction, Int64, Int64) -> Unit
 
@@ -70,7 +70,7 @@ pub async fn find_upload(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[
 
 pub async fn finish_assembly(@database.DbTransaction, Int64, String, Int64, String) -> Bool
 
-pub async fn finish_blob_cleanup(@database.DbClient, String, String, String) -> Unit
+pub async fn finish_blob_cleanup(@database.Database, String, String, String) -> Unit
 
 pub async fn finish_namespace_cleanup(@database.DbTransaction, Int64, String, String) -> Unit
 
@@ -86,17 +86,17 @@ pub async fn insert_cache_artifact(@database.DbTransaction, @ids.Id[@ids.Reposit
 
 pub async fn insert_cache_scope(@database.DbTransaction, @ids.Id[@ids.RunTag], String, String, String) -> Unit
 
-pub async fn latest_run(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> @ids.Id[@ids.RunTag]?
+pub async fn latest_run(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> @ids.Id[@ids.RunTag]?
 
 pub async fn list_ready(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64) -> Array[ArtifactRecord]
 
-pub async fn list_run_artifacts(@database.DbClient, @ids.Id[@ids.RunTag], Int64, String, Int64, Int64) -> ArtifactPage
+pub async fn list_run_artifacts(@database.Database, @ids.Id[@ids.RunTag], Int64, String, Int64, Int64) -> ArtifactPage
 
 pub async fn lookup_cache(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64, String) -> CacheHit?
 
 pub async fn merge_request(@database.DbTransaction, Int64) -> Int64
 
-pub async fn namespace_in_use(@database.DbClient, String) -> Bool
+pub async fn namespace_in_use(@database.Database, String) -> Bool
 
 pub async fn oldest_entry(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64?
 
@@ -112,7 +112,7 @@ pub async fn reserve_blob(@database.DbTransaction, String, String, Int64) -> Uni
 
 pub async fn reserve_cache(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], String, String, String, Int64) -> Unit
 
-pub async fn reset_assembly(@database.DbClient, Int64, String) -> Unit
+pub async fn reset_assembly(@database.Database, Int64, String) -> Unit
 
 pub async fn stage_block(@database.DbTransaction, Int64, String, String, Int64, String) -> Unit
 
@@ -120,7 +120,7 @@ pub async fn staged_blocks(@database.DbTransaction, Int64) -> Map[String, Block]
 
 pub async fn touch_cache(@database.DbTransaction, Int64, Int64) -> Unit
 
-pub async fn user_artifact(@database.DbClient, Int64, @ids.Id[@ids.RunTag], @ids.Id[@ids.RepositoryTag], Int64) -> StoredArtifact?
+pub async fn user_artifact(@database.Database, Int64, @ids.Id[@ids.RunTag], @ids.Id[@ids.RepositoryTag], Int64) -> StoredArtifact?
 
 // Errors
 

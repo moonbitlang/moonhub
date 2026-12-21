@@ -125,19 +125,19 @@ async test "failed recovery page advances to healthy repository and wraps fairly
         "update-ref", "refs/tags/recovery-regression", sha,
       ]),
     )
-    pool.with_client(client => {
+    {
       for i in 101..<=121 {
         let id = i.to_int64()
         ignore(
           @db_test.seed_unavailable_repository(
-            client,
+            pool,
             id,
             "unavailable" + id.to_string(),
           ),
         )
         ignore(
           @db_test.seed_webhook_intent(
-            client,
+            pool,
             id,
             id.to_string().pad_start(32, '0'),
             "0".repeat(40),
@@ -145,29 +145,29 @@ async test "failed recovery page advances to healthy repository and wraps fairly
           ),
         )
       }
-      ignore(@db_test.rename_demo(client))
-      ignore(@db_test.claim_demo_name(client))
-    })
+      ignore(@db_test.rename_demo(pool))
+      ignore(@db_test.claim_demo_name(pool))
+    }
     let cursor = recover_refs(pool, root)
     assert_eq(cursor, 120L)
     let cursor = recover_refs(pool, root, after=cursor)
     assert_eq(cursor, 121L)
-    pool.with_client(client => {
-      assert_eq((@db_test.webhook_intent_state(client) : String), "ready")
-      assert_eq((@db_test.webhook_event_count(client) : Int64), 1L)
-    })
+    {
+      assert_eq((@db_test.webhook_intent_state(pool) : String), "ready")
+      assert_eq((@db_test.webhook_event_count(pool) : Int64), 1L)
+    }
     let cursor = recover_refs(pool, root, after=cursor)
     assert_eq(cursor, 0L)
     // Previously failed repositories are revisited after the scan wraps.
-    pool.with_client(client => {
-      ignore(@db_test.release_demo_name(client))
-      ignore(@db_test.reassign_demo_name(client))
-    })
+    {
+      ignore(@db_test.release_demo_name(pool))
+      ignore(@db_test.reassign_demo_name(pool))
+    }
     assert_eq(recover_refs(pool, root, after=cursor), 120L)
-    pool.with_client(client => {
-      assert_eq((@db_test.previous_intent_state(client) : String), "ready")
-      assert_eq((@db_test.webhook_event_count(client) : Int64), 2L)
-    })
+    {
+      assert_eq((@db_test.previous_intent_state(pool) : String), "ready")
+      assert_eq((@db_test.webhook_event_count(pool) : Int64), 2L)
+    }
     assert_eq(recover_refs(pool, root, after=121L), 0L)
   })
 }
@@ -211,20 +211,16 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
           redeliver(pool, actor, repo, id, delivery)
         }
         for step in 0..<5 {
-          pool.with_client(client => {
-            ignore(@db_test.retry_delivery(client, delivery))
-          })
+          ignore(@db_test.retry_delivery(pool, delivery))
           assert_true(deliver_next(pool, policy))
           let result = deliveries(pool, actor, repo, id)[0]
           assert_eq(result.id, delivery)
           assert_eq(result.attempts, (cycle * 5 + step + 1).to_int64())
           assert_eq(result.status, if step == 4 { "failed" } else { "pending" })
           if step < 4 {
-            pool.with_client(client => {
-              let seconds : Int64 = @db_test.delivery_delay(client, delivery)
-              let delay = [10L, 60L, 300L, 1800L][step]
-              assert_true(seconds >= delay && seconds <= delay + 1L)
-            })
+            let seconds : Int64 = @db_test.delivery_delay(pool, delivery)
+            let delay = [10L, 60L, 300L, 1800L][step]
+            assert_true(seconds >= delay && seconds <= delay + 1L)
           }
         }
       }
@@ -236,13 +232,13 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
       redeliver(pool, actor, repo, id, delivery)
       code = 503
       assert_true(deliver_next(pool, policy))
-      pool.with_client(client => {
-        let row = @db_test.delivery_attempts(client, delivery)
+      {
+        let row = @db_test.delivery_attempts(pool, delivery)
         assert_eq((row.attempts : Int64), 12L)
         assert_eq((row.max_attempts : Int64), 16L)
         let seconds : Int64 = row.seconds
         assert_true(seconds >= 10L && seconds <= 11L)
-      })
+      }
       assert_true(
         delivery_detail(pool, actor, repo, id, delivery)
         is { attempts: items, .. } &&

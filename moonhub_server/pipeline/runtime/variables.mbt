@@ -9,7 +9,7 @@ pub async fn list_variables(
   repo : @domain.RepoId,
 ) -> Array[RepositoryVariable] {
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(client => @queries.list_variables(client, scope.id))
+  @queries.list_variables(pool, scope.id)
 }
 
 ///|
@@ -35,40 +35,38 @@ pub async fn save_variable(
     )
   }
   let name = name.to_upper()
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let existing = @queries.variable_version(tx, scope.id, name)
+  pool.with_transaction(tx => {
+    let existing = @queries.variable_version(tx, scope.id, name)
 
-      if existing is Some(existing) {
-        guard existing.0 == version else {
-          raise Conflict("Variable changed. Reload its settings before saving.")
-        }
-      } else {
-        guard version == 0L else {
-          raise Conflict(
-            "Variable was deleted. Reload its settings before saving.",
-          )
-        }
+    if existing is Some(existing) {
+      guard existing.0 == version else {
+        raise Conflict("Variable changed. Reload its settings before saving.")
       }
-      let values = @queries.snapshot_variables(tx, scope.id)
-      values[name] = value
-      guard values.length() <= 500 else {
-        raise @domain.BadRequest(
-          message="Each repository supports at most 500 variables.",
+    } else {
+      guard version == 0L else {
+        raise Conflict(
+          "Variable was deleted. Reload its settings before saving.",
         )
       }
-      guard @utf8.encode(ToJson::to_json(values).stringify()).length() <= 262144 else {
-        raise @domain.BadRequest(
-          message="Repository variable values exceed the 256 KiB JSON snapshot limit.",
-        )
-      }
-      // AUTOINCREMENT revisions remain unique after deleting/recreating a name.
-      let saved = @queries.save_variable(tx, scope.id, name, value)
+    }
+    let values = @queries.snapshot_variables(tx, scope.id)
+    values[name] = value
+    guard values.length() <= 500 else {
+      raise @domain.BadRequest(
+        message="Each repository supports at most 500 variables.",
+      )
+    }
+    guard @utf8.encode(ToJson::to_json(values).stringify()).length() <= 262144 else {
+      raise @domain.BadRequest(
+        message="Repository variable values exceed the 256 KiB JSON snapshot limit.",
+      )
+    }
+    // AUTOINCREMENT revisions remain unique after deleting/recreating a name.
+    let saved = @queries.save_variable(tx, scope.id, name, value)
 
-      @audit.record_audit(tx, scope.id, actor.id, "variable_saved", name)
+    @audit.record_audit(tx, scope.id, actor.id, "variable_saved", name)
 
-      saved
-    })
+    saved
   })
 }
 
@@ -81,27 +79,25 @@ pub async fn delete_variable(
   version : Int64,
 ) -> Unit {
   let scope = require_run_author(pool, actor, repo)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard version > 0L &&
-        @queries.delete_variable(
-          tx,
-          scope.id,
-          name.to_upper(),
-          @v1.Version::new(version),
-        ) ==
-        1 else {
-        raise Conflict(
-          "Variable changed or was deleted. Reload its settings before deleting.",
-        )
-      }
-      @audit.record_audit(
+  pool.with_transaction(tx => {
+    guard version > 0L &&
+      @queries.delete_variable(
         tx,
         scope.id,
-        actor.id,
-        "variable_deleted",
         name.to_upper(),
+        @v1.Version::new(version),
+      ) ==
+      1 else {
+      raise Conflict(
+        "Variable changed or was deleted. Reload its settings before deleting.",
       )
-    })
+    }
+    @audit.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "variable_deleted",
+      name.to_upper(),
+    )
   })
 }

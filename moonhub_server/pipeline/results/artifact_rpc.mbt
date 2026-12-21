@@ -124,153 +124,149 @@ pub async fn Service::artifact_rpc(
   guard token.length() <= 4096 && payload is Object(fields) else {
     raise @domain.BadRequest(message="invalid artifact RPC")
   }
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let now = (self.clock)()
-      let access = require_artifact_access(tx.reader(), token, now)
-      let scope : ArtifactScope = decode_rpc(payload)
-      guard scope.workflow_run_backend_id == access.run_id.to_string() else {
-        raise @domain.Forbidden(message="artifact run scope mismatch")
+  self.pool.with_transaction(tx => {
+    let now = (self.clock)()
+    let access = require_artifact_access(tx.reader(), token, now)
+    let scope : ArtifactScope = decode_rpc(payload)
+    guard scope.workflow_run_backend_id == access.run_id.to_string() else {
+      raise @domain.Forbidden(message="artifact run scope mismatch")
+    }
+    let requested_job = scope.workflow_job_run_backend_id
+    // Read/delete requests made after listing refer to the artifact's producer.
+    // Scope remains the current runtime's run; producer IDs do not grant access.
+    if ["CreateArtifact", "FinalizeArtifact", "ListArtifacts"].contains(
+        operation,
+      ) {
+      guard requested_job == access.attempt_id.to_string() else {
+        raise @domain.Forbidden(message="artifact job scope mismatch")
       }
-      let requested_job = scope.workflow_job_run_backend_id
-      // Read/delete requests made after listing refer to the artifact's producer.
-      // Scope remains the current runtime's run; producer IDs do not grant access.
-      if ["CreateArtifact", "FinalizeArtifact", "ListArtifacts"].contains(
-          operation,
-        ) {
-        guard requested_job == access.attempt_id.to_string() else {
-          raise @domain.Forbidden(message="artifact job scope mismatch")
+    }
+    match operation {
+      "CreateArtifact" => {
+        let request : CreateArtifact = decode_rpc(payload)
+        let name = artifact_name(request.name)
+        guard request.version == 4 else {
+          raise @domain.BadRequest(
+            message="only artifact protocol version 4 is supported",
+          )
         }
-      }
-      match operation {
-        "CreateArtifact" => {
-          let request : CreateArtifact = decode_rpc(payload)
-          let name = artifact_name(request.name)
-          guard request.version == 4 else {
-            raise @domain.BadRequest(
-              message="only artifact protocol version 4 is supported",
-            )
-          }
-          guard fields.get("expires_at") != Some(Json::null()) else {
-            raise @domain.BadRequest(message="invalid artifact expiry")
-          }
-          let expires = match request.expires_at {
-            None => now + 604800000L
-            Some(text) => {
-              guard text.length() <= 40 else {
-                raise @domain.BadRequest(message="invalid artifact expiry")
-              }
-              let value : Int64? = @queries.parse_expiry(tx, text)
-              guard value is Some(value) &&
-                value > now &&
-                value <= now + 7776000000L else {
-                raise @domain.BadRequest(
-                  message="retention must be within 90 days",
-                )
-              }
-              value
+        guard fields.get("expires_at") != Some(Json::null()) else {
+          raise @domain.BadRequest(message="invalid artifact expiry")
+        }
+        let expires = match request.expires_at {
+          None => now + 604800000L
+          Some(text) => {
+            guard text.length() <= 40 else {
+              raise @domain.BadRequest(message="invalid artifact expiry")
             }
+            let value : Int64? = @queries.parse_expiry(tx, text)
+            guard value is Some(value) &&
+              value > now &&
+              value <= now + 7776000000L else {
+              raise @domain.BadRequest(
+                message="retention must be within 90 days",
+              )
+            }
+            value
           }
-          @queries.expire_run_artifacts(tx, access.run_id, now)
-          guard !@queries.artifact_exists(tx, access.run_id, name) else {
-            raise @runtime.Conflict(
-              "artifact name already exists; use overwrite",
+        }
+        @queries.expire_run_artifacts(tx, access.run_id, now)
+        guard !@queries.artifact_exists(tx, access.run_id, name) else {
+          raise @runtime.Conflict("artifact name already exists; use overwrite")
+        }
+        let count : Int64 = @queries.artifact_count(tx, access.run_id)
+        guard count < 500L else {
+          raise @domain.BadRequest(message="artifact count quota exceeded")
+        }
+        let id : Int64 = @queries.insert_artifact(
+          tx,
+          access.repository_id,
+          access.run_id,
+          access.attempt_id,
+          name,
+          @identity.random_hex(32),
+          now,
+          expires,
+        )
+        self.capture_storage_location(tx, id, false)
+        ToJson::to_json(UploadResponse::{
+          ok: true,
+          signed_upload_url: artifact_capability(tx, access, id, "write", now),
+        })
+      }
+      "ListArtifacts" => {
+        let rows = @queries.list_ready(tx, access.run_id, now)
+        guard fields.get("name_filter") != Some(Json::null()) &&
+          fields.get("id_filter") != Some(Json::null()) else {
+          raise @domain.BadRequest(message="invalid artifact filter")
+        }
+        let filters : ListArtifacts = decode_rpc(payload)
+        let name = filters.name_filter
+        let id = filters.id_filter
+        ToJson::to_json(ArtifactList::{
+          artifacts: rows
+          .filter(row => {
+            (name is None || name == Some(row.name)) &&
+            (id is None || id == Some(row.id.to_string()))
+          })
+          .map(row => artifact_wire_row(row, access.run_id)),
+        })
+      }
+      "FinalizeArtifact" => {
+        let request : FinalizeArtifact = decode_rpc(payload)
+        let name = artifact_name(request.name)
+        let size = request.size
+        let hash = request.hash
+        let row = @queries.find_upload(
+          tx,
+          access.run_id,
+          access.attempt_id,
+          name,
+          now,
+        )
+        guard row is Some(row) &&
+          size == row.size.to_string() &&
+          hash == row.digest else {
+          raise @domain.BadRequest(
+            message="artifact upload is incomplete or digest/size mismatch",
+          )
+        }
+        let id : Int64 = row.id
+        @queries.finalize_upload(tx, id)
+        ToJson::to_json(ArtifactResult::{
+          ok: true,
+          artifact_id: id.to_string(),
+        })
+      }
+      "GetSignedArtifactURL" | "DeleteArtifact" => {
+        let request : NamedArtifact = decode_rpc(payload)
+        let name = artifact_name(request.name)
+        let attempt = @ids.AttemptId::parse(requested_job) catch {
+          _ => raise @domain.NotFound(message="artifact not found")
+        }
+        guard @queries.find_producer(tx, access.run_id, attempt, name, now)
+          is Some(row) else {
+          raise @domain.NotFound(message="artifact not found")
+        }
+        let id : Int64 = row.id
+        if operation == "DeleteArtifact" {
+          guard row.run_id == access.run_id else {
+            raise @domain.Forbidden(
+              message="cannot delete an artifact from a reused job",
             )
           }
-          let count : Int64 = @queries.artifact_count(tx, access.run_id)
-          guard count < 500L else {
-            raise @domain.BadRequest(message="artifact count quota exceeded")
-          }
-          let id : Int64 = @queries.insert_artifact(
-            tx,
-            access.repository_id,
-            access.run_id,
-            access.attempt_id,
-            name,
-            @identity.random_hex(32),
-            now,
-            expires,
-          )
-          self.capture_storage_location(tx, id, false)
-          ToJson::to_json(UploadResponse::{
-            ok: true,
-            signed_upload_url: artifact_capability(tx, access, id, "write", now),
-          })
-        }
-        "ListArtifacts" => {
-          let rows = @queries.list_ready(tx, access.run_id, now)
-          guard fields.get("name_filter") != Some(Json::null()) &&
-            fields.get("id_filter") != Some(Json::null()) else {
-            raise @domain.BadRequest(message="invalid artifact filter")
-          }
-          let filters : ListArtifacts = decode_rpc(payload)
-          let name = filters.name_filter
-          let id = filters.id_filter
-          ToJson::to_json(ArtifactList::{
-            artifacts: rows
-            .filter(row => {
-              (name is None || name == Some(row.name)) &&
-              (id is None || id == Some(row.id.to_string()))
-            })
-            .map(row => artifact_wire_row(row, access.run_id)),
-          })
-        }
-        "FinalizeArtifact" => {
-          let request : FinalizeArtifact = decode_rpc(payload)
-          let name = artifact_name(request.name)
-          let size = request.size
-          let hash = request.hash
-          let row = @queries.find_upload(
-            tx,
-            access.run_id,
-            access.attempt_id,
-            name,
-            now,
-          )
-          guard row is Some(row) &&
-            size == row.size.to_string() &&
-            hash == row.digest else {
-            raise @domain.BadRequest(
-              message="artifact upload is incomplete or digest/size mismatch",
-            )
-          }
-          let id : Int64 = row.id
-          @queries.finalize_upload(tx, id)
+          @queries.delete_artifact(tx, id)
           ToJson::to_json(ArtifactResult::{
             ok: true,
             artifact_id: id.to_string(),
           })
+        } else {
+          ToJson::to_json(ArtifactDownload::{
+            signed_url: artifact_capability(tx, access, id, "read", now),
+          })
         }
-        "GetSignedArtifactURL" | "DeleteArtifact" => {
-          let request : NamedArtifact = decode_rpc(payload)
-          let name = artifact_name(request.name)
-          let attempt = @ids.AttemptId::parse(requested_job) catch {
-            _ => raise @domain.NotFound(message="artifact not found")
-          }
-          guard @queries.find_producer(tx, access.run_id, attempt, name, now)
-            is Some(row) else {
-            raise @domain.NotFound(message="artifact not found")
-          }
-          let id : Int64 = row.id
-          if operation == "DeleteArtifact" {
-            guard row.run_id == access.run_id else {
-              raise @domain.Forbidden(
-                message="cannot delete an artifact from a reused job",
-              )
-            }
-            @queries.delete_artifact(tx, id)
-            ToJson::to_json(ArtifactResult::{
-              ok: true,
-              artifact_id: id.to_string(),
-            })
-          } else {
-            ToJson::to_json(ArtifactDownload::{
-              signed_url: artifact_capability(tx, access, id, "read", now),
-            })
-          }
-        }
-        _ => raise @domain.NotFound(message="unknown artifact operation")
       }
-    })
+      _ => raise @domain.NotFound(message="unknown artifact operation")
+    }
   })
 }

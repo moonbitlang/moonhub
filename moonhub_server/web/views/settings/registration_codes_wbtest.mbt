@@ -88,9 +88,7 @@ async test "registration-code history supports search, status filtering and boun
     assert_eq(first.total, 30L)
     assert_eq(first.codes.length(), 25)
     let oldest = @identity.list_registration_codes(pool, actor, page=2L).codes[4]
-    pool.with_client(client => {
-      ignore(@db_test.redeem_code_as_bob(client, oldest.id))
-    })
+    ignore(@db_test.redeem_code_as_bob(pool, oldest.id))
     let (filtered, body) = @web_testkit.http_get_path_with_cookie(
       port,
       path + "?q=design%20%26%20qa&status=available",

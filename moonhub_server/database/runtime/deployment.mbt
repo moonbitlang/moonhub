@@ -41,8 +41,8 @@ pub async fn historical_deployment_snapshot(
 ) -> EncodedDeploymentSnapshot? {
   tx
   .query_opt(
-    "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=?",
-    params=[source],
+    "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=$1",
+    params=[source.0],
   )
   .map(row => EncodedDeploymentSnapshot::{ data: row.get_name("data_json"), })
 }
@@ -55,15 +55,15 @@ pub async fn deployment_environments(
   let environments = []
   for
     row in tx.query_all(
-      "SELECT id,name FROM repository_deployment_environment WHERE repository_id=? ORDER BY id",
-      params=[repository_id],
+      "SELECT id,name FROM repository_deployment_environment WHERE repository_id=$1 ORDER BY id",
+      params=[repository_id.0],
     ) {
     let id : Int64 = row.get_name("id")
     let name : String = row.get_name("name")
     let variables : Map[String, String] = Map([])
     for
       value in tx.query_all(
-        "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
+        "SELECT name,value FROM deployment_environment_variable WHERE environment_id=$1",
         params=[id],
       ) {
       variables[value.get_name("name")] = value.get_name("value")
@@ -81,8 +81,8 @@ pub async fn insert_deployment_snapshot(
 ) -> Unit {
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_run_deployment_snapshot(run_id,data_json) VALUES(?,?)",
-      params=[run_id, snapshot.data],
+      "INSERT INTO pipeline_run_deployment_snapshot(run_id,data_json) VALUES($1,$2)",
+      params=[run_id.0, snapshot.data],
     ),
   )
 }
@@ -93,10 +93,10 @@ pub async fn job_environment_id(
   job_id : JobId,
 ) -> @v1.ResourceId? {
   tx
-  .query_opt("SELECT * FROM pipeline_job_deployment WHERE job_id=?", params=[
-    job_id,
+  .query_opt("SELECT * FROM pipeline_job_deployment WHERE job_id=$1", params=[
+    job_id.0,
   ])
-  .map(row => row.get_name("environment_id"))
+  .map(row => @ids.Id::new(row.get_name("environment_id")))
 }
 
 ///|
@@ -105,8 +105,8 @@ pub async fn deployment_snapshot(
   run_id : RunId,
 ) -> Map[String, DeploymentSnapshot] {
   let row = tx.query_one(
-    "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=?",
-    params=[run_id],
+    "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=$1",
+    params=[run_id.0],
   )
   @json.from_json(@json.parse((row.get_name("data_json") : String)))
 }
@@ -121,10 +121,10 @@ pub async fn insert_deployment(
   variables : Map[String, String],
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_job_deployment(job_id,environment_id,name,url,policy_version,state,variables_json) VALUES(?,?,?,?,0,'pending',?)",
+    "INSERT INTO pipeline_job_deployment(job_id,environment_id,name,url,policy_version,state,variables_json) VALUES($1,$2,$3,$4,0,'pending',$5)",
     params=[
-      job_id,
-      environment_id,
+      job_id.0,
+      environment_id.0,
       name,
       url,
       ToJson::to_json(variables).stringify(),
@@ -146,11 +146,11 @@ pub async fn deployment_policy(
 ) -> DeploymentPolicy? {
   tx
   .query_opt(
-    "SELECT version,reviewers_json FROM repository_deployment_environment WHERE id=? AND repository_id=?",
-    params=[environment_id, repository_id],
+    "SELECT version,reviewers_json FROM repository_deployment_environment WHERE id=$1 AND repository_id=$2",
+    params=[environment_id.0, repository_id.0],
   )
   .map(row => {
-    version: row.get_name("version"),
+    version: @ids.Version::new(row.get_name("version")),
     reviewers: decode_reviewers((row.get_name("reviewers_json") : String)),
   })
 }
@@ -163,8 +163,8 @@ pub async fn apply_policy(
   job_id : JobId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_job_deployment SET policy_version=?,state=? WHERE job_id=? AND policy_version<>?",
-    params=[version, state.to_string(), job_id, version],
+    "UPDATE pipeline_job_deployment SET policy_version=$1,state=$2 WHERE job_id=$3 AND policy_version<>$4",
+    params=[version.0, state.to_string(), job_id.0, version.0],
   )
 }
 
@@ -174,8 +174,8 @@ pub async fn deployment_state(
   job_id : JobId,
 ) -> @v1.DeploymentState {
   let row = tx.query_one(
-    "SELECT state FROM pipeline_job_deployment WHERE job_id=?",
-    params=[job_id],
+    "SELECT state FROM pipeline_job_deployment WHERE job_id=$1",
+    params=[job_id.0],
   )
   @v1.DeploymentState::parse(row.get_name("state"))
 }
@@ -186,8 +186,8 @@ pub async fn deployment_admitted(
   job_id : JobId,
 ) -> Bool {
   tx.query_opt(
-    "SELECT job_id FROM pipeline_deployment_admission WHERE job_id=?",
-    params=[job_id],
+    "SELECT job_id FROM pipeline_deployment_admission WHERE job_id=$1",
+    params=[job_id.0],
   )
   is Some(_)
 }
@@ -198,8 +198,8 @@ pub async fn reset_deployment(
   job_id : JobId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_job_deployment SET state='pending' WHERE job_id=? AND state='approved'",
-    params=[job_id],
+    "UPDATE pipeline_job_deployment SET state='pending' WHERE job_id=$1 AND state='approved'",
+    params=[job_id.0],
   )
 }
 
@@ -210,8 +210,8 @@ pub async fn deployment_variables(
 ) -> Map[String, String]? {
   tx
   .query_opt(
-    "SELECT variables_json FROM pipeline_job_deployment WHERE job_id=?",
-    params=[job_id],
+    "SELECT variables_json FROM pipeline_job_deployment WHERE job_id=$1",
+    params=[job_id.0],
   )
   .map(row => {
     @json.from_json(@json.parse((row.get_name("variables_json") : String)))
@@ -236,28 +236,31 @@ pub struct DeploymentGate {
 
 ///|
 pub async fn deployment_gates(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   actor_id : @domain.UserId,
   run_id : RunId,
 ) -> Array[DeploymentGate] {
   client
   .query_all(
-    "SELECT d.*,j.id AS current_job_id,j.job_key,e.reviewers_json,e.version AS current_version,j.status AS job_status,EXISTS (SELECT 1 FROM \"user\" u JOIN repository repo ON repo.id=? LEFT JOIN team_member tm ON tm.team_id=repo.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))) AS reviewer_access FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id JOIN pipeline_job_deployment d ON d.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN repository_deployment_environment e ON e.id=d.environment_id WHERE j.run_id=? ORDER BY j.ordinal",
-    params=[repository_id, actor_id, run_id],
+    "SELECT d.*,j.id AS current_job_id,j.job_key,e.reviewers_json,e.version AS current_version,j.status AS job_status,EXISTS (SELECT 1 FROM \"user\" u JOIN repository repo ON repo.id=$1 LEFT JOIN team_member tm ON tm.team_id=repo.team_id AND tm.user_id=u.id WHERE u.id=$2 AND u.status='active' AND (u.is_site_admin=TRUE OR tm.role IN ('owner','admin','member'))) AS reviewer_access FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id JOIN pipeline_job_deployment d ON d.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN repository_deployment_environment e ON e.id=d.environment_id WHERE j.run_id=$3 ORDER BY j.ordinal",
+    params=[repository_id.0, actor_id.0, run_id.0],
   )
   .map(row => {
-    job_id: row.get_name("job_id"),
-    current_job_id: row.get_name("current_job_id"),
+    job_id: @ids.Id::new(row.get_name("job_id")),
+    current_job_id: @ids.Id::new(row.get_name("current_job_id")),
     job_key: row.get_name("job_key"),
-    environment_id: row.get_name("environment_id"),
+    environment_id: @ids.Id::new(row.get_name("environment_id")),
     name: row.get_name("name"),
     url: row.get_name("url"),
-    policy_version: row.get_name("policy_version"),
+    policy_version: @ids.Version::new(row.get_name("policy_version")),
     state: @v1.DeploymentState::parse(row.get_name("state")),
     job_status: JobState::parse(row.get_name("job_status")),
     reviewer_access: row.get_name("reviewer_access"),
-    current_version: row.get_name("current_version"),
+    current_version: match (row.get_name("current_version") : Int64?) {
+      Some(n) => Some(@ids.Version::new(n))
+      None => None
+    },
     reviewers: decode_reviewers(
       (row.get_name("reviewers_json") : String?).unwrap_or("[]"),
     ),
@@ -266,18 +269,23 @@ pub async fn deployment_gates(
 
 ///|
 pub async fn deployment_reviews(
-  client : @database.DbClient,
+  client : @database.Database,
   job_id : JobId,
 ) -> Array[@v1.DeploymentReview] {
   client
   .query_all(
-    "SELECT actor_id,decision,policy_version,created_at FROM pipeline_deployment_review WHERE job_id=? ORDER BY id",
-    params=[job_id],
+    "SELECT actor_id,decision,policy_version,created_at FROM pipeline_deployment_review WHERE job_id=$1 ORDER BY id",
+    params=[job_id.0],
   )
   .map(row => {
-    actor_id: Nullable(row.get_name("actor_id")),
+    actor_id: Nullable(
+      match (row.get_name("actor_id") : Int64?) {
+        Some(n) => Some(@ids.Id::new(n))
+        None => None
+      },
+    ),
     decision: @v1.ReviewOutcome::parse(row.get_name("decision")),
-    policy_version: row.get_name("policy_version"),
+    policy_version: @ids.Version::new(row.get_name("policy_version")),
     created_at: row.get_name("created_at"),
   })
 }
@@ -301,13 +309,13 @@ pub async fn deployment_for_review(
 ) -> PendingReview? {
   tx
   .query_opt(
-    "SELECT d.*,e.reviewers_json,e.version AS current_version,j.status FROM pipeline_job_deployment d JOIN pipeline_job j ON j.id=d.job_id JOIN repository_deployment_environment e ON e.id=d.environment_id WHERE d.job_id=? AND j.run_id=? AND e.repository_id=?",
-    params=[job_id, run_id, repository_id],
+    "SELECT d.*,e.reviewers_json,e.version AS current_version,j.status FROM pipeline_job_deployment d JOIN pipeline_job j ON j.id=d.job_id JOIN repository_deployment_environment e ON e.id=d.environment_id WHERE d.job_id=$1 AND j.run_id=$2 AND e.repository_id=$3",
+    params=[job_id.0, run_id.0, repository_id.0],
   )
   .map(row => {
-    environment_id: row.get_name("environment_id"),
-    policy_version: row.get_name("policy_version"),
-    current_version: row.get_name("current_version"),
+    environment_id: @ids.Id::new(row.get_name("environment_id")),
+    policy_version: @ids.Version::new(row.get_name("policy_version")),
+    current_version: @ids.Version::new(row.get_name("current_version")),
     reviewers: decode_reviewers((row.get_name("reviewers_json") : String)),
     state: @v1.DeploymentState::parse(row.get_name("state")),
     status: JobState::parse(row.get_name("status")),
@@ -321,8 +329,8 @@ pub async fn reviewer_access(
   actor_id : @domain.UserId,
 ) -> Bool {
   tx.query_opt(
-    "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
-    params=[repository_id, actor_id],
+    "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=$1 LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=$2 AND u.status='active' AND (u.is_site_admin=TRUE OR tm.role IN ('owner','admin','member'))",
+    params=[repository_id.0, actor_id.0],
   )
   is Some(_)
 }
@@ -336,8 +344,8 @@ pub async fn review_exists(
   decision : @v1.DeploymentDecision,
 ) -> Bool {
   tx.query_opt(
-    "SELECT id FROM pipeline_deployment_review WHERE job_id=? AND policy_version=? AND actor_id=? AND decision=? LIMIT 1",
-    params=[job_id, policy_version, actor_id, decision.to_string()],
+    "SELECT id FROM pipeline_deployment_review WHERE job_id=$1 AND policy_version=$2 AND actor_id=$3 AND decision=$4 LIMIT 1",
+    params=[job_id.0, policy_version.0, actor_id.0, decision.to_string()],
   )
   is Some(_)
 }
@@ -352,12 +360,12 @@ pub async fn record_review(
   decision : @v1.DeploymentDecision,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_deployment_review(job_id,environment_id,policy_version,actor_id,decision) VALUES(?,?,?,?,?)",
+    "INSERT INTO pipeline_deployment_review(job_id,environment_id,policy_version,actor_id,decision) VALUES($1,$2,$3,$4,$5)",
     params=[
-      job_id,
-      environment_id,
-      policy_version,
-      actor_id,
+      job_id.0,
+      environment_id.0,
+      policy_version.0,
+      actor_id.0,
       decision.to_string(),
     ],
   )
@@ -369,9 +377,9 @@ pub async fn apply_decision(
   decision : @v1.DeploymentDecision,
   job_id : JobId,
 ) -> Int32 {
-  tx.execute("UPDATE pipeline_job_deployment SET state=? WHERE job_id=?", params=[
+  tx.execute("UPDATE pipeline_job_deployment SET state=$1 WHERE job_id=$2", params=[
     decision.to_string(),
-    job_id,
+    job_id.0,
   ])
 }
 

@@ -166,10 +166,8 @@ async test "secret API binds scope before reading a delayed JSON body" {
           assert_true(body.contains("repository has changed"))
           assert_true(@runtime.list_secrets(pool, actor, repo).is_empty())
         }
-        pool.with_client(client => {
-          assert_true(@db_test.repository_secret_count(client) == 0)
-          assert_true(@db_test.secret_audit_count(client) == 0)
-        })
+        assert_true(@db_test.repository_secret_count(pool) == 0)
+        assert_true(@db_test.secret_audit_count(pool) == 0)
       },
       body_read_started=started,
     )

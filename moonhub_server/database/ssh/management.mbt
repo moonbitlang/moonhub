@@ -10,7 +10,7 @@ pub struct ManagedKey {
 
 ///|
 pub async fn list_managed_keys(
-  client : @database.DbClient,
+  client : @database.Database,
   user : String,
 ) -> Array[ManagedKey] {
   client
@@ -19,7 +19,7 @@ pub async fn list_managed_keys(
       #|SELECT ssh_key.id, "user".name_key, ssh_key.title, ssh_key.fingerprint,
       #|  ssh_key.last_used_at, ssh_key.revoked_at
       #|FROM ssh_key JOIN "user" ON "user".id = ssh_key.user_id
-      #|WHERE ? = '' OR "user".name_key = ? ORDER BY ssh_key.id
+      #|WHERE $1 = '' OR "user".name_key = $2 ORDER BY ssh_key.id
     ),
     params=[user, user],
   )
@@ -34,9 +34,9 @@ pub async fn list_managed_keys(
 }
 
 ///|
-pub async fn admin_revoke_key(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn admin_revoke_key(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE ssh_key SET revoked_at = datetime('now') WHERE id = ? AND revoked_at IS NULL",
+    "UPDATE ssh_key SET revoked_at = datetime('now') WHERE id = $1 AND revoked_at IS NULL",
     params=[id],
   )
 }

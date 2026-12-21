@@ -109,12 +109,10 @@ async test "site administrator grants require the correct session and an active 
     let csrf = @web_testkit.extract_attr(
       result, "name=\"csrf_token\"", "value=\"",
     )
-    let other_session = pool.with_client(client => {
-      client.with_transaction(tx => {
-        @web_context.session_cookie(
-          @identity.create_session_token(tx, @domain.UserId::new(3L)),
-        )
-      })
+    let other_session = pool.with_transaction(tx => {
+      @web_context.session_cookie(
+        @identity.create_session_token(tx, @domain.UserId::new(3L)),
+      )
     })
     for
       (token, cookie) in [
@@ -131,10 +129,7 @@ async test "site administrator grants require the correct session and an active 
       assert_eq(rejected.code, 403)
     }
     assert_true(!@identity.active_user_by_name(pool, "bob").is_site_admin)
-
-    pool.with_client(client => {
-      @db_test.set_user_status(client, @db_test.bob_id, "disabled")
-    })
+    @db_test.set_user_status(pool, @db_test.bob_id, "disabled")
     let (inactive, _) = @web_testkit.http_post_path_with_cookie(
       port,
       promotion,

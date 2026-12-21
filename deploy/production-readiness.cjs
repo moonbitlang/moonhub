@@ -11,7 +11,7 @@ async function main() {
     await db.exec('BEGIN');
     const active = (await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE status <> 'completed'").get()).count;
     if (active) throw new Error(`${active} active attempts prevent production switch`);
-    const provider = providerName && await db.prepare('SELECT * FROM pipeline_provider WHERE name=?').get(providerName);
+    const provider = providerName && await db.prepare('SELECT * FROM pipeline_provider WHERE name=$1').get(providerName);
     if (provider && (provider.repository_scope !== 'all' || provider.revoked)) throw new Error('Production provider needs active all-repository authorization');
     if (allowIdle && providerName) {
       if (!provider || provider.mode !== 'asg' || !provider.paused) throw new Error('Production ASG provider must be paused before keeping idle workers');
@@ -19,7 +19,7 @@ async function main() {
     }
     // Every provider can claim tasks against this Web process, including a
     // Docker provider running alongside the production ASG controller.
-    const unpaused = (await db.prepare('SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=0 AND paused=0').get()).count;
+    const unpaused = (await db.prepare(`SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked='0' AND paused='0'`).get()).count;
     if (unpaused) throw new Error(`${unpaused} providers still accepting tasks`);
     const workers = await db.prepare("SELECT w.state, w.provider_id, p.paused, p.revoked, p.config_revision, p.applied_revision FROM pipeline_worker w LEFT JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.state NOT IN ('drained','failed')").all();
     const unsafe = workers.filter(worker => {

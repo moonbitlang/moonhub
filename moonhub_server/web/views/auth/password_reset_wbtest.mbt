@@ -1,9 +1,9 @@
 ///|
 async test "anonymous password recovery works end to end without authenticating the reset session" {
   @web_testkit.with_ssh_settings_app((port, pool, alice_cookie, bob_cookie, _) => {
-    pool.with_client(client => {
-      let _ = @db_test.set_alice_email(client)
-    })
+    {
+      let _ = @db_test.set_alice_email(pool)
+    }
     let (_, login_page) = @web_testkit.http_get_path(port, "/-/login")
     assert_true(login_page.contains("href=\"/-/forgot-password\""))
     let (page, body) = @web_testkit.http_get_path(port, "/-/forgot-password")
@@ -25,11 +25,11 @@ async test "anonymous password recovery works end to end without authenticating 
     assert_eq(requested.code, 200)
     assert_true(body.contains("If an active account matches that email"))
     assert_true(body.contains("value=\"alice@example.com\""))
-    let code = pool.with_client(client => {
-      let body : String = @db_test.message_body(client)
+    let code = {
+      let body : String = @db_test.message_body(pool)
       let start = body.find("Reset code: ").unwrap() + "Reset code: ".length()
       body[start:start + 32].to_owned()
-    })
+    }
     assert_true(!body.contains(code))
     let (private_page, _) = @web_testkit.http_get_path_with_cookie(
       port, "/-/settings/profile", cookie,
@@ -80,14 +80,14 @@ async test "anonymous password recovery works end to end without authenticating 
 ///|
 async test "recovery pages remain public for invitation sessions and reject unprotected posts" {
   @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
-    let invitation_cookie = pool.with_client(client => {
-      let _ = @db_test.seed_reset_invitation(client)
-      client.with_transaction(tx => {
+    let invitation_cookie = {
+      let _ = @db_test.seed_reset_invitation(pool)
+      pool.with_transaction(tx => {
         @web_context.session_cookie(
           @identity.create_invitation_session_token(tx, 44L),
         )
       })
-    })
+    }
     for path in ["/-/forgot-password", "/-/reset-password"] {
       let (response, _) = @web_testkit.http_get_path_with_cookie(
         port, path, invitation_cookie,
@@ -127,16 +127,16 @@ async test "recovery pages remain public for invitation sessions and reject unpr
       client.skip_response_body()
       assert_eq(response.code, 403)
     }
-    pool.with_client(client => assert_true(@db_test.reset_count(client) == 0))
+    assert_true(@db_test.reset_count(pool) == 0)
   })
 }
 
 ///|
 async test "recovery responses do not disclose account existence and invalid forms preserve safe input" {
   @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
-    pool.with_client(client => {
-      let _ = @db_test.set_alice_email(client)
-    })
+    {
+      let _ = @db_test.set_alice_email(pool)
+    }
     let (response, body) = @web_testkit.http_get_path(
       port, "/-/forgot-password",
     )
@@ -189,12 +189,10 @@ async test "recovery responses do not disclose account existence and invalid for
       assert_eq(response.code, 400)
       assert_true(body.contains("New password must be"))
     }
-    pool.with_client(client => {
-      assert_eq(@db_test.reset_count(client), 1)
-      assert_eq(
-        (@db_test.alice_password_hash(client).password_hash : String),
-        "test",
-      )
-    })
+    assert_eq(@db_test.reset_count(pool), 1)
+    assert_eq(
+      (@db_test.alice_password_hash(pool).password_hash : String),
+      "test",
+    )
   })
 }

@@ -14,18 +14,18 @@ async test "anonymous repository reads require public ready registration" {
     assert_true(
       !can_read_repository(pool, None, { owner: "alice", name: "missing", }),
     )
-    pool.with_client(client => {
-      let _ = @db_test.hide_public_repository(client)
-    })
+    {
+      let _ = @db_test.hide_public_repository(pool)
+    }
     assert_true(!can_read_repository(pool, None, public_repo))
-    pool.with_client(client => {
-      let _ = @db_test.make_public_repo_private(client)
-    })
+    {
+      let _ = @db_test.make_public_repo_private(pool)
+    }
     assert_true(!can_read_repository(pool, None, public_repo))
-    pool.with_client(client => {
-      let _ = @db_test.restore_public_visibility(client)
-      @db_test.set_user_status(client, @db_test.bob_id, "disabled")
-    })
+    {
+      let _ = @db_test.restore_public_visibility(pool)
+      @db_test.set_user_status(pool, @db_test.bob_id, "disabled")
+    }
     assert_true(!can_read_repository(pool, Some(bob), public_repo))
   })
 }

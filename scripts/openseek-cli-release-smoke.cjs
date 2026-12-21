@@ -174,7 +174,7 @@ async function main(source, image) {
       ], { input: token + '\n', encoding: 'utf8', timeout: 31 * 60000, maxBuffer: 4 * 1024 * 1024 });
       if (result.error) throw result.error;
       if (result.status !== 0) {
-        const logs = db.prepare('SELECT content FROM pipeline_log_chunk WHERE attempt_id = ? ORDER BY sequence')
+        const logs = db.prepare('SELECT content FROM pipeline_log_chunk WHERE attempt_id = $1 ORDER BY sequence')
           .all(assignment.attempt_id).map(row => row.content).join('');
         throw new Error(result.stdout + result.stderr + logs.slice(-24000));
       }
@@ -185,7 +185,7 @@ async function main(source, image) {
       const completed = await (await request(api + '/runs/' + run.number, { token: execute })).json();
       assert.equal(completed.run.conclusion, 'success');
 
-      const artifact = db.prepare("SELECT id, name, state FROM pipeline_artifact WHERE attempt_id = ? AND kind = 'artifact'")
+      const artifact = db.prepare("SELECT id, name, state FROM pipeline_artifact WHERE attempt_id = $1 AND kind = 'artifact'")
         .get(assignment.attempt_id);
       assert.ok(artifact, 'missing CLI build artifact');
       assert.equal(artifact.name, 'cli-' + platform);

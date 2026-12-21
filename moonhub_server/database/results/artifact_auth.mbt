@@ -6,14 +6,14 @@ pub async fn remaining_grants(
 ) -> Int32 {
   ignore(
     tx.execute(
-      "DELETE FROM pipeline_artifact_runtime WHERE attempt_id=? AND expires_ms<=?",
-      params=[id, now],
+      "DELETE FROM pipeline_artifact_runtime WHERE attempt_id=$1 AND expires_ms<=$2",
+      params=[id.0, now],
     ),
   )
   tx
   .query_all(
-    "SELECT token_hash FROM pipeline_artifact_runtime WHERE attempt_id=?",
-    params=[id],
+    "SELECT token_hash FROM pipeline_artifact_runtime WHERE attempt_id=$1",
+    params=[id.0],
   )
   .length()
 }
@@ -29,8 +29,8 @@ pub async fn grant_runtime(
 ) -> Unit {
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_artifact_runtime(token_hash,attempt_id,execution_id,origin,expires_ms) VALUES(?,?,?,?,?)",
-      params=[hash, id, execution, origin, expires],
+      "INSERT INTO pipeline_artifact_runtime(token_hash,attempt_id,execution_id,origin,expires_ms) VALUES($1,$2,$3,$4,$5)",
+      params=[hash, id.0, execution, origin, expires],
     ),
   )
 }
@@ -42,14 +42,15 @@ pub async fn active_capability_count(
   now : Int64,
 ) -> Int64 {
   ignore(
-    tx.execute("DELETE FROM pipeline_artifact_capability WHERE expires_ms<=?", params=[
-      now,
-    ]),
+    tx.execute(
+      "DELETE FROM pipeline_artifact_capability WHERE expires_ms<=$1",
+      params=[now],
+    ),
   )
   tx
   .query_one(
-    "SELECT COUNT(*) AS count FROM pipeline_artifact_capability c JOIN pipeline_artifact_runtime r ON r.token_hash=c.runtime_hash WHERE r.attempt_id=?",
-    params=[attempt],
+    "SELECT COUNT(*) AS count FROM pipeline_artifact_capability c JOIN pipeline_artifact_runtime r ON r.token_hash=c.runtime_hash WHERE r.attempt_id=$1",
+    params=[attempt.0],
   )
   .get_name("count")
 }
@@ -65,7 +66,7 @@ pub async fn grant_capability(
 ) -> Unit {
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_artifact_capability(token_hash,runtime_hash,artifact_id,operation,expires_ms) VALUES(?,?,?,?,?)",
+      "INSERT INTO pipeline_artifact_capability(token_hash,runtime_hash,artifact_id,operation,expires_ms) VALUES($1,$2,$3,$4,$5)",
       params=[hash, runtime_hash, artifact_id, operation, now + 600000L],
     ),
   )

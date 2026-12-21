@@ -8,7 +8,7 @@ pub async fn list_deployment_environments(
   repo : @domain.RepoId,
 ) -> Array[DeploymentEnvironment] {
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(client => @queries.environments(client, scope.id))
+  @queries.environments(pool, scope.id)
 }
 
 ///|
@@ -42,50 +42,48 @@ pub async fn Coordinator::save_deployment_environment(
       message="Use an environment name containing letters, numbers, dots, underscores or hyphens, and at most 16 reviewers.",
     )
   }
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      for reviewer in reviewers {
-        guard @queries.valid_reviewer(tx, scope.id, reviewer) else {
-          raise @domain.BadRequest(
-            message="Reviewers must be active repository members.",
-          )
-        }
-      }
-      let previous = @queries.environment_version(tx, scope.id, name)
-
-      if previous is Some(row) {
-        let id : Int64 = row.id
-        guard (row.version : Int64) == version &&
-          expected_environment_id.unwrap_or(id) == id else {
-          raise Conflict("Environment changed; reload before saving.")
-        }
-        ignore(@queries.update_reviewers(tx, reviewers, id))
-        ignore(@queries.cancel_environment_attempts(tx, (self.clock)(), id))
-        ignore(@queries.release_environment_slots(tx, id))
-        ignore(@queries.reset_environment_jobs(tx, id))
-      } else {
-        guard version == 0L && expected_environment_id is None else {
-          raise Conflict("Environment was deleted; reload before saving.")
-        }
-        guard (@queries.environment_count(tx, scope.id) : Int64) < 64L else {
-          raise @domain.BadRequest(
-            message="A repository supports at most 64 deployment environments.",
-          )
-        }
-        ignore(
-          @queries.insert_environment(tx, scope.id, name.to_lower(), reviewers),
+  self.pool.with_transaction(tx => {
+    for reviewer in reviewers {
+      guard @queries.valid_reviewer(tx, scope.id, reviewer) else {
+        raise @domain.BadRequest(
+          message="Reviewers must be active repository members.",
         )
       }
-      @audit.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "deployment_environment_saved",
-        name,
-      )
+    }
+    let previous = @queries.environment_version(tx, scope.id, name)
 
-      advance_all_runs(tx, (self.clock)())
-    })
+    if previous is Some(row) {
+      let id : Int64 = row.id
+      guard (row.version : Int64) == version &&
+        expected_environment_id.unwrap_or(id) == id else {
+        raise Conflict("Environment changed; reload before saving.")
+      }
+      ignore(@queries.update_reviewers(tx, reviewers, id))
+      ignore(@queries.cancel_environment_attempts(tx, (self.clock)(), id))
+      ignore(@queries.release_environment_slots(tx, id))
+      ignore(@queries.reset_environment_jobs(tx, id))
+    } else {
+      guard version == 0L && expected_environment_id is None else {
+        raise Conflict("Environment was deleted; reload before saving.")
+      }
+      guard (@queries.environment_count(tx, scope.id) : Int64) < 64L else {
+        raise @domain.BadRequest(
+          message="A repository supports at most 64 deployment environments.",
+        )
+      }
+      ignore(
+        @queries.insert_environment(tx, scope.id, name.to_lower(), reviewers),
+      )
+    }
+    @audit.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "deployment_environment_saved",
+      name,
+    )
+
+    advance_all_runs(tx, (self.clock)())
   })
 }
 
@@ -99,30 +97,28 @@ pub async fn Coordinator::delete_deployment_environment(
   expected_environment_id? : Int64,
 ) -> Unit {
   let scope = require_run_author(self.pool, actor, repo)
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = @queries.find_environment_version(tx, scope.id, name, version)
+  self.pool.with_transaction(tx => {
+    let row = @queries.find_environment_version(tx, scope.id, name, version)
 
-      guard row is Some(row) else {
-        raise Conflict("Environment changed; reload before deleting.")
-      }
-      let id = row
-      guard expected_environment_id.unwrap_or(id) == id else {
-        raise Conflict("Environment changed; reload before deleting.")
-      }
-      ignore(@queries.cancel_environment_attempts(tx, (self.clock)(), id))
-      ignore(@queries.cancel_environment_jobs(tx, id))
-      ignore(@queries.delete_environment(tx, id))
-      @audit.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "deployment_environment_deleted",
-        name,
-      )
+    guard row is Some(row) else {
+      raise Conflict("Environment changed; reload before deleting.")
+    }
+    let id = row
+    guard expected_environment_id.unwrap_or(id) == id else {
+      raise Conflict("Environment changed; reload before deleting.")
+    }
+    ignore(@queries.cancel_environment_attempts(tx, (self.clock)(), id))
+    ignore(@queries.cancel_environment_jobs(tx, id))
+    ignore(@queries.delete_environment(tx, id))
+    @audit.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "deployment_environment_deleted",
+      name,
+    )
 
-      advance_all_runs(tx, (self.clock)())
-    })
+    advance_all_runs(tx, (self.clock)())
   })
 }
 
@@ -155,67 +151,56 @@ pub async fn save_deployment_value(
       )
     }
   }
+  pool.with_transaction(tx => {
+    let row = @queries.find_environment(tx, scope.id, environment)
 
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = @queries.find_environment(tx, scope.id, environment)
+    guard row is Some(row) else {
+      if expected_environment_id is Some(_) {
+        raise Conflict("Environment was deleted; review the current settings.")
+      }
+      raise @domain.NotFound(message="Deployment environment not found.")
+    }
+    let id = row
+    guard expected_environment_id.unwrap_or(id) == id else {
+      raise Conflict("Environment changed; review the current settings.")
+    }
+    let previous = @queries.environment_value_version(tx, id, name, secret)
 
-      guard row is Some(row) else {
-        if expected_environment_id is Some(_) {
-          raise Conflict(
-            "Environment was deleted; review the current settings.",
-          )
-        }
-        raise @domain.NotFound(message="Deployment environment not found.")
-      }
-      let id = row
-      guard expected_environment_id.unwrap_or(id) == id else {
-        raise Conflict("Environment changed; review the current settings.")
-      }
-      let previous = @queries.environment_value_version(tx, id, name, secret)
-
-      guard previous.unwrap_or(0L) == version else {
-        raise Conflict("Configuration changed; reload before saving.")
-      }
-      if value is Some(value) {
-        guard (@queries.count_other_values(tx, id, name, secret) : Int64) <
-          (if secret { 64L } else { 500L }) else {
-          raise @domain.BadRequest(
-            message="Too many environment configuration values.",
-          )
-        }
-        if !secret {
-          let values : Map[String, String] = Map([])
-          for row in @queries.environment_variables(tx, id) {
-            values[row.name] = row.value
-          }
-          values[name.to_upper()] = value
-          guard @utf8.encode(ToJson::to_json(values).stringify()).length() <=
-            262144 else {
-            raise @domain.BadRequest(
-              message="Environment variables exceed 256 KiB.",
-            )
-          }
-        }
-        ignore(
-          @queries.save_environment_value(
-            tx,
-            id,
-            name.to_upper(),
-            value,
-            secret,
-          ),
+    guard previous.unwrap_or(0L) == version else {
+      raise Conflict("Configuration changed; reload before saving.")
+    }
+    if value is Some(value) {
+      guard (@queries.count_other_values(tx, id, name, secret) : Int64) <
+        (if secret { 64L } else { 500L }) else {
+        raise @domain.BadRequest(
+          message="Too many environment configuration values.",
         )
-      } else {
-        ignore(@queries.delete_environment_value(tx, id, name, secret))
       }
-      @audit.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "deployment_value_changed",
-        environment + "/" + name,
+      if !secret {
+        let values : Map[String, String] = Map([])
+        for row in @queries.environment_variables(tx, id) {
+          values[row.name] = row.value
+        }
+        values[name.to_upper()] = value
+        guard @utf8.encode(ToJson::to_json(values).stringify()).length() <=
+          262144 else {
+          raise @domain.BadRequest(
+            message="Environment variables exceed 256 KiB.",
+          )
+        }
+      }
+      ignore(
+        @queries.save_environment_value(tx, id, name.to_upper(), value, secret),
       )
-    })
+    } else {
+      ignore(@queries.delete_environment_value(tx, id, name, secret))
+    }
+    @audit.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "deployment_value_changed",
+      environment + "/" + name,
+    )
   })
 }

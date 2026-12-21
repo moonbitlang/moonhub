@@ -13,16 +13,14 @@ pub async fn with_ssh_settings_app(
   mirror_config~ : @repository.MirrorConfig = @repository.default_mirror_config,
 ) -> Unit {
   @db_test.with_ssh_test_db(pool => {
-    let cookies = pool.with_client(client => {
-      client.with_transaction(tx => {
-        [
-          for id in [1L, 2L, 3L] => {
-            @web_context.session_cookie(
-              @identity.create_session_token(tx, @domain.UserId::new(id)),
-            )
-          }
-        ]
-      })
+    let cookies = pool.with_transaction(tx => {
+      [
+        for id in [1L, 2L, 3L] => {
+          @web_context.session_cookie(
+            @identity.create_session_token(tx, @domain.UserId::new(id)),
+          )
+        }
+      ]
     })
     let custom = [
       @moonback.Config::custom(@web_context.config_root, repo_root),

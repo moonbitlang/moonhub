@@ -182,7 +182,7 @@ async function main() {
   await page.waitForURL(base + route);
   const row = query('SELECT id, write_access, last_used_at FROM repository_deploy_key')[0];
   const credential = `deploy:${row.id}`;
-  assert.equal(row.write_access, 0);
+  assert.equal(row.write_access, false);
   assert.equal(row.last_used_at, null);
   const publicParts = fs.readFileSync(path.join(temp, 'deploy.pub'), 'utf8').trim().split(' ');
   assert.ok(cli(['ssh-authorized-key', 'git', ...publicParts.slice(0, 2)]).includes(`ssh-serve ${credential}`));

@@ -51,107 +51,105 @@ pub async fn Coordinator::write_check_run(
   id? : Int64,
 ) -> CheckRun {
   let (actor, attempt) = self.job_api_access(token, repo, ChecksWrite)
-  self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      let existing = match id {
-        Some(id) =>
-          @queries.owned_check(tx, id, attempt.repository_id, attempt.id)
-        None => None
-      }
-      if id is Some(_) && existing is None {
-        raise @domain.Forbidden(message="check belongs to another job attempt")
-      }
-      let name = fields.name.unwrap_or_else(() => {
-        existing.map(r => r.name).unwrap_or("")
+  self.pool.with_transaction(tx => {
+    let existing = match id {
+      Some(id) =>
+        @queries.owned_check(tx, id, attempt.repository_id, attempt.id)
+      None => None
+    }
+    if id is Some(_) && existing is None {
+      raise @domain.Forbidden(message="check belongs to another job attempt")
+    }
+    let name = fields.name.unwrap_or_else(() => {
+      existing.map(r => r.name).unwrap_or("")
+    })
+    guard report_text(tx, attempt.id, name) == name else {
+      raise @domain.BadRequest(message="check name cannot contain a secret")
+    }
+    let sha = fields.head_sha.unwrap_or_else(() => {
+      existing.map(r => r.head_sha).unwrap_or("")
+    })
+    guard !name.trim().is_empty() &&
+      name.length() <= 200 &&
+      !name.iter().any(c => c.to_int() < 32) &&
+      sha == attempt.commit_sha else {
+      raise @domain.BadRequest(
+        message="check requires a name and the current job commit",
+      )
+    }
+    if existing is Some(row) && name != (row.name : String) {
+      raise @domain.BadRequest(message="check name is immutable")
+    }
+    let conclusion = fields.conclusion.unwrap_or_else(() => {
+      existing.bind(r => r.conclusion).unwrap_or("")
+    })
+    let status = if fields.conclusion is Some(_) && !conclusion.is_empty() {
+      "completed"
+    } else {
+      fields.status.unwrap_or_else(() => {
+        existing.map(r => r.status).unwrap_or("queued")
       })
-      guard report_text(tx, attempt.id, name) == name else {
-        raise @domain.BadRequest(message="check name cannot contain a secret")
-      }
-      let sha = fields.head_sha.unwrap_or_else(() => {
-        existing.map(r => r.head_sha).unwrap_or("")
-      })
-      guard !name.trim().is_empty() &&
-        name.length() <= 200 &&
-        !name.iter().any(c => c.to_int() < 32) &&
-        sha == attempt.commit_sha else {
-        raise @domain.BadRequest(
-          message="check requires a name and the current job commit",
-        )
-      }
-      if existing is Some(row) && name != (row.name : String) {
-        raise @domain.BadRequest(message="check name is immutable")
-      }
-      let conclusion = fields.conclusion.unwrap_or_else(() => {
-        existing.bind(r => r.conclusion).unwrap_or("")
-      })
-      let status = if fields.conclusion is Some(_) && !conclusion.is_empty() {
-        "completed"
-      } else {
-        fields.status.unwrap_or_else(() => {
-          existing.map(r => r.status).unwrap_or("queued")
-        })
-      }
-      guard ["queued", "in_progress", "completed"].contains(status) &&
+    }
+    guard ["queued", "in_progress", "completed"].contains(status) &&
+      (
         (
-          (
-            status == "completed" &&
-            [
-              "success", "failure", "neutral", "cancelled", "skipped", "timed_out",
-              "action_required",
-            ].contains(conclusion)
-          ) ||
-          (status != "completed" && conclusion.is_empty())
-        ) else {
-        raise @domain.BadRequest(message="invalid check status or conclusion")
-      }
-      let output = match fields.output {
-        None => existing.bind(r => r.output)
-        Some(output) => {
-          guard output.title.length() <= 200 &&
-            output.summary.length() <= 65535 &&
-            output.text.map(t => t.length() <= 65535).unwrap_or(true) else {
-            raise @domain.BadRequest(
-              message="check output requires bounded title and summary",
-            )
-          }
-          Some(CheckOutput::{
-            title: report_text(tx, attempt.id, output.title),
-            summary: report_text(tx, attempt.id, output.summary),
-            text: match output.text {
-              Some(t) => Some(report_text(tx, attempt.id, t))
-              None => None
-            },
-          })
-        }
-      }
-      let check_id = match id {
-        Some(id) => {
-          ignore(@queries.update_check(tx, status, conclusion, output, id))
-          id
-        }
-        None => {
-          let count : Int64 = @queries.check_count(tx, attempt.id)
-
-          guard count < 100L else {
-            raise @domain.BadRequest(message="job check limit exceeded")
-          }
-          @queries.insert_check(
-            tx,
-            attempt.repository_id,
-            attempt.run_id,
-            attempt.id,
-            actor.id,
-            sha,
-            name,
-            status,
-            conclusion,
-            output,
+          status == "completed" &&
+          [
+            "success", "failure", "neutral", "cancelled", "skipped", "timed_out",
+            "action_required",
+          ].contains(conclusion)
+        ) ||
+        (status != "completed" && conclusion.is_empty())
+      ) else {
+      raise @domain.BadRequest(message="invalid check status or conclusion")
+    }
+    let output = match fields.output {
+      None => existing.bind(r => r.output)
+      Some(output) => {
+        guard output.title.length() <= 200 &&
+          output.summary.length() <= 65535 &&
+          output.text.map(t => t.length() <= 65535).unwrap_or(true) else {
+          raise @domain.BadRequest(
+            message="check output requires bounded title and summary",
           )
         }
+        Some(CheckOutput::{
+          title: report_text(tx, attempt.id, output.title),
+          summary: report_text(tx, attempt.id, output.summary),
+          text: match output.text {
+            Some(t) => Some(report_text(tx, attempt.id, t))
+            None => None
+          },
+        })
       }
+    }
+    let check_id = match id {
+      Some(id) => {
+        ignore(@queries.update_check(tx, status, conclusion, output, id))
+        id
+      }
+      None => {
+        let count : Int64 = @queries.check_count(tx, attempt.id)
 
-      @queries.find_check(tx, check_id)
-    })
+        guard count < 100L else {
+          raise @domain.BadRequest(message="job check limit exceeded")
+        }
+        @queries.insert_check(
+          tx,
+          attempt.repository_id,
+          attempt.run_id,
+          attempt.id,
+          actor.id,
+          sha,
+          name,
+          status,
+          conclusion,
+          output,
+        )
+      }
+    }
+
+    @queries.find_check(tx, check_id)
   })
 }
 
@@ -174,5 +172,5 @@ pub async fn check_runs(
     per_page <= 100L else {
     raise @domain.BadRequest(message="invalid check query")
   }
-  pool.with_client(c => @queries.check_runs(c, scope.id, sha, page, per_page))
+  @queries.check_runs(pool, scope.id, sha, page, per_page)
 }

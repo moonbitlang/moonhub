@@ -18,9 +18,7 @@ async fn mirror_actor(
   pool : @database.Database,
   creator_id : @domain.UserId,
 ) -> @domain.CurrentUser {
-  pool.with_client(client => {
-    client.with_read_snapshot(reader => require_mirror_actor(reader, creator_id))
-  })
+  pool.with_read_snapshot(reader => require_mirror_actor(reader, creator_id))
 }
 
 ///|
@@ -42,35 +40,33 @@ async fn require_mirror_actor(
 
 ///|
 async fn claim_mirror(pool : @database.Database, id : Int64) -> MirrorJob? {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      // The per-mirror filesystem lock is already held: an old worker has stopped.
-      ignore(@repo_db.expire_attempt(tx, id))
-      ignore(@repo_db.expire_mirror(tx, id))
-      guard @repo_db.pending_mirror(tx, id) is Some(row) else { return None }
-      let repo : @domain.RepoId = { owner: row.owner, name: row.name, }
-      let actor = require_mirror_actor(tx.reader(), row.creator_id)
-      let scope = repository_scope_tx(tx, actor, repo)
-      guard @identity.can_manage_team_tx(tx, actor, scope.team_id) else {
-        raise @domain.Forbidden(message="repository owner or admin required")
-      }
-      let generation : Int64 = row.generation
-      let lease = @identity.random_hex(16)
-      ignore(@repo_db.start_mirror(tx, lease, id))
-      let attempt_id : Int64 = @repo_db.insert_attempt(tx, id, generation)
-      Some({
-        id,
-        scope,
-        actor,
-        url: row.url,
-        branch: row.branch,
-        host_keys: row.host_keys,
-        force_push: row.force_push,
-        prune: row.prune,
-        generation,
-        lease,
-        attempt_id,
-      })
+  pool.with_transaction(tx => {
+    // The per-mirror filesystem lock is already held: an old worker has stopped.
+    ignore(@repo_db.expire_attempt(tx, id))
+    ignore(@repo_db.expire_mirror(tx, id))
+    guard @repo_db.pending_mirror(tx, id) is Some(row) else { return None }
+    let repo : @domain.RepoId = { owner: row.owner, name: row.name, }
+    let actor = require_mirror_actor(tx.reader(), row.creator_id)
+    let scope = repository_scope_tx(tx, actor, repo)
+    guard @identity.can_manage_team_tx(tx, actor, scope.team_id) else {
+      raise @domain.Forbidden(message="repository owner or admin required")
+    }
+    let generation : Int64 = row.generation
+    let lease = @identity.random_hex(16)
+    ignore(@repo_db.start_mirror(tx, lease, id))
+    let attempt_id : Int64 = @repo_db.insert_attempt(tx, id, generation)
+    Some({
+      id,
+      scope,
+      actor,
+      url: row.url,
+      branch: row.branch,
+      host_keys: row.host_keys,
+      force_push: row.force_push,
+      prune: row.prune,
+      generation,
+      lease,
+      attempt_id,
     })
   })
 }
@@ -159,14 +155,14 @@ async fn transfer_mirror(
   let known_hosts = mirror_known_hosts(target, job.host_keys)
   environment["GIT_SSH_COMMAND"] = config.ssh_command
   environment["GIT_SSH_VARIANT"] = "ssh"
-  let key : String = pool.with_client(client => {
-    guard @repo_db.private_key(client, job.id) is Some(row) else {
+  let key : String = {
+    guard @repo_db.private_key(pool, job.id) is Some(row) else {
       raise @domain.BadRequest(
         message="Save mirror settings to generate a dedicated SSH key",
       )
     }
     row.private_key
-  })
+  }
   let identity = stage + "/mirror_identity"
   @fs.write_file(identity, key, create_mode=@fs.CreateNew, permission=0o600)
   defer @fs.remove(identity)
@@ -213,15 +209,13 @@ pub async fn sync_next_mirror(
   root : String,
   config : MirrorConfig,
 ) -> Bool {
-  let id : Int64? = pool.with_client(client => {
-    @repo_db.next_mirror(client).map(row => row.id)
-  })
+  let id : Int64? = @repo_db.next_mirror(pool).map(row => row.id)
   guard id is Some(id) else { return false }
   let lock = mirror_lock(root, id)
   defer lock.close()
   let claimed = claim_mirror(pool, id) catch {
     @domain.Forbidden(_) | @domain.NotFound(_) => {
-      pool.with_client(client => ignore(@repo_db.fail_mirror(client, id)))
+      ignore(@repo_db.fail_mirror(pool, id))
       None
     }
     err => raise err
@@ -238,32 +232,30 @@ pub async fn sync_next_mirror(
     _ =>
       "Sync failed. Check that this mirror’s public key has write access, and verify the destination’s host fingerprint and branch protection; then retry."
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      ignore(
-        @repo_db.finish_attempt(
-          tx,
-          if error.is_empty() {
-            "succeeded"
-          } else {
-            "failed"
-          },
-          error,
-          job.attempt_id,
-        ),
-      )
-      ignore(
-        @repo_db.finish_mirror(
-          tx,
-          job.generation,
-          error.is_empty(),
-          error,
-          id,
-          job.lease,
-        ),
-      )
-      ignore(@repo_db.prune_attempts(tx, id))
-    })
+  pool.with_transaction(tx => {
+    ignore(
+      @repo_db.finish_attempt(
+        tx,
+        if error.is_empty() {
+          "succeeded"
+        } else {
+          "failed"
+        },
+        error,
+        job.attempt_id,
+      ),
+    )
+    ignore(
+      @repo_db.finish_mirror(
+        tx,
+        job.generation,
+        error.is_empty(),
+        error,
+        id,
+        job.lease,
+      ),
+    )
+    ignore(@repo_db.prune_attempts(tx, id))
   })
   true
 }
@@ -274,7 +266,7 @@ async fn recover_mirror_repositories(
   root : String,
   after : Int64,
 ) -> Int64 {
-  let rows = pool.with_client(client => @repo_db.mirror_scopes(client, after))
+  let rows = @repo_db.mirror_scopes(pool, after)
   let mut cursor = 0L
   for row in rows {
     let scope : RepositoryScope = {

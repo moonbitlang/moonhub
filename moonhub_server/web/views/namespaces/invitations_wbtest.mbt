@@ -1,10 +1,10 @@
 ///|
 async test "team invitations require an active account and deduplicate username and email" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
-    pool.with_client(client => {
-      ignore(@db_test.set_bob_address(client))
-      @db_test.set_user_status(client, @db_test.admin_id, "disabled")
-    })
+    {
+      ignore(@db_test.set_bob_address(pool))
+      @db_test.set_user_status(pool, @db_test.admin_id, "disabled")
+    }
     let path = "/workshop/-/invitations"
     let (created, _) = @web_testkit.http_post_path_with_cookie(
       port, path, "email=bob", alice,
@@ -23,19 +23,17 @@ async test "team invitations require an active account and deduplicate username 
       assert_true(body.contains(message))
       assert_true(!body.contains("sql="))
     }
-    pool.with_client(client => {
-      assert_eq(@db_test.invitation_count(client), 1)
-      assert_eq(@db_test.outbox_count(client), 1)
-    })
+    assert_eq(@db_test.invitation_count(pool), 1)
+    assert_eq(@db_test.outbox_count(pool), 1)
   })
 }
 
 ///|
 async test "invalid invitation submissions never disclose a team's membership to outsiders" {
   @web_testkit.with_ssh_settings_app((port, pool, _, bob, _) => {
-    pool.with_client(client => {
-      let _ = @db_test.set_private_member_email(client)
-    })
+    {
+      let _ = @db_test.set_private_member_email(pool)
+    }
     for
       form in [
         "", "email=invalid&name_key=guest&display_name=Guest", "email=guest@example.com&name_key=guest&display_name=Guest",
@@ -47,9 +45,7 @@ async test "invalid invitation submissions never disclose a team's membership to
       assert_true(!body.contains("private-member@example.com"))
       assert_true(!body.contains("Invite member"))
     }
-    pool.with_client(client => {
-      assert_true(@db_test.invitation_count(client) == 0)
-    })
+    assert_true(@db_test.invitation_count(pool) == 0)
   })
 }
 
@@ -58,17 +54,17 @@ async test "expired accepted and revoked invitation emails cannot be resent or d
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
-    pool.with_client(client => ignore(@db_test.set_bob_address(client)))
+    ignore(@db_test.set_bob_address(pool))
     for state in ["expired", "accepted", "revoked"] {
       let id = @identity.invite_team_member(pool, actor, team, "bob", "member")
-      pool.with_client(client => {
+      {
         let _ = if state == "expired" {
-          @db_test.expire_team_invitation(client, id)
+          @db_test.expire_team_invitation(pool, id)
         } else {
-          @db_test.set_invitation_status(client, state, id)
+          @db_test.set_invitation_status(pool, state, id)
         }
-        let _ = @db_test.set_previous_delivery_error(client, id)
-      })
+        let _ = @db_test.set_previous_delivery_error(pool, id)
+      }
       let (response, _) = @web_testkit.http_post_path_with_cookie(
         port,
         "/workshop/-/invitations/\{id}/resend",
@@ -122,10 +118,10 @@ async test "mail diagnostics remain private even on administrator invitation pag
 ///|
 async test "invitation queue failures roll back creation and expose only a generic error" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
-    pool.with_client(client => {
-      ignore(@db_test.set_bob_address(client))
-      @db_test.reject_invitation_mail(client)
-    })
+    {
+      ignore(@db_test.set_bob_address(pool))
+      @db_test.reject_invitation_mail(pool)
+    }
     let (response, body) = @web_testkit.http_post_path_with_cookie(
       port, "/workshop/-/invitations", "email=bob", alice,
     )
@@ -133,11 +129,11 @@ async test "invitation queue failures roll back creation and expose only a gener
     assert_true(body.contains(@domain.internal_error_message))
     assert_true(!body.contains("private-diagnostic-sentinel"))
     assert_true(!body.contains("INSERT INTO"))
-    pool.with_client(client => {
-      assert_true(@db_test.invitation_count(client) == 0)
-      assert_true(@db_test.outbox_count(client) == 0)
-      @db_test.allow_invitation_mail(client)
-    })
+    {
+      assert_true(@db_test.invitation_count(pool) == 0)
+      assert_true(@db_test.outbox_count(pool) == 0)
+      @db_test.allow_invitation_mail(pool)
+    }
     let (response, _) = @web_testkit.http_post_path_with_cookie(
       port, "/workshop/-/invitations", "email=bob", alice,
     )

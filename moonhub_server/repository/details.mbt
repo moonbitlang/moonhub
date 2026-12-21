@@ -45,9 +45,7 @@ pub async fn repository_details(
   addresses : SshAddressConfig,
   expected_id? : @domain.RepositoryId,
 ) -> @v1.RepositoryResponse {
-  let row = pool.with_client(client => {
-    @repo_db.details(client, repo.owner, repo.name)
-  })
+  let row = @repo_db.details(pool, repo.owner, repo.name)
   guard row is Some(row) else {
     raise @domain.NotFound(message="repository not found or access denied")
   }

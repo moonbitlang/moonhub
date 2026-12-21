@@ -1,9 +1,9 @@
 ///|
-pub async fn has_site_admin(client : @database.DbClient) -> Bool {
+pub async fn has_site_admin(client : @database.Database) -> Bool {
   let admin_sql =
     #|SELECT id
     #|FROM "user"
-    #|WHERE is_site_admin = 1
+    #|WHERE is_site_admin = TRUE
     #|  AND status = 'active'
     #|LIMIT 1
   client.query_opt(admin_sql) is Some(_)
@@ -11,7 +11,7 @@ pub async fn has_site_admin(client : @database.DbClient) -> Bool {
 
 ///|
 pub async fn insert_root_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
   name_key : String,
   password_hash : String,
 ) -> Int32 {
@@ -27,11 +27,11 @@ pub async fn insert_root_invitation(
     #|)
     #|VALUES (
     #|  'root',
-    #|  lower(? || '@localhost'),
-    #|  ?,
-    #|  ?,
-    #|  ?,
-    #|  1,
+    #|  lower($1 || '@localhost'),
+    #|  $2,
+    #|  $3,
+    #|  $4,
+    #|  TRUE,
     #|  datetime('now', '+365 days')
     #|)
     #|ON CONFLICT DO NOTHING
@@ -43,11 +43,11 @@ fn login_query(by_email : Bool) -> String {
   let column = if by_email { "email" } else { "name_key" }
   (
     $|SELECT * FROM (
-    $|  SELECT id, password_hash, status, 0 AS invitation FROM "user"
-    $|  WHERE \{column} = ?
+    $|  SELECT id, password_hash, status, FALSE AS invitation FROM "user"
+    $|  WHERE \{column} = $1
     $|  UNION ALL
-    $|  SELECT id, password_hash, status, 1 AS invitation FROM invitation
-    $|  WHERE \{column} = ? AND invited_user_id IS NULL AND status = 'sent'
+    $|  SELECT id, password_hash, status, TRUE AS invitation FROM invitation
+    $|  WHERE \{column} = $2 AND invited_user_id IS NULL AND status = 'sent'
     $|    AND expires_at > datetime('now') AND password_hash <> ''
     $|) AS credential ORDER BY invitation, id DESC LIMIT 1
   )
@@ -62,7 +62,7 @@ pub struct LoginCredential {
 }
 
 ///|
-fn decode_login(row : @database.DbRow) -> LoginCredential raise {
+fn decode_login(row : @pgclient.Row) -> LoginCredential raise {
   {
     id: row.get_name("id"),
     status: row.get_name("status"),
@@ -73,12 +73,12 @@ fn decode_login(row : @database.DbRow) -> LoginCredential raise {
 
 ///|
 pub async fn lookup_login(
-  client : @database.DbClient,
+  client : @database.Database,
   identifier : String,
   by_email : Bool,
 ) -> LoginCredential? {
   let login_sql = login_query(by_email)
-  let params : Array[&@database.DbParam] = [identifier, identifier]
+  let params : Array[&@pgclient.ToSql] = [identifier, identifier]
   client.query_opt(login_sql, params~).map(row => decode_login(row))
 }
 
@@ -89,13 +89,13 @@ pub async fn recheck_login(
   by_email : Bool,
 ) -> LoginCredential? {
   let login_sql = login_query(by_email)
-  let params : Array[&@database.DbParam] = [identifier, identifier]
+  let params : Array[&@pgclient.ToSql] = [identifier, identifier]
   tx.query_opt(login_sql, params~).map(row => decode_login(row))
 }
 
 ///|
 pub async fn session_user(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> @domain.CurrentUser? {
   let sql =
@@ -107,14 +107,14 @@ pub async fn session_user(
     #|  (SELECT time_zone FROM user_preferences WHERE user_id = "user".id) AS time_zone
     #|FROM session
     #|JOIN "user" ON "user".id = session.user_id
-    #|WHERE session.token_hash = ?
+    #|WHERE session.token_hash = $1
     #|  AND session.revoked_at IS NULL
     #|  AND session.expires_at > datetime('now')
     #|  AND "user".status = 'active'
   client
   .query_opt(sql, params=[token_hash])
   .map(row => {
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     is_site_admin: row.get_name("is_site_admin"),
@@ -124,7 +124,7 @@ pub async fn session_user(
 
 ///|
 pub async fn invitation_session(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> InvitationSession? {
   let sql =
@@ -136,7 +136,7 @@ pub async fn invitation_session(
     #|  invitation.kind <> 'root' AS requires_registration_code
     #|FROM invitation_session
     #|JOIN invitation ON invitation.id = invitation_session.invitation_id
-    #|WHERE invitation_session.token_hash = ?
+    #|WHERE invitation_session.token_hash = $1
     #|  AND invitation_session.revoked_at IS NULL
     #|  AND invitation_session.expires_at > datetime('now')
     #|  AND invitation.invited_user_id IS NULL
@@ -154,14 +154,14 @@ pub async fn invitation_session(
 
 ///|
 pub async fn revoke_session(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> Int32 {
   client.execute(
     (
       #|UPDATE session
       #|SET revoked_at = datetime('now')
-      #|WHERE token_hash = ?
+      #|WHERE token_hash = $1
       #|  AND revoked_at IS NULL
     ),
     params=[token_hash],
@@ -170,14 +170,14 @@ pub async fn revoke_session(
 
 ///|
 pub async fn revoke_invitation_session(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> Int32 {
   client.execute(
     (
       #|UPDATE invitation_session
       #|SET revoked_at = datetime('now')
-      #|WHERE token_hash = ?
+      #|WHERE token_hash = $1
       #|  AND revoked_at IS NULL
     ),
     params=[token_hash],
@@ -189,9 +189,10 @@ pub async fn personal_namespace_exists(
   tx : @database.DbTransaction,
   name_key : String,
 ) -> Bool {
-  tx.query_opt("SELECT id FROM team WHERE name_key = ? AND kind = 'personal'", params=[
-    name_key,
-  ])
+  tx.query_opt(
+    "SELECT id FROM team WHERE name_key = $1 AND kind = 'personal'",
+    params=[name_key],
+  )
   is Some(_)
 }
 
@@ -204,7 +205,7 @@ pub async fn insert_personal_namespace(
   tx.query_opt(
     (
       #|INSERT INTO team (name_key, display_name, kind)
-      #|VALUES (?, ?, 'personal')
+      #|VALUES ($1, $2, 'personal')
       #|ON CONFLICT (name_key) DO NOTHING
       #|RETURNING id
     ),
@@ -223,14 +224,14 @@ pub async fn ensure_namespace_owner(
     (
       #|INSERT INTO team_member (team_id, user_id, role)
       #|VALUES (
-      #|  (SELECT id FROM team WHERE name_key = ? AND kind = 'personal'),
-      #|  ?,
+      #|  (SELECT id FROM team WHERE name_key = $1 AND kind = 'personal'),
+      #|  $2,
       #|  'owner'
       #|)
       #|ON CONFLICT (team_id, user_id) DO UPDATE
       #|SET role = excluded.role
     ),
-    params=[name_key, user_id],
+    params=[name_key, user_id.0],
   )
 }
 
@@ -261,7 +262,7 @@ pub async fn find_invitation(
     #|  team_id,
     #|  team_role AS team_role
     #|FROM invitation
-    #|WHERE id = ?
+    #|WHERE id = $1
     #|  AND invited_user_id IS NULL
     #|  AND status = 'sent'
     #|  AND expires_at > datetime('now')
@@ -296,20 +297,20 @@ pub async fn insert_invited_user(
     #|  is_site_admin,
     #|  status
     #|)
-    #|VALUES (?, ?, ?, ?, ?, 'active')
+    #|VALUES ($1, $2, $3, $4, $5, 'active')
     #|ON CONFLICT DO NOTHING
     #|RETURNING id, name_key, display_name, is_site_admin
-  let params : Array[&@database.DbParam] = [
-    name_key as &@database.DbParam,
-    display_name as &@database.DbParam,
-    email as &@database.DbParam,
-    password_hash as &@database.DbParam,
-    is_site_admin as &@database.DbParam,
+  let params : Array[&@pgclient.ToSql] = [
+    name_key as &@pgclient.ToSql,
+    display_name as &@pgclient.ToSql,
+    email as &@pgclient.ToSql,
+    password_hash as &@pgclient.ToSql,
+    is_site_admin as &@pgclient.ToSql,
   ]
   tx
   .query_opt(create_user_sql, params~)
   .map(row => {
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     is_site_admin: row.get_name("is_site_admin"),
@@ -324,11 +325,11 @@ pub async fn upsert_member(
   user_id : @domain.UserId,
   role : String,
 ) -> Int32 {
-  let member_params : Array[&@database.DbParam] = [team_id, user_id, role]
+  let member_params : Array[&@pgclient.ToSql] = [team_id, user_id.0, role]
   tx.execute(
     (
       #|INSERT INTO team_member (team_id, user_id, role)
-      #|VALUES (?, ?, ?)
+      #|VALUES ($1, $2, $3)
       #|ON CONFLICT (team_id, user_id) DO UPDATE
       #|SET role = excluded.role
     ),
@@ -347,10 +348,10 @@ pub async fn accept_invitation(
       #|UPDATE invitation
       #|SET status = 'accepted',
       #|    accepted_at = datetime('now'),
-      #|    accepted_user_id = ?
-      #|WHERE id = ?
+      #|    accepted_user_id = $1
+      #|WHERE id = $2
     ),
-    params=[user_id, invitation_id],
+    params=[user_id.0, invitation_id],
   )
 }
 
@@ -363,7 +364,7 @@ pub async fn end_invitation_sessions(
     (
       #|UPDATE invitation_session
       #|SET revoked_at = datetime('now')
-      #|WHERE invitation_id = ?
+      #|WHERE invitation_id = $1
     ),
     params=[invitation_id],
   )
@@ -376,10 +377,10 @@ pub async fn namespace_reserved(
 ) -> Bool {
   tx.query_opt(
     (
-      #|SELECT 1 FROM "user" WHERE name_key = ?
+      #|SELECT 1 FROM "user" WHERE name_key = $1
       #|UNION ALL
       #|SELECT 1 FROM invitation
-      #|WHERE name_key = ? AND invited_user_id IS NULL
+      #|WHERE name_key = $2 AND invited_user_id IS NULL
       #|  AND status = 'sent' AND expires_at > datetime('now')
       #|LIMIT 1
     ),
@@ -396,7 +397,7 @@ pub async fn insert_team(
 ) -> Int64? {
   tx
   .query_opt(
-    "INSERT INTO team (name_key, display_name, kind) VALUES (?, ?, 'org') ON CONFLICT (name_key) DO NOTHING RETURNING id",
+    "INSERT INTO team (name_key, display_name, kind) VALUES ($1, $2, 'org') ON CONFLICT (name_key) DO NOTHING RETURNING id",
     params=[name_key, display_name],
   )
   .map(row => row.get_name("id"))
@@ -410,13 +411,13 @@ pub async fn insert_team_owner(
 ) -> Int32 {
   let sql =
     #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (?, ?, 'owner')
-  let params : Array[&@database.DbParam] = [team_id, user_id]
+    #|VALUES ($1, $2, 'owner')
+  let params : Array[&@pgclient.ToSql] = [team_id, user_id.0]
   tx.execute(sql, params~)
 }
 
 ///|
-fn decode_team(row : @database.DbRow) -> TeamSummary raise {
+fn decode_team(row : @pgclient.Row) -> TeamSummary raise {
   {
     id: row.get_name("id"),
     name_key: row.get_name("name_key"),
@@ -428,7 +429,7 @@ fn decode_team(row : @database.DbRow) -> TeamSummary raise {
 
 ///|
 pub async fn all_teams(
-  client : @database.DbClient,
+  client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[TeamSummary] {
   client
@@ -443,18 +444,18 @@ pub async fn all_teams(
       #|FROM team
       #|LEFT JOIN team_member
       #|  ON team_member.team_id = team.id
-      #| AND team_member.user_id = ?
+      #| AND team_member.user_id = $1
       #|WHERE team.kind = 'org'
       #|ORDER BY team.name_key
     ),
-    params=[user_id],
+    params=[user_id.0],
   )
   .map(row => decode_team(row))
 }
 
 ///|
 pub async fn member_teams(
-  client : @database.DbClient,
+  client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[TeamSummary] {
   client
@@ -468,18 +469,18 @@ pub async fn member_teams(
       #|  team_member.role AS role
       #|FROM team
       #|JOIN team_member ON team_member.team_id = team.id
-      #|WHERE team_member.user_id = ?
+      #|WHERE team_member.user_id = $1
       #|  AND team.kind = 'org'
       #|ORDER BY team.name_key
     ),
-    params=[user_id],
+    params=[user_id.0],
   )
   .map(row => decode_team(row))
 }
 
 ///|
 pub async fn find_team(
-  client : @database.DbClient,
+  client : @database.Database,
   name_key : String,
 ) -> TeamSummary? {
   client
@@ -487,7 +488,7 @@ pub async fn find_team(
     (
       #|SELECT id, name_key, display_name, kind AS kind
       #|FROM team
-      #|WHERE name_key = ?
+      #|WHERE name_key = $1
     ),
     params=[name_key],
   )
@@ -501,16 +502,16 @@ pub async fn find_team(
 }
 
 ///|
-const TEAM_ROLE_QUERY : String = "SELECT role FROM team_member WHERE team_id = ? AND user_id = ?"
+const TEAM_ROLE_QUERY : String = "SELECT role FROM team_member WHERE team_id = $1 AND user_id = $2"
 
 ///|
 pub async fn team_role(
-  client : @database.DbClient,
+  client : @database.Database,
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> String? {
   client
-  .query_opt(TEAM_ROLE_QUERY, params=[team_id, user_id])
+  .query_opt(TEAM_ROLE_QUERY, params=[team_id, user_id.0])
   .map(row => row.get_name("role"))
 }
 
@@ -521,13 +522,13 @@ pub async fn team_role_tx(
   user_id : @domain.UserId,
 ) -> String? {
   tx
-  .query_opt(TEAM_ROLE_QUERY, params=[team_id, user_id])
+  .query_opt(TEAM_ROLE_QUERY, params=[team_id, user_id.0])
   .map(row => row.get_name("role"))
 }
 
 ///|
 pub async fn team_members(
-  client : @database.DbClient,
+  client : @database.Database,
   team_id : Int64,
 ) -> Array[TeamMemberSummary] {
   client
@@ -540,7 +541,7 @@ pub async fn team_members(
       #|  team_member.role AS role
       #|FROM team_member
       #|JOIN "user" ON "user".id = team_member.user_id
-      #|WHERE team_member.team_id = ?
+      #|WHERE team_member.team_id = $1
       #|ORDER BY
       #|  CASE team_member.role
       #|    WHEN 'owner' THEN 0
@@ -561,7 +562,7 @@ pub async fn team_members(
 
 ///|
 pub async fn invitations(
-  client : @database.DbClient,
+  client : @database.Database,
   team_id : Int64,
 ) -> Array[InvitationSummary] {
   client
@@ -586,7 +587,7 @@ pub async fn invitations(
       #|   WHERE email_outbox.invitation_id = invitation.id
       #|   ORDER BY id DESC LIMIT 1) AS email_last_error
       #|FROM invitation
-      #|WHERE invitation.team_id = ?
+      #|WHERE invitation.team_id = $1
       #|ORDER BY invitation.id DESC
     ),
     params=[team_id],
@@ -622,12 +623,12 @@ pub async fn find_recipient(
   tx
   .query_opt(
     (
-      $|SELECT id, name_key, email FROM "user" WHERE \{column} = ? AND status = 'active'
+      $|SELECT id, name_key, email FROM "user" WHERE \{column} = $1 AND status = 'active'
     ),
     params=[recipient],
   )
   .map(row => {
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
     email: row.get_name("email"),
   })
@@ -639,9 +640,10 @@ pub async fn is_member(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> Bool {
-  tx.query_opt("SELECT 1 FROM team_member WHERE team_id = ? AND user_id = ?", params=[
-    team_id, user_id,
-  ])
+  tx.query_opt(
+    "SELECT 1 FROM team_member WHERE team_id = $1 AND user_id = $2",
+    params=[team_id, user_id.0],
+  )
   is Some(_)
 }
 
@@ -655,9 +657,9 @@ pub async fn expire_invitations(
     (
       #|UPDATE invitation SET status = 'expired'
       #|WHERE status = 'sent' AND expires_at <= datetime('now')
-      #|  AND team_id = ? AND invited_user_id = ?
+      #|  AND team_id = $1 AND invited_user_id = $2
     ),
-    params=[team_id, user_id],
+    params=[team_id, user_id.0],
   )
 }
 
@@ -671,8 +673,13 @@ pub async fn invite_member(
   actor_id : @domain.UserId,
   user_id : @domain.UserId,
 ) -> Int64? {
-  let params : Array[&@database.DbParam] = [
-    submitted_email, name_key, team_id, role, actor_id, user_id,
+  let params : Array[&@pgclient.ToSql] = [
+    submitted_email,
+    name_key,
+    team_id,
+    role,
+    actor_id.0,
+    user_id.0,
   ]
   tx
   .query_opt(
@@ -691,15 +698,15 @@ pub async fn invite_member(
       #|)
       #|VALUES (
       #|  'team_member',
-      #|  ?,
-      #|  ?,
+      #|  $1,
+      #|  $2,
       #|  'Existing account',
       #|  'account-invitation',
-      #|  0,
-      #|  ?,
-      #|  ?,
-      #|  ?,
-      #|  ?
+      #|  FALSE,
+      #|  $3,
+      #|  $4,
+      #|  $5,
+      #|  $6
       #|)
       #|ON CONFLICT DO NOTHING
       #|RETURNING id
@@ -711,7 +718,7 @@ pub async fn invite_member(
 
 ///|
 pub async fn invitation_team(
-  client : @database.DbClient,
+  client : @database.Database,
   invitation_id : Int64,
   team_id : Int64,
 ) -> Int64? {
@@ -720,8 +727,8 @@ pub async fn invitation_team(
     (
       #|SELECT team_id
       #|FROM invitation
-      #|WHERE id = ?
-      #|  AND team_id = ?
+      #|WHERE id = $1
+      #|  AND team_id = $2
       #|  AND kind = 'team_member'
     ),
     params=[invitation_id, team_id],
@@ -739,7 +746,7 @@ pub async fn revoke_invitation(
       #|UPDATE invitation
       #|SET status = 'revoked',
       #|    revoked_at = datetime('now')
-      #|WHERE id = ?
+      #|WHERE id = $1
       #|  AND status = 'sent'
     ),
     params=[invitation_id],
@@ -755,7 +762,7 @@ pub async fn revoke_invitation_sessions(
     (
       #|UPDATE invitation_session
       #|SET revoked_at = datetime('now')
-      #|WHERE invitation_id = ?
+      #|WHERE invitation_id = $1
       #|  AND revoked_at IS NULL
     ),
     params=[invitation_id],
@@ -771,9 +778,9 @@ pub async fn insert_session(
   tx.execute(
     (
       #|INSERT INTO session (user_id, token_hash, expires_at)
-      #|VALUES (?, ?, datetime('now', '+30 days'))
+      #|VALUES ($1, $2, datetime('now', '+30 days'))
     ),
-    params=[user_id, token_hash],
+    params=[user_id.0, token_hash],
   )
 }
 
@@ -786,7 +793,7 @@ pub async fn insert_invitation_session(
   tx.execute(
     (
       #|INSERT INTO invitation_session (invitation_id, token_hash, expires_at)
-      #|VALUES (?, ?, datetime('now', '+2 hours'))
+      #|VALUES ($1, $2, datetime('now', '+2 hours'))
     ),
     params=[invitation_id, token_hash],
   )
@@ -794,19 +801,19 @@ pub async fn insert_invitation_session(
 
 ///|
 pub async fn active_user_by_name(
-  client : @database.DbClient,
+  client : @database.Database,
   name_key : String,
 ) -> @domain.CurrentUser? {
   client
   .query_opt(
     (
       #|SELECT id, name_key, display_name, is_site_admin
-      #|FROM "user" WHERE name_key = ? AND status = 'active'
+      #|FROM "user" WHERE name_key = $1 AND status = 'active'
     ),
     params=[name_key],
   )
   .map(row => {
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     is_site_admin: row.get_name("is_site_admin"),

@@ -57,7 +57,7 @@ async test "mirror API protects keys and enforces management, token scopes, vers
         ignore(mirror_request(port, child.token, "", status=401))
         ignore(mirror_request(port, child.token, "", body=create, status=401))
         ignore(mirror_request(port, other, "", status=404))
-        pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+        ignore(@db_test.add_bob_to_alice(pool))
         ignore(mirror_request(port, other, "", status=403))
         ignore(mirror_request(port, other, "", body=create, status=403))
         ignore(mirror_request(port, read, "", body=create, status=403))
@@ -189,11 +189,9 @@ async test "mirror API protects keys and enforces management, token scopes, vers
         assert_true(
           mirror_request(port, read, path + "/history") is { "items": [], .. },
         )
-        pool.with_client(client => {
-          ignore(
-            @db_test.seed_successful_mirror_attempt(client, @common.number(id)),
-          )
-        })
+        ignore(
+          @db_test.seed_successful_mirror_attempt(pool, @common.number(id)),
+        )
         assert_true(
           mirror_request(port, read, path + "/history")
           is {

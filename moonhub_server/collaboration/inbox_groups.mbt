@@ -26,36 +26,27 @@ pub async fn inbox_groups(
   let items = if filter == "reviews" || filter == "assigned" {
     inbox_items(pool, actor, filter, page)
   } else {
-    pool.with_client(client => {
-      @store.group_inbox(client, actor.id, filter, (page - 1L) * 50L).map(
-        InboxItem::from_record,
-      )
-    })
+    @store.group_inbox(pool, actor.id, filter, (page - 1L) * 50L).map(
+      InboxItem::from_record,
+    )
   }
   if items.is_empty() {
     return []
   }
   let ids = items.map(item => item.thread_id)
-  pool.with_client(client => {
-    let metadata : Map[Int64, (String, Int64)] = Map([])
-    for row in @store.thread_status(client, actor.id, ids) {
-      metadata.set(row.id, (row.status, row.unread))
-    }
-    let history : Map[Int64, Array[InboxItem]] = Map([])
-    for row in @store.thread_history(client, actor.id, ids) {
-      let item = InboxItem::from_record(row)
-      let events = history.get_or_init(item.thread_id, () => [])
-      events.push(item)
-    }
-    items.map(item => {
-      let (status, unread) = metadata.get(item.thread_id).unwrap_or(("", 0L))
-      {
-        item,
-        status,
-        unread,
-        events: history.get(item.thread_id).unwrap_or([]),
-      }
-    })
+  let metadata : Map[Int64, (String, Int64)] = Map([])
+  for row in @store.thread_status(pool, actor.id, ids) {
+    metadata.set(row.id, (row.status, row.unread))
+  }
+  let history : Map[Int64, Array[InboxItem]] = Map([])
+  for row in @store.thread_history(pool, actor.id, ids) {
+    let item = InboxItem::from_record(row)
+    let events = history.get_or_init(item.thread_id, () => [])
+    events.push(item)
+  }
+  items.map(item => {
+    let (status, unread) = metadata.get(item.thread_id).unwrap_or(("", 0L))
+    { item, status, unread, events: history.get(item.thread_id).unwrap_or([]), }
   })
 }
 
@@ -66,10 +57,8 @@ pub async fn mark_thread_notifications_read(
   thread : Int64,
   through : Int64,
 ) -> Unit {
-  pool.with_client(client => {
-    guard @store.find_notification(client, thread, actor.id) is Some(_) else {
-      raise @domain.NotFound(message="notification thread not found")
-    }
-    ignore(@store.read_thread(client, actor.id, through, thread))
-  })
+  guard @store.find_notification(pool, thread, actor.id) is Some(_) else {
+    raise @domain.NotFound(message="notification thread not found")
+  }
+  ignore(@store.read_thread(pool, actor.id, through, thread))
 }

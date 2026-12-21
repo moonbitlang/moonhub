@@ -6,8 +6,8 @@ pub async fn saved_call_inputs(
 ) -> Map[String, Json]? {
   tx
   .query_opt(
-    "SELECT e.inputs_json FROM pipeline_run_reuse_source r JOIN pipeline_job previous ON previous.run_id=r.source_run_id JOIN pipeline_call_expansion e ON e.job_id=previous.id WHERE r.run_id=? AND previous.job_key=?",
-    params=[run_id, key],
+    "SELECT e.inputs_json FROM pipeline_run_reuse_source r JOIN pipeline_job previous ON previous.run_id=r.source_run_id JOIN pipeline_call_expansion e ON e.job_id=previous.id WHERE r.run_id=$1 AND previous.job_key=$2",
+    params=[run_id.0, key],
   )
   .map(row => {
     @json.from_json(@json.parse((row.get_name("inputs_json") : String)))
@@ -21,8 +21,8 @@ pub async fn insert_call(
   inputs : Map[String, Json],
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_call_expansion(job_id,inputs_json) VALUES(?,?)",
-    params=[job_id, ToJson::to_json(inputs).stringify()],
+    "INSERT INTO pipeline_call_expansion(job_id,inputs_json) VALUES($1,$2)",
+    params=[job_id.0, ToJson::to_json(inputs).stringify()],
   )
 }
 
@@ -38,8 +38,8 @@ pub async fn call_expansion(
   job_id : JobId,
 ) -> CallExpansion {
   let row = tx.query_one(
-    "SELECT inputs_json,cancel_requested FROM pipeline_call_expansion WHERE job_id=?",
-    params=[job_id],
+    "SELECT inputs_json,cancel_requested FROM pipeline_call_expansion WHERE job_id=$1",
+    params=[job_id.0],
   )
   {
     inputs: @json.from_json(@json.parse((row.get_name("inputs_json") : String))),
@@ -54,8 +54,8 @@ pub async fn insert_call_output(
   outputs : Map[String, String],
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_call_output(job_id,outputs_json) VALUES(?,?)",
-    params=[job_id, ToJson::to_json(outputs).stringify()],
+    "INSERT INTO pipeline_call_output(job_id,outputs_json) VALUES($1,$2)",
+    params=[job_id.0, ToJson::to_json(outputs).stringify()],
   )
 }
 
@@ -67,8 +67,8 @@ pub async fn cancel_call_tree(
   prefix : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_call_expansion SET cancel_requested=1 WHERE job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
-    params=[run_id, job_id, prefix, prefix],
+    "UPDATE pipeline_call_expansion SET cancel_requested=TRUE WHERE job_id IN (SELECT id FROM pipeline_job WHERE run_id=$1 AND (id=$2 OR substr(job_key,1,length($3))=$4))",
+    params=[run_id.0, job_id.0, prefix, prefix],
   )
 }
 
@@ -80,8 +80,8 @@ pub async fn cancel_call_jobs(
   prefix : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_job SET status='completed',conclusion='cancelled' WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?) AND status IN ('waiting','queued') AND NOT EXISTS (SELECT 1 FROM pipeline_call_expansion e WHERE e.job_id=pipeline_job.id)",
-    params=[run_id, job_id, prefix, prefix],
+    "UPDATE pipeline_job SET status='completed',conclusion='cancelled' WHERE run_id=$1 AND (id=$2 OR substr(job_key,1,length($3))=$4) AND status IN ('waiting','queued') AND NOT EXISTS (SELECT 1 FROM pipeline_call_expansion e WHERE e.job_id=pipeline_job.id)",
+    params=[run_id.0, job_id.0, prefix, prefix],
   )
 }
 
@@ -94,7 +94,7 @@ pub async fn fence_call_attempts(
   prefix : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=? AND (id=? OR substr(job_key,1,length(?))=?))",
-    params=[now, run_id, job_id, prefix, prefix],
+    "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,$1) WHERE status<>'completed' AND job_id IN (SELECT id FROM pipeline_job WHERE run_id=$2 AND (id=$3 OR substr(job_key,1,length($4))=$5))",
+    params=[now, run_id.0, job_id.0, prefix, prefix],
   )
 }

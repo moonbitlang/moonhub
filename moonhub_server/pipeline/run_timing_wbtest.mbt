@@ -72,9 +72,7 @@ async test "run finish records cancellation after an hour waiting and survives r
         Some(finished),
       )
       // Legacy completed runs must never inherit an attempt or updated_at time.
-      pool.with_client(client => {
-        ignore(@db_test.clear_run_finish_time(client, run.id))
-      })
+      ignore(@db_test.clear_run_finish_time(pool, run.id))
       services.runtime.cancel_run(actor, protocol_repo, run.number)
       assert_eq(
         services.runtime.read_display(actor, protocol_repo, run.number).finished_at_ms,

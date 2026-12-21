@@ -53,11 +53,9 @@ async test "a waiting writer rejects a replacement identity and leaves its refs 
       started.acquire()
       // Act as deletion and publication while owning their common control lock.
       // The old request has captured its scope and is waiting for this lock.
-      pool.with_client(client => {
-        client.with_transaction(tx => {
-          ignore(@db_test.delete_repository_in_transaction(tx, scope.id))
-          ignore(@db_test.recreate_demo(tx))
-        })
+      pool.with_transaction(tx => {
+        ignore(@db_test.delete_repository_in_transaction(tx, scope.id))
+        ignore(@db_test.recreate_demo(tx))
       })
       @fs.rename(repo.git_dir(root), "\{root}/retired.git")
       let (code, output) = @process.collect_output_merged("git", [
@@ -116,9 +114,7 @@ async test "mirror candidate selected before deletion cannot claim or recreate a
     })
     assert_false(@fs.exists("\{root}/.mirrors/\{id}"))
     assert_true(claim_mirror(pool, id) is None)
-    pool.with_client(client => {
-      assert_true(@db_test.mirror_attempt_count(client) == 0)
-    })
+    assert_true(@db_test.mirror_attempt_count(pool) == 0)
     cleanup_deleted_repositories(pool, root)
     let current = mirror_lock(root, id)
     defer current.close()
@@ -153,7 +149,7 @@ async test "mirror claim committed first blocks deletion and deletion committed 
       _ => fail("deleted a repository with a claimed mirror")
     }
     assert_true(can_access_repository(pool, actor, repo, Write))
-    pool.with_client(client => ignore(@db_test.fail_mirror(client, id)))
+    ignore(@db_test.fail_mirror(pool, id))
     delete_repository(pool, root, actor, repo, 1L, repo.path())
     assert_true(claim_mirror(pool, id) is None)
     assert_false(@fs.exists("\{root}/.mirrors/\{id}"))
@@ -226,9 +222,7 @@ async test "import publication rejects a replaced staging token without marking 
       })
       let replacement = "f".repeat(32)
       assert_true(job.stage_token != replacement)
-      pool.with_client(client => {
-        ignore(@db_test.set_job_stage_token(client, replacement, job.id))
-      })
+      ignore(@db_test.set_job_stage_token(pool, replacement, job.id))
       lock.close()
       assert_true(worker.wait())
       let current = require_repository_job(pool, team, repo.name)
@@ -259,9 +253,7 @@ async test "scope validation distinguishes absence from changed team or normaliz
         _ => fail("accepted a changed repository identity")
       }
     }
-    pool.with_client(client => {
-      ignore(@db_test.delete_repository(client, scope.id))
-    })
+    ignore(@db_test.delete_repository(pool, scope.id))
     try require_current_scope(pool, scope) catch {
       @domain.NotFound(_) => ()
       err => raise err

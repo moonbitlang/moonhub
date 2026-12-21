@@ -6,8 +6,8 @@ pub async fn cancel_provider_jobs(
 ) -> Int32 {
   tx.execute(
     (
-      #|UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, ?)
-      #|WHERE provider_id = ? AND status <> 'completed'
+      #|UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
+      #|WHERE provider_id = $2 AND status <> 'completed'
       #|AND EXISTS (SELECT 1 FROM pipeline_provider p WHERE p.id = pipeline_job_attempt.provider_id AND p.repository_scope = 'selected')
       #|AND NOT EXISTS (SELECT 1 FROM pipeline_provider_repository g JOIN pipeline_job j ON j.id = pipeline_job_attempt.job_id
       #|  JOIN pipeline_current_run r ON r.id = j.run_id WHERE g.provider_id = pipeline_job_attempt.provider_id AND g.repository_id = r.repository_id)
@@ -23,7 +23,7 @@ pub async fn change_scope(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_provider SET repository_scope = ? WHERE id = ? AND revoked = 0",
+    "UPDATE pipeline_provider SET repository_scope = $1 WHERE id = $2 AND revoked = FALSE",
     params=[scope, id],
   )
 }

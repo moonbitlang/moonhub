@@ -1,10 +1,10 @@
 ///|
 pub async fn configure_scaling_provider(
-  client : @database.DbClient,
+  client : @database.Database,
   vm_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE pipeline_provider SET mode='asg',config_json='{\"execution_mode\":\"linux-ci\"}' WHERE id=?",
+    "UPDATE pipeline_provider SET mode='asg',config_json='{\"execution_mode\":\"linux-ci\"}' WHERE id=$1",
     params=[vm_id],
   )
 }
@@ -16,7 +16,7 @@ pub struct ScheduledJobKeysRow {
 
 ///|
 pub async fn scheduled_job_keys(
-  client : @database.DbClient,
+  client : @database.Database,
   run_id : @ids.RunId,
   provider_id : Int64,
 ) -> Array[ScheduledJobKeysRow] {
@@ -25,44 +25,44 @@ pub async fn scheduled_job_keys(
     (
       #|SELECT j.job_key FROM pipeline_job j
       #|JOIN pipeline_provider_job_routing routing ON routing.job_id=j.id
-      #|WHERE j.run_id=? AND routing.provider_id=?
+      #|WHERE j.run_id=$1 AND routing.provider_id=$2
       #|ORDER BY j.job_key
     ),
-    params=[run_id, provider_id],
+    params=[run_id.0, provider_id],
   )
   .map(row => { job_key: row.get_name("job_key"), })
 }
 
 ///|
 pub async fn remove_provider_repository(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_id : Int64,
 ) -> Int32 {
   client.execute(
-    "DELETE FROM pipeline_provider_repository WHERE provider_id=?",
+    "DELETE FROM pipeline_provider_repository WHERE provider_id=$1",
     params=[provider_id],
   )
 }
 
 ///|
 pub async fn grant_provider_repository(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_id : Int64,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO pipeline_provider_repository(provider_id,repository_id) SELECT ?,id FROM repository WHERE name='demo'",
+    "INSERT INTO pipeline_provider_repository(provider_id,repository_id) SELECT $1,id FROM repository WHERE name='demo'",
     params=[provider_id],
   )
 }
 
 ///|
 pub async fn provider_environment_count(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_id : Int64,
 ) -> Int64 {
   client
   .query_one(
-    "SELECT count(*) AS n FROM pipeline_provider_environment WHERE provider_id=?",
+    "SELECT count(*) AS n FROM pipeline_provider_environment WHERE provider_id=$1",
     params=[provider_id],
   )
   .get_name("n")
@@ -70,25 +70,25 @@ pub async fn provider_environment_count(
 
 ///|
 pub async fn change_provider_environment(
-  client : @database.DbClient,
+  client : @database.Database,
   reordered : String,
   provider_id : Int64,
   name : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE pipeline_provider_environment SET environment_json=?,release_json='{\"source_sha\":\"known-release\"}' WHERE provider_id=? AND name=?",
+    "UPDATE pipeline_provider_environment SET environment_json=$1,release_json='{\"source_sha\":\"known-release\"}' WHERE provider_id=$2 AND name=$3",
     params=[reordered, provider_id, name],
   )
 }
 
 ///|
 pub async fn released_environment_count(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_id : Int64,
 ) -> Int64 {
   client
   .query_one(
-    "SELECT COUNT(*) AS n FROM pipeline_provider_environment WHERE provider_id=? AND release_json IS NOT NULL AND current_environment_id IS NULL",
+    "SELECT COUNT(*) AS n FROM pipeline_provider_environment WHERE provider_id=$1 AND release_json IS NOT NULL AND current_environment_id IS NULL",
     params=[provider_id],
   )
   .get_name("n")
@@ -96,12 +96,12 @@ pub async fn released_environment_count(
 
 ///|
 pub async fn current_environment_count(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_id : Int64,
 ) -> Int64 {
   client
   .query_one(
-    "SELECT COUNT(*) AS n FROM pipeline_provider_environment WHERE provider_id=? AND current_environment_id IS NOT NULL",
+    "SELECT COUNT(*) AS n FROM pipeline_provider_environment WHERE provider_id=$1 AND current_environment_id IS NOT NULL",
     params=[provider_id],
   )
   .get_name("n")
@@ -109,47 +109,47 @@ pub async fn current_environment_count(
 
 ///|
 pub async fn age_worker(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE pipeline_worker SET last_seen_ms=0 WHERE provider_id=?",
+    "UPDATE pipeline_worker SET last_seen_ms=0 WHERE provider_id=$1",
     params=[provider_id],
   )
 }
 
 ///|
 pub async fn seed_worker_history(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_id : Int64,
   worker_key : String,
   token_hash : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,last_seen_ms,idle_since_ms) VALUES(?,?,?,'drained',0,0)",
+    "INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,last_seen_ms,idle_since_ms) VALUES($1,$2,$3,'drained',0,0)",
     params=[provider_id, worker_key, token_hash],
   )
 }
 
 ///|
 pub async fn add_build_labels(
-  client : @database.DbClient,
+  client : @database.Database,
   run_id : @ids.RunId,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO pipeline_job_label (job_id, label) SELECT id, 'moonhub-build' FROM pipeline_job WHERE run_id = ?",
-    params=[run_id],
+    "INSERT INTO pipeline_job_label (job_id, label) SELECT id, 'moonhub-build' FROM pipeline_job WHERE run_id = $1",
+    params=[run_id.0],
   )
 }
 
 ///|
 pub async fn provider_repository_count(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_id : Int64,
 ) -> Int32 {
   client
   .query_all(
-    "SELECT repository_id FROM pipeline_provider_repository WHERE provider_id = ?",
+    "SELECT repository_id FROM pipeline_provider_repository WHERE provider_id = $1",
     params=[provider_id],
   )
   .length()
@@ -157,11 +157,11 @@ pub async fn provider_repository_count(
 
 ///|
 pub async fn configure_worker_scaling(
-  client : @database.DbClient,
+  client : @database.Database,
   retired_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE pipeline_provider SET mode='asg', config_revision=1 WHERE id=?",
+    "UPDATE pipeline_provider SET mode='asg', config_revision=1 WHERE id=$1",
     params=[retired_id],
   )
 }

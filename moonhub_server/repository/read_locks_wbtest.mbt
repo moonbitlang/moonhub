@@ -54,18 +54,18 @@ async test "reader lifetimes permit writes and logical deletion but retain data 
       if phase == 2 {
         first.close()
       }
-      let started : String = pool.with_client(client => {
-        ignore(@db_test.defer_repository_cleanup(client))
-        @db_test.database_time(client)
-      })
+      let started : String = {
+        ignore(@db_test.defer_repository_cleanup(pool))
+        @db_test.database_time(pool)
+      }
       cleanup_deleted_repositories(pool, root)
       assert_true(@fs.exists("\{repo.git_dir(root)}/HEAD"))
-      pool.with_client(client => {
-        let row = @db_test.deferred_cleanup(client, started)
+      {
+        let row = @db_test.deferred_cleanup(pool, started)
         assert_eq((row.attempts : Int64), 0L)
         assert_eq((row.last_error : String), "")
         assert_true(row.deferred)
-      })
+      }
       if phase == 0 {
         continue
       }
@@ -84,7 +84,7 @@ async test "reader lifetimes permit writes and logical deletion but retain data 
     )
     defer retained.close()
     second.close()
-    pool.with_client(client => ignore(@db_test.defer_repository_cleanup(client)))
+    ignore(@db_test.defer_repository_cleanup(pool))
     cleanup_deleted_repositories(pool, root)
     assert_false(@fs.exists(repo.git_dir(root)))
     let same_id = repository_reader_lock(root, @domain.RepositoryId::new(1L))

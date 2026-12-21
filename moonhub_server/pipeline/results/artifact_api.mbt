@@ -25,13 +25,11 @@ pub async fn Service::list_run_artifacts(
     per_page <= 100L else {
     raise @domain.BadRequest(message="invalid artifact query")
   }
-  self.pool.with_client(c => {
-    guard @queries.latest_run(c, scope.id, public_run) is Some(run_id) else {
-      raise @domain.NotFound(message="workflow run not found")
-    }
-    let now = (self.clock)()
-    @queries.list_run_artifacts(c, run_id, now, name, page, per_page)
-  })
+  guard @queries.latest_run(self.pool, scope.id, public_run) is Some(run_id) else {
+    raise @domain.NotFound(message="workflow run not found")
+  }
+  let now = (self.clock)()
+  @queries.list_run_artifacts(self.pool, run_id, now, name, page, per_page)
 }
 
 ///|
@@ -44,37 +42,33 @@ pub async fn Service::artifact_api_download(
 ) -> String {
   let (actor, attempt) = coordinator.job_api_access(token, repo, ActionsRead)
   @repository.authorize_repository(self.pool, actor, repo, Read)
-  self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      let now = (self.clock)()
-      guard @queries.api_artifact_exists(tx, id, attempt.repository_id, now) else {
-        raise @domain.NotFound(message="artifact not found")
-      }
-      @queries.delete_expired_api_downloads(tx, now)
-      let digest = @identity.hash_token(token)
-      let count : Int64 = @queries.api_download_count(tx, attempt.id)
-      guard count < 4096L else {
-        raise @domain.BadRequest(
-          message="artifact download grant limit exceeded",
-        )
-      }
-      let capability = @identity.random_hex(32)
-      @queries.grant_api_download(
-        tx,
-        @identity.hash_token(capability),
-        digest,
-        id,
-        Int64::min(now + 600000L, attempt.deadline_ms),
-      )
-      // Mask download URLs if an upstream action logs one.
-      @runtime_db.mask_api_download(
-        tx,
-        attempt.id,
-        @identity.hash_token(capability),
-        capability,
-      )
-      capability
-    })
+  self.pool.with_transaction(tx => {
+    let now = (self.clock)()
+    guard @queries.api_artifact_exists(tx, id, attempt.repository_id, now) else {
+      raise @domain.NotFound(message="artifact not found")
+    }
+    @queries.delete_expired_api_downloads(tx, now)
+    let digest = @identity.hash_token(token)
+    let count : Int64 = @queries.api_download_count(tx, attempt.id)
+    guard count < 4096L else {
+      raise @domain.BadRequest(message="artifact download grant limit exceeded")
+    }
+    let capability = @identity.random_hex(32)
+    @queries.grant_api_download(
+      tx,
+      @identity.hash_token(capability),
+      digest,
+      id,
+      Int64::min(now + 600000L, attempt.deadline_ms),
+    )
+    // Mask download URLs if an upstream action logs one.
+    @runtime_db.mask_api_download(
+      tx,
+      attempt.id,
+      @identity.hash_token(capability),
+      capability,
+    )
+    capability
   })
 }
 
@@ -90,14 +84,12 @@ pub async fn Service::artifact_api_blob(
   guard capability.length() == 64 else {
     raise @domain.Unauthorized(message="invalid artifact download grant")
   }
-  guard self.pool.with_client(c => {
-      @queries.api_download_grant(
-        c,
-        @identity.hash_token(capability),
-        id,
-        (self.clock)(),
-      )
-    })
+  guard @queries.api_download_grant(
+      self.pool,
+      @identity.hash_token(capability),
+      id,
+      (self.clock)(),
+    )
     is Some((digest, run_id)) else {
     raise @domain.Unauthorized(message="expired artifact download grant")
   }

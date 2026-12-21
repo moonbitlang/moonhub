@@ -17,38 +17,36 @@ pub async fn Coordinator::api_runtime(
 ) -> @protocol.ApiRuntime {
   check_version(request.version)
   self.authenticate_attempt(id, token)
-  self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      let now = (self.clock)()
-      let row = live_attempt(tx.reader(), id, request.execution_id, now)
-      guard row.job().permissions.api_mask() != 0 else {
-        raise @domain.Forbidden(message="job API permissions required")
-      }
-      let count : Int64 = @queries.api_grant_count(tx, id)
-      guard count < 128L else {
-        raise @domain.BadRequest(message="too many job API grants")
-      }
-      let credential = @identity.random_hex(32)
-      ignore(
-        @queries.insert_api_grant(
-          tx,
-          @identity.hash_token(credential),
-          id,
-          request.execution_id,
-          row.deadline_ms,
-        ),
-      )
-      ignore(
-        @queries.deliver_api_token(
-          tx,
-          id,
-          "@api",
-          @identity.hash_token(credential),
-          credential,
-        ),
-      )
-      { token: credential, }
-    })
+  self.pool.with_transaction(tx => {
+    let now = (self.clock)()
+    let row = live_attempt(tx.reader(), id, request.execution_id, now)
+    guard row.job().permissions.api_mask() != 0 else {
+      raise @domain.Forbidden(message="job API permissions required")
+    }
+    let count : Int64 = @queries.api_grant_count(tx, id)
+    guard count < 128L else {
+      raise @domain.BadRequest(message="too many job API grants")
+    }
+    let credential = @identity.random_hex(32)
+    ignore(
+      @queries.insert_api_grant(
+        tx,
+        @identity.hash_token(credential),
+        id,
+        request.execution_id,
+        row.deadline_ms,
+      ),
+    )
+    ignore(
+      @queries.deliver_api_token(
+        tx,
+        id,
+        "@api",
+        @identity.hash_token(credential),
+        credential,
+      ),
+    )
+    { token: credential, }
   })
 }
 
@@ -81,44 +79,42 @@ pub async fn Coordinator::job_api_access_hash(
   repo : @domain.RepoId,
   permission : JobApiOperation,
 ) -> (@domain.CurrentUser, LiveAttempt) {
-  let (username, attempt) = self.pool.with_client(c => {
-    c.with_read_snapshot(tx => {
-      let now = (self.clock)()
-      let grant = @queries.api_grant(tx, digest, now)
-      guard grant is Some(grant) else {
-        raise @domain.Unauthorized(message="invalid job API credential")
+  let (username, attempt) = self.pool.with_read_snapshot(tx => {
+    let now = (self.clock)()
+    let grant = @queries.api_grant(tx, digest, now)
+    guard grant is Some(grant) else {
+      raise @domain.Unauthorized(message="invalid job API credential")
+    }
+    let row = live_attempt(tx, grant.attempt_id, grant.execution_id, now)
+    guard row.owner_name == repo.owner && row.repo_name == repo.name else {
+      raise @domain.Forbidden(message="job API repository mismatch")
+    }
+    let permissions = row.job().permissions
+    let allowed = match permission {
+      ContentsRead => permissions.allows(ContentsRead)
+      ContentsWrite | GitWrite => permissions.allows(ContentsWrite)
+      ActionsRead => permissions.allows(ActionsRead)
+      PullRequestsWrite => permissions.allows(PullRequestsWrite)
+      ChecksWrite => permissions.allows(ChecksWrite)
+    }
+    guard allowed else {
+      raise @domain.Forbidden(message="job API permission denied")
+    }
+    if permission is (ContentsWrite | GitWrite) {
+      let run = @queries.api_run(tx, row.run_id)
+      let context : @workflow.RunContext = run.context
+      if permission is GitWrite {
+        require_secret_event(Some(context))
       }
-      let row = live_attempt(tx, grant.attempt_id, grant.execution_id, now)
-      guard row.owner_name == repo.owner && row.repo_name == repo.name else {
-        raise @domain.Forbidden(message="job API repository mismatch")
+      guard (run.merge_check_id : Int64?) is None &&
+        ["push", "workflow_dispatch", "schedule"].contains(context.event_name) else {
+        raise @domain.Forbidden(
+          message="untrusted runs cannot publish releases",
+        )
       }
-      let permissions = row.job().permissions
-      let allowed = match permission {
-        ContentsRead => permissions.allows(ContentsRead)
-        ContentsWrite | GitWrite => permissions.allows(ContentsWrite)
-        ActionsRead => permissions.allows(ActionsRead)
-        PullRequestsWrite => permissions.allows(PullRequestsWrite)
-        ChecksWrite => permissions.allows(ChecksWrite)
-      }
-      guard allowed else {
-        raise @domain.Forbidden(message="job API permission denied")
-      }
-      if permission is (ContentsWrite | GitWrite) {
-        let run = @queries.api_run(tx, row.run_id)
-        let context : @workflow.RunContext = run.context
-        if permission is GitWrite {
-          require_secret_event(Some(context))
-        }
-        guard (run.merge_check_id : Int64?) is None &&
-          ["push", "workflow_dispatch", "schedule"].contains(context.event_name) else {
-          raise @domain.Forbidden(
-            message="untrusted runs cannot publish releases",
-          )
-        }
-      }
-      let name : String = @queries.api_actor(tx, row.requested_by_user_id)
-      (name, row)
-    })
+    }
+    let name : String = @queries.api_actor(tx, row.requested_by_user_id)
+    (name, row)
   })
   (@identity.active_user_by_name(self.pool, username), attempt)
 }

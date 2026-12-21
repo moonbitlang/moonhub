@@ -83,19 +83,17 @@ async fn repository_job_actor(
   pool : @database.Database,
   job : RepositoryJob,
 ) -> @domain.CurrentUser {
-  pool.with_client(client => {
-    let row = @repo_db.requester(client, job.requester_id)
-    guard row is Some(row) else {
-      raise @domain.Forbidden(message="the requesting user is no longer active")
-    }
-    {
-      id: row.id,
-      name_key: row.name_key,
-      display_name: row.display_name,
-      is_site_admin: row.is_site_admin,
-      time_zone: None,
-    }
-  })
+  let row = @repo_db.requester(pool, job.requester_id)
+  guard row is Some(row) else {
+    raise @domain.Forbidden(message="the requesting user is no longer active")
+  }
+  {
+    id: row.id,
+    name_key: row.name_key,
+    display_name: row.display_name,
+    is_site_admin: row.is_site_admin,
+    time_zone: None,
+  }
 }
 
 ///|
@@ -207,16 +205,12 @@ async fn provision_repository(
   }
   let lock = repository_write_lock(root, job.repo)
   defer lock.close()
-  pool.with_client(c => {
-    c.with_read_snapshot(reader => require_running_repository_job(reader, job))
-  })
+  pool.with_read_snapshot(reader => require_running_repository_job(reader, job))
   let actor = repository_job_actor(pool, job)
   require_repository_manager(pool, actor, team)
   ignore(repository_job_source(pool, actor, job, addresses))
-  pool.with_client(c => {
-    c.with_read_snapshot(client => {
-      require_repository_name_available(client, job.repo)
-    })
+  pool.with_read_snapshot(client => {
+    require_repository_name_available(client, job.repo)
   })
   let owner = "\{root}/\{job.repo.owner}"
   @fs.mkdir(owner, permission=0o750) catch {
@@ -247,8 +241,8 @@ async fn provision_repository(
         message="repository publication was interrupted; retry",
       )
     }
-    pool.with_client(c => {
-      c.with_read_snapshot(reader => require_running_repository_job(reader, job))
+    pool.with_read_snapshot(reader => {
+      require_running_repository_job(reader, job)
     })
     @fs.rename(stage, destination, replace=false)
   }
@@ -256,12 +250,10 @@ async fn provision_repository(
   let actor = repository_job_actor(pool, job)
   require_repository_manager(pool, actor, team)
   ignore(repository_job_source(pool, actor, job, addresses))
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      require_running_repository_job(tx.reader(), job)
-      let _ = @repo_db.publish(tx, branch, job.id)
-      let _ = @repo_db.finish_job(tx, job.id)
-    })
+  pool.with_transaction(tx => {
+    require_running_repository_job(tx.reader(), job)
+    let _ = @repo_db.publish(tx, branch, job.id)
+    let _ = @repo_db.finish_job(tx, job.id)
   })
 }
 
@@ -272,7 +264,7 @@ pub async fn run_next_repository_job(
   config : RepoImportConfig?,
   addresses~ : SshAddressConfig = no_ssh_address_config,
 ) -> Bool {
-  let exists = pool.with_client(client => @repo_db.has_jobs(client))
+  let exists = @repo_db.has_jobs(pool)
   guard exists is Some(_) else { return false }
   let work = repository_work_directory(root)
   let file = @fs.open(
@@ -285,7 +277,7 @@ pub async fn run_next_repository_job(
   // to an interrupted operation once this worker owns the lock.
   guard @filelock.try_acquire(file) is Some(lock) else { return false }
   defer lock.close()
-  let row = pool.with_client(client => @repo_db.next_job(client))
+  let row = @repo_db.next_job(pool)
   guard row is Some(row) else { return false }
   let job = row
   let token = @identity.random_hex(16)
@@ -298,10 +290,14 @@ pub async fn run_next_repository_job(
   })
   try {
     clean_repository_stage(work, job.id, job.stage_token)
-    claimed = pool.with_client(client => {
-      @repo_db.claim_job(client, token, job.id, job.status, job.stage_token) ==
+    claimed = @repo_db.claim_job(
+        pool,
+        token,
+        job.id,
+        job.status,
+        job.stage_token,
+      ) ==
       1
-    })
     guard claimed else { return true }
     let timeout = config.map_or(300000, config => config.timeout_ms)
     @async.with_timeout(
@@ -334,23 +330,21 @@ pub async fn run_next_repository_job(
           "Git exited with status \{code}: \{output}"
         _ => "Repository operation failed: \{err}"
       }
-      pool.with_client(client => {
-        let _ = @repo_db.fail_job(
-          client,
-          message,
-          job.id,
-          if claimed {
-            "running"
-          } else {
-            job.status
-          },
-          if claimed {
-            token
-          } else {
-            job.stage_token
-          },
-        )
-      })
+      let _ = @repo_db.fail_job(
+        pool,
+        message,
+        job.id,
+        if claimed {
+          "running"
+        } else {
+          job.status
+        },
+        if claimed {
+          token
+        } else {
+          job.stage_token
+        },
+      )
     }
   }
   true

@@ -42,10 +42,10 @@ async test "original Desktop Windows workflow packages uploads and restores with
       release_tag: None,
       event: None,
     }
-    pool.with_client(client => {
+    {
       ignore(
         @db_test.seed_windows_run(
-          client,
+          pool,
           ".github/workflows/desktop-windows.yml",
           definition.name,
           sha,
@@ -55,15 +55,15 @@ async test "original Desktop Windows workflow packages uploads and restores with
           ToJson::to_json(context).stringify(),
         ),
       )
-      ignore(@db_test.seed_windows_cache(client))
+      ignore(@db_test.seed_windows_cache(pool))
       for ordinal, job in definition.jobs {
-        ignore(@db_test.seed_windows_job(client, job.id, ordinal.to_int64()))
-        let id : Int64 = @db_test.job_id_for_key(client, job.id)
+        ignore(@db_test.seed_windows_job(pool, job.id, ordinal.to_int64()))
+        let id : Int64 = @db_test.job_id_for_key(pool, job.id)
         for label in job.runs_on {
-          ignore(@db_test.add_job_label(client, id, label))
+          ignore(@db_test.add_job_label(pool, id, label))
         }
       }
-    })
+    }
     let c = test_services(pool)
     let provider_token = @identity.random_hex(32)
     ignore(
@@ -225,13 +225,11 @@ async test "original Desktop Windows workflow packages uploads and restores with
         }
       }
     })
-    pool.with_client(client => {
-      assert_eq((@db_test.successful_job_count(client) : Int64), 2L)
-      if enabled {
-        assert_eq((@db_test.ready_file_count(client) : Int64), 1L)
-        assert_eq((@db_test.ready_cache_count(client) : Int64), 2L)
-      }
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+    assert_eq((@db_test.successful_job_count(pool) : Int64), 2L)
+    if enabled {
+      assert_eq((@db_test.ready_file_count(pool) : Int64), 1L)
+      assert_eq((@db_test.ready_cache_count(pool) : Int64), 2L)
+    }
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

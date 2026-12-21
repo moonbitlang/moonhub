@@ -33,13 +33,9 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         let actor = @identity.active_user_by_name(pool, "alice")
         let repo : @domain.RepoId = { owner: "alice", name: "demo", }
         // Fixture trust for the existing sync/version authorization cases.
-        pool.with_client(client => {
-          ignore(
-            @db_test.trust_mirror_host(
-              client, @test_support.test_ssh_public_key,
-            ),
-          )
-        })
+        ignore(
+          @db_test.trust_mirror_host(pool, @test_support.test_ssh_public_key),
+        )
         let mirror = @repository.push_mirrors(pool, actor, repo)[0]
         let edit = route + "/" + mirror.id.to_string()
         let (_, settings) = @web_testkit.http_get_path_with_cookie(
@@ -63,10 +59,10 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         assert_true(settings.contains("readonly"))
         assert_false(settings.contains("PRIVATE KEY"))
         assert_true(body.contains("No push mirrors yet"))
-        pool.with_client(client => {
-          ignore(@db_test.finish_mirror_sync(client, mirror.id))
-          ignore(@db_test.seed_successful_mirror_attempt(client, mirror.id))
-        })
+        {
+          ignore(@db_test.finish_mirror_sync(pool, mirror.id))
+          ignore(@db_test.seed_successful_mirror_attempt(pool, mirror.id))
+        }
         let (invalid, body) = @web_testkit.http_post_path_with_cookie(
           port,
           edit,
@@ -84,7 +80,7 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
           port, route, bob,
         )
         assert_eq(outside.code, 404)
-        pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+        ignore(@db_test.add_bob_to_alice(pool))
         let (contributor, _) = @web_testkit.http_get_path_with_cookie(
           port, route, bob,
         )

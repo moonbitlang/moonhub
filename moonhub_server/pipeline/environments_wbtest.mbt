@@ -519,23 +519,22 @@ async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs
       ["self-hosted", "linux", "ubuntu-24.04"],
       [repo],
     )
-    pool.with_client(client => {
-      ignore(@db_test.configure_scaling_provider(client, vm.id))
-      client.with_transaction(tx => {
+    {
+      ignore(@db_test.configure_scaling_provider(pool, vm.id))
+      pool.with_transaction(tx => {
         assert_true(
           @runtime.rerun_environment_change(tx.reader(), original.id) is Changed,
         )
       })
-    })
+    }
     let current = create_run(
       pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
     )
     for run in [original, current] {
-      let candidates = pool.with_client(client => {
-        @db_test.scheduled_job_keys(client, run.id, provider.id).map(row => {
+      let candidates = @db_test.scheduled_job_keys(pool, run.id, provider.id).map(row => {
           (row.job_key : String)
-        })
-      })
+        },
+      )
       if run.id == original.id {
         assert_eq(candidates, [
           "debian", "older", "slim", "slim_version", "standard",
@@ -655,9 +654,7 @@ async test "version 2 prepares saved history on demand and deleting its current 
       c.runtime.queue_reasons(actor, repo, rerun.number)["build"]
       is EnvironmentUnavailable,
     )
-    pool.with_client(client => {
-      ignore(@db_test.remove_provider_repository(client, provider.id))
-    })
+    ignore(@db_test.remove_provider_repository(pool, provider.id))
     let unauthorized = c.runtime.sync_worker("c".repeat(64), {
       ..ready,
       state: "starting",
@@ -665,9 +662,7 @@ async test "version 2 prepares saved history on demand and deleting its current 
       environments: Some(current.map(profile => profile.id)),
     })
     assert_true(unauthorized.historical_environment is None)
-    pool.with_client(client => {
-      ignore(@db_test.grant_provider_repository(client, provider.id))
-    })
+    ignore(@db_test.grant_provider_repository(pool, provider.id))
     c.runtime.set_provider_paused(admin, provider.id, true)
     ignore(
       c.runtime.sync_worker("c".repeat(64), {
@@ -692,12 +687,10 @@ async test "version 2 prepares saved history on demand and deleting its current 
       historical_environment_after: Some(history.id),
     })
     assert_true(deleted.historical_environment is None)
-    pool.with_client(client => {
-      assert_eq(
-        (@db_test.provider_environment_count(client, provider.id) : Int64),
-        0L,
-      )
-    })
+    assert_eq(
+      (@db_test.provider_environment_count(pool, provider.id) : Int64),
+      0L,
+    )
   })
 }
 
@@ -717,23 +710,16 @@ async test "changing the default preserves known release provenance across JSON 
     let before = c.runtime.provider_control(admin, provider.id).snapshot.environments
       .unwrap()
       .map(profile => profile.id)
-    pool.with_client(client => {
-      for environment in [debian, ubuntu] {
-        let image = environment.image
-        let name = environment.name
-        let selector = environment.selector
-        let reordered =
-          $|{"architecture":"x64","image":"\{image}","labels":[],"name":"\{name}","selector":"\{selector}"}
-        ignore(
-          @db_test.change_provider_environment(
-            client,
-            reordered,
-            provider.id,
-            name,
-          ),
-        )
-      }
-    })
+    for environment in [debian, ubuntu] {
+      let image = environment.image
+      let name = environment.name
+      let selector = environment.selector
+      let reordered =
+        $|{"architecture":"x64","image":"\{image}","labels":[],"name":"\{name}","selector":"\{selector}"}
+      ignore(
+        @db_test.change_provider_environment(pool, reordered, provider.id, name),
+      )
+    }
     c.runtime.save_provider_environments(
       admin,
       provider.id,
@@ -747,16 +733,14 @@ async test "changing the default preserves known release provenance across JSON 
       .map(profile => profile.id),
       before,
     )
-    pool.with_client(client => {
-      assert_eq(
-        (@db_test.released_environment_count(client, provider.id) : Int64),
-        2L,
-      )
-      assert_eq(
-        (@db_test.current_environment_count(client, provider.id) : Int64),
-        0L,
-      )
-    })
+    assert_eq(
+      (@db_test.released_environment_count(pool, provider.id) : Int64),
+      2L,
+    )
+    assert_eq(
+      (@db_test.current_environment_count(pool, provider.id) : Int64),
+      0L,
+    )
   })
 }
 
@@ -930,7 +914,7 @@ async test "historical cursors rotate by environment ID while claims retain queu
     } noraise {
       _ => fail("acknowledged two historical environments")
     }
-    pool.with_client(client => ignore(@db_test.age_worker(client, provider.id)))
+    ignore(@db_test.age_worker(pool, provider.id))
     ignore(
       c.runtime.sync_provider("b".repeat(64), {
         ..environment_sync(5L),

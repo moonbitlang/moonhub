@@ -152,7 +152,7 @@ async test "production runner mount uses bearer auth never browser sessions and 
       }
     }
     // Even unexpected database errors must stay on the JSON/redacted boundary.
-    pool.with_client(client => @db_test.hide_provider_labels(client))
+    @db_test.hide_provider_labels(pool)
     let (status, result) = @web_testkit.runner_post_json(
       port,
       "/claims",

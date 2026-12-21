@@ -96,9 +96,9 @@ async test "create and import register only managed bare repositories" {
           @repository.Write,
         ),
       )
-      pool.with_client(client => {
-        let _ = @db_test.delete_demo(client)
-      })
+      {
+        let _ = @db_test.delete_demo(pool)
+      }
       @repository.create_managed_repository(
         pool,
         root,

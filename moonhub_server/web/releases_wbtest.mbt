@@ -59,7 +59,7 @@ async test "release browser pages escape text enforce CSRF and stream authorized
     assert_eq(events.length(), 1)
     assert_eq(events[0].reference, "refs/tags/v4.0.0")
     assert_eq(events[0].state, "ready")
-    pool.with_client(c => ignore(@db_test.make_repository_public(c)))
+    ignore(@db_test.make_repository_public(pool))
     let download = client.get(
       "/alice/demo/releases/assets/" + asset.id.to_string() + "/download",
     )
@@ -69,7 +69,7 @@ async test "release browser pages escape text enforce CSRF and stream authorized
       download.headers.get("content-disposition").unwrap().contains("%22"),
     )
     assert_eq(client.read_all().binary(), b"download payload")
-    pool.with_client(c => ignore(@db_test.make_repository_private(c)))
+    ignore(@db_test.make_repository_private(pool))
     assert_eq(
       client.get(
         "/api/v3/repos/alice/demo/release-assets/" +

@@ -8,50 +8,46 @@ async test "busy cleanup beyond a full batch cannot starve later Git and mirror 
     for i in 0..<105 {
       let id = i.to_int64() + 100L
       readers.push(repository_reader_lock(root, @domain.RepositoryId::new(id)))
-      pool.with_client(client => {
-        ignore(
-          @db_test.enqueue_busy_repository(
-            client,
-            id,
-            "busy\{i}",
-            id,
-            "alice/busy\{i}.git",
-          ),
-        )
-      })
+      ignore(
+        @db_test.enqueue_busy_repository(
+          pool,
+          id,
+          "busy\{i}",
+          id,
+          "alice/busy\{i}.git",
+        ),
+      )
     }
     @fs.mkdir("\{root}/.mirrors/999", recursive=true)
     @fs.mkdir("\{root}/alice/gone.git")
     @fs.write_file("\{root}/alice/gone.git/HEAD", "deleted repository data")
     let mirror = mirror_lock(root, 999L)
     defer mirror.close()
-    pool.with_client(client => @db_test.seed_repository_garbage(client))
+    @db_test.seed_repository_garbage(pool)
     cleanup_deleted_repositories(pool, root)
-    pool.with_client(client => {
-      assert_eq(@db_test.repository_garbage_count(client), 107)
+    {
+      assert_eq(@db_test.repository_garbage_count(pool), 107)
       // Make retried work due again, but still newer than unvisited work. Ordering
       // by ID alone would repeatedly choose the first hundred busy repositories.
-      ignore(@db_test.retry_repository_cleanup(client))
-    })
+      ignore(@db_test.retry_repository_cleanup(pool))
+    }
     cleanup_deleted_repositories(pool, root)
-    pool.with_client(client => {
-      assert_eq(@db_test.repository_garbage_count(client), 106)
-      assert_true(!@db_test.outstanding_repository_cleanup(client))
-      assert_true(@db_test.failed_cleanup_count(client) == 0)
-    })
+    {
+      assert_eq(@db_test.repository_garbage_count(pool), 106)
+      assert_true(!@db_test.outstanding_repository_cleanup(pool))
+      assert_true(@db_test.failed_cleanup_count(pool) == 0)
+    }
     assert_false(@fs.exists("\{root}/alice/gone.git"))
     assert_true(@fs.exists("\{root}/.mirrors/999"))
     mirror.close()
     for reader in readers {
       reader.close()
     }
-    pool.with_client(client => ignore(@db_test.defer_repository_cleanup(client)))
+    ignore(@db_test.defer_repository_cleanup(pool))
     cleanup_deleted_repositories(pool, root)
     cleanup_deleted_repositories(pool, root)
     assert_false(@fs.exists("\{root}/.mirrors/999"))
-    pool.with_client(client => {
-      assert_true(@db_test.repository_garbage_count(client) == 0)
-    })
+    assert_true(@db_test.repository_garbage_count(pool) == 0)
   })
 }
 
@@ -88,12 +84,12 @@ async test "deletion cleanup retries safely and blocks creation and import until
     @fs.symlink(target="\{root}/old.git", repo.git_dir(root))
     cleanup_deleted_repositories(pool, root)
     assert_true(@fs.exists("\{root}/old.git/HEAD"))
-    pool.with_client(client => {
-      let row = @db_test.repository_cleanup_failure(client)
+    {
+      let row = @db_test.repository_cleanup_failure(pool)
       assert_eq((row.attempts : Int64), 1L)
       assert_false((row.last_error : String).is_empty())
-      ignore(@db_test.defer_repository_cleanup(client))
-    })
+      ignore(@db_test.defer_repository_cleanup(pool))
+    }
     @fs.remove(repo.git_dir(root))
     @fs.rename("\{root}/old.git", repo.git_dir(root))
     cleanup_deleted_repositories(pool, root)
@@ -120,7 +116,7 @@ async test "deletion cleanup retries safely and blocks creation and import until
       _ => fail("old confirmation changed a rebuilt repository")
     }
     // A stale or corrupt task must leave a new repository untouched.
-    pool.with_client(client => ignore(@db_test.seed_invalid_cleanup(client)))
+    ignore(@db_test.seed_invalid_cleanup(pool))
     cleanup_deleted_repositories(pool, root)
     assert_true(@fs.exists("\{repo.git_dir(root)}/HEAD"))
     assert_eq(repository_settings(pool, alice, repo).scope.id, rebuilt.scope.id)
@@ -136,14 +132,12 @@ async test "cleanup retains dangling symlinks and never releases their names" {
     @fs.rmdir(repo.git_dir(root), recursive=true)
     @fs.symlink(target="\{root}/missing.git", repo.git_dir(root))
     cleanup_deleted_repositories(pool, root)
-    pool.with_client(client => {
-      assert_eq(@db_test.repository_garbage_count(client), 1)
-      try ignore(@db_test.seed_demo(client)) catch {
-        _ => ()
-      } noraise {
-        _ => fail("database name reservation was bypassed")
-      }
-    })
+    assert_eq(@db_test.repository_garbage_count(pool), 1)
+    try ignore(@db_test.seed_demo(pool)) catch {
+      _ => ()
+    } noraise {
+      _ => fail("database name reservation was bypassed")
+    }
   })
 }
 
@@ -157,7 +151,7 @@ async test "cleanup journals survive reopening and validate paths and missing fi
         postgres_config=config,
       )
       @database.initialize_db(pool)
-      pool.with_client(client => @db_test.seed_cleanup_queue(client))
+      @db_test.seed_cleanup_queue(pool)
       // Crash after removing the files but before deleting their durable journal.
       let control = repository_write_lock(root, {
         owner: "alice",
@@ -175,12 +169,11 @@ async test "cleanup journals survive reopening and validate paths and missing fi
       @database.initialize_db(reopened)
       cleanup_deleted_repositories(reopened, root)
       assert_false(@fs.exists("\{root}/alice/demo.git"))
-      reopened.with_client(client => {
-        let rows = @db_test.remaining_cleanup(client)
-        assert_eq(rows.length(), 1)
-        assert_eq((rows[0].path : String), "../outside")
-        assert_eq((rows[0].attempts : Int64), 1L)
-      })
+
+      let rows = @db_test.remaining_cleanup(reopened)
+      assert_eq(rows.length(), 1)
+      assert_eq((rows[0].path : String), "../outside")
+      assert_eq((rows[0].attempts : Int64), 1L)
     })
   })
 }
@@ -194,7 +187,7 @@ async test "cleanup serializes workers and removes mirror directories after a sa
     mirror.close()
     @fs.mkdir("\{root}/.mirrors/45", recursive=true)
     @fs.write_file("\{root}/.mirrors/45/partial", "mirror staging")
-    pool.with_client(client => ignore(@db_test.seed_mirror(client)))
+    ignore(@db_test.seed_mirror(pool))
     delete_repository(pool, root, alice, repo, 1L, repo.path())
     @fs.mkdir("\{root}/.repository-cleanup")
     let worker = @filelock.acquire(
@@ -221,10 +214,10 @@ async test "cleanup serializes workers and removes mirror directories after a sa
     @fs.mkdir("\{root}/.mirrors/46", recursive=true)
     @fs.write_file("\{root}/.mirrors/46/keep", "live mirror")
     let rebuilt = repository_settings(pool, alice, repo)
-    pool.with_client(client => {
-      ignore(@db_test.seed_rebuilt_mirror(client, rebuilt.scope.id))
-      ignore(@db_test.seed_mirror_cleanup(client))
-    })
+    {
+      ignore(@db_test.seed_rebuilt_mirror(pool, rebuilt.scope.id))
+      ignore(@db_test.seed_mirror_cleanup(pool))
+    }
     cleanup_deleted_repositories(pool, root)
     assert_eq(@fs.read_file("\{root}/.mirrors/46/keep").text(), "live mirror")
   })

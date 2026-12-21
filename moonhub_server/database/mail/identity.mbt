@@ -6,7 +6,7 @@ pub async fn enqueue_invitation(
   subject : String,
   body : String,
 ) -> Int32 {
-  let email_params : Array[&@database.DbParam] = [
+  let email_params : Array[&@pgclient.ToSql] = [
     invitation_id, email, subject, body,
   ]
   tx.execute(
@@ -19,10 +19,10 @@ pub async fn enqueue_invitation(
       #|  template
       #|)
       #|VALUES (
-      #|  ?,
-      #|  ?,
-      #|  ?,
-      #|  ?,
+      #|  $1,
+      #|  $2,
+      #|  $3,
+      #|  $4,
       #|  'team_invitation'
       #|)
     ),
@@ -32,7 +32,7 @@ pub async fn enqueue_invitation(
 
 ///|
 pub async fn resend_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
   invitation_id : Int64,
   team_id : Int64,
 ) -> Int32 {
@@ -51,8 +51,8 @@ pub async fn resend_invitation(
       #|  SELECT email_outbox.id
       #|  FROM email_outbox
       #|  JOIN invitation ON invitation.id = email_outbox.invitation_id
-      #|  WHERE invitation.id = ?
-      #|    AND invitation.team_id = ?
+      #|  WHERE invitation.id = $1
+      #|    AND invitation.team_id = $2
       #|    AND invitation.kind = 'team_member'
       #|    AND invitation.status = 'sent'
       #|    AND invitation.expires_at > datetime('now')
@@ -77,7 +77,7 @@ pub async fn enqueue_verification(
   tx.execute(
     (
       #|INSERT INTO email_outbox (registration_verification_id, to_email, subject, body, template)
-      #|VALUES (?, ?, 'Verify your MoonHub email address', ?, 'registration_verification')
+      #|VALUES ($1, $2, 'Verify your MoonHub email address', $3, 'registration_verification')
     ),
     params=[id, email, body],
   )
@@ -93,7 +93,7 @@ pub async fn enqueue_reset(
   tx.execute(
     (
       #|INSERT INTO email_outbox (password_reset_id, to_email, subject, body, template)
-      #|VALUES (?, ?, 'Reset your Moonhub password', ?, 'password_reset')
+      #|VALUES ($1, $2, 'Reset your Moonhub password', $3, 'password_reset')
     ),
     params=[reset_id, email, body],
   )
@@ -110,10 +110,10 @@ pub async fn invalidate_resets(
       #|  status = CASE WHEN status = 'pending' THEN 'failed' ELSE status END,
       #|  locked_at = NULL, locked_by = NULL
       #|WHERE template = 'password_reset' AND password_reset_id IN (
-      #|  SELECT id FROM password_reset WHERE user_id = ?
+      #|  SELECT id FROM password_reset WHERE user_id = $1
       #|)
     ),
-    params=[user_id],
+    params=[user_id.0],
   )
 }
 
@@ -125,7 +125,7 @@ pub async fn enqueue_password_changed(
   tx.execute(
     (
       #|INSERT INTO email_outbox (to_email, subject, body, template)
-      #|VALUES (?, 'Your Moonhub password was changed',
+      #|VALUES ($1, 'Your Moonhub password was changed',
       #|  'Your Moonhub password was reset, all previous sessions were signed out and all access tokens were revoked. If this was not you, contact your site administrator immediately.',
       #|  'password_changed')
     ),

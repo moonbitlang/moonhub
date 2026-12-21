@@ -29,24 +29,22 @@ async fn with_signing_fixture(
     let source = @test_support.single_job_workflow +
       "\npermissions:\n  id-token: write\n"
     let definition = @workflow.parse(source)
-    let run = pool.with_client(client => {
-      client.with_transaction(tx => {
-        @runtime.insert_run_snapshot(
-          tx,
-          Initial(Manual(Map([])), {
-            repository_id: scope.id,
-            actor_id: actor.id,
-            workflow_path: ".github/workflows/build.yml",
-            workflow_name: "OIDC",
-            branch: "pipeline",
-            sha: "a".repeat(40),
-            pin: "refs/moonhub/pipelines/test",
-            source,
-            definition,
-            repository: "alice/demo",
-          }),
-        )
-      })
+    let run = pool.with_transaction(tx => {
+      @runtime.insert_run_snapshot(
+        tx,
+        Initial(Manual(Map([])), {
+          repository_id: scope.id,
+          actor_id: actor.id,
+          workflow_path: ".github/workflows/build.yml",
+          workflow_name: "OIDC",
+          branch: "pipeline",
+          sha: "a".repeat(40),
+          pin: "refs/moonhub/pipelines/test",
+          source,
+          definition,
+          repository: "alice/demo",
+        }),
+      )
     })
     f({ runtime, oidc: Service::new(pool, oidc=issuer, clock~), }, pool, run)
   })
@@ -76,9 +74,7 @@ async test "OIDC fences cancellation while signing is queued" {
         }
       })
       @async.sleep(20)
-      pool.with_client(client => {
-        ignore(@db_test.request_cancellation(client, run.id))
-      })
+      ignore(@db_test.request_cancellation(pool, run.id))
       for _ in 0..<4 {
         issuer.signing.release()
       }

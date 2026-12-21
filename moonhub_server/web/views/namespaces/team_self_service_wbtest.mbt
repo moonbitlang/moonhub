@@ -42,7 +42,7 @@ async test "a regular user can create a team and invite an existing account" {
 ///|
 async test "a registered user accepts invitations to multiple teams with the same account" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, bob, _) => {
-    pool.with_client(client => ignore(@db_test.set_bob_address(client)))
+    ignore(@db_test.set_bob_address(pool))
     let (created, _) = @web_testkit.http_post_path_with_cookie(
       port, "/-/teams", "name_key=studio&display_name=Studio", alice,
     )
@@ -137,9 +137,7 @@ async test "a registered user accepts invitations to multiple teams with the sam
         ("workshop", Some("admin")),
       ],
     )
-    pool.with_client(client => {
-      let credentials : String = @db_test.bob_password_hash(client)
-      assert_eq(credentials, "test")
-    })
+    let credentials : String = @db_test.bob_password_hash(pool)
+    assert_eq(credentials, "test")
   })
 }

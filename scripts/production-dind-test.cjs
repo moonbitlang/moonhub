@@ -63,13 +63,13 @@ test('image upgrade and recovery preserve settings and monotonically advance rev
 test('verification requires a new live controller and a worker on the applied image', () => fixture(({db,command}) => {
   const verify=()=>command('verify','dind','runner:old','old');
   assert.notEqual(verify().status,0);
-  db.prepare('UPDATE pipeline_provider SET controller_until_ms=?').run(Date.now()+60000);
+  db.prepare('UPDATE pipeline_provider SET controller_until_ms=$1').run(Date.now()+60000);
   assert.notEqual(verify().status,0,'accepted the previous controller');
   db.exec("UPDATE pipeline_provider SET controller_id='new'");
   assert.equal(verify().status,0,'paused provider needs observation, without resuming claims');
   db.exec('UPDATE pipeline_provider SET paused=0');
   assert.notEqual(verify().status,0,'accepted an obsolete worker');
-  db.prepare("UPDATE pipeline_worker SET worker_key='docker-new',last_seen_ms=?").run(Date.now());
+  db.prepare("UPDATE pipeline_worker SET worker_key='docker-new',last_seen_ms=$1").run(Date.now());
   assert.equal(verify().status,0);
   db.exec('UPDATE pipeline_provider SET applied_revision=1');
   assert.notEqual(verify().status,0,'accepted unapplied image settings');

@@ -12,9 +12,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
     let mr = create_merge_request(
       pool, scope, dir, alice, "Discussions", "", "discussions", "master", false,
     )
-    pool.with_client(client => {
-      ignore(@db_test.grant_team_membership(client, scope.team_id, bob.id))
-    })
+    ignore(@db_test.grant_team_membership(pool, scope.team_id, bob.id))
     submit_merge_review(pool, admin, mr, 1L, RequestChanges("Please fix this"))
     let discussion = list_merge_discussions(pool, scope, alice, mr, 1L)[0]
     assert_eq(discussion.id, discussion.root.id)
@@ -311,7 +309,7 @@ async test "discussions reject cross MR access invalid bodies and bound paginati
     } noraise {
       _ => fail("invalid filter accepted")
     }
-    assert_true(pool.with_client(@db_test.foreign_keys_valid))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -399,6 +397,6 @@ async test "discussion notifications preserve exact targets across paging and de
     } noraise {
       _ => fail("cross discussion comment target accepted")
     }
-    assert_true(pool.with_client(@db_test.foreign_keys_valid))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

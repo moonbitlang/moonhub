@@ -8,9 +8,15 @@ pub async fn prepare_mirror_ref(
   new_sha : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT ?,?,?,?,?,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=? AND active=1 AND (branch IS NULL OR 'refs/heads/' || branch=?)) ON CONFLICT DO NOTHING",
+    "INSERT INTO mirror_ref_intent(repository_id,source_key,reference,old_sha,new_sha,state) SELECT $1,$2,$3,$4,$5,'prepared' WHERE EXISTS(SELECT 1 FROM repository_mirror WHERE repository_id=$6 AND active=TRUE AND (branch IS NULL OR 'refs/heads/' || branch=$7)) ON CONFLICT DO NOTHING",
     params=[
-      repository_id, source_key, reference, old_sha, new_sha, repository_id, reference,
+      repository_id.0,
+      source_key,
+      reference,
+      old_sha,
+      new_sha,
+      repository_id.0,
+      reference,
     ],
   )
 }
@@ -26,8 +32,8 @@ pub async fn finish_mirror_ref(
   new_sha : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE mirror_ref_intent SET state=? WHERE repository_id=? AND source_key=? AND reference=? AND old_sha=? AND new_sha=? AND state='prepared'",
-    params=[state, repository_id, source_key, reference, old_sha, new_sha],
+    "UPDATE mirror_ref_intent SET state=$1 WHERE repository_id=$2 AND source_key=$3 AND reference=$4 AND old_sha=$5 AND new_sha=$6 AND state='prepared'",
+    params=[state, repository_id.0, source_key, reference, old_sha, new_sha],
   )
 }
 
@@ -41,13 +47,13 @@ pub struct RefIntent {
 
 ///|
 pub async fn mirror_refs(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RefIntent] {
   client
   .query_all(
-    "SELECT * FROM mirror_ref_intent WHERE repository_id=? AND state='prepared' ORDER BY id",
-    params=[repository_id],
+    "SELECT * FROM mirror_ref_intent WHERE repository_id=$1 AND state='prepared' ORDER BY id",
+    params=[repository_id.0],
   )
   .map(row => RefIntent::{
     id: row.get_name("id"),
@@ -59,23 +65,23 @@ pub async fn mirror_refs(
 
 ///|
 pub async fn recover_mirror_ref(
-  client : @database.DbClient,
+  client : @database.Database,
   state : String,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE mirror_ref_intent SET state=? WHERE id=? AND state='prepared'",
+    "UPDATE mirror_ref_intent SET state=$1 WHERE id=$2 AND state='prepared'",
     params=[state, id],
   )
 }
 
 ///|
 pub async fn cleanup_mirror_refs(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
   client.execute(
-    "DELETE FROM mirror_ref_intent WHERE repository_id=? AND state<>'prepared'",
-    params=[repository_id],
+    "DELETE FROM mirror_ref_intent WHERE repository_id=$1 AND state<>'prepared'",
+    params=[repository_id.0],
   )
 }

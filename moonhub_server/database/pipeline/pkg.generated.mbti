@@ -17,83 +17,83 @@ pub async fn available_runner_group(@database.DbTransaction, String, @ids.Id[@id
 
 pub async fn cancel_merge_runs(@database.DbTransaction, Int64) -> Int32
 
-pub async fn claim_check(@database.DbClient, Int64) -> CheckClaim?
+pub async fn claim_check(@database.Database, Int64) -> CheckClaim?
 
 pub async fn clear_retries(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int32
 
-pub async fn complete_ref(@database.DbClient, Int64) -> Int32
+pub async fn complete_ref(@database.Database, Int64) -> Int32
 
 pub async fn configure_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Bool, Int64, ScheduleSnapshot?) -> Int32
 
 pub async fn copy_environments(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Int32
 
-pub async fn current_ref(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
+pub async fn current_ref(@database.Database, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
 pub async fn current_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, Int64, Int64) -> Unit?
 
-pub async fn default_branch(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> String
+pub async fn default_branch(@database.Database, @ids.Id[@ids.RepositoryTag]) -> String
 
-pub async fn defer_check(@database.DbClient, Int64, Int64, Int64, Int64, Int64) -> Int32
+pub async fn defer_check(@database.Database, Int64, Int64, Int64, Int64, Int64) -> Int32
 
-pub async fn defer_event(@database.DbClient, Int64) -> Int32
+pub async fn defer_event(@database.Database, Int64) -> Int32
 
-pub async fn defer_group(@database.DbClient, Int64) -> Int32
+pub async fn defer_group(@database.Database, Int64) -> Int32
 
-pub async fn defer_ref(@database.DbClient, Int64) -> Int32
+pub async fn defer_ref(@database.Database, Int64) -> Int32
 
-pub async fn due_schedules(@database.DbClient, Int64, Int64) -> Array[DueSchedule]
+pub async fn due_schedules(@database.Database, Int64, Int64) -> Array[DueSchedule]
 
-pub async fn event_run(@database.DbClient, Int64, String) -> Unit?
+pub async fn event_run(@database.Database, Int64, String) -> Unit?
 
-pub async fn existing_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], String) -> ExistingEvent?
+pub async fn existing_event(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> ExistingEvent?
 
 pub async fn expire_retries(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
 
-pub async fn fail_group(@database.DbClient, String, Int64) -> Int32
+pub async fn fail_group(@database.Database, String, Int64) -> Int32
 
-pub async fn fail_ref(@database.DbClient, String, Int64) -> Int32
+pub async fn fail_ref(@database.Database, String, Int64) -> Int32
 
-pub async fn finish_event(@database.DbClient, String, Int64) -> Int32
+pub async fn finish_event(@database.Database, String, Int64) -> Int32
 
-pub async fn group_current(@database.DbClient, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
+pub async fn group_current(@database.Database, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
-pub async fn group_run(@database.DbClient, Int64, String) -> Unit?
+pub async fn group_run(@database.Database, Int64, String) -> Unit?
 
-pub async fn has_cancellations(@database.DbClient, Int64) -> Unit?
+pub async fn has_cancellations(@database.Database, Int64) -> Unit?
 
-pub async fn insert_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, @database.DispatchEvent) -> Int64
+pub async fn insert_event(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, @database.DispatchEvent) -> Int64
 
-pub async fn load_event(@database.DbClient, Int64) -> WorkflowEvent
+pub async fn load_event(@database.Database, Int64) -> WorkflowEvent
 
 pub async fn lock_check_approval(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Unit?
 
 pub async fn mark_group_started(@database.DbTransaction, String, Int64) -> Int32
 
-pub async fn may_approve_check(@database.DbClient, Int64, @ids.Id[@ids.UserTag]) -> Unit?
+pub async fn may_approve_check(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Unit?
 
-pub async fn merge_workflow_event(@database.DbClient, Int64) -> String
+pub async fn merge_workflow_event(@database.Database, Int64) -> String
 
-pub async fn next_check(@database.DbClient) -> CheckCandidate?
+pub async fn next_check(@database.Database) -> CheckCandidate?
 
-pub async fn next_event(@database.DbClient) -> EventCandidate?
+pub async fn next_event(@database.Database) -> EventCandidate?
 
-pub async fn next_group(@database.DbClient) -> GroupCandidate?
+pub async fn next_group(@database.Database) -> GroupCandidate?
 
-pub async fn next_ref(@database.DbClient) -> RefCandidate?
+pub async fn next_ref(@database.Database) -> RefCandidate?
 
 pub async fn obsolete_checks(@database.DbTransaction, Int64) -> Array[CheckId]
 
-pub async fn obsolete_group_runs(@database.DbClient) -> Array[CheckRunId]
+pub async fn obsolete_group_runs(@database.Database) -> Array[CheckRunId]
 
 pub async fn pending_cancellations(@database.DbTransaction, Int64) -> Array[CheckRunId]
 
-pub async fn pin_event(@database.DbClient, String, Int64) -> Int32
+pub async fn pin_event(@database.Database, String, Int64) -> Int32
 
-pub async fn queued_checks(@database.DbClient, Int64) -> Array[PendingCheck]
+pub async fn queued_checks(@database.Database, Int64) -> Array[PendingCheck]
 
 pub async fn record_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, @ids.Id[@ids.RunTag]) -> Int32
 
-pub async fn ref_event(@database.DbClient, Int64) -> RefEvent
+pub async fn ref_event(@database.Database, Int64) -> RefEvent
 
 pub async fn rerun_check(@database.DbReadSnapshot, Int64, @ids.Id[@ids.RepositoryTag]) -> CheckRerun?
 
@@ -101,15 +101,15 @@ pub async fn reset_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]
 
 pub async fn save_retry(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, ScheduleSnapshot?) -> Int32
 
-pub async fn schedule_actor(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> ScheduleActor?
+pub async fn schedule_actor(@database.Database, @ids.Id[@ids.RepositoryTag]) -> ScheduleActor?
 
-pub async fn schedule_retries(@database.DbClient, @ids.Id[@ids.RepositoryTag], Int64, Int64) -> Array[RetryMinute]
+pub async fn schedule_retries(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, Int64) -> Array[RetryMinute]
 
-pub async fn schedule_status(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> ScheduleStatus?
+pub async fn schedule_status(@database.Database, @ids.Id[@ids.RepositoryTag]) -> ScheduleStatus?
 
-pub async fn scheduled_run(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, Int64) -> ScheduledRun?
+pub async fn scheduled_run(@database.Database, @ids.Id[@ids.RepositoryTag], String, Int64) -> ScheduledRun?
 
-pub async fn triggered_run(@database.DbClient, Int64, String) -> Unit?
+pub async fn triggered_run(@database.Database, Int64, String) -> Unit?
 
 pub async fn wake_queue_entry(@database.DbTransaction, Int64) -> Int32
 

@@ -126,41 +126,39 @@ pub async fn job_deployments(
   number : RunNumber,
 ) -> Array[JobDeployment] {
   let run = get_run(pool, actor, repo, number)
-  pool.with_client(client => {
-    let rows = @queries.deployment_gates(
-      client,
-      run.repository_id,
-      actor.id,
-      run.id,
-    )
+  let rows = @queries.deployment_gates(
+    pool,
+    run.repository_id,
+    actor.id,
+    run.id,
+  )
 
-    [
-      for row in rows => {
-        let job_id : JobId = row.job_id
-        let reviewers = row.reviewers
-        let version = row.policy_version
-        let state = row.state
+  [
+    for row in rows => {
+      let job_id : JobId = row.job_id
+      let reviewers = row.reviewers
+      let version = row.policy_version
+      let state = row.state
 
-        let reviews = @queries.deployment_reviews(client, job_id)
+      let reviews = @queries.deployment_reviews(pool, job_id)
 
-        {
-          job_id: row.current_job_id,
-          job_key: row.job_key,
-          environment_id: row.environment_id,
-          name: row.name,
-          url: row.url,
-          policy_version: version,
-          state,
-          can_review: state is Pending &&
-          row.job_status is Waiting &&
-          (row.reviewer_access : Bool) &&
-          reviewers.contains(actor.id) &&
-          row.current_version == Some(version),
-          reviews,
-        }
+      {
+        job_id: row.current_job_id,
+        job_key: row.job_key,
+        environment_id: row.environment_id,
+        name: row.name,
+        url: row.url,
+        policy_version: version,
+        state,
+        can_review: state is Pending &&
+        row.job_status is Waiting &&
+        (row.reviewer_access : Bool) &&
+        reviewers.contains(actor.id) &&
+        row.current_version == Some(version),
+        reviews,
       }
-    ]
-  })
+    }
+  ]
 }
 
 ///|
@@ -178,51 +176,49 @@ pub async fn Coordinator::review_deployment(
   let decision = @v1.DeploymentDecision::parse(decision) catch {
     _ => raise @domain.BadRequest(message="Choose approved or rejected.")
   }
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = @queries.deployment_for_review(
+  self.pool.with_transaction(tx => {
+    let row = @queries.deployment_for_review(
+      tx,
+      job_id,
+      run.id,
+      run.repository_id,
+    )
+
+    guard row is Some(row) &&
+      row.environment_id.0 == environment_id &&
+      row.policy_version.0 == policy_version &&
+      row.current_version.0 == policy_version else {
+      raise Conflict("Deployment or policy changed; reload before reviewing.")
+    }
+    let policy_version = row.policy_version
+    let environment_id = row.environment_id
+    let reviewers = row.reviewers
+
+    guard reviewers.contains(actor.id) &&
+      @queries.reviewer_access(tx, run.repository_id, actor.id) else {
+      raise @domain.Forbidden(
+        message="An authorized environment reviewer is required.",
+      )
+    }
+    if row.state.to_string() == decision.to_string() &&
+      @queries.review_exists(tx, job_id, policy_version, actor.id, decision) {
+      return
+    }
+    guard row.state is Pending && row.status is Waiting else {
+      raise Conflict("This deployment is no longer pending review.")
+    }
+    ignore(
+      @queries.record_review(
         tx,
         job_id,
-        run.id,
-        run.repository_id,
-      )
-
-      guard row is Some(row) &&
-        row.environment_id.0 == environment_id &&
-        row.policy_version.0 == policy_version &&
-        row.current_version.0 == policy_version else {
-        raise Conflict("Deployment or policy changed; reload before reviewing.")
-      }
-      let policy_version = row.policy_version
-      let environment_id = row.environment_id
-      let reviewers = row.reviewers
-
-      guard reviewers.contains(actor.id) &&
-        @queries.reviewer_access(tx, run.repository_id, actor.id) else {
-        raise @domain.Forbidden(
-          message="An authorized environment reviewer is required.",
-        )
-      }
-      if row.state.to_string() == decision.to_string() &&
-        @queries.review_exists(tx, job_id, policy_version, actor.id, decision) {
-        return
-      }
-      guard row.state is Pending && row.status is Waiting else {
-        raise Conflict("This deployment is no longer pending review.")
-      }
-      ignore(
-        @queries.record_review(
-          tx,
-          job_id,
-          environment_id,
-          policy_version,
-          actor.id,
-          decision,
-        ),
-      )
-      ignore(@queries.apply_decision(tx, decision, job_id))
-      let now = (self.clock)()
-      advance_run_and_successors(tx, run.id, now)
-    })
+        environment_id,
+        policy_version,
+        actor.id,
+        decision,
+      ),
+    )
+    ignore(@queries.apply_decision(tx, decision, job_id))
+    let now = (self.clock)()
+    advance_run_and_successors(tx, run.id, now)
   })
 }

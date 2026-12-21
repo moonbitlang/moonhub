@@ -39,8 +39,8 @@ pub async fn claim_delivery(
         #|    SELECT 1 FROM repository_webhook h JOIN repository r ON r.id=h.repository_id
         #|    JOIN team t ON t.id=r.team_id JOIN "user" u ON u.id=h.creator_id AND u.status='active'
         #|    LEFT JOIN team_member m ON m.team_id=t.id AND m.user_id=u.id
-        #|    WHERE h.id=webhook_delivery.webhook_id AND h.active=1 AND r.ready=1
-        #|      AND (u.is_site_admin=1 OR m.role IN ('owner','admin'))
+        #|    WHERE h.id=webhook_delivery.webhook_id AND h.active=TRUE AND r.ready=TRUE
+        #|      AND (u.is_site_admin=TRUE OR m.role IN ('owner','admin'))
         #|  )
       ),
     ),
@@ -63,14 +63,15 @@ pub async fn claim_delivery(
 
   ignore(
     tx.execute(
-      "UPDATE webhook_delivery SET status='sending',attempts=?,lease=?,locked_at=datetime('now') WHERE id=?",
+      "UPDATE webhook_delivery SET status='sending',attempts=$1,lease=$2,locked_at=datetime('now') WHERE id=$3",
       params=[attempt, lease, id],
     ),
   )
   ignore(
-    tx.execute("INSERT INTO webhook_attempt(delivery_id,attempt) VALUES(?,?)", params=[
-      id, attempt,
-    ]),
+    tx.execute(
+      "INSERT INTO webhook_attempt(delivery_id,attempt) VALUES($1,$2)",
+      params=[id, attempt],
+    ),
   )
   Some({
     id,
@@ -94,7 +95,7 @@ pub async fn finish_delivery(
 ) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE webhook_attempt SET response_code=?,error=?,completed_at=datetime('now') WHERE delivery_id=? AND attempt=? AND completed_at IS NULL",
+      "UPDATE webhook_attempt SET response_code=$1,error=$2,completed_at=datetime('now') WHERE delivery_id=$3 AND attempt=$4 AND completed_at IS NULL",
       params=[code.to_int64(), error, job.id, job.attempt],
     ),
   )
@@ -102,16 +103,16 @@ pub async fn finish_delivery(
   // retry cycle without resetting the cumulative attempt/history identity.
   ignore(
     tx.execute(
-      "UPDATE webhook_delivery SET status=CASE WHEN ? THEN 'succeeded' WHEN attempts>=max_attempts THEN 'failed' ELSE 'pending' END,response_code=?,last_error=?,lease=NULL,locked_at=NULL,next_attempt_at=datetime('now','+' || CASE max_attempts-attempts WHEN 4 THEN 10 WHEN 3 THEN 60 WHEN 2 THEN 300 ELSE 1800 END || ' seconds'),completed_at=CASE WHEN ? OR attempts>=max_attempts THEN datetime('now') ELSE NULL END WHERE id=? AND status='sending' AND lease=?",
+      "UPDATE webhook_delivery SET status=CASE WHEN $1 THEN 'succeeded' WHEN attempts>=max_attempts THEN 'failed' ELSE 'pending' END,response_code=$2,last_error=$3,lease=NULL,locked_at=NULL,next_attempt_at=datetime('now','+' || CASE max_attempts-attempts WHEN 4 THEN 10 WHEN 3 THEN 60 WHEN 2 THEN 300 ELSE 1800 END || ' seconds'),completed_at=CASE WHEN $4 OR attempts>=max_attempts THEN datetime('now') ELSE NULL END WHERE id=$5 AND status='sending' AND lease=$6",
       params=[success, code.to_int64(), error, success, job.id, job.lease],
     ),
   )
 }
 
 ///|
-pub async fn is_current(client : @database.DbClient, job : Assignment) -> Bool {
+pub async fn is_current(client : @database.Database, job : Assignment) -> Bool {
   client.query_opt(
-    "SELECT d.id FROM webhook_delivery d JOIN repository_webhook h ON h.id=d.webhook_id JOIN repository r ON r.id=h.repository_id JOIN \"user\" u ON u.id=h.creator_id AND u.status='active' LEFT JOIN team_member m ON m.team_id=r.team_id AND m.user_id=u.id WHERE d.id=? AND d.lease=? AND d.status='sending' AND h.active=1 AND r.ready=1 AND (u.is_site_admin=1 OR m.role IN ('owner','admin'))",
+    "SELECT d.id FROM webhook_delivery d JOIN repository_webhook h ON h.id=d.webhook_id JOIN repository r ON r.id=h.repository_id JOIN \"user\" u ON u.id=h.creator_id AND u.status='active' LEFT JOIN team_member m ON m.team_id=r.team_id AND m.user_id=u.id WHERE d.id=$1 AND d.lease=$2 AND d.status='sending' AND h.active=TRUE AND r.ready=TRUE AND (u.is_site_admin=TRUE OR m.role IN ('owner','admin'))",
     params=[job.id, job.lease],
   )
   is Some(_)

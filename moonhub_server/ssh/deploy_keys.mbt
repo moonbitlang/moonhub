@@ -34,7 +34,7 @@ pub async fn repository_deploy_keys(
   repo : @domain.RepoId,
 ) -> Array[DeployKey] {
   let scope = require_deploy_key_manager(pool, actor, repo)
-  pool.with_client(client => @queries.list_deploy_keys(client, scope.id))
+  @queries.list_deploy_keys(pool, scope.id)
 }
 
 ///|
@@ -53,28 +53,26 @@ pub async fn add_repository_deploy_key(
     )
   }
   let key = parse_ssh_public_key(key.public_key)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let scope = deploy_key_manager_tx(tx, actor, repo)
-      require_unused_public_key(tx, key)
-      let id = @queries.insert_deploy_key(
-        tx,
-        scope.id,
-        title,
-        key.public_key,
-        key.fingerprint,
-        write_access,
-        actor.id,
-      )
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "deploy_key_added",
-        "key=\{id}; fingerprint=\{key.fingerprint}; write_access=\{write_access}",
-      )
-      id
-    })
+  pool.with_transaction(tx => {
+    let scope = deploy_key_manager_tx(tx, actor, repo)
+    require_unused_public_key(tx, key)
+    let id = @queries.insert_deploy_key(
+      tx,
+      scope.id,
+      title,
+      key.public_key,
+      key.fingerprint,
+      write_access,
+      actor.id,
+    )
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "deploy_key_added",
+      "key=\{id}; fingerprint=\{key.fingerprint}; write_access=\{write_access}",
+    )
+    id
   })
 }
 
@@ -86,24 +84,22 @@ pub async fn set_repository_deploy_key_access(
   key_id : Int64,
   write_access : Bool,
 ) -> Unit {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let scope = deploy_key_manager_tx(tx, actor, repo)
-      guard @queries.deploy_key_access(tx, key_id, scope.id) is Some(previous) else {
-        raise @domain.NotFound(message="active deploy key not found")
-      }
-      if previous == write_access {
-        return
-      }
-      @queries.update_access(tx, key_id, write_access)
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "deploy_key_access_changed",
-        "key=\{key_id}; write_access=\{previous}->\{write_access}",
-      )
-    })
+  pool.with_transaction(tx => {
+    let scope = deploy_key_manager_tx(tx, actor, repo)
+    guard @queries.deploy_key_access(tx, key_id, scope.id) is Some(previous) else {
+      raise @domain.NotFound(message="active deploy key not found")
+    }
+    if previous == write_access {
+      return
+    }
+    @queries.update_access(tx, key_id, write_access)
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "deploy_key_access_changed",
+      "key=\{key_id}; write_access=\{previous}->\{write_access}",
+    )
   })
 }
 
@@ -114,21 +110,19 @@ pub async fn revoke_repository_deploy_key(
   repo : @domain.RepoId,
   key_id : Int64,
 ) -> Unit {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let scope = deploy_key_manager_tx(tx, actor, repo)
-      let changed = @queries.revoke_deploy_key(tx, key_id, scope.id)
-      guard changed == 1 else {
-        raise @domain.NotFound(message="active deploy key not found")
-      }
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "deploy_key_revoked",
-        "key=\{key_id}",
-      )
-    })
+  pool.with_transaction(tx => {
+    let scope = deploy_key_manager_tx(tx, actor, repo)
+    let changed = @queries.revoke_deploy_key(tx, key_id, scope.id)
+    guard changed == 1 else {
+      raise @domain.NotFound(message="active deploy key not found")
+    }
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "deploy_key_revoked",
+      "key=\{key_id}",
+    )
   })
 }
 

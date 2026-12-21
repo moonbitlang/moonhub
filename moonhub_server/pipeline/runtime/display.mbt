@@ -48,14 +48,11 @@ pub async fn Coordinator::read_display(
   number : RunNumber,
 ) -> RunDisplay {
   let scope = @repository.repository_scope(self.pool, actor, repo)
-  let (row, rows, records, edges) = self.pool.with_client(client => {
-    client.with_read_snapshot(snapshot => {
-      guard @queries.load_display_rows(snapshot, scope.id, number)
-        is Some(record) else {
-        raise @domain.NotFound(message="pipeline run not found")
-      }
-      record
-    })
+  let (row, rows, records, edges) = self.pool.with_read_snapshot(snapshot => {
+    guard @queries.load_display_rows(snapshot, scope.id, number) is Some(record) else {
+      raise @domain.NotFound(message="pipeline run not found")
+    }
+    record
   })
   let run = row.run
   let definitions : Map[String, @workflow.Job] = Map([])

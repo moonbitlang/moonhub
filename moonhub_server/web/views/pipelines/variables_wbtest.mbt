@@ -135,7 +135,7 @@ async test "variable readers can view values but cannot manage them" {
       "readable",
       0L,
     )
-    pool.with_client(client => ignore(@db_test.grant_variable_access(client)))
+    ignore(@db_test.grant_variable_access(pool))
     let base = "/alice/demo/settings/variables"
     let (response, html) = @web_testkit.http_get_path_with_cookie(
       port, base, bob,
@@ -199,7 +199,7 @@ async test "Actions variables are read-only and use repository read access" {
     )
     assert_eq(denied.code, 404)
     assert_false(denied_html.contains("DEPLOY_REGION"))
-    pool.with_client(client => ignore(@db_test.make_repository_public(client)))
+    ignore(@db_test.make_repository_public(pool))
     let (guest, _) = @web_testkit.http_get_path(port, path)
     assert_eq(guest.code, 303)
     assert_eq(guest.headers.get("location"), Some("/-/login"))

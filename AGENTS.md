@@ -201,4 +201,4 @@ production read-only deploy key intact.
   `moonhub_server/database/test_support`. Group helpers by domain and reuse the
   caller's client, transaction or snapshot. Return typed results. Keep assertions
   and concurrency in the tests. Only database root whitebox tests may exercise
-  driver calls directly. Do not import MoonDB or PostgreSQL in business or Web tests.
+  driver calls directly. Do not import the PostgreSQL driver in business or Web tests.

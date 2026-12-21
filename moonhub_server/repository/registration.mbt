@@ -21,16 +21,12 @@ pub async fn create_managed_repository(
     Some(team.id) else {
     raise @domain.NotFound(message="repository team no longer matches")
   }
-  let exists = pool.with_client(client => {
-    @repo_db.find_name(client, team.id, repo.name)
-  })
+  let exists = @repo_db.find_name(pool, team.id, repo.name)
   guard exists is None else {
     raise @domain.BadRequest(message="repository is already registered")
   }
-  pool.with_client(c => {
-    c.with_read_snapshot(client => {
-      require_repository_name_available(client, repo)
-    })
+  pool.with_read_snapshot(client => {
+    require_repository_name_available(client, repo)
   })
   let root = @domain.trim_trailing_slash(@fs.realpath(root))
   let git_dir = repo.git_dir(root)
@@ -62,7 +58,5 @@ pub async fn create_managed_repository(
   guard bare.trim() == "true" else {
     raise @domain.BadRequest(message="only bare repositories can be registered")
   }
-  pool.with_client(client => {
-    let _ = @repo_db.register(client, team.id, repo.name, visibility)
-  })
+  let _ = @repo_db.register(pool, team.id, repo.name, visibility)
 }
