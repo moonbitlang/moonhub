@@ -72,6 +72,21 @@ pub async fn matrix_conclusions(
 }
 
 ///|
+pub async fn matrix_definition_bytes(
+  tx : @database.DbTransaction,
+  run_id : RunId,
+  key : String,
+) -> Int32 {
+  let bytes : Int64 = tx
+    .query_one(
+      "SELECT COALESCE(SUM(octet_length(COALESCE(previous.definition_json,d.definition_json))),0) AS bytes FROM pipeline_job j LEFT JOIN pipeline_job_definition d ON d.job_id=j.id LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_definition previous ON previous.job_id=reuse.source_job_id WHERE j.run_id=$1 AND j.matrix_group=$2",
+      params=[run_id.0, key],
+    )
+    .get_name("bytes")
+  bytes.to_int()
+}
+
+///|
 pub async fn complete_barrier(
   tx : @database.DbTransaction,
   conclusion : Conclusion,

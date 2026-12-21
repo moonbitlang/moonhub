@@ -144,6 +144,7 @@ fn expand_job(
   remaining_steps~ : Int32 = 4096,
   remaining_bytes~ : Int32 = 1048576,
   base_context~ : Map[String, Json] = Map([]),
+  defer_metadata~ : Bool = false,
 ) -> Array[Job] raise InvalidWorkflow {
   let fields = yaml_as_obj(value, "jobs." + id)
   guard fields.get("strategy") is Some(strategy) else {
@@ -230,7 +231,7 @@ fn expand_job(
       env,
       defaults,
       permissions,
-      available=context,
+      available=if defer_metadata { Map([]) } else { context },
     )
     let instance = {
       ..job,

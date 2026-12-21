@@ -450,6 +450,8 @@ pub async fn mask_owner(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> MaskOw
 
 pub async fn matrix_conclusions(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Array[@v1.JobConclusion?]
 
+pub async fn matrix_definition_bytes(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Int32
+
 pub async fn matrix_expanded(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
 
 pub async fn matrix_group(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> MatrixGroup

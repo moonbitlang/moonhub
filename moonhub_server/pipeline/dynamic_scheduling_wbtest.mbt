@@ -120,6 +120,10 @@ async test "dynamic matrices persist expansion and effective failures across res
 
 ///|
 async test "dynamic failed-only reruns reuse successful children and their outputs" {
+  let workflow = dynamic_schedule_workflow.replace(
+    old="    continue-on-error: ${{ matrix.experimental }}",
+    new="    continue-on-error: ${{ matrix.experimental }}\n    name: '${{ matrix.target }} attempt ${{ github.run_attempt }}'\n    timeout-minutes: ${{ matrix.target != 'edge' && 4 || github.run_attempt == '1' && 5 || 0 }}",
+  )
   with_protocol_fixture(
     (c, pool, root, run, _, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
@@ -137,6 +141,7 @@ async test "dynamic failed-only reruns reuse successful children and their outpu
             claim_request(id=(index + 2).to_string(), secret=token),
           )
           .unwrap()
+        assert_eq(job.job.timeout_minutes, if index == 0 { 4 } else { 5 })
         ignore(
           complete_output_job(
             c,
@@ -159,10 +164,16 @@ async test "dynamic failed-only reruns reuse successful children and their outpu
         .claim(provider_secret, claim_request(id="4", secret="e".repeat(64)))
         .unwrap()
       assert_eq(retry.job.id, "build")
+      assert_eq(retry.job.name, "stable attempt 2")
       let jobs = @runtime.list_jobs(pool, actor, protocol_repo, again.number)
       assert_eq(
         jobs.iter().find_first(job => job.job_key == "build[2]").unwrap().reused_from,
         Some(run.number),
+      )
+      assert_true(
+        c.runtime.read_display(actor, protocol_repo, again.number).jobs.any(job => {
+          job.name == "edge attempt 1"
+        }),
       )
       ignore(
         complete_output_job(c, retry, "e".repeat(64), {
@@ -183,7 +194,7 @@ async test "dynamic failed-only reruns reuse successful children and their outpu
         is Completed(Success),
       )
     },
-    workflow=dynamic_schedule_workflow,
+    workflow~,
   )
 }
 

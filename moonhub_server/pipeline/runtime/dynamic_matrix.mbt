@@ -46,9 +46,42 @@ async fn expand_run_matrix(
     remaining_bytes=1048576 - bytes,
     saved_matrix~,
   )
-  persist_expanded_jobs(tx, run, job, children)
+  let ids = persist_expanded_jobs(tx, run, job, children)
   ignore(@queries.insert_matrix(tx, job_id, matrix))
   reuse_expanded_jobs(tx, run.id)
+  if children.any(child => child.scheduled_fields is Some(_)) {
+    let pending : Array[(JobId, @workflow.Job, Int32)] = []
+    let mut bytes = bytes + @queries.matrix_definition_bytes(tx, run.id, job.id)
+    for index, child in children {
+      let id = ids[index]
+      if child.scheduled_fields is Some(_) && @queries.still_waiting(tx, id) {
+        let template_bytes = @utf8.encode(ToJson::to_json(child).stringify()).length()
+        bytes += template_bytes
+        pending.push((id, child, template_bytes))
+      }
+    }
+    for (id, child, template_bytes) in pending {
+      let context = context.copy()
+      context["matrix"] = ToJson::to_json(child.matrix)
+      context["strategy"] = ToJson::to_json(child.strategy)
+      try {
+        let resolved = child.resolve_scheduled_fields(context)
+        let resolved_bytes = @utf8.encode(ToJson::to_json(resolved).stringify()).length()
+        guard bytes - template_bytes + resolved_bytes <= 1048576 else {
+          raise @domain.BadRequest(message="resolved workflow exceeds 1 MiB")
+        }
+        @queries.save_job_definition(tx, id, resolved)
+        bytes += resolved_bytes - template_bytes
+      } catch {
+        @workflow.InvalidWorkflow(message) | @domain.BadRequest(message~) => {
+          @queries.save_job_definition(tx, id, child)
+          ignore(@queries.record_scheduling_error(tx, message, id))
+          ignore(@queries.resolve_waiting_job(tx, id, None))
+        }
+        err => raise err
+      }
+    }
+  }
 }
 
 ///|
@@ -113,11 +146,11 @@ async fn persist_expanded_jobs(
   run : Run,
   job : @workflow.Job,
   children : Array[@workflow.Job],
-) -> Unit {
+) -> Array[JobId] {
   let ordinal : Int64 = @queries.next_ordinal(tx, run.id)
-
+  let inserted : Array[JobId] = []
   for index, child in children {
-    ignore(
+    inserted.push(
       @queries.insert_expanded_job(
         tx,
         run.id,
@@ -138,6 +171,7 @@ async fn persist_expanded_jobs(
     }
     ignore(@queries.insert_need(tx, run.id, job.id, child.id))
   }
+  inserted
 }
 
 ///|

@@ -71,6 +71,7 @@ pub fn expand_dynamic_matrix(
     remaining_steps~,
     remaining_bytes~,
     base_context=context,
+    defer_metadata=true,
   )
   let jobs = jobs.map(child => {
     ..child.limit_permissions(job),

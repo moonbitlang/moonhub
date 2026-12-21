@@ -39,7 +39,7 @@ async fn expand_reusable_call(
       message="reusable expansion exceeds workflow job, step or snapshot budget",
     )
   }
-  persist_expanded_jobs(tx, run, job, children)
+  ignore(persist_expanded_jobs(tx, run, job, children))
   ignore(@queries.insert_call(tx, job_id, inputs))
   reuse_expanded_jobs(tx, run.id)
 }
