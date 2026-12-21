@@ -304,9 +304,14 @@ validate_upgrade() {
   candidate=$(docker run --rm -i --pull never --network "$network" \
     --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly" \
     "$RUNTIME_IMAGE" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
-  if [[ ! "$live" =~ ^[a-f0-9]{64}$ || "$live" != "$candidate" ]]; then
+  if [[ ! "$live" =~ ^(80|81):[a-f0-9]{64}$ || "$live" != "$candidate" ]]; then
     printf 'Candidate PostgreSQL database or schema differs from running Web. Refusing upgrade.\n' >&2
     return 1
+  fi
+  if [[ "$live" == 80:* ]]; then
+    # Schema 81 rewrites tables before Web starts accepting health checks.
+    export MOONHUB_WEB_START_PERIOD=${MOONHUB_WEB_START_PERIOD:-600s}
+    WAIT_TIMEOUT=${MOONHUB_DEPLOY_WAIT_TIMEOUT:-720}
   fi
 }
 

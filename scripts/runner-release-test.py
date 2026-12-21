@@ -867,7 +867,7 @@ class RolloutTest(unittest.TestCase):
             CREATE TABLE pipeline_provider_repository(provider_id INTEGER, repository_id INTEGER);
             CREATE TABLE team(id INTEGER, name_key TEXT);
             INSERT INTO team VALUES (1,'ops');
-            CREATE TABLE repository(id INTEGER, team_id INTEGER, name TEXT, ready INTEGER);
+            CREATE TABLE repository(id INTEGER, team_id INTEGER, name TEXT, ready BIGINT);
             INSERT INTO repository VALUES (1,1,'checkout',1);
             CREATE TABLE pipeline_runner_group(id INTEGER, name TEXT);
             INSERT INTO pipeline_runner_group VALUES (1,'linux');
@@ -898,6 +898,14 @@ class RolloutTest(unittest.TestCase):
             await assert.rejects(runnerState(targets), /missing from the release policy: windows/);
             targets.providers.push({id:'2'});
             await runnerState(targets);
+            db.exec(`ALTER TABLE repository ALTER COLUMN ready TYPE boolean USING (ready=1);
+              ALTER TABLE pipeline_provider
+                ALTER COLUMN paused TYPE boolean USING (paused=1),
+                ALTER COLUMN revoked TYPE boolean USING (revoked=1)`);
+            await runnerState(targets);
+            db.exec('UPDATE repository SET ready=false');
+            await assert.rejects(runnerState(targets), /canary repository access/);
+            db.exec('UPDATE repository SET ready=true');
             db.exec("UPDATE pipeline_provider SET repository_scope='selected' WHERE id=1");
             await assert.rejects(runnerState(targets), /cannot accept the canary repository/);
             db.exec('INSERT INTO pipeline_provider_repository VALUES (1,1)');

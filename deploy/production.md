@@ -241,6 +241,12 @@ an unfinished recovery journal. Verification uses `MOONHUB_DIND_START_TIMEOUT`
 Preflight accepts only schemas 80 and 81. Before the stopped-write
 [upgrade to 81](../db/README.md), measure the boolean table rewrites and
 peak disk usage on a production-sized copy and confirm the startup budget.
+When preflight detects schema 80, `deploy.sh upgrade` defaults to a 10-minute
+Web health check grace period and a 12-minute Compose wait limit. Web can
+become healthy as soon as initialization finishes. The next deployment on
+schema 81 uses the usual 15-second grace period and 300-second wait limit.
+Override these with `MOONHUB_WEB_START_PERIOD` (duration) and
+`MOONHUB_DEPLOY_WAIT_TIMEOUT` (seconds) if the rehearsal requires more time.
 Keep the schema 80 backup and matching images together for rollback.
 Provider pause journals retain numeric flags across this transition.
 

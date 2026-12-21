@@ -47,7 +47,7 @@ async function runnerState(db, request) {
       LEFT JOIN pipeline_runner_group_provider member ON member.group_id=g.id
       LEFT JOIN pipeline_provider p ON p.id=member.provider_id
       LEFT JOIN pipeline_provider_repository binding ON binding.provider_id=p.id AND binding.repository_id=repo.id
-      WHERE g.name=$1 AND t.name_key=$2 AND repo.name=$3 AND repo.ready=1`);
+      WHERE g.name=$1 AND t.name_key=$2 AND repo.name=$3 AND repo.ready='1'`);
     findGroup.setReadBigInts(true);
     for (const target of request.targets) {
       const members = await findGroup.all(target.group, request.owner, request.repo);

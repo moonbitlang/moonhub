@@ -51,7 +51,7 @@ try {
     MOONBIT_VERSION: '', DEBIAN_MIRROR: '', DEBIAN_SECURITY_MIRROR: '',
     MOONHUB_PROVIDER_SCOPE: '', MOONHUB_PROVIDER_REPOSITORIES: '',
     MOONHUB_SHARED_HOST: '0', MOONHUB_CGROUP_PARENT: '', MOONHUB_DIND_STORAGE_DIR: '',
-    MOONHUB_BACKUP_KEEP: '0',
+    MOONHUB_BACKUP_KEEP: '0', MOONHUB_WEB_START_PERIOD: '', MOONHUB_DEPLOY_WAIT_TIMEOUT: '',
     MOONHUB_OIDC_CONFIG_FILE: '', MOONHUB_STORAGE_CONFIG_FILE: '', MOONHUB_STORAGE_AWS_DIR: '',
   };
   function run(extra = {}, command = 'upgrade', answer) {
@@ -103,8 +103,10 @@ try {
   result = run({ MOONHUB_SHARED_HOST: '1' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => line.includes(' build ')), 'shared-host profile permitted unrestricted builds');
-  result = run({ MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root });
+  result = run({ TEST_SCHEMA_VERSION: '80', MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root });
   assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.commands.includes('web-start-period 600s'));
+  assert.ok(result.commands.some(line => line.endsWith('--wait-timeout 720')));
   assert.ok(result.commands.some(line => line.includes('compose.shared-host.yaml')));
   result = run({ MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root }, 'build-base');
   assert.notEqual(result.status, 0);
@@ -118,6 +120,8 @@ try {
   result = run();
   assert.equal(result.status, 0, result.stderr);
   const lines = result.commands;
+  assert.ok(lines.includes('web-start-period default'));
+  assert.ok(lines.some(line => line.endsWith('--wait-timeout 300')));
   const stop = lines.findIndex(line => / stop$/.test(line));
   const builds = lines.map((line, i) => line.includes(' build ') || line.startsWith('build ') ? i : -1).filter(i => i >= 0);
   assert.equal(builds.length, 3);
