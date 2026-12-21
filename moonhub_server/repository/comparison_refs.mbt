@@ -45,19 +45,17 @@ pub async fn recover_comparison_refs_locked(
   pool : @database.Database,
   scope : RepositoryScope,
 ) -> Unit {
-  pool.with_client(client => {
-    let pending = @repo_db.pending_comparisons(client, scope.id)
-    if pending is None {
-      return
-    }
-    client.with_transaction(tx => {
-      for row in @repo_db.list_comparisons(tx, scope.id) {
-        let reference : String = row.reference
-        if reference.strip_prefix("refs/heads/") is Some(name) {
-          request_comparisons_for_ref(tx, scope.id, BranchName(name.to_owned()))
-        }
+  let pending = @repo_db.pending_comparisons(pool, scope.id)
+  if pending is None {
+    return
+  }
+  pool.with_transaction(tx => {
+    for row in @repo_db.list_comparisons(tx, scope.id) {
+      let reference : String = row.reference
+      if reference.strip_prefix("refs/heads/") is Some(name) {
+        request_comparisons_for_ref(tx, scope.id, BranchName(name.to_owned()))
       }
-      ignore(@repo_db.clear_comparisons(tx, scope.id))
-    })
+    }
+    ignore(@repo_db.clear_comparisons(tx, scope.id))
   })
 }

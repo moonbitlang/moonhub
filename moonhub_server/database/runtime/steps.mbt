@@ -6,8 +6,8 @@ pub async fn cancel_steps(
   id : @ids.AttemptId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_step SET state = CASE WHEN state='running' THEN ? ELSE 'skipped' END, exit_code = CASE WHEN state='running' THEN -1 ELSE exit_code END, finished_at_ms = COALESCE(finished_at_ms, ?) WHERE attempt_id = ? AND state IN ('running','pending')",
-    params=[state, now, id],
+    "UPDATE pipeline_step SET state = CASE WHEN state='running' THEN $1 ELSE 'skipped' END, exit_code = CASE WHEN state='running' THEN -1 ELSE exit_code END, finished_at_ms = COALESCE(finished_at_ms, $2) WHERE attempt_id = $3 AND state IN ('running','pending')",
+    params=[state, now, id.0],
   )
 }
 
@@ -20,7 +20,7 @@ pub struct StepRecord {
 }
 
 ///|
-fn decode_step_record(row : @database.DbRow) -> StepRecord raise {
+fn decode_step_record(row : @pgclient.Row) -> StepRecord raise {
   {
     state: row.get_name("state"),
     exit_code: row.get_name("exit_code"),
@@ -37,8 +37,8 @@ pub async fn current_step(
 ) -> StepRecord? {
   tx
   .query_opt(
-    "SELECT * FROM pipeline_step WHERE attempt_id = ? AND step_id = ? FOR UPDATE",
-    params=[id, step_id],
+    "SELECT * FROM pipeline_step WHERE attempt_id = $1 AND step_id = $2 FOR UPDATE",
+    params=[id.0, step_id],
   )
   .map(decode_step_record)
 }
@@ -51,8 +51,8 @@ pub async fn earlier_step(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND ordinal < ? AND state NOT IN ('success', 'failure', 'skipped') LIMIT 1",
-    params=[id, ordinal],
+    "SELECT step_id FROM pipeline_step WHERE attempt_id = $1 AND ordinal < $2 AND state NOT IN ('success', 'failure', 'skipped') LIMIT 1",
+    params=[id.0, ordinal],
   )
   .map(_ => ())
 }
@@ -65,8 +65,8 @@ pub async fn running_step(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT step_id FROM pipeline_step WHERE attempt_id = ? AND ordinal < ? AND state IN ('failure', 'timed_out', 'cancelled', 'lost') LIMIT 1",
-    params=[id, ordinal],
+    "SELECT step_id FROM pipeline_step WHERE attempt_id = $1 AND ordinal < $2 AND state IN ('failure', 'timed_out', 'cancelled', 'lost') LIMIT 1",
+    params=[id.0, ordinal],
   )
   .map(_ => ())
 }
@@ -82,20 +82,20 @@ pub async fn update_step(
   step_id : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_step SET state = ?, exit_code = ?, started_at_ms = CASE WHEN ? = 'running' THEN COALESCE(started_at_ms, ?) ELSE started_at_ms END, finished_at_ms = CASE WHEN ? <> 'running' THEN COALESCE(finished_at_ms, ?) ELSE finished_at_ms END WHERE attempt_id = ? AND step_id = ?",
-    params=[state, exit_code, state, started, state, finished, id, step_id],
+    "UPDATE pipeline_step SET state = $1, exit_code = $2, started_at_ms = CASE WHEN $3 = 'running' THEN COALESCE(started_at_ms, $4) ELSE started_at_ms END, finished_at_ms = CASE WHEN $5 <> 'running' THEN COALESCE(finished_at_ms, $6) ELSE finished_at_ms END WHERE attempt_id = $7 AND step_id = $8",
+    params=[state, exit_code, state, started, state, finished, id.0, step_id],
   )
 }
 
 ///|
 pub async fn attempt_steps(
-  client : @database.DbClient,
+  client : @database.Database,
   id : @ids.AttemptId,
 ) -> Array[StepRecord] {
   client
   .query_all(
-    "SELECT * FROM pipeline_step WHERE attempt_id = ? ORDER BY ordinal",
-    params=[id],
+    "SELECT * FROM pipeline_step WHERE attempt_id = $1 ORDER BY ordinal",
+    params=[id.0],
   )
   .map(decode_step_record)
 }

@@ -1,97 +1,4 @@
 ///|
-priv struct PostgresParam {
-  value : @moondb.Value
-}
-
-///|
-impl @pgclient.ToSql for PostgresParam with fn accepts(_, _) {
-  true
-}
-
-///|
-impl @pgclient.ToSql for PostgresParam with fn moonbit_type_name(_) {
-  "MoonHub query parameter"
-}
-
-///|
-impl @pgclient.ToSql for PostgresParam with fn format(_, _) {
-  Text
-}
-
-///|
-impl @pgclient.ToSql for PostgresParam with fn to_sql(self, type_, buffer) {
-  let text = match self.value {
-    Null => return Yes
-    Text(value) => value
-    Int64(value) => value.to_string()
-    Bool(value) if type_.oid == 16U => value.to_string()
-    Bool(value) => if value { "1" } else { "0" }
-    _ => raise @moondb.TypeError("unsupported query parameter")
-  }
-  buffer.write_string_utf8(text[:])
-  No
-}
-
-///|
-fn postgres_params(params : Array[&DbParam]) -> Array[&@pgclient.ToSql] {
-  params.map(param => PostgresParam::{ value: param.to_db_value(), })
-}
-
-///|
-fn decode_postgres_rows(rows : Array[@pgclient.Row]) -> Array[DbRow] raise {
-  let decoded = []
-  for row in rows {
-    let columns = []
-    let values = []
-    for index, column in row.columns() {
-      columns.push(column.name)
-      let value : @moondb.Value = match row.get_raw(index) {
-        None => Null
-        Some(bytes) =>
-          match column.type_.oid {
-            16U => Bool(row.get(index))
-            20U => Int64(row.get(index))
-            21U | 23U => Int64((row.get(index) : Int32).to_int64())
-            1700U => Int64(decode_integral_numeric(bytes, column.format))
-            17U => Blob(row.get(index))
-            25U | 1042U | 1043U => Text(row.get(index))
-            _ if column.format is Text => Text(@utf8.decode(bytes))
-            _ =>
-              raise @moondb.TypeError(
-                "unsupported PostgreSQL result type: " + column.type_.name,
-              )
-          }
-      }
-      values.push(value)
-    }
-    decoded.push({ row: { columns, values, }, })
-  }
-  decoded
-}
-
-///|
-fn database_operation_error(error : Error, sql : String) -> @moondb.DbError {
-  match error {
-    @moondb.QueryError(message) => @moondb.QueryError("\{message}; sql=\{sql}")
-    @moondb.TypeError(message) => @moondb.TypeError(message)
-    @moondb.ConnectError(message) => @moondb.ConnectError(message)
-    @moondb.Closed => @moondb.Closed
-    @moondb.Server(detail) => @moondb.Server(detail)
-    @pgclient.Database(database) =>
-      @moondb.Server({
-        kind: database.code.map(@moondb.classify_sqlstate).unwrap_or(Database),
-        sqlstate: database.code,
-        code: None,
-        message: "\{database.message}; sql=\{sql}",
-        detail: None,
-        hint: None,
-        severity: database.severity,
-      })
-    error => @moondb.QueryError("\{error}; sql=\{sql}")
-  }
-}
-
-///|
 async fn[G] open_postgres(
   group : @async.TaskGroup[G],
   host~ : String,
@@ -184,220 +91,135 @@ pub async fn[G] open_configured_database(
 
 ///|
 pub async fn initialize_db(pool : Database) -> Unit {
-  let has_team : Bool = pool.with_client(client => {
-    client
-    .query_one("SELECT to_regclass('team') IS NOT NULL AS has_team")
-    .get_name("has_team")
-  })
-  if has_team {
-    require_namespace_policy(pool)
+  initialize_schema(pool, @pgpool.TransactionRecord(), false)
+}
+
+///|
+pub async fn migrate_only() -> Int32 {
+  let started = @async.now()
+  let record = @pgpool.TransactionRecord()
+  println("migration starting target=81")
+  try {
+    @async.with_task_group(group => {
+      let db = open_configured_database(group, connections=1)
+      defer db.close()
+      initialize_schema(db, record, true)
+    })
+    println("migration verified schema=81 elapsed_ms=\{@async.now() - started}")
+    0
+  } catch {
+    _ => {
+      let (status, code) = match record.status() {
+        RolledBack => ("rolled-back", 80)
+        Committed => ("committed", 81)
+        _ => ("unknown", 1)
+      }
+      println(
+        "migration failed outcome=\{status} elapsed_ms=\{@async.now() - started}",
+      )
+      code
+    }
   }
-  let functions = @fs.read_file(
-    database_asset_path("db/postgres/functions.sql"),
-  ).text()
-  let tables = @fs.read_file(database_asset_path("db/postgres/tables.sql")).text()
-  let constraints = @fs.read_file(
-    database_asset_path("db/postgres/constraints.sql"),
-  ).text()
-  let triggers = @fs.read_file(database_asset_path("db/postgres/triggers.sql")).text()
-  let delegated_tokens = @fs.read_file(
-    database_asset_path("db/migrations/069_delegated_access_tokens.sql"),
-  ).text()
-  let step_timing = @fs.read_file(
-    database_asset_path("db/migrations/070_step_timing.sql"),
-  ).text()
-  let run_timing = @fs.read_file(
-    database_asset_path("db/migrations/071_run_timing.sql"),
-  ).text()
-  let mirror_branch = @fs.read_file(
-    database_asset_path("db/postgres/072_mirror_branch.sql"),
-  ).text()
-  let pipeline_queue_indexes = @fs.read_file(
-    database_asset_path("db/migrations/073_pipeline_queue_indexes.sql"),
-  ).text()
-  let commit_lookup_indexes = @fs.read_file(
-    database_asset_path("db/migrations/074_commit_lookup_indexes.sql"),
-  ).text()
-  let access_token_permission_sets = @fs.read_file(
-    database_asset_path("db/postgres/075_access_token_permission_sets.sql"),
-  ).text()
-  let merge_queue = @fs.read_file(
-    database_asset_path("db/postgres/076_merge_queue.sql"),
-  ).text()
-  let merge_queue_constraints = @fs.read_file(
-    database_asset_path("db/postgres/076_merge_queue_constraints.sql"),
-  ).text()
-  let pipeline_scheduling = @fs.read_file(
-    database_asset_path("db/postgres/078_pipeline_scheduling.sql"),
-  ).text()
-  let current_runs = @fs.read_file(
-    database_asset_path("db/postgres/079_current_runs.sql"),
-  ).text()
-  let remove_unused_columns = @fs.read_file(
-    database_asset_path("db/postgres/080_remove_unused_columns.sql"),
-  ).text()
-  let remove_token_usage = @fs.read_file(
-    database_asset_path(
-      "db/migrations/077_remove_access_token_last_used_at.sql",
-    ),
-  ).text()
-  pool.with_client(client => {
-    client.with_transaction(tx => {
+}
+
+///|
+async fn initialize_schema(
+  pool : Database,
+  record : @pgpool.TransactionRecord,
+  verbose : Bool,
+) -> Unit {
+  let raw = @env.get_env_var("MOONHUB_MIGRATION_TIMEOUT_SECONDS").unwrap_or(
+    "1800",
+  )
+  let seconds = @string.parse_int(raw)
+  guard seconds > 0 && seconds <= 2147483 && seconds.to_string() == raw else {
+    raise @domain.BadRequest(message="invalid migration timeout")
+  }
+  let deadline = @pgpool.Deadline::after_ms(seconds * 1000)
+  pool.write_transaction(
+    tx => {
       tx.batch_execute(
         "CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)",
       )
-      let current = tx.query_opt("SELECT version FROM moonhub_schema")
-      if current is None {
-        tx.batch_execute(functions)
-        tx.batch_execute(tables)
-        tx.batch_execute(constraints)
-        tx.batch_execute(triggers)
-        tx.batch_execute(merge_queue)
-        tx.batch_execute(merge_queue_constraints)
-        tx.batch_execute(pipeline_scheduling)
-        tx.batch_execute(current_runs)
-        ignore(
-          tx.execute("INSERT INTO moonhub_schema (version) VALUES ($1)", params=[
-            database_schema_version,
-          ]),
-        )
-      } else if current is Some(row) &&
-        [68L, 69L, 70L, 71L, 72L, 73L, 74L, 75L, 76L, 77L, 78L, 79L].contains(
-          row.get_name("version"),
-        ) {
-        if (row.get_name("version") : Int64) == 68L {
-          tx.batch_execute(delegated_tokens)
-        }
-        if (row.get_name("version") : Int64) < 70L {
-          tx.batch_execute(step_timing)
-        }
-        if (row.get_name("version") : Int64) < 71L {
-          tx.batch_execute(run_timing)
-        }
-        if (row.get_name("version") : Int64) < 72L {
-          tx.batch_execute(mirror_branch)
-        }
-        if (row.get_name("version") : Int64) < 73L {
-          tx.batch_execute(pipeline_queue_indexes)
-        }
-        if (row.get_name("version") : Int64) < 74L {
-          tx.batch_execute(commit_lookup_indexes)
-        }
-        if (row.get_name("version") : Int64) < 75L {
-          tx.batch_execute(access_token_permission_sets)
-        }
-        if (row.get_name("version") : Int64) < 76L {
-          tx.batch_execute(merge_queue)
-          tx.batch_execute(merge_queue_constraints)
-        }
-        if (row.get_name("version") : Int64) < 77L {
-          tx.batch_execute(remove_token_usage)
-        }
-        if (row.get_name("version") : Int64) < 78L {
-          tx.batch_execute(pipeline_scheduling)
-        }
-        if (row.get_name("version") : Int64) < 79L {
-          tx.batch_execute(current_runs)
-        }
-        tx.batch_execute(remove_unused_columns)
-        ignore(
-          tx.execute("UPDATE moonhub_schema SET version = ?", params=[
-            database_schema_version,
-          ]),
+      let version : Int64? = match
+        tx.query_opt("SELECT version FROM moonhub_schema") {
+        None => None
+        Some(row) => Some(row.get_name("version"))
+      }
+      if verbose {
+        println(
+          "migration source=\{version.unwrap_or(0L)} timeout_seconds=\{seconds}",
         )
       }
-    })
-  })
+      match version {
+        Some(81L) => ()
+        None | Some(80L) => {
+          if version is Some(_) {
+            require_namespace_policy(tx.reader())
+          }
+          let file = if version is None {
+            "db/postgres/schema.sql"
+          } else {
+            "db/postgres/081_native.sql"
+          }
+          tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
+          tx.batch_execute(
+            @fs.read_file(database_asset_path("db/postgres/objects.sql")).text(),
+          )
+          if version is Some(80L) {
+            if verbose {
+              println("migration analyzing converted columns")
+            }
+            tx.batch_execute(
+              (
+                #|ANALYZE attachment (claimed);
+                #|ANALYZE branch_required_check (whole_workflow);
+                #|ANALYZE branch_rule (allow_self_approval, merge_queue, queue_only_passing);
+                #|ANALYZE invitation (is_site_admin);
+                #|ANALYZE merge_check (automatic);
+                #|ANALYZE merge_discussion;
+                #|ANALYZE merge_queue_entry (active, batch_last);
+                #|ANALYZE merge_queue_group (ref_cleaned);
+                #|ANALYZE merge_request (draft, workflow_event_pending);
+                #|ANALYZE merge_review_request (pending);
+                #|ANALYZE notification_preferences (email_enabled);
+                #|ANALYZE notification_subscription (subscribed);
+                #|ANALYZE pipeline_call_expansion (cancel_requested);
+                #|ANALYZE pipeline_concurrency_slot (admitted);
+                #|ANALYZE pipeline_job (allow_failure, matrix_fail_fast, requires_containers);
+                #|ANALYZE pipeline_provider_environment (is_default);
+                #|ANALYZE pipeline_provider (paused, revoked);
+                #|ANALYZE pipeline_run (cancel_requested);
+                #|ANALYZE pipeline_schedule_config (enabled);
+                #|ANALYZE pipeline_worker (draining);
+                #|ANALYZE repository_deploy_key (write_access);
+                #|ANALYZE repository_mirror (active, force_push, prune);
+                #|ANALYZE repository (pipeline_push_enabled, ready);
+                #|ANALYZE repository_release (deleted, draft, prerelease);
+                #|ANALYZE repository_webhook (active);
+                #|ANALYZE "user" (is_site_admin);
+              ),
+            )
+          }
+          ignore(
+            tx.execute(
+              if version is None {
+                "INSERT INTO moonhub_schema VALUES ($1)"
+              } else {
+                "UPDATE moonhub_schema SET version=$1"
+              },
+              params=[database_schema_version],
+            ),
+          )
+        }
+        _ =>
+          raise @domain.BadRequest(
+            message="unsupported database version; upgrade older databases with the schema 80 release first",
+          )
+      }
+    },
+    deadline~,
+    record~,
+  )
   require_current_schema(pool)
-}
-
-///|
-// Convert positional parameters to PostgreSQL syntax. Rewrite only tokens
-// outside SQL string literals and quoted identifiers, including numbered ?N.
-fn postgres_sql(sql : String) -> String {
-  let output = StringBuilder()
-  let mut quote : Char? = None
-  let mut parameter = 0
-  let chars = sql.iter().collect()
-  for index = 0; index < chars.length(); {
-    let char = chars[index]
-    if quote is Some(delimiter) {
-      output.write_char(char)
-      if char == delimiter {
-        if index + 1 < chars.length() && chars[index + 1] == delimiter {
-          output.write_char(delimiter)
-          continue index + 2
-        }
-        quote = None
-      }
-      continue index + 1
-    }
-    if char == '\'' || char == '"' {
-      quote = Some(char)
-    }
-    if char != '?' {
-      output.write_char(char)
-      continue index + 1
-    }
-    let mut explicit = 0
-    let mut end = index + 1
-    while end < chars.length() && chars[end].is_ascii_digit() {
-      explicit = explicit * 10 + chars[end].to_int() - '0'.to_int()
-      end += 1
-    }
-    let number = if end == index + 1 { parameter + 1 } else { explicit }
-    parameter = Int32::max(parameter, number)
-    output.write_char('$')
-    output.write_string(number.to_string())
-    continue end
-  }
-  output.to_string()
-}
-
-///|
-fn decode_integral_numeric(
-  bytes : Bytes,
-  format : @pgclient.WireFormat,
-) -> Int64 raise {
-  if format is Text {
-    return @string.parse_int64(@utf8.decode(bytes))
-  }
-  guard bytes.length() >= 8 && (bytes.length() - 8) % 2 == 0 else {
-    raise @moondb.TypeError("invalid PostgreSQL numeric result")
-  }
-  let digit = (index : Int32) => {
-    bytes[index].to_int() * 256 + bytes[index + 1].to_int()
-  }
-  let count = digit(0)
-  let raw_weight = digit(2)
-  let weight = if raw_weight >= 32768 { raw_weight - 65536 } else { raw_weight }
-  let sign = digit(4)
-  guard count == (bytes.length() - 8) / 2 &&
-    (sign == 0 || sign == 16384) &&
-    weight <= 4 else {
-    raise @moondb.TypeError("unsupported PostgreSQL numeric result")
-  }
-  let mut number = 0L
-  for position in 0..<Int32::max(count, weight + 1) {
-    let component = if position < count {
-      digit(8 + position * 2).to_int64()
-    } else {
-      0L
-    }
-    if position > weight {
-      guard component == 0L else {
-        raise @moondb.TypeError("expected integral PostgreSQL numeric result")
-      }
-    } else {
-      guard number <= (9223372036854775807L - component) / 10000L else {
-        raise @moondb.TypeError("PostgreSQL numeric result out of Int64 range")
-      }
-      number = number * 10000L + component
-    }
-  }
-  if sign == 16384 {
-    -number
-  } else {
-    number
-  }
 }

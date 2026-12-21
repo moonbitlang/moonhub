@@ -11,7 +11,7 @@ pub struct WorkerViewRecord {
 }
 
 ///|
-fn decode_worker_view_record(row : @database.DbRow) -> WorkerViewRecord raise {
+fn decode_worker_view_record(row : @pgclient.Row) -> WorkerViewRecord raise {
   {
     id: row.get_name("id"),
     worker_key: row.get_name("worker_key"),
@@ -31,7 +31,7 @@ pub async fn workers(
 ) -> Array[WorkerViewRecord] {
   tx
   .query_all(
-    "SELECT w.*, (SELECT count(*) FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') AS active FROM pipeline_worker w WHERE w.provider_id=? AND (w.state NOT IN ('drained','failed') OR EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') OR w.id IN (SELECT id FROM pipeline_worker WHERE provider_id=? ORDER BY id DESC LIMIT 100)) ORDER BY w.id",
+    "SELECT w.*, (SELECT count(*) FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') AS active FROM pipeline_worker w WHERE w.provider_id=$1 AND (w.state NOT IN ('drained','failed') OR EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') OR w.id IN (SELECT id FROM pipeline_worker WHERE provider_id=$2 ORDER BY id DESC LIMIT 100)) ORDER BY w.id",
     params=[provider_id, provider_id],
   )
   .map(decode_worker_view_record)
@@ -64,7 +64,7 @@ pub async fn registration_provider(
 ) -> ProviderRecord? {
   tx
   .query_opt(
-    "SELECT * FROM pipeline_provider WHERE name=? AND (token_hash=? OR registration_hash=?) AND revoked=0",
+    "SELECT * FROM pipeline_provider WHERE name=$1 AND (token_hash=$2 OR registration_hash=$3) AND revoked=FALSE",
     params=[name, hash, hash],
   )
   .map(decode_provider)
@@ -76,7 +76,7 @@ pub struct ProviderLabel {
 }
 
 ///|
-fn decode_provider_label(row : @database.DbRow) -> ProviderLabel raise {
+fn decode_provider_label(row : @pgclient.Row) -> ProviderLabel raise {
   { label: row.get_name("label"), }
 }
 
@@ -86,7 +86,7 @@ pub async fn provider_labels(
   id : Int64,
 ) -> Array[ProviderLabel] {
   tx
-  .query_all("SELECT label FROM pipeline_provider_label WHERE provider_id=?", params=[
+  .query_all("SELECT label FROM pipeline_provider_label WHERE provider_id=$1", params=[
     id,
   ])
   .map(decode_provider_label)
@@ -99,7 +99,7 @@ pub async fn credential_conflict(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM pipeline_provider WHERE token_hash=? OR registration_hash=? UNION SELECT id FROM pipeline_worker WHERE token_hash=? UNION SELECT id FROM pipeline_job_attempt WHERE token_hash=?",
+    "SELECT id FROM pipeline_provider WHERE token_hash=$1 OR registration_hash=$2 UNION SELECT id FROM pipeline_worker WHERE token_hash=$3 UNION SELECT id FROM pipeline_job_attempt WHERE token_hash=$4",
     params=[credential_hash, credential_hash, credential_hash, credential_hash],
   )
   .map(_ => ())
@@ -109,7 +109,7 @@ pub async fn credential_conflict(
 pub async fn active_attempt(tx : @database.DbTransaction, id : Int64) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM pipeline_job_attempt WHERE provider_id=? AND status<>'completed'",
+    "SELECT id FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'",
     params=[id],
   )
   .map(_ => ())
@@ -126,7 +126,7 @@ pub async fn register_controller(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_provider SET mode=?,registration_hash=?,token_hash=?,config_schema=?,config_json=?,config_revision=1,control_status='pending' WHERE id=?",
+    "UPDATE pipeline_provider SET mode=$1,registration_hash=$2,token_hash=$3,config_schema=$4,config_json=$5,config_revision=1,control_status='pending' WHERE id=$6",
     params=[
       mode,
       hash,
@@ -144,7 +144,7 @@ pub async fn control_provider(
   id : Int64,
 ) -> ProviderRecord? {
   tx
-  .query_opt("SELECT * FROM pipeline_provider WHERE id=? AND revoked=0", params=[
+  .query_opt("SELECT * FROM pipeline_provider WHERE id=$1 AND revoked=FALSE", params=[
     id,
   ])
   .map(decode_provider)
@@ -157,7 +157,7 @@ pub async fn update_configuration(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_provider SET config_json=?,config_revision=config_revision+1,control_status='pending' WHERE id=?",
+    "UPDATE pipeline_provider SET config_json=$1,config_revision=config_revision+1,control_status='pending' WHERE id=$2",
     params=[ToJson::to_json(config).stringify(), id],
   )
 }
@@ -170,7 +170,7 @@ pub async fn publish_configuration(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_provider SET config_schema=?,config_json=?,config_revision=config_revision+1,control_status='pending' WHERE id=?",
+    "UPDATE pipeline_provider SET config_schema=$1,config_json=$2,config_revision=config_revision+1,control_status='pending' WHERE id=$3",
     params=[
       ToJson::to_json(schema).stringify(),
       ToJson::to_json(config).stringify(),
@@ -182,7 +182,7 @@ pub async fn publish_configuration(
 ///|
 pub async fn config_revision(tx : @database.DbTransaction, id : Int64) -> Int64 {
   tx
-  .query_one("SELECT config_revision FROM pipeline_provider WHERE id=?", params=[
+  .query_one("SELECT config_revision FROM pipeline_provider WHERE id=$1", params=[
     id,
   ])
   .get_name("config_revision")
@@ -195,7 +195,7 @@ pub async fn drain_stale_workers(
   cutoff : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_worker SET draining=1,state='failed' WHERE provider_id=? AND last_seen_ms<? AND state NOT IN ('drained','failed') AND NOT EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.worker_id=pipeline_worker.id AND a.status<>'completed')",
+    "UPDATE pipeline_worker SET draining=TRUE,state='failed' WHERE provider_id=$1 AND last_seen_ms<$2 AND state NOT IN ('drained','failed') AND NOT EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.worker_id=pipeline_worker.id AND a.status<>'completed')",
     params=[id, cutoff],
   )
 }
@@ -213,7 +213,7 @@ pub async fn sync_controller(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_provider SET controller_id=?,controller_until_ms=?,last_seen_ms=?,observed_revision=?,applied_revision=?,control_status=?,environment_protocol=? WHERE id=?",
+    "UPDATE pipeline_provider SET controller_id=$1,controller_until_ms=$2,last_seen_ms=$3,observed_revision=$4,applied_revision=$5,control_status=$6,environment_protocol=$7 WHERE id=$8",
     params=[
       controller_id, until_ms, now, observed, applied, status, protocol, id,
     ],
@@ -226,7 +226,7 @@ pub struct WorkerKey {
 }
 
 ///|
-fn decode_worker_key(row : @database.DbRow) -> WorkerKey raise {
+fn decode_worker_key(row : @pgclient.Row) -> WorkerKey raise {
   { token_hash: row.get_name("token_hash"), }
 }
 
@@ -238,7 +238,7 @@ pub async fn worker_key(
 ) -> WorkerKey? {
   tx
   .query_opt(
-    "SELECT token_hash FROM pipeline_worker WHERE provider_id=? AND worker_key=?",
+    "SELECT token_hash FROM pipeline_worker WHERE provider_id=$1 AND worker_key=$2",
     params=[id, key],
   )
   .map(decode_worker_key)
@@ -253,7 +253,7 @@ pub async fn register_worker(
   now : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,last_seen_ms,idle_since_ms) VALUES(?,?,?,?,?)",
+    "INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,last_seen_ms,idle_since_ms) VALUES($1,$2,$3,$4,$5)",
     params=[id, key, hash, now, now],
   )
 }
@@ -266,7 +266,7 @@ pub async fn worker_view(
 ) -> WorkerViewRecord {
   decode_worker_view_record(
     tx.query_one(
-      "SELECT w.*, (SELECT count(*) FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') AS active FROM pipeline_worker w WHERE w.provider_id=? AND w.worker_key=?",
+      "SELECT w.*, (SELECT count(*) FROM pipeline_job_attempt a WHERE a.worker_id=w.id AND a.status<>'completed') AS active FROM pipeline_worker w WHERE w.provider_id=$1 AND w.worker_key=$2",
       params=[id, key],
     ),
   )
@@ -279,7 +279,7 @@ pub async fn worker_by_token(
 ) -> WorkerRecord? {
   tx
   .query_opt(
-    "SELECT w.*, p.paused,p.revoked,p.config_revision,p.config_json,p.mode AS provider_mode, EXISTS (SELECT 1 FROM pipeline_provider_label l WHERE l.provider_id=p.id AND l.label='windows') AS windows_provider FROM pipeline_worker w JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.token_hash=? AND p.revoked=0",
+    "SELECT w.*, p.paused,p.revoked,p.config_revision,p.config_json,p.mode AS provider_mode, EXISTS (SELECT 1 FROM pipeline_provider_label l WHERE l.provider_id=p.id AND l.label='windows') AS windows_provider FROM pipeline_worker w JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.token_hash=$1 AND p.revoked=FALSE",
     params=[hash],
   )
   .map(decode_worker)
@@ -293,7 +293,7 @@ pub async fn has_environment(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT 1 FROM pipeline_provider_environment WHERE id=? AND provider_id=? AND current_environment_id IS NOT NULL",
+    "SELECT 1 FROM pipeline_provider_environment WHERE id=$1 AND provider_id=$2 AND current_environment_id IS NOT NULL",
     params=[environment_id, provider_id],
   )
   .map(_ => ())
@@ -303,7 +303,7 @@ pub async fn has_environment(
 pub async fn worker_busy(tx : @database.DbTransaction, id : Int64) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM pipeline_job_attempt WHERE worker_id=? AND status<>'completed'",
+    "SELECT id FROM pipeline_job_attempt WHERE worker_id=$1 AND status<>'completed'",
     params=[id],
   )
   .map(_ => ())
@@ -321,7 +321,7 @@ pub async fn sync_worker(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_worker SET state=?,last_seen_ms=?,applied_revision=?,idle_since_ms=?,environment_protocol=?,prepared_environments_json=? WHERE id=?",
+    "UPDATE pipeline_worker SET state=$1,last_seen_ms=$2,applied_revision=$3,idle_since_ms=$4,environment_protocol=$5,prepared_environments_json=$6 WHERE id=$7",
     params=[
       state,
       now,
@@ -341,7 +341,7 @@ pub async fn drain_worker(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_worker SET draining=1 WHERE id=? AND provider_id=?",
+    "UPDATE pipeline_worker SET draining=TRUE WHERE id=$1 AND provider_id=$2",
     params=[worker_id, id],
   )
 }
@@ -354,7 +354,7 @@ pub async fn isolate_worker(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_worker SET isolation_revision=? WHERE id=? AND provider_id=? AND draining=0 AND state NOT IN ('failed','drained') AND NOT EXISTS (SELECT 1 FROM pipeline_job_attempt WHERE worker_id=pipeline_worker.id)",
+    "UPDATE pipeline_worker SET isolation_revision=$1 WHERE id=$2 AND provider_id=$3 AND draining=FALSE AND state NOT IN ('failed','drained') AND NOT EXISTS (SELECT 1 FROM pipeline_job_attempt WHERE worker_id=pipeline_worker.id)",
     params=[revision, worker_id, id],
   )
 }
@@ -367,7 +367,7 @@ pub struct HistoricalEnvironment {
 
 ///|
 fn decode_historical_environment(
-  row : @database.DbRow,
+  row : @pgclient.Row,
 ) -> HistoricalEnvironment raise {
   {
     id: row.get_name("id"),
@@ -389,16 +389,16 @@ pub async fn queued_environment(
     (
       $|SELECT e.id, e.environment_json
       $|FROM (\{provider_job_candidates}) queued
-      $|JOIN pipeline_provider_environment e ON e.provider_id=? AND e.current_environment_id IS NOT NULL
+      $|JOIN pipeline_provider_environment e ON e.provider_id=$1 AND e.current_environment_id IS NOT NULL
       $|WHERE EXISTS (
       $|  SELECT 1 FROM pipeline_provider_job_routing route
       $|  WHERE route.provider_id=e.provider_id AND route.job_id=queued.id AND route.environment_id=e.id
       $|  LIMIT 1 OFFSET 0
       $|)
-      $|ORDER BY CASE WHEN CAST(? AS BIGINT)<0 THEN queued.id ELSE CASE WHEN e.id>? THEN 0 ELSE 1 END END, e.id
+      $|ORDER BY CASE WHEN CAST($3 AS BIGINT)<0 THEN queued.id ELSE CASE WHEN e.id>$3 THEN 0 ELSE 1 END END, e.id
       $|LIMIT 1
     ),
-    params=[provider_id, version, provider_id, cursor, cursor],
+    params=[provider_id, version, cursor],
   )
   .map(decode_historical_environment)
 }

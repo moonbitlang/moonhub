@@ -43,7 +43,7 @@ pub async fn list_hooks(
   repo : @domain.RepoId,
 ) -> Array[Hook] {
   let scope = require_manager(pool, actor, repo)
-  pool.with_client(client => @queries.list_hooks(client, scope.id))
+  @queries.list_hooks(pool, scope.id)
 }
 
 ///|
@@ -93,53 +93,51 @@ pub async fn save_hook(
     )
   }
   let selected = event_kinds.filter(kind => events.contains(kind))
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let hook_id = if id == 0L {
-        guard @queries.hook_count(tx, scope.id) < 20L else {
-          raise @domain.BadRequest(message="at most 20 webhooks per repository")
-        }
-        @queries.insert_hook(
-          tx,
-          scope.id,
-          actor.id,
-          url,
-          secret,
-          selected,
-          active,
-        )
-      } else {
-        let changed = @queries.update_hook(
-          tx,
-          scope.id,
-          actor.id,
-          url,
-          secret,
-          selected,
-          active,
-          id,
-          expected,
-        )
-
-        guard changed == 1 else {
-          raise @domain.BadRequest(
-            message="webhook changed or was removed; reload before saving",
-          )
-        }
-        @queries.cancel_deliveries(tx, id)
-
-        id
+  pool.with_transaction(tx => {
+    let hook_id = if id == 0L {
+      guard @queries.hook_count(tx, scope.id) < 20L else {
+        raise @domain.BadRequest(message="at most 20 webhooks per repository")
       }
-      @repo_db.record_audit(
+      @queries.insert_hook(
         tx,
         scope.id,
         actor.id,
-        "webhook_saved",
-        hook_id.to_string(),
+        url,
+        secret,
+        selected,
+        active,
+      )
+    } else {
+      let changed = @queries.update_hook(
+        tx,
+        scope.id,
+        actor.id,
+        url,
+        secret,
+        selected,
+        active,
+        id,
+        expected,
       )
 
-      hook_id
-    })
+      guard changed == 1 else {
+        raise @domain.BadRequest(
+          message="webhook changed or was removed; reload before saving",
+        )
+      }
+      @queries.cancel_deliveries(tx, id)
+
+      id
+    }
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "webhook_saved",
+      hook_id.to_string(),
+    )
+
+    hook_id
   })
 }
 
@@ -152,21 +150,19 @@ pub async fn delete_hook(
   expected : Int64,
 ) -> Unit {
   let scope = require_manager(pool, actor, repo)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.delete_hook(tx, scope.id, id, expected) == 1 else {
-        raise @domain.BadRequest(
-          message="webhook changed or was removed; reload before deleting",
-        )
-      }
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "webhook_deleted",
-        id.to_string(),
+  pool.with_transaction(tx => {
+    guard @queries.delete_hook(tx, scope.id, id, expected) == 1 else {
+      raise @domain.BadRequest(
+        message="webhook changed or was removed; reload before deleting",
       )
-    })
+    }
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "webhook_deleted",
+      id.to_string(),
+    )
   })
 }
 
@@ -183,9 +179,7 @@ pub async fn deliveries(
   guard page >= 1L && page <= 1000000L else {
     raise @domain.BadRequest(message="invalid delivery page")
   }
-  pool.with_client(client => {
-    @queries.deliveries(client, hook_id, page, lookahead)
-  })
+  @queries.deliveries(pool, hook_id, page, lookahead)
 }
 
 ///|
@@ -197,8 +191,7 @@ pub async fn delivery_detail(
   id : Int64,
 ) -> @v1.DeliveryDetail {
   ignore(get_hook(pool, actor, repo, hook_id))
-  guard pool.with_client(client => @queries.delivery_detail(client, hook_id, id))
-    is Some(result) else {
+  guard @queries.delivery_detail(pool, hook_id, id) is Some(result) else {
     raise @domain.NotFound(message="delivery not found")
   }
   result
@@ -217,21 +210,19 @@ pub async fn redeliver(
   guard hook.active else {
     raise @domain.BadRequest(message="enable the webhook before redelivery")
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.redeliver(tx, hook_id, id) == 1 else {
-        raise @domain.BadRequest(
-          message="delivery is pending, sending or missing",
-        )
-      }
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "webhook_redeliver",
-        id.to_string(),
+  pool.with_transaction(tx => {
+    guard @queries.redeliver(tx, hook_id, id) == 1 else {
+      raise @domain.BadRequest(
+        message="delivery is pending, sending or missing",
       )
-    })
+    }
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "webhook_redeliver",
+      id.to_string(),
+    )
   })
 }
 
@@ -247,29 +238,27 @@ pub async fn ping(
   guard hook.active else {
     raise @domain.BadRequest(message="enable the webhook before sending a test")
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      @queries.insert_ping(
-        tx,
-        scope.id,
-        id,
-        "ping:" + @identity.random_hex(16),
-        (
-          ToJson::to_json(PingEvent::{
-            schema_version: 1,
-            event: "ping",
-            action: "ping",
-            repository: @database.WebhookRepository::{
-              id: scope.id.to_string(),
-              full_name: repo.path(),
-            },
-            sender: @database.WebhookSender::{
-              kind: None,
-              id: actor.id.to_string(),
-              username: Some(actor.name_key),
-            },
-          }) : Json).stringify(),
-      )
-    })
+  pool.with_transaction(tx => {
+    @queries.insert_ping(
+      tx,
+      scope.id,
+      id,
+      "ping:" + @identity.random_hex(16),
+      (
+        ToJson::to_json(PingEvent::{
+          schema_version: 1,
+          event: "ping",
+          action: "ping",
+          repository: @database.WebhookRepository::{
+            id: scope.id.to_string(),
+            full_name: repo.path(),
+          },
+          sender: @database.WebhookSender::{
+            kind: None,
+            id: actor.id.to_string(),
+            username: Some(actor.name_key),
+          },
+        }) : Json).stringify(),
+    )
   })
 }

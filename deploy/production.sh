@@ -54,6 +54,10 @@ cleanup() {
   if [ -n "$CONTROLLER_STAGE" ]; then rm -rf -- "$CONTROLLER_STAGE"; fi
   if [ -n "$IMAGE_AUTH_DIR" ]; then rm -rf -- "$IMAGE_AUTH_DIR"; fi
   if [ -n "$IMAGE_RECEIPT_STAGE" ]; then rm -f -- "$IMAGE_RECEIPT_STAGE"; fi
+  if [ -n "${MOONHUB_SWITCH_MARKER:-}" ] && [ -f "$MOONHUB_SWITCH_MARKER" ]; then
+    printf 'Web switch incomplete. Leave claims paused and controllers stopped. Recovery journal: %s\n' "$PROVIDER_STATE_FILE" >&2
+    return 1
+  fi
   if [ "$DIND_KEEP_PAUSED" = 1 ] && [ -n "$DIND_BACKUP" ] && [ -f "$DIND_STATE/pending-release.json" ]; then
     recover_dind || result=1
   fi
@@ -426,6 +430,7 @@ upgrade() {
   if [ "$unchanged" = 0 ]; then
     asgs_empty || { printf 'Drain both ASGs to zero before production switch.\n' >&2; return 1; }
   fi
+  export MOONHUB_SWITCH_MARKER=$backup/web-switch-pending
   web_deploy upgrade
   if [ "$unchanged" = 0 ]; then install_controller; fi
   if [ "$DIND_ENABLED" = 1 ] && [ "$DIND_UPDATE" = 1 ]; then

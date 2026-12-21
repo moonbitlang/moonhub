@@ -528,8 +528,12 @@ another connection. Keep bulk reads, pagination, advisory locks, conditional
 writes and atomic claims intact. Query packages may use shared models and pure
 decoders. They cannot import services, sibling query packages or Web code.
 
-Only the database root imports the PostgreSQL driver. The database root and
-`database/test_support` can import MoonDB. The package check covers native
+The database root owns the PostgreSQL pool and exposes opaque Database,
+DbTransaction and DbReadSnapshot handles. Domain query packages and
+database/test_support can import the PostgreSQL client for Row, FromSql
+and ToSql. Convert typed identifiers to Int64 when binding parameters and
+validate them with their constructors when decoding rows. Keep SQL and
+driver types inside the database boundary. The package check covers native
 and JS dependencies, including test imports.
 
 Return an optional model for a missing row, a Boolean for existence, or a

@@ -21,13 +21,11 @@ async test "repository access is consistent for private public admin and disable
         Read,
       ),
     )
-    pool.with_client(client => {
-      let _ = @db_test.add_bob_to_alice(client)
-    })
+    {
+      let _ = @db_test.add_bob_to_alice(pool)
+    }
     assert_true(can_access_repository(pool, bob, private_repo, Write))
-    pool.with_client(client => {
-      @db_test.set_user_status(client, @db_test.bob_id, "disabled")
-    })
+    @db_test.set_user_status(pool, @db_test.bob_id, "disabled")
     assert_true(!can_access_repository(pool, bob, public_repo, Read))
     assert_true(!can_access_repository(pool, bob, private_repo, Write))
   })

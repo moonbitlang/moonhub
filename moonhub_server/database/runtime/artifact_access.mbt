@@ -18,16 +18,16 @@ pub async fn artifact_access(
       $|SELECT runtime.attempt_id, runtime.origin, live.run_id, live.repository_id
       $|FROM pipeline_artifact_runtime runtime JOIN (\{running_attempt_sql}) live
       $| ON live.id=runtime.attempt_id AND live.execution_id=runtime.execution_id
-      $|WHERE runtime.token_hash=?2 AND runtime.expires_ms>?1 AND live.authorized
+      $|WHERE runtime.token_hash=$2 AND runtime.expires_ms>$1 AND live.authorized
     ),
     params=[now, hash],
   )
   guard grant is Some(grant) else { return None }
   Some({
     runtime_hash: hash,
-    attempt_id: grant.get_name("attempt_id"),
-    run_id: grant.get_name("run_id"),
-    repository_id: grant.get_name("repository_id"),
+    attempt_id: @ids.Id::new(grant.get_name("attempt_id")),
+    run_id: @ids.Id::new(grant.get_name("run_id")),
+    repository_id: @ids.Id::new(grant.get_name("repository_id")),
     origin: grant.get_name("origin"),
   })
 }
@@ -77,7 +77,7 @@ pub async fn blob_grant(
   let row = tx.query_opt(
     (
       $|SELECT art.*, live.id AS live_attempt_id, live.run_id AS live_run_id,
-      $| (?4='read' AND art.kind='artifact' AND art.run_id<>live.run_id AND EXISTS(
+      $| ($4='read' AND art.kind='artifact' AND art.run_id<>live.run_id AND EXISTS(
       $|   SELECT 1 FROM pipeline_job consumer
       $|   JOIN pipeline_job_reuse reuse ON reuse.job_id=consumer.id
       $|   JOIN pipeline_job source ON source.id=reuse.source_job_id
@@ -93,13 +93,13 @@ pub async fn blob_grant(
       $|JOIN (\{running_attempt_sql}) live
       $| ON live.id=runtime.attempt_id AND live.execution_id=runtime.execution_id AND live.authorized
       $|LEFT JOIN pipeline_artifact art ON art.id=cap.artifact_id AND art.repository_id=live.repository_id
-      $| AND art.state<>'deleted' AND art.expires_ms>?1
+      $| AND art.state<>'deleted' AND art.expires_ms>$1
       $|LEFT JOIN pipeline_artifact_location loc ON loc.artifact_id=art.id
-      $|LEFT JOIN pipeline_artifact_block old ON old.artifact_id=art.id AND old.block_id=?5
+      $|LEFT JOIN pipeline_artifact_block old ON old.artifact_id=art.id AND old.block_id=$5
       $|LEFT JOIN pipeline_cache cache ON cache.artifact_id=art.id AND cache.state<>'deleted'
       $|LEFT JOIN pipeline_cache_scope scopes ON scopes.run_id=live.run_id
-      $|WHERE cap.token_hash=?2 AND cap.artifact_id=?3 AND cap.operation=?4
-      $| AND cap.expires_ms>?1 AND runtime.expires_ms>?1
+      $|WHERE cap.token_hash=$2 AND cap.artifact_id=$3 AND cap.operation=$4
+      $| AND cap.expires_ms>$1 AND runtime.expires_ms>$1
     ),
     params=[now, hash, id, operation, block],
   )
@@ -108,11 +108,11 @@ pub async fn blob_grant(
   Granted({
     id: row.get_name("id"),
     kind: row.get_name("kind"),
-    repository_id: row.get_name("repository_id"),
-    run_id: row.get_name("run_id"),
-    attempt_id: row.get_name("attempt_id"),
-    live_attempt_id: row.get_name("live_attempt_id"),
-    live_run_id: row.get_name("live_run_id"),
+    repository_id: @ids.Id::new(row.get_name("repository_id")),
+    run_id: @ids.Id::new(row.get_name("run_id")),
+    attempt_id: @ids.Id::new(row.get_name("attempt_id")),
+    live_attempt_id: @ids.Id::new(row.get_name("live_attempt_id")),
+    live_run_id: @ids.Id::new(row.get_name("live_run_id")),
     reused_by_live_run: row.get_name("reused_by_live_run"),
     cache_scope: row.get_name("cache_scope"),
     scope: row.get_name("scope"),

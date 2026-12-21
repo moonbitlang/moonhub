@@ -1,6 +1,6 @@
 ///|
-pub async fn has_source_ref(client : @database.DbClient, pin : String) -> Bool {
-  client.query_opt("SELECT id FROM pipeline_run WHERE source_ref=?", params=[
+pub async fn has_source_ref(client : @database.Database, pin : String) -> Bool {
+  client.query_opt("SELECT id FROM pipeline_run WHERE source_ref=$1", params=[
     pin,
   ])
   is Some(_)
@@ -25,7 +25,7 @@ pub(all) enum ArchiveAccess {
 
 ///|
 pub async fn archive_access(
-  client : @database.DbClient,
+  client : @database.Database,
   id : @ids.AttemptId,
   hash : String,
   now : Int64,
@@ -36,16 +36,16 @@ pub async fn archive_access(
       (
         $|SELECT live.authorized AS archive_chunk_allowed
         $|FROM (\{running_attempt_sql}) live
-        $|WHERE live.id=?2 AND live.token_hash=?3 AND live.repository_id=?4
-        $| AND live.run_id=?5 AND live.job_id=?6 AND live.commit_sha=?7
+        $|WHERE live.id=$2 AND live.token_hash=$3 AND live.repository_id=$4
+        $| AND live.run_id=$5 AND live.job_id=$6 AND live.commit_sha=$7
       ),
       params=[
         now,
-        id,
+        id.0,
         hash,
-        source.repository_id,
-        source.run_id,
-        source.job_id,
+        source.repository_id.0,
+        source.run_id.0,
+        source.job_id.0,
         source.sha,
       ],
     )
@@ -61,9 +61,9 @@ pub async fn archive_access(
         $|JOIN pipeline_current_run original ON original.id=COALESCE(r.public_run_id,r.id)
         $|JOIN pipeline_job j ON j.id=live.job_id
         $|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
-        $|WHERE live.id=?2 AND live.token_hash=?3
+        $|WHERE live.id=$2 AND live.token_hash=$3
       ),
-      params=[now, id, hash],
+      params=[now, id.0, hash],
     )
   }
   guard row is Some(row) else { return None }
@@ -80,9 +80,9 @@ pub async fn archive_access(
           owner: row.get_name("owner_name"),
           name: row.get_name("repo_name"),
         },
-        repository_id: row.get_name("repository_id"),
-        run_id: row.get_name("run_id"),
-        job_id: row.get_name("job_id"),
+        repository_id: @ids.Id::new(row.get_name("repository_id")),
+        run_id: @ids.Id::new(row.get_name("run_id")),
+        job_id: @ids.Id::new(row.get_name("job_id")),
         sha: row.get_name("commit_sha"),
         pin: row.get_name("source_ref"),
       },

@@ -14,11 +14,7 @@ pub async fn required_merge_checks(
   scope : @repository.RepositoryScope,
   branch : String,
 ) -> Array[@v1.RequiredCheck] {
-  pool.with_client(client => {
-    client.with_read_snapshot(tx => {
-      @store.required_results(tx, scope.id, branch)
-    })
-  })
+  pool.with_read_snapshot(tx => @store.required_results(tx, scope.id, branch))
 }
 
 ///|
@@ -28,15 +24,13 @@ pub async fn merge_checks(
   version? : Int64,
 ) -> Array[MergeCheck] {
   let version = version.unwrap_or(mr.version)
-  pool.with_client(client => {
-    @store.merge_checks(client, mr.id, version).map(row => {
-      workflow_path: row.workflow_path,
-      required: !(row.automatic : Bool),
-      state: row.state,
-      conclusion: row.conclusion,
-      run_number: row.run_number,
-      error: row.last_error,
-    })
+  @store.merge_checks(pool, mr.id, version).map(row => {
+    workflow_path: row.workflow_path,
+    required: !(row.automatic : Bool),
+    state: row.state,
+    conclusion: row.conclusion,
+    run_number: row.run_number,
+    error: row.last_error,
   })
 }
 
@@ -63,86 +57,84 @@ pub async fn prepare_merge_checks(
     @repository.can_access_repository(pool, actor, scope.repo, Write) {
     approved_by = Some(actor.id)
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      if approved_by is None {
-        if @store.ref_actor(
-            tx,
-            scope.team_id,
-            scope.id,
-            "refs/heads/" + mr.source,
-            revision.source_sha,
-          )
-          is Some(row) {
-          approved_by = Some(row.actor_id)
-        }
+  pool.with_transaction(tx => {
+    if approved_by is None {
+      if @store.ref_actor(
+          tx,
+          scope.team_id,
+          scope.id,
+          "refs/heads/" + mr.source,
+          revision.source_sha,
+        )
+        is Some(row) {
+        approved_by = Some(row.actor_id)
       }
-      let generation : Int64 = @store.check_generation(tx, mr.id)
+    }
+    let generation : Int64 = @store.check_generation(tx, mr.id)
+    if approved_by is Some(approved_by) {
+      ignore(
+        @store.approve_execution(
+          tx,
+          mr.id,
+          generation,
+          revision.source_sha,
+          approved_by,
+        ),
+      )
+    }
+    // A target advance requires new results, but not renewed permission to
+    // execute the identical source within this ready/reopen generation.
+    if approved_by is None {
+      if @store.approved_execution(
+          tx,
+          scope.team_id,
+          mr.id,
+          generation,
+          revision.source_sha,
+        )
+        is Some(row) {
+        approved_by = Some(row.requested_by_user_id)
+      }
+    }
+    let paths = @store.required_paths(tx, scope.id, mr.target)
+    let required : Array[String] = paths.map(row => row.workflow_path)
+    let selected = required.copy()
+    for path in workflows {
+      if !selected.contains(path) {
+        selected.push(path)
+      }
+    }
+    for row in @store.check_paths(tx, mr.id, mr.version, generation) {
+      let path : String = row.workflow_path
+      if !selected.contains(path) {
+        selected.push(path)
+      }
+    }
+    for path in selected {
+      ignore(
+        @store.insert_check(
+          tx,
+          mr.id,
+          mr.version,
+          generation,
+          path,
+          !required.contains(path),
+        ),
+      )
       if approved_by is Some(approved_by) {
         ignore(
-          @store.approve_execution(
+          @store.request_check(
             tx,
-            mr.id,
-            generation,
-            revision.source_sha,
             approved_by,
-          ),
-        )
-      }
-      // A target advance requires new results, but not renewed permission to
-      // execute the identical source within this ready/reopen generation.
-      if approved_by is None {
-        if @store.approved_execution(
-            tx,
-            scope.team_id,
-            mr.id,
-            generation,
-            revision.source_sha,
-          )
-          is Some(row) {
-          approved_by = Some(row.requested_by_user_id)
-        }
-      }
-      let paths = @store.required_paths(tx, scope.id, mr.target)
-      let required : Array[String] = paths.map(row => row.workflow_path)
-      let selected = required.copy()
-      for path in workflows {
-        if !selected.contains(path) {
-          selected.push(path)
-        }
-      }
-      for row in @store.check_paths(tx, mr.id, mr.version, generation) {
-        let path : String = row.workflow_path
-        if !selected.contains(path) {
-          selected.push(path)
-        }
-      }
-      for path in selected {
-        ignore(
-          @store.insert_check(
-            tx,
             mr.id,
             mr.version,
             generation,
             path,
-            !required.contains(path),
+            actor is Some(_),
           ),
         )
-        if approved_by is Some(approved_by) {
-          ignore(
-            @store.request_check(
-              tx,
-              approved_by,
-              mr.id,
-              mr.version,
-              generation,
-              path,
-              actor is Some(_),
-            ),
-          )
-        }
       }
-    })
+    }
   })
 }
 
@@ -175,11 +167,9 @@ pub async fn approve_merge_checks(
     )
   }
   prepare_merge_checks(pool, scope, mr, actor~)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      ignore(@store.poll_checks(tx, mr.id))
-      merge_activity(tx, mr, Some(actor.id), "checks_approved")
-    })
+  pool.with_transaction(tx => {
+    ignore(@store.poll_checks(tx, mr.id))
+    merge_activity(tx, mr, Some(actor.id), "checks_approved")
   })
 }
 
@@ -231,31 +221,29 @@ async fn merge_checks_readiness(
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
 ) -> MergeReadiness {
-  pool.with_client(client => {
-    guard @store.find_version(client, mr.id, scope.id, mr.version) is Some(_) else {
-      return Blocked(
-        code="stale_version",
-        message="Merge request version changed; reload before merging.",
-      )
-    }
-    let missing = @store.incomplete_check(client, mr.id, scope.id, mr.target)
-    let whole = if missing is Some(row) {
-      let path : String = row.workflow_path
-      incomplete_required_check(
-        row.state,
-        "Required check has not passed: " + path,
-      )
-    } else {
-      Ready
-    }
-    if whole is Blocked(..) {
-      return whole
-    }
-    let named = named_results_readiness(client, scope, mr)
-    if named is Blocked(..) || whole is Ready {
-      named
-    } else {
-      whole
-    }
-  })
+  guard @store.find_version(pool, mr.id, scope.id, mr.version) is Some(_) else {
+    return Blocked(
+      code="stale_version",
+      message="Merge request version changed; reload before merging.",
+    )
+  }
+  let missing = @store.incomplete_check(pool, mr.id, scope.id, mr.target)
+  let whole = if missing is Some(row) {
+    let path : String = row.workflow_path
+    incomplete_required_check(
+      row.state,
+      "Required check has not passed: " + path,
+    )
+  } else {
+    Ready
+  }
+  if whole is Blocked(..) {
+    return whole
+  }
+  let named = named_results_readiness(pool, scope, mr)
+  if named is Blocked(..) || whole is Ready {
+    named
+  } else {
+    whole
+  }
 }

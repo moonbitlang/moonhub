@@ -6,7 +6,7 @@ pub async fn capture_storage_location(
 ) -> Unit {
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_artifact_location(artifact_id,location) VALUES(?,?)",
+      "INSERT INTO pipeline_artifact_location(artifact_id,location) VALUES($1,$2)",
       params=[id, location],
     ),
   )
@@ -23,7 +23,7 @@ pub async fn reserve_blob(
   // intent happen in one transaction. A killed upload cannot create an orphan.
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,?,'object',?) ON CONFLICT(location,key,kind) DO UPDATE SET not_before_ms=excluded.not_before_ms",
+      "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES($1,$2,'object',$3) ON CONFLICT(location,key,kind) DO UPDATE SET not_before_ms=excluded.not_before_ms",
       params=[location, key, now + 3600000L],
     ),
   )
@@ -37,7 +37,7 @@ pub async fn release_blob(
 ) -> Unit {
   ignore(
     tx.execute(
-      "DELETE FROM pipeline_blob_garbage WHERE location=? AND key=? AND kind='object'",
+      "DELETE FROM pipeline_blob_garbage WHERE location=$1 AND key=$2 AND kind='object'",
       params=[location, key],
     ),
   )
@@ -55,7 +55,7 @@ pub async fn defer_blob_cleanup(
   // upload/cascade grace period already recorded by a concurrent operation.
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,?,?,?) ON CONFLICT(location,key,kind) DO UPDATE SET not_before_ms=MAX(pipeline_blob_garbage.not_before_ms,excluded.not_before_ms)",
+      "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES($1,$2,$3,$4) ON CONFLICT(location,key,kind) DO UPDATE SET not_before_ms=GREATEST(pipeline_blob_garbage.not_before_ms,excluded.not_before_ms)",
       params=[location, key, kind, now + 60000L],
     ),
   )
@@ -63,12 +63,12 @@ pub async fn defer_blob_cleanup(
 
 ///|
 pub async fn due_blob_cleanup(
-  client : @database.DbClient,
+  client : @database.Database,
   now : Int64,
 ) -> Array[(String, String, String)] {
   client
   .query_all(
-    "SELECT location,key,kind FROM pipeline_blob_garbage WHERE not_before_ms<=? ORDER BY not_before_ms LIMIT 100",
+    "SELECT location,key,kind FROM pipeline_blob_garbage WHERE not_before_ms<=$1 ORDER BY not_before_ms LIMIT 100",
     params=[now],
   )
   .map(row => {
@@ -78,14 +78,14 @@ pub async fn due_blob_cleanup(
 
 ///|
 pub async fn finish_blob_cleanup(
-  client : @database.DbClient,
+  client : @database.Database,
   location : String,
   key : String,
   kind : String,
 ) -> Unit {
   ignore(
     client.execute(
-      "DELETE FROM pipeline_blob_garbage WHERE location=? AND key=? AND kind=?",
+      "DELETE FROM pipeline_blob_garbage WHERE location=$1 AND key=$2 AND kind=$3",
       params=[location, key, kind],
     ),
   )

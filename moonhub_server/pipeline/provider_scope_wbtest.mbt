@@ -210,7 +210,7 @@ async test "queue diagnostics explain missing grants labels paused busy and rece
       coordinator.runtime.queue_reasons(admin, protocol_repo, run.number)[key]
       is NoAuthorizedProvider,
     )
-    pool.with_client(client => ignore(@db_test.add_build_labels(client, run.id)))
+    ignore(@db_test.add_build_labels(pool, run.id))
     coordinator.runtime.set_provider_scope(
       admin,
       provider.id,
@@ -266,9 +266,7 @@ async test "queue diagnostics explain missing grants labels paused busy and rece
       .queue_reasons(admin, protocol_repo, run.number)
       .is_empty(),
     )
-    pool.with_client(client => {
-      @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
-    })
+    @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
     assert_true(
       coordinator.runtime.heartbeat(
         @runtime.parse_attempt_id(attempt.attempt_id),
@@ -301,9 +299,7 @@ async test "queue diagnostics remain authorized and distinguish dependency waiti
     } noraise {
       _ => fail("exposed another repository queue")
     }
-    pool.with_client(client => {
-      @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
-    })
+    @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
     assert_true(
       coordinator.runtime.queue_reasons(admin, repo, run.number)["build"]
       is RequesterUnavailable,

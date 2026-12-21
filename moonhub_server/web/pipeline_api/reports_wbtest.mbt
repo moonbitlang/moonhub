@@ -145,13 +145,11 @@ async test "report transport checks revision idempotency live scope locations qu
           report: Running,
         }),
       )
-      pool.with_client(client => {
-        ignore(
-          @db_test.seed_secret_delivery(
-            client, id, "first", "SECRET", "report-secret",
-          ),
-        )
-      })
+      ignore(
+        @db_test.seed_secret_delivery(
+          pool, id, "first", "SECRET", "report-secret",
+        ),
+      )
       let annotation : @protocol.Annotation = {
         severity: "error",
         message: "<b>report-secret</b>",
@@ -323,11 +321,7 @@ async test "server report masking preserves byte limits and truncates later cont
           report: Running,
         }),
       )
-      pool.with_client(client => {
-        ignore(
-          @db_test.seed_secret_delivery(client, id, "first", "SECRET", "x\ny"),
-        )
-      })
+      ignore(@db_test.seed_secret_delivery(pool, id, "first", "SECRET", "x\ny"))
       let item : @protocol.Annotation = {
         severity: "notice",
         message: "x" + "m".repeat(16383),

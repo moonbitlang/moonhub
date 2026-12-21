@@ -62,13 +62,11 @@ fn default_smtp_settings() -> SmtpSettings {
 
 ///|
 pub async fn load_mail_settings(pool : @database.Database) -> MailSettings {
-  pool.with_client(client => {
-    if @queries.settings(client) is Some(row) {
-      row
-    } else {
-      { transport: "file", smtp: default_smtp_settings(), }
-    }
-  })
+  if @queries.settings(pool) is Some(row) {
+    row
+  } else {
+    { transport: "file", smtp: default_smtp_settings(), }
+  }
 }
 
 ///|
@@ -222,15 +220,13 @@ pub async fn claim_next_email(
   pool : @database.Database,
   worker_id : String,
 ) -> EmailOutboxMessage? {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      @queries.claim_next_email(tx, worker_id).map(message => {
-        id: message.id,
-        claim: message.claim,
-        to_email: message.to_email,
-        subject: message.subject,
-        body: message.body,
-      })
+  pool.with_transaction(tx => {
+    @queries.claim_next_email(tx, worker_id).map(message => {
+      id: message.id,
+      claim: message.claim,
+      to_email: message.to_email,
+      subject: message.subject,
+      body: message.body,
     })
   })
 }
@@ -324,14 +320,12 @@ pub async fn mark_email_delivered(
   message : EmailOutboxMessage,
   provider_message_id : String,
 ) -> Unit {
-  pool.with_client(client => {
-    let _ = @queries.mark_delivered(
-      client,
-      provider_message_id,
-      message.id,
-      message.claim,
-    )
-  })
+  let _ = @queries.mark_delivered(
+    pool,
+    provider_message_id,
+    message.id,
+    message.claim,
+  )
 }
 
 ///|
@@ -340,7 +334,5 @@ pub async fn mark_email_failed(
   message : EmailOutboxMessage,
   error : String,
 ) -> Unit {
-  pool.with_client(client => {
-    let _ = @queries.mark_failed(client, error, message.id, message.claim)
-  })
+  let _ = @queries.mark_failed(pool, error, message.id, message.claim)
 }

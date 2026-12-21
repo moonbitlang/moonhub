@@ -55,10 +55,10 @@ async test "manual run context and resolved env survive ref drift and snapshot r
     )
     let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
     assert_eq(assignment.job.steps[0].settings.literals().get("SHA"), Some(sha))
-    let rejected = pool.with_client(client => {
-      ignore(@db_test.clear_run_context(client, run.id))
+    let rejected = try {
+      ignore(@db_test.clear_run_context(pool, run.id))
       false
-    }) catch {
+    } catch {
       _ => true
     }
     assert_true(rejected)
@@ -165,9 +165,7 @@ async test "MR context uses merged candidate and reruns use saved context not li
       )
       assert_eq(context.head_ref, "feature")
       assert_eq(context.base_ref, "master")
-      let saved_cache = pool.with_client(client => {
-        @db_test.cache_scopes(client, run.id)
-      })
+      let saved_cache = @db_test.cache_scopes(pool, run.id)
       assert_eq(
         (saved_cache.scope : String),
         "v10:refs/pull/" + mr.id.to_string() + "/merge",
@@ -190,10 +188,10 @@ async test "MR context uses merged candidate and reruns use saved context not li
           revision.source_sha,
         ]),
       )
-      pool.with_client(client => {
-        ignore(@db_test.rename_source_branch(client, mr.id))
-        ignore(@db_test.rename_default_branch(client, mr.repository_id))
-      })
+      {
+        ignore(@db_test.rename_source_branch(pool, mr.id))
+        ignore(@db_test.rename_default_branch(pool, mr.repository_id))
+      }
       let again = rerun_run(pool, root, actor, protocol_repo, run.number)
       assert_eq(
         ToJson::to_json(again.context.unwrap()),
@@ -204,9 +202,7 @@ async test "MR context uses merged candidate and reruns use saved context not li
         Some("feature"),
       )
       assert_eq(again.source_branch, "feature")
-      let again_cache = pool.with_client(client => {
-        @db_test.cache_scopes(client, again.id)
-      })
+      let again_cache = @db_test.cache_scopes(pool, again.id)
       assert_eq(again_cache.scope, saved_cache.scope)
       assert_eq(again_cache.base_scope, saved_cache.base_scope)
       assert_eq(again_cache.default_scope, saved_cache.default_scope)
@@ -220,19 +216,17 @@ async test "old snapshots are invisible and cannot be rerun, claimed or reused" 
   @test_support.with_repository_test_data((pool, root) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, actor, protocol_repo)
-    pool.with_client(client => {
-      for version in 1L..<10L {
-        let id : Int64 = @db_test.insert_legacy_run(
-          client,
-          scope.id,
-          version,
-          actor.id,
-          "refs/moonhub/pipelines/legacy-" + version.to_string(),
-          version,
-        )
-        let _ = @db_test.seed_legacy_job(client, id)
-      }
-    })
+    for version in 1L..<10L {
+      let id : Int64 = @db_test.insert_legacy_run(
+        pool,
+        scope.id,
+        version,
+        actor.id,
+        "refs/moonhub/pipelines/legacy-" + version.to_string(),
+        version,
+      )
+      let _ = @db_test.seed_legacy_job(pool, id)
+    }
     assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
     for version in 1L..<10L {
       try
@@ -281,9 +275,7 @@ async test "PR concurrency groups use the captured PR number across source pushe
       poll_merge_checks(pool, root)
       let original = @runtime.list_runs(pool, actor, protocol_repo)[0]
       let old_event = original.context.unwrap().event.unwrap()
-      let key = pool.with_client(c => {
-        (@db_test.schedule_group(c, original.id) : String)
-      })
+      let key = (@db_test.schedule_group(pool, original.id) : String)
       assert_eq(key, "ci-" + mr.number.to_string())
       let coordinator = merge_check_provider(pool)
       let first = coordinator.runtime
@@ -306,10 +298,7 @@ async test "PR concurrency groups use the captured PR number across source pushe
       poll_merge_checks(pool, root)
       let fresh = @runtime.list_runs(pool, actor, protocol_repo)[0]
       assert_true(fresh.id != original.id)
-      assert_eq(
-        pool.with_client(c => (@db_test.schedule_group(c, fresh.id) : String)),
-        key,
-      )
+      assert_eq((@db_test.schedule_group(pool, fresh.id) : String), key)
       assert_true(
         fresh.context.unwrap().event.unwrap().get("pull_request")
         is Some({ "head": { "sha": String(sha), .. }, .. }) &&

@@ -1,13 +1,13 @@
 ///|
 pub async fn find_policy(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> @v1.MergeQueuePolicy? {
   client
   .query_opt(
-    "SELECT * FROM branch_rule WHERE repository_id = ? AND branch = ? AND merge_queue = 1",
-    params=[repository_id, branch],
+    "SELECT * FROM branch_rule WHERE repository_id = $1 AND branch = $2 AND merge_queue = TRUE",
+    params=[repository_id.0, branch],
   )
   .map(queue_policy)
 }
@@ -19,10 +19,10 @@ pub async fn obsolete_groups(
   branch : String,
   from_entry : Int64,
 ) -> Int32 {
-  let entries = "SELECT q.id \{active_queue_entries} AND (CAST(? AS BIGINT) = 0 OR EXISTS (SELECT 1 FROM merge_queue_entry a WHERE a.id = ? AND (q.priority > a.priority OR (q.priority = a.priority AND q.id >= a.id))))"
+  let entries = "SELECT q.id \{active_queue_entries} AND (CAST($3 AS BIGINT) = 0 OR EXISTS (SELECT 1 FROM merge_queue_entry a WHERE a.id = $3 AND (q.priority > a.priority OR (q.priority = a.priority AND q.id >= a.id))))"
   tx.execute(
     "UPDATE merge_queue_group SET state = 'obsolete' WHERE state IN ('pending', 'checking') AND entry_id IN (\{entries})",
-    params=[repository_id, branch, from_entry, from_entry],
+    params=[repository_id.0, branch, from_entry],
   )
 }
 
@@ -34,7 +34,7 @@ pub async fn poll_queue(
 ) -> Int32 {
   tx.execute(
     "UPDATE merge_queue_entry SET poll_after = 0 WHERE id IN (SELECT q.id \{active_queue_entries})",
-    params=[repository_id, branch],
+    params=[repository_id.0, branch],
   )
 }
 
@@ -46,7 +46,7 @@ priv struct Entry {
 }
 
 ///|
-fn decode_entry(row : @database.DbRow) -> Entry raise {
+fn decode_entry(row : @pgclient.Row) -> Entry raise {
   {
     id: row.get_name("id"),
     number: row.get_name("number"),
@@ -63,7 +63,7 @@ async fn queue_entries(
   tx
   .query_all(
     "SELECT q.id, m.number, m.title \{active_queue_entries} ORDER BY q.priority, q.id",
-    params=[repository_id, branch],
+    params=[repository_id.0, branch],
   )
   .map(decode_entry)
 }
@@ -76,7 +76,7 @@ priv struct Candidate {
 }
 
 ///|
-fn decode_candidate(row : @database.DbRow) -> Candidate raise {
+fn decode_candidate(row : @pgclient.Row) -> Candidate raise {
   {
     id: row.get_name("id"),
     state: row.get_name("state"),
@@ -91,7 +91,7 @@ async fn active_group(
 ) -> Candidate? {
   tx
   .query_opt(
-    "SELECT id, state, head_sha FROM merge_queue_group WHERE entry_id = ? AND state IN ('pending', 'checking')",
+    "SELECT id, state, head_sha FROM merge_queue_group WHERE entry_id = $1 AND state IN ('pending', 'checking')",
     params=[entry_id],
   )
   .map(decode_candidate)
@@ -103,7 +103,7 @@ priv struct RunNumber {
 }
 
 ///|
-fn decode_runnumber(row : @database.DbRow) -> RunNumber raise {
+fn decode_runnumber(row : @pgclient.Row) -> RunNumber raise {
   { number: row.get_name("number"), }
 }
 
@@ -114,7 +114,7 @@ async fn group_runs(
 ) -> Array[RunNumber] {
   tx
   .query_all(
-    "SELECT number FROM pipeline_current_run WHERE merge_group_id = ? ORDER BY number",
+    "SELECT number FROM pipeline_current_run WHERE merge_group_id = $1 ORDER BY number",
     params=[group_id],
   )
   .map(decode_runnumber)
@@ -127,7 +127,7 @@ pub async fn fail_group(
   entry : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_queue_group SET state = 'failed', last_error = ? WHERE entry_id = ? AND state IN ('pending', 'checking')",
+    "UPDATE merge_queue_group SET state = 'failed', last_error = $1 WHERE entry_id = $2 AND state IN ('pending', 'checking')",
     params=[reason, entry],
   )
 }
@@ -135,7 +135,7 @@ pub async fn fail_group(
 ///|
 pub async fn clear_batch(tx : @database.DbTransaction, entry : Int64) -> Int32 {
   tx.execute(
-    "UPDATE merge_queue_entry SET batch_base_sha = NULL, batch_group_id = NULL, batch_position = NULL, batch_last = 0 WHERE id = ?",
+    "UPDATE merge_queue_entry SET batch_base_sha = NULL, batch_group_id = NULL, batch_position = NULL, batch_last = FALSE WHERE id = $1",
     params=[entry],
   )
 }
@@ -143,7 +143,7 @@ pub async fn clear_batch(tx : @database.DbTransaction, entry : Int64) -> Int32 {
 ///|
 pub async fn deactivate(tx : @database.DbTransaction, entry : Int64) -> Int32 {
   tx.execute(
-    "UPDATE merge_queue_entry SET active = 0 WHERE id = ? AND active = 1",
+    "UPDATE merge_queue_entry SET active = FALSE WHERE id = $1 AND active = TRUE",
     params=[entry],
   )
 }
@@ -155,7 +155,7 @@ pub async fn fail_queued_job(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_job SET status = 'failed', result_sha = NULL, last_error = ?, updated_at = datetime('now') WHERE merge_request_id = ?",
+    "UPDATE merge_job SET status = 'failed', result_sha = NULL, last_error = $1, updated_at = datetime('now') WHERE merge_request_id = $2",
     params=[reason, merge_id],
   )
 }
@@ -166,20 +166,20 @@ pub async fn poll_merge(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET comparison_poll_after = 0, checks_poll_after = 0 WHERE id = ?",
+    "UPDATE merge_request SET comparison_poll_after = 0, checks_poll_after = 0 WHERE id = $1",
     params=[merge_id],
   )
 }
 
 ///|
 pub async fn active_entry(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
   entry : Int64,
 ) -> Unit? {
   client
   .query_opt(
-    "SELECT id FROM merge_queue_entry WHERE merge_request_id = ? AND id = ? AND active = 1",
+    "SELECT id FROM merge_queue_entry WHERE merge_request_id = $1 AND id = $2 AND active = TRUE",
     params=[merge_id, entry],
   )
   .map(_ => ())
@@ -195,7 +195,7 @@ pub async fn approved_source(
 ) -> Unit? {
   reader
   .query_opt(
-    "SELECT a.user_id FROM merge_execution_approval a JOIN \"user\" u ON u.id = a.user_id LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = ? WHERE a.merge_request_id = ? AND a.generation = ? AND a.source_sha = ? AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin')) LIMIT 1",
+    "SELECT a.user_id FROM merge_execution_approval a JOIN \"user\" u ON u.id = a.user_id LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = $1 WHERE a.merge_request_id = $2 AND a.generation = $3 AND a.source_sha = $4 AND u.status = 'active' AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin')) LIMIT 1",
     params=[team, merge_id, check_generation, source],
   )
   .map(_ => ())
@@ -204,7 +204,7 @@ pub async fn approved_source(
 ///|
 let active_queue_entries : String =
   #|FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id
-  #|WHERE m.repository_id = ? AND m.target_branch = ? AND q.active = 1
+  #|WHERE m.repository_id = $1 AND m.target_branch = $2 AND q.active = TRUE
 
 ///|
 pub async fn queue_items(

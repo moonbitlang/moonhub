@@ -28,15 +28,9 @@ pub let browser_app_module : @moonback.Module = Module(ctx => {
         // dependency as production, with a disposable public repository catalog.
         let pool = ctx.config().get_custom(@web_context.config_db_pool).unwrap()
         let repositories = @gitops.list_repositories(root)
-        pool.with_client(client => {
-          for repo in repositories {
-            @db_test.seed_browser_repository_entry(
-              client,
-              repo.owner,
-              repo.name,
-            )
-          }
-        })
+        for repo in repositories {
+          @db_test.seed_browser_repository_entry(pool, repo.owner, repo.name)
+        }
         ctx.provide(
           @web_context.release_service_key,
           @releases.Service::new(pool, root),
@@ -220,8 +214,6 @@ pub async fn with_production_test_app(
 
 ///|
 pub async fn latest_invited_admin_outbox_id(pool : @database.Database) -> Int64 {
-  pool.with_client(client => {
-    let row = @db_test.browser_invitation_mail(client)
-    row.id
-  })
+  let row = @db_test.browser_invitation_mail(pool)
+  row.id
 }

@@ -34,7 +34,7 @@ async test "provider management CLI forwards explicit scope and preserves omitte
       let pool = @database.open_configured_database(group, postgres_config=db)
       defer pool.close()
       @database.initialize_db(pool)
-      pool.with_client(client => @db_test.seed_management_admin(client))
+      @db_test.seed_management_admin(pool)
       let actor = @identity.active_user_by_name(pool, "admin")
       let coordinator = @runtime.Coordinator::new(pool)
       let options = [

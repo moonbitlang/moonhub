@@ -169,10 +169,10 @@ async test "system names reject HTTP resource creation while compatibility RPC a
       )
       assert_eq(response.code, 400)
     }
-    pool.with_client(client => {
-      assert_eq((@db_test.reserved_team_count(client) : Int64), 0L)
-      assert_eq((@db_test.repository_job_count(client) : Int64), 0L)
-    })
+    {
+      assert_eq((@db_test.reserved_team_count(pool) : Int64), 0L)
+      assert_eq((@db_test.repository_job_count(pool) : Int64), 0L)
+    }
     assert_eq(
       @web_testkit.http_get_path_with_cookie(port, "/alice/demo", cookie).0.code,
       200,

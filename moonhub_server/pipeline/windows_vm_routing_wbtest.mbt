@@ -33,9 +33,7 @@ async test "Windows VM claims require isolation and route standard labels when e
       _ => fail("reusable ASG registration succeeded")
     }
     // Mimic a reusable controller registered before the migration.
-    pool.with_client(client => {
-      ignore(@db_test.configure_worker_scaling(client, retired.id))
-    })
+    ignore(@db_test.configure_worker_scaling(pool, retired.id))
     let field : @protocol.ConfigField = {
       name: "execution_mode",
       title: "Execution mode",

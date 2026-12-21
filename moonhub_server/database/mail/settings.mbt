@@ -1,6 +1,6 @@
 ///|
 pub async fn save_settings(
-  client : @database.DbClient,
+  client : @database.Database,
   transport : String,
   host : String,
   port : Int64,
@@ -21,7 +21,7 @@ pub async fn save_settings(
       #|  smtp_username, smtp_password, smtp_tls_trust,
       #|  smtp_tls_root_cert_file, smtp_helo_name, smtp_from,
       #|  updated_by_user_id
-      #|) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      #|) VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       #|ON CONFLICT (id) DO UPDATE SET
       #|  transport = excluded.transport,
       #|  smtp_host = excluded.smtp_host,
@@ -38,8 +38,18 @@ pub async fn save_settings(
       #|  updated_at = datetime('now')
     ),
     params=[
-      transport, host, port, security, auth, username, password, tls_trust, tls_root_cert_file,
-      helo_name, from, user_id,
+      transport,
+      host,
+      port,
+      security,
+      auth,
+      username,
+      password,
+      tls_trust,
+      tls_root_cert_file,
+      helo_name,
+      from,
+      user_id.0,
     ],
   )
 }

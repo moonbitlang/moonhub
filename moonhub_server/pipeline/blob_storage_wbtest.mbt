@@ -74,19 +74,11 @@ async test "storage cutover preserves old artifacts and independent cache destin
     )
     assert_false(@fs.readdir(two).is_empty())
     assert_false(@fs.exists(root + "/.pipeline-artifacts"))
-    assert_eq(
-      pool.with_client(client => (@db_test.blob_garbage_total(client) : Int64)),
-      0L,
-    )
-    pool.with_client(client => {
-      ignore(@db_test.mark_artifact_deleted(client, id))
-    })
+    assert_eq((@db_test.blob_garbage_total(pool) : Int64), 0L)
+    ignore(@db_test.mark_artifact_deleted(pool, id))
     restarted.results.cleanup_artifacts(root)
     assert_true(@fs.readdir(one).is_empty())
-    assert_eq(
-      pool.with_client(client => (@db_test.blob_garbage_total(client) : Int64)),
-      0L,
-    )
+    assert_eq((@db_test.blob_garbage_total(pool) : Int64), 0L)
   })
 }
 
@@ -101,16 +93,14 @@ async test "cascade deletion retains storage cleanup intent and retries failed d
     )
     let (id, sig) = artifact_test_url(create, "signed_upload_url")
     c.results.stage_artifact_block(root, id, sig, "YQ==", b"partial")
-    let key = pool.with_client(client => {
-      (@db_test.artifact_storage_key(client, id) : String)
-    })
-    pool.with_client(client => {
+    let key = (@db_test.artifact_storage_key(pool, id) : String)
+    {
       ignore(
-        @db_test.delete_run(client, @protocol.parse_decimal(a.run_id).unwrap()),
+        @db_test.delete_run(pool, @protocol.parse_decimal(a.run_id).unwrap()),
       )
-      assert_true(@db_test.namespace_pending_cleanup(client, key))
-      ignore(@db_test.set_cleanup_deadline(client, clock.val))
-    })
+      assert_true(@db_test.namespace_pending_cleanup(pool, key))
+      ignore(@db_test.set_cleanup_deadline(pool, clock.val))
+    }
     // A namespace temporarily inaccessible to cleanup must retain its intent.
     @fs.rename(root + "/.pipeline-artifacts", root + "/blobs-offline")
     @fs.symlink(target=root + "/blobs-offline", root + "/.pipeline-artifacts")
@@ -119,17 +109,13 @@ async test "cascade deletion retains storage cleanup intent and retries failed d
     } noraise {
       _ => fail("cleanup followed a replaced storage root")
     }
-    assert_true(
-      pool.with_client(client => @db_test.blob_pending_cleanup(client, key)),
-    )
+    assert_true(@db_test.blob_pending_cleanup(pool, key))
     @fs.remove(root + "/.pipeline-artifacts")
     @fs.rename(root + "/blobs-offline", root + "/.pipeline-artifacts")
     clock.val += 60000L
     c.results.cleanup_artifacts(root)
     assert_false(@fs.exists(artifact_directory(root, key)))
-    assert_true(
-      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
-    )
+    assert_true(@db_test.pipeline_garbage_count(pool) == 0)
   })
 }
 
@@ -197,16 +183,14 @@ async test "S3 live artifacts and caches remain readable after switching default
       "cached-bytes",
     )
     assert_false(@fs.exists(root + "/.pipeline-artifacts"))
-    pool.with_client(client => {
+    {
       ignore(
-        @db_test.delete_run(client, @protocol.parse_decimal(a.run_id).unwrap()),
+        @db_test.delete_run(pool, @protocol.parse_decimal(a.run_id).unwrap()),
       )
-      ignore(@db_test.set_cleanup_deadline(client, clock.val))
-    })
+      ignore(@db_test.set_cleanup_deadline(pool, clock.val))
+    }
     original.results.cleanup_artifacts(root)
-    assert_true(
-      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
-    )
+    assert_true(@db_test.pipeline_garbage_count(pool) == 0)
     assert_false(@fs.exists(root + "/.pipeline-artifacts"))
   })
 }
@@ -222,25 +206,21 @@ async test "one unavailable backend does not block reclaiming another backend" {
     @fs.write_file(root + "/good-root/good/data", b"x")
     let bad = @storage.filesystem(root + "/bad-root").location()
     let good = @storage.filesystem(root + "/good-root").location()
-    pool.with_client(client => {
-      ignore(@db_test.enqueue_blob_cleanup(client, bad, "bad", clock.val - 1L))
-      ignore(@db_test.enqueue_blob_cleanup(client, good, "good", clock.val))
-    })
+    {
+      ignore(@db_test.enqueue_blob_cleanup(pool, bad, "bad", clock.val - 1L))
+      ignore(@db_test.enqueue_blob_cleanup(pool, good, "good", clock.val))
+    }
     try c.results.cleanup_artifacts(root) catch {
       _ => ()
     } noraise {
       _ => fail("failed backend was reported as clean")
     }
     assert_false(@fs.exists(root + "/good-root/good"))
-    pool.with_client(client => {
-      assert_eq((@db_test.blob_garbage_total(client) : Int64), 1L)
-    })
+    assert_eq((@db_test.blob_garbage_total(pool) : Int64), 1L)
     @fs.remove(root + "/bad-root/bad")
     clock.val += 60000L
     c.results.cleanup_artifacts(root)
-    assert_true(
-      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
-    )
+    assert_true(@db_test.pipeline_garbage_count(pool) == 0)
   })
 }
 
@@ -256,13 +236,9 @@ async test "failed garbage batch yields to later healthy destinations and retrie
     for i in 0..<100 {
       let key = "bad-" + i.to_string()
       @fs.mkdir(root + "/offline-data/" + key)
-      pool.with_client(client => {
-        ignore(@db_test.enqueue_blob_cleanup(client, bad, key, clock.val - 1L))
-      })
+      ignore(@db_test.enqueue_blob_cleanup(pool, bad, key, clock.val - 1L))
     }
-    pool.with_client(client => {
-      ignore(@db_test.enqueue_blob_cleanup(client, good, "healthy", clock.val))
-    })
+    ignore(@db_test.enqueue_blob_cleanup(pool, good, "healthy", clock.val))
     try c.results.cleanup_artifacts(root) catch {
       _ => ()
     } noraise {
@@ -275,17 +251,12 @@ async test "failed garbage batch yields to later healthy destinations and retrie
       _ => ()
     }
     assert_false(@fs.exists(root + "/healthy-root/healthy"))
-    assert_eq(
-      pool.with_client(client => (@db_test.blob_garbage_total(client) : Int64)),
-      100L,
-    )
+    assert_eq((@db_test.blob_garbage_total(pool) : Int64), 100L)
     @fs.remove(root + "/offline-root")
     @fs.rename(root + "/offline-data", root + "/offline-root")
     clock.val += 60000L
     c.results.cleanup_artifacts(root)
-    assert_true(
-      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
-    )
+    assert_true(@db_test.pipeline_garbage_count(pool) == 0)
   })
 }
 
@@ -311,9 +282,7 @@ async test "failed artifact tombstone batch yields to later healthy storage" {
         ),
         "signed_upload_url",
       )
-      let key = pool.with_client(client => {
-        (@db_test.artifact_storage_key(client, id) : String)
-      })
+      let key = (@db_test.artifact_storage_key(pool, id) : String)
       let location = if i < 100 { bad } else { good }
       if i < 100 {
         @fs.mkdir(root + "/offline-data/" + key)
@@ -321,10 +290,8 @@ async test "failed artifact tombstone batch yields to later healthy storage" {
         @fs.mkdir(root + "/healthy-root/" + key)
         healthy_key = key
       }
-      pool.with_client(client => {
-        ignore(@db_test.add_artifact_location(client, id, location))
-        ignore(@db_test.mark_artifact_deleted(client, id))
-      })
+      ignore(@db_test.add_artifact_location(pool, id, location))
+      ignore(@db_test.mark_artifact_deleted(pool, id))
     }
     try c.results.cleanup_artifacts(root) catch {
       _ => ()
@@ -337,21 +304,12 @@ async test "failed artifact tombstone batch yields to later healthy storage" {
       _ => ()
     }
     assert_false(@fs.exists(root + "/healthy-root/" + healthy_key))
-    assert_eq(
-      pool.with_client(client => {
-        (@db_test.artifact_location_count(client) : Int64)
-      }),
-      100L,
-    )
+    assert_eq((@db_test.artifact_location_count(pool) : Int64), 100L)
     @fs.remove(root + "/offline-root")
     @fs.rename(root + "/offline-data", root + "/offline-root")
     clock.val += 60000L
     c.results.cleanup_artifacts(root)
-    assert_true(
-      pool.with_client(client => @db_test.artifact_count(client) == 0),
-    )
-    assert_true(
-      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
-    )
+    assert_true(@db_test.artifact_count(pool) == 0)
+    assert_true(@db_test.pipeline_garbage_count(pool) == 0)
   })
 }

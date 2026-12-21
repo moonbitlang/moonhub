@@ -90,22 +90,22 @@ async function seed() {
   for (const name of ['moonhub', 'runtime', 'documentation', 'examples']) git(['clone', '--bare', '--quiet', '--no-hardlinks', work, path.join(data, 'repos', 'moonhub', `${name}.git`)]);
 
   const db = new PostgresFixture(database);
-  const admin = db.prepare('SELECT id,password_hash FROM "user" WHERE name_key=?').get(username);
-  const team = db.prepare('SELECT id FROM team WHERE name_key=?').get('moonhub');
-  db.prepare('UPDATE "user" SET display_name=? WHERE id=?').run('Preview administrator', admin.id);
-  db.prepare('INSERT INTO "user"(name_key,display_name,email,password_hash) VALUES(?,?,?,?)').run('new_member', 'New Member', 'new-member@example.test', admin.password_hash);
+  const admin = db.prepare('SELECT id,password_hash FROM "user" WHERE name_key=$1').get(username);
+  const team = db.prepare('SELECT id FROM team WHERE name_key=$1').get('moonhub');
+  db.prepare('UPDATE "user" SET display_name=$1 WHERE id=$2').run('Preview administrator', admin.id);
+  db.prepare('INSERT INTO "user"(name_key,display_name,email,password_hash) VALUES($1,$2,$3,$4)').run('new_member', 'New Member', 'new-member@example.test', admin.password_hash);
   const members = [['alex', 'Alex Chen', 'admin'], ['mina', 'Mina Park', 'member'], ['sam', 'Sam Rivera', 'member']];
   for (const [name, display, role] of members) {
-    const user = db.prepare('INSERT INTO "user"(name_key,display_name,email,password_hash) VALUES(?,?,?,?) RETURNING id').get(name, display, `${name}@example.test`, admin.password_hash);
-    db.prepare('INSERT INTO team_member(team_id,user_id,role) VALUES(?,?,?)').run(team.id, user.id, role);
+    const user = db.prepare('INSERT INTO "user"(name_key,display_name,email,password_hash) VALUES($1,$2,$3,$4) RETURNING id').get(name, display, `${name}@example.test`, admin.password_hash);
+    db.prepare('INSERT INTO team_member(team_id,user_id,role) VALUES($1,$2,$3)').run(team.id, user.id, role);
   }
-  for (const [name, visibility] of [['moonhub', 'private'], ['runtime', 'public'], ['documentation', 'public'], ['examples', 'private']]) db.prepare('INSERT INTO repository(team_id,name,visibility) VALUES(?,?,?)').run(team.id, name, visibility);
+  for (const [name, visibility] of [['moonhub', 'private'], ['runtime', 'public'], ['documentation', 'public'], ['examples', 'private']]) db.prepare('INSERT INTO repository(team_id,name,visibility) VALUES($1,$2,$3)').run(team.id, name, visibility);
   for (const [name, display, status, mail] of [
     ['jules', 'Jules Martin', 'sent', 'pending'], ['casey', 'Casey Wu', 'sent', 'failed'],
     ['mina_invite', 'Mina Park', 'accepted', 'sent'], ['taylor', 'Taylor Kim', 'expired', 'sent'],
   ]) {
-    const invitation = db.prepare('INSERT INTO invitation(kind,email,name_key,display_name,password_hash,team_id,team_role,invited_by_user_id,status) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id').get('team_member', `${name}@example.test`, name, display, admin.password_hash, team.id, 'member', admin.id, status);
-    db.prepare("INSERT INTO email_outbox(invitation_id,to_email,subject,body,template,status,next_attempt_at,last_error) VALUES(?,?,?,?,?,?,datetime('now','+1 day'),?)").run(invitation.id, `${name}@example.test`, 'Invitation to Moonhub', `Username: ${name}\nOne-time password: ${password}\n`, 'team_invitation', mail, mail === 'failed' ? 'fixture-mail-diagnostic: do-not-render' : null);
+    const invitation = db.prepare('INSERT INTO invitation(kind,email,name_key,display_name,password_hash,team_id,team_role,invited_by_user_id,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id').get('team_member', `${name}@example.test`, name, display, admin.password_hash, team.id, 'member', admin.id, status);
+    db.prepare("INSERT INTO email_outbox(invitation_id,to_email,subject,body,template,status,next_attempt_at,last_error) VALUES($1,$2,$3,$4,$5,$6,datetime('now','+1 day'),$7)").run(invitation.id, `${name}@example.test`, 'Invitation to Moonhub', `Username: ${name}\nOne-time password: ${password}\n`, 'team_invitation', mail, mail === 'failed' ? 'fixture-mail-diagnostic: do-not-render' : null);
   }
   db.close();
   await api.dispose();

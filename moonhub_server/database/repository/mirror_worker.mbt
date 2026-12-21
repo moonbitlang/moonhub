@@ -12,11 +12,11 @@ pub async fn mirror_actor(
   creator_id : @domain.UserId,
 ) -> Actor? {
   client
-  .query_opt("SELECT * FROM \"user\" WHERE id=? AND status='active'", params=[
-    creator_id,
+  .query_opt("SELECT * FROM \"user\" WHERE id=$1 AND status='active'", params=[
+    creator_id.0,
   ])
   .map(row => Actor::{
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     is_site_admin: row.get_name("is_site_admin"),
@@ -26,7 +26,7 @@ pub async fn mirror_actor(
 ///|
 pub async fn expire_attempt(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "UPDATE mirror_attempt SET status='failed',error='Worker lease expired',completed_at=datetime('now') WHERE mirror_id=? AND status='syncing' AND EXISTS(SELECT 1 FROM repository_mirror WHERE id=? AND status='syncing' AND locked_at<=datetime('now','-2 hours'))",
+    "UPDATE mirror_attempt SET status='failed',error='Worker lease expired',completed_at=datetime('now') WHERE mirror_id=$1 AND status='syncing' AND EXISTS(SELECT 1 FROM repository_mirror WHERE id=$2 AND status='syncing' AND locked_at<=datetime('now','-2 hours'))",
     params=[id, id],
   )
 }
@@ -34,7 +34,7 @@ pub async fn expire_attempt(tx : @database.DbTransaction, id : Int64) -> Int32 {
 ///|
 pub async fn expire_mirror(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "UPDATE repository_mirror SET status=CASE WHEN attempts>=5 THEN 'failed' ELSE 'pending' END,lease=NULL,locked_at=NULL,last_error='Worker lease expired' WHERE id=? AND status='syncing' AND locked_at<=datetime('now','-2 hours')",
+    "UPDATE repository_mirror SET status=CASE WHEN attempts>=5 THEN 'failed' ELSE 'pending' END,lease=NULL,locked_at=NULL,last_error='Worker lease expired' WHERE id=$1 AND status='syncing' AND locked_at<=datetime('now','-2 hours')",
     params=[id],
   )
 }
@@ -59,13 +59,13 @@ pub async fn pending_mirror(
 ) -> PendingMirror? {
   tx
   .query_opt(
-    "SELECT m.*,r.name,r.team_id,t.name_key AS owner FROM repository_mirror m JOIN repository r ON r.id=m.repository_id JOIN team t ON t.id=r.team_id WHERE m.id=? AND m.active=1 AND r.ready=1 AND m.status='pending' AND m.next_attempt_at<=datetime('now')",
+    "SELECT m.*,r.name,r.team_id,t.name_key AS owner FROM repository_mirror m JOIN repository r ON r.id=m.repository_id JOIN team t ON t.id=r.team_id WHERE m.id=$1 AND m.active=TRUE AND r.ready=TRUE AND m.status='pending' AND m.next_attempt_at<=datetime('now')",
     params=[id],
   )
   .map(row => PendingMirror::{
     owner: row.get_name("owner"),
     name: row.get_name("name"),
-    creator_id: row.get_name("creator_id"),
+    creator_id: @ids.Id::new(row.get_name("creator_id")),
     generation: row.get_name("generation"),
     url: row.get_name("url"),
     branch: row.get_name("branch"),
@@ -82,7 +82,7 @@ pub async fn start_mirror(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_mirror SET status='syncing',attempts=attempts+1,lease=?,locked_at=datetime('now') WHERE id=?",
+    "UPDATE repository_mirror SET status='syncing',attempts=attempts+1,lease=$1,locked_at=datetime('now') WHERE id=$2",
     params=[lease, id],
   )
 }
@@ -95,7 +95,7 @@ pub async fn insert_attempt(
 ) -> Int64 {
   tx
   .query_one(
-    "INSERT INTO mirror_attempt(mirror_id,generation,status) VALUES(?,?,'syncing') RETURNING id",
+    "INSERT INTO mirror_attempt(mirror_id,generation,status) VALUES($1,$2,'syncing') RETURNING id",
     params=[id, generation],
   )
   .get_name("id")
@@ -107,27 +107,27 @@ pub struct Key {
 }
 
 ///|
-pub async fn private_key(client : @database.DbClient, id : Int64) -> Key? {
+pub async fn private_key(client : @database.Database, id : Int64) -> Key? {
   client
-  .query_opt("SELECT private_key FROM mirror_ssh_key WHERE mirror_id=?", params=[
+  .query_opt("SELECT private_key FROM mirror_ssh_key WHERE mirror_id=$1", params=[
     id,
   ])
   .map(row => Key::{ private_key: row.get_name("private_key"), })
 }
 
 ///|
-pub async fn next_mirror(client : @database.DbClient) -> Identifier? {
+pub async fn next_mirror(client : @database.Database) -> Identifier? {
   client
   .query_opt(
-    "SELECT id FROM repository_mirror WHERE active=1 AND ((status='pending' AND next_attempt_at<=datetime('now')) OR (status='syncing' AND locked_at<=datetime('now','-2 hours'))) ORDER BY next_attempt_at,id LIMIT 1",
+    "SELECT id FROM repository_mirror WHERE active=TRUE AND ((status='pending' AND next_attempt_at<=datetime('now')) OR (status='syncing' AND locked_at<=datetime('now','-2 hours'))) ORDER BY next_attempt_at,id LIMIT 1",
   )
   .map(row => Identifier::{ id: row.get_name("id"), })
 }
 
 ///|
-pub async fn fail_mirror(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn fail_mirror(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET status='failed',last_error='Mirror owner no longer has repository management access' WHERE id=?",
+    "UPDATE repository_mirror SET status='failed',last_error='Mirror owner no longer has repository management access' WHERE id=$1",
     params=[id],
   )
 }
@@ -140,7 +140,7 @@ pub async fn finish_attempt(
   attempt_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE mirror_attempt SET status=?,error=?,completed_at=datetime('now') WHERE id=? AND status='syncing'",
+    "UPDATE mirror_attempt SET status=$1,error=$2,completed_at=datetime('now') WHERE id=$3 AND status='syncing'",
     params=[status, error, attempt_id],
   )
 }
@@ -155,7 +155,7 @@ pub async fn finish_mirror(
   lease : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_mirror SET status=CASE WHEN generation<>? THEN 'pending' WHEN ? THEN 'succeeded' WHEN attempts>=5 THEN 'failed' ELSE 'pending' END,synced_generation=CASE WHEN ? THEN ? ELSE synced_generation END,last_success_at=CASE WHEN ? THEN datetime('now') ELSE last_success_at END,last_error=?,next_attempt_at=CASE WHEN generation<>? THEN datetime('now') ELSE datetime('now','+' || CASE attempts WHEN 1 THEN 10 WHEN 2 THEN 60 WHEN 3 THEN 300 ELSE 1800 END || ' seconds') END,lease=NULL,locked_at=NULL WHERE id=? AND lease=?",
+    "UPDATE repository_mirror SET status=CASE WHEN generation<>$1 THEN 'pending' WHEN $2 THEN 'succeeded' WHEN attempts>=5 THEN 'failed' ELSE 'pending' END,synced_generation=CASE WHEN $3 THEN $4 ELSE synced_generation END,last_success_at=CASE WHEN $5 THEN datetime('now') ELSE last_success_at END,last_error=$6,next_attempt_at=CASE WHEN generation<>$7 THEN datetime('now') ELSE datetime('now','+' || CASE attempts WHEN 1 THEN 10 WHEN 2 THEN 60 WHEN 3 THEN 300 ELSE 1800 END || ' seconds') END,lease=NULL,locked_at=NULL WHERE id=$8 AND lease=$9",
     params=[
       generation, success, success, generation, success, error, generation, id, lease,
     ],
@@ -165,7 +165,7 @@ pub async fn finish_mirror(
 ///|
 pub async fn prune_attempts(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "DELETE FROM mirror_attempt WHERE mirror_id=? AND id NOT IN (SELECT id FROM mirror_attempt WHERE mirror_id=? ORDER BY id DESC LIMIT 50)",
+    "DELETE FROM mirror_attempt WHERE mirror_id=$1 AND id NOT IN (SELECT id FROM mirror_attempt WHERE mirror_id=$2 ORDER BY id DESC LIMIT 50)",
     params=[id, id],
   )
 }
@@ -180,16 +180,16 @@ pub struct Scope {
 
 ///|
 pub async fn mirror_scopes(
-  client : @database.DbClient,
+  client : @database.Database,
   after : Int64,
 ) -> Array[Scope] {
   client
   .query_all(
-    "SELECT DISTINCT r.id,r.name,r.team_id,t.name_key AS owner FROM mirror_ref_intent e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id WHERE e.state='prepared' AND r.id>? ORDER BY r.id LIMIT 20",
+    "SELECT DISTINCT r.id,r.name,r.team_id,t.name_key AS owner FROM mirror_ref_intent e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id WHERE e.state='prepared' AND r.id>$1 ORDER BY r.id LIMIT 20",
     params=[after],
   )
   .map(row => Scope::{
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),
     owner: row.get_name("owner"),
     name: row.get_name("name"),

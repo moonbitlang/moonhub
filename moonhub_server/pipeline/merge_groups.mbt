@@ -34,8 +34,7 @@ async fn publish_merge_group_workflows(
   }
   let mut diagnostic = ""
   for path in paths {
-    if pool.with_client(client => @queries.group_run(client, id, path))
-      is Some(_) {
+    if @queries.group_run(pool, id, path) is Some(_) {
       continue
     }
     try {
@@ -52,30 +51,28 @@ async fn publish_merge_group_workflows(
       ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", pin, sha]))
       @runtime.with_source_archive(pool, dir, pin, sha, definition, () => {
         ignore(@runtime.require_run_author(pool, actor, scope.repo))
-        pool.with_client(client => {
-          client.with_transaction(tx => {
-            ignore(
-              insert_run_snapshot(
-                tx,
-                Initial(run_trigger, {
-                  repository_id: scope.id,
-                  actor_id: actor.id,
-                  workflow_path: path,
-                  workflow_name: if definition.name.is_empty() {
-                    path
-                  } else {
-                    definition.name
-                  },
-                  branch,
-                  sha,
-                  pin,
-                  source,
-                  definition,
-                  repository: context.repository,
-                }),
-              ),
-            )
-          })
+        pool.with_transaction(tx => {
+          ignore(
+            insert_run_snapshot(
+              tx,
+              Initial(run_trigger, {
+                repository_id: scope.id,
+                actor_id: actor.id,
+                workflow_path: path,
+                workflow_name: if definition.name.is_empty() {
+                  path
+                } else {
+                  definition.name
+                },
+                branch,
+                sha,
+                pin,
+                source,
+                definition,
+                repository: context.repository,
+              }),
+            ),
+          )
         })
         ((), true)
       })
@@ -94,18 +91,16 @@ async fn publish_merge_group_workflows(
 
 ///|
 async fn cancel_obsolete_merge_groups(pool : @database.Database) -> Bool {
-  pool.with_client(client => {
-    let rows = @queries.obsolete_group_runs(client)
-    if rows.is_empty() {
-      return false
+  let rows = @queries.obsolete_group_runs(pool)
+  if rows.is_empty() {
+    return false
+  }
+  pool.with_transaction(tx => {
+    for row in rows {
+      @runtime.cancel_run_in_transaction(tx, row.id)
     }
-    client.with_transaction(tx => {
-      for row in rows {
-        @runtime.cancel_run_in_transaction(tx, row.id)
-      }
-    })
-    true
   })
+  true
 }
 
 ///|
@@ -114,18 +109,16 @@ pub async fn run_next_merge_group_workflow(
   root : String,
 ) -> Bool {
   let cancelled = cancel_obsolete_merge_groups(pool)
-  let row = pool.with_client(client => @queries.next_group(client))
+  let row = @queries.next_group(pool)
   guard row is Some(row) else { return cancelled }
   let id : Int64 = row.id
   let repo : @domain.RepoId = { owner: row.owner, name: row.repository_name, }
-  pool.with_client(client => ignore(@queries.defer_group(client, id)))
+  ignore(@queries.defer_group(pool, id))
   try {
     let actor = @identity.active_user_by_name(pool, row.actor)
     let scope = @runtime.require_run_author(pool, actor, repo)
     @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
-      let pending = pool.with_client(client => {
-        @queries.group_current(client, id, scope.id)
-      })
+      let pending = @queries.group_current(pool, id, scope.id)
       guard pending is Some(_) else { return }
       let head_ref : String = row.head_ref
       let head_sha : String = row.head_sha
@@ -166,41 +159,37 @@ pub async fn run_next_merge_group_workflow(
         event: None,
         occurred_at: None,
       }
-      pool.with_client(client => {
+      {
         let webhook = {
           ..group,
           schema_version: Some(1),
           event: Some("merge_group"),
-          occurred_at: Some(@webhook_db.group_timestamp(client)),
+          occurred_at: Some(@webhook_db.group_timestamp(pool)),
         }
         ignore(
           @webhook_db.publish_group_event(
-            client,
+            pool,
             scope.id,
             "merge-group:" + id.to_string(),
             webhook,
           ),
         )
-      })
+      }
       let diagnostic = publish_merge_group_workflows(
         pool, scope, dir, actor, row, group,
       ) catch {
         @domain.BadRequest(message~) => message
         err => raise err
       }
-      pool.with_client(client => {
-        client.with_transaction(tx => {
-          ignore(@queries.mark_group_started(tx, diagnostic, id))
-          ignore(@queries.wake_queue_entry(tx, (row.entry_id : Int64)))
-        })
+      pool.with_transaction(tx => {
+        ignore(@queries.mark_group_started(tx, diagnostic, id))
+        ignore(@queries.wake_queue_entry(tx, (row.entry_id : Int64)))
       })
     })
   } catch {
     @domain.Forbidden(_) | @domain.Unauthorized(_) | @domain.NotFound(_) => ()
     @domain.BadRequest(message~) =>
-      pool.with_client(client => {
-        ignore(@queries.fail_group(client, message, id))
-      })
+      ignore(@queries.fail_group(pool, message, id))
     err => raise err
   }
   true

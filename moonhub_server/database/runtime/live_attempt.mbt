@@ -7,7 +7,7 @@ pub struct JobDefinition {
 }
 
 ///|
-fn definition(row : @database.DbRow) -> JobDefinition raise {
+fn definition(row : @pgclient.Row) -> JobDefinition raise {
   {
     key: row.get_name("job_key"),
     version: row.get_name("definition_version"),
@@ -49,15 +49,15 @@ pub async fn live_attempt(
   now : Int64,
 ) -> RunningJob? {
   let row = tx.query_opt(
-    "\{attempt_select} WHERE a.id=? AND a.execution_id=? AND a.status='running' AND a.lease_until_ms>?3 AND a.deadline_ms>?3 AND a.cancel_at_ms IS NULL AND r.cancel_requested=0 AND \{attempt_allowed}",
-    params=[attempt, execution, now],
+    "\{attempt_select} WHERE a.id=$1 AND a.execution_id=$2 AND a.status='running' AND a.lease_until_ms>$3 AND a.deadline_ms>$3 AND a.cancel_at_ms IS NULL AND r.cancel_requested=FALSE AND \{attempt_allowed}",
+    params=[attempt.0, execution, now],
   )
   guard row is Some(row) else { return None }
   Some({
     id: attempt,
-    run_id: row.get_name("run_id"),
-    repository_id: row.get_name("repository_id"),
-    requested_by_user_id: row.get_name("requested_by_user_id"),
+    run_id: @ids.Id::new(row.get_name("run_id")),
+    repository_id: @ids.Id::new(row.get_name("repository_id")),
+    requested_by_user_id: @ids.Id::new(row.get_name("requested_by_user_id")),
     deadline_ms: row.get_name("deadline_ms"),
     owner_name: row.get_name("owner_name"),
     repo_name: row.get_name("repo_name"),

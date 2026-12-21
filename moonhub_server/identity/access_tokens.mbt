@@ -50,23 +50,21 @@ pub async fn create_access_token(
     raise @domain.BadRequest(message="invalid token permission")
   }
   let token = "mh_" + random_hex(32)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.is_active(tx, actor.id) else {
-        raise @domain.Forbidden(message="active account required")
-      }
-      require_token_capacity(tx, actor.id)
-      ignore(
-        @queries.insert_token(
-          tx,
-          actor.id,
-          name.trim().to_owned(),
-          hash_token(token),
-          permission,
-          days.to_int64(),
-        ),
-      )
-    })
+  pool.with_transaction(tx => {
+    guard @queries.is_active(tx, actor.id) else {
+      raise @domain.Forbidden(message="active account required")
+    }
+    require_token_capacity(tx, actor.id)
+    ignore(
+      @queries.insert_token(
+        tx,
+        actor.id,
+        name.trim().to_owned(),
+        hash_token(token),
+        permission,
+        days.to_int64(),
+      ),
+    )
   })
   token
 }
@@ -76,7 +74,7 @@ pub async fn access_tokens(
   pool : @database.Database,
   actor : @domain.CurrentUser,
 ) -> Array[AccessToken] {
-  pool.with_client(client => @queries.access_tokens(client, actor.id))
+  @queries.access_tokens(pool, actor.id)
 }
 
 ///|
@@ -85,12 +83,10 @@ pub async fn revoke_access_token(
   actor : @domain.CurrentUser,
   id : Int64,
 ) -> Unit {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.revoke_access_token(tx, id, actor.id) == 1 else {
-        raise @domain.NotFound(message="access token not found")
-      }
-    })
+  pool.with_transaction(tx => {
+    guard @queries.revoke_access_token(tx, id, actor.id) == 1 else {
+      raise @domain.NotFound(message="access token not found")
+    }
   })
 }
 
@@ -104,10 +100,8 @@ pub async fn authenticate_access_token(
   token : String,
   required : String,
 ) -> @domain.CurrentUser {
-  pool.with_client(client => {
-    client.with_read_snapshot(reader => {
-      authenticate_account(reader, token, required).actor
-    })
+  pool.with_read_snapshot(reader => {
+    authenticate_account(reader, token, required).actor
   })
 }
 
@@ -128,11 +122,9 @@ pub async fn authenticate_account_reader(
   pool : @database.Database,
   token : String,
 ) -> (@domain.CurrentUser, Bool) {
-  pool.with_client(client => {
-    client.with_read_snapshot(reader => {
-      let access = authenticate_account(reader, token, "read")
-      (access.actor, access.permission.allows("write"))
-    })
+  pool.with_read_snapshot(reader => {
+    let access = authenticate_account(reader, token, "read")
+    (access.actor, access.permission.allows("write"))
   })
 }
 
@@ -159,17 +151,13 @@ pub async fn authenticate_git_token(
   token_hash : String,
   write~ : Bool,
 ) -> @domain.CurrentUser {
-  pool.with_client(client => {
-    client.with_read_snapshot(reader => {
-      let access = load_access_token(reader, token_hash)
-      require_unscoped_token(access)
-      guard !write || access.permission.allows("git:write") else {
-        raise @domain.Forbidden(
-          message="access token lacks git:write permission",
-        )
-      }
-      access.actor
-    })
+  pool.with_read_snapshot(reader => {
+    let access = load_access_token(reader, token_hash)
+    require_unscoped_token(access)
+    guard !write || access.permission.allows("git:write") else {
+      raise @domain.Forbidden(message="access token lacks git:write permission")
+    }
+    access.actor
   })
 }
 

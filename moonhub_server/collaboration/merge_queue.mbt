@@ -7,7 +7,7 @@ pub async fn merge_queue_policy(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> MergeQueuePolicy? {
-  pool.with_client(client => @store.find_policy(client, repository_id, branch))
+  @store.find_policy(pool, repository_id, branch)
 }
 
 ///|
@@ -37,8 +37,8 @@ pub async fn merge_queue_items(
     branch.length() <= 200 else {
     raise @domain.BadRequest(message="invalid merge queue branch")
   }
-  let items = pool.with_client(client => {
-    client.with_read_snapshot(tx => @store.queue_items(tx, scope.id, branch))
+  let items = pool.with_read_snapshot(tx => {
+    @store.queue_items(tx, scope.id, branch)
   })
   @repository.require_repository_read(pool, actor, scope)
   items
@@ -53,10 +53,8 @@ async fn remove_queue_entry(
   reason : String,
   dequeued~ : Bool = false,
 ) -> Unit {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      withdraw_queue_entry(tx, mr, entry, actor, reason, dequeued~)
-    })
+  pool.with_transaction(tx => {
+    withdraw_queue_entry(tx, mr, entry, actor, reason, dequeued~)
   })
 }
 
@@ -112,9 +110,7 @@ pub async fn dequeue_merge(
   }
   // Resolve an interrupted batch before acting on a stale browser/API entry.
   ignore(recover_queue_batch(pool, scope, git_dir, mr.target))
-  let live = pool.with_client(client => {
-    @store.active_entry(client, mr.id, entry) is Some(_)
-  })
+  let live = @store.active_entry(pool, mr.id, entry) is Some(_)
   guard live else {
     raise @domain.StaleVersion(
       message="the merge queue entry changed; reload the request",

@@ -82,7 +82,7 @@ async test "merge requests require version-bound approval and publish a two-pare
     )
     assert_eq(@gitops.branch_sha(git_dir, "feature/one"), source)
     assert_true(!run_next_merge_job(pool, root))
-    assert_true(pool.with_client(@db_test.foreign_keys_valid))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -411,18 +411,18 @@ async test "merge execution rechecks permissions and deleted source branches" {
       pool, scope, git_dir, alice, "Permissions", "", "feature", "master", false,
     )
     enqueue_merge(pool, scope, alice, mr, mr.version)
-    pool.with_client(client => {
-      let _ = @db_test.remove_alice_membership(client)
-    })
+    {
+      let _ = @db_test.remove_alice_membership(pool)
+    }
     assert_true(run_next_merge_job(pool, root))
     assert_eq(
       require_merge_request(pool, scope, mr.number).job_status,
       "failed",
     )
     assert_eq(@gitops.branch_sha(git_dir, "master"), base)
-    pool.with_client(client => {
-      let _ = @db_test.restore_alice_membership(client)
-    })
+    {
+      let _ = @db_test.restore_alice_membership(pool)
+    }
     enqueue_merge(
       pool,
       scope,
@@ -472,9 +472,9 @@ async test "merge recovery uses its atomic receipt even after a later target pus
       ])
       .trim()
       .to_owned()
-    pool.with_client(client => {
-      let _ = @db_test.mark_merge_running(client, result, mr.id)
-    })
+    {
+      let _ = @db_test.mark_merge_running(pool, result, mr.id)
+    }
     ignore(
       @gitops.merge_git(
         git_dir,
@@ -494,9 +494,7 @@ async test "merge recovery uses its atomic receipt even after a later target pus
     assert_eq(events[0].commit_sha, result)
     assert_eq(@gitops.branch_sha(git_dir, "master"), advanced)
     assert_true(!run_next_merge_job(pool, root))
-    let count : Int64 = pool.with_client(client => {
-      @db_test.merge_activity_count(client, mr.id)
-    })
+    let count : Int64 = @db_test.merge_activity_count(pool, mr.id)
     assert_eq(count, 1L)
   })
 }
@@ -759,9 +757,9 @@ async test "mismatched merge receipts fail closed without blocking other queued 
       pool, scope, git_dir, alice, "Receipt", "", "mismatch", "master", false,
     )
     enqueue_merge(pool, scope, alice, mr, 1L)
-    pool.with_client(client => {
-      let _ = @db_test.mark_merge_running(client, base, mr.id)
-    })
+    {
+      let _ = @db_test.mark_merge_running(pool, base, mr.id)
+    }
     ignore(
       @gitops.merge_git(git_dir, [
         "update-ref",
@@ -828,9 +826,7 @@ async test "self approvals retain version, contributor and independent review ga
       _ => fail("stale self approval accepted")
     }
     submit_merge_review(pool, alice, latest, 2L, Approve(""))
-    pool.with_client(client => {
-      ignore(@db_test.remove_team_member(client, scope.team_id, alice.id))
-    })
+    ignore(@db_test.remove_team_member(pool, scope.team_id, alice.id))
     assert_eq(merge_review_counts(pool, scope, latest).0, 0L)
     assert_eq(
       merge_list_metadata(pool, scope, [latest])[latest.id].approvals,
@@ -854,10 +850,10 @@ async test "commit PRs match current revisions and merges once within the reposi
       name: "demo",
     })
     let sha = "a".repeat(40)
-    pool.with_client(client => @db_test.seed_versioned_merge(client, sha))
+    @db_test.seed_versioned_merge(pool, sha)
     assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 1L])
     assert_eq(commit_pull_requests(pool, scope, "missing"), [])
-    pool.with_client(client => @db_test.reset_merge_version(client))
+    @db_test.reset_merge_version(pool)
     assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 2L, 1L])
   })
 }

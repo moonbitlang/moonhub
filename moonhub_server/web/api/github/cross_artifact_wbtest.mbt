@@ -111,9 +111,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
           assert_false(output.text().contains(api))
           assert_false(output.text().contains(dependency))
           if i == 0 {
-            artifact_id = pool.with_client(client => {
-              @db_test.binary_artifact_id(client)
-            })
+            artifact_id = @db_test.binary_artifact_id(pool)
           }
         } else if i == 0 {
           let fields : Map[String, Json] = {
@@ -300,9 +298,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
             } else {
               assert_true(bytes.length() > 0)
             }
-            pool.with_client(client => {
-              ignore(@db_test.expire_api_capability(client))
-            })
+            ignore(@db_test.expire_api_capability(pool))
             assert_eq(client.get(location).code, 401)
             ignore(client.read_all())
           }
@@ -320,9 +316,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
           } noraise {
             _ => fail("Twirp escaped run scope")
           }
-          pool.with_client(client => {
-            ignore(@db_test.expire_download_artifact(client, artifact_id))
-          })
+          ignore(@db_test.expire_download_artifact(pool, artifact_id))
           assert_eq(
             @web_testkit.api_request(
               port,

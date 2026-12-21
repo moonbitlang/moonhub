@@ -3,31 +3,31 @@ const path = require('node:path');
 const { violations, checkInterface, checkDependencies } = require('./database-boundaries.cjs');
 const ref = file => ({ path: path.resolve(__dirname, '../moonhub_server', file), range: '2:4-2:11' });
 const service = ref('identity/example.mbt');
-assert.equal(violations('DbClient::execute', [service]).length, 1);
+assert.equal(violations('Database::execute', [service]).length, 1);
 assert.equal(violations('DbTransaction::query_one', [service, service]).length, 2);
-assert.deepEqual(violations('DbRow::get_name', [
+assert.deepEqual(violations('Row::get_name', [
   ref('database/identity/user.mbt'), ref('database/test_support/mail.mbt'),
   { ...ref('database/schema_wbtest.mbt'), is_test: true },
   { ...ref('database/test_support/setup.mbt'), is_test: true },
 ]), []);
 for (const file of ['identity/example.mbt', 'mail/mail_test.mbt', 'web/context/errors_wbtest.mbt',
   'test_support/fixtures.mbt', 'web/testkit/web.mbt', 'database/mail/mail_test.mbt']) {
-  for (const symbol of ['DbClient::query_one', 'DbTransaction::execute', 'DbReadSnapshot::query_all',
-    'DbClient::batch_execute', 'DbRow::get_name', 'DbParam', 'DbFromValue', 'DbRow']) {
+  for (const symbol of ['Database::query_one', 'DbTransaction::execute', 'DbReadSnapshot::query_all',
+    'Database::batch_execute', 'Row::get_name', 'ToSql', 'Row']) {
     assert.equal(violations(symbol, [{ ...ref(file), is_test: true }]).length, 1);
   }
 }
 for (const file of ['test_support/fixtures.mbt', 'web/testkit/web.mbt']) {
-  assert.equal(violations('DbClient::execute', [ref(file)]).length, 1);
+  assert.equal(violations('Database::execute', [ref(file)]).length, 1);
 }
-for (const type of ['@database.DbParam', '@database.DbFromValue', '@moondb.DbError', '@pgclient.Row']) {
+for (const type of ['@client.ToSql', '@client.FromSql', '@client.ClientError', '@pgclient.Row']) {
   assert.equal(checkInterface('pub fn fixture() -> ' + type), false);
 }
 assert.equal(checkInterface('import { "moonbit-community/postgres/client" }'), false);
-assert.equal(checkInterface('pub async fn state(@database.DbClient) -> String'), true);
-assert.equal(violations('DbParam', [ref('test_support/nested/file.mbt')]).length, 1);
+assert.equal(checkInterface('pub async fn state(@database.Database) -> String'), true);
+assert.equal(violations('ToSql', [ref('test_support/nested/file.mbt')]).length, 1);
 assert.deepEqual(violations('DiffExecutor::execute', [ref('gitops/structured_diff.mbt')]), []);
-assert.equal(checkInterface('pub fn list() -> Array[@database.DbRow]'), false);
+assert.equal(checkInterface('pub fn list() -> Array[@client.Row]'), false);
 assert.equal(checkInterface('pub let running_attempt_sql : String'), false);
 
 const query = ref('database/identity/user.mbt');
@@ -50,7 +50,7 @@ for (const rel of ['identity', 'database/runtime', 'web', 'web/model']) {
 for (const rel of ['database', 'identity/model', 'pipeline/workflow']) {
   checkDependencies(graph(mail, server(rel)), 'native');
 }
-for (const module of ['moonbitstack/moondb', 'moonbit-community/postgres']) {
+for (const module of ['moonbit-community/postgres']) {
   const driver = { module, rel: '' };
   checkDependencies(graph(server('database'), driver), 'native');
   for (const kind of ['whitebox-test', 'blackbox-test']) {
@@ -75,7 +75,10 @@ for (const from of ['test_support', 'web/testkit']) {
   checkDependencies(graph(server(from), fixtures), 'native');
   assert.throws(() => checkDependencies(graph(fixtures, server(from)), 'native'), /must not import/);
 }
-checkDependencies(graph(fixtures, { module: 'moonbitstack/moondb', rel: '' }), 'native');
+for (const source of [mail, fixtures]) {
+  checkDependencies(graph(source, { module: 'moonbit-community/postgres', rel: 'client' }), 'native');
+  assert.throws(() => checkDependencies(graph(source, { module: 'moonbit-community/postgres', rel: 'pgpool' }), 'native'), /must not import/);
+}
 assert.throws(() => checkDependencies(graph(fixtures, server('identity')), 'native'), /must not import/);
 
 // Exercise the actual entry point so disconnected policy checks cannot pass.
@@ -88,11 +91,11 @@ if (require.main === module) {
         assert.equal(command, 'moon');
         assert.equal(args[0], 'tree');
         return JSON.stringify(args.includes(backend)
-          ? graph(server('web/client'), { module: 'moonbitstack/moondb', rel: '' })
+          ? graph(server('web/client'), { module: 'moonbit-community/postgres', rel: '' })
           : { status: 'success', version: 3, root: [], nodes: [], edges: [] });
       };
       assert.throws(() => require('./check-package-boundaries.cjs'),
-        new RegExp(backend + ': .*web/client must not import moonbitstack/moondb'));
+        new RegExp(backend + ': .*web/client must not import moonbit-community/postgres'));
     }
   } finally {
     childProcess.execFileSync = original;

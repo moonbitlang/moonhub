@@ -5,7 +5,7 @@ pub async fn mark_merged(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET status = 'merged', merged_sha = ?, updated_at = datetime('now') WHERE id = ? AND status <> 'merged'",
+    "UPDATE merge_request SET status = 'merged', merged_sha = $1, updated_at = datetime('now') WHERE id = $2 AND status <> 'merged'",
     params=[sha, merge_id],
   )
 }
@@ -16,7 +16,7 @@ pub async fn succeed_job(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_job SET status = 'succeeded', last_error = NULL, updated_at = datetime('now') WHERE merge_request_id = ?",
+    "UPDATE merge_job SET status = 'succeeded', last_error = NULL, updated_at = datetime('now') WHERE merge_request_id = $1",
     params=[merge_id],
   )
 }
@@ -28,7 +28,7 @@ pub async fn merge_group(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_queue_group SET state = 'merged' WHERE head_sha = ? AND state IN ('pending', 'checking', 'obsolete') AND id IN (SELECT batch_group_id FROM merge_queue_entry WHERE merge_request_id = ? AND active = 1)",
+    "UPDATE merge_queue_group SET state = 'merged' WHERE head_sha = $1 AND state IN ('pending', 'checking', 'obsolete') AND id IN (SELECT batch_group_id FROM merge_queue_entry WHERE merge_request_id = $2 AND active = TRUE)",
     params=[sha, merge_id],
   )
 }
@@ -39,7 +39,7 @@ pub async fn leave_queue(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_queue_entry SET active = 0 WHERE merge_request_id = ? AND active = 1",
+    "UPDATE merge_queue_entry SET active = FALSE WHERE merge_request_id = $1 AND active = TRUE",
     params=[merge_id],
   )
 }
@@ -52,7 +52,7 @@ pub async fn poll_branch(
 ) -> Int32 {
   tx.execute(
     "UPDATE merge_queue_entry SET poll_after = 0 WHERE id IN (SELECT q.id \{active_queue_entries})",
-    params=[repository_id, target],
+    params=[repository_id.0, target],
   )
 }
 
@@ -64,8 +64,8 @@ pub async fn closing_issue(
 ) -> Identifier? {
   tx
   .query_opt(
-    "SELECT id FROM issue WHERE repository_id = ? AND number = ? AND status = 'open'",
-    params=[repository_id, number],
+    "SELECT id FROM issue WHERE repository_id = $1 AND number = $2 AND status = 'open'",
+    params=[repository_id.0, number],
   )
   .map(decode_identifier)
 }
@@ -73,7 +73,7 @@ pub async fn closing_issue(
 ///|
 pub async fn close_issue(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "UPDATE issue SET status = 'closed', closed_at = datetime('now'), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = ? AND status = 'open'",
+    "UPDATE issue SET status = 'closed', closed_at = datetime('now'), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = $1 AND status = 'open'",
     params=[id],
   )
 }
@@ -86,8 +86,8 @@ pub async fn record_close(
   body : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES (?, ?, 'close', ?)",
-    params=[id, actor_id, body],
+    "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES ($1, $2, 'close', $3)",
+    params=[id, actor_id.0, body],
   )
 }
 
@@ -97,31 +97,31 @@ pub struct ActorName {
 }
 
 ///|
-fn decode_actorname(row : @database.DbRow) -> ActorName raise {
+fn decode_actorname(row : @pgclient.Row) -> ActorName raise {
   { name_key: row.get_name("name_key"), }
 }
 
 ///|
 pub async fn actor_name(
-  client : @database.DbClient,
+  client : @database.Database,
   actor_id : @domain.UserId,
 ) -> ActorName? {
   client
   .query_opt(
-    "SELECT name_key FROM \"user\" WHERE id = ? AND status = 'active'",
-    params=[actor_id],
+    "SELECT name_key FROM \"user\" WHERE id = $1 AND status = 'active'",
+    params=[actor_id.0],
   )
   .map(decode_actorname)
 }
 
 ///|
 pub async fn save_result(
-  client : @database.DbClient,
+  client : @database.Database,
   result : String,
   merge_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE merge_job SET result_sha = ?, updated_at = datetime('now') WHERE merge_request_id = ?",
+    "UPDATE merge_job SET result_sha = $1, updated_at = datetime('now') WHERE merge_request_id = $2",
     params=[result, merge_id],
   )
 }
@@ -136,9 +136,9 @@ pub struct Job {
 }
 
 ///|
-fn decode_job(row : @database.DbRow) -> Job raise {
+fn decode_job(row : @pgclient.Row) -> Job raise {
   {
-    repository_id: row.get_name("repository_id"),
+    repository_id: @ids.Id::new(row.get_name("repository_id")),
     team_id: row.get_name("team_id"),
     owner: row.get_name("owner"),
     name: row.get_name("name"),
@@ -147,10 +147,10 @@ fn decode_job(row : @database.DbRow) -> Job raise {
 }
 
 ///|
-pub async fn next_job(client : @database.DbClient) -> Job? {
+pub async fn next_job(client : @database.Database) -> Job? {
   client
   .query_opt(
-    "SELECT j.merge_request_id, j.actor_id, j.version, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.number FROM merge_job AS j JOIN merge_request AS m ON m.id = j.merge_request_id JOIN repository AS r ON r.id = m.repository_id JOIN team AS t ON t.id = r.team_id WHERE j.status IN ('pending', 'running') AND NOT EXISTS (SELECT 1 FROM merge_queue_entry q WHERE q.merge_request_id = j.merge_request_id AND q.active = 1) ORDER BY j.updated_at, j.merge_request_id LIMIT 1",
+    "SELECT j.merge_request_id, j.actor_id, j.version, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.number FROM merge_job AS j JOIN merge_request AS m ON m.id = j.merge_request_id JOIN repository AS r ON r.id = m.repository_id JOIN team AS t ON t.id = r.team_id WHERE j.status IN ('pending', 'running') AND NOT EXISTS (SELECT 1 FROM merge_queue_entry q WHERE q.merge_request_id = j.merge_request_id AND q.active = TRUE) ORDER BY j.updated_at, j.merge_request_id LIMIT 1",
   )
   .map(decode_job)
 }
@@ -163,28 +163,28 @@ pub struct JobState {
 }
 
 ///|
-fn decode_jobstate(row : @database.DbRow) -> JobState raise {
+fn decode_jobstate(row : @pgclient.Row) -> JobState raise {
   {
-    actor_id: row.get_name("actor_id"),
+    actor_id: @ids.Id::new(row.get_name("actor_id")),
     version: row.get_name("version"),
     result_sha: row.get_name("result_sha"),
   }
 }
 
 ///|
-pub async fn job(client : @database.DbClient, merge_id : Int64) -> JobState? {
+pub async fn job(client : @database.Database, merge_id : Int64) -> JobState? {
   client
   .query_opt(
-    "SELECT actor_id, version, COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = ?",
+    "SELECT actor_id, version, COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = $1",
     params=[merge_id],
   )
   .map(decode_jobstate)
 }
 
 ///|
-pub async fn run_job(client : @database.DbClient, merge_id : Int64) -> Int32 {
+pub async fn run_job(client : @database.Database, merge_id : Int64) -> Int32 {
   client.execute(
-    "UPDATE merge_job SET status = 'running', updated_at = datetime('now') WHERE merge_request_id = ?",
+    "UPDATE merge_job SET status = 'running', updated_at = datetime('now') WHERE merge_request_id = $1",
     params=[merge_id],
   )
 }
@@ -195,18 +195,18 @@ pub struct Saved {
 }
 
 ///|
-fn decode_saved(row : @database.DbRow) -> Saved raise {
+fn decode_saved(row : @pgclient.Row) -> Saved raise {
   { result_sha: row.get_name("result_sha"), }
 }
 
 ///|
 pub async fn job_result(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
 ) -> Saved? {
   client
   .query_opt(
-    "SELECT COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = ?",
+    "SELECT COALESCE(result_sha, '') AS result_sha FROM merge_job WHERE merge_request_id = $1",
     params=[merge_id],
   )
   .map(decode_saved)
@@ -219,7 +219,7 @@ pub async fn fail_job(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_job SET status = 'failed', last_error = ?, updated_at = datetime('now') WHERE merge_request_id = ? AND status IN ('pending', 'running')",
+    "UPDATE merge_job SET status = 'failed', last_error = $1, updated_at = datetime('now') WHERE merge_request_id = $2 AND status IN ('pending', 'running')",
     params=[message, merge_id],
   )
 }

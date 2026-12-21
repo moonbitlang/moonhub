@@ -4,10 +4,8 @@ pub async fn repository_transfer_targets(
   actor : @domain.CurrentUser,
   source_team_id : Int64,
 ) -> Array[(Int64, String)] {
-  pool.with_client(client => {
-    @repo_db.transfer_targets(client, actor.id, source_team_id).map(row => {
-      (row.id, row.name_key)
-    })
+  @repo_db.transfer_targets(pool, actor.id, source_team_id).map(row => {
+    (row.id, row.name_key)
   })
 }
 
@@ -108,10 +106,8 @@ pub async fn transfer_repository(
   guard target_team_id != scope.team_id else {
     raise @domain.BadRequest(message="Choose a different namespace")
   }
-  let owner = pool.with_client(client => {
-    client.with_read_snapshot(reader => {
-      require_transfer_namespace(reader, actor.id, target_team_id)
-    })
+  let owner = pool.with_read_snapshot(reader => {
+    require_transfer_namespace(reader, actor.id, target_team_id)
   })
   let target = @domain.parse_transport_repo("\{owner}/\{repo.name}.git")
   let root = @domain.trim_trailing_slash(@fs.realpath(root))
@@ -146,30 +142,27 @@ pub async fn transfer_repository(
   }
   sync_transfer_directory(root)
   @async.protect_from_cancel(() => {
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        require_current_scope_tx(tx, scope)
-        ignore(
-          authorized_settings(
-            @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
-            repo,
-          ),
+    pool.with_transaction(tx => {
+      require_current_scope_tx(tx, scope)
+      ignore(
+        authorized_settings(
+          @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+          repo,
+        ),
+      )
+      guard require_transfer_namespace(tx.reader(), actor.id, target_team_id) ==
+        target.owner else {
+        raise @domain.BadRequest(message="Destination namespace has changed")
+      }
+      require_repository_name_available(tx.reader(), target)
+      guard @repo_db.transfer_conflict(tx, target_team_id, target.name) is None else {
+        raise @domain.BadRequest(
+          message="Destination repository name is already taken",
         )
-        guard require_transfer_namespace(tx.reader(), actor.id, target_team_id) ==
-          target.owner else {
-          raise @domain.BadRequest(message="Destination namespace has changed")
-        }
-        require_repository_name_available(tx.reader(), target)
-        guard @repo_db.transfer_conflict(tx, target_team_id, target.name)
-          is None else {
-          raise @domain.BadRequest(
-            message="Destination repository name is already taken",
-          )
-        }
-        require_transfer_idle(tx.reader(), id)
-        ignore(@repo_db.begin_transfer(tx, id, target_team_id, repo.name))
-        ignore(@repo_db.hide_repository(tx, id))
-      })
+      }
+      require_transfer_idle(tx.reader(), id)
+      ignore(@repo_db.begin_transfer(tx, id, target_team_id, repo.name))
+      ignore(@repo_db.hide_repository(tx, id))
     })
     errdefer (@async.protect_from_cancel(() => {
       rollback_repository_transfer(pool, root, scope, target, target_team_id)
@@ -177,45 +170,38 @@ pub async fn transfer_repository(
       err => println("repository transfer recovery for \{id} failed: \{err}")
     })
     move_repository_directory(root, repo, target)
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        guard require_transfer_namespace(tx.reader(), actor.id, scope.team_id) ==
-          repo.owner &&
-          require_transfer_namespace(tx.reader(), actor.id, target_team_id) ==
-          target.owner else {
-          raise @domain.BadRequest(
-            message="A namespace has changed during transfer",
-          )
-        }
-        require_transfer_idle(tx.reader(), id)
-        let changed = @repo_db.finish_transfer(
-          tx,
-          target_team_id,
-          id,
-          scope.team_id,
-          repo.name,
+    pool.with_transaction(tx => {
+      guard require_transfer_namespace(tx.reader(), actor.id, scope.team_id) ==
+        repo.owner &&
+        require_transfer_namespace(tx.reader(), actor.id, target_team_id) ==
+        target.owner else {
+        raise @domain.BadRequest(
+          message="A namespace has changed during transfer",
         )
-        guard changed == 1 else {
-          raise @domain.BadRequest(
-            message="Repository has changed during transfer",
-          )
-        }
-        retarget_attachment_links(
-          tx,
-          @domain.RepositoryId::new(id),
-          repo,
-          target,
+      }
+      require_transfer_idle(tx.reader(), id)
+      let changed = @repo_db.finish_transfer(
+        tx,
+        target_team_id,
+        id,
+        scope.team_id,
+        repo.name,
+      )
+      guard changed == 1 else {
+        raise @domain.BadRequest(
+          message="Repository has changed during transfer",
         )
-        ignore(@repo_db.retarget_email(tx, repo.path(), target.path(), id))
-        @repo_db.record_audit(
-          tx,
-          scope.id,
-          actor.id,
-          "repository_transferred",
-          "\{repo.path()} -> \{target.path()}",
-        )
-        ignore(@repo_db.remove_transfer(tx, id))
-      })
+      }
+      retarget_attachment_links(tx, @domain.RepositoryId::new(id), repo, target)
+      ignore(@repo_db.retarget_email(tx, repo.path(), target.path(), id))
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "repository_transferred",
+        "\{repo.path()} -> \{target.path()}",
+      )
+      ignore(@repo_db.remove_transfer(tx, id))
     })
     target
   })
@@ -231,9 +217,8 @@ async fn rollback_repository_transfer(
 ) -> Unit {
   // Recheck after taking both names' locks: another process could have completed
   // the transfer or recovery since this worker selected the journal row.
-  guard pool.with_client(client => {
-    @repo_db.pending_transfer(
-      client,
+  guard @repo_db.pending_transfer(
+      pool,
       scope.id,
       scope.team_id,
       scope.repo.name,
@@ -241,8 +226,7 @@ async fn rollback_repository_transfer(
       scope.repo.owner,
       target.owner,
     )
-    is Some(_)
-  }) else {
+    is Some(_) else {
     return
   }
   let source_exists = transfer_path_present(scope.repo.git_dir(root))
@@ -260,11 +244,9 @@ async fn rollback_repository_transfer(
     sync_transfer_directory("\{root}/\{scope.repo.owner}")
     sync_transfer_directory("\{root}/\{target.owner}")
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      ignore(@repo_db.restore_repository(tx, scope.id))
-      ignore(@repo_db.clear_transfer(tx, scope.id))
-    })
+  pool.with_transaction(tx => {
+    ignore(@repo_db.restore_repository(tx, scope.id))
+    ignore(@repo_db.clear_transfer(tx, scope.id))
   })
 }
 
@@ -274,7 +256,7 @@ async fn recover_repository_transfers(
   root : String,
   after~ : Int64 = 0L,
 ) -> Int64 {
-  let rows = pool.with_client(client => @repo_db.transfers(client, after))
+  let rows = @repo_db.transfers(pool, after)
   let mut cursor = 0L
   for row in rows {
     let id : Int64 = row.id

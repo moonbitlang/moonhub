@@ -7,13 +7,11 @@ async test "baseline defaults mail settings and preserves SSH settings" {
     )
     defer pool.close()
     initialize_db(pool)
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port) VALUES (1, 'git.example.com', 2222);
-        ),
-      )
-    })
+    pool.batch_execute(
+      (
+        #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port) VALUES (1, 'git.example.com', 2222);
+      ),
+    )
     initialize_db(pool)
     initialize_db(pool)
     assert_eq(
@@ -26,14 +24,11 @@ async test "baseline defaults mail settings and preserves SSH settings" {
     )
     assert_eq(@mail.load_mail_settings(pool).transport, "file")
     assert_eq(@mail.load_mail_settings(pool).smtp.port, 587)
-    pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one("SELECT version FROM moonhub_schema")
-          .get_name("version") : Int64),
-        database_schema_version,
-      )
-    })
+    assert_eq(
+      (
+        pool.query_one("SELECT version FROM moonhub_schema").get_name("version") :
+        Int64),
+      database_schema_version,
+    )
   })
 }

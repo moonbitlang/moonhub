@@ -160,21 +160,19 @@ pub async fn save_mail_settings(
       Err(_) => raise @domain.BadRequest(message="From address is invalid")
     }
   }
-  pool.with_client(client => {
-    let _ = @queries.save_settings(
-      client,
-      transport,
-      host,
-      port.to_int64(),
-      security,
-      auth,
-      username,
-      password,
-      tls_trust,
-      tls_root_cert_file,
-      helo_name,
-      from,
-      actor.id,
-    )
-  })
+  let _ = @queries.save_settings(
+    pool,
+    transport,
+    host,
+    port.to_int64(),
+    security,
+    auth,
+    username,
+    password,
+    tls_trust,
+    tls_root_cert_file,
+    helo_name,
+    from,
+    actor.id,
+  )
 }

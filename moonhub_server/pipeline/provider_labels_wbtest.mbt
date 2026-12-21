@@ -2,7 +2,7 @@
 async test "provider label replacement changes matching without replacing credentials or grants" {
   with_protocol_fixture((coordinator, pool, _, run, provider, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
-    pool.with_client(client => ignore(@db_test.add_build_labels(client, run.id)))
+    ignore(@db_test.add_build_labels(pool, run.id))
     assert_true(
       coordinator.runtime.claim(provider_secret, claim_request()) is None,
     )
@@ -49,12 +49,7 @@ async test "provider label replacement changes matching without replacing creden
       )
       is None,
     )
-    assert_eq(
-      pool.with_client(client => {
-        @db_test.provider_repository_count(client, provider.id)
-      }),
-      1,
-    )
+    assert_eq(@db_test.provider_repository_count(pool, provider.id), 1)
   })
 }
 
@@ -83,7 +78,7 @@ async test "label removal cancels leased work and reconciliation releases the pr
   with_protocol_fixture((coordinator, pool, root, run, provider, clock) => {
     let admin = @identity.active_user_by_name(pool, "admin")
     let actor = @identity.active_user_by_name(pool, "alice")
-    pool.with_client(client => ignore(@db_test.add_build_labels(client, run.id)))
+    ignore(@db_test.add_build_labels(pool, run.id))
     let queued = create_run(
       pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
     )
@@ -201,7 +196,7 @@ async test "provider label edits require a current administrator and a nonrevoke
     } noraise {
       _ => fail("non-admin changed labels")
     }
-    pool.with_client(client => @db_test.set_site_admin(client, admin.id, false))
+    @db_test.set_site_admin(pool, admin.id, false)
     try
       coordinator.runtime.set_provider_labels(admin, provider.id, labels)
     catch {
@@ -210,7 +205,7 @@ async test "provider label edits require a current administrator and a nonrevoke
     } noraise {
       _ => fail("stale administrator changed labels")
     }
-    pool.with_client(client => @db_test.set_site_admin(client, admin.id, true))
+    @db_test.set_site_admin(pool, admin.id, true)
     coordinator.runtime.revoke_provider(admin, provider.id)
     for id in [provider.id, provider.id + 999L] {
       try coordinator.runtime.set_provider_labels(admin, id, labels) catch {

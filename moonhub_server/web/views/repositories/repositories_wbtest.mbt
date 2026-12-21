@@ -55,9 +55,9 @@ async test "team repository creation denies outsiders ordinary members and forge
       bob,
     )
     assert_eq(outsider.code, 403)
-    pool.with_client(client => {
-      let _ = @db_test.add_bob_to_alice(client)
-    })
+    {
+      let _ = @db_test.add_bob_to_alice(pool)
+    }
     let (member_response, _) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/-/repositories/new", bob,
     )
@@ -132,18 +132,18 @@ async test "failed jobs can be discarded and permissions are rechecked before ex
     let repo = @repository.enqueue_repository(
       pool, root, alice, team, "failed", "private", "",
     )
-    pool.with_client(client => {
-      let _ = @db_test.remove_alice_membership(client)
-    })
+    {
+      let _ = @db_test.remove_alice_membership(pool)
+    }
     assert_true(@repository.run_next_repository_job(pool, root, None))
     assert_eq(
       @repository.require_repository_job(pool, team, repo.name).status,
       "failed",
     )
     assert_true(!@fs.exists(repo.git_dir(root)))
-    pool.with_client(client => {
-      let _ = @db_test.restore_alice_membership(client)
-    })
+    {
+      let _ = @db_test.restore_alice_membership(pool)
+    }
     let (confirmation, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/-/repositories/failed/discard", alice_cookie,
     )

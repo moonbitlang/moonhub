@@ -10,16 +10,14 @@ pub async fn with_repository_test_app(
 ) -> Unit {
   @db_test.with_ssh_test_db(pool => {
     @test_support.with_git_test_repo((root, _) => {
-      let cookies = pool.with_client(client => {
-        client.with_transaction(tx => {
-          [
-            for id in [1L, 2L] => {
-              @web_context.session_cookie(
-                @identity.create_session_token(tx, @domain.UserId::new(id)),
-              )
-            }
-          ]
-        })
+      let cookies = pool.with_transaction(tx => {
+        [
+          for id in [1L, 2L] => {
+            @web_context.session_cookie(
+              @identity.create_session_token(tx, @domain.UserId::new(id)),
+            )
+          }
+        ]
       })
       let listener = @moonback.listen(port=0)
       let release_origin = if release_origin.is_empty() {

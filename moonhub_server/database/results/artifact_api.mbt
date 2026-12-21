@@ -20,21 +20,21 @@ pub struct ArtifactPage {
 
 ///|
 pub async fn latest_run(
-  c : @database.DbClient,
+  c : @database.Database,
   repo : @domain.RepositoryId,
   public_run : @ids.PublicRunId,
 ) -> @ids.RunId? {
   let run = c.query_opt(
-    "SELECT id FROM pipeline_current_run WHERE repository_id=? AND COALESCE(public_run_id,id)=? ORDER BY run_attempt DESC LIMIT 1",
-    params=[repo, public_run],
+    "SELECT id FROM pipeline_current_run WHERE repository_id=$1 AND COALESCE(public_run_id,id)=$2 ORDER BY run_attempt DESC LIMIT 1",
+    params=[repo.0, public_run.0],
   )
   guard run is Some(run) else { return None }
-  Some(run.get_name("id"))
+  Some(@ids.Id::new(run.get_name("id")))
 }
 
 ///|
 pub async fn list_run_artifacts(
-  c : @database.DbClient,
+  c : @database.Database,
   run_id : @ids.RunId,
   now : Int64,
   name : String,
@@ -45,9 +45,9 @@ pub async fn list_run_artifacts(
     .query_one(
       (
         $|\{visible_run_artifacts_sql}
-        $|SELECT count(*) n FROM visible_artifacts WHERE (?3='' OR name=?3)
+        $|SELECT count(*) n FROM visible_artifacts WHERE ($3='' OR name=$3)
       ),
-      params=[run_id, now, name],
+      params=[run_id.0, now, name],
     )
     .get_name("n")
   let items = c.query_all(
@@ -56,10 +56,10 @@ pub async fn list_run_artifacts(
       $|SELECT a.*,COALESCE(r.public_run_id,r.id) public_id,r.commit_sha,
       $|strftime('%Y-%m-%dT%H:%M:%fZ',a.created_ms/1000.0,'unixepoch') created_iso,
       $|strftime('%Y-%m-%dT%H:%M:%fZ',a.expires_ms/1000.0,'unixepoch') expires_iso
-      $|FROM visible_artifacts a JOIN pipeline_current_run r ON r.id=?1
-      $|WHERE (?3='' OR a.name=?3) ORDER BY a.id DESC LIMIT ?4 OFFSET ?5
+      $|FROM visible_artifacts a JOIN pipeline_current_run r ON r.id=$1
+      $|WHERE ($3='' OR a.name=$3) ORDER BY a.id DESC LIMIT $4 OFFSET $5
     ),
-    params=[run_id, now, name, per_page, (page - 1L) * per_page],
+    params=[run_id.0, now, name, per_page, (page - 1L) * per_page],
   )
   {
     total_count: count,
@@ -70,7 +70,7 @@ pub async fn list_run_artifacts(
       digest: row.get_name("digest"),
       created_at: row.get_name("created_iso"),
       expires_at: row.get_name("expires_iso"),
-      public_run_id: row.get_name("public_id"),
+      public_run_id: @ids.Id::new(row.get_name("public_id")),
       head_sha: row.get_name("commit_sha"),
     }),
   }
@@ -84,8 +84,8 @@ pub async fn api_artifact_exists(
   now : Int64,
 ) -> Bool {
   tx.query_opt(
-    "SELECT a.id FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id WHERE a.id=? AND a.repository_id=? AND kind='artifact' AND state='ready' AND expires_ms>?",
-    params=[id, repo, now],
+    "SELECT a.id FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id WHERE a.id=$1 AND a.repository_id=$2 AND kind='artifact' AND state='ready' AND expires_ms>$3",
+    params=[id, repo.0, now],
   )
   is Some(_)
 }
@@ -97,7 +97,7 @@ pub async fn delete_expired_api_downloads(
 ) -> Unit {
   ignore(
     tx.execute(
-      "DELETE FROM pipeline_artifact_api_capability WHERE expires_ms<=?",
+      "DELETE FROM pipeline_artifact_api_capability WHERE expires_ms<=$1",
       params=[now],
     ),
   )
@@ -110,8 +110,8 @@ pub async fn api_download_count(
 ) -> Int64 {
   tx
   .query_one(
-    "SELECT count(*) n FROM pipeline_artifact_api_capability c JOIN pipeline_api_runtime g ON g.token_hash=c.api_hash WHERE g.attempt_id=?",
-    params=[attempt],
+    "SELECT count(*) n FROM pipeline_artifact_api_capability c JOIN pipeline_api_runtime g ON g.token_hash=c.api_hash WHERE g.attempt_id=$1",
+    params=[attempt.0],
   )
   .get_name("n")
 }
@@ -126,7 +126,7 @@ pub async fn grant_api_download(
 ) -> Unit {
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_artifact_api_capability(token_hash,api_hash,artifact_id,expires_ms) VALUES(?,?,?,?)",
+      "INSERT INTO pipeline_artifact_api_capability(token_hash,api_hash,artifact_id,expires_ms) VALUES($1,$2,$3,$4)",
       params=[hash, digest, id, expires],
     ),
   )
@@ -134,17 +134,20 @@ pub async fn grant_api_download(
 
 ///|
 pub async fn api_download_grant(
-  c : @database.DbClient,
+  c : @database.Database,
   hash : String,
   id : Int64,
   now : Int64,
 ) -> (String, @ids.RunId)? {
   let row = c.query_opt(
-    "SELECT c.api_hash,a.run_id FROM pipeline_artifact_api_capability c JOIN pipeline_artifact a ON a.id=c.artifact_id JOIN pipeline_current_run r ON r.id=a.run_id WHERE c.token_hash=? AND c.artifact_id=? AND c.expires_ms>?",
+    "SELECT c.api_hash,a.run_id FROM pipeline_artifact_api_capability c JOIN pipeline_artifact a ON a.id=c.artifact_id JOIN pipeline_current_run r ON r.id=a.run_id WHERE c.token_hash=$1 AND c.artifact_id=$2 AND c.expires_ms>$3",
     params=[hash, id, now],
   )
   guard row is Some(row) else { return None }
   Some(
-    ((row.get_name("api_hash") : String), (row.get_name("run_id") : @ids.RunId)),
+    (
+      (row.get_name("api_hash") : String),
+      (@ids.Id::new(row.get_name("run_id")) : @ids.RunId),
+    ),
   )
 }

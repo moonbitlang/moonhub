@@ -4,10 +4,10 @@ pub async fn active_user_id(
   email : String,
 ) -> @domain.UserId? {
   tx
-  .query_opt("SELECT id FROM \"user\" WHERE email = ? AND status = 'active'", params=[
+  .query_opt("SELECT id FROM \"user\" WHERE email = $1 AND status = 'active'", params=[
     email,
   ])
-  .map(row => row.get_name("id"))
+  .map(row => @ids.Id::new(row.get_name("id")))
 }
 
 ///|
@@ -20,9 +20,9 @@ pub async fn recent_resets(
       #|SELECT count(*) AS count,
       #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
       #|FROM password_reset
-      #|WHERE user_id = ? AND created_at > datetime('now', '-1 hour')
+      #|WHERE user_id = $1 AND created_at > datetime('now', '-1 hour')
     ),
-    params=[user_id],
+    params=[user_id.0],
   )
   { cooling_down: row.get_name("cooling_down"), count: row.get_name("count"), }
 }
@@ -37,9 +37,9 @@ pub async fn insert_reset(
   let row = tx.query_one(
     (
       #|INSERT INTO password_reset (user_id, email, token_hash)
-      #|VALUES (?, ?, ?) RETURNING id
+      #|VALUES ($1, $2, $3) RETURNING id
     ),
-    params=[user_id, email, token_hash],
+    params=[user_id.0, email, token_hash],
   )
   row.get_name("id")
 }
@@ -55,13 +55,13 @@ pub async fn reset_user(
     (
       #|SELECT r.user_id FROM password_reset AS r
       #|JOIN "user" AS u ON u.id = r.user_id
-      #|WHERE r.token_hash = ? AND r.email = ? AND u.email = r.email
+      #|WHERE r.token_hash = $1 AND r.email = $2 AND u.email = r.email
       #|  AND u.status = 'active' AND r.used_at IS NULL
       #|  AND r.expires_at > datetime('now')
     ),
     params=[token_hash, email],
   )
-  .map(row => row.get_name("user_id"))
+  .map(row => @ids.Id::new(row.get_name("user_id")))
 }
 
 ///|
@@ -71,8 +71,8 @@ pub async fn change_password(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE \"user\" SET password_hash = ?, updated_at = datetime('now') WHERE id = ?",
-    params=[password_hash, user_id],
+    "UPDATE \"user\" SET password_hash = $1, updated_at = datetime('now') WHERE id = $2",
+    params=[password_hash, user_id.0],
   )
 }
 
@@ -82,8 +82,8 @@ pub async fn revoke_user_sessions(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE session SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL",
-    params=[user_id],
+    "UPDATE session SET revoked_at = datetime('now') WHERE user_id = $1 AND revoked_at IS NULL",
+    params=[user_id.0],
   )
 }
 
@@ -93,8 +93,8 @@ pub async fn revoke_user_tokens(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE access_token SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL",
-    params=[user_id],
+    "UPDATE access_token SET revoked_at = datetime('now') WHERE user_id = $1 AND revoked_at IS NULL",
+    params=[user_id.0],
   )
 }
 
@@ -104,7 +104,7 @@ pub async fn consume_resets(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE password_reset SET used_at = datetime('now') WHERE user_id = ? AND used_at IS NULL",
-    params=[user_id],
+    "UPDATE password_reset SET used_at = datetime('now') WHERE user_id = $1 AND used_at IS NULL",
+    params=[user_id.0],
   )
 }

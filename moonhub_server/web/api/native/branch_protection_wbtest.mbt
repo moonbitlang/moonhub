@@ -36,7 +36,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       ).0,
       404,
     )
-    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+    ignore(@db_test.add_bob_to_alice(pool))
     assert_eq(
       @web_testkit.api_request(
         port,
@@ -273,14 +273,12 @@ async test "branch protection API enforces scopes and applies complete policies"
       @collaboration.require_merge_request(pool, scope, mr.number).check_generation,
       generation + 2L,
     )
-    pool.with_client(client => {
-      let audit = @db_test.branch_rule_audit(client, scope.id)
-      assert_eq(audit.map(row => (row.actor_id, row.kind)), [
-        (alice.id, "branch_protected"),
-        (alice.id, "branch_protected"),
-        (alice.id, "branch_unprotected"),
-      ])
-    })
+    let audit = @db_test.branch_rule_audit(pool, scope.id)
+    assert_eq(audit.map(row => (row.actor_id, row.kind)), [
+      (alice.id, "branch_protected"),
+      (alice.id, "branch_protected"),
+      (alice.id, "branch_unprotected"),
+    ])
   })
 }
 

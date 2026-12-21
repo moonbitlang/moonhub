@@ -1,12 +1,13 @@
 ///|
 pub async fn find_issue(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   number : @ids.IssueNumber,
 ) -> Issue? {
   client
-  .query_opt("\{issue_select} WHERE i.repository_id = ? AND i.number = ?", params=[
-    repository_id, number,
+  .query_opt("\{issue_select} WHERE i.repository_id = $1 AND i.number = $2", params=[
+    repository_id.0,
+    number.0,
   ])
   .map(Issue::from_row)
 }
@@ -19,7 +20,7 @@ pub struct Person {
 }
 
 ///|
-fn decode_person(row : @database.DbRow) -> Person raise {
+fn decode_person(row : @pgclient.Row) -> Person raise {
   {
     id: row.get_name("id"),
     display_name: row.get_name("display_name"),
@@ -29,12 +30,12 @@ fn decode_person(row : @database.DbRow) -> Person raise {
 
 ///|
 pub async fn assignees(
-  client : @database.DbClient,
+  client : @database.Database,
   team_id : Int64,
 ) -> Array[Person] {
   client
   .query_all(
-    "SELECT u.id, u.display_name, u.name_key FROM \"user\" AS u JOIN team_member AS tm ON tm.user_id = u.id WHERE tm.team_id = ? AND u.status = 'active' ORDER BY u.name_key",
+    "SELECT u.id, u.display_name, u.name_key FROM \"user\" AS u JOIN team_member AS tm ON tm.user_id = u.id WHERE tm.team_id = $1 AND u.status = 'active' ORDER BY u.name_key",
     params=[team_id],
   )
   .map(decode_person)
@@ -42,7 +43,7 @@ pub async fn assignees(
 
 ///|
 pub async fn issues(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   status : String,
   mine : Bool,
@@ -52,8 +53,8 @@ pub async fn issues(
 ) -> Array[Issue] {
   client
   .query_all(
-    "\{issue_select} WHERE i.repository_id = ? AND i.status = ? AND (CAST(? AS BIGINT) = 0 OR i.assignee_id = ?) AND (? = '' OR instr(lower(i.title), lower(?)) > 0) ORDER BY i.number DESC LIMIT 51 OFFSET ?",
-    params=[repository_id, status, mine, actor_id, query, query, offset],
+    "\{issue_select} WHERE i.repository_id = $1 AND i.status = $2 AND (NOT $3 OR i.assignee_id = $4) AND ($5 = '' OR strpos(lower(i.title), lower($6)) > 0) ORDER BY i.number DESC LIMIT 51 OFFSET $7",
+    params=[repository_id.0, status, mine, actor_id.0, query, query, offset],
   )
   .map(Issue::from_row)
 }
@@ -67,7 +68,7 @@ pub struct IssueActivity {
 }
 
 ///|
-fn decode_issueactivity(row : @database.DbRow) -> IssueActivity raise {
+fn decode_issueactivity(row : @pgclient.Row) -> IssueActivity raise {
   {
     actor: row.get_name("actor"),
     kind: row.get_name("kind"),
@@ -78,15 +79,15 @@ fn decode_issueactivity(row : @database.DbRow) -> IssueActivity raise {
 
 ///|
 pub async fn issue_activity(
-  client : @database.DbClient,
+  client : @database.Database,
   issue_id : @ids.IssueId,
   include_opened : Bool,
   offset : Int64,
 ) -> Array[IssueActivity] {
   client
   .query_all(
-    "SELECT a.*, u.display_name AS actor FROM issue_activity AS a JOIN \"user\" AS u ON u.id = a.actor_id WHERE a.issue_id = ? AND (? OR a.kind <> 'opened') ORDER BY a.id DESC LIMIT 51 OFFSET ?",
-    params=[issue_id, include_opened, offset],
+    "SELECT a.*, u.display_name AS actor FROM issue_activity AS a JOIN \"user\" AS u ON u.id = a.actor_id WHERE a.issue_id = $1 AND ($2 OR a.kind <> 'opened') ORDER BY a.id DESC LIMIT 51 OFFSET $3",
+    params=[issue_id.0, include_opened, offset],
   )
   .map(decode_issueactivity)
 }
@@ -115,18 +116,21 @@ let issue_select : String =
   #|LEFT JOIN "user" AS assignee ON assignee.id = i.assignee_id
 
 ///|
-fn Issue::from_row(row : @database.DbRow) -> Issue raise {
+fn Issue::from_row(row : @pgclient.Row) -> Issue raise {
   {
-    id: row.get_name("id"),
-    number: row.get_name("number"),
-    author_id: row.get_name("author_id"),
+    id: @ids.Id::new(row.get_name("id")),
+    number: @ids.Id::new(row.get_name("number")),
+    author_id: @ids.Id::new(row.get_name("author_id")),
     author: row.get_name("author"),
-    assignee_id: row.get_name("assignee_id"),
+    assignee_id: match (row.get_name("assignee_id") : Int64?) {
+      Some(n) => Some(@ids.Id::new(n))
+      None => None
+    },
     assignee: row.get_name("assignee"),
     title: row.get_name("title"),
     description: row.get_name("description"),
     status: row.get_name("status"),
-    edit_version: row.get_name("edit_version"),
+    edit_version: @ids.Version::new(row.get_name("edit_version")),
     created_at: row.get_name("created_at"),
     updated_at: row.get_name("updated_at"),
   }

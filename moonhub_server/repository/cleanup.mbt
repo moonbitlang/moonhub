@@ -15,7 +15,7 @@ pub async fn cleanup_deleted_repositories(
     return
   }
   defer lock.close()
-  let rows = pool.with_client(client => @repo_db.list_garbage(client))
+  let rows = @repo_db.list_garbage(pool)
   for row in rows {
     let id : Int64 = row.id
     try {
@@ -58,21 +58,17 @@ pub async fn cleanup_deleted_repositories(
       }
       defer (if readers is Some(readers) { readers.close() })
       // Recheck the journal and ownership only after holding both lifetime locks.
-      guard pool.with_client(client => {
-        @repo_db.find_garbage(
-          client, id, repository_id, resource_id, kind, relative, owner, name,
+      guard @repo_db.find_garbage(
+          pool, id, repository_id, resource_id, kind, relative, owner, name,
         )
-        is Some(_)
-      }) else {
+        is Some(_) else {
         continue
       }
-      let registered = pool.with_client(client => {
-        if kind == "git" {
-          @repo_db.find_git_owner(client, repository_id, owner, name)
-        } else {
-          @repo_db.find_resource_owner(client, repository_id, resource_id)
-        }
-      })
+      let registered = if kind == "git" {
+        @repo_db.find_git_owner(pool, repository_id, owner, name)
+      } else {
+        @repo_db.find_resource_owner(pool, repository_id, resource_id)
+      }
       // Mirror directories are globally unique IDs and can be cleaned after a rebuild.
       guard registered is None else {
         raise @domain.BadRequest(
@@ -107,7 +103,7 @@ pub async fn cleanup_deleted_repositories(
         }
         @fs.rmdir(path, recursive=true)
       }
-      pool.with_client(client => ignore(@repo_db.delete_garbage(client, id)))
+      ignore(@repo_db.delete_garbage(pool, id))
     } catch {
       err if @async.is_being_cancelled() => raise err
       err => {
@@ -116,9 +112,7 @@ pub async fn cleanup_deleted_repositories(
           _ => "\{err}"
         }
         println("repository cleanup task \{id} failed: \{message}")
-        pool.with_client(client => {
-          ignore(@repo_db.retry_garbage(client, message, id))
-        })
+        ignore(@repo_db.retry_garbage(pool, message, id))
       }
     }
   }
@@ -128,7 +122,7 @@ pub async fn cleanup_deleted_repositories(
 // Contention is not a failed attempt. Move busy work behind older due tasks,
 // including tasks beyond the current batch, without changing failure history.
 async fn defer_busy_cleanup(pool : @database.Database, id : Int64) -> Unit {
-  pool.with_client(client => ignore(@repo_db.defer_garbage(client, id)))
+  ignore(@repo_db.defer_garbage(pool, id))
 }
 
 ///|

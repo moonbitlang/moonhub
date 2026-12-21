@@ -5,27 +5,27 @@ pub struct ExistingEvent {
 }
 
 ///|
-fn decode_existing_event(row : @database.DbRow) -> ExistingEvent raise {
+fn decode_existing_event(row : @pgclient.Row) -> ExistingEvent raise {
   { payload_json: row.get_name("payload_json"), id: row.get_name("id"), }
 }
 
 ///|
 pub async fn existing_event(
-  c : @database.DbClient,
+  c : @database.Database,
   id : @ids.RepositoryId,
   key : String,
 ) -> ExistingEvent? {
   c
   .query_opt(
-    "SELECT id,payload_json FROM pipeline_workflow_event WHERE repository_id=? AND source_key=?",
-    params=[id, key],
+    "SELECT id,payload_json FROM pipeline_workflow_event WHERE repository_id=$1 AND source_key=$2",
+    params=[id.0, key],
   )
   .map(decode_existing_event)
 }
 
 ///|
 pub async fn insert_event(
-  c : @database.DbClient,
+  c : @database.Database,
   id : @ids.RepositoryId,
   source_id : @ids.UserId,
   key : String,
@@ -35,10 +35,10 @@ pub async fn insert_event(
 ) -> Int64 {
   c
   .query_one(
-    "INSERT INTO pipeline_workflow_event(repository_id,actor_id,source_key,event_name,branch,commit_sha,payload_json) VALUES(?,?,?,'repository_dispatch',?,?,?) RETURNING id",
+    "INSERT INTO pipeline_workflow_event(repository_id,actor_id,source_key,event_name,branch,commit_sha,payload_json) VALUES($1,$2,$3,'repository_dispatch',$4,$5,$6) RETURNING id",
     params=[
-      id,
-      source_id,
+      id.0,
+      source_id.0,
       key,
       branch,
       sha,
@@ -57,7 +57,7 @@ pub struct EventCandidate {
 }
 
 ///|
-fn decode_event_candidate(row : @database.DbRow) -> EventCandidate raise {
+fn decode_event_candidate(row : @pgclient.Row) -> EventCandidate raise {
   {
     id: row.get_name("id"),
     owner: row.get_name("owner"),
@@ -67,7 +67,7 @@ fn decode_event_candidate(row : @database.DbRow) -> EventCandidate raise {
 }
 
 ///|
-pub async fn next_event(c : @database.DbClient) -> EventCandidate? {
+pub async fn next_event(c : @database.Database) -> EventCandidate? {
   c
   .query_opt(
     "SELECT e.*,t.name_key AS owner,r.name AS repo,u.name_key AS actor FROM pipeline_workflow_event e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=e.actor_id WHERE e.state='pending' AND e.retry_after<=CAST(strftime('%s','now') AS BIGINT) ORDER BY e.id LIMIT 1",
@@ -76,9 +76,9 @@ pub async fn next_event(c : @database.DbClient) -> EventCandidate? {
 }
 
 ///|
-pub async fn defer_event(c : @database.DbClient, id : Int64) -> Int32 {
+pub async fn defer_event(c : @database.Database, id : Int64) -> Int32 {
   c.execute(
-    "UPDATE pipeline_workflow_event SET retry_after=CAST(strftime('%s','now') AS BIGINT)+30,last_error='Event processing interrupted; retrying.' WHERE id=? AND state='pending'",
+    "UPDATE pipeline_workflow_event SET retry_after=CAST(strftime('%s','now') AS BIGINT)+30,last_error='Event processing interrupted; retrying.' WHERE id=$1 AND state='pending'",
     params=[id],
   )
 }
@@ -93,7 +93,7 @@ pub struct WorkflowEvent {
 }
 
 ///|
-fn decode_workflow_event(row : @database.DbRow) -> WorkflowEvent raise {
+fn decode_workflow_event(row : @pgclient.Row) -> WorkflowEvent raise {
   {
     state: row.get_name("state"),
     branch: row.get_name("branch"),
@@ -104,33 +104,33 @@ fn decode_workflow_event(row : @database.DbRow) -> WorkflowEvent raise {
 }
 
 ///|
-pub async fn load_event(c : @database.DbClient, id : Int64) -> WorkflowEvent {
+pub async fn load_event(c : @database.Database, id : Int64) -> WorkflowEvent {
   decode_workflow_event(
-    c.query_one("SELECT * FROM pipeline_workflow_event WHERE id=?", params=[id]),
+    c.query_one("SELECT * FROM pipeline_workflow_event WHERE id=$1", params=[id]),
   )
 }
 
 ///|
 pub async fn pin_event(
-  c : @database.DbClient,
+  c : @database.Database,
   sha : String,
   id : Int64,
 ) -> Int32 {
   c.execute(
-    "UPDATE pipeline_workflow_event SET commit_sha=? WHERE id=? AND commit_sha IS NULL",
+    "UPDATE pipeline_workflow_event SET commit_sha=$1 WHERE id=$2 AND commit_sha IS NULL",
     params=[sha, id],
   )
 }
 
 ///|
 pub async fn event_run(
-  c : @database.DbClient,
+  c : @database.Database,
   id : Int64,
   path : String,
 ) -> Unit? {
   c
   .query_opt(
-    "SELECT id FROM pipeline_run WHERE workflow_event_id=? AND workflow_path=?",
+    "SELECT id FROM pipeline_run WHERE workflow_event_id=$1 AND workflow_path=$2",
     params=[id, path],
   )
   .map(_ => ())
@@ -138,12 +138,12 @@ pub async fn event_run(
 
 ///|
 pub async fn finish_event(
-  c : @database.DbClient,
+  c : @database.Database,
   diagnostic : String,
   id : Int64,
 ) -> Int32 {
   c.execute(
-    "UPDATE pipeline_workflow_event SET state='processed',last_error=? WHERE id=?",
+    "UPDATE pipeline_workflow_event SET state='processed',last_error=$1 WHERE id=$2",
     params=[diagnostic, id],
   )
 }

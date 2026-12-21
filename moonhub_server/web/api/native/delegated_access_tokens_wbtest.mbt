@@ -249,9 +249,7 @@ async test "delegated issue edits recheck site administrator access before writi
       assert_eq(status, 200)
 
       let admin = @identity.active_user_by_name(pool, "admin")
-      pool.with_client(client => {
-        ignore(@db_test.grant_token_membership(client, admin.id))
-      })
+      ignore(@db_test.grant_token_membership(pool, admin.id))
       let parent = @identity.create_access_token(
         pool, admin, "issuer", "write", 1,
       )
@@ -266,11 +264,7 @@ async test "delegated issue edits recheck site administrator access before writi
           child.token,
           "/-/api/v1" + issue + "/edit",
           "{\"title\":\"Changed title\",\"edit_version\":\"1\"}",
-          () => {
-            pool.with_client(client => {
-              @db_test.set_site_admin(client, admin.id, false)
-            })
-          },
+          () => @db_test.set_site_admin(pool, admin.id, false),
         ),
         403,
       )

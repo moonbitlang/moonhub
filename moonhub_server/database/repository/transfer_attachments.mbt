@@ -36,10 +36,10 @@ pub async fn linked_markdown(
       $|SELECT d.id,d.\{column} AS markdown FROM \{table} d
       $|JOIN (SELECT DISTINCT ar.\{reference} AS id FROM attachment a
       $|      JOIN attachment_reference ar ON ar.attachment_id=a.id
-      $|      WHERE a.repository_id=? AND ar.\{reference}>?
+      $|      WHERE a.repository_id=$1 AND ar.\{reference}>$2
       $|      ORDER BY id LIMIT 100) refs ON refs.id=d.id ORDER BY d.id
     ),
-    params=[repository_id, after],
+    params=[repository_id.0, after],
   )
   .map(row => Markdown::{
     id: row.get_name("id"),
@@ -58,8 +58,8 @@ pub async fn attachment_link(
   let (_, _, reference) = document.columns()
   tx
   .query_opt(
-    "SELECT 1 AS linked FROM attachment_reference ar JOIN attachment a ON a.id=ar.attachment_id WHERE ar.attachment_id=? AND ar.\{reference}=? AND a.repository_id=?",
-    params=[attachment, id, repository_id],
+    "SELECT 1 AS linked FROM attachment_reference ar JOIN attachment a ON a.id=ar.attachment_id WHERE ar.attachment_id=$1 AND ar.\{reference}=$2 AND a.repository_id=$3",
+    params=[attachment, id, repository_id.0],
   )
   .map(_ => ())
 }
@@ -72,5 +72,7 @@ pub async fn update_markdown(
   id : Int64,
 ) -> Int32 {
   let (table, column, _) = document.columns()
-  tx.execute("UPDATE \{table} SET \{column}=? WHERE id=?", params=[markdown, id])
+  tx.execute("UPDATE \{table} SET \{column}=$1 WHERE id=$2", params=[
+    markdown, id,
+  ])
 }

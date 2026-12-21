@@ -211,9 +211,7 @@ async test "running mail worker picks up persisted SMTP changes for subsequent m
           form,
           @mail.load_mail_settings(pool),
         )
-        pool.with_client(client => {
-          let _ = @db_test.enqueue_settings_mail(client)
-        })
+        let _ = @db_test.enqueue_settings_mail(pool)
       }
       let first = @socket.TcpServer::TcpServer(
         @socket.Addr::parse("127.0.0.1:0"),
@@ -248,9 +246,7 @@ async test "running mail worker picks up persisted SMTP changes for subsequent m
       // SMTP completion precedes the worker's commit to the outbox.
       @async.with_timeout(5000, () => {
         for ;; {
-          let sent : Int64 = pool.with_client(client => {
-            @db_test.sent_mail_count(client)
-          })
+          let sent : Int64 = @db_test.sent_mail_count(pool)
           if sent == 2L {
             break
           }

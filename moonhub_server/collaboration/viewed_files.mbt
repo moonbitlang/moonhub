@@ -17,13 +17,11 @@ pub async fn set_merge_file_viewed(
   viewed : Bool,
 ) -> Unit {
   require_discussion_access(pool, scope, actor, mr, false)
-  pool.with_client(client => {
-    if viewed {
-      ignore(@store.view_file(client, actor.id, mr.id, file.id))
-    } else {
-      ignore(@store.unview_file(client, actor.id, mr.id, file.id))
-    }
-  })
+  if viewed {
+    ignore(@store.view_file(pool, actor.id, mr.id, file.id))
+  } else {
+    ignore(@store.unview_file(pool, actor.id, mr.id, file.id))
+  }
 }
 
 ///|
@@ -38,40 +36,38 @@ pub async fn merge_file_progress(
   if manifest.files.is_empty() {
     return {}
   }
-  pool.with_client(client => {
-    let viewed = @store.viewed(
-      client,
-      actor.id,
-      mr.id,
-      manifest.files.map(file => file.id),
-    ).map(row => (row.file_id : String))
-    let counts = @store.anchor_counts(
-      client,
-      mr.id,
-      manifest.base_sha,
-      manifest.head_sha,
-    )
-    let progress : Map[String, FileProgress] = Map([])
-    for file in manifest.files {
-      let count = if file.path_error is Some(_) {
-        0L
-      } else {
-        counts
-        .iter()
-        .find_first(row => {
-          (row.old_path : String) == file.old_path &&
-          (row.new_path : String) == file.new_path
-        })
-        .map(row => (row.n : Int64))
-        .unwrap_or(0L)
-      }
-      progress[file.id] = {
-        viewed: viewed.contains(file.id),
-        discussions: count,
-      }
+  let viewed = @store.viewed(
+    pool,
+    actor.id,
+    mr.id,
+    manifest.files.map(file => file.id),
+  ).map(row => (row.file_id : String))
+  let counts = @store.anchor_counts(
+    pool,
+    mr.id,
+    manifest.base_sha,
+    manifest.head_sha,
+  )
+  let progress : Map[String, FileProgress] = Map([])
+  for file in manifest.files {
+    let count = if file.path_error is Some(_) {
+      0L
+    } else {
+      counts
+      .iter()
+      .find_first(row => {
+        (row.old_path : String) == file.old_path &&
+        (row.new_path : String) == file.new_path
+      })
+      .map(row => (row.n : Int64))
+      .unwrap_or(0L)
     }
-    progress
-  })
+    progress[file.id] = {
+      viewed: viewed.contains(file.id),
+      discussions: count,
+    }
+  }
+  progress
 }
 
 ///|
@@ -90,17 +86,15 @@ pub async fn merge_file_discussions(
   if file.path_error is Some(_) {
     return []
   }
-  let ids = pool.with_client(client => {
-    @store.discussions_for_file(
-      client,
-      mr.id,
-      after,
-      manifest.base_sha,
-      manifest.head_sha,
-      file.old_path,
-      file.new_path,
-    ).map(row => (row.id : Int64))
-  })
+  let ids = @store.discussions_for_file(
+    pool,
+    mr.id,
+    after,
+    manifest.base_sha,
+    manifest.head_sha,
+    file.old_path,
+    file.new_path,
+  ).map(row => (row.id : Int64))
   [
     for id in ids => merge_discussion(pool, scope, actor, mr, id)
   ]
@@ -116,11 +110,9 @@ pub async fn merge_discussion_replies_after(
   after : Int64,
 ) -> Array[MergeActivity] {
   ignore(merge_discussion(pool, scope, actor, mr, discussion))
-  pool.with_client(client => {
-    @store.file_comments(client, discussion, after).map(
-      MergeActivity::from_activity,
-    )
-  })
+  @store.file_comments(pool, discussion, after).map(
+    MergeActivity::from_activity,
+  )
 }
 
 ///|

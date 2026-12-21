@@ -10,14 +10,14 @@ pub struct Garbage {
 }
 
 ///|
-pub async fn list_garbage(client : @database.DbClient) -> Array[Garbage] {
+pub async fn list_garbage(client : @database.Database) -> Array[Garbage] {
   client
   .query_all(
     "SELECT * FROM repository_file_garbage WHERE next_attempt_at<=datetime('now') ORDER BY next_attempt_at,id LIMIT 100",
   )
   .map(row => Garbage::{
     id: row.get_name("id"),
-    repository_id: row.get_name("repository_id"),
+    repository_id: @ids.Id::new(row.get_name("repository_id")),
     resource_id: row.get_name("resource_id"),
     owner: row.get_name("owner"),
     name: row.get_name("name"),
@@ -28,7 +28,7 @@ pub async fn list_garbage(client : @database.DbClient) -> Array[Garbage] {
 
 ///|
 pub async fn find_garbage(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
   repository_id : @domain.RepositoryId,
   resource_id : Int64,
@@ -39,62 +39,62 @@ pub async fn find_garbage(
 ) -> Unit? {
   client
   .query_opt(
-    "SELECT id FROM repository_file_garbage WHERE id=? AND repository_id=? AND resource_id=? AND kind=? AND path=? AND owner=? AND name=?",
-    params=[id, repository_id, resource_id, kind, relative, owner, name],
+    "SELECT id FROM repository_file_garbage WHERE id=$1 AND repository_id=$2 AND resource_id=$3 AND kind=$4 AND path=$5 AND owner=$6 AND name=$7",
+    params=[id, repository_id.0, resource_id, kind, relative, owner, name],
   )
   .map(_ => ())
 }
 
 ///|
 pub async fn find_git_owner(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   owner : String,
   name : String,
 ) -> Unit? {
   client
   .query_opt(
-    "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=? OR (t.name_key=? AND r.name=?) LIMIT 1",
-    params=[repository_id, owner, name],
+    "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=$1 OR (t.name_key=$2 AND r.name=$3) LIMIT 1",
+    params=[repository_id.0, owner, name],
   )
   .map(_ => ())
 }
 
 ///|
 pub async fn find_resource_owner(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   resource_id : Int64,
 ) -> Unit? {
   client
   .query_opt(
-    "SELECT id FROM repository WHERE id=? UNION ALL SELECT repository_id AS id FROM repository_mirror WHERE id=? LIMIT 1",
-    params=[repository_id, resource_id],
+    "SELECT id FROM repository WHERE id=$1 UNION ALL SELECT repository_id AS id FROM repository_mirror WHERE id=$2 LIMIT 1",
+    params=[repository_id.0, resource_id],
   )
   .map(_ => ())
 }
 
 ///|
-pub async fn delete_garbage(client : @database.DbClient, id : Int64) -> Int32 {
-  client.execute("DELETE FROM repository_file_garbage WHERE id=?", params=[id])
+pub async fn delete_garbage(client : @database.Database, id : Int64) -> Int32 {
+  client.execute("DELETE FROM repository_file_garbage WHERE id=$1", params=[id])
 }
 
 ///|
 pub async fn retry_garbage(
-  client : @database.DbClient,
+  client : @database.Database,
   message : String,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_file_garbage SET attempts=attempts+1,last_error=?,next_attempt_at=datetime('now','+1 minute') WHERE id=?",
+    "UPDATE repository_file_garbage SET attempts=attempts+1,last_error=$1,next_attempt_at=datetime('now','+1 minute') WHERE id=$2",
     params=[message, id],
   )
 }
 
 ///|
-pub async fn defer_garbage(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn defer_garbage(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_file_garbage SET next_attempt_at=datetime('now','+1 second') WHERE id=?",
+    "UPDATE repository_file_garbage SET next_attempt_at=datetime('now','+1 second') WHERE id=$1",
     params=[id],
   )
 }

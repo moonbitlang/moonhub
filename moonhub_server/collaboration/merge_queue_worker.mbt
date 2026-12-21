@@ -124,19 +124,17 @@ async fn prepare_queue_group(
   }) catch {
     _ => println("merge queue pin cleanup failed for \{pin}")
   })
-  pool.with_client(client => {
-    ignore(
-      @store.insert_group(
-        client,
-        entry,
-        base,
-        parent,
-        sha,
-        name,
-        policy.timeout_minutes.0 * 60L,
-      ),
-    )
-  })
+  ignore(
+    @store.insert_group(
+      pool,
+      entry,
+      base,
+      parent,
+      sha,
+      name,
+      policy.timeout_minutes.0 * 60L,
+    ),
+  )
 }
 
 ///|
@@ -150,82 +148,71 @@ async fn queue_group_readiness(
   let sha : String = group.head_sha
   let expired : Bool = group.expired
   let deadline_ms = (group.deadline : Int64) * 1000L
-  pool.with_client(client => {
-    let mut waiting : MergeReadiness = if state == "pending" {
-      Waiting(
-        code="checks_pending",
-        message="Discovering merge group workflows.",
-      )
-    } else {
-      Ready
-    }
-    for rule in @store.queue_checks(client, mr.repository_id, mr.target) {
-      let (path, kind, name) = rule.parts()
-      let run = @store.candidate_run(
-        client,
-        group_id,
-        path,
-        sha,
-        mr.repository_id,
-      )
-      let result : MergeReadiness = match run {
-        None if state == "pending" =>
-          Waiting(code="checks_pending", message="Discovering " + path)
-        None => {
-          let diagnostic : String = group.last_error
-          let detail = if diagnostic.is_empty() { "" } else { " " + diagnostic }
-          Blocked(
-            code="checks_failed",
-            message="Required merge_group workflow did not run: " +
-              path +
-              "." +
-              detail,
+  let mut waiting : MergeReadiness = if state == "pending" {
+    Waiting(code="checks_pending", message="Discovering merge group workflows.")
+  } else {
+    Ready
+  }
+  for rule in @store.queue_checks(pool, mr.repository_id, mr.target) {
+    let (path, kind, name) = rule.parts()
+    let run = @store.candidate_run(pool, group_id, path, sha, mr.repository_id)
+    let result : MergeReadiness = match run {
+      None if state == "pending" =>
+        Waiting(code="checks_pending", message="Discovering " + path)
+      None => {
+        let diagnostic : String = group.last_error
+        let detail = if diagnostic.is_empty() { "" } else { " " + diagnostic }
+        Blocked(
+          code="checks_failed",
+          message="Required merge_group workflow did not run: " +
+            path +
+            "." +
+            detail,
+        )
+      }
+      Some(run) if kind.is_empty() =>
+        if (run.conclusion : String?) == Some("success") &&
+          (run.state : String) == "completed" {
+          let finished : Int64? = run.finished_at_ms
+          if finished is Some(time) && time >= deadline_ms {
+            Blocked(
+              code="checks_failed",
+              message="Merge group required checks timed out.",
+            )
+          } else {
+            Ready
+          }
+        } else {
+          incomplete_required_check(
+            run.state,
+            "Required merge group check did not pass: " + path,
           )
         }
-        Some(run) if kind.is_empty() =>
-          if (run.conclusion : String?) == Some("success") &&
-            (run.state : String) == "completed" {
-            let finished : Int64? = run.finished_at_ms
-            if finished is Some(time) && time >= deadline_ms {
-              Blocked(
-                code="checks_failed",
-                message="Merge group required checks timed out.",
-              )
-            } else {
-              Ready
-            }
-          } else {
-            incomplete_required_check(
-              run.state,
-              "Required merge group check did not pass: " + path,
-            )
-          }
-        Some(_) =>
-          named_result_readiness(
-            client,
-            mr.repository_id,
-            run,
-            kind,
-            name,
-            path + " :: " + kind + " :: " + name,
-            deadline_ms~,
-          )
-      }
-      match result {
-        Blocked(..) => return result
-        Waiting(..) if waiting is Ready => waiting = result
-        _ => ()
-      }
+      Some(_) =>
+        named_result_readiness(
+          pool,
+          mr.repository_id,
+          run,
+          kind,
+          name,
+          path + " :: " + kind + " :: " + name,
+          deadline_ms~,
+        )
     }
-    if expired && waiting is Waiting(..) {
-      Blocked(
-        code="checks_failed",
-        message="Merge group required checks timed out.",
-      )
-    } else {
-      waiting
+    match result {
+      Blocked(..) => return result
+      Waiting(..) if waiting is Ready => waiting = result
+      _ => ()
     }
-  })
+  }
+  if expired && waiting is Waiting(..) {
+    Blocked(
+      code="checks_failed",
+      message="Merge group required checks timed out.",
+    )
+  } else {
+    waiting
+  }
 }
 
 ///|
@@ -250,10 +237,8 @@ async fn validate_queue_entry(
       message="The queued source branch changed. Review it and enqueue it again.",
     )
   }
-  let execution_approved = pool.with_client(client => {
-    client.with_read_snapshot(reader => {
-      queue_execution_approved(reader, scope.team_id, mr, revision.source_sha)
-    })
+  let execution_approved = pool.with_read_snapshot(reader => {
+    queue_execution_approved(reader, scope.team_id, mr, revision.source_sha)
   })
   guard execution_approved else {
     raise @domain.Forbidden(
@@ -286,24 +271,22 @@ async fn finish_queue_batch(
   completed : Array[(MergeRequest, @domain.UserId, String)],
   base : String,
 ) -> Unit {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      for index, item in completed {
-        let (mr, actor, sha) = item
-        finish_merge_in_transaction(
-          tx,
-          mr,
-          actor,
-          sha,
-          from_queue=true,
-          batch_base=if index + 1 == completed.length() {
-            Some(base)
-          } else {
-            None
-          },
-        )
-      }
-    })
+  pool.with_transaction(tx => {
+    for index, item in completed {
+      let (mr, actor, sha) = item
+      finish_merge_in_transaction(
+        tx,
+        mr,
+        actor,
+        sha,
+        from_queue=true,
+        batch_base=if index + 1 == completed.length() {
+          Some(base)
+        } else {
+          None
+        },
+      )
+    }
   })
 }
 
@@ -314,9 +297,7 @@ async fn recover_queue_batch(
   dir : String,
   branch : String,
 ) -> Bool {
-  let recovery = pool.with_client(client => {
-    @store.recovery_entries(client, scope.id, branch)
-  })
+  let recovery = @store.recovery_entries(pool, scope.id, branch)
   guard !recovery.is_empty() else { return false }
   let completed : Array[(MergeRequest, @domain.UserId, String)] = []
   let base : String = recovery[0].batch_base_sha
@@ -345,14 +326,12 @@ async fn recover_queue_batch(
   if completed.is_empty() {
     // Git did not commit the ref transaction. Clear the intent before a new
     // batch is selected so an interrupted attempt cannot affect its ordering.
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        for row in recovery {
-          let id : Int64 = row.id
-          ignore(@store.reset_batch(tx, id))
-          ignore(@store.reset_job(tx, id))
-        }
-      })
+    pool.with_transaction(tx => {
+      for row in recovery {
+        let id : Int64 = row.id
+        ignore(@store.reset_batch(tx, id))
+        ignore(@store.reset_job(tx, id))
+      }
     })
     return false
   }
@@ -391,22 +370,20 @@ async fn publish_queue_batch(
   commands.write_string(
     "update refs/heads/\{target} \{tip} \{base}\nprepare\ncommit\n",
   )
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      for position, item in batch {
-        ignore(
-          @store.start_batch(
-            tx,
-            base,
-            item.group,
-            position.to_int64(),
-            position + 1 == batch.length(),
-            item.entry,
-          ),
-        )
-        ignore(@store.start_job(tx, item.sha, item.mr.id))
-      }
-    })
+  pool.with_transaction(tx => {
+    for position, item in batch {
+      ignore(
+        @store.start_batch(
+          tx,
+          base,
+          item.group,
+          position.to_int64(),
+          position + 1 == batch.length(),
+          item.entry,
+        ),
+      )
+      ignore(@store.start_job(tx, item.sha, item.mr.id))
+    }
   })
   ignore(
     @gitops.merge_git(
@@ -436,9 +413,7 @@ async fn process_merge_queue(
   let limit = policy
     .map(policy => policy.build_concurrency.0 + policy.maximum_batch.0)
     .unwrap_or(1L)
-  let entries = pool.with_client(client => {
-    @store.batch_entries(client, scope.id, branch, limit)
-  })
+  let entries = @store.batch_entries(pool, scope.id, branch, limit)
   let requests = [
     for row in entries => require_merge_request(pool, scope, row.number)
   ]
@@ -482,7 +457,7 @@ async fn process_merge_queue(
         entry.version,
         heads.get(mr.source),
       )
-      let group = pool.with_client(client => @store.queue_group(client, id))
+      let group = @store.queue_group(pool, id)
       if group is Some(group) && (group.parent_sha : String) == parent {
         let sha : String = group.head_sha
         let group_id : Int64 = group.id
@@ -528,10 +503,8 @@ async fn process_merge_queue(
           break
         }
         if group is Some(_) {
-          pool.with_client(client => {
-            client.with_transaction(tx => {
-              invalidate_queue_groups(tx, scope.id, branch, from_entry=id)
-            })
+          pool.with_transaction(tx => {
+            invalidate_queue_groups(tx, scope.id, branch, from_entry=id)
           })
         }
         prepare_queue_group(
@@ -568,13 +541,11 @@ async fn process_merge_queue(
   }
   guard policy is Some(policy) else { return }
   if passing > 0 {
-    let wait_done : Bool = pool.with_client(client => {
-      @store.wait_done(
-        client,
-        batch[0].group,
-        policy.batch_wait_minutes.0 * 60L,
-      )
-    })
+    let wait_done : Bool = @store.wait_done(
+      pool,
+      batch[0].group,
+      policy.batch_wait_minutes.0 * 60L,
+    )
     if passing.to_int64() >= policy.minimum_batch.0 || wait_done {
       publish_queue_batch(pool, dir, branch, base, batch[:passing].to_owned())
     }
@@ -590,7 +561,7 @@ pub async fn run_next_merge_queue(
   root : String,
 ) -> Bool {
   let cleaned = clean_merge_queue_ref(pool, root)
-  let row = pool.with_client(client => @store.next_queue(client))
+  let row = @store.next_queue(pool)
   guard row is Some(row) else { return cleaned }
   let scope : @repository.RepositoryScope = {
     id: row.repository_id,
@@ -600,9 +571,7 @@ pub async fn run_next_merge_queue(
   let branch : String = row.target_branch
   // Advance the cursor before touching Git so a busy or broken repository
   // leaves room for the other branches on this worker.
-  pool.with_client(client => {
-    ignore(@store.defer_queue(client, scope.id, branch))
-  })
+  ignore(@store.defer_queue(pool, scope.id, branch))
   guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
     return true
   }
@@ -627,12 +596,12 @@ async fn clean_merge_queue_ref(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let row = pool.with_client(client => @store.cleanup_group(client))
+  let row = @store.cleanup_group(pool)
   guard row is Some(row) else { return false }
   let id : Int64 = row.id
   let repository : @domain.RepositoryId = row.repository_id
   let repo : @domain.RepoId = { owner: row.owner, name: row.name, }
-  pool.with_client(client => ignore(@store.delay_cleanup(client, id)))
+  ignore(@store.delay_cleanup(pool, id))
   guard @repository.try_repository_reader_lock(root, repository) is Some(reader) else {
     return true
   }
@@ -661,6 +630,6 @@ async fn clean_merge_queue_ref(
   let pin = "refs/moonhub/merge-queue/" +
     head.strip_prefix("refs/heads/").unwrap().to_owned()
   ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", "-d", pin, sha]))
-  pool.with_client(client => ignore(@store.complete_cleanup(client, id)))
+  ignore(@store.complete_cleanup(pool, id))
   true
 }

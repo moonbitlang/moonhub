@@ -1,27 +1,25 @@
 ///|
 async fn latest_reset_code(pool : @database.Database) -> String {
-  pool.with_client(client => {
-    let row = @db_test.latest_reset_body(client)
-    let body : String = row.body
-    let start = body.find("Reset code: ").unwrap() + "Reset code: ".length()
-    body[start:start + 32].to_owned()
-  })
+  let row = @db_test.latest_reset_body(pool)
+  let body : String = row.body
+  let start = body.find("Reset code: ").unwrap() + "Reset code: ".length()
+  body[start:start + 32].to_owned()
 }
 
 ///|
 async test "password reset consumes all codes sessions and tokens but preserves unrelated users" {
   @db_test.with_ssh_test_db(pool => {
     let original = hash_password("OriginalPassword123")
-    let (alice_session, another_session, bob_session) = pool.with_client(client => {
-      let _ = @db_test.set_alice_credentials(client, original)
-      client.with_transaction(tx => {
+    let (alice_session, another_session, bob_session) = {
+      let _ = @db_test.set_alice_credentials(pool, original)
+      pool.with_transaction(tx => {
         (
           create_session_token(tx, @domain.UserId::new(1L)),
           create_session_token(tx, @domain.UserId::new(1L)),
           create_session_token(tx, @domain.UserId::new(2L)),
         )
       })
-    })
+    }
     let alice = active_user_by_name(pool, "alice")
     let bob = active_user_by_name(pool, "bob")
     let alice_token = create_access_token(pool, alice, "Recovery", "merge", 30)
@@ -35,12 +33,12 @@ async test "password reset consumes all codes sessions and tokens but preserves 
     )
     request_password_reset(pool, "  ALICE@EXAMPLE.COM  ")
     let first_code = latest_reset_code(pool)
-    pool.with_client(client => {
-      let row = @db_test.password_reset_state(client)
+    {
+      let row = @db_test.password_reset_state(pool)
       assert_eq((row.token_hash : String), hash_token(first_code))
       assert_true((row.used_at : String?) is None)
-      let _ = @db_test.age_reset(client)
-    })
+      let _ = @db_test.age_reset(pool)
+    }
     request_password_reset(pool, "alice@example.com")
     let other_code = latest_reset_code(pool)
     assert_true(first_code != other_code)
@@ -82,26 +80,24 @@ async test "password reset consumes all codes sessions and tokens but preserves 
       lookup_session_user(pool, login.token).unwrap().id,
       @domain.UserId::new(1L),
     )
-    pool.with_client(client => {
-      assert_true(@db_test.unused_reset_count(client) == 0)
-      for row in @db_test.reset_messages(client) {
-        let body : String = row.body
-        assert_true(!body.contains(first_code) && !body.contains(other_code))
-        assert_eq((row.status : String), "failed")
-      }
-      let notification = @db_test.password_change_recipient(client)
-      assert_eq((notification.to_email : String), "alice@example.com")
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+    assert_true(@db_test.unused_reset_count(pool) == 0)
+    for row in @db_test.reset_messages(pool) {
+      let body : String = row.body
+      assert_true(!body.contains(first_code) && !body.contains(other_code))
+      assert_eq((row.status : String), "failed")
+    }
+    let notification = @db_test.password_change_recipient(pool)
+    assert_eq((notification.to_email : String), "alice@example.com")
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
 ///|
 async test "reset codes reject wrong emails expired disabled changed-email and deleted accounts" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => {
-      let _ = @db_test.set_alice_email(client)
-    })
+    {
+      let _ = @db_test.set_alice_email(pool)
+    }
     request_password_reset(pool, "alice@example.com")
     let code = latest_reset_code(pool)
     assert_true(
@@ -122,17 +118,17 @@ async test "reset codes reject wrong emails expired disabled changed-email and d
       mutation in [
         "expire_password_reset", "disable_alice", "change_alice_email",
       ] {
-      pool.with_client(client => @db_test.invalidate_reset(client, mutation))
+      @db_test.invalidate_reset(pool, mutation)
       assert_true(
         !reset_password(pool, "alice@example.com", code, "NewPassword123"),
       )
-      pool.with_client(client => @db_test.restore_reset(client))
+      @db_test.restore_reset(pool)
     }
-    pool.with_client(client => {
-      let row = @db_test.alice_password_hash(client)
+    {
+      let row = @db_test.alice_password_hash(pool)
       assert_eq((row.password_hash : String), "test")
-      let _ = @db_test.delete_alice(client)
-    })
+      let _ = @db_test.delete_alice(pool)
+    }
     assert_true(
       !reset_password(pool, "alice@example.com", code, "NewPassword123"),
     )
@@ -142,7 +138,7 @@ async test "reset codes reject wrong emails expired disabled changed-email and d
 ///|
 async test "password recovery ignores unknown disabled and unaccepted accounts and limits email" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => @db_test.seed_reset_accounts(client))
+    @db_test.seed_reset_accounts(pool)
     for
       email in [
         "unknown@example.com", "bob@example.com", "pending@example.com", "bad-email",
@@ -150,45 +146,43 @@ async test "password recovery ignores unknown disabled and unaccepted accounts a
       ] {
       request_password_reset(pool, email)
     }
-    pool.with_client(client => {
-      assert_true(@db_test.reset_count(client) == 0)
-      assert_true(@db_test.outbox_count(client) == 0)
-    })
+    {
+      assert_true(@db_test.reset_count(pool) == 0)
+      assert_true(@db_test.outbox_count(pool) == 0)
+    }
     for i = 0; i < 5; i = i + 1 {
       request_password_reset(pool, "alice@example.com")
       request_password_reset(pool, "ALICE@EXAMPLE.COM")
-      pool.with_client(client => {
-        assert_eq(@db_test.reset_count(client), i + 1)
-        let _ = @db_test.age_reset(client)
-      })
+      assert_eq(@db_test.reset_count(pool), i + 1)
+      let _ = @db_test.age_reset(pool)
     }
     request_password_reset(pool, "alice@example.com")
-    pool.with_client(client => {
-      assert_eq(@db_test.outbox_count(client), 5)
-      let _ = @db_test.age_reset_past_limit(client)
-    })
+    {
+      assert_eq(@db_test.outbox_count(pool), 5)
+      let _ = @db_test.age_reset_past_limit(pool)
+    }
     request_password_reset(pool, "alice@example.com")
-    pool.with_client(client => assert_eq(@db_test.outbox_count(client), 6))
+    assert_eq(@db_test.outbox_count(pool), 6)
   })
 }
 
 ///|
 async test "password reset and outbox insertion failures roll back atomically" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => @db_test.reject_reset_mail(client))
+    @db_test.reject_reset_mail(pool)
     try request_password_reset(pool, "alice@example.com") catch {
       err =>
         assert_eq(@db_test.server_error_details(err).sqlstate, Some("23514"))
     } noraise {
       _ => fail("expected mail failure")
     }
-    let session = pool.with_client(client => {
-      assert_true(@db_test.reset_count(client) == 0)
-      @db_test.allow_reset_mail(client)
-      client.with_transaction(tx => {
+    let session = {
+      assert_true(@db_test.reset_count(pool) == 0)
+      @db_test.allow_reset_mail(pool)
+      pool.with_transaction(tx => {
         create_session_token(tx, @domain.UserId::new(1L))
       })
-    })
+    }
     let access_token = create_access_token(
       pool,
       active_user_by_name(pool, "alice"),
@@ -198,7 +192,7 @@ async test "password reset and outbox insertion failures roll back atomically" {
     )
     request_password_reset(pool, "alice@example.com")
     let code = latest_reset_code(pool)
-    pool.with_client(client => @db_test.reject_reset_revocation(client))
+    @db_test.reject_reset_revocation(pool)
     try
       reset_password(pool, "alice@example.com", code, "NewPassword123")
     catch {
@@ -207,14 +201,14 @@ async test "password reset and outbox insertion failures roll back atomically" {
     } noraise {
       _ => fail("expected reset failure")
     }
-    pool.with_client(client => {
+    {
       assert_eq(
-        (@db_test.alice_password_hash(client).password_hash : String),
+        (@db_test.alice_password_hash(pool).password_hash : String),
         "test",
       )
-      assert_true((@db_test.reset_used_at(client) : String?) is None)
-      @db_test.allow_reset_revocation(client)
-    })
+      assert_true((@db_test.reset_used_at(pool) : String?) is None)
+      @db_test.allow_reset_revocation(pool)
+    }
     assert_true(lookup_session_user(pool, session) is Some(_))
     assert_eq(
       authenticate_access_token(pool, access_token, "read").id,

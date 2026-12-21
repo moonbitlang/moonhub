@@ -42,12 +42,9 @@ async function openDeploymentPostgres(configPath, readOnly) {
       }
     },
     prepare(sql) {
-      // Deployment queries use positional placeholders and contain no literal ?.
-      let index = 0;
-      const text = sql.replaceAll('?', () => '$' + ++index);
       let bigInts = false;
       const execute = async values => {
-        const result = await client.query(text, values);
+        const result = await client.query(sql, values);
         for (const field of result.fields) {
           if (field.dataTypeID !== 20) continue;
           for (const row of result.rows) {

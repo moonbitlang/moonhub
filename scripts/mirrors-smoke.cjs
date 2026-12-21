@@ -70,7 +70,7 @@ async function until(check, message) {
   assert.ok(!newForm.includes('name="active" value="1" checked'));
   await form(route, { csrf_token: csrf(newForm), url: 'git@github.com:moonhub-preview/demo.git' });
   const mirror = () => sql('SELECT * FROM repository_mirror')[0];
-  const keyPair = () => sql('SELECT private_key,public_key FROM mirror_ssh_key WHERE mirror_id=?', mirror().id)[0];
+  const keyPair = () => sql('SELECT private_key,public_key FROM mirror_ssh_key WHERE mirror_id=$1', mirror().id)[0];
   const edit = route + '/' + mirror().id;
   assert.equal(mirror().status, 'disabled');
   assert.ok((await html(edit)).includes(keyPair().public_key));
@@ -82,7 +82,7 @@ async function until(check, message) {
   assert.ok(confirmation.includes('SHA256:')); assert.equal(mirror().host_keys, '');
   const challenge = confirmation.match(/name="challenge" value="([^"]+)"/)[1];
   await form(edit + '/confirm-host', { csrf_token: csrf(confirmation), version: String(mirror().version), challenge });
-  assert.equal(mirror().host_keys, hostKeys); assert.equal(mirror().active, 0);
+  assert.equal(mirror().host_keys, hostKeys); assert.equal(mirror().active, false);
   await form(edit, { csrf_token: csrf(await html(edit)), version: String(mirror().version), url: mirror().url, active: '1' });
   await until(() => mirror().status === 'succeeded', 'initial sync failed');
   assert.equal(git(remote, ['rev-parse', 'refs/heads/main']), initial);

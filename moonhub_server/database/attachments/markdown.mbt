@@ -11,19 +11,19 @@ fn reference_owner(target : ReferenceTarget) -> (String, Int64, String) {
   match target {
     MergeRequest(id) =>
       (
-        "merge_request_id", id, "SELECT id FROM merge_request WHERE id = ? AND repository_id = ?",
+        "merge_request_id", id, "SELECT id FROM merge_request WHERE id = $1 AND repository_id = $2",
       )
     Issue(id) =>
       (
-        "issue_id", id, "SELECT id FROM issue WHERE id = ? AND repository_id = ?",
+        "issue_id", id, "SELECT id FROM issue WHERE id = $1 AND repository_id = $2",
       )
     MergeComment(id) =>
       (
-        "merge_activity_id", id, "SELECT a.id FROM merge_activity a JOIN merge_request m ON m.id = a.merge_request_id WHERE a.id = ? AND m.repository_id = ?",
+        "merge_activity_id", id, "SELECT a.id FROM merge_activity a JOIN merge_request m ON m.id = a.merge_request_id WHERE a.id = $1 AND m.repository_id = $2",
       )
     IssueComment(id) =>
       (
-        "issue_activity_id", id, "SELECT a.id FROM issue_activity a JOIN issue i ON i.id = a.issue_id WHERE a.id = ? AND i.repository_id = ?",
+        "issue_activity_id", id, "SELECT a.id FROM issue_activity a JOIN issue i ON i.id = a.issue_id WHERE a.id = $1 AND i.repository_id = $2",
       )
   }
 }
@@ -35,12 +35,12 @@ pub async fn reference_repository(
   target : ReferenceTarget,
 ) -> @domain.RepoId? {
   let (_, owner_id, owner_scope) = reference_owner(target)
-  guard tx.query_opt(owner_scope, params=[owner_id, repository_id]) is Some(_) else {
+  guard tx.query_opt(owner_scope, params=[owner_id, repository_id.0]) is Some(_) else {
     return None
   }
   let repo_row = tx.query_one(
-    "SELECT t.name_key AS owner, r.name AS name FROM repository r JOIN team t ON t.id = r.team_id WHERE r.id = ?",
-    params=[repository_id],
+    "SELECT t.name_key AS owner, r.name AS name FROM repository r JOIN team t ON t.id = r.team_id WHERE r.id = $1",
+    params=[repository_id.0],
   )
   let repo : @domain.RepoId = {
     owner: repo_row.get_name("owner"),
@@ -57,8 +57,8 @@ pub async fn available_media_type(
   uploader_id : @domain.UserId,
 ) -> String? {
   guard tx.query_opt(
-      "SELECT media_type FROM attachment a WHERE a.id = ? AND a.repository_id = ? AND a.ready = 1 AND (a.uploader_id = ? OR EXISTS (SELECT 1 FROM attachment_reference ar WHERE ar.attachment_id = a.id))",
-      params=[id, repository_id, uploader_id],
+      "SELECT media_type FROM attachment a WHERE a.id = $1 AND a.repository_id = $2 AND a.ready = 1 AND (a.uploader_id = $3 OR EXISTS (SELECT 1 FROM attachment_reference ar WHERE ar.attachment_id = a.id))",
+      params=[id, repository_id.0, uploader_id.0],
     )
     is Some(row) else {
     return None
@@ -74,19 +74,21 @@ pub async fn replace_references(
 ) -> Unit {
   let (column, owner_id, _) = reference_owner(target)
   ignore(
-    tx.execute("DELETE FROM attachment_reference WHERE \{column} = ?", params=[
+    tx.execute("DELETE FROM attachment_reference WHERE \{column} = $1", params=[
       owner_id,
     ]),
   )
   for id in ids {
     ignore(
       tx.execute(
-        "INSERT INTO attachment_reference(attachment_id, \{column}) VALUES (?, ?)",
+        "INSERT INTO attachment_reference(attachment_id, \{column}) VALUES ($1, $2)",
         params=[id, owner_id],
       ),
     )
     ignore(
-      tx.execute("UPDATE attachment SET claimed = 1 WHERE id = ?", params=[id]),
+      tx.execute("UPDATE attachment SET claimed = TRUE WHERE id = $1", params=[
+        id,
+      ]),
     )
   }
 }

@@ -8,7 +8,7 @@ pub struct DeployBinding {
 
 ///|
 pub async fn deploy_key_binding(
-  client : @database.DbClient,
+  client : @database.Database,
   key_id : Int64,
 ) -> DeployBinding? {
   let row = client.query_opt(
@@ -16,13 +16,13 @@ pub async fn deploy_key_binding(
       #|SELECT r.id, r.team_id, t.name_key AS owner, r.name, k.write_access
       #|FROM repository_deploy_key k JOIN repository r ON r.id = k.repository_id
       #|JOIN team t ON t.id = r.team_id
-      #|WHERE k.id = ? AND k.revoked_at IS NULL AND r.ready = 1
+      #|WHERE k.id = $1 AND k.revoked_at IS NULL AND r.ready = TRUE
     ),
     params=[key_id],
   )
   guard row is Some(row) else { return None }
   Some({
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),
     repo: { owner: row.get_name("owner"), name: row.get_name("name"), },
     write_access: row.get_name("write_access"),

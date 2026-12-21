@@ -15,20 +15,22 @@ pub async fn workflow_run_jobs(
   per_page : Int32,
 ) -> (Int64, Array[WorkflowRunJob])? {
   let run = tx.query_opt(
-    "SELECT id,definition_json FROM pipeline_current_run WHERE repository_id=? AND COALESCE(public_run_id,id)=? ORDER BY run_attempt DESC LIMIT 1",
-    params=[repository_id, public_run_id],
+    "SELECT id,definition_json FROM pipeline_current_run WHERE repository_id=$1 AND COALESCE(public_run_id,id)=$2 ORDER BY run_attempt DESC LIMIT 1",
+    params=[repository_id.0, public_run_id.0],
   )
   guard run is Some(run) else { return None }
-  let id : @ids.RunId = run.get_name("id")
+  let id : @ids.RunId = @ids.Id::new(run.get_name("id"))
   let count : Int64 = tx
-    .query_one("SELECT count(*) n FROM pipeline_job WHERE run_id=?", params=[id])
+    .query_one("SELECT count(*) n FROM pipeline_job WHERE run_id=$1", params=[
+      id.0,
+    ])
     .get_name("n")
   let list_jobs =
     #| SELECT j.id,j.job_key,j.status,COALESCE(j.actual_conclusion,j.conclusion) AS conclusion,d.definition_json
     #| FROM pipeline_job j LEFT JOIN pipeline_job_definition d ON d.job_id=j.id
-    #| WHERE j.run_id=? ORDER BY j.ordinal LIMIT ? OFFSET ?
+    #| WHERE j.run_id=$1 ORDER BY j.ordinal LIMIT $2 OFFSET $3
   let rows = tx.query_all(list_jobs, params=[
-    id,
+    id.0,
     per_page.to_int64(),
     ((page - 1) * per_page).to_int64(),
   ])
@@ -50,7 +52,7 @@ pub async fn workflow_run_jobs(
           row.get_name("definition_json"),
         )
         {
-          id: row.get_name("id"),
+          id: @ids.Id::new(row.get_name("id")),
           name: if definition.name.is_empty() {
             key
           } else {

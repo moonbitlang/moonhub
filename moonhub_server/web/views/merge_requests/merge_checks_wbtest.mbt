@@ -129,7 +129,7 @@ async test "MR workflow settings and execution approval require current authoriz
         preserve_files=true,
       ),
     )
-    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+    ignore(@db_test.add_bob_to_alice(pool))
     let scope = @repository.repository_scope(pool, owner, repo)
     let settings = "/alice/demo/settings/branches"
     let (_, page) = @web_testkit.http_get_path_with_cookie(
@@ -298,15 +298,14 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_false(cancelled.contains(rerun_label))
     assert_false(cancelled.contains(saved_label))
     assert_false(cancelled.contains("action=\"\{rerun_path}\""))
-
-    pool.with_client(client => {
-      ignore(@db_test.succeed_first_run(client))
+    {
+      ignore(@db_test.succeed_first_run(pool))
       ignore(
         @db_test.seed_job_environment(
-          client, "{\"name\":\"old\",\"image\":\"old\",\"selector\":\"ubuntu-24.04\",\"architecture\":\"x64\",\"labels\":[]}",
+          pool, "{\"name\":\"old\",\"image\":\"old\",\"selector\":\"ubuntu-24.04\",\"architecture\":\"x64\",\"labels\":[]}",
         ),
       )
-    })
+    }
     let (_, missing_image) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, alice,
     )
@@ -340,24 +339,22 @@ async test "MR workflow settings and execution approval require current authoriz
       ["self-hosted", "linux"],
       [repo],
     )
-    pool.with_client(client => {
-      for (name, default_image) in [("old", 0L), ("new", 1L)] {
-        let environment : Json = {
-          "image": name,
-          "selector": "ubuntu-24.04",
-          "architecture": "x64",
-        }
-        ignore(
-          @db_test.seed_provider_environment(
-            client,
-            provider.id,
-            name,
-            environment.stringify(),
-            default_image,
-          ),
-        )
+    for (name, default_image) in [("old", false), ("new", true)] {
+      let environment : Json = {
+        "image": name,
+        "selector": "ubuntu-24.04",
+        "architecture": "x64",
       }
-    })
+      ignore(
+        @db_test.seed_provider_environment(
+          pool,
+          provider.id,
+          name,
+          environment.stringify(),
+          default_image,
+        ),
+      )
+    }
     let (_, with_options) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, alice,
     )
@@ -535,7 +532,7 @@ async test "Conversation retains preparation failures without runs and checks ac
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, actor, repo)
     let dir = repo.git_dir(root)
-    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+    ignore(@db_test.add_bob_to_alice(pool))
     @collaboration.save_branch_rule(
       pool,
       scope,

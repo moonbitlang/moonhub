@@ -24,26 +24,29 @@ try {
   assert.equal(db.prepare("SELECT to_regclass('moonhub_schema') AS table_name").get().table_name, null);
   db.exec(site);
   assert.notEqual(probe(config).status, 0, 'missing version passed upgrade preflight');
-  db.exec('INSERT INTO moonhub_schema VALUES (76)');
+  db.exec('INSERT INTO moonhub_schema VALUES (79)');
+  assert.notEqual(probe(config).status, 0, 'pre-80 schema passed upgrade preflight');
+  db.exec('UPDATE moonhub_schema SET version=80');
   const baseline = probe(config);
   assert.equal(baseline.status, 0, baseline.stderr);
-  assert.match(baseline.stdout, /^[a-f0-9]{64}\n$/);
+  assert.match(baseline.stdout, /^80:[a-f0-9]{64}\n$/);
   assert.equal(probe(config).stdout, baseline.stdout);
-  other.exec(site + 'INSERT INTO moonhub_schema VALUES (76)');
+  other.exec(site + 'INSERT INTO moonhub_schema VALUES (80)');
   const different = probe(otherConfig);
   assert.equal(different.status, 0, different.stderr);
   assert.notEqual(different.stdout, baseline.stdout, 'different schema matched');
   other.close();
-  for (const sql of ['UPDATE "user" SET id=11', 'UPDATE repository SET id=21', 'UPDATE moonhub_schema SET version=77', 'UPDATE moonhub_schema SET version=78', 'UPDATE moonhub_schema SET version=79', 'UPDATE moonhub_schema SET version=80']) {
+  for (const sql of ['UPDATE "user" SET id=11', 'UPDATE repository SET id=21', 'UPDATE moonhub_schema SET version=81']) {
     db.exec(sql);
     const changed = probe(config);
     assert.equal(changed.status, 0, changed.stderr);
     assert.notEqual(changed.stdout, baseline.stdout, sql);
-    db.exec('UPDATE "user" SET id=10; UPDATE repository SET id=20; UPDATE moonhub_schema SET version=76');
+    if (sql.includes('version=81')) assert.match(changed.stdout, /^81:[a-f0-9]{64}\n$/);
+    db.exec('UPDATE "user" SET id=10; UPDATE repository SET id=20; UPDATE moonhub_schema SET version=80');
   }
   db.exec('INSERT INTO moonhub_schema VALUES (77)');
   assert.notEqual(probe(config).status, 0, 'ambiguous version passed upgrade preflight');
-  db.exec('DELETE FROM moonhub_schema WHERE version=76; UPDATE moonhub_schema SET version=81');
+  db.exec('DELETE FROM moonhub_schema WHERE version=80; UPDATE moonhub_schema SET version=82');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.exec(`CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);
@@ -70,7 +73,7 @@ try {
   assert.deepEqual(JSON.parse(journal),{id:'1',name:'asg',paused:0});
   assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,1);
   for (const state of ['starting','ready','drained','failed']) {
-    db.prepare('UPDATE pipeline_worker SET state=?').run(state);
+    db.prepare('UPDATE pipeline_worker SET state=$1').run(state);
     const ready=check('asg',true);assert.equal(ready.status,0,ready.stderr);
   }
   db.exec("UPDATE pipeline_worker SET state='busy'");
@@ -85,7 +88,7 @@ try {
   assert.deepEqual(allJournal.providers,[{id:'1',name:'asg',paused:1},{id:'2',name:'dind',paused:0}]);
   assert.equal(check('asg',true).status,0,'paused idle Docker worker blocked the Web switch');
   for (const state of ['busy','starting']) {
-    db.prepare('UPDATE pipeline_worker SET state=? WHERE provider_id=2').run(state);
+    db.prepare('UPDATE pipeline_worker SET state=$1 WHERE provider_id=2').run(state);
     assert.notEqual(check('asg',true).status,0,'unsafe Docker worker bypassed readiness');
   }
   db.exec("UPDATE pipeline_worker SET state='ready'; UPDATE pipeline_provider SET config_revision=2 WHERE id=2");
@@ -116,6 +119,17 @@ try {
   pause=providerState('pause','missing');
   assert.equal(pause.status,0,pause.stderr);
   assert.equal(providerState('restore',pause.stdout.trim()).status,0);
+  // A journal recorded before migration must also restore boolean columns.
+  db.exec("UPDATE pipeline_provider SET name='asg',paused=0");
+  const beforeUpgrade = providerState('pause-all','asg');
+  assert.equal(beforeUpgrade.status, 0, beforeUpgrade.stderr);
+  db.exec(`ALTER TABLE pipeline_provider
+    ALTER COLUMN paused TYPE boolean USING (paused=1),
+    ALTER COLUMN revoked TYPE boolean USING (revoked=1)`);
+  assert.equal(check('asg',true).status, 0);
+  assert.equal(providerState('restore',beforeUpgrade.stdout).status, 0);
+  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,false);
+  assert.equal(providerState('restore',beforeUpgrade.stdout).status, 0);
   db.close();
   const unit = spawnSync('python3', ['-c', `
 import importlib.util
@@ -179,6 +193,10 @@ fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['web-upgrade'])+String.fr
 const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);
 require('node:assert/strict').equal(db.prepare('SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=0 AND paused=0').get().count,0);
 db.close();
+if(process.env.TEST_UNKNOWN==='1'){
+ fs.writeFileSync(process.env.MOONHUB_SWITCH_MARKER,'');
+ process.exit(9);
+}
 if(process.env.TEST_WEB_FAIL==='1')process.exit(9);
 `,{mode:0o755});
   fs.writeFileSync(path.join(fixture, '.gitignore'), `deploy/production.env
@@ -329,10 +347,10 @@ if(a.includes('moonhub-dind-controller.service')){
   if(process.env.TEST_DIND_NOT_READY!=='1'){
    const p=db.prepare("SELECT * FROM pipeline_provider WHERE name='dind'").get();
    const owner='controller-'+process.pid;
-   db.prepare("UPDATE pipeline_provider SET observed_revision=config_revision,applied_revision=config_revision,control_status='applied',controller_id=?,controller_until_ms=? WHERE id=?").run(owner,Date.now()+60000,p.id);
-   db.prepare("INSERT INTO pipeline_worker(state,provider_id,worker_key,applied_revision,draining,last_seen_ms) VALUES(?,?,?,?,0,?)").run('ready',p.id,'docker-'+owner,p.config_revision,Date.now());
-   const ids=db.prepare('SELECT id FROM pipeline_provider_environment WHERE provider_id=? AND current_environment_id IS NULL ORDER BY ordinal').all(p.id).map(row=>String(row.id));
-   db.prepare('UPDATE pipeline_worker SET prepared_environments_json=? WHERE worker_key=?').run(JSON.stringify(ids),'docker-'+owner);
+   db.prepare("UPDATE pipeline_provider SET observed_revision=config_revision,applied_revision=config_revision,control_status='applied',controller_id=$1,controller_until_ms=$2 WHERE id=$3").run(owner,Date.now()+60000,p.id);
+   db.prepare("INSERT INTO pipeline_worker(state,provider_id,worker_key,applied_revision,draining,last_seen_ms) VALUES($1,$2,$3,$4,0,$5)").run('ready',p.id,'docker-'+owner,p.config_revision,Date.now());
+   const ids=db.prepare('SELECT id FROM pipeline_provider_environment WHERE provider_id=$1 AND current_environment_id IS NULL ORDER BY ordinal').all(p.id).map(row=>String(row.id));
+   db.prepare('UPDATE pipeline_worker SET prepared_environments_json=$1 WHERE worker_key=$2').run(JSON.stringify(ids),'docker-'+owner);
   }
   db.close();
  }
@@ -605,12 +623,12 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   assert.notEqual(status().status,0,'status missed an obsolete saved provider image');
   // CI batches must run the same independent-DinD switch, including named
   // variants, fixed bindings, recovery, and acknowledgements from the new worker.
-  upgradeDb.prepare('UPDATE pipeline_provider SET config_json=?,paused=0 WHERE id=2').run(JSON.stringify(dindConfig));
+  upgradeDb.prepare('UPDATE pipeline_provider SET config_json=$1,paused=0 WHERE id=2').run(JSON.stringify(dindConfig));
   upgradeDb.exec("CREATE TABLE pipeline_provider_label(provider_id BIGINT,label TEXT); INSERT INTO pipeline_provider_label VALUES(2,'linux')");
   const named=['debian-12','ubuntu-22.04','ubuntu-24.04','ubuntu-24.04'].map((selector,index)=>({
     id:String(101+index),name:index===3?'fixed':selector,selector,architecture:'x64',labels:[],image:'registry.example/runner@sha256:'+String(index+5).repeat(64),
   }));
-  for(const [index,value] of named.entries())upgradeDb.prepare('INSERT INTO pipeline_provider_environment(id,provider_id,name,environment_json,labels_json,is_default,ordinal) VALUES(?,2,?,?,?,?,?)')
+  for(const [index,value] of named.entries())upgradeDb.prepare('INSERT INTO pipeline_provider_environment(id,provider_id,name,environment_json,labels_json,is_default,ordinal) VALUES($1,2,$2,$3,$4,$5,$6)')
     .run(Number(value.id),value.name,JSON.stringify(value),'[]',Number(index===0),index);
   const policy=path.join(dindDirectory,'policy.json');
   fs.writeFileSync(policy,JSON.stringify({format:1,provider:{id:'2',name:'dind'},environments:named.slice(0,3).map(({name,selector,architecture})=>({name,selector,architecture}))}),{mode:0o600});
@@ -679,6 +697,14 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(paused(),1,'successful Web cutover resumed ASG claims ahead of runner rollout');
   assert.equal(dindPaused(),0,'runner handoff blocked DinD canary claims');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=0');
+  upgraded=runUpgrade({...handoffEnv,TEST_UNKNOWN:'1'},['123-2']);
+  assert.notEqual(upgraded.status,0);
+  assert.match(upgraded.stderr,/Web switch incomplete/);
+  assert.equal(paused(),1);
+  assert.equal(dindPaused(),1);
+  assert.ok(!upgraded.calls.some(a=>a[0]==='systemctl' && a[1]==='start'));
+  assert.ok(fs.existsSync(path.join(asgReleases,'pending.json')));
   upgradeDb.close();
   console.log('Production deployment: atomic pause/restore, idle-worker switch, strict controller drain, failure recovery, safe unit and builds passed.');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

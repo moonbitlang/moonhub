@@ -12,15 +12,18 @@ pub struct Discussion {
 }
 
 ///|
-fn decode_discussion(row : @database.DbRow) -> Discussion raise {
+fn decode_discussion(row : @pgclient.Row) -> Discussion raise {
   {
     id: row.get_name("id"),
     version: row.get_name("version"),
     resolved: row.get_name("resolved"),
-    state_version: row.get_name("state_version"),
+    state_version: @ids.Version::new(row.get_name("state_version")),
     state_actor: row.get_name("state_actor"),
     changed_at: row.get_name("changed_at"),
-    author_id: row.get_name("author_id"),
+    author_id: match (row.get_name("author_id") : Int64?) {
+      Some(n) => Some(@ids.Id::new(n))
+      None => None
+    },
     reply_count: row.get_name("reply_count"),
     anchor: (row.get_name("anchor") : String?).map(text => {
       @json.from_json(@json.parse(text))
@@ -30,35 +33,35 @@ fn decode_discussion(row : @database.DbRow) -> Discussion raise {
 
 ///|
 pub async fn one_discussion(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
   id : Int64,
 ) -> Array[Discussion] {
   client
-  .query_all("\{discussion_select} WHERE d.merge_request_id = ? AND d.id = ?", params=[
-    merge_id, id,
-  ])
+  .query_all(
+    "\{discussion_select} WHERE d.merge_request_id = $1 AND d.id = $2",
+    params=[merge_id, id],
+  )
   .map(decode_discussion)
 }
 
 ///|
 pub async fn selected_discussions(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
   values : Array[Int64],
 ) -> Array[Discussion] {
-  let list = values.map(id => id.to_string()).join(",")
   client
   .query_all(
-    "\{discussion_select} WHERE d.merge_request_id = ? AND d.id IN (\{list})",
-    params=[merge_id],
+    "\{discussion_select} WHERE d.merge_request_id = $1 AND d.id = ANY($2::bigint[])",
+    params=[merge_id, values],
   )
   .map(decode_discussion)
 }
 
 ///|
 pub async fn list_discussions(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
   filter : String,
   resolved : Bool,
@@ -70,7 +73,7 @@ pub async fn list_discussions(
 ) -> Array[Discussion] {
   client
   .query_all(
-    "\{discussion_select} WHERE d.merge_request_id = ? AND (? = 'all' OR d.resolved = ?) AND (CAST(? AS BIGINT) = 0 OR (d.version = ? AND json_extract(d.anchor, '$.base_sha') = ? AND json_extract(d.anchor, '$.head_sha') = ? AND json_extract(d.anchor, '$.commit_sha') = ?)) ORDER BY d.id DESC LIMIT 51 OFFSET ?",
+    "\{discussion_select} WHERE d.merge_request_id = $1 AND ($2 = 'all' OR d.resolved = $3) AND (CAST($4 AS BIGINT) = 0 OR (d.version = $5 AND (d.anchor::jsonb->>'base_sha') = $6 AND (d.anchor::jsonb->>'head_sha') = $7 AND (d.anchor::jsonb->>'commit_sha') = $8)) ORDER BY d.id DESC LIMIT 51 OFFSET $9",
     params=[
       merge_id, filter, resolved, anchor_version, anchor_version, base, head, commit,
       offset,
@@ -92,10 +95,13 @@ pub struct Activity {
 }
 
 ///|
-fn decode_activity(row : @database.DbRow) -> Activity raise {
+fn decode_activity(row : @pgclient.Row) -> Activity raise {
   {
     id: row.get_name("id"),
-    actor_id: row.get_name("actor_id"),
+    actor_id: match (row.get_name("actor_id") : Int64?) {
+      Some(n) => Some(@ids.Id::new(n))
+      None => None
+    },
     actor: row.get_name("actor"),
     kind: row.get_name("kind"),
     body: row.get_name("body"),
@@ -107,26 +113,26 @@ fn decode_activity(row : @database.DbRow) -> Activity raise {
 
 ///|
 pub async fn roots(
-  client : @database.DbClient,
+  client : @database.Database,
   values : Array[Int64],
 ) -> Array[Activity] {
-  let ids = values.map(id => id.to_string()).join(",")
   client
   .query_all(
-    "SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.id IN (\{ids})",
+    "SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.id = ANY($1::bigint[])",
+    params=[values],
   )
   .map(decode_activity)
 }
 
 ///|
 pub async fn replies(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
   offset : Int64,
 ) -> Array[Activity] {
   client
   .query_all(
-    "SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.discussion_id = ? AND a.id <> ? AND a.kind IN ('comment', 'comment_deleted') ORDER BY a.id LIMIT 50 OFFSET ?",
+    "SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.discussion_id = $1 AND a.id <> $2 AND a.kind IN ('comment', 'comment_deleted') ORDER BY a.id LIMIT 50 OFFSET $3",
     params=[id, id, offset],
   )
   .map(decode_activity)
@@ -134,26 +140,26 @@ pub async fn replies(
 
 ///|
 pub async fn recent_replies(
-  client : @database.DbClient,
+  client : @database.Database,
   values : Array[Int64],
 ) -> Array[Activity] {
-  let ids = values.map(id => id.to_string()).join(",")
   client
   .query_all(
-    "WITH ranked AS (SELECT a.*, ROW_NUMBER() OVER (PARTITION BY a.discussion_id ORDER BY a.id DESC) AS position FROM merge_activity a WHERE a.discussion_id IN (\{ids}) AND a.id <> a.discussion_id AND a.kind IN ('comment', 'comment_deleted')) SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM ranked a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.position <= 3 ORDER BY a.id",
+    "WITH ranked AS (SELECT a.*, ROW_NUMBER() OVER (PARTITION BY a.discussion_id ORDER BY a.id DESC) AS position FROM merge_activity a WHERE a.discussion_id = ANY($1::bigint[]) AND a.id <> a.discussion_id AND a.kind IN ('comment', 'comment_deleted')) SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM ranked a LEFT JOIN \"user\" u ON u.id = a.actor_id WHERE a.position <= 3 ORDER BY a.id",
+    params=[values],
   )
   .map(decode_activity)
 }
 
 ///|
 pub async fn count_comments(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
   whitespace : String,
 ) -> Int64 {
   client
   .query_one(
-    "SELECT COUNT(*) AS count FROM merge_activity WHERE merge_request_id = ? AND (kind = 'comment' OR (kind IN ('approved', 'changes_requested', 'withdrawn') AND trim(body, ?) <> ''))",
+    "SELECT COUNT(*) AS count FROM merge_activity WHERE merge_request_id = $1 AND (kind = 'comment' OR (kind IN ('approved', 'changes_requested', 'withdrawn') AND trim(body, $2) <> ''))",
     params=[merge_id, whitespace],
   )
   .get_name("count")
@@ -161,7 +167,7 @@ pub async fn count_comments(
 
 ///|
 pub async fn conversation(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
   cursor : Int64,
   target : Int64,
@@ -172,11 +178,11 @@ pub async fn conversation(
     #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
     #|FROM merge_activity a LEFT JOIN "user" u ON u.id = a.actor_id
     #|LEFT JOIN merge_discussion d ON d.id = a.id
-    #|WHERE a.merge_request_id = ? AND a.kind <> 'opened'
+    #|WHERE a.merge_request_id = $1 AND a.kind <> 'opened'
     #|AND (a.discussion_id IS NULL OR a.discussion_id = a.id)
-    #|AND (CAST(? AS BIGINT) = 0 OR a.id < ?)
-    #|AND (CAST(? AS BIGINT) = 0 OR a.id <= ?)
-    #|AND (? = 'all' OR d.resolved = ? OR a.id = ?)
+    #|AND (CAST($2 AS BIGINT) = 0 OR a.id < $3)
+    #|AND (CAST($4 AS BIGINT) = 0 OR a.id <= $5)
+    #|AND ($6 = 'all' OR d.resolved = $7 OR a.id = $8)
     #|ORDER BY a.id DESC LIMIT 51
   client
   .query_all(sql, params=[
@@ -187,12 +193,12 @@ pub async fn conversation(
 
 ///|
 pub async fn count_unresolved(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
 ) -> Int64 {
   client
   .query_one(
-    "SELECT COUNT(*) AS count FROM merge_discussion WHERE merge_request_id = ? AND resolved = 0",
+    "SELECT COUNT(*) AS count FROM merge_discussion WHERE merge_request_id = $1 AND resolved = FALSE",
     params=[merge_id],
   )
   .get_name("count")
@@ -204,7 +210,7 @@ pub struct DiscussionVersion {
 }
 
 ///|
-fn decode_discussionversion(row : @database.DbRow) -> DiscussionVersion raise {
+fn decode_discussionversion(row : @pgclient.Row) -> DiscussionVersion raise {
   { version: row.get_name("version"), }
 }
 
@@ -216,7 +222,7 @@ pub async fn discussion_version(
 ) -> DiscussionVersion? {
   tx
   .query_opt(
-    "SELECT version FROM merge_discussion WHERE id = ? AND merge_request_id = ?",
+    "SELECT version FROM merge_discussion WHERE id = $1 AND merge_request_id = $2",
     params=[id, merge_id],
   )
   .map(decode_discussionversion)
@@ -233,8 +239,8 @@ pub async fn insert_reply(
 ) -> Int64 {
   tx
   .query_one(
-    "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version, discussion_id) VALUES (?, ?, 'comment', ?, ?, ?) RETURNING id",
-    params=[merge_id, actor_id, body, version, id],
+    "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version, discussion_id) VALUES ($1, $2, 'comment', $3, $4, $5) RETURNING id",
+    params=[merge_id, actor_id.0, body, version, id],
   )
   .get_name("id")
 }
@@ -247,11 +253,14 @@ pub struct DiscussionState {
 }
 
 ///|
-fn decode_discussionstate(row : @database.DbRow) -> DiscussionState raise {
+fn decode_discussionstate(row : @pgclient.Row) -> DiscussionState raise {
   {
-    author_id: row.get_name("author_id"),
+    author_id: match (row.get_name("author_id") : Int64?) {
+      Some(n) => Some(@ids.Id::new(n))
+      None => None
+    },
     resolved: row.get_name("resolved"),
-    state_version: row.get_name("state_version"),
+    state_version: @ids.Version::new(row.get_name("state_version")),
   }
 }
 
@@ -263,7 +272,7 @@ pub async fn discussion_state(
 ) -> DiscussionState? {
   tx
   .query_opt(
-    "SELECT author_id, resolved, state_version FROM merge_discussion WHERE id = ? AND merge_request_id = ? FOR UPDATE",
+    "SELECT author_id, resolved, state_version FROM merge_discussion WHERE id = $1 AND merge_request_id = $2 FOR UPDATE",
     params=[id, merge_id],
   )
   .map(decode_discussionstate)
@@ -279,8 +288,8 @@ pub async fn resolve(
   state_version : @ids.DiscussionStateVersion,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_discussion SET resolved = ?, state_version = state_version + 1, state_actor_id = ?, state_changed_at = datetime('now') WHERE id = ? AND merge_request_id = ? AND state_version = ?",
-    params=[resolved, actor_id, id, merge_id, state_version],
+    "UPDATE merge_discussion SET resolved = $1, state_version = state_version + 1, state_actor_id = $2, state_changed_at = datetime('now') WHERE id = $3 AND merge_request_id = $4 AND state_version = $5",
+    params=[resolved, actor_id.0, id, merge_id, state_version.0],
   )
 }
 
@@ -290,20 +299,20 @@ pub struct Position {
 }
 
 ///|
-fn decode_position(row : @database.DbRow) -> Position raise {
+fn decode_position(row : @pgclient.Row) -> Position raise {
   { preceding: row.get_name("preceding"), }
 }
 
 ///|
 pub async fn comment_position(
-  client : @database.DbClient,
+  client : @database.Database,
   discussion : Int64,
   merge_id : Int64,
   comment : Int64,
 ) -> Position? {
   client
   .query_opt(
-    "SELECT c.id, (SELECT COUNT(*) FROM merge_activity a WHERE a.discussion_id = c.discussion_id AND a.id <> a.discussion_id AND a.id < c.id AND a.kind IN ('comment', 'comment_deleted')) AS preceding FROM merge_activity c JOIN merge_discussion d ON d.id = c.discussion_id WHERE d.id = ? AND d.merge_request_id = ? AND c.merge_request_id = d.merge_request_id AND c.id = ? AND (c.id = d.id OR c.kind IN ('comment', 'comment_deleted'))",
+    "SELECT c.id, (SELECT COUNT(*) FROM merge_activity a WHERE a.discussion_id = c.discussion_id AND a.id <> a.discussion_id AND a.id < c.id AND a.kind IN ('comment', 'comment_deleted')) AS preceding FROM merge_activity c JOIN merge_discussion d ON d.id = c.discussion_id WHERE d.id = $1 AND d.merge_request_id = $2 AND c.merge_request_id = d.merge_request_id AND c.id = $3 AND (c.id = d.id OR c.kind IN ('comment', 'comment_deleted'))",
     params=[discussion, merge_id, comment],
   )
   .map(decode_position)
@@ -319,8 +328,8 @@ pub async fn insert_root(
 ) -> Int64 {
   tx
   .query_one(
-    "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'comment', ?, ?) RETURNING id",
-    params=[merge_id, actor_id, body, version],
+    "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version) VALUES ($1, $2, 'comment', $3, $4) RETURNING id",
+    params=[merge_id, actor_id.0, body, version],
   )
   .get_name("id")
 }
@@ -333,7 +342,7 @@ pub async fn anchor(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_discussion SET anchor = ? WHERE id = ? AND merge_request_id = ?",
+    "UPDATE merge_discussion SET anchor = $1 WHERE id = $2 AND merge_request_id = $3",
     params=[Json(anchor).stringify(), id, merge_id],
   )
 }

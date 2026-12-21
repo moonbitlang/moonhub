@@ -77,20 +77,18 @@ pub async fn upload(
   defer lock.close()
   @repository.authorize_repository(pool, actor, scope.repo, Write)
   // Reserve metadata first so a process crash leaves an expirable upload.
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      @repository.require_current_scope_tx(tx, scope)
-      @queries.reserve_upload(
-        tx,
-        id,
-        scope.id,
-        actor.id,
-        filename,
-        media_type,
-        byte_size,
-        digest,
-      )
-    })
+  pool.with_transaction(tx => {
+    @repository.require_current_scope_tx(tx, scope)
+    @queries.reserve_upload(
+      tx,
+      id,
+      scope.id,
+      actor.id,
+      filename,
+      media_type,
+      byte_size,
+      digest,
+    )
   })
   let path = storage_path(root, id)
   errdefer @async.protect_from_cancel(() => {
@@ -100,7 +98,7 @@ pub async fn upload(
     @fs.remove(path + ".tmp") catch {
       _ => ()
     }
-    pool.with_client(client => @queries.discard_upload(client, id)) catch {
+    @queries.discard_upload(pool, id) catch {
       _ => ()
     }
   })
@@ -113,11 +111,9 @@ pub async fn upload(
   )
   @fs.rename(path + ".tmp", path, replace=false)
   @repository.authorize_repository(pool, actor, scope.repo, Write)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      @repository.require_current_scope_tx(tx, scope)
-      @queries.mark_ready(tx, id)
-    })
+  pool.with_transaction(tx => {
+    @repository.require_current_scope_tx(tx, scope)
+    @queries.mark_ready(tx, id)
   })
   { id, url: url(scope.repo, id), filename, media_type, byte_size, }
 }
@@ -141,13 +137,13 @@ pub async fn read(
   guard valid_id(id) else {
     raise @domain.NotFound(message="attachment not found")
   }
-  let (filename, media_type) : (String, String) = pool.with_client(client => {
-    guard @queries.download_metadata(client, id, scope.id, actor.id)
+  let (filename, media_type) : (String, String) = {
+    guard @queries.download_metadata(pool, id, scope.id, actor.id)
       is Some(result) else {
       raise @domain.NotFound(message="attachment not found")
     }
     result
-  })
+  }
   let bytes = @fs.read_file(storage_path(root, id)).binary() catch {
     _ => raise @domain.NotFound(message="attachment not found")
   }
@@ -166,9 +162,7 @@ pub async fn cleanup_pending(pool : @database.Database, root : String) -> Unit {
     return
   }
   defer lock.close()
-  pool.with_client(client => {
-    client.with_transaction(tx => @queries.expire_unclaimed(tx))
-  })
+  pool.with_transaction(tx => @queries.expire_unclaimed(tx))
   cleanup_attachment_garbage(pool, root)
 }
 

@@ -68,9 +68,7 @@ pub async fn set_scheduled_runs(
   let minute = now_ms / 60000L
   let baseline = if enabled {
     try {
-      let branch : String = pool.with_client(c => {
-        @queries.default_branch(c, scope.id)
-      })
+      let branch : String = @queries.default_branch(pool, scope.id)
       let (snapshot, _, _) = read_schedule_rules(
         pool,
         root,
@@ -87,29 +85,27 @@ pub async fn set_scheduled_runs(
   } else {
     None
   }
-  pool.with_client(c => {
-    c.with_transaction(tx => {
-      let changed = @queries.configure_schedule(
-        tx,
-        scope.id,
-        actor.id,
-        enabled,
-        minute - 1L,
-        baseline,
+  pool.with_transaction(tx => {
+    let changed = @queries.configure_schedule(
+      tx,
+      scope.id,
+      actor.id,
+      enabled,
+      minute - 1L,
+      baseline,
+    )
+    if changed == 1 {
+      ignore(@queries.clear_retries(tx, scope.id))
+    } else {
+      // The upsert locked the unchanged configuration. Only clear exhausted errors.
+      ignore(
+        @queries.reset_schedule(
+          tx,
+          scope.id,
+          minute - schedule_lookback_minutes + 1L,
+        ),
       )
-      if changed == 1 {
-        ignore(@queries.clear_retries(tx, scope.id))
-      } else {
-        // The upsert locked the unchanged configuration. Only clear exhausted errors.
-        ignore(
-          @queries.reset_schedule(
-            tx,
-            scope.id,
-            minute - schedule_lookback_minutes + 1L,
-          ),
-        )
-      }
-    })
+    }
   })
 }
 
@@ -120,13 +116,11 @@ pub async fn scheduled_runs_status(
   repo : @domain.RepoId,
 ) -> (Bool, String) {
   let scope = @runtime.require_run_author(pool, actor, repo)
-  pool.with_client(c => {
-    if @queries.schedule_status(c, scope.id) is Some(row) {
-      (row.enabled, row.last_error)
-    } else {
-      (false, "")
-    }
-  })
+  if @queries.schedule_status(pool, scope.id) is Some(row) {
+    (row.enabled, row.last_error)
+  } else {
+    (false, "")
+  }
 }
 
 ///|
@@ -141,7 +135,7 @@ pub async fn run_due_schedules(
 ) -> Unit {
   let minute = now_ms / 60000L
   let earliest = minute - schedule_lookback_minutes + 1L
-  let rows = pool.with_client(c => @queries.due_schedules(c, minute, earliest))
+  let rows = @queries.due_schedules(pool, minute, earliest)
   for row in rows {
     let repo : @domain.RepoId = { owner: row.owner, name: row.name, }
     let id : @domain.RepositoryId = row.repository_id
@@ -155,9 +149,12 @@ pub async fn run_due_schedules(
     let mut latest = previous
     let allowed : Map[Int64, ScheduleSnapshot?] = Map([])
     let minutes : Array[Int64] = []
-    let retries = pool.with_client(c => {
-      @queries.schedule_retries(c, id, earliest, Int64::min(polled, minute))
-    })
+    let retries = @queries.schedule_retries(
+      pool,
+      id,
+      earliest,
+      Int64::min(polled, minute),
+    )
     for retry in retries {
       let due : Int64 = retry.minute
       minutes.push(due)
@@ -242,28 +239,26 @@ pub async fn run_due_schedules(
     // Configuration writes and competing scans invalidate this snapshot.
     // Commit the poll cursor and failed minutes together, after publishing
     // successful ticks under the repository lock.
-    pool.with_client(c => {
-      c.with_transaction(tx => {
-        guard @queries.advance_schedule(
-            tx,
-            minute,
-            now_ms,
-            error,
-            latest,
-            id,
-            actor_id,
-            revision,
-            repo.owner,
-            repo.name,
-          ) ==
-          1 else {
-          return
-        }
-        ignore(@queries.expire_retries(tx, id, minute))
-        for due in retry {
-          ignore(@queries.save_retry(tx, id, due, allowed[due]))
-        }
-      })
+    pool.with_transaction(tx => {
+      guard @queries.advance_schedule(
+          tx,
+          minute,
+          now_ms,
+          error,
+          latest,
+          id,
+          actor_id,
+          revision,
+          repo.owner,
+          repo.name,
+        ) ==
+        1 else {
+        return
+      }
+      ignore(@queries.expire_retries(tx, id, minute))
+      for due in retry {
+        ignore(@queries.save_retry(tx, id, due, allowed[due]))
+      }
     })
   }
 }

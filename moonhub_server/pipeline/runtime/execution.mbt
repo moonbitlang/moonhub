@@ -62,11 +62,13 @@ pub async fn Coordinator::authenticate_attempt(
   token : String,
 ) -> Unit {
   check_token(token)
-  self.pool.with_client(client => {
-    guard @queries.authenticate_attempt(client, id, @identity.hash_token(token)) else {
-      raise @domain.Unauthorized(message="invalid runner credentials")
-    }
-  })
+  guard @queries.authenticate_attempt(
+    self.pool,
+    id,
+    @identity.hash_token(token),
+  ) else {
+    raise @domain.Unauthorized(message="invalid runner credentials")
+  }
 }
 
 ///|
@@ -187,39 +189,37 @@ async fn finish_attempt(
 
 ///|
 pub async fn Coordinator::expire_attempts(self : Coordinator) -> Int32 {
-  self.pool.with_client(client => {
+  let now = (self.clock)()
+  // Most lease polls have nothing to expire. Check without taking the write
+  // lock, then recheck in the transaction before changing any attempt.
+  guard @queries.has_expired_attempt(self.pool, now, @protocol.cancel_grace_ms) else {
+    return 0
+  }
+  self.pool.with_transaction(tx => {
     let now = (self.clock)()
-    // Most lease polls have nothing to expire. Check without taking the write
-    // lock, then recheck in the transaction before changing any attempt.
-    guard @queries.has_expired_attempt(client, now, @protocol.cancel_grace_ms) else {
-      return 0
+    let rows = @queries.expired_attempts(tx, now, @protocol.cancel_grace_ms)
+    for row in rows {
+      let deadline : Int64? = row.deadline_ms
+      let cancel_at : Int64? = row.cancel_at_ms
+      let lease : Int64 = row.lease_until_ms.unwrap_or(0L)
+      let timed_out = deadline is Some(deadline) &&
+        deadline <= now &&
+        deadline <= lease &&
+        cancel_at is None
+      finish_attempt(
+        tx,
+        row.id,
+        row.job_id,
+        row.run_id,
+        if timed_out {
+          "timed_out"
+        } else {
+          "lost"
+        },
+        now,
+      )
     }
-    client.with_transaction(tx => {
-      let now = (self.clock)()
-      let rows = @queries.expired_attempts(tx, now, @protocol.cancel_grace_ms)
-      for row in rows {
-        let deadline : Int64? = row.deadline_ms
-        let cancel_at : Int64? = row.cancel_at_ms
-        let lease : Int64 = row.lease_until_ms.unwrap_or(0L)
-        let timed_out = deadline is Some(deadline) &&
-          deadline <= now &&
-          deadline <= lease &&
-          cancel_at is None
-        finish_attempt(
-          tx,
-          row.id,
-          row.job_id,
-          row.run_id,
-          if timed_out {
-            "timed_out"
-          } else {
-            "lost"
-          },
-          now,
-        )
-      }
-      rows.length()
-    })
+    rows.length()
   })
 }
 
@@ -251,223 +251,221 @@ pub async fn Coordinator::claim(
   }
   check_token(token)
   ignore(self.expire_attempts())
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let now = (self.clock)()
-      let worker_id = @queries.worker_id(tx, @identity.hash_token(token))
-      let provider = if worker_id is Some(_) {
-        let w = authenticate_worker(tx, token)
-        @queries.provider_by_id(tx, w.provider_id)
-      } else {
-        let p = authenticate_provider(tx.reader(), token)
-        guard p.mode.is_empty() else {
-          raise @domain.Forbidden(
-            message="Managed controllers cannot claim tasks.",
-          )
-        }
-        p
-      }
-      let provider_id : Int64 = provider.id
-      let execution_os = provider.settings
-        .execution_mode()
-        .bind(disposable_runner_os)
-      let single_use = provider.mode == "asg" && execution_os is Some(_)
-      let runner_os = request.runner_os.unwrap_or("linux")
-      guard ["linux", "windows", "macos"].contains(runner_os) else {
-        raise @domain.BadRequest(message="Unsupported runner operating system.")
-      }
-      guard execution_os is None ||
-        (single_use && execution_os == Some(runner_os)) else {
+  self.pool.with_transaction(tx => {
+    let now = (self.clock)()
+    let worker_id = @queries.worker_id(tx, @identity.hash_token(token))
+    let provider = if worker_id is Some(_) {
+      let w = authenticate_worker(tx, token)
+      @queries.provider_by_id(tx, w.provider_id)
+    } else {
+      let p = authenticate_provider(tx.reader(), token)
+      guard p.mode.is_empty() else {
         raise @domain.Forbidden(
-          message="Runner operating system does not match the disposable ASG profile.",
+          message="Managed controllers cannot claim tasks.",
         )
       }
-      guard @queries.provider_label(tx, provider_id, runner_os) else {
-        raise @domain.Forbidden(
-          message="Runner operating system does not match provider labels.",
-        )
-      }
-      @queries.provider_seen(tx, provider_id, now)
-      advance_all_runs(tx, now)
-      let hash = @identity.hash_token(request.attempt_token)
-      let previous = @queries.previous_claim(
-        tx,
-        provider_id,
-        request.request_id,
-        worker_id,
+      p
+    }
+    let provider_id : Int64 = provider.id
+    let execution_os = provider.settings
+      .execution_mode()
+      .bind(disposable_runner_os)
+    let single_use = provider.mode == "asg" && execution_os is Some(_)
+    let runner_os = request.runner_os.unwrap_or("linux")
+    guard ["linux", "windows", "macos"].contains(runner_os) else {
+      raise @domain.BadRequest(message="Unsupported runner operating system.")
+    }
+    guard execution_os is None ||
+      (single_use && execution_os == Some(runner_os)) else {
+      raise @domain.Forbidden(
+        message="Runner operating system does not match the disposable ASG profile.",
       )
-      let row = if previous is Some(previous) {
-        guard previous.token_hash == Some(hash) else {
-          raise Conflict("claim request was reused with different credentials")
-        }
-        let id : AttemptId = previous.id
-        let row = load_live_attempt(tx, id, request.attempt_token, now)
-        guard row.cancel_at_ms is None else {
-          raise Conflict("claim has been cancelled")
-        }
-        row
-      } else {
-        if worker_id is Some(_) {
-          let w = authenticate_worker(tx, token)
-          if w.environment_protocol >= 2L {
-            let acknowledged : Array[String] = w.prepared_environments()
-            guard prepared.all(id => acknowledged.contains(id)) else {
-              raise Conflict(
-                "Claim environments have not been prepared and acknowledged.",
-              )
-            }
-          } else {
-            let mut includes_history = false
-            if prepared.length() <= 8 {
-              for id in prepared {
-                if @queries.historical_environment(
-                    tx,
-                    parse_protocol_int64(id, "Invalid environment identity."),
-                  ) {
-                  includes_history = true
-                  break
-                }
+    }
+    guard @queries.provider_label(tx, provider_id, runner_os) else {
+      raise @domain.Forbidden(
+        message="Runner operating system does not match provider labels.",
+      )
+    }
+    @queries.provider_seen(tx, provider_id, now)
+    advance_all_runs(tx, now)
+    let hash = @identity.hash_token(request.attempt_token)
+    let previous = @queries.previous_claim(
+      tx,
+      provider_id,
+      request.request_id,
+      worker_id,
+    )
+    let row = if previous is Some(previous) {
+      guard previous.token_hash == Some(hash) else {
+        raise Conflict("claim request was reused with different credentials")
+      }
+      let id : AttemptId = previous.id
+      let row = load_live_attempt(tx, id, request.attempt_token, now)
+      guard row.cancel_at_ms is None else {
+        raise Conflict("claim has been cancelled")
+      }
+      row
+    } else {
+      if worker_id is Some(_) {
+        let w = authenticate_worker(tx, token)
+        if w.environment_protocol >= 2L {
+          let acknowledged : Array[String] = w.prepared_environments()
+          guard prepared.all(id => acknowledged.contains(id)) else {
+            raise Conflict(
+              "Claim environments have not been prepared and acknowledged.",
+            )
+          }
+        } else {
+          let mut includes_history = false
+          if prepared.length() <= 8 {
+            for id in prepared {
+              if @queries.historical_environment(
+                  tx,
+                  parse_protocol_int64(id, "Invalid environment identity."),
+                ) {
+                includes_history = true
+                break
               }
             }
-            if prepared.length() > 8 || includes_history {
-              raise @domain.BadRequest(
-                message="Version 1 supports at most eight environments.",
-              )
-            }
           }
-          guard !w.draining &&
-            (!single_use || w.isolation_revision == w.config_revision) &&
-            w.state == "ready" &&
-            w.applied_revision == w.config_revision &&
-            provider.applied_revision == provider.config_revision else {
-            return None
+          if prepared.length() > 8 || includes_history {
+            raise @domain.BadRequest(
+              message="Version 1 supports at most eight environments.",
+            )
           }
         }
-        guard @queries.unused_credentials(tx, hash) else {
-          raise Conflict(
-            "attempt credentials must be unique and distinct from provider and worker credentials",
-          )
-        }
-        if provider.paused || @queries.busy_worker(tx, provider_id, worker_id) {
+        guard !w.draining &&
+          (!single_use || w.isolation_revision == w.config_revision) &&
+          w.state == "ready" &&
+          w.applied_revision == w.config_revision &&
+          provider.applied_revision == provider.config_revision else {
           return None
         }
-        // Workers prepared at the prior limit can outlive a scale-down.
-        // Check active attempts in the same transaction that leases the job.
-        if single_use &&
-          provider.settings.max_workers() is Some(value) &&
-          @protocol.parse_decimal(value) is Some(limit) &&
-          limit > 0L {
-          let active : Int64 = @queries.active_attempt_count(tx, provider_id)
-          guard active < limit else { return None }
-        }
-        let job = for cursor = 0L {
-          let candidate = @queries.next_candidate(
-            tx, provider_id, prepared, cursor,
-          )
-          guard candidate is Some(candidate) else { return None }
-          guard candidate.job.decode() is Some(job) else { raise InvalidRecord }
-          if supports_job(request, job) {
-            break candidate
-          }
-          continue candidate.id.0
-        }
-        let job_id : JobId = job.id
-        let run_id : RunId = job.run_id
-        @queries.pin_environment(tx, provider_id, job_id, prepared)
-        guard @queries.claim_job(tx, job_id) else {
-          raise Conflict("job was already claimed")
-        }
-        let id : AttemptId = @queries.insert_lease(
-          tx,
-          job_id,
-          provider_id,
-          request.request_id,
-          hash,
-          now + @protocol.lease_ms,
+      }
+      guard @queries.unused_credentials(tx, hash) else {
+        raise Conflict(
+          "attempt credentials must be unique and distinct from provider and worker credentials",
         )
-        if worker_id is Some(worker_id) {
-          @queries.assign_worker(tx, id, worker_id, single_use)
+      }
+      if provider.paused || @queries.busy_worker(tx, provider_id, worker_id) {
+        return None
+      }
+      // Workers prepared at the prior limit can outlive a scale-down.
+      // Check active attempts in the same transaction that leases the job.
+      if single_use &&
+        provider.settings.max_workers() is Some(value) &&
+        @protocol.parse_decimal(value) is Some(limit) &&
+        limit > 0L {
+        let active : Int64 = @queries.active_attempt_count(tx, provider_id)
+        guard active < limit else { return None }
+      }
+      let job = for cursor = 0L {
+        let candidate = @queries.next_candidate(
+          tx, provider_id, prepared, cursor,
+        )
+        guard candidate is Some(candidate) else { return None }
+        guard candidate.job.decode() is Some(job) else { raise InvalidRecord }
+        if supports_job(request, job) {
+          break candidate
         }
-        @queries.mark_run_running(tx, run_id)
-        attempt_row(tx, id, request.attempt_token)
+        continue candidate.id.0
       }
-      let owner : String = row.owner_name
-      let name : String = row.repo_name
-      let job = attempt_job(row)
-      guard supports_job(request, job) else {
-        raise Conflict("Claim capabilities no longer cover the leased job.")
+      let job_id : JobId = job.id
+      let run_id : RunId = job.run_id
+      @queries.pin_environment(tx, provider_id, job_id, prepared)
+      guard @queries.claim_job(tx, job_id) else {
+        raise Conflict("job was already claimed")
       }
-      let reports = job.reports
-      let captured = @queries.claim_context(tx, row.run_id)
-      let saved = captured.context
-      let run_attempt : Int64 = captured.run_attempt
-      let reference = run_event_ref(
-        saved,
-        captured.source_branch,
-        mr_number=captured.mr_number,
+      let id : AttemptId = @queries.insert_lease(
+        tx,
+        job_id,
+        provider_id,
+        request.request_id,
+        hash,
+        now + @protocol.lease_ms,
       )
-      let context : @protocol.ExecutionContext = {
-        reference: Some(reference),
-        workflow: Some(captured.workflow_name),
-        run_number: captured.workflow_run_number.map(n => n.to_string()),
-        actor: Some(captured.actor_name),
-        dispatch_context: Some("true"),
-        variables_context: Some("true"),
-        run_id: Some(captured.public_id.to_string()),
-        run_attempt: Some(run_attempt.to_string()),
-        container_plan: job.containers,
-        extensions: Map([]),
-        event_name: saved.map(c => c.event_name),
-        head_ref: saved.map(c => c.head_ref),
-        base_ref: saved.map(c => c.base_ref),
+      if worker_id is Some(worker_id) {
+        @queries.assign_worker(tx, id, worker_id, single_use)
       }
-      let (variables, dispatch_inputs, event) = if saved is Some(saved) {
-        (
-          deployment_variables(tx, row.job_id, saved.variables),
-          job.call_inputs.unwrap_or(saved.inputs),
-          run_event_context(saved, event_ref=reference),
-        )
-      } else {
-        (Map([]), Map([]), Map([]))
-      }
-      let environment = row.environment
-      Some({
-        environment,
-        version: @protocol.assignment_version,
-        attempt_id: row.id.to_string(),
-        run_id: row.run_id.to_string(),
-        job_id: row.job_id.to_string(),
-        repository: "\{owner}/\{name}",
-        commit_sha: row.commit_sha,
-        lease_until_ms: row.lease_until_ms.unwrap().to_string(),
-        server_time_ms: now.to_string(),
-        state: row.status,
-        job: {
-          reports,
-          variables,
-          dispatch_inputs,
-          event,
-          outputs: job.outputs,
-          needs: job_needs_context(tx, row.run_id, job),
-          context,
-          dependencies: job.dependency_access(),
-          permissions: job.permissions,
-          matrix: job.matrix,
-          strategy: job.strategy,
-          id: if job.matrix_group.is_empty() {
-            job.id.strip_prefix(job.context_prefix).unwrap_or(job.id).to_owned()
-          } else {
-            job.matrix_group
-            .strip_prefix(job.context_prefix)
-            .unwrap_or(job.matrix_group)
-            .to_owned()
-          },
-          name: job.name,
-          runs_on: runner_group_labels(tx, job, provider_id),
-          timeout_minutes: job.timeout_minutes,
-          steps: job.steps.map(@workflow.Step::plan),
+      @queries.mark_run_running(tx, run_id)
+      attempt_row(tx, id, request.attempt_token)
+    }
+    let owner : String = row.owner_name
+    let name : String = row.repo_name
+    let job = attempt_job(row)
+    guard supports_job(request, job) else {
+      raise Conflict("Claim capabilities no longer cover the leased job.")
+    }
+    let reports = job.reports
+    let captured = @queries.claim_context(tx, row.run_id)
+    let saved = captured.context
+    let run_attempt : Int64 = captured.run_attempt
+    let reference = run_event_ref(
+      saved,
+      captured.source_branch,
+      mr_number=captured.mr_number,
+    )
+    let context : @protocol.ExecutionContext = {
+      reference: Some(reference),
+      workflow: Some(captured.workflow_name),
+      run_number: captured.workflow_run_number.map(n => n.to_string()),
+      actor: Some(captured.actor_name),
+      dispatch_context: Some("true"),
+      variables_context: Some("true"),
+      run_id: Some(captured.public_id.to_string()),
+      run_attempt: Some(run_attempt.to_string()),
+      container_plan: job.containers,
+      extensions: Map([]),
+      event_name: saved.map(c => c.event_name),
+      head_ref: saved.map(c => c.head_ref),
+      base_ref: saved.map(c => c.base_ref),
+    }
+    let (variables, dispatch_inputs, event) = if saved is Some(saved) {
+      (
+        deployment_variables(tx, row.job_id, saved.variables),
+        job.call_inputs.unwrap_or(saved.inputs),
+        run_event_context(saved, event_ref=reference),
+      )
+    } else {
+      (Map([]), Map([]), Map([]))
+    }
+    let environment = row.environment
+    Some({
+      environment,
+      version: @protocol.assignment_version,
+      attempt_id: row.id.to_string(),
+      run_id: row.run_id.to_string(),
+      job_id: row.job_id.to_string(),
+      repository: "\{owner}/\{name}",
+      commit_sha: row.commit_sha,
+      lease_until_ms: row.lease_until_ms.unwrap().to_string(),
+      server_time_ms: now.to_string(),
+      state: row.status,
+      job: {
+        reports,
+        variables,
+        dispatch_inputs,
+        event,
+        outputs: job.outputs,
+        needs: job_needs_context(tx, row.run_id, job),
+        context,
+        dependencies: job.dependency_access(),
+        permissions: job.permissions,
+        matrix: job.matrix,
+        strategy: job.strategy,
+        id: if job.matrix_group.is_empty() {
+          job.id.strip_prefix(job.context_prefix).unwrap_or(job.id).to_owned()
+        } else {
+          job.matrix_group
+          .strip_prefix(job.context_prefix)
+          .unwrap_or(job.matrix_group)
+          .to_owned()
         },
-      })
+        name: job.name,
+        runs_on: runner_group_labels(tx, job, provider_id),
+        timeout_minutes: job.timeout_minutes,
+        steps: job.steps.map(@workflow.Step::plan),
+      },
     })
   })
 }
@@ -489,35 +487,33 @@ pub async fn Coordinator::start(
   }
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let now = (self.clock)()
-      let row = load_live_attempt(tx, id, token, now)
-      let bound : String? = row.execution_id
-      if row.status == "running" || bound is Some(_) {
-        guard bound == execution_id else {
-          raise Conflict("attempt belongs to a different execution instance")
-        }
-      } else if execution_id is Some(execution_id) {
-        @queries.bind_execution(tx, id, execution_id)
-        for ordinal, step in attempt_job(row).steps {
-          @queries.insert_step(tx, id, step.id, ordinal.to_int64())
-        }
+  self.pool.with_transaction(tx => {
+    let now = (self.clock)()
+    let row = load_live_attempt(tx, id, token, now)
+    let bound : String? = row.execution_id
+    if row.status == "running" || bound is Some(_) {
+      guard bound == execution_id else {
+        raise Conflict("attempt belongs to a different execution instance")
       }
-      if row.status == "leased" && row.cancel_at_ms is None {
-        let job = attempt_job(row)
-        let job_id : JobId = row.job_id
-        @queries.start_job(
-          tx,
-          id,
-          job_id,
-          now,
-          now + job.timeout_minutes.to_int64() * 60000L,
-        )
+    } else if execution_id is Some(execution_id) {
+      @queries.bind_execution(tx, id, execution_id)
+      for ordinal, step in attempt_job(row).steps {
+        @queries.insert_step(tx, id, step.id, ordinal.to_int64())
       }
-      renew_lease(tx, attempt_row(tx, id, token), now)
-      lease_state(attempt_row(tx, id, token), now)
-    })
+    }
+    if row.status == "leased" && row.cancel_at_ms is None {
+      let job = attempt_job(row)
+      let job_id : JobId = row.job_id
+      @queries.start_job(
+        tx,
+        id,
+        job_id,
+        now,
+        now + job.timeout_minutes.to_int64() * 60000L,
+      )
+    }
+    renew_lease(tx, attempt_row(tx, id, token), now)
+    lease_state(attempt_row(tx, id, token), now)
   })
 }
 
@@ -531,16 +527,14 @@ pub async fn Coordinator::heartbeat(
   check_version(version)
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let now = (self.clock)()
-      let row = load_live_attempt(tx, id, token, now)
-      // A provider cannot indefinitely reserve work without starting its runner.
-      if row.status == "running" || row.cancel_at_ms is Some(_) {
-        renew_lease(tx, row, now)
-      }
-      lease_state(attempt_row(tx, id, token), now)
-    })
+  self.pool.with_transaction(tx => {
+    let now = (self.clock)()
+    let row = load_live_attempt(tx, id, token, now)
+    // A provider cannot indefinitely reserve work without starting its runner.
+    if row.status == "running" || row.cancel_at_ms is Some(_) {
+      renew_lease(tx, row, now)
+    }
+    lease_state(attempt_row(tx, id, token), now)
   })
 }
 
@@ -565,46 +559,44 @@ pub async fn Coordinator::complete(
   ignore(self.expire_attempts())
   let payload = ToJson::to_json(CompletionIdentity::new(request))
   let hash = @identity.hash_token(payload.stringify())
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = attempt_row(tx, id, token)
-      if row.status == "completed" {
-        guard row.result_hash == Some(hash) else {
-          raise Conflict("attempt already completed with a different result")
-        }
-        return lease_state(row, (self.clock)())
+  self.pool.with_transaction(tx => {
+    let row = attempt_row(tx, id, token)
+    if row.status == "completed" {
+      guard row.result_hash == Some(hash) else {
+        raise Conflict("attempt already completed with a different result")
       }
-      let row = load_live_attempt(tx, id, token, (self.clock)())
-      guard row.log_sequence == last_log_sequence else {
-        raise Conflict("completion does not match acknowledged log sequence")
+      return lease_state(row, (self.clock)())
+    }
+    let row = load_live_attempt(tx, id, token, (self.clock)())
+    guard row.log_sequence == last_log_sequence else {
+      raise Conflict("completion does not match acknowledged log sequence")
+    }
+    guard row.status == "running" ||
+      request.conclusion == "failure" ||
+      request.conclusion == "cancelled" else {
+      raise Conflict("attempt has not started")
+    }
+    if request.conclusion == "success" && row.execution_id is Some(_) {
+      guard @queries.steps_succeeded(tx, id) else {
+        raise Conflict("not all steps succeeded")
       }
-      guard row.status == "running" ||
-        request.conclusion == "failure" ||
-        request.conclusion == "cancelled" else {
-        raise Conflict("attempt has not started")
-      }
-      if request.conclusion == "success" && row.execution_id is Some(_) {
-        guard @queries.steps_succeeded(tx, id) else {
-          raise Conflict("not all steps succeeded")
-        }
-      }
-      @queries.record_result(tx, id, hash, request.conclusion)
-      let conclusion = if row.cancel_at_ms is Some(_) {
-        "cancelled"
-      } else {
-        request.conclusion
-      }
-      publish_job_outputs(tx, row, request.outputs, conclusion)
-      finish_attempt(
-        tx,
-        row.id,
-        row.job_id,
-        row.run_id,
-        conclusion,
-        (self.clock)(),
-      )
-      lease_state(attempt_row(tx, id, token), (self.clock)())
-    })
+    }
+    @queries.record_result(tx, id, hash, request.conclusion)
+    let conclusion = if row.cancel_at_ms is Some(_) {
+      "cancelled"
+    } else {
+      request.conclusion
+    }
+    publish_job_outputs(tx, row, request.outputs, conclusion)
+    finish_attempt(
+      tx,
+      row.id,
+      row.job_id,
+      row.run_id,
+      conclusion,
+      (self.clock)(),
+    )
+    lease_state(attempt_row(tx, id, token), (self.clock)())
   })
 }
 
@@ -618,10 +610,8 @@ pub async fn Coordinator::cancel_run(
   ignore(require_run_author(self.pool, actor, repo))
   let run = get_run(self.pool, actor, repo, number)
   let now = (self.clock)()
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      cancel_run_in_transaction(tx, run.id, now=Some(now))
-    })
+  self.pool.with_transaction(tx => {
+    cancel_run_in_transaction(tx, run.id, now=Some(now))
   })
 }
 
@@ -640,10 +630,11 @@ pub fn Coordinator::start_lease_worker(
   })
   group.spawn_bg(no_wait=true, () => {
     for ;; {
-      self.pool.with_client(client => {
-        guard @queries.has_active_runs(client) else { return }
-        client.with_transaction(tx => advance_all_runs(tx, (self.clock)()))
-      }) catch {
+      try {
+        if @queries.has_active_runs(self.pool) {
+          self.pool.with_transaction(tx => advance_all_runs(tx, (self.clock)()))
+        }
+      } catch {
         _ => println("pipeline run reconciliation failed")
       }
       @async.sleep(2000)

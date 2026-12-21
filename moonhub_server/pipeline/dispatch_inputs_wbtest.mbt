@@ -43,9 +43,7 @@ async test "dispatch captures typed inputs for scheduler assignment and immutabl
       assert_eq(captured.inputs.get("count"), Some(Json::number(3.5)))
       assert_eq(captured.inputs.get("channel"), Some(Json::string("stable")))
       assert_eq(run.definition_version, @workflow.format_version)
-      let group = pool.with_client(client => {
-        @db_test.schedule_group(client, run.id)
-      })
+      let group = @db_test.schedule_group(pool, run.id)
       assert_eq((group : String), "release-stable-refs/heads/pipeline")
       let first = c.runtime.claim(provider_secret, claim_request()).unwrap()
       assert_eq(first.version, @protocol.assignment_version)
@@ -192,9 +190,7 @@ async test "MR scheduler and runner agree on captured event reference with empty
       assert_true(event_ref.has_prefix("refs/pull/"))
       assert_eq(assignment.job.event.get("ref"), Some(Json::string(event_ref)))
       assert_true(assignment.job.event.get("inputs") is None)
-      let scheduled = pool.with_client(client => {
-        @db_test.schedule_group(client, run.id)
-      })
+      let scheduled = @db_test.schedule_group(pool, run.id)
       assert_eq((scheduled : String), event_ref)
     },
     workflow~,

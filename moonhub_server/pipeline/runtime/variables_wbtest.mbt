@@ -33,7 +33,7 @@ async test "repository variables expose nonsecret values to readers and restrict
     } noraise {
       _ => fail("repository reader changed variables")
     }
-    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+    ignore(@db_test.add_bob_to_alice(pool))
     assert_eq(list_variables(pool, bob, repo)[0].value, "us-east-1")
     try
       save_variable(
@@ -68,9 +68,7 @@ async test "repository variables expose nonsecret values to readers and restrict
       variable.version.0,
     )
     assert_eq(list_variables(pool, alice, repo)[0].value, "admin-change")
-    pool.with_client(client => {
-      @db_test.set_user_status(client, bob.id, "disabled")
-    })
+    @db_test.set_user_status(pool, bob.id, "disabled")
     try ignore(list_variables(pool, bob, public_repo)) catch {
       @domain.NotFound(_) => ()
       err => raise err
@@ -134,14 +132,14 @@ async test "repository variables normalize names preserve exact strings and reje
     } noraise {
       _ => fail("stale revision matched a recreated variable")
     }
-    pool.with_client(client => {
-      let audit = @db_test.variable_audit(client)
+    {
+      let audit = @db_test.variable_audit(pool)
       assert_eq(audit.length(), 4)
       for row in audit {
         assert_eq((row.detail : String), "MESSAGE")
       }
-      let other = @db_test.public_repository(client)
-      client.with_transaction(tx => {
+      let other = @db_test.public_repository(pool)
+      pool.with_transaction(tx => {
         assert_true(
           @queries.snapshot_variables(tx, @domain.RepositoryId::new(other.id)).is_empty(),
         )
@@ -150,7 +148,7 @@ async test "repository variables normalize names preserve exact strings and reje
           "recreated",
         )
       })
-    })
+    }
     assert_eq(list_variables(pool, alice, repo).length(), 1)
   })
 }
@@ -230,7 +228,7 @@ async test "repository variable count and escaped JSON snapshot limits are atomi
       current.version.0,
     )
     assert_eq(list_variables(pool, alice, repo).length(), 500)
-    pool.with_client(client => ignore(@db_test.delete_variables(client)))
+    ignore(@db_test.delete_variables(pool))
     // JSON escapes this control character into six bytes, so payload size cannot use raw size.
     let first = "\u{0001}".repeat(40000)
     let _ = save_variable(pool, alice, repo, "FIRST", first, 0L)

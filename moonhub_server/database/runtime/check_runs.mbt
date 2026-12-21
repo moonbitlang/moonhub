@@ -4,8 +4,8 @@ pub async fn check_masks(
   attempt_id : AttemptId,
 ) -> Array[String] {
   tx
-  .query_all("SELECT value FROM pipeline_secret_delivery WHERE attempt_id=?", params=[
-    attempt_id,
+  .query_all("SELECT value FROM pipeline_secret_delivery WHERE attempt_id=$1", params=[
+    attempt_id.0,
   ])
   .map(row => row.get_name("value"))
 }
@@ -42,7 +42,7 @@ pub(all) struct CheckRunPage {
 }
 
 ///|
-fn check_run(row : @database.DbRow) -> CheckRun raise {
+fn check_run(row : @pgclient.Row) -> CheckRun raise {
   let output = @json.parse((row.get_name("output_json") : String))
   let conclusion : String = row.get_name("conclusion")
   {
@@ -59,8 +59,8 @@ fn check_run(row : @database.DbRow) -> CheckRun raise {
       _ => None
     },
     writer_id: row.get_name("writer_id"),
-    attempt_id: row.get_name("attempt_id"),
-    run_id: row.get_name("run_id"),
+    attempt_id: @ids.Id::new(row.get_name("attempt_id")),
+    run_id: @ids.Id::new(row.get_name("run_id")),
     created_at: row.get_name("created_at"),
     updated_at: row.get_name("updated_at"),
   }
@@ -75,8 +75,8 @@ pub async fn owned_check(
 ) -> CheckRun? {
   tx
   .query_opt(
-    "SELECT * FROM pipeline_check_run WHERE id=? AND repository_id=? AND attempt_id=?",
-    params=[id, repository_id, attempt_id],
+    "SELECT * FROM pipeline_check_run WHERE id=$1 AND repository_id=$2 AND attempt_id=$3",
+    params=[id, repository_id.0, attempt_id.0],
   )
   .map(row => check_run(row))
 }
@@ -95,7 +95,7 @@ pub async fn update_check(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_check_run SET status=?,conclusion=?,output_json=?,updated_at=datetime('now') WHERE id=?",
+    "UPDATE pipeline_check_run SET status=$1,conclusion=$2,output_json=$3,updated_at=datetime('now') WHERE id=$4",
     params=[status, conclusion, encode_output(output), id],
   )
 }
@@ -106,8 +106,8 @@ pub async fn check_count(
   attempt_id : AttemptId,
 ) -> Int64 {
   let row = tx.query_one(
-    "SELECT count(*) n FROM pipeline_check_run WHERE attempt_id=?",
-    params=[attempt_id],
+    "SELECT count(*) n FROM pipeline_check_run WHERE attempt_id=$1",
+    params=[attempt_id.0],
   )
   row.get_name("n")
 }
@@ -126,12 +126,12 @@ pub async fn insert_check(
   output : CheckOutput?,
 ) -> Int64 {
   let row = tx.query_one(
-    "INSERT INTO pipeline_check_run(repository_id,run_id,attempt_id,writer_id,head_sha,name,status,conclusion,output_json) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
+    "INSERT INTO pipeline_check_run(repository_id,run_id,attempt_id,writer_id,head_sha,name,status,conclusion,output_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
     params=[
-      repository_id,
-      run_id,
-      attempt_id,
-      actor_id,
+      repository_id.0,
+      run_id.0,
+      attempt_id.0,
+      actor_id.0,
       sha,
       name,
       status,
@@ -144,7 +144,7 @@ pub async fn insert_check(
 
 ///|
 pub async fn find_check(tx : @database.DbTransaction, id : Int64) -> CheckRun {
-  let row = tx.query_one("SELECT * FROM pipeline_check_run WHERE id=?", params=[
+  let row = tx.query_one("SELECT * FROM pipeline_check_run WHERE id=$1", params=[
     id,
   ])
   check_run(row)
@@ -152,7 +152,7 @@ pub async fn find_check(tx : @database.DbTransaction, id : Int64) -> CheckRun {
 
 ///|
 pub async fn check_runs(
-  c : @database.DbClient,
+  c : @database.Database,
   repository_id : @domain.RepositoryId,
   sha : String,
   page : Int64,
@@ -160,16 +160,16 @@ pub async fn check_runs(
 ) -> CheckRunPage {
   let count : Int64 = c
     .query_one(
-      "SELECT count(*) n FROM pipeline_check_run WHERE repository_id=? AND head_sha=?",
-      params=[repository_id, sha],
+      "SELECT count(*) n FROM pipeline_check_run WHERE repository_id=$1 AND head_sha=$2",
+      params=[repository_id.0, sha],
     )
     .get_name("n")
   {
     total_count: count,
     check_runs: c
     .query_all(
-      "SELECT * FROM pipeline_check_run WHERE repository_id=? AND head_sha=? ORDER BY id DESC LIMIT ? OFFSET ?",
-      params=[repository_id, sha, per_page, (page - 1L) * per_page],
+      "SELECT * FROM pipeline_check_run WHERE repository_id=$1 AND head_sha=$2 ORDER BY id DESC LIMIT $3 OFFSET $4",
+      params=[repository_id.0, sha, per_page, (page - 1L) * per_page],
     )
     .map(check_run),
   }

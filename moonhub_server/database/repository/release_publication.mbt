@@ -11,10 +11,10 @@ pub async fn insert_publication(
 ) -> Unit {
   ignore(
     tx.execute(
-      "INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error,release_branch,release_payload) VALUES(?,?,?,?,'',?,?,?,?,?)",
+      "INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error,release_branch,release_payload) VALUES($1,$2,$3,$4,'',$5,$6,$7,$8,$9)",
       params=[
-        repo,
-        actor,
+        repo.0,
+        actor.0,
         "release:" + id.to_string(),
         reference,
         publication.release.target_commitish,

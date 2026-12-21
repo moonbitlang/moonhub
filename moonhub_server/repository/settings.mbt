@@ -10,12 +10,10 @@ pub async fn repository_settings(
   actor : @domain.CurrentUser,
   repo : @domain.RepoId,
 ) -> RepositorySettings {
-  pool.with_client(client => {
-    authorized_settings(
-      @repo_db.access(client, actor.id, repo.owner, repo.name),
-      repo,
-    )
-  })
+  authorized_settings(
+    @repo_db.access(pool, actor.id, repo.owner, repo.name),
+    repo,
+  )
 }
 
 ///|
@@ -69,21 +67,19 @@ pub async fn change_repository_visibility(
   }
   let lock = repository_write_lock(root, repo)
   defer lock.close()
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let current = authorized_settings(
-        @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
-        repo,
+  pool.with_transaction(tx => {
+    let current = authorized_settings(
+      @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+      repo,
+    )
+    check_settings_identity(current, id)
+    require_current_scope_tx(tx, expected)
+    guard current.visibility == previous else {
+      raise @domain.BadRequest(
+        message="visibility has changed; review a new confirmation",
       )
-      check_settings_identity(current, id)
-      require_current_scope_tx(tx, expected)
-      guard current.visibility == previous else {
-        raise @domain.BadRequest(
-          message="visibility has changed; review a new confirmation",
-        )
-      }
-      ignore(@repo_db.set_visibility(tx, target, id))
-    })
+    }
+    ignore(@repo_db.set_visibility(tx, target, id))
   })
 }
 
@@ -131,36 +127,32 @@ pub async fn delete_repository(
       message="Enter the full repository name exactly: \{repo.path()}",
     )
   }
-  pool.with_client(c => {
-    c.with_read_snapshot(client => require_repository_idle(client, id))
-  })
+  pool.with_read_snapshot(client => require_repository_idle(client, id))
   let lock = repository_write_lock(root, repo)
   defer lock.close()
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      check_settings_identity(
-        authorized_settings(
-          @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
-          repo,
-        ),
+  pool.with_transaction(tx => {
+    check_settings_identity(
+      authorized_settings(
+        @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+        repo,
+      ),
+      id,
+    )
+    require_current_scope_tx(tx, expected)
+    // The write reservation also serializes worker claims with this check.
+    require_repository_idle(tx.reader(), id)
+    ignore(
+      @repo_db.queue_git_cleanup(
+        tx,
         id,
-      )
-      require_current_scope_tx(tx, expected)
-      // The write reservation also serializes worker claims with this check.
-      require_repository_idle(tx.reader(), id)
-      ignore(
-        @repo_db.queue_git_cleanup(
-          tx,
-          id,
-          repo.owner,
-          repo.name,
-          "\{repo.path()}.git",
-        ),
-      )
-      ignore(@repo_db.queue_mirror_cleanup(tx, repo.owner, repo.name, id))
-      // Cascades journal Actions/Cache/Release bytes; the deploy-key trigger revokes keys.
-      ignore(@repo_db.delete_repository(tx, id))
-    })
+        repo.owner,
+        repo.name,
+        "\{repo.path()}.git",
+      ),
+    )
+    ignore(@repo_db.queue_mirror_cleanup(tx, repo.owner, repo.name, id))
+    // Cascades journal Actions/Cache/Release bytes; the deploy-key trigger revokes keys.
+    ignore(@repo_db.delete_repository(tx, id))
   })
 }
 

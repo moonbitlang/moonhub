@@ -1,10 +1,10 @@
 ///|
-pub async fn attachment_count(client : @database.DbClient) -> Int32 {
+pub async fn attachment_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT * FROM attachment").length()
 }
 
 ///|
-pub async fn attachment_garbage_count(client : @database.DbClient) -> Int32 {
+pub async fn attachment_garbage_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT * FROM attachment_file_garbage").length()
 }
 
@@ -16,7 +16,7 @@ pub struct AttachmentCleanupFailureRow {
 
 ///|
 pub async fn attachment_cleanup_failure(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> AttachmentCleanupFailureRow {
   let row = client.query_one(
     "SELECT attempts,last_error FROM attachment_file_garbage",
@@ -28,7 +28,7 @@ pub async fn attachment_cleanup_failure(
 }
 
 ///|
-pub async fn retry_attachment_cleanup(client : @database.DbClient) -> Int32 {
+pub async fn retry_attachment_cleanup(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE attachment_file_garbage SET next_attempt_at=datetime('now')",
   )
@@ -36,11 +36,11 @@ pub async fn retry_attachment_cleanup(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn enqueue_attachment_cleanup(
-  client : @database.DbClient,
+  client : @database.Database,
   id : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO attachment_file_garbage(id) VALUES(?),('../outside')",
+    "INSERT INTO attachment_file_garbage(id) VALUES($1),('../outside')",
     params=[id],
   )
 }
@@ -53,7 +53,7 @@ pub struct RemainingAttachmentGarbageRow {
 
 ///|
 pub async fn remaining_attachment_garbage(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> Array[RemainingAttachmentGarbageRow] {
   client
   .query_all("SELECT id,attempts FROM attachment_file_garbage")
@@ -61,7 +61,7 @@ pub async fn remaining_attachment_garbage(
 }
 
 ///|
-pub async fn seed_attachment_targets(client : @database.DbClient) -> Unit {
+pub async fn seed_attachment_targets(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO issue(id,repository_id,number,author_id,title) VALUES(1,1,1,1,'Attached issue');
@@ -87,7 +87,7 @@ pub async fn set_target_markdown(
   guard ["description", "body"].contains(column) else {
     fail("unknown fixture column")
   }
-  client.execute("UPDATE \{table} SET \{column}=? WHERE id=1", params=[before])
+  client.execute("UPDATE \{table} SET \{column}=$1 WHERE id=1", params=[before])
 }
 
 ///|
@@ -110,18 +110,18 @@ pub async fn target_markdown(
 }
 
 ///|
-pub async fn attachment_reference_count(client : @database.DbClient) -> Int32 {
+pub async fn attachment_reference_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT * FROM attachment_reference").length()
 }
 
 ///|
 pub async fn repository_attachment_count(
-  client : @database.DbClient,
+  client : @database.Database,
   scope_id : @ids.RepositoryId,
 ) -> Int32 {
   client
-  .query_all("SELECT id FROM attachment WHERE repository_id=?", params=[
-    scope_id,
+  .query_all("SELECT id FROM attachment WHERE repository_id=$1", params=[
+    scope_id.0,
   ])
   .length()
 }
@@ -133,8 +133,8 @@ pub async fn seed_attached_issue(
   alice_id : @ids.UserId,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO issue(id,repository_id,number,author_id,title) VALUES(99,?,99,?,'Files')",
-    params=[scope_id, alice_id],
+    "INSERT INTO issue(id,repository_id,number,author_id,title) VALUES(99,$1,99,$2,'Files')",
+    params=[scope_id.0, alice_id.0],
   )
 }
 
@@ -152,13 +152,13 @@ pub async fn seed_attachment_activity(
   alice_id : @ids.UserId,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO issue(id, repository_id, number, author_id, title) VALUES(99, ?, 99, ?, 'Image')",
-    params=[scope_id, alice_id],
+    "INSERT INTO issue(id, repository_id, number, author_id, title) VALUES(99, $1, 99, $2, 'Image')",
+    params=[scope_id.0, alice_id.0],
   )
 }
 
 ///|
-pub async fn age_attachments(client : @database.DbClient) -> Int32 {
+pub async fn age_attachments(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE attachment SET created_at = datetime('now', '-2 days')",
   )
@@ -166,20 +166,22 @@ pub async fn age_attachments(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn age_attachment(
-  client : @database.DbClient,
+  client : @database.Database,
   pending_id : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE attachment SET created_at = datetime('now', '-2 days') WHERE id = ?",
+    "UPDATE attachment SET created_at = datetime('now', '-2 days') WHERE id = $1",
     params=[pending_id],
   )
 }
 
 ///|
 pub async fn attachment_exists(
-  client : @database.DbClient,
+  client : @database.Database,
   pending_id : String,
 ) -> Bool {
-  client.query_opt("SELECT id FROM attachment WHERE id = ?", params=[pending_id])
+  client.query_opt("SELECT id FROM attachment WHERE id = $1", params=[
+    pending_id,
+  ])
   is Some(_)
 }

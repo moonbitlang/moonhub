@@ -14,12 +14,12 @@ pub(all) struct DeploymentEnvironment {
 
 ///|
 pub async fn environments(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[DeploymentEnvironment] {
   let rows = client.query_all(
-    "SELECT * FROM repository_deployment_environment WHERE repository_id=? ORDER BY name",
-    params=[repository_id],
+    "SELECT * FROM repository_deployment_environment WHERE repository_id=$1 ORDER BY name",
+    params=[repository_id.0],
   )
   [
     for row in rows => {
@@ -28,7 +28,7 @@ pub async fn environments(
       let variable_versions : Map[String, Int64] = Map([])
       for
         value in client.query_all(
-          "SELECT name,value,version FROM deployment_environment_variable WHERE environment_id=? ORDER BY name",
+          "SELECT name,value,version FROM deployment_environment_variable WHERE environment_id=$1 ORDER BY name",
           params=[id],
         ) {
         let name : String = value.get_name("name")
@@ -36,13 +36,13 @@ pub async fn environments(
         variable_versions[name] = value.get_name("version")
       }
       let users = client.query_all(
-        "SELECT id,name_key,display_name FROM \"user\" WHERE id IN (SELECT CAST(value AS BIGINT) FROM json_each(?)) ORDER BY name_key",
+        "SELECT id,name_key,display_name FROM \"user\" WHERE id IN (SELECT CAST(value AS BIGINT) FROM jsonb_array_elements_text($1::text::jsonb)) ORDER BY name_key",
         params=[(row.get_name("reviewers_json") : String)],
       )
       let secrets : Map[String, Int64] = Map([])
       for
         value in client.query_all(
-          "SELECT name,version FROM deployment_environment_secret WHERE environment_id=?",
+          "SELECT name,version FROM deployment_environment_secret WHERE environment_id=$1",
           params=[id],
         ) {
         secrets[value.get_name("name")] = value.get_name("version")
@@ -73,8 +73,8 @@ pub async fn valid_reviewer(
   reviewer : Int64,
 ) -> Bool {
   tx.query_opt(
-    "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=? LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=? AND u.status='active' AND (u.is_site_admin=1 OR tm.role IN ('owner','admin','member'))",
-    params=[repository_id, reviewer],
+    "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=$1 LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=$2 AND u.status='active' AND (u.is_site_admin=TRUE OR tm.role IN ('owner','admin','member'))",
+    params=[repository_id.0, reviewer],
   )
   is Some(_)
 }
@@ -93,8 +93,8 @@ pub async fn environment_version(
 ) -> EnvironmentVersion? {
   tx
   .query_opt(
-    "SELECT id,version FROM repository_deployment_environment WHERE repository_id=? AND name=?",
-    params=[repository_id, name],
+    "SELECT id,version FROM repository_deployment_environment WHERE repository_id=$1 AND name=$2",
+    params=[repository_id.0, name],
   )
   .map(row => { id: row.get_name("id"), version: row.get_name("version"), })
 }
@@ -106,7 +106,7 @@ pub async fn update_reviewers(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_deployment_environment SET reviewers_json=?,version=version+1 WHERE id=?",
+    "UPDATE repository_deployment_environment SET reviewers_json=$1,version=version+1 WHERE id=$2",
     params=[ToJson::to_json(reviewers).stringify(), id],
   )
 }
@@ -118,7 +118,7 @@ pub async fn cancel_environment_attempts(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,?) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
+    "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,$1) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=$2)",
     params=[now, id],
   )
 }
@@ -129,7 +129,7 @@ pub async fn release_environment_slots(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "DELETE FROM pipeline_concurrency_slot WHERE job_id IN (SELECT j.id FROM pipeline_job j JOIN pipeline_job_deployment d ON d.job_id=j.id WHERE d.environment_id=? AND j.status='queued')",
+    "DELETE FROM pipeline_concurrency_slot WHERE job_id IN (SELECT j.id FROM pipeline_job j JOIN pipeline_job_deployment d ON d.job_id=j.id WHERE d.environment_id=$1 AND j.status='queued')",
     params=[id],
   )
 }
@@ -140,7 +140,7 @@ pub async fn reset_environment_jobs(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_job SET status='waiting' WHERE status='queued' AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
+    "UPDATE pipeline_job SET status='waiting' WHERE status='queued' AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=$1)",
     params=[id],
   )
 }
@@ -151,8 +151,8 @@ pub async fn environment_count(
   repository_id : @domain.RepositoryId,
 ) -> Int64 {
   let row = tx.query_one(
-    "SELECT count(*) AS n FROM repository_deployment_environment WHERE repository_id=?",
-    params=[repository_id],
+    "SELECT count(*) AS n FROM repository_deployment_environment WHERE repository_id=$1",
+    params=[repository_id.0],
   )
   row.get_name("n")
 }
@@ -165,8 +165,8 @@ pub async fn insert_environment(
   reviewers : Array[Int64],
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO repository_deployment_environment(repository_id,name,reviewers_json) VALUES(?,?,?)",
-    params=[repository_id, name, ToJson::to_json(reviewers).stringify()],
+    "INSERT INTO repository_deployment_environment(repository_id,name,reviewers_json) VALUES($1,$2,$3)",
+    params=[repository_id.0, name, ToJson::to_json(reviewers).stringify()],
   )
 }
 
@@ -179,8 +179,8 @@ pub async fn find_environment_version(
 ) -> Int64? {
   tx
   .query_opt(
-    "SELECT id FROM repository_deployment_environment WHERE repository_id=? AND name=? AND version=?",
-    params=[repository_id, name, version],
+    "SELECT id FROM repository_deployment_environment WHERE repository_id=$1 AND name=$2 AND version=$3",
+    params=[repository_id.0, name, version],
   )
   .map(row => row.get_name("id"))
 }
@@ -191,7 +191,7 @@ pub async fn cancel_environment_jobs(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_job SET status='completed',conclusion='cancelled',scheduling_error='Deployment environment was deleted' WHERE status IN ('waiting','queued') AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=?)",
+    "UPDATE pipeline_job SET status='completed',conclusion='cancelled',scheduling_error='Deployment environment was deleted' WHERE status IN ('waiting','queued') AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=$1)",
     params=[id],
   )
 }
@@ -201,7 +201,7 @@ pub async fn delete_environment(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  tx.execute("DELETE FROM repository_deployment_environment WHERE id=?", params=[
+  tx.execute("DELETE FROM repository_deployment_environment WHERE id=$1", params=[
     id,
   ])
 }
@@ -214,8 +214,8 @@ pub async fn find_environment(
 ) -> Int64? {
   tx
   .query_opt(
-    "SELECT id FROM repository_deployment_environment WHERE repository_id=? AND name=?",
-    params=[repository_id, name],
+    "SELECT id FROM repository_deployment_environment WHERE repository_id=$1 AND name=$2",
+    params=[repository_id.0, name],
   )
   .map(row => row.get_name("id"))
 }
@@ -238,9 +238,10 @@ pub async fn environment_value_version(
 ) -> Int64? {
   let table = environment_value_table(secret)
   tx
-  .query_opt("SELECT version FROM \{table} WHERE environment_id=? AND name=?", params=[
-    id, name,
-  ])
+  .query_opt(
+    "SELECT version FROM \{table} WHERE environment_id=$1 AND name=$2",
+    params=[id, name],
+  )
   .map(row => row.get_name("version"))
 }
 
@@ -253,7 +254,7 @@ pub async fn count_other_values(
 ) -> Int64 {
   let table = environment_value_table(secret)
   let row = tx.query_one(
-    "SELECT count(*) AS n FROM \{table} WHERE environment_id=? AND name<>?",
+    "SELECT count(*) AS n FROM \{table} WHERE environment_id=$1 AND name<>$2",
     params=[id, name],
   )
   row.get_name("n")
@@ -269,7 +270,7 @@ pub async fn save_environment_value(
 ) -> Int32 {
   let table = environment_value_table(secret)
   tx.execute(
-    "INSERT INTO \{table}(environment_id,name,value) VALUES(?,?,?) ON CONFLICT(environment_id,name) DO UPDATE SET value=excluded.value,version=excluded.version",
+    "INSERT INTO \{table}(environment_id,name,value) VALUES($1,$2,$3) ON CONFLICT(environment_id,name) DO UPDATE SET value=excluded.value,version=excluded.version",
     params=[id, name, value],
   )
 }
@@ -282,7 +283,7 @@ pub async fn delete_environment_value(
   secret : Bool,
 ) -> Int32 {
   let table = environment_value_table(secret)
-  tx.execute("DELETE FROM \{table} WHERE environment_id=? AND name=?", params=[
+  tx.execute("DELETE FROM \{table} WHERE environment_id=$1 AND name=$2", params=[
     id, name,
   ])
 }
@@ -300,7 +301,7 @@ pub async fn environment_variables(
 ) -> Array[EnvironmentValue] {
   tx
   .query_all(
-    "SELECT name,value FROM deployment_environment_variable WHERE environment_id=?",
+    "SELECT name,value FROM deployment_environment_variable WHERE environment_id=$1",
     params=[id],
   )
   .map(row => { name: row.get_name("name"), value: row.get_name("value"), })

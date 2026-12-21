@@ -35,11 +35,11 @@ async test "API token scope expiry revocation disabled accounts and secret stora
     } noraise {
       _ => fail("revoked token authenticated")
     }
-    pool.with_client(client => {
-      let stored : String = @db_test.stored_token_hash(client, hash_token(read))
+    {
+      let stored : String = @db_test.stored_token_hash(pool, hash_token(read))
       assert_true(stored != read)
-      ignore(@db_test.expire_access_token(client, stored))
-    })
+      ignore(@db_test.expire_access_token(pool, stored))
+    }
     try authenticate_access_token(pool, read, "read") catch {
       @domain.Unauthorized(_) => ()
       err => raise err
@@ -47,9 +47,7 @@ async test "API token scope expiry revocation disabled accounts and secret stora
       _ => fail("expired token authenticated")
     }
     let token = create_access_token(pool, alice, "Disabled", "merge", 1)
-    pool.with_client(client => {
-      @db_test.set_user_status(client, alice.id, "disabled")
-    })
+    @db_test.set_user_status(pool, alice.id, "disabled")
     try authenticate_access_token(pool, token, "merge") catch {
       @domain.Unauthorized(_) => ()
       err => raise err
@@ -86,11 +84,9 @@ async test "access token permission sets retain independent and implied capabili
     } noraise {
       _ => fail("combined token gained unselected merge permission")
     }
-    pool.with_client(client => {
-      let stored = @db_test.token_permissions(client, hash_token(token))
-      assert_eq((stored.permission : String), "read")
-      assert_eq((stored.permission_set : String), "read,execute,ssh,git:write")
-    })
+    let stored = @db_test.token_permissions(pool, hash_token(token))
+    assert_eq((stored.permission : String), "read")
+    assert_eq((stored.permission_set : String), "read,execute,ssh,git:write")
   })
 }
 
@@ -103,10 +99,10 @@ async test "malformed permission sets fail authentication and delegation while l
     let child = issue_repository_token(
       pool, parent, repo, "delegate", "read", 60L,
     )
-    pool.with_client(client => {
-      ignore(@db_test.clear_token_permissions(client, hash_token(parent)))
-      ignore(@db_test.corrupt_token_permissions(client, child.id))
-    })
+    {
+      ignore(@db_test.clear_token_permissions(pool, hash_token(parent)))
+      ignore(@db_test.corrupt_token_permissions(pool, child.id))
+    }
     assert_eq(authenticate_access_token(pool, parent, "read").id, alice.id)
     assert_eq(
       access_tokens(pool, alice)[1].permission.unwrap().encode(),
@@ -116,11 +112,9 @@ async test "malformed permission sets fail authentication and delegation while l
       ignore(authenticate_repository_token(pool, child.token, "read", repo))
     })
     for malformed in ["git:write,read", "read,read", "unknown"] {
-      pool.with_client(client => {
-        ignore(
-          @db_test.set_token_permissions(client, malformed, hash_token(parent)),
-        )
-      })
+      ignore(
+        @db_test.set_token_permissions(pool, malformed, hash_token(parent)),
+      )
       assert_true(access_tokens(pool, alice)[1].permission is None)
       assert_invalid_permission(() => {
         ignore(authenticate_access_token(pool, parent, "read"))

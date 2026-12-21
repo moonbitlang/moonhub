@@ -8,10 +8,6 @@ async test "HTTP error boundary hides internal diagnostics and preserves public 
       ctx.add_middleware(app_error_middleware(assets))
       ctx.get("/:kind", async fn(req, res) {
         match required_param(req, "kind", "kind") {
-          "connect" =>
-            @db_test.simulate_database_error(
-              "connect", @web_testkit.private_error_test_detail,
-            )
           "query" =>
             @db_test.simulate_database_error(
               "query", @web_testkit.private_error_test_detail,
@@ -59,7 +55,7 @@ async test "HTTP error boundary hides internal diagnostics and preserves public 
     let port = listener.addr.port()
     for
       kind in [
-        "connect", "query", "type", "closed", "git", "command", "filesystem", "unknown",
+        "query", "type", "closed", "git", "command", "filesystem", "unknown",
       ] {
       let (response, body) = @web_testkit.http_get_path(port, "/\{kind}")
       assert_eq(response.code, 500, msg=kind)
@@ -112,11 +108,11 @@ async test "legacy repository and merge diagnostics are never rendered" {
     let repo = @repository.enqueue_repository(
       pool, root, actor, team, "failed", "private", "",
     )
-    pool.with_client(client => {
+    {
       let _ = @db_test.fail_import_job(
-        client, @web_testkit.private_error_test_detail,
+        pool, @web_testkit.private_error_test_detail,
       )
-    })
+    }
     for suffix in ["status", "discard"] {
       let (response, body) = @web_testkit.http_get_path_with_cookie(
         port,
@@ -141,28 +137,26 @@ async test "legacy repository and merge diagnostics are never rendered" {
     let mr = @collaboration.create_merge_request(
       pool, scope, git_dir, actor, "Failure audit", "", "feature", "master", false,
     )
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        let _ = @db_test.seed_failed_merge(
-          tx,
-          mr.id,
-          actor.id,
-          mr.version,
-          @web_testkit.private_error_test_detail,
-        )
-        let _ = @db_test.block_revision(
-          tx,
-          @web_testkit.private_error_test_detail,
-          mr.id,
-        )
-        let _ = @db_test.seed_error_activity(
-          tx,
-          mr.id,
-          actor.id,
-          @web_testkit.private_error_test_detail,
-          mr.version,
-        )
-      })
+    pool.with_transaction(tx => {
+      let _ = @db_test.seed_failed_merge(
+        tx,
+        mr.id,
+        actor.id,
+        mr.version,
+        @web_testkit.private_error_test_detail,
+      )
+      let _ = @db_test.block_revision(
+        tx,
+        @web_testkit.private_error_test_detail,
+        mr.id,
+      )
+      let _ = @db_test.seed_error_activity(
+        tx,
+        mr.id,
+        actor.id,
+        @web_testkit.private_error_test_detail,
+        mr.version,
+      )
     })
     let (response, body) = @web_testkit.http_get_path_with_cookie(
       port,

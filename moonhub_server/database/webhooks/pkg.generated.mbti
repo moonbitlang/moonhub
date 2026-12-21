@@ -15,15 +15,15 @@ pub async fn claim_delivery(@database.DbTransaction, String) -> Assignment?
 
 pub async fn delete_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, Int64) -> Int32
 
-pub async fn deliveries(@database.DbClient, Int64, Int64, Bool) -> Array[Delivery]
+pub async fn deliveries(@database.Database, Int64, Int64, Bool) -> Array[Delivery]
 
-pub async fn delivery_detail(@database.DbClient, Int64, Int64) -> @v1.DeliveryDetail?
+pub async fn delivery_detail(@database.Database, Int64, Int64) -> @v1.DeliveryDetail?
 
 pub let event_kinds : Array[Event]
 
 pub async fn finish_delivery(@database.DbTransaction, Assignment, Bool, Int32, String) -> Unit
 
-pub async fn group_timestamp(@database.DbClient) -> String
+pub async fn group_timestamp(@database.Database) -> String
 
 pub async fn hook_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
 
@@ -31,15 +31,15 @@ pub async fn insert_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @
 
 pub async fn insert_ping(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, String, String) -> Unit
 
-pub async fn is_current(@database.DbClient, Assignment) -> Bool
+pub async fn is_current(@database.Database, Assignment) -> Bool
 
-pub async fn list_hooks(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[Hook]
+pub async fn list_hooks(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[Hook]
 
 pub fn parse_events(Array[String]) -> Array[Event]?
 
-pub async fn publish_group_event(@database.DbClient, @ids.Id[@ids.RepositoryTag], String, @database.MergeGroupEvent) -> Int32
+pub async fn publish_group_event(@database.Database, @ids.Id[@ids.RepositoryTag], String, @database.MergeGroupEvent) -> Int32
 
-pub async fn recovery_page(@database.DbClient, Int64) -> Array[Recovery]
+pub async fn recovery_page(@database.Database, Int64) -> Array[Recovery]
 
 pub async fn redeliver(@database.DbTransaction, Int64, Int64) -> Int32
 

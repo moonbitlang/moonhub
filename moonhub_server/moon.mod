@@ -18,7 +18,6 @@ description = "MoonHub server and collaboration services"
 import {
   "moonbitlang/async@0.22.9",
   "moonbitlang/x@0.5.9",
-  "moonbitstack/moondb@0.2.8",
   "moonbitlang/moonback@0.8.10",
   "moonbit-community/rabbita@0.17.0",
   "moonbit-community/email@0.0.1",

@@ -86,7 +86,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
   @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
-    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+    ignore(@db_test.add_bob_to_alice(pool))
     let scope = @repository.repository_scope(pool, alice, {
       owner: "alice",
       name: "demo",
@@ -162,7 +162,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
     mark_all_notifications_read(pool, bob, item.id)
     assert_eq(unread_notification_count(pool, bob), 0L)
     assert_eq(inbox_items(pool, bob, "assigned", 1L).length(), 1)
-    pool.with_client(client => ignore(@db_test.remove_bob_membership(client)))
+    ignore(@db_test.remove_bob_membership(pool))
     assert_true(inbox_items(pool, bob, "all", 1L).is_empty())
     assert_true(inbox_items(pool, bob, "assigned", 1L).is_empty())
     try set_thread_subscription(pool, bob, subscription.id, true) catch {
@@ -213,7 +213,7 @@ async test "notification transaction rollback pagination and read watermark" {
     )
     mark_all_notifications_read(pool, admin, watermark)
     assert_eq(unread_notification_count(pool, admin), 1L)
-    pool.with_client(client => @db_test.reject_notifications(client))
+    @db_test.reject_notifications(pool)
     let before = list_issue_activity(pool, issue, 1L).length()
     try
       ignore(
@@ -232,7 +232,7 @@ async test "notification transaction rollback pagination and read watermark" {
     }
     assert_eq(list_issue_activity(pool, issue, 1L).length(), before)
     assert_eq(unread_notification_count(pool, admin), 1L)
-    assert_true(pool.with_client(@db_test.foreign_keys_valid))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -254,15 +254,15 @@ async test "check notifications are current deduplicated and never replay obsole
     let mr = create_merge_request(
       pool, scope, git_dir, alice, "Checks", "", "checks", "master", false,
     )
-    pool.with_client(client => ignore(@db_test.seed_merge_check(client, mr.id)))
+    ignore(@db_test.seed_merge_check(pool, mr.id))
     assert_eq(
       inbox_items(pool, alice, "unread", 1L)[0].kind,
       "checks_awaiting_approval",
     )
-    pool.with_client(client => {
-      ignore(@db_test.fail_merge_checks(client))
-      ignore(@db_test.fail_merge_checks(client))
-    })
+    {
+      ignore(@db_test.fail_merge_checks(pool))
+      ignore(@db_test.fail_merge_checks(pool))
+    }
     assert_eq(
       inbox_items(pool, alice, "unread", 1L)
       .filter(item => item.kind == "checks_failed")
@@ -274,7 +274,7 @@ async test "check notifications are current deduplicated and never replay obsole
     )
     ignore(refresh_merge_request(pool, scope, git_dir, mr))
     let before = unread_notification_count(pool, alice)
-    pool.with_client(client => ignore(@db_test.time_out_merge_checks(client)))
+    ignore(@db_test.time_out_merge_checks(pool))
     assert_eq(unread_notification_count(pool, alice), before)
   })
 }
@@ -289,7 +289,7 @@ async test "an administrator requesting review participates in the subsequent di
       owner: "alice",
       name: "demo",
     })
-    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+    ignore(@db_test.add_bob_to_alice(pool))
     let git_dir = scope.repo.git_dir(root)
     ignore(
       @test_support.merge_test_commit(

@@ -4,7 +4,7 @@ async test "published release tags reject managed writer mutation and preserve n
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let sha = @gitops.branch_sha(repo.git_dir(root), "master")
-    pool.with_client(c => ignore(@db_test.seed_tag_release(c, sha, actor.id)))
+    ignore(@db_test.seed_tag_release(pool, sha, actor.id))
     for next in ["0".repeat(40), "a".repeat(40)] {
       try
         record_received_transaction(
@@ -66,8 +66,6 @@ async test "a malformed member rejects the complete reference batch" {
         _ => fail("empty ref accepted")
       }
     }
-    pool.with_client(c => {
-      assert_true(!@db_test.comparison_intent_exists(c, key))
-    })
+    assert_true(!@db_test.comparison_intent_exists(pool, key))
   })
 }

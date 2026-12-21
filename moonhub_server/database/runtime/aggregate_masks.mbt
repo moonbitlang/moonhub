@@ -5,10 +5,10 @@ pub struct MaskOwner {
 }
 
 ///|
-fn decode_mask_owner(row : @database.DbRow) -> MaskOwner raise {
+fn decode_mask_owner(row : @pgclient.Row) -> MaskOwner raise {
   {
     has_calls: row.get_name("has_calls"),
-    public_id: row.get_name("public_id"),
+    public_id: @ids.Id::new(row.get_name("public_id")),
   }
 }
 
@@ -19,8 +19,8 @@ pub async fn mask_owner(
 ) -> MaskOwner {
   decode_mask_owner(
     tx.query_one(
-      "SELECT COALESCE(public_run_id,id) AS public_id,EXISTS (SELECT 1 FROM json_each(definition_json,'$.jobs') j WHERE json_type(j.value,'$.reusable_call')='object') AS has_calls FROM pipeline_current_run WHERE id=?",
-      params=[run_id],
+      "SELECT COALESCE(public_run_id,id) AS public_id,EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE jsonb_typeof(definition_json::jsonb->'jobs') WHEN 'array' THEN definition_json::jsonb->'jobs' WHEN 'object' THEN jsonb_path_query_array(definition_json::jsonb->'jobs', '$.*') ELSE '[]'::jsonb END) j WHERE jsonb_typeof(j.value::jsonb->'reusable_call')='object') AS has_calls FROM pipeline_current_run WHERE id=$1",
+      params=[run_id.0],
     ),
   )
 }
@@ -32,8 +32,8 @@ pub async fn has_overflow(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT digest FROM pipeline_call_secret_hash WHERE public_run_id=? AND units=0",
-    params=[public_id],
+    "SELECT digest FROM pipeline_call_secret_hash WHERE public_run_id=$1 AND units=0",
+    params=[public_id.0],
   )
   .map(_ => ())
 }
@@ -45,8 +45,8 @@ pub async fn mask_count(
 ) -> Int64 {
   tx
   .query_one(
-    "SELECT count(*) AS n FROM pipeline_call_secret_hash WHERE public_run_id=?",
-    params=[public_id],
+    "SELECT count(*) AS n FROM pipeline_call_secret_hash WHERE public_run_id=$1",
+    params=[public_id.0],
   )
   .get_name("n")
 }
@@ -57,7 +57,7 @@ pub struct SecretValue {
 }
 
 ///|
-fn decode_secret_value(row : @database.DbRow) -> SecretValue raise {
+fn decode_secret_value(row : @pgclient.Row) -> SecretValue raise {
   { value: row.get_name("value"), }
 }
 
@@ -67,8 +67,8 @@ pub async fn delivered_masks(
   attempt_id : @ids.AttemptId,
 ) -> Array[SecretValue] {
   tx
-  .query_all("SELECT value FROM pipeline_secret_delivery WHERE attempt_id=?", params=[
-    attempt_id,
+  .query_all("SELECT value FROM pipeline_secret_delivery WHERE attempt_id=$1", params=[
+    attempt_id.0,
   ])
   .map(decode_secret_value)
 }
@@ -79,8 +79,8 @@ pub async fn insert_overflow(
   public_id : @ids.PublicRunId,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES(?,'overflow',0) ON CONFLICT DO NOTHING",
-    params=[public_id],
+    "INSERT INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES($1,'overflow',0) ON CONFLICT DO NOTHING",
+    params=[public_id.0],
   )
 }
 
@@ -92,8 +92,8 @@ pub async fn insert_mask(
   units : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES(?,?,?) ON CONFLICT DO NOTHING",
-    params=[public_id, digest, units],
+    "INSERT INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+    params=[public_id.0, digest, units],
   )
 }
 
@@ -104,7 +104,7 @@ pub struct MaskDigest {
 }
 
 ///|
-fn decode_mask_digest(row : @database.DbRow) -> MaskDigest raise {
+fn decode_mask_digest(row : @pgclient.Row) -> MaskDigest raise {
   { units: row.get_name("units"), digest: row.get_name("digest"), }
 }
 
@@ -115,8 +115,8 @@ pub async fn call_masks(
 ) -> Array[MaskDigest] {
   tx
   .query_all(
-    "SELECT digest,units FROM pipeline_call_secret_hash WHERE public_run_id=?",
-    params=[public_id],
+    "SELECT digest,units FROM pipeline_call_secret_hash WHERE public_run_id=$1",
+    params=[public_id.0],
   )
   .map(decode_mask_digest)
 }

@@ -67,16 +67,14 @@ async test "saved source archive capacity counts unique live blobs and removes o
       .trim()
       .to_owned()
     for number, suffix in ["original", "same-content"] {
-      pool.with_client(client => {
-        ignore(
-          @db_test.seed_display_run(
-            client,
-            number.to_int64() + 1L,
-            sha,
-            "refs/moonhub/pipelines/" + suffix,
-          ),
-        )
-      })
+      ignore(
+        @db_test.seed_display_run(
+          pool,
+          number.to_int64() + 1L,
+          sha,
+          "refs/moonhub/pipelines/" + suffix,
+        ),
+      )
       ignore(
         @gitops.merge_git(dir, [
           "update-ref",

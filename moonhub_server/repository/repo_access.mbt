@@ -12,13 +12,11 @@ async fn accessible_repository_scope(
   repo : @domain.RepoId,
   operation : RepoOperation,
 ) -> RepositoryScope? {
-  pool.with_client(client => {
-    query_accessible_repository_scope(
-      @repo_db.access(client, actor.id, repo.owner, repo.name),
-      repo,
-      operation,
-    )
-  })
+  query_accessible_repository_scope(
+    @repo_db.access(pool, actor.id, repo.owner, repo.name),
+    repo,
+    operation,
+  )
 }
 
 ///|
@@ -73,12 +71,10 @@ async fn try_readable_repository_scope(
   if actor is Some(actor) {
     accessible_repository_scope(pool, actor, repo, Read)
   } else {
-    pool.with_client(client => {
-      @repo_db.public_scope(client, repo.owner, repo.name).map(row => {
-        id: row.id,
-        team_id: row.team_id,
-        repo,
-      })
+    @repo_db.public_scope(pool, repo.owner, repo.name).map(row => {
+      id: row.id,
+      team_id: row.team_id,
+      repo,
     })
   }
 }
@@ -168,9 +164,7 @@ pub async fn list_accessible_repositories(
     }
   }
   let owner = owner.unwrap_or("")
-  let rows = pool.with_client(client => {
-    @repo_db.visible_names(client, actor.id, owner, (page - 1L) * 50L)
-  })
+  let rows = @repo_db.visible_names(pool, actor.id, owner, (page - 1L) * 50L)
   let items : Array[@domain.RepoId] = []
   for row in rows.iter().take(50) {
     items.push({ owner: row.owner, name: row.name, })

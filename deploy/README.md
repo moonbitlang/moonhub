@@ -303,9 +303,12 @@ server configuration, not ordinary Git objects.
 
 **Upgrade note:** disk directories alone no longer grant access. Existing
 repositories must be explicitly registered and associated with a team before
-they are available through either the web UI or SSH. Database initialization
-runs in `web` before the server becomes healthy. Web creates PostgreSQL schema
-80 on an empty database and upgrades schemas 68 through 79. See
+they are available through either the web UI or SSH. After stopping services
+and completing any backup, `deploy.sh upgrade` runs
+`docker compose run --rm --no-deps -T web --migrate-only` for a new deployment
+or schema 80. It checks schema 81 before starting services. Existing schema
+81 deployments skip this step. Set `MOONHUB_MIGRATION_TIMEOUT_SECONDS` in
+deployment settings to override the 1800-second transaction deadline. See
 [database initialization and upgrades](../db/README.md). SSH waits for Web
 initialization and never changes the schema from an authentication request.
 

@@ -6,7 +6,7 @@ pub async fn set_revision(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET current_version = ?, workflow_event = CASE WHEN ? AND workflow_event_pending = 0 THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = 0, checks_poll_after = 0, updated_at = datetime('now') WHERE id = ?",
+    "UPDATE merge_request SET current_version = $1, workflow_event = CASE WHEN $2 AND workflow_event_pending = FALSE THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = FALSE, checks_poll_after = 0, updated_at = datetime('now') WHERE id = $3",
     params=[version, source_changed, merge_id],
   )
 }
@@ -24,7 +24,7 @@ pub async fn insert_revision(
   block_reason : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO merge_revision (merge_request_id, version, target_branch, source_sha, target_sha, base_sha, merge_tree, block_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO merge_revision (merge_request_id, version, target_branch, source_sha, target_sha, base_sha, merge_tree, block_reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     params=[
       merge_id, version, target_branch, source_sha, target_sha, base_sha, merge_tree,
       block_reason,
@@ -41,8 +41,8 @@ pub async fn existing_merge(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM merge_request WHERE repository_id = ? AND source_branch = ? AND target_branch = ? AND status = 'open'",
-    params=[repository_id, source, target],
+    "SELECT id FROM merge_request WHERE repository_id = $1 AND source_branch = $2 AND target_branch = $3 AND status = 'open'",
+    params=[repository_id.0, source, target],
   )
   .map(_ => ())
 }
@@ -53,7 +53,7 @@ pub struct NextMerge {
 }
 
 ///|
-fn decode_nextmerge(row : @database.DbRow) -> NextMerge raise {
+fn decode_nextmerge(row : @pgclient.Row) -> NextMerge raise {
   { number: row.get_name("number"), }
 }
 
@@ -64,8 +64,8 @@ pub async fn next_merge(
 ) -> NextMerge {
   decode_nextmerge(
     tx.query_one(
-      "SELECT COALESCE(MAX(number), 0) + 1 AS number FROM merge_request WHERE repository_id = ?",
-      params=[repository_id],
+      "SELECT COALESCE(MAX(number), 0) + 1 AS number FROM merge_request WHERE repository_id = $1",
+      params=[repository_id.0],
     ),
   )
 }
@@ -85,10 +85,17 @@ pub async fn insert_merge(
 ) -> Int64 {
   tx
   .query_one(
-    "INSERT INTO merge_request (repository_id, number, author_id, title, description, source_branch, target_branch, draft, issue_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    "INSERT INTO merge_request (repository_id, number, author_id, title, description, source_branch, target_branch, draft, issue_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
     params=[
-      repository_id, number, actor_id, title, description, source, target, draft,
-      issue_id,
+      repository_id.0,
+      number,
+      actor_id.0,
+      title,
+      description,
+      source,
+      target,
+      draft,
+      issue_id.map(id => id.0),
     ],
   )
   .get_name("id")
@@ -96,13 +103,13 @@ pub async fn insert_merge(
 
 ///|
 pub async fn discard_merge(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   number : Int64,
 ) -> Int32 {
   client.execute(
-    "DELETE FROM merge_request WHERE repository_id = ? AND number = ? AND current_version = 0",
-    params=[repository_id, number],
+    "DELETE FROM merge_request WHERE repository_id = $1 AND number = $2 AND current_version = 0",
+    params=[repository_id.0, number],
   )
 }
 
@@ -116,8 +123,8 @@ pub async fn conflicting_merge(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM merge_request WHERE repository_id = ? AND source_branch = ? AND target_branch = ? AND status = 'open' AND id <> ?",
-    params=[repository_id, source, target, merge_id],
+    "SELECT id FROM merge_request WHERE repository_id = $1 AND source_branch = $2 AND target_branch = $3 AND status = 'open' AND id <> $4",
+    params=[repository_id.0, source, target, merge_id],
   )
   .map(_ => ())
 }
@@ -135,9 +142,16 @@ pub async fn retarget(
   source_version : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET target_branch = ?, title = ?, description = ?, current_version = ?, edit_version = edit_version + 1, check_generation = check_generation + 1, checks_poll_after = 0, workflow_event = CASE WHEN ? AND workflow_event_pending = 0 THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = 0, updated_at = datetime('now') WHERE id = ? AND edit_version = ? AND current_version = ? AND status = 'open' AND NOT EXISTS (SELECT 1 FROM merge_job WHERE merge_request_id = ? AND status IN ('pending', 'running'))",
+    "UPDATE merge_request SET target_branch = $1, title = $2, description = $3, current_version = $4, edit_version = edit_version + 1, check_generation = check_generation + 1, checks_poll_after = 0, workflow_event = CASE WHEN $5 AND workflow_event_pending = FALSE THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = FALSE, updated_at = datetime('now') WHERE id = $6 AND edit_version = $7 AND current_version = $8 AND status = 'open' AND NOT EXISTS (SELECT 1 FROM merge_job WHERE merge_request_id = $9 AND status IN ('pending', 'running'))",
     params=[
-      target, title, description, version, changed, merge_id, expected, source_version,
+      target,
+      title,
+      description,
+      version,
+      changed,
+      merge_id,
+      expected.0,
+      source_version,
       merge_id,
     ],
   )
@@ -145,12 +159,12 @@ pub async fn retarget(
 
 ///|
 pub async fn queued(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
 ) -> Identifier? {
   client
   .query_opt(
-    "SELECT q.id FROM merge_queue_entry q JOIN merge_job j ON j.merge_request_id = q.merge_request_id WHERE q.merge_request_id = ? AND q.active = 1 AND j.result_sha IS NULL",
+    "SELECT q.id FROM merge_queue_entry q JOIN merge_job j ON j.merge_request_id = q.merge_request_id WHERE q.merge_request_id = $1 AND q.active = TRUE AND j.result_sha IS NULL",
     params=[merge_id],
   )
   .map(decode_identifier)
@@ -164,7 +178,7 @@ pub async fn edit_merge(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET title = ?, description = ?, updated_at = datetime('now') WHERE id = ?",
+    "UPDATE merge_request SET title = $1, description = $2, updated_at = datetime('now') WHERE id = $3",
     params=[title, description, merge_id],
   )
 }
@@ -176,7 +190,7 @@ pub async fn set_draft(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET draft = ?, updated_at = datetime('now') WHERE id = ?",
+    "UPDATE merge_request SET draft = $1, updated_at = datetime('now') WHERE id = $2",
     params=[draft, merge_id],
   )
 }
@@ -191,8 +205,8 @@ pub async fn reopen_conflict(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM merge_request WHERE repository_id = ? AND source_branch = ? AND target_branch = ? AND status = 'open' AND id <> ?",
-    params=[repository_id, source, target, merge_id],
+    "SELECT id FROM merge_request WHERE repository_id = $1 AND source_branch = $2 AND target_branch = $3 AND status = 'open' AND id <> $4",
+    params=[repository_id.0, source, target, merge_id],
   )
   .map(_ => ())
 }
@@ -204,7 +218,7 @@ pub async fn set_merge_status(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET status = ?, updated_at = datetime('now') WHERE id = ?",
+    "UPDATE merge_request SET status = $1, updated_at = datetime('now') WHERE id = $2",
     params=[status, merge_id],
   )
 }
@@ -215,7 +229,7 @@ pub async fn advance_edit(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET edit_version = edit_version + 1 WHERE id = ?",
+    "UPDATE merge_request SET edit_version = edit_version + 1 WHERE id = $1",
     params=[merge_id],
   )
 }
@@ -226,7 +240,7 @@ pub async fn clear_reviews(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "DELETE FROM merge_review WHERE merge_request_id = ? AND decision = 'approved'",
+    "DELETE FROM merge_review WHERE merge_request_id = $1 AND decision = 'approved'",
     params=[merge_id],
   )
 }
@@ -237,7 +251,7 @@ pub async fn advance_checks(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET check_generation = check_generation + 1, checks_poll_after = 0 WHERE id = ?",
+    "UPDATE merge_request SET check_generation = check_generation + 1, checks_poll_after = 0 WHERE id = $1",
     params=[merge_id],
   )
 }
@@ -248,7 +262,7 @@ pub async fn request_review_event(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET workflow_event = 'reopened', workflow_event_pending = 1 WHERE id = ?",
+    "UPDATE merge_request SET workflow_event = 'reopened', workflow_event_pending = TRUE WHERE id = $1",
     params=[merge_id],
   )
 }
@@ -261,8 +275,8 @@ pub async fn review_access(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT u.id FROM \"user\" AS u JOIN repository AS r ON r.id = ? LEFT JOIN team_member AS tm ON tm.team_id = r.team_id AND tm.user_id = u.id WHERE u.id = ? AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin', 'member'))",
-    params=[repository_id, actor_id],
+    "SELECT u.id FROM \"user\" AS u JOIN repository AS r ON r.id = $1 LEFT JOIN team_member AS tm ON tm.team_id = r.team_id AND tm.user_id = u.id WHERE u.id = $2 AND u.status = 'active' AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin', 'member'))",
+    params=[repository_id.0, actor_id.0],
   )
   .map(_ => ())
 }
@@ -275,8 +289,8 @@ pub async fn lock_merge(
 ) -> MergeRequest {
   MergeRequest::from_row(
     tx.query_one(
-      "\{merge_request_select} WHERE m.repository_id = ? AND m.id = ? FOR UPDATE OF m",
-      params=[repository_id, merge_id],
+      "\{merge_request_select} WHERE m.repository_id = $1 AND m.id = $2 FOR UPDATE OF m",
+      params=[repository_id.0, merge_id],
     ),
   )
 }
@@ -289,8 +303,8 @@ pub async fn allow_self(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ? AND allow_self_approval = 1",
-    params=[repository_id, target],
+    "SELECT branch FROM branch_rule WHERE repository_id = $1 AND branch = $2 AND allow_self_approval = TRUE",
+    params=[repository_id.0, target],
   )
   .map(_ => ())
 }
@@ -304,8 +318,8 @@ pub async fn submit_review(
   decision : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO merge_review (merge_request_id, user_id, version, decision) VALUES (?, ?, ?, ?) ON CONFLICT (merge_request_id, user_id) DO UPDATE SET version = excluded.version, decision = excluded.decision",
-    params=[merge_id, actor_id, version, decision],
+    "INSERT INTO merge_review (merge_request_id, user_id, version, decision) VALUES ($1, $2, $3, $4) ON CONFLICT (merge_request_id, user_id) DO UPDATE SET version = excluded.version, decision = excluded.decision",
+    params=[merge_id, actor_id.0, version, decision],
   )
 }
 
@@ -315,13 +329,13 @@ pub struct Decision {
 }
 
 ///|
-fn decode_decision(row : @database.DbRow) -> Decision raise {
+fn decode_decision(row : @pgclient.Row) -> Decision raise {
   { decision: row.get_name("decision"), }
 }
 
 ///|
 pub async fn decisions(
-  client : @database.DbClient,
+  client : @database.Database,
   team_id : Int64,
   merge_id : Int64,
   version : Int64,
@@ -331,22 +345,22 @@ pub async fn decisions(
 ) -> Array[Decision] {
   client
   .query_all(
-    "SELECT r.decision FROM merge_review AS r JOIN \"user\" AS u ON u.id = r.user_id LEFT JOIN team_member AS tm ON tm.user_id = u.id AND tm.team_id = ? WHERE r.merge_request_id = ? AND r.version = ? AND (u.id <> ? OR (r.decision = 'approved' AND EXISTS (SELECT 1 FROM branch_rule b WHERE b.repository_id = ? AND b.branch = ? AND b.allow_self_approval = 1))) AND u.status = 'active' AND (u.is_site_admin = 1 OR tm.role IN ('owner', 'admin', 'member'))",
-    params=[team_id, merge_id, version, author_id, repository_id, target],
+    "SELECT r.decision FROM merge_review AS r JOIN \"user\" AS u ON u.id = r.user_id LEFT JOIN team_member AS tm ON tm.user_id = u.id AND tm.team_id = $1 WHERE r.merge_request_id = $2 AND r.version = $3 AND (u.id <> $4 OR (r.decision = 'approved' AND EXISTS (SELECT 1 FROM branch_rule b WHERE b.repository_id = $5 AND b.branch = $6 AND b.allow_self_approval = TRUE))) AND u.status = 'active' AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin', 'member'))",
+    params=[team_id, merge_id, version, author_id.0, repository_id.0, target],
   )
   .map(decode_decision)
 }
 
 ///|
 pub async fn self_allowed(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   target : String,
 ) -> Unit? {
   client
   .query_opt(
-    "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ? AND allow_self_approval = 1",
-    params=[repository_id, target],
+    "SELECT branch FROM branch_rule WHERE repository_id = $1 AND branch = $2 AND allow_self_approval = TRUE",
+    params=[repository_id.0, target],
   )
   .map(_ => ())
 }
@@ -357,31 +371,31 @@ pub struct Approvals {
 }
 
 ///|
-fn decode_approvals(row : @database.DbRow) -> Approvals raise {
+fn decode_approvals(row : @pgclient.Row) -> Approvals raise {
   { required_approvals: row.get_name("required_approvals"), }
 }
 
 ///|
 pub async fn approvals(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Approvals? {
   client
   .query_opt(
-    "SELECT required_approvals FROM branch_rule WHERE repository_id = ? AND branch = ?",
-    params=[repository_id, branch],
+    "SELECT required_approvals FROM branch_rule WHERE repository_id = $1 AND branch = $2",
+    params=[repository_id.0, branch],
   )
   .map(decode_approvals)
 }
 
 ///|
 pub async fn request_comparison(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE merge_request SET comparison_requested = MAX(comparison_requested, comparison_processed + 1), comparison_poll_after = 0 WHERE id = ? AND status = 'open'",
+    "UPDATE merge_request SET comparison_requested = GREATEST(comparison_requested, comparison_processed + 1), comparison_poll_after = 0 WHERE id = $1 AND status = 'open'",
     params=[merge_id],
   )
 }
@@ -394,8 +408,8 @@ pub async fn queue_enabled(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT branch FROM branch_rule WHERE repository_id = ? AND branch = ? AND merge_queue = 1",
-    params=[repository_id, target],
+    "SELECT branch FROM branch_rule WHERE repository_id = $1 AND branch = $2 AND merge_queue = TRUE",
+    params=[repository_id.0, target],
   )
   .map(_ => ())
 }
@@ -408,8 +422,8 @@ pub async fn enqueue_job(
   version : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO merge_job (merge_request_id, actor_id, version) VALUES (?, ?, ?) ON CONFLICT (merge_request_id) DO UPDATE SET actor_id = excluded.actor_id, version = excluded.version, status = 'pending', result_sha = NULL, last_error = NULL, updated_at = datetime('now') WHERE merge_job.status = 'failed'",
-    params=[merge_id, actor_id, version],
+    "INSERT INTO merge_job (merge_request_id, actor_id, version) VALUES ($1, $2, $3) ON CONFLICT (merge_request_id) DO UPDATE SET actor_id = excluded.actor_id, version = excluded.version, status = 'pending', result_sha = NULL, last_error = NULL, updated_at = datetime('now') WHERE merge_job.status = 'failed'",
+    params=[merge_id, actor_id.0, version],
   )
 }
 
@@ -421,8 +435,8 @@ pub async fn priority(
 ) -> Int64 {
   tx
   .query_one(
-    "SELECT COALESCE(MIN(q.priority), 0) AS priority FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id WHERE m.repository_id = ? AND m.target_branch = ? AND q.active = 1",
-    params=[repository_id, target],
+    "SELECT COALESCE(MIN(q.priority), 0) AS priority FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id WHERE m.repository_id = $1 AND m.target_branch = $2 AND q.active = TRUE",
+    params=[repository_id.0, target],
   )
   .get_name("priority")
 }
@@ -434,7 +448,7 @@ pub async fn enqueue_merge(
   priority : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO merge_queue_entry (merge_request_id, priority) VALUES (?, ?)",
+    "INSERT INTO merge_queue_entry (merge_request_id, priority) VALUES ($1, $2)",
     params=[merge_id, priority],
   )
 }

@@ -18,7 +18,7 @@ pub fn parse_required_check(value : String) -> @v1.RequiredCheck raise {
 
 ///|
 async fn merge_result_rows(
-  client : @database.DbClient,
+  client : @database.Database,
   repository : @domain.RepositoryId,
   run_id : @ids.RunId,
   candidate : String,
@@ -33,7 +33,7 @@ async fn merge_result_rows(
 
 ///|
 async fn named_results_readiness(
-  client : @database.DbClient,
+  client : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
 ) -> MergeReadiness {
@@ -69,7 +69,7 @@ async fn named_results_readiness(
 
 ///|
 async fn named_result_readiness(
-  client : @database.DbClient,
+  client : @database.Database,
   repository : @domain.RepositoryId,
   run : @store.Run?,
   kind : String,

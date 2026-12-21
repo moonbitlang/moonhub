@@ -29,7 +29,7 @@ pub(all) struct Release {
 }
 
 ///|
-fn asset(row : @database.DbRow) -> Asset raise {
+fn asset(row : @pgclient.Row) -> Asset raise {
   {
     id: row.get_name("id"),
     release_id: row.get_name("release_id"),
@@ -45,10 +45,7 @@ fn asset(row : @database.DbRow) -> Asset raise {
 }
 
 ///|
-async fn decode_release(
-  c : @database.DbClient,
-  row : @database.DbRow,
-) -> Release {
+async fn decode_release(c : @database.Database, row : @pgclient.Row) -> Release {
   let id : Int64 = row.get_name("id")
   {
     id,
@@ -64,7 +61,7 @@ async fn decode_release(
     published_at: row.get_name("published_at"),
     assets: c
     .query_all(
-      "SELECT * FROM release_asset WHERE release_id=? AND state='ready' ORDER BY id",
+      "SELECT * FROM release_asset WHERE release_id=$1 AND state='ready' ORDER BY id",
       params=[id],
     )
     .map(asset),
@@ -76,20 +73,22 @@ let release_select = "SELECT r.*,u.name_key author FROM repository_release r JOI
 
 ///|
 pub async fn ready_repository_id(
-  c : @database.DbClient,
+  c : @database.Database,
   repo : @domain.RepoId,
 ) -> @domain.RepositoryId {
-  c
-  .query_one(
-    "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE t.name_key=? AND r.name=? AND r.ready=1",
-    params=[repo.owner, repo.name],
+  @ids.Id::new(
+    c
+    .query_one(
+      "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE t.name_key=$1 AND r.name=$2 AND r.ready=TRUE",
+      params=[repo.owner, repo.name],
+    )
+    .get_name("id"),
   )
-  .get_name("id")
 }
 
 ///|
 pub async fn list_releases(
-  c : @database.DbClient,
+  c : @database.Database,
   repo : @domain.RepositoryId,
   drafts : Bool,
   page : Int32,
@@ -98,9 +97,9 @@ pub async fn list_releases(
 ) -> Array[Release] {
   let rows = c.query_all(
     release_select +
-    " WHERE r.repository_id=? AND r.deleted=0 AND (r.draft=0 OR ?=1) ORDER BY r.id DESC LIMIT ? OFFSET ?",
+    " WHERE r.repository_id=$1 AND r.deleted=FALSE AND (r.draft=FALSE OR $2) ORDER BY r.id DESC LIMIT $3 OFFSET $4",
     params=[
-      repo,
+      repo.0,
       drafts,
       (if lookahead { per_page + 1 } else { per_page }).to_int64(),
       ((page - 1) * per_page).to_int64(),
@@ -113,15 +112,15 @@ pub async fn list_releases(
 
 ///|
 pub async fn find_release(
-  c : @database.DbClient,
+  c : @database.Database,
   repo : @domain.RepositoryId,
   id : Int64,
   drafts : Bool,
 ) -> Release? {
   let row = c.query_opt(
     release_select +
-    " WHERE r.repository_id=? AND r.id=? AND r.deleted=0 AND (r.draft=0 OR ?=1)",
-    params=[repo, id, drafts],
+    " WHERE r.repository_id=$1 AND r.id=$2 AND r.deleted=FALSE AND (r.draft=FALSE OR $3)",
+    params=[repo.0, id, drafts],
   )
   guard row is Some(row) else { return None }
   Some(decode_release(c, row))
@@ -129,13 +128,13 @@ pub async fn find_release(
 
 ///|
 pub async fn id_by_tag(
-  c : @database.DbClient,
+  c : @database.Database,
   repo : @domain.RepositoryId,
   tag : String,
 ) -> Int64? {
   let r = c.query_opt(
-    "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND deleted=0",
-    params=[repo, tag],
+    "SELECT id FROM repository_release WHERE repository_id=$1 AND tag=$2 AND deleted=FALSE",
+    params=[repo.0, tag],
   )
   guard r is Some(r) else { return None }
   Some((r.get_name("id") : Int64))
@@ -143,12 +142,12 @@ pub async fn id_by_tag(
 
 ///|
 pub async fn latest_id(
-  c : @database.DbClient,
+  c : @database.Database,
   repo : @domain.RepositoryId,
 ) -> Int64? {
   let row = c.query_opt(
-    "SELECT r.id FROM repository_release r LEFT JOIN repository_release_latest l ON l.release_id=r.id AND l.repository_id=r.repository_id WHERE r.repository_id=? AND r.deleted=0 AND r.draft=0 AND r.prerelease=0 ORDER BY (l.release_id IS NOT NULL) DESC,r.published_at DESC,r.id DESC LIMIT 1",
-    params=[repo],
+    "SELECT r.id FROM repository_release r LEFT JOIN repository_release_latest l ON l.release_id=r.id AND l.repository_id=r.repository_id WHERE r.repository_id=$1 AND r.deleted=FALSE AND r.draft=FALSE AND r.prerelease=FALSE ORDER BY (l.release_id IS NOT NULL) DESC,r.published_at DESC,r.id DESC LIMIT 1",
+    params=[repo.0],
   )
   guard row is Some(row) else { return None }
   Some((row.get_name("id") : Int64))
@@ -161,8 +160,8 @@ pub async fn tag_exists(
   tag : String,
 ) -> Bool {
   tx.query_opt(
-    "SELECT id FROM repository_release WHERE repository_id=? AND tag=? AND deleted=0",
-    params=[repo, tag],
+    "SELECT id FROM repository_release WHERE repository_id=$1 AND tag=$2 AND deleted=FALSE",
+    params=[repo.0, tag],
   )
   is Some(_)
 }
@@ -182,8 +181,8 @@ pub async fn insert_draft(
   (
     tx
     .query_one(
-      "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,body,prerelease,author_id) VALUES(?,?,?,?,?,?,?,?) RETURNING id",
-      params=[repo, tag, sha, pin, title, body, prerelease, actor],
+      "INSERT INTO repository_release(repository_id,tag,commit_sha,source_ref,title,body,prerelease,author_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+      params=[repo.0, tag, sha, pin, title, body, prerelease, actor.0],
     )
     .get_name("id") : Int64)
 }
@@ -195,7 +194,7 @@ pub async fn edit_release(
   pin : String?,
 ) -> Bool {
   tx.execute(
-    "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
+    "UPDATE repository_release SET title=$1,body=$2,commit_sha=$3,source_ref=COALESCE(NULLIF($4,''),source_ref),prerelease=$5,revision=revision+1 WHERE id=$6 AND revision=$7 AND deleted=FALSE",
     params=[
       release.title,
       release.body,
@@ -216,7 +215,7 @@ pub async fn publish_release(
   pin : String?,
 ) -> Bool {
   tx.execute(
-    "UPDATE repository_release SET title=?,body=?,commit_sha=?,source_ref=COALESCE(NULLIF(?,''),source_ref),prerelease=?,draft=0,published_at=COALESCE(published_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')),revision=revision+1 WHERE id=? AND revision=? AND deleted=0",
+    "UPDATE repository_release SET title=$1,body=$2,commit_sha=$3,source_ref=COALESCE(NULLIF($4,''),source_ref),prerelease=$5,draft=FALSE,published_at=COALESCE(published_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')),revision=revision+1 WHERE id=$6 AND revision=$7 AND deleted=FALSE",
     params=[
       release.title,
       release.body,
@@ -231,10 +230,10 @@ pub async fn publish_release(
 }
 
 ///|
-pub async fn assets_ready(c : @database.DbClient, release : Release) -> Bool {
+pub async fn assets_ready(c : @database.Database, release : Release) -> Bool {
   c
   .query_one(
-    "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
+    "SELECT count(*) n FROM release_asset WHERE release_id=$1 AND state<>'deleted' AND (state<>'ready' OR commit_sha<>$2)",
     params=[release.id, release.commit_sha],
   )
   .get_name("n") ==
@@ -249,7 +248,7 @@ pub async fn check_assets_tx(
   (
     tx
     .query_one(
-      "SELECT count(*) n FROM release_asset WHERE release_id=? AND state<>'deleted' AND (state<>'ready' OR commit_sha<>?)",
+      "SELECT count(*) n FROM release_asset WHERE release_id=$1 AND state<>'deleted' AND (state<>'ready' OR commit_sha<>$2)",
       params=[release.id, release.commit_sha],
     )
     .get_name("n") : Int64) ==
@@ -260,7 +259,7 @@ pub async fn check_assets_tx(
 pub async fn pin_latest(tx : @database.DbTransaction, id : Int64) -> Unit {
   ignore(
     tx.execute(
-      "INSERT INTO repository_release_latest(repository_id,release_id) SELECT repository_id,id FROM repository_release WHERE id=? ON CONFLICT(repository_id) DO UPDATE SET release_id=excluded.release_id",
+      "INSERT INTO repository_release_latest(repository_id,release_id) SELECT repository_id,id FROM repository_release WHERE id=$1 ON CONFLICT(repository_id) DO UPDATE SET release_id=excluded.release_id",
       params=[id],
     ),
   )
@@ -273,7 +272,7 @@ pub async fn delete_draft(
   revision : Int64,
 ) -> Bool {
   tx.execute(
-    "UPDATE repository_release SET deleted=1,revision=revision+1 WHERE id=? AND draft=1 AND revision=?",
+    "UPDATE repository_release SET deleted=TRUE,revision=revision+1 WHERE id=$1 AND draft=TRUE AND revision=$2",
     params=[id, revision],
   ) ==
   1
@@ -287,7 +286,7 @@ pub async fn expire_assets(
 ) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE release_asset SET state='deleted',expires_ms=? WHERE release_id=?",
+      "UPDATE release_asset SET state='deleted',expires_ms=$1 WHERE release_id=$2",
       params=[expires, id],
     ),
   )

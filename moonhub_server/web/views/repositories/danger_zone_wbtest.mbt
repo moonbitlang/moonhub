@@ -102,7 +102,7 @@ async test "Danger Zone permissions follow settings for owners admins members an
           port, base, bob,
         )
         assert_eq(outsider.code, 404)
-        pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+        ignore(@db_test.add_bob_to_alice(pool))
         for suffix in ["", "/visibility", "/transfer", "/delete"] {
           let (ordinary, _) = @web_testkit.http_get_path_with_cookie(
             port,
@@ -111,9 +111,7 @@ async test "Danger Zone permissions follow settings for owners admins members an
           )
           assert_eq(ordinary.code, 403)
         }
-        pool.with_client(client => {
-          @db_test.set_team_role(client, 1L, @db_test.bob_id, "admin")
-        })
+        @db_test.set_team_role(pool, 1L, @db_test.bob_id, "admin")
         let token = danger_form_token(port, bob, "visibility")
         let (changed, _) = @web_testkit.http_post_path_with_cookie(
           port,
@@ -122,9 +120,7 @@ async test "Danger Zone permissions follow settings for owners admins members an
           bob,
         )
         assert_eq(changed.code, 303)
-        pool.with_client(client => {
-          @db_test.set_team_role(client, 1L, @db_test.bob_id, "member")
-        })
+        @db_test.set_team_role(pool, 1L, @db_test.bob_id, "member")
         let (revoked, _) = @web_testkit.http_post_path_with_cookie(
           port,
           base + "/visibility",
@@ -171,7 +167,7 @@ async test "repository deletion validates names cascades data and rejects forms 
     assert_eq(wrong.code, 400)
     assert_true(body.contains("value=\"alice/Demo\""))
     assert_true(body.contains("Enter the full repository name exactly"))
-    pool.with_client(client => @db_test.seed_deleted_repository_data(client))
+    @db_test.seed_deleted_repository_data(pool)
     let (deleted, _) = @web_testkit.http_post_path_with_cookie(
       port,
       base + "/delete",
@@ -186,16 +182,16 @@ async test "repository deletion validates names cascades data and rejects forms 
       )
       assert_eq(missing.code, 404)
     }
-    pool.with_client(client => {
+    {
       for table in ["issue", "merge_request", "branch_rule", "attachment"] {
-        assert_true(@db_test.repository_child_count(client, table) == 0)
+        assert_true(@db_test.repository_child_count(pool, table) == 0)
       }
-      let revoked = @db_test.deleted_deploy_key(client, key)
+      let revoked = @db_test.deleted_deploy_key(pool, key)
       assert_true((revoked.repository_id : Int64?) is None)
       assert_true((revoked.revoked_at : String?) is Some(_))
-      assert_eq(@db_test.attachment_garbage_count(client), 1)
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+      assert_eq(@db_test.attachment_garbage_count(pool), 1)
+      assert_true(@db_test.foreign_keys_valid(pool))
+    }
     @repository.cleanup_deleted_repositories(pool, root)
     @repository.create_managed_repository(pool, root, repo, "private", false)
     for
@@ -222,7 +218,7 @@ async test "repository deletion validates names cascades data and rejects forms 
 async test "busy repository deletion retains the confirmation page and name" {
   @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
     let token = danger_form_token(port, alice, "delete")
-    pool.with_client(client => @db_test.seed_busy_mirror(client))
+    @db_test.seed_busy_mirror(pool)
     let (busy, body) = @web_testkit.http_post_path_with_cookie(
       port,
       "/alice/demo/settings/danger-zone/delete",
@@ -286,7 +282,7 @@ async test "repository transfer form restricts destinations and preserves data a
     assert_true(
       body.contains("<option value=\"3\" selected=\"\">workshop</option>"),
     )
-    pool.with_client(client => @db_test.grant_demo_access(client))
+    @db_test.grant_demo_access(pool)
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let form = "csrf_token=\{transfer}&repository_id=1&target_team_id=3&confirmation=alice%2Fdemo"
     let (moved, _) = @web_testkit.http_post_path_with_cookie(
@@ -319,9 +315,7 @@ async test "repository transfer form restricts destinations and preserves data a
 ///|
 async test "repository transfer has no form when the actor cannot manage another namespace" {
   @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
-    pool.with_client(client => {
-      @db_test.set_team_role(client, 3L, @db_test.alice_id, "member")
-    })
+    @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
     let (page, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo/settings/danger-zone/transfer", alice,
     )

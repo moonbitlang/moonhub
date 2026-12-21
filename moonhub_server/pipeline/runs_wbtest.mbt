@@ -59,10 +59,10 @@ async test "a run snapshots its configuration and pins source across force pushe
       jobs.iter().find_first(job => job.job_key == "test").unwrap().state
       is Waiting,
     )
-    pool.with_client(client => {
-      assert_eq(@db_test.job_need_count(client), 1)
-      assert_eq(@db_test.attempt_count(client), 0)
-    })
+    {
+      assert_eq(@db_test.job_need_count(pool), 1)
+      assert_eq(@db_test.attempt_count(pool), 0)
+    }
     let next_sha = @test_support.workflow_commit(
       git_dir,
       sample_workflow.replace_all(old="echo build", new="echo changed"),
@@ -107,10 +107,10 @@ async test "explicit rerun clones the completed snapshot instead of the current 
     let original = create_run(
       pool, root, alice, repo, "pipeline", ".github/workflows/build.yml",
     )
-    pool.with_client(client => {
-      ignore(@db_test.succeed_jobs(client, original.id))
-      ignore(@db_test.succeed_run(client, original.id))
-    })
+    {
+      ignore(@db_test.succeed_jobs(pool, original.id))
+      ignore(@db_test.succeed_run(pool, original.id))
+    }
     let rerun = rerun_run(pool, root, alice, repo, original.number)
     assert_eq(rerun.number.0, 2L)
     assert_eq(rerun.commit_sha, sha)
@@ -181,9 +181,9 @@ async test "pipeline creation and reads enforce current repository permissions" 
     } noraise {
       _ => fail("another user created a private run")
     }
-    pool.with_client(client => {
-      let _ = @db_test.add_bob_to_alice(client)
-    })
+    {
+      let _ = @db_test.add_bob_to_alice(pool)
+    }
     assert_eq(@runtime.get_run(pool, bob, repo, run.number).id, run.id)
     try
       ignore(
@@ -203,9 +203,7 @@ async test "pipeline creation and reads enforce current repository permissions" 
       ).number.0,
       2L,
     )
-    pool.with_client(client => {
-      @db_test.set_site_admin(client, @db_test.admin_id, false)
-    })
+    @db_test.set_site_admin(pool, @db_test.admin_id, false)
     try
       ignore(
         create_run(
@@ -218,16 +216,14 @@ async test "pipeline creation and reads enforce current repository permissions" 
     } noraise {
       _ => fail("stale admin identity bypassed permission checks")
     }
-    pool.with_client(client => {
-      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
-    })
+    @db_test.set_user_status(pool, @db_test.alice_id, "disabled")
     try ignore(@runtime.get_run(pool, alice, repo, run.number)) catch {
       @domain.NotFound(_) => ()
       err => raise err
     } noraise {
       _ => fail("disabled account read a run")
     }
-    assert_eq(pool.with_client(client => @db_test.run_count(client)), 2)
+    assert_eq(@db_test.run_count(pool), 2)
   })
 }
 
@@ -252,14 +248,14 @@ async test "manager selected jobs run original PR-only workflow without changing
     )
     assert_eq(run.commit_sha, sha)
     assert_eq(@gitops.branch_sha(repo.git_dir(root), "pipeline"), sha)
-    pool.with_client(client => {
-      let row = @db_test.workflow_snapshot(client, run.id)
+    {
+      let row = @db_test.workflow_snapshot(pool, run.id)
       assert_eq((row.workflow_source : String), source)
       let saved : String = row.definition_json
       let definition : @workflow.Workflow = @json.from_json(@json.parse(saved))
       assert_eq(definition.jobs.length(), 1)
       assert_eq(definition.jobs[0].id, "build")
-    })
+    }
     test_services(pool).runtime.cancel_run(actor, repo, run.number)
     let rerun = rerun_run(pool, root, actor, repo, run.number)
     assert_eq(rerun.commit_sha, sha)
@@ -337,7 +333,7 @@ async test "invalid source paths workflows and symlinks leave no runs or pins" {
     } noraise {
       _ => fail("accepted symlink workflow")
     }
-    assert_eq(pool.with_client(client => @db_test.run_count(client)), 0)
+    assert_eq(@db_test.run_count(pool), 0)
     assert_eq(
       @gitops.merge_git(git_dir, [
         "for-each-ref", "--format=%(refname)", "refs/moonhub/pipelines/",
@@ -355,7 +351,7 @@ async test "database failures roll back the entire snapshot and release its Git 
     let git_dir = repo.git_dir(root)
     ignore(@test_support.workflow_commit(git_dir, sample_workflow))
     for table in ["pipeline_job", "pipeline_cache_scope"] {
-      pool.with_client(client => @db_test.reject_snapshot(client, table))
+      @db_test.reject_snapshot(pool, table)
       let failed = try {
         ignore(
           create_run(
@@ -367,19 +363,16 @@ async test "database failures roll back the entire snapshot and release its Git 
         _ => true
       }
       assert_true(failed)
-      assert_eq(pool.with_client(client => @db_test.run_count(client)), 0)
-      assert_eq(pool.with_client(client => @db_test.job_count(client)), 0)
+      assert_eq(@db_test.run_count(pool), 0)
+      assert_eq(@db_test.job_count(pool), 0)
       assert_eq(
         @gitops.merge_git(git_dir, [
           "for-each-ref", "--format=%(refname)", "refs/moonhub/pipelines/",
         ]),
         "",
       )
-      assert_eq(
-        pool.with_client(client => @db_test.cache_scope_count(client)),
-        0,
-      )
-      pool.with_client(client => @db_test.allow_snapshot(client, table))
+      assert_eq(@db_test.cache_scope_count(pool), 0)
+      @db_test.allow_snapshot(pool, table)
     }
     assert_eq(
       create_run(
@@ -412,10 +405,10 @@ async test "concurrent requests allocate distinct run numbers and immutable snap
       assert_true(first.number != second.number)
       assert_eq(first.commit_sha, second.commit_sha)
     })
-    let rejected = pool.with_client(client => {
-      let _ = @db_test.change_workflow_source(client)
+    let rejected = try {
+      let _ = @db_test.change_workflow_source(pool)
       false
-    }) catch {
+    } catch {
       _ => true
     }
     assert_true(rejected)
@@ -423,7 +416,7 @@ async test "concurrent requests allocate distinct run numbers and immutable snap
       @runtime.get_run(pool, alice, repo, @runtime.RunNumber::new(1L)).workflow_source,
       sample_workflow,
     )
-    assert_true(pool.with_client(client => @db_test.foreign_keys_valid(client)))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -439,7 +432,7 @@ async test "pipeline snapshots survive closing and reopening the database" {
       let mut original_open = true
       defer (if original_open { pool.close() })
       @database.initialize_db(pool)
-      pool.with_client(client => @db_test.seed_pipeline_accounts(client))
+      @db_test.seed_pipeline_accounts(pool)
       let actor = @identity.active_user_by_name(pool, "alice")
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       ignore(@test_support.workflow_commit(git_dir, sample_workflow))
@@ -481,31 +474,31 @@ async test "attempt history and same-run dependency constraints are enforced" {
       pool, root, alice, repo, "pipeline", ".github/workflows/build.yml",
     )
     let job = @runtime.list_jobs(pool, alice, repo, run.number)[0]
-    pool.with_client(client => {
-      @db_test.lease_attempt(client, job.id, 1L)
+    {
+      @db_test.lease_attempt(pool, job.id, 1L)
       let rejected = try {
-        @db_test.lease_attempt(client, job.id, 2L)
+        @db_test.lease_attempt(pool, job.id, 2L)
         false
       } catch {
         _ => true
       }
       assert_true(rejected)
-      let _ = @db_test.complete_attempt(client, job.id)
-      @db_test.lease_attempt(client, job.id, 2L)
-      assert_eq(@db_test.attempts_for_job(client, job.id), 2)
+      let _ = @db_test.complete_attempt(pool, job.id)
+      @db_test.lease_attempt(pool, job.id, 2L)
+      assert_eq(@db_test.attempts_for_job(pool, job.id), 2)
       for
         mutation in [
           "complete_run_without_conclusion", "conclude_queued_job", "insert_orphan_job_need",
         ] {
         let rejected = try {
-          ignore(@db_test.violate_job_constraint(client, mutation))
+          ignore(@db_test.violate_job_constraint(pool, mutation))
           false
         } catch {
           _ => true
         }
         assert_true(rejected, msg=mutation)
       }
-    })
+    }
     assert_true(@runtime.get_run(pool, alice, repo, run.number).state is Queued)
   })
 }

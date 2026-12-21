@@ -106,7 +106,7 @@ async test "cache RPC reserves immutable keys and selects exact version and orde
       ),
       { "artifacts": [] },
     )
-    pool.with_client(client => assert_true(@db_test.foreign_keys_valid(client)))
+    assert_true(@db_test.foreign_keys_valid(pool))
     clock.val += 600001L
     try c.results.authorize_artifact_blob(id, sig, "read") catch {
       @domain.Unauthorized(_) => ()
@@ -235,18 +235,18 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
     )
     // Model a server-created MR snapshot. Test-only replacement deliberately
     // drops no immutability guard and does not alter trusted run context.
-    pool.with_client(client => {
-      ignore(@db_test.delete_cache_scope(client, next.id))
+    {
+      ignore(@db_test.delete_cache_scope(pool, next.id))
       ignore(
         @db_test.seed_cache_scope(
-          client,
+          pool,
           next.id,
           "v10:refs/pull/77/merge",
           "v10:refs/heads/pipeline",
           "v10:refs/heads/pipeline",
         ),
       )
-    })
+    }
     ignore(cache_test_save(c, root, other.token, "trusted", b"untrusted"))
     assert_eq(
       artifact_test_string(
@@ -280,18 +280,18 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
     )
     // Another MR can read the trusted fallback, but never this MR's cache.
     let own = cache_test_save(c, root, other.token, "pr-only", b"private-pr")
-    pool.with_client(client => {
-      ignore(@db_test.delete_cache_scope(client, next.id))
+    {
+      ignore(@db_test.delete_cache_scope(pool, next.id))
       ignore(
         @db_test.seed_cache_scope(
-          client,
+          pool,
           next.id,
           "v10:refs/pull/78/merge",
           "v10:refs/heads/pipeline",
           "v10:refs/heads/pipeline",
         ),
       )
-    })
+    }
     assert_eq(
       c.results.cache_rpc(
         other.token,
@@ -309,10 +309,8 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
       trusted_fallback, "signed_download_url",
     )
     assert_true(fallback != own)
-    pool.with_client(client => {
-      let scope : String = @db_test.cache_scope(client, run.id)
-      assert_eq(scope, "v10:refs/heads/pipeline")
-    })
+    let scope : String = @db_test.cache_scope(pool, run.id)
+    assert_eq(scope, "v10:refs/heads/pipeline")
   })
 }
 
@@ -431,9 +429,7 @@ async test "cache eviction reclaims least recently used data and expiration free
     clock.val += 1L
     let recent = cache_test_save(c, root, grant.token, "recent", b"recent")
     // Fake block accounting rather than allocating a 10 GiB test archive.
-    pool.with_client(client => {
-      ignore(@db_test.set_block_size(client, 10737418240L, old))
-    })
+    ignore(@db_test.set_block_size(pool, 10737418240L, old))
     ignore(cache_test_save(c, root, grant.token, "new", b"new"))
     assert_eq(
       c.results.cache_rpc(
@@ -451,10 +447,10 @@ async test "cache eviction reclaims least recently used data and expiration free
       )
       is { "ok": true, .. },
     )
-    pool.with_client(client => {
-      assert_true(!@db_test.artifact_exists(client, old))
-      ignore(@db_test.expire_artifact(client, clock.val, recent))
-    })
+    {
+      assert_true(!@db_test.artifact_exists(pool, old))
+      ignore(@db_test.expire_artifact(pool, clock.val, recent))
+    }
     assert_eq(
       c.results.cache_rpc(
         grant.token,
@@ -465,7 +461,7 @@ async test "cache eviction reclaims least recently used data and expiration free
     )
     ignore(cache_test_save(c, root, grant.token, "recent", b"replacement"))
     c.results.cleanup_artifacts(root)
-    pool.with_client(client => assert_true(@db_test.foreign_keys_valid(client)))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -476,11 +472,11 @@ async test "cache entry pressure evicts LRU and pending quota failure rolls evic
     let old = cache_test_save(c, root, grant.token, "old", b"old")
     clock.val += 1L
     ignore(cache_test_save(c, root, grant.token, "recent", b"recent"))
-    pool.with_client(client => {
-      // Exercise record limits without creating a thousand physical archives.
-      ignore(@db_test.seed_cache_history(client, clock.val, old))
-      ignore(@db_test.seed_cache_entry(client, clock.val, clock.val, old))
-    })
+    // Exercise record limits without creating a thousand physical archives.
+    {
+      ignore(@db_test.seed_cache_history(pool, clock.val, old))
+      ignore(@db_test.seed_cache_entry(pool, clock.val, clock.val, old))
+    }
     assert_true(
       c.results.cache_rpc(
         grant.token,
@@ -489,11 +485,11 @@ async test "cache entry pressure evicts LRU and pending quota failure rolls evic
       )
       is { "ok": true, .. },
     )
-    pool.with_client(client => {
-      assert_eq((@db_test.cache_state(client, old) : String), "deleted")
-      assert_eq((@db_test.live_cache_count(client) : Int64), 1000L)
-      ignore(@db_test.mark_caches_pending(client))
-    })
+    {
+      assert_eq((@db_test.cache_state(pool, old) : String), "deleted")
+      assert_eq((@db_test.live_cache_count(pool) : Int64), 1000L)
+      ignore(@db_test.mark_caches_pending(pool))
+    }
     try
       ignore(
         c.results.cache_rpc(
@@ -508,9 +504,7 @@ async test "cache entry pressure evicts LRU and pending quota failure rolls evic
     } noraise {
       _ => fail("pending reservation limit ignored")
     }
-    pool.with_client(client => {
-      assert_eq((@db_test.deleted_cache_count(client) : Int64), 1L)
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+    assert_eq((@db_test.deleted_cache_count(pool) : Int64), 1L)
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

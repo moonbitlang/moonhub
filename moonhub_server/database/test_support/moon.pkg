@@ -1,5 +1,5 @@
 import {
-  "moonbitstack/moondb",
+  "moonbit-community/postgres/client" @pgclient,
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
   "moonbitlang/core/env",

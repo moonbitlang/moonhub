@@ -4,9 +4,10 @@ pub async fn api_grant_count(
   id : @ids.AttemptId,
 ) -> Int64 {
   tx
-  .query_one("SELECT count(*) n FROM pipeline_api_runtime WHERE attempt_id=?", params=[
-    id,
-  ])
+  .query_one(
+    "SELECT count(*) n FROM pipeline_api_runtime WHERE attempt_id=$1",
+    params=[id.0],
+  )
   .get_name("n")
 }
 
@@ -19,8 +20,8 @@ pub async fn insert_api_grant(
   deadline_ms : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_api_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES(?,?,?,?)",
-    params=[digest, id, execution_id, deadline_ms],
+    "INSERT INTO pipeline_api_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES($1,$2,$3,$4)",
+    params=[digest, id.0, execution_id, deadline_ms],
   )
 }
 
@@ -33,8 +34,8 @@ pub async fn deliver_api_token(
   credential : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-    params=[id, key, digest, credential],
+    "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES($1,$2,$3,$4)",
+    params=[id.0, key, digest, credential],
   )
 }
 
@@ -45,9 +46,9 @@ pub struct ApiGrant {
 }
 
 ///|
-fn decode_api_grant(row : @database.DbRow) -> ApiGrant raise {
+fn decode_api_grant(row : @pgclient.Row) -> ApiGrant raise {
   {
-    attempt_id: row.get_name("attempt_id"),
+    attempt_id: @ids.Id::new(row.get_name("attempt_id")),
     execution_id: row.get_name("execution_id"),
   }
 }
@@ -60,7 +61,7 @@ pub async fn api_grant(
 ) -> ApiGrant? {
   tx
   .query_opt(
-    "SELECT * FROM pipeline_api_runtime WHERE token_hash=? AND expires_ms>?",
+    "SELECT * FROM pipeline_api_runtime WHERE token_hash=$1 AND expires_ms>$2",
     params=[digest, now],
   )
   .map(decode_api_grant)
@@ -73,7 +74,7 @@ pub struct ApiRun {
 }
 
 ///|
-fn decode_api_run(row : @database.DbRow) -> ApiRun raise {
+fn decode_api_run(row : @pgclient.Row) -> ApiRun raise {
   {
     context: @workflow.parse_run_context(
       (row.get_name("context_json") : String?).unwrap_or("{}"),
@@ -89,8 +90,8 @@ pub async fn api_run(
 ) -> ApiRun {
   decode_api_run(
     tx.query_one(
-      "SELECT merge_check_id,context_json FROM pipeline_current_run WHERE id=?",
-      params=[run_id],
+      "SELECT merge_check_id,context_json FROM pipeline_current_run WHERE id=$1",
+      params=[run_id.0],
     ),
   )
 }
@@ -101,8 +102,8 @@ pub async fn api_actor(
   requested_by_user_id : @ids.UserId,
 ) -> String {
   tx
-  .query_one("SELECT name_key FROM \"user\" WHERE id=? AND status='active'", params=[
-    requested_by_user_id,
+  .query_one("SELECT name_key FROM \"user\" WHERE id=$1 AND status='active'", params=[
+    requested_by_user_id.0,
   ])
   .get_name("name_key")
 }

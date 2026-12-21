@@ -1,9 +1,9 @@
 ///|
 async test "reset mail delivers through SMTP and removes the delivered code from the outbox" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => {
-      let _ = @db_test.set_alice_email(client)
-    })
+    {
+      let _ = @db_test.set_alice_email(pool)
+    }
     @identity.request_password_reset(pool, "alice@example.com")
     @async.with_task_group(group => {
       let server = @socket.TcpServer::TcpServer(
@@ -33,14 +33,12 @@ async test "reset mail delivers through SMTP and removes the delivered code from
         transcript.data.contains("Subject: Reset your Moonhub password"),
       )
       assert_true(transcript.data.contains("Reset code: "))
-      pool.with_client(client => {
-        let row = @db_test.only_message(client)
-        assert_eq((row.status : String), "sent")
-        assert_eq(
-          (row.body : String),
-          "Password reset code removed after delivery.",
-        )
-      })
+      let row = @db_test.only_message(pool)
+      assert_eq((row.status : String), "sent")
+      assert_eq(
+        (row.body : String),
+        "Password reset code removed after delivery.",
+      )
     })
   })
 }
@@ -53,27 +51,22 @@ async test "mail worker discards invalid reset mail while continuing to deliver 
       "delete_alice",
     ] {
     @db_test.with_ssh_test_db(pool => {
-      pool.with_client(client => {
-        let _ = @db_test.set_alice_email(client)
-      })
+      {
+        let _ = @db_test.set_alice_email(pool)
+      }
       @identity.request_password_reset(pool, "alice@example.com")
-      pool.with_client(client => {
-        @db_test.invalidate_reset_mail(client, mutation)
-        let _ = @db_test.enqueue_alice_mail(client)
-      })
+      {
+        @db_test.invalidate_reset_mail(pool, mutation)
+        let _ = @db_test.enqueue_alice_mail(pool)
+      }
       let message = claim_next_email(pool, "test-worker").unwrap()
       assert_eq(message.subject, "Ordinary email")
       assert_eq(message.body, "Unchanged")
       mark_email_delivered(pool, message, "test-provider")
       assert_true(claim_next_email(pool, "test-worker") is None)
-      pool.with_client(client => {
-        let row = @db_test.reset_message(client)
-        assert_eq((row.status : String), "failed")
-        assert_eq(
-          (row.body : String),
-          "Password reset code is no longer valid.",
-        )
-      })
+      let row = @db_test.reset_message(pool)
+      assert_eq((row.status : String), "failed")
+      assert_eq((row.body : String), "Password reset code is no longer valid.")
     })
   }
 }

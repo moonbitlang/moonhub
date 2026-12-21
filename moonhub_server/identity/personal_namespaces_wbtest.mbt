@@ -1,7 +1,7 @@
 ///|
 async test "accepting a team invitation also provisions the member's personal namespace" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => @db_test.seed_reserved_names(client))
+    @db_test.seed_reserved_names(pool)
     let invitation : InvitationSession = {
       id: 9L,
       name_key: "newcomer",

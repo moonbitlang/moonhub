@@ -125,9 +125,9 @@ async test "interrupted repository jobs recover publication and honor the worker
       "\{repo.git_dir(root)}/moonhub-provisioned",
       job.id.to_string(),
     )
-    pool.with_client(client => {
-      let _ = @db_test.start_repository_job(client, job.id)
-    })
+    {
+      let _ = @db_test.start_repository_job(pool, job.id)
+    }
     assert_true(run_next_repository_job(pool, root, None))
     assert_eq(require_repository_job(pool, team, repo.name).status, "succeeded")
     assert_true(can_access_repository(pool, alice, repo, Write))
@@ -174,9 +174,9 @@ async test "interrupted clones remove their previous staging directory before re
     let previous = "\{work}/\{job.id}-\{token}.git"
     @fs.mkdir(previous)
     @fs.write_file("\{previous}/partial", "interrupted clone")
-    pool.with_client(client => {
-      let _ = @db_test.claim_repository_job(client, token, job.id)
-    })
+    {
+      let _ = @db_test.claim_repository_job(pool, token, job.id)
+    }
     assert_true(run_next_repository_job(pool, root, None))
     assert_true(!@fs.exists(previous))
     assert_eq(require_repository_job(pool, team, repo.name).status, "succeeded")
@@ -199,9 +199,7 @@ async test "a failed staging recovery marks its job failed and lets the queue ad
     let token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     let previous = "\{work}/\{job.id}-\{token}.git"
     @fs.write_file(previous, "unexpected file in staging")
-    pool.with_client(c => {
-      ignore(@db_test.claim_repository_job(c, token, job.id))
-    })
+    ignore(@db_test.claim_repository_job(pool, token, job.id))
     assert_true(run_next_repository_job(pool, root, None))
     let failed = require_repository_job(pool, team, interrupted.name)
     assert_eq(failed.status, "failed")

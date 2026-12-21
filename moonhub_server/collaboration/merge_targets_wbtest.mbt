@@ -74,16 +74,16 @@ async test "retargeting identical commits versions reviews and merges only the n
     let saved = merge_discussion(pool, scope, actor, current, discussion)
     assert_eq(saved.version, 1L)
     assert_true(saved.anchor is Some({ head_sha, .. }) && head_sha == source)
-    pool.with_client(client => {
-      let event = @db_test.merge_activity_rows(client, mr.id)
+    {
+      let event = @db_test.merge_activity_rows(pool, mr.id)
       assert_eq((event.actor_id : Int64), actor.id.0)
       assert_eq((event.version : Int64), 2L)
       assert_eq(
         (event.body : String),
         "Changed target branch from `master` to `release`.",
       )
-      assert_true(@db_test.review_event_count(client))
-    })
+      assert_true(@db_test.review_event_count(pool))
+    }
     update_merge_request(
       pool,
       scope,
@@ -226,9 +226,7 @@ async test "retarget failures preserve metadata and draft and conflict compariso
       assert_eq(current.version, 1L)
       assert_eq(current.edit_version.0, 1L)
     }
-    pool.with_client(client => {
-      ignore(@db_test.grant_team_membership(client, scope.team_id, bob.id))
-    })
+    ignore(@db_test.grant_team_membership(pool, scope.team_id, bob.id))
     try
       update_merge_request(
         pool,
@@ -304,6 +302,6 @@ async test "retarget failures preserve metadata and draft and conflict compariso
       _ => fail("closed MR was retargeted")
     }
     assert_eq(require_merge_request(pool, scope, mr.number).target, "conflict")
-    assert_true(pool.with_client(@db_test.foreign_keys_valid))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

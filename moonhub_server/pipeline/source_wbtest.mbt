@@ -28,10 +28,7 @@ async test "checkout requires a live authorized attempt and denies stale source 
             @runtime.ProviderScope::parse("selected"),
             [],
           )
-        "actor" =>
-          pool.with_client(client => {
-            @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
-          })
+        "actor" => @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
         _ => ()
       }
       try
@@ -664,9 +661,7 @@ async test "archive records revoked access before sending a second chunk" {
     try
       c.runtime.stream_source_archive(root, id, attempt_secret, _ => {
         chunks += 1
-        pool.with_client(client => {
-          @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
-        })
+        @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
       })
     catch {
       @runtime.Conflict(_) => ()
@@ -675,9 +670,7 @@ async test "archive records revoked access before sending a second chunk" {
       _ => fail("revocation did not stop the archive")
     }
     assert_eq(chunks, 1)
-    pool.with_client(client => {
-      let row = @db_test.cancellation_time(client, id)
-      assert_eq((row.cancel_at_ms : Int64?), Some(clock.val))
-    })
+    let row = @db_test.cancellation_time(pool, id)
+    assert_eq((row.cancel_at_ms : Int64?), Some(clock.val))
   })
 }

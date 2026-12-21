@@ -126,7 +126,7 @@ async test "deploy identity is repository scoped and read-only until explicitly 
     set_repository_deploy_key_access(pool, alice, repo, id, true)
     ignore(authorize_git_operation(pool, credential, repo, @repository.Write))
     let sha = "a".repeat(40)
-    pool.with_client(client => ignore(@db_test.protect_main(client, scope.id)))
+    ignore(@db_test.protect_main(pool, scope.id))
     @collaboration.check_received_ref_rules(
       pool,
       scope,
@@ -163,14 +163,12 @@ async test "deploy identity is repository scoped and read-only until explicitly 
     reject_deploy_operation(() => {
       revoke_repository_deploy_key(pool, alice, repo, id)
     })
-    pool.with_client(client => {
-      let audit = @db_test.audit_entries(client, scope.id)
-      assert_eq(audit.map(row => (row.kind : String)), [
-        "deploy_key_added", "deploy_key_access_changed", "deploy_key_access_changed",
-        "deploy_key_revoked",
-      ])
-      assert_true(audit.all(row => (row.actor_id : Int64) == alice.id.0))
-    })
+    let audit = @db_test.audit_entries(pool, scope.id)
+    assert_eq(audit.map(row => (row.kind : String)), [
+      "deploy_key_added", "deploy_key_access_changed", "deploy_key_access_changed",
+      "deploy_key_revoked",
+    ])
+    assert_true(audit.all(row => (row.actor_id : Int64) == alice.id.0))
   })
 }
 
@@ -241,13 +239,13 @@ async test "duplicates reuse and user-key collisions remain denied after revocat
     let other_id = add_repository_deploy_key(
       pool, alice, other, "Unaffected", other_key,
     )
-    pool.with_client(client => {
-      ignore(@db_test.delete_demo(client))
-      ignore(@db_test.seed_demo(client))
-      let row = @db_test.deleted_deploy_key(client, deleted_id)
+    {
+      ignore(@db_test.delete_demo(pool))
+      ignore(@db_test.seed_demo(pool))
+      let row = @db_test.deleted_deploy_key(pool, deleted_id)
       assert_true((row.repository_id : Int64?) is None)
       assert_true((row.revoked_at : String?) is Some(_))
-    })
+    }
     assert_true(authorized_ssh_key(pool, deleted_key) is None)
     reject_deploy_operation(() => {
       ignore(
@@ -310,7 +308,7 @@ async test "only managers can administer bindings and deploy credentials do not 
     reject_deploy_operation(() => {
       revoke_repository_deploy_key(pool, alice, other, id)
     })
-    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+    ignore(@db_test.add_bob_to_alice(pool))
     reject_deploy_operation(() => {
       ignore(repository_deploy_keys(pool, bob, repo))
     })
@@ -330,17 +328,17 @@ async test "only managers can administer bindings and deploy credentials do not 
         authorize_git_operation(pool, DeployKey(id), other, @repository.Write),
       )
     })
-    pool.with_client(client => {
-      @db_test.set_user_status(client, admin.id, "disabled")
-      ignore(@db_test.mark_demo_unready(client))
-    })
+    {
+      @db_test.set_user_status(pool, admin.id, "disabled")
+      ignore(@db_test.mark_demo_unready(pool))
+    }
     assert_true(authorized_ssh_key(pool, key) is None)
     reject_deploy_operation(() => {
       ignore(
         authorize_git_operation(pool, DeployKey(id), repo, @repository.Read),
       )
     })
-    pool.with_client(client => ignore(@db_test.mark_demo_ready(client)))
+    ignore(@db_test.mark_demo_ready(pool))
     // A deploy key belongs to the repository, not to the creator's user account.
     ignore(
       authorize_git_operation(pool, DeployKey(id), repo, @repository.Write),

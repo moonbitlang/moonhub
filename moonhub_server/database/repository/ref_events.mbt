@@ -1,11 +1,11 @@
 ///|
 pub async fn push_enabled(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Bool {
   client
-  .query_one("SELECT pipeline_push_enabled FROM repository WHERE id = ?", params=[
-    repository_id,
+  .query_one("SELECT pipeline_push_enabled FROM repository WHERE id = $1", params=[
+    repository_id.0,
   ])
   .get_name("pipeline_push_enabled")
 }
@@ -16,8 +16,9 @@ pub async fn set_push(
   enabled : Bool,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
-  tx.execute("UPDATE repository SET pipeline_push_enabled = ? WHERE id = ?", params=[
-    enabled, repository_id,
+  tx.execute("UPDATE repository SET pipeline_push_enabled = $1 WHERE id = $2", params=[
+    enabled,
+    repository_id.0,
   ])
 }
 
@@ -28,8 +29,8 @@ pub async fn requires_push(
 ) -> Bool {
   tx
   .query_one(
-    "SELECT (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) AS pipeline_push_enabled FROM repository WHERE id = ?",
-    params=[repository_id],
+    "SELECT (pipeline_push_enabled = TRUE OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) AS pipeline_push_enabled FROM repository WHERE id = $1",
+    params=[repository_id.0],
   )
   .get_name("pipeline_push_enabled")
 }
@@ -45,8 +46,15 @@ pub async fn prepare_ref(
   new_sha : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, state) VALUES (?, ?, ?, ?, ?, ?, 'prepared')",
-    params=[repository_id, actor_id, source_key, reference, old_sha, new_sha],
+    "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, state) VALUES ($1, $2, $3, $4, $5, $6, 'prepared')",
+    params=[
+      repository_id.0,
+      actor_id.0,
+      source_key,
+      reference,
+      old_sha,
+      new_sha,
+    ],
   )
 }
 
@@ -61,8 +69,8 @@ pub async fn finish_ref(
   new_sha : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_ref_event SET state = ? WHERE repository_id = ? AND source_key = ? AND reference = ? AND old_sha = ? AND new_sha = ? AND state = 'prepared'",
-    params=[status, repository_id, source_key, reference, old_sha, new_sha],
+    "UPDATE repository_ref_event SET state = $1 WHERE repository_id = $2 AND source_key = $3 AND reference = $4 AND old_sha = $5 AND new_sha = $6 AND state = 'prepared'",
+    params=[status, repository_id.0, source_key, reference, old_sha, new_sha],
   )
 }
 
@@ -78,8 +86,16 @@ pub async fn merged_ref(
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, ?, ?, ?, ?, ?, ?, 'ready' FROM repository WHERE id = ? AND (pipeline_push_enabled = 1 OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) ON CONFLICT DO NOTHING",
-    params=[actor_id, source_key, reference, previous, sha, pin, repository_id],
+    "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, $1, $2, $3, $4, $5, $6, 'ready' FROM repository WHERE id = $7 AND (pipeline_push_enabled = TRUE OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) ON CONFLICT DO NOTHING",
+    params=[
+      actor_id.0,
+      source_key,
+      reference,
+      previous,
+      sha,
+      pin,
+      repository_id.0,
+    ],
   )
 }
 
@@ -94,13 +110,13 @@ pub struct RefEvent {
 
 ///|
 pub async fn ref_events(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RefEvent] {
   client
   .query_all(
-    "SELECT * FROM repository_ref_event WHERE repository_id = ? AND state IN ('prepared', 'committed') ORDER BY id",
-    params=[repository_id],
+    "SELECT * FROM repository_ref_event WHERE repository_id = $1 AND state IN ('prepared', 'committed') ORDER BY id",
+    params=[repository_id.0],
   )
   .map(row => RefEvent::{
     id: row.get_name("id"),
@@ -112,21 +128,21 @@ pub async fn ref_events(
 }
 
 ///|
-pub async fn abort_ref(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn abort_ref(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_ref_event SET state = 'aborted' WHERE id = ?",
+    "UPDATE repository_ref_event SET state = 'aborted' WHERE id = $1",
     params=[id],
   )
 }
 
 ///|
 pub async fn pin_ref(
-  client : @database.DbClient,
+  client : @database.Database,
   pin : String,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_ref_event SET state = 'ready', pin_ref = ? WHERE id = ?",
+    "UPDATE repository_ref_event SET state = 'ready', pin_ref = $1 WHERE id = $2",
     params=[pin, id],
   )
 }

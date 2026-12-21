@@ -1,9 +1,9 @@
 ///|
 async test "production browser serves public repositories anonymously and rechecks visibility" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
-    pool.with_client(client => {
-      let _ = @db_test.publish_demo(client)
-    })
+    {
+      let _ = @db_test.publish_demo(pool)
+    }
     @repository.create_managed_repository(
       pool,
       root,
@@ -25,10 +25,10 @@ async test "production browser serves public repositories anonymously and rechec
       "public",
       false,
     )
-    pool.with_client(client => {
-      let _ = @db_test.mark_pending_unready(client)
-      let _ = @db_test.delete_unregistered_repository(client)
-    })
+    {
+      let _ = @db_test.mark_pending_unready(pool)
+      let _ = @db_test.delete_unregistered_repository(pool)
+    }
     let commit = @gitops.run_git(root + "/alice/demo.git", [
         "rev-parse", "master",
       ])
@@ -84,9 +84,9 @@ async test "production browser serves public repositories anonymously and rechec
       assert_eq(response.code, 404, msg=path + body)
       assert_eq(@web_testkit.http_head(port, path).code, 404, msg=path)
     }
-    pool.with_client(client => {
-      let _ = @db_test.make_demo_private(client)
-    })
+    {
+      let _ = @db_test.make_demo_private(pool)
+    }
     for path in routes {
       assert_eq(@web_testkit.http_get_path(port, path).0.code, 404, msg=path)
     }
@@ -101,9 +101,9 @@ async test "production browser serves public repositories anonymously and rechec
 ///|
 async test "anonymous browsing never opens account management team data or write routes" {
   @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
-    pool.with_client(client => {
-      let _ = @db_test.seed_org_repositories(client)
-    })
+    {
+      let _ = @db_test.seed_org_repositories(pool)
+    }
     let (response, body) = @web_testkit.http_get_path(port, "/workshop")
     assert_eq(response.code, 200)
     assert_true(body.contains("/workshop/org-public"))
@@ -147,9 +147,9 @@ async test "anonymous structured commit diffs enforce repository visibility" {
         .to_owned()
       let path = "/alice/demo/commit/\{commit}/diff?fixed=1"
       assert_eq(@web_testkit.http_get_path(port, path).0.code, 404)
-      pool.with_client(client => {
-        let _ = @db_test.publish_demo(client)
-      })
+      {
+        let _ = @db_test.publish_demo(pool)
+      }
       let (response, body) = @web_testkit.http_get_path(port, path)
       assert_eq(response.code, 200, msg=body)
       assert_eq(response.headers.get("cache-control"), Some("no-store"))

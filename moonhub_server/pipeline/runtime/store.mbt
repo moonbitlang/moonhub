@@ -27,7 +27,7 @@ pub async fn merge_check_context(
   number : @ids.RunNumber,
 ) -> MergeCheckContext? {
   let run = get_run(pool, actor, repo, number)
-  pool.with_client(client => @queries.merge_check_context(client, run.id))
+  @queries.merge_check_context(pool, run.id)
 }
 
 ///|
@@ -43,8 +43,7 @@ pub async fn get_run(
   number : @ids.RunNumber,
 ) -> Run {
   let scope = @repository.repository_scope(pool, actor, repo)
-  guard pool.with_client(client => @queries.get_run(client, scope.id, number))
-    is Some(run) else {
+  guard @queries.get_run(pool, scope.id, number) is Some(run) else {
     raise @domain.NotFound(message="pipeline run not found")
   }
   run
@@ -64,7 +63,7 @@ pub async fn list_run_summaries(
     raise @domain.BadRequest(message="invalid page")
   }
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(client => @queries.run_summaries(client, scope.id, page))
+  @queries.run_summaries(pool, scope.id, page)
 }
 
 ///|
@@ -86,9 +85,7 @@ pub async fn list_runs(
     raise @domain.BadRequest(message="invalid pipeline filter or page")
   }
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(client => {
-    @queries.list_runs(client, scope.id, page, status, branch, workflow)
-  })
+  @queries.list_runs(pool, scope.id, page, status, branch, workflow)
 }
 
 ///|
@@ -102,9 +99,7 @@ pub async fn commit_workflow_runs(
   sha~ : String,
 ) -> Array[CommitWorkflowRun] {
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(client => {
-    @queries.commit_workflow_runs(client, scope.id, branch, sha)
-  })
+  @queries.commit_workflow_runs(pool, scope.id, branch, sha)
 }
 
 ///|
@@ -115,7 +110,7 @@ pub async fn list_jobs(
   number : @ids.RunNumber,
 ) -> Array[JobRun] {
   let run = get_run(pool, actor, repo, number)
-  pool.with_client(client => @queries.list_jobs(client, run.id))
+  @queries.list_jobs(pool, run.id)
 }
 
 ///|
@@ -143,17 +138,15 @@ pub async fn workflow_run_history(
     )
   }
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(c => {
-    @queries.workflow_run_history(
-      c,
-      scope.id,
-      workflow,
-      page,
-      per_page,
-      status,
-      branch,
-    )
-  })
+  @queries.workflow_run_history(
+    pool,
+    scope.id,
+    workflow,
+    page,
+    per_page,
+    status,
+    branch,
+  )
 }
 
 ///|
@@ -164,9 +157,7 @@ pub async fn run_attempts(
   number : @ids.RunNumber,
 ) -> Array[Run] {
   let run = get_run(pool, actor, repo, number)
-  pool.with_client(c => {
-    @queries.run_attempts(c, run.repository_id, run.public_id)
-  })
+  @queries.run_attempts(pool, run.repository_id, run.public_id)
 }
 
 ///|

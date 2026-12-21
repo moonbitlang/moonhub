@@ -62,7 +62,7 @@ async fn Service::authorize(
       raise @domain.NotFound(message="release not found or access denied")
     }
   }
-  self.pool.with_client(c => @queries.ready_repository_id(c, access.repo))
+  @queries.ready_repository_id(self.pool, access.repo)
 }
 
 ///|
@@ -86,9 +86,7 @@ pub async fn Service::list(
     raise @domain.BadRequest(message="invalid release pagination")
   }
   let drafts = self.writer(access)
-  self.pool.with_client(c => {
-    @queries.list_releases(c, repo, drafts, page, per_page, lookahead)
-  })
+  @queries.list_releases(self.pool, repo, drafts, page, per_page, lookahead)
 }
 
 ///|
@@ -99,8 +97,7 @@ pub async fn Service::get(
 ) -> Release {
   let repo = self.authorize(access, false)
   let drafts = self.writer(access)
-  guard self.pool.with_client(c => @queries.find_release(c, repo, id, drafts))
-    is Some(result) else {
+  guard @queries.find_release(self.pool, repo, id, drafts) is Some(result) else {
     raise @domain.NotFound(message="release not found")
   }
   result
@@ -113,7 +110,7 @@ pub async fn Service::by_tag(
   tag : String,
 ) -> Release {
   let repo = self.authorize(access, false)
-  guard self.pool.with_client(c => @queries.id_by_tag(c, repo, tag)) is Some(id) else {
+  guard @queries.id_by_tag(self.pool, repo, tag) is Some(id) else {
     raise @domain.NotFound(message="release not found")
   }
   self.get(access, id)
@@ -122,7 +119,7 @@ pub async fn Service::by_tag(
 ///|
 pub async fn Service::latest(self : Service, access : Access) -> Release {
   let repo = self.authorize(access, false)
-  guard self.pool.with_client(c => @queries.latest_id(c, repo)) is Some(id) else {
+  guard @queries.latest_id(self.pool, repo) is Some(id) else {
     raise @domain.NotFound(message="no published release")
   }
   self.get(access, id)
@@ -263,23 +260,21 @@ pub async fn Service::create(
         }
       })
       ignore(self.authorize(access, true))
-      let id = self.pool.with_client(c => {
-        c.with_transaction(tx => {
-          guard !@queries.tag_exists(tx, scope.id, tag) else {
-            raise Conflict("release tag already exists")
-          }
-          @queries.insert_draft(
-            tx,
-            scope.id,
-            tag,
-            sha,
-            pin,
-            title,
-            body,
-            prerelease,
-            actor.id,
-          )
-        })
+      let id = self.pool.with_transaction(tx => {
+        guard !@queries.tag_exists(tx, scope.id, tag) else {
+          raise Conflict("release tag already exists")
+        }
+        @queries.insert_draft(
+          tx,
+          scope.id,
+          tag,
+          sha,
+          pin,
+          title,
+          body,
+          prerelease,
+          actor.id,
+        )
       })
       committed.val = true
       id
@@ -356,12 +351,10 @@ pub async fn Service::edit(
         self.publish_locked(access, scope, dir, next, pin, placement)
       } else {
         ignore(self.authorize(access, true))
-        self.pool.with_client(c => {
-          c.with_transaction(tx => {
-            guard @queries.edit_release(tx, next, pin) else {
-              raise Conflict("release changed; reload and retry")
-            }
-          })
+        self.pool.with_transaction(tx => {
+          guard @queries.edit_release(tx, next, pin) else {
+            raise Conflict("release changed; reload and retry")
+          }
         })
       }
       committed = true
@@ -413,13 +406,13 @@ async fn Service::publish_locked(
   let actor = access.actor.unwrap()
   let id = release.id
   ignore(self.authorize(access, true))
-  self.pool.with_client(c => {
-    guard @queries.assets_ready(c, release) else {
+  {
+    guard @queries.assets_ready(self.pool, release) else {
       raise Conflict(
         "release assets are unfinished or target a different commit",
       )
     }
-  })
+  }
   let reference = "refs/tags/" + release.tag
   let (code, _) = @gitops.merge_git_command(dir, [
     "rev-parse", "--verify", "--quiet", reference,
@@ -502,38 +495,36 @@ async fn Service::publish_locked(
   } else {
     None
   }
-  self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      guard @queries.check_assets_tx(tx, release) else {
-        raise Conflict("release assets changed during publication")
-      }
-      guard @queries.publish_release(tx, release, pin) else {
-        raise Conflict("release changed before publication")
-      }
-      if placement is Latest && !release.prerelease {
-        @queries.pin_latest(tx, id)
-      }
-      if trigger is Some((branch, diagnostic)) {
-        @repo_db.insert_publication(
-          tx,
-          scope.id,
-          actor.id,
-          id,
-          reference,
-          branch,
-          diagnostic,
-          @repository.ReleasePublication::{
-            action: "published",
-            release: @repository.PublishedRelease::{
-              tag_name: release.tag,
-              target_commitish: release.commit_sha,
-              draft: false,
-              prerelease: release.prerelease,
-            },
+  self.pool.with_transaction(tx => {
+    guard @queries.check_assets_tx(tx, release) else {
+      raise Conflict("release assets changed during publication")
+    }
+    guard @queries.publish_release(tx, release, pin) else {
+      raise Conflict("release changed before publication")
+    }
+    if placement is Latest && !release.prerelease {
+      @queries.pin_latest(tx, id)
+    }
+    if trigger is Some((branch, diagnostic)) {
+      @repo_db.insert_publication(
+        tx,
+        scope.id,
+        actor.id,
+        id,
+        reference,
+        branch,
+        diagnostic,
+        @repository.ReleasePublication::{
+          action: "published",
+          release: @repository.PublishedRelease::{
+            tag_name: release.tag,
+            target_commitish: release.commit_sha,
+            draft: false,
+            prerelease: release.prerelease,
           },
-        )
-      }
-    })
+        },
+      )
+    }
   })
   committed = true
   if created_tag is Some((source, updates)) {
@@ -596,12 +587,10 @@ pub async fn Service::delete(
   ignore(self.authorize(access, true))
   let r = self.get(access, id)
   guard r.draft else { raise Conflict("published releases are immutable") }
-  self.pool.with_client(c => {
-    c.with_transaction(tx => {
-      guard @queries.delete_draft(tx, id, r.revision) else {
-        raise Conflict("release changed")
-      }
-      @queries.expire_assets(tx, id, (self.clock)() + 600000L)
-    })
+  self.pool.with_transaction(tx => {
+    guard @queries.delete_draft(tx, id, r.revision) else {
+      raise Conflict("release changed")
+    }
+    @queries.expire_assets(tx, id, (self.clock)() + 600000L)
   })
 }

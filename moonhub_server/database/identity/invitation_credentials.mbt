@@ -12,7 +12,7 @@ pub(all) struct InvitationCredentials {
 
 ///|
 pub async fn invitation_credentials(
-  client : @database.DbClient,
+  client : @database.Database,
   invitation_id : Int64,
   team_id : Int64,
 ) -> InvitationCredentials? {
@@ -23,7 +23,7 @@ pub async fn invitation_credentials(
       #|  e.status AS email_status, e.sent_at AS email_sent_at,
       #|  e.last_error AS email_last_error
       #|FROM invitation AS i JOIN email_outbox AS e ON e.invitation_id = i.id
-      #|WHERE i.id = ? AND i.team_id = ? AND i.kind = 'team_member'
+      #|WHERE i.id = $1 AND i.team_id = $2 AND i.kind = 'team_member'
       #|  AND i.invited_user_id IS NULL
       #|  AND i.status = 'sent' AND i.expires_at > datetime('now')
       #|  AND e.template = 'team_invitation'

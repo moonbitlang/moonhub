@@ -238,6 +238,35 @@ only the default image. It rejects
 an unfinished recovery journal. Verification uses `MOONHUB_DIND_START_TIMEOUT`
 (default 180 seconds, maximum 600).
 
+Preflight accepts only schemas 80 and 81. Before the stopped-write
+[upgrade to 81](../db/README.md), measure the boolean table rewrites and
+peak disk usage on a production-sized copy. Set
+`MOONHUB_MIGRATION_TIMEOUT_SECONDS` in production.env before draining
+(1 to 2147483 seconds, default 1800). The migration runs after backup and
+before Web, SSH and providers. Web health checks use
+`MOONHUB_WEB_START_PERIOD` (15s) and `MOONHUB_DEPLOY_WAIT_TIMEOUT` (300
+seconds) on both versions.
+
+Keep the schema 80 PostgreSQL recovery point, backup and matching images
+together. A confirmed transaction rollback permits automatic restart only
+when an independent connection acquires the write lock and sees the same
+database at 80, and the original containers and bindings still match.
+Only previously running services restart, by ID. The upgrade still fails.
+Check the log for restored service health and provider and controller
+recovery before retrying. Provider journals retain numeric flags across versions.
+
+If the controller backup contains `web-switch-pending`, leave claims paused
+and controllers stopped. Preserve `provider-state.json`, DinD and runner
+release journals and the deployment log. Check for a remaining migration
+process, verify database identity, acquire the transaction lock
+(`pg_try_advisory_xact_lock(6430126808)` inside a transaction), then read
+the schema version. Resolve any uncertainty before restarting services.
+For version 81, repair the matching Web deployment or restore the complete
+pre-upgrade recovery point before starting old images. For version 80,
+check original bindings and service health before recovering controllers
+and restoring the saved provider states. Never rerun a release to clear
+an unresolved journal.
+
 Failures after the recovery pointer is written attempt to restore old bindings and
 the matching binary and unit. Rollback archives the candidate definitions too;
 it does not restore the Web database. Recovery first checks the journal against

@@ -37,7 +37,7 @@ async fn recover_mirror_refs_locked(
   scope : RepositoryScope,
   git_dir : String,
 ) -> Unit {
-  let rows = pool.with_client(client => @repo_db.mirror_refs(client, scope.id))
+  let rows = @repo_db.mirror_refs(pool, scope.id)
   for row in rows {
     let reference : String = row.reference
     let old : String = row.old_sha
@@ -57,11 +57,7 @@ async fn recover_mirror_refs_locked(
       )
     }
     let id : Int64 = row.id
-    pool.with_client(client => {
-      ignore(@repo_db.recover_mirror_ref(client, state, id))
-    })
+    ignore(@repo_db.recover_mirror_ref(pool, state, id))
   }
-  pool.with_client(client => {
-    ignore(@repo_db.cleanup_mirror_refs(client, scope.id))
-  })
+  ignore(@repo_db.cleanup_mirror_refs(pool, scope.id))
 }

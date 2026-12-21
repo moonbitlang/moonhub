@@ -15,10 +15,10 @@ async test "repository deletion journals attachments and retries partial cleanup
       scope.id.0,
       repo.path(),
     )
-    pool.with_client(client => {
-      assert_true(@db_test.attachment_count(client) == 0)
-      assert_eq(@db_test.attachment_garbage_count(client), 1)
-    })
+    {
+      assert_true(@db_test.attachment_count(pool) == 0)
+      assert_eq(@db_test.attachment_garbage_count(pool), 1)
+    }
     let uploader = @filelock.acquire(open_attachment_storage_lock(root))
     defer uploader.close()
     cleanup_pending(pool, root)
@@ -29,18 +29,16 @@ async test "repository deletion journals attachments and retries partial cleanup
     @fs.remove(path + ".tmp")
     @fs.mkdir(path + ".tmp")
     cleanup_pending(pool, root)
-    pool.with_client(client => {
-      let row = @db_test.attachment_cleanup_failure(client)
+    {
+      let row = @db_test.attachment_cleanup_failure(pool)
       assert_eq((row.attempts : Int64), 1L)
       assert_false((row.last_error : String).is_empty())
-      ignore(@db_test.retry_attachment_cleanup(client))
-    })
+      ignore(@db_test.retry_attachment_cleanup(pool))
+    }
     @fs.rmdir(path + ".tmp")
     cleanup_pending(pool, root)
     cleanup_pending(pool, root)
-    pool.with_client(client => {
-      assert_true(@db_test.attachment_garbage_count(client) == 0)
-    })
+    assert_true(@db_test.attachment_garbage_count(pool) == 0)
   })
 }
 
@@ -58,9 +56,7 @@ async test "attachment cleanup survives restart and refuses traversal and storag
       let lock = open_attachment_storage_lock(root)
       lock.close()
       @fs.write_file(storage_path(root, id), "persisted")
-      pool.with_client(client => {
-        ignore(@db_test.enqueue_attachment_cleanup(client, id))
-      })
+      ignore(@db_test.enqueue_attachment_cleanup(pool, id))
       pool.close()
       let reopened = @database.open_configured_database(
         group,
@@ -70,12 +66,12 @@ async test "attachment cleanup survives restart and refuses traversal and storag
       @database.initialize_db(reopened)
       cleanup_pending(reopened, root)
       assert_false(@fs.exists(storage_path(root, id)))
-      reopened.with_client(client => {
-        let rows = @db_test.remaining_attachment_garbage(client)
+      {
+        let rows = @db_test.remaining_attachment_garbage(reopened)
         assert_eq(rows.length(), 1)
         assert_eq((rows[0].id : String), "../outside")
         assert_eq((rows[0].attempts : Int64), 1L)
-      })
+      }
       @fs.rename("\{root}/.attachments", "\{root}/safe")
       @fs.symlink(target="\{root}/safe", "\{root}/.attachments")
       try cleanup_pending(reopened, root) catch {

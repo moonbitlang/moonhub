@@ -4,7 +4,7 @@ async fn recover_refs(
   root : String,
   after~ : Int64 = 0L,
 ) -> Int64 {
-  let rows = pool.with_client(client => @queries.recovery_page(client, after))
+  let rows = @queries.recovery_page(pool, after)
   let mut cursor = 0L
   for row in rows {
     let scope : @repository.RepositoryScope = {
