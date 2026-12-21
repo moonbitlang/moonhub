@@ -28,7 +28,7 @@ executable. The CLI does not depend on server or runner modules.
 | `config` | Environment loading and primitive configuration parsing |
 | `releases` | Repository versions, immutable published assets, fs/S3 locations and cleanup journals; no Pipeline or Web dependency |
 | `storage` | Backend-neutral object storage, filesystem and S3 adapters, bounded streams and integrity checks; no business, database or Web dependency |
-| `database` | PostgreSQL connection/transaction adapter, schema initialization and migrations |
+| `database` | PostgreSQL connection/transaction adapter, schema initialization |
 | `database/<domain>` | Typed queries, parameter binding, storage formats and row decoding |
 | `moonhub_io/filelock` | Ownership of open lock files, shared/exclusive acquisition, timeout/cancellation cleanup and explicit idempotent release; only async filesystem dependencies |
 | `gitops` | Git reads, bounded merge operations, revision parsing and safe lock paths with repository timeout policy |
@@ -65,7 +65,7 @@ executable. The CLI does not depend on server or runner modules.
 | `moonhub_server/web/client` | Browser-only Rabbita state, page subscriptions and hydration entry point |
 | `web/assets` | Asset manifest, asset tags and static file serving |
 | `web/views/*` | Feature-specific routes, request handling, rendering and HTTP tests |
-| `database/test_support` | Disposable PostgreSQL databases, historical schemas, typed test data and database error simulation |
+| `database/test_support` | Disposable PostgreSQL databases, typed test data and database error simulation |
 | `test_support` | Git fixtures, mock import transport, SMTP server and cross-component setup |
 | `web/testkit` | Shared HTTP clients, cookies and application fixtures for Web tests |
 
@@ -105,15 +105,14 @@ creation and editing pages live together. Repository browsing and management
 share one page package. `views` means the entire page feature, not only its HTML
 template. Business services remain outside `web/`.
 
-The PostgreSQL schema and incremental SQL migrations live in `db/`; they are
-deployment data, not a MoonBit package. Run commands from the module root so
+The PostgreSQL initialization scripts live in `db/`. Run commands from the module root so
 schema and fixture paths resolve. See [database
 initialization](../db/README.md).
 
 Workflow reads persisted run contexts into the shared v1
 `RunContext` and applies snapshot defaults at the read boundary. It imports
 the runner protocol for matrix strategy and job dependencies. The coordinator
-builds a typed execution context, and the runner protocol owns its legacy
+builds a typed execution context, and the runner protocol owns its
 string encoding. The runtime and providers exchange the same completion
 record. The runtime builds push, release, dispatch and pull request snapshots
 from one `RunEvent` and reuses stored events on reruns.
@@ -373,7 +372,7 @@ taking their local snapshot.
 The browser rendering boundary is described in [frontend architecture](frontend.md).
 `moonhub_server/web/spa` has no business or HTTP dependency. It holds only presentation data;
 `moonhub_server/web/client` never imports business service packages. Existing feature templates
-remain server-owned during migration, while both initial rendering and later
+remain server-owned and both initial rendering and later
 navigation use the same Rabbita document view. Both targets use the published
 Rabbita version declared in `moonhub_server/moon.mod`, including its public attribute escape hatch.
 
@@ -428,7 +427,7 @@ frontend sources or dependencies. Business package tests do not need them.
 
 The shared fixtures create in-memory databases and temporary Git repositories.
 Service tests do not need a configured deployment. HTTP tests use ephemeral
-loopback ports. Tests retain existing authorization, migration, concurrency,
+loopback ports. Tests retain existing authorization, initialization, concurrency,
 recovery and error-redaction coverage, plus DI failure/isolation checks and
 typed query pagination coverage.
 
@@ -472,8 +471,7 @@ Runtime's Checks interface accepts `CheckRunWrite` and returns `CheckRun` or
 inside `ArtifactPage`, without a public base URL. The GitHub adapter parses and
 serializes their protocol fields and constructs download links. Runtime still
 owns check validation, limits, ownership and secret redaction; Results owns
-artifact authorization, filtering, pagination and capabilities. Persisted JSON
-formats and database schema are unchanged.
+artifact authorization, filtering, pagination and capabilities.
 
 The remote CLI uses `/-/api/v1`, mounted separately from browser cookie/login
 middleware and Runner credentials. Identity owns scoped, expiring access tokens;
@@ -515,7 +513,7 @@ the other.
 
 ## Database access
 
-The database root owns connections, schema, migrations and driver adaptation.
+The database root owns connections, schema and driver adaptation.
 Its query packages own parameter binding and row decoding. A query belongs to
 the domain whose operation it implements, including the joins needed to answer
 it in one round trip. Webhooks, for example, joins team membership and repository
@@ -547,7 +545,7 @@ reject references to AppError constructors in production query code.
 
 The package check resolves driver methods with Moon IDE, including references in
 test blocks and shared fixtures. Direct calls belong in database packages and
-the database root's whitebox tests for the driver, constraints and migrations.
+the database root's whitebox tests for the driver, constraints and initialization.
 Business and Web tests use domain-specific functions in `@db_test`. These own
 SQL, binding, decoding, schema setup and simulated driver errors. They accept
 the existing handle and return scalar values, models or test structs. Tests

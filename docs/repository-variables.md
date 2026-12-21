@@ -96,15 +96,7 @@ organization/environment variable precedence, or environment approval policies.
 The AWS example requires explicit `id-token: write` and an operator-configured
 issuer; see [workflow OIDC](workflow-oidc.md).
 
-## Upgrade and validation
-
-The baseline schema includes repository variable storage. Variables introduced
-definition version 6 and assignment version 9. Current snapshots use definition
-v7 / assignment v10 for [workflow OIDC](workflow-oidc.md). Upgrade coordinator,
-providers and runners together. Historical definition versions 1–5 remain
-readable; reruns retain their original contracts and do not acquire a new `vars`
-context. Older JSON contexts and plans default missing variable maps to empty
-values during decoding.
+## Validation
 
 Regression tests cover baseline persistence and cascade deletion, authorization,
 optimistic versions, repository isolation, naming/value/aggregate limits,
@@ -112,13 +104,10 @@ API/CLI/MCP/browser submission, escaping and CSRF, captured values through
 setting changes and reruns, MR/push contexts, and real HTTP execution with
 downstream outputs. Runtime tests cover case-insensitive/missing lookup,
 composite inputs, post handlers, nonrecursive values, no automatic environment
-injection and legacy context gates.
+injection.
 
 ```sh
 moon -C moonhub_server test --strip --deny-warn
 node --test moonhub_runner_runtime/runner/actions/*.test.mjs
 node scripts/check-package-boundaries.cjs
 ```
-
-Definition-v7 jobs without `id-token: write` retain assignment v9 compatibility;
-only OIDC-enabled jobs require assignment v10.

@@ -183,7 +183,7 @@ the running deployment untouched. Verify the configuration with
 
 ## Bind a Public Key
 
-The first version accepts OpenSSH **Ed25519** user keys. Private keys remain on
+MoonHub accepts OpenSSH **Ed25519** user keys. Private keys remain on
 the client. Users must have activated their account by accepting their invitation
 before a key can be registered.
 
@@ -244,11 +244,7 @@ not delay cleanup of other repositories; its cleanup retries after one second.
 Upgrades and rollbacks of this lock protocol must switch Web and SSH together.
 First stop accepting SSH connections and terminate all existing SSH sessions,
 then stop remaining old Web workers and management commands. Switch both
-services to matching versions before reopening SSH. Earlier versions sharing
-only the name lock cannot safely run alongside this reader-lock protocol.
-Preserve `.locks`, including `repository-readers`, through cleanup, backups and
-rollback. This change requires no database or repository-directory migration.
-See [the coordinated deployment procedure](github-cd.md#repository-lock-protocol-upgrade).
+services to matching versions before reopening SSH.
 
 ## Create or Import a Repository
 
@@ -301,16 +297,9 @@ repositories and symbolic-link namespace aliases. Only import repositories from
 trusted administrators: Git configuration and server-side hooks are executable
 server configuration, not ordinary Git objects.
 
-**Upgrade note:** disk directories alone no longer grant access. Existing
-repositories must be explicitly registered and associated with a team before
-they are available through either the web UI or SSH. After stopping services
-and completing any backup, `deploy.sh upgrade` runs
-`docker compose run --rm --no-deps -T web --migrate-only` for a new deployment
-or schema 80. It checks schema 81 before starting services. Existing schema
-81 deployments skip this step. Set `MOONHUB_MIGRATION_TIMEOUT_SECONDS` in
-deployment settings to override the 1800-second transaction deadline. See
-[database initialization and upgrades](../db/README.md). SSH waits for Web
-initialization and never changes the schema from an authentication request.
+Register repositories with a team to make them available through Web and SSH.
+Web [initializes an empty database](../db/README.md). SSH waits for Web
+readiness and requires the current schema.
 
 ## SSH Import
 
@@ -373,7 +362,7 @@ and `known_hosts` must authorize that **internal** host and port, such as
 verification. Source permission is checked again before cloning and publishing.
 Deleting a source fails the job even if another repository later reuses its name.
 Changing the public address does not redirect already queued local or external
-jobs. Legacy jobs are classified when first resumed. Other source endpoints are
+jobs. Other source endpoints are
 used unchanged; configure the canonical address rather than unconfigured aliases.
 
 Compose mounts `${MOONHUB_SSH_IMPORT_DIR:-./deploy/ssh-import}` read-only. At web
@@ -486,8 +475,7 @@ Use the same image version for web and SSH when upgrading. See
 merge recovery, limits and permissions.
 
 Configure SMTP in **Site settings > Email delivery**; saved settings apply to
-subsequent deliveries without restarting Web. `MAIL_TRANSPORT` and `SMTP_*`
-environment variables are no longer read. The default file transport writes
+subsequent deliveries without restarting Web. The default file transport writes
 messages under `/data/mail_outbox`. See [email delivery](../README.md#email-delivery).
 
 For manual Compose builds, refresh/check the dependency base with
@@ -496,9 +484,7 @@ Before upgrading, drain work, stop writers and take a complete backup of
 PostgreSQL and both named volumes at the same recovery point. The wrapper
 archives volumes and images. Arrange PostgreSQL backup independently, or use
 tested point-in-time recovery covering the interval with writers stopped.
-Schema 77 removes the access-token usage timestamp. Historical values survive
-only in the pre-upgrade database backup. Start the new Web service first to
-apply the migration and keep older processes stopped. Preserve the SSH host-key
+Preserve the SSH host-key
 volume on restore to keep the server identity. **`docker compose down -v`
 deletes the repositories, local files and SSH host keys**.
 
@@ -631,8 +617,7 @@ retention do not replace capacity monitoring.
 External reverse-proxy/TLS configuration is outside this Compose backup's scope.
 The wrapper does
 not provide a distributed atomic switch or automatic database rollback: a
-failure after stop returns nonzero and requires operator attention. After a
-migration, restore the matching backup before rolling back the application.
+failure after stop returns nonzero and requires operator attention. Restore the matching backup before rolling back the application.
 Verify the deploy sequencing tests with `node scripts/deploy-script-test.cjs`.
 
 ## Restore And Rollback
@@ -715,9 +700,7 @@ must be provisioned before restoring them; do not restore them with an older
 recovery script that silently discards limits.
 
 Use complete deployment backups to preserve identities together with repository,
-collaboration and Pipeline data. Legacy identity-only transfer tools have been
-removed. Restore older unsupported deployments using their matching release and
-backup tools. See [database upgrade guidance](../db/README.md).
+collaboration and Pipeline data. See [database initialization and recovery](../db/README.md).
 
 ### Standard Restores
 
@@ -754,7 +737,7 @@ Replacement first exports the target's exact images/configuration, drains/stops
 its provider, stops writers, and creates a protection backup. Data is restored
 into **new volumes** before switching containers; old volumes are never deleted.
 This command is also the rollback command: restore both the old data and its
-matching image IDs, not just an old executable against a migrated database.
+matching image IDs, including the corresponding PostgreSQL recovery point.
 Do not use the same mutable image tag as a rollback identifier.
 Image archives carry content-derived `moonhub-recovery` transport tags so Docker
 classic and containerd stores can resolve their different ID representations;
@@ -814,9 +797,8 @@ MOONHUB_WEBHOOK_ALLOWED_ORIGINS and restart Web. See
 
 For deployment clones, use [repository-scoped deploy keys](../docs/deploy-keys.md)
 instead of a root/user SSH key. The guide covers server-side generation, strict
-host verification, read-only registration, rotation and the temporary root-key
-migration. Upgrade Web and SSH together; database migrations and trusted receive
-hooks require matching executables. Rollback restores the matching backup.
+host verification, read-only registration and rotation. Upgrade Web and SSH
+together so trusted receive hooks use matching executables. Rollback restores the matching backup.
 
 ```sh
 node scripts/test-module.cjs moonhub_server

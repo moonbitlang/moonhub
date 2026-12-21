@@ -1,7 +1,5 @@
 # Collaboration CLI
 
-See the [native API migration guide](native-contract-migration.md) for CLI 0.3.0 and the corresponding server changes.
-
 The published `moonhub` executable is a remote collaboration client.
 `auth`, `repo`, `ssh-key`, `mirror`, `mr`, `issue`, `ci`, `secret` and `inbox` connect to the Web
 service through `/-/api/v1`. They do not open the server database. Existing Web startup,

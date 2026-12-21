@@ -24,33 +24,32 @@ try {
   assert.equal(db.prepare("SELECT to_regclass('moonhub_schema') AS table_name").get().table_name, null);
   db.exec(site);
   assert.notEqual(probe(config).status, 0, 'missing version passed upgrade preflight');
-  db.exec('INSERT INTO moonhub_schema VALUES (79)');
-  assert.notEqual(probe(config).status, 0, 'pre-80 schema passed upgrade preflight');
-  db.exec('UPDATE moonhub_schema SET version=80');
+  db.exec('INSERT INTO moonhub_schema VALUES (80)');
+  assert.notEqual(probe(config).status, 0, 'previous schema passed upgrade preflight');
+  db.exec('UPDATE moonhub_schema SET version=81');
   const baseline = probe(config);
   assert.equal(baseline.status, 0, baseline.stderr);
-  assert.match(baseline.stdout, /^80:[a-f0-9]{64}\n$/);
+  assert.match(baseline.stdout, /^81:[a-f0-9]{64}\n$/);
   assert.equal(probe(config).stdout, baseline.stdout);
-  other.exec(site + 'INSERT INTO moonhub_schema VALUES (80)');
+  other.exec(site + 'INSERT INTO moonhub_schema VALUES (81)');
   const different = probe(otherConfig);
   assert.equal(different.status, 0, different.stderr);
   assert.notEqual(different.stdout, baseline.stdout, 'different schema matched');
   other.close();
-  for (const sql of ['UPDATE "user" SET id=11', 'UPDATE repository SET id=21', 'UPDATE moonhub_schema SET version=81']) {
+  for (const sql of ['UPDATE "user" SET id=11', 'UPDATE repository SET id=21']) {
     db.exec(sql);
     const changed = probe(config);
     assert.equal(changed.status, 0, changed.stderr);
     assert.notEqual(changed.stdout, baseline.stdout, sql);
-    if (sql.includes('version=81')) assert.match(changed.stdout, /^81:[a-f0-9]{64}\n$/);
-    db.exec('UPDATE "user" SET id=10; UPDATE repository SET id=20; UPDATE moonhub_schema SET version=80');
+    db.exec('UPDATE "user" SET id=10; UPDATE repository SET id=20');
   }
   db.exec('INSERT INTO moonhub_schema VALUES (77)');
   assert.notEqual(probe(config).status, 0, 'ambiguous version passed upgrade preflight');
-  db.exec('DELETE FROM moonhub_schema WHERE version=80; UPDATE moonhub_schema SET version=82');
+  db.exec('DELETE FROM moonhub_schema WHERE version=81; UPDATE moonhub_schema SET version=82');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.exec(`CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);
-    CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, repository_scope TEXT, revoked BIGINT, paused BIGINT, mode TEXT, config_revision BIGINT, applied_revision BIGINT);`);
+    CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, repository_scope TEXT, revoked BOOLEAN, paused BOOLEAN, mode TEXT, config_revision BIGINT, applied_revision BIGINT);`);
   const check = (provider, idle = false) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-readiness.cjs', ...(provider ? [provider] : []), ...(idle ? ['--allow-idle-workers'] : [])], {env:{...process.env,MOONHUB_POSTGRES_CONFIG:config},encoding:'utf8'});
   const providerState = (operation, argument) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-provider-state.cjs', operation, argument], {env:{...process.env,MOONHUB_POSTGRES_CONFIG:config},encoding:'utf8'});
   const initial = check();
@@ -62,7 +61,7 @@ try {
   db.exec("UPDATE pipeline_worker SET state='drained'");
   const drained = check();
   assert.equal(drained.status,0,drained.stderr);
-  db.exec("INSERT INTO pipeline_provider VALUES(1,'asg','selected',0,0,'asg',1,1)");
+  db.exec("INSERT INTO pipeline_provider VALUES(1,'asg','selected',false,false,'asg',1,1)");
   assert.notEqual(check('asg').status,0,'upgrade allowed restricted production scope');
   assert.notEqual(providerState('pause','asg').status,0);
   db.exec("UPDATE pipeline_provider SET repository_scope='all'; UPDATE pipeline_worker SET state='ready'");
@@ -71,7 +70,7 @@ try {
   assert.equal(pause.status,0,pause.stderr);
   const journal=pause.stdout.trim();
   assert.deepEqual(JSON.parse(journal),{id:'1',name:'asg',paused:0});
-  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,1);
+  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,true);
   for (const state of ['starting','ready','drained','failed']) {
     db.prepare('UPDATE pipeline_worker SET state=$1').run(state);
     const ready=check('asg',true);assert.equal(ready.status,0,ready.stderr);
@@ -80,7 +79,7 @@ try {
   assert.notEqual(check('asg',true).status,0,'cleanup in progress bypassed readiness');
   db.exec("UPDATE pipeline_worker SET state='ready'; UPDATE pipeline_provider SET config_revision=2");
   assert.notEqual(check('asg',true).status,0,'pending execution settings bypassed drain');
-  db.exec("UPDATE pipeline_provider SET applied_revision=2; INSERT INTO pipeline_provider VALUES(2,'dind','all',0,0,'docker',1,1); INSERT INTO pipeline_worker VALUES('ready',2)");
+  db.exec("UPDATE pipeline_provider SET applied_revision=2; INSERT INTO pipeline_provider VALUES(2,'dind','all',false,false,'docker',1,1); INSERT INTO pipeline_worker VALUES('ready',2)");
   assert.notEqual(check('asg',true).status,0,'another provider can claim');
   const allPaused = providerState('pause-all','asg');
   assert.equal(allPaused.status,0,allPaused.stderr);
@@ -95,41 +94,31 @@ try {
   assert.notEqual(check('asg',true).status,0,'unapplied secondary configuration bypassed readiness');
   db.exec("UPDATE pipeline_provider SET config_revision=1 WHERE id=2; UPDATE pipeline_provider SET name='replacement' WHERE id=2");
   assert.notEqual(providerState('restore',allPaused.stdout).status,0,'changed secondary identity was restored');
-  assert.deepEqual(db.prepare('SELECT paused FROM pipeline_provider ORDER BY id').all().map(p=>p.paused),[1,1],'partial restore escaped rollback');
+  assert.deepEqual(db.prepare('SELECT paused FROM pipeline_provider ORDER BY id').all().map(p=>p.paused),[true,true],'partial restore escaped rollback');
   db.exec("UPDATE pipeline_provider SET name='dind' WHERE id=2");
   assert.equal(providerState('restore',allPaused.stdout).status,0);
-  assert.deepEqual(db.prepare('SELECT paused FROM pipeline_provider ORDER BY id').all().map(p=>p.paused),[1,0]);
+  assert.equal(providerState('restore',allPaused.stdout).status,0);
+  assert.deepEqual(db.prepare('SELECT paused FROM pipeline_provider ORDER BY id').all().map(p=>p.paused),[true,false]);
   db.exec("INSERT INTO pipeline_job_attempt VALUES('running')");
   assert.notEqual(providerState('pause-all','asg').status,0,'all-provider pause allowed active work');
-  assert.equal(db.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,0,'failed pause changed another provider');
+  assert.equal(db.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,false,'failed pause changed another provider');
   db.exec("DELETE FROM pipeline_job_attempt WHERE status='running'; DELETE FROM pipeline_worker WHERE provider_id=2; DELETE FROM pipeline_provider WHERE id=2");
   assert.equal(providerState('restore',journal).status,0);
-  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,0);
-  db.exec('UPDATE pipeline_provider SET paused=1');
+  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,false);
+  db.exec('UPDATE pipeline_provider SET paused=true');
   pause=providerState('pause','asg');
   assert.equal(providerState('restore',pause.stdout.trim()).status,0);
-  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,1);
-  db.exec("UPDATE pipeline_provider SET paused=0; INSERT INTO pipeline_job_attempt VALUES('leased')");
+  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,true);
+  db.exec("UPDATE pipeline_provider SET paused=false; INSERT INTO pipeline_job_attempt VALUES('leased')");
   assert.notEqual(providerState('pause','asg').status,0,'pause did not reject active work');
-  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,0);
-  db.exec("DELETE FROM pipeline_job_attempt WHERE status='leased'; UPDATE pipeline_provider SET revoked=1");
+  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,false);
+  db.exec("DELETE FROM pipeline_job_attempt WHERE status='leased'; UPDATE pipeline_provider SET revoked=true");
   assert.notEqual(providerState('restore',journal).status,0,'restored revoked provider');
-  db.exec("UPDATE pipeline_provider SET revoked=0,name='replacement'");
+  db.exec("UPDATE pipeline_provider SET revoked=false,name='replacement'");
   assert.notEqual(providerState('restore',journal).status,0,'restored replacement identity');
   pause=providerState('pause','missing');
   assert.equal(pause.status,0,pause.stderr);
   assert.equal(providerState('restore',pause.stdout.trim()).status,0);
-  // A journal recorded before migration must also restore boolean columns.
-  db.exec("UPDATE pipeline_provider SET name='asg',paused=0");
-  const beforeUpgrade = providerState('pause-all','asg');
-  assert.equal(beforeUpgrade.status, 0, beforeUpgrade.stderr);
-  db.exec(`ALTER TABLE pipeline_provider
-    ALTER COLUMN paused TYPE boolean USING (paused=1),
-    ALTER COLUMN revoked TYPE boolean USING (revoked=1)`);
-  assert.equal(check('asg',true).status, 0);
-  assert.equal(providerState('restore',beforeUpgrade.stdout).status, 0);
-  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,false);
-  assert.equal(providerState('restore',beforeUpgrade.stdout).status, 0);
   db.close();
   const unit = spawnSync('python3', ['-c', `
 import importlib.util
@@ -191,7 +180,7 @@ if(process.argv[2]==='check-upgrade'){
 }
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['web-upgrade'])+String.fromCharCode(10));
 const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);
-require('node:assert/strict').equal(db.prepare('SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=0 AND paused=0').get().count,0);
+require('node:assert/strict').equal(db.prepare('SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=false AND paused=false').get().count,0);
 db.close();
 if(process.env.TEST_UNKNOWN==='1'){
  fs.writeFileSync(process.env.MOONHUB_SWITCH_MARKER,'');
@@ -316,8 +305,8 @@ exit "$result"
   const upgradeDb=new PostgresFixture(upgradeConfig);
   upgradeDb.exec(`CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT,provider_id BIGINT);
-    CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,repository_scope TEXT,revoked BIGINT,paused BIGINT,mode TEXT,config_revision BIGINT,applied_revision BIGINT);
-    INSERT INTO pipeline_provider VALUES(1,'asg','all',0,0,'asg',1,1),(2,'dind','all',0,0,'docker',1,1);
+    CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,repository_scope TEXT,revoked BOOLEAN,paused BOOLEAN,mode TEXT,config_revision BIGINT,applied_revision BIGINT);
+    INSERT INTO pipeline_provider VALUES(1,'asg','all',false,false,'asg',1,1),(2,'dind','all',false,false,'docker',1,1);
     INSERT INTO pipeline_worker VALUES('ready',1),('ready',2);`);
   const serviceState=path.join(root,'service-active');
   const controllerState=path.join(root,'controller-state');
@@ -348,7 +337,7 @@ if(a.includes('moonhub-dind-controller.service')){
    const p=db.prepare("SELECT * FROM pipeline_provider WHERE name='dind'").get();
    const owner='controller-'+process.pid;
    db.prepare("UPDATE pipeline_provider SET observed_revision=config_revision,applied_revision=config_revision,control_status='applied',controller_id=$1,controller_until_ms=$2 WHERE id=$3").run(owner,Date.now()+60000,p.id);
-   db.prepare("INSERT INTO pipeline_worker(state,provider_id,worker_key,applied_revision,draining,last_seen_ms) VALUES($1,$2,$3,$4,0,$5)").run('ready',p.id,'docker-'+owner,p.config_revision,Date.now());
+   db.prepare("INSERT INTO pipeline_worker(state,provider_id,worker_key,applied_revision,draining,last_seen_ms) VALUES($1,$2,$3,$4,false,$5)").run('ready',p.id,'docker-'+owner,p.config_revision,Date.now());
    const ids=db.prepare('SELECT id FROM pipeline_provider_environment WHERE provider_id=$1 AND current_environment_id IS NULL ORDER BY ordinal').all(p.id).map(row=>String(row.id));
    db.prepare('UPDATE pipeline_worker SET prepared_environments_json=$1 WHERE worker_key=$2').run(JSON.stringify(ids),'docker-'+owner);
   }
@@ -389,7 +378,7 @@ else if(a[0]==='autoscaling'){
   const paused=()=>upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=1').get().paused;
   let upgraded=runUpgrade({TEST_ASG_BUSY:'1'});
   assert.equal(upgraded.status,0,upgraded.stderr);
-  assert.equal(paused(),0,'successful upgrade left provider paused');
+  assert.equal(paused(),false,'successful upgrade left provider paused');
   assert.ok(upgraded.calls.some(a=>a[0]==='web-upgrade'));
   const preflightIndex=upgraded.calls.findIndex(a=>a[0]==='upgrade-preflight');
   assert.ok(preflightIndex>=0 && preflightIndex < upgraded.calls.findIndex(a=>a.includes('pause-all')));
@@ -398,7 +387,7 @@ else if(a[0]==='autoscaling'){
   assert.ok(!rejectedUpgrade.calls.some(a=>a.includes('pause-all')||a[0]==='web-upgrade'||(a[0]==='systemctl'&&a[1]==='stop')),
     'failed upgrade preflight interrupted production');
   assert.ok(!upgraded.calls.some(a=>a[0]==='aws'&&a[1]==='autoscaling'),'unchanged controller required zero ASGs');
-  assert.equal(upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,0,'secondary provider left paused');
+  assert.equal(upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,false,'secondary provider left paused');
   const pauseIndex=upgraded.calls.findIndex(a=>a.includes('pause-all'));
   assert.ok(pauseIndex>upgraded.calls.findIndex(a=>a[0]==='push'),'paused claims during image publication');
   assert.ok(pauseIndex>upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='stop'),'temporary pause retired idle workers');
@@ -448,7 +437,7 @@ else if(a[0]==='autoscaling'){
   assert.equal(fallback.status,0,fallback.stderr);
   assert.ok(fallback.calls.some(a=>a[0]==='tag'&&a[1]==='moonhub-runner:'+short&&a[2].endsWith('/runner:'+short)));
   assert.ok(fs.existsSync(serviceState));
-  upgradeDb.exec("UPDATE pipeline_provider SET revoked=1 WHERE id=1");
+  upgradeDb.exec("UPDATE pipeline_provider SET revoked=true WHERE id=1");
   const applicationRelease = runUpgrade({ ...releaseEnv, MOONHUB_SKIP_DIND_UPDATE: '1' }, ['123-2']);
   assert.equal(applicationRelease.status,0,applicationRelease.stderr);
   assert.ok(!applicationRelease.calls.some(a=>a[0]==='tag'&&a.at(-1).includes('/runner:')),
@@ -462,23 +451,23 @@ else if(a[0]==='autoscaling'){
   assert.ok(!applicationRelease.calls.some(a=>a[0]==='dind-images'&&['prepare','prune'].includes(a[1])||
     a[0]==='systemctl'&&['stop','start','restart'].includes(a[1])&&a[2]==='moonhub-dind-controller.service'),
     'application release switched the production DinD controller');
-  upgradeDb.exec("UPDATE pipeline_provider SET revoked=0 WHERE id=1");
+  upgradeDb.exec("UPDATE pipeline_provider SET revoked=false WHERE id=1");
   upgraded=runUpgrade({TEST_SERVICE_INACTIVE:'1'});
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.ok(fs.existsSync(serviceState),'successful upgrade left controller stopped');
-  upgradeDb.exec('UPDATE pipeline_provider SET paused=1');
-  upgraded=runUpgrade();assert.equal(upgraded.status,0,upgraded.stderr);assert.equal(paused(),1,'upgrade resumed an operator-paused provider');
-  upgradeDb.exec('UPDATE pipeline_provider SET paused=0');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=true');
+  upgraded=runUpgrade();assert.equal(upgraded.status,0,upgraded.stderr);assert.equal(paused(),true,'upgrade resumed an operator-paused provider');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=false');
   upgraded=runUpgrade({TEST_WEB_FAIL:'1'});
-  assert.notEqual(upgraded.status,0);assert.equal(paused(),0,'Web switch failure left provider paused');
-  assert.equal(upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,0,'failed switch left Docker paused');
+  assert.notEqual(upgraded.status,0);assert.equal(paused(),false,'Web switch failure left provider paused');
+  assert.equal(upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,false,'failed switch left Docker paused');
   assert.ok(fs.existsSync(serviceState),'failure did not restart controller');
   upgradeDb.exec("INSERT INTO pipeline_job_attempt VALUES('running')");
-  upgraded=runUpgrade({TEST_SERVICE_ACTIVATING:'1'});assert.notEqual(upgraded.status,0);assert.equal(paused(),0);
+  upgraded=runUpgrade({TEST_SERVICE_ACTIVATING:'1'});assert.notEqual(upgraded.status,0);assert.equal(paused(),false);
   assert.equal(fs.readFileSync(serviceState,'utf8'),'active','failed upgrade cancelled the controller restart timer');
   assert.ok(!upgraded.calls.some(a=>a[0]==='web-upgrade'));
   upgradeDb.exec("DELETE FROM pipeline_job_attempt; UPDATE pipeline_worker SET state='busy' WHERE provider_id=2");
-  upgraded=runUpgrade();assert.notEqual(upgraded.status,0);assert.equal(paused(),0);
+  upgraded=runUpgrade();assert.notEqual(upgraded.status,0);assert.equal(paused(),false);
   assert.ok(!upgraded.calls.some(a=>a[0]==='web-upgrade'),'switched while Docker cleanup was busy');
   fs.writeFileSync(path.join(root,'bin/sleep'),`#!${process.execPath}
 const fs=require('node:fs'),{PostgresFixture}=require(${postgresFixture});
@@ -489,20 +478,20 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.ok(upgraded.calls.some(a=>a[0]==='wait-cleanup'),'did not wait for worker cleanup');
   assert.ok(upgraded.calls.findIndex(a=>a[0]==='wait-cleanup') < upgraded.calls.findIndex(a=>a[0]==='web-upgrade'));
-  assert.equal(upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,0);
+  assert.equal(upgradeDb.prepare('SELECT paused FROM pipeline_provider WHERE id=2').get().paused,false);
   upgradeDb.exec("UPDATE pipeline_worker SET state='ready'");
   upgraded=runUpgrade({TEST_CONTROLLER:'changed'});
-  assert.notEqual(upgraded.status,0,'updated controller bypassed undrained workers');assert.equal(paused(),0);
+  assert.notEqual(upgraded.status,0,'updated controller bypassed undrained workers');assert.equal(paused(),false);
   assert.ok(!upgraded.calls.some(a=>a[0]==='web-upgrade'));
   upgradeDb.exec("UPDATE pipeline_worker SET state='drained' WHERE provider_id=1");
   upgraded=runUpgrade({TEST_CONTROLLER:'changed',TEST_ASG_BUSY:'1'});
-  assert.notEqual(upgraded.status,0,'updated controller bypassed nonzero ASGs');assert.equal(paused(),0);
+  assert.notEqual(upgraded.status,0,'updated controller bypassed nonzero ASGs');assert.equal(paused(),false);
   upgraded=runUpgrade({TEST_CONTROLLER:'changed'});
-  assert.equal(upgraded.status,0,upgraded.stderr);assert.equal(paused(),0);
+  assert.equal(upgraded.status,0,upgraded.stderr);assert.equal(paused(),false);
   assert.ok(upgraded.calls.some(a=>a[0]==='systemctl'&&a[1]==='restart'));
   upgraded=runUpgrade({TEST_RESTORE_FAIL:'1'});
   assert.notEqual(upgraded.status,0,'reported success when restoring pause failed');
-  assert.match(upgraded.stderr,/recovery journal:/);assert.equal(paused(),1);
+  assert.match(upgraded.stderr,/recovery journal:/);assert.equal(paused(),true);
   const journals=fs.readdirSync(upgradeEnv.MOONHUB_BACKUP_DIR).filter(n=>n.startsWith('controller-'));
   assert.ok(journals.some(n=>fs.existsSync(path.join(upgradeEnv.MOONHUB_BACKUP_DIR,n,'provider-state.json'))));
   // Reproduce the production layout: an independently installed Docker controller
@@ -515,13 +504,13 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
     ALTER TABLE pipeline_provider ADD COLUMN control_status TEXT DEFAULT 'applied';
     ALTER TABLE pipeline_worker ADD COLUMN worker_key TEXT;
     ALTER TABLE pipeline_worker ADD COLUMN applied_revision BIGINT DEFAULT 1;
-    ALTER TABLE pipeline_worker ADD COLUMN draining BIGINT DEFAULT 0;
+    ALTER TABLE pipeline_worker ADD COLUMN draining BOOLEAN DEFAULT false;
     ALTER TABLE pipeline_worker ADD COLUMN last_seen_ms BIGINT DEFAULT 0;
     ALTER TABLE pipeline_worker ADD COLUMN environment_protocol BIGINT DEFAULT 2;
     ALTER TABLE pipeline_worker ADD COLUMN prepared_environments_json TEXT DEFAULT '[]';
     ALTER TABLE pipeline_provider ADD COLUMN environment_protocol BIGINT DEFAULT 2;
-    CREATE TABLE pipeline_provider_environment(id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,provider_id BIGINT,name TEXT,environment_json TEXT,labels_json TEXT,is_default BIGINT,ordinal BIGINT,current_environment_id BIGINT,release_json TEXT);
-    UPDATE pipeline_provider SET config_json='{"runner_image":"moonhub-runner:old","cpus":"2","memory_mib":"3584"}',paused=0;
+    CREATE TABLE pipeline_provider_environment(id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,provider_id BIGINT,name TEXT,environment_json TEXT,labels_json TEXT,is_default BOOLEAN,ordinal BIGINT,current_environment_id BIGINT,release_json TEXT);
+    UPDATE pipeline_provider SET config_json='{"runner_image":"moonhub-runner:old","cpus":"2","memory_mib":"3584"}',paused=false;
     UPDATE pipeline_worker SET state='ready' WHERE provider_id=2;`);
   const dindDirectory=path.join(root,'dind');fs.mkdirSync(dindDirectory);
   const dindBinary=path.join(dindDirectory,'moonhub-runner');
@@ -535,23 +524,23 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   upgraded=runUpgrade({...dindEnv,TEST_DIND_SPACE_FAIL:'1'});
   assert.notEqual(upgraded.status,0,'insufficient DinD headroom reached the switch');
   assert.ok(!upgraded.calls.some(a=>a.includes('load') || a.includes('pause-all') || a[0]==='web-upgrade'));
-  assert.equal(dindPaused(),0);
+  assert.equal(dindPaused(),false);
   upgraded=runUpgrade({...dindEnv,TEST_DIND_IMAGE_MISMATCH:'1'});
   assert.notEqual(upgraded.status,0,'loaded an image from another release');
   assert.ok(!upgraded.calls.some(a=>a.includes('pause-all')),'bad image paused production');
-  assert.equal(dindPaused(),0);
+  assert.equal(dindPaused(),false);
   upgraded=runUpgrade({...dindEnv,TEST_DIND_UNIT_EDIT:'1'});
   assert.notEqual(upgraded.status,0,'overwrote a controller unit changed during publication');
   assert.ok(!upgraded.calls.some(a=>a[0]==='web-upgrade'));
-  assert.equal(dindPaused(),1,'bootstrap conflict resumed DinD claims');
+  assert.equal(dindPaused(),true,'bootstrap conflict resumed DinD claims');
   fs.writeFileSync(dindUnit,originalDindUnit);
-  upgradeDb.exec('UPDATE pipeline_provider SET paused=0 WHERE id=2');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=false WHERE id=2');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_BUSY:'1'});
   assert.notEqual(upgraded.status,0,'retired a worker with a remaining task container');
   assert.ok(!upgraded.calls.some(a=>a[0]==='web-upgrade'));
-  assert.equal(dindPaused(),1,'failed replacement left the old controller able to claim');
-  assert.equal(paused(),0,'Docker failure changed ASG pause state');
-  upgradeDb.exec('UPDATE pipeline_provider SET paused=0 WHERE id=2');
+  assert.equal(dindPaused(),true,'failed replacement left the old controller able to claim');
+  assert.equal(paused(),false,'Docker failure changed ASG pause state');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=false WHERE id=2');
   upgraded=runUpgrade(dindEnv);
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(fs.readFileSync(dindBinary,'utf8'),'changed','independent controller was skipped');
@@ -560,7 +549,7 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   assert.equal(fs.readFileSync(path.join(dindState,'provider-token'),'utf8'),'preserved-private-state');
   const dindConfig=JSON.parse(upgradeDb.prepare('SELECT config_json FROM pipeline_provider WHERE id=2').get().config_json);
   assert.deepEqual(dindConfig,{runner_image:'123456789012.dkr.ecr.us-west-2.amazonaws.com/runner@sha256:'+'e'.repeat(64),cpus:'2',memory_mib:'3584'});
-  assert.equal(dindPaused(),0);
+  assert.equal(dindPaused(),false);
   assert.ok(upgraded.calls.findIndex(a=>a[0]==='dind-images' && a[1]==='prepare')<upgraded.calls.findIndex(a=>a.includes('pause-all')));
   assert.ok(!upgraded.calls.some(a=>a.includes('load')),'reimported the already verified target image');
   assert.ok(fs.existsSync(path.join(dindState,'current-release.json')));
@@ -574,21 +563,21 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   upgraded=runUpgrade({...dindEnv,TEST_DIND_NOT_READY:'1'});
   assert.notEqual(upgraded.status,0,'reported success before the replacement controller acknowledged its release');
   assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='prune'),'failed verification advanced image retention');
-  assert.equal(dindPaused(),1);
+  assert.equal(dindPaused(),true);
   assert.match(upgraded.stderr,/recovery backup:/);
   upgraded=runUpgrade(dindEnv);
   assert.equal(upgraded.status,0,upgraded.stderr);
-  assert.equal(dindPaused(),0,'retry did not recover the provider original pause state');
+  assert.equal(dindPaused(),false,'retry did not recover the provider original pause state');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_INTERRUPT:'1',TEST_CONTROLLER:'interrupted-candidate',TEST_DIND_DIGEST:'c'});
   assert.equal(upgraded.signal,'SIGKILL','did not interrupt the installed candidate before verification');
   assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='prune'),'failed verification advanced image retention');
-  assert.equal(dindPaused(),1);
+  assert.equal(dindPaused(),true);
   assert.equal(fs.readFileSync(dindBinary,'utf8'),'interrupted-candidate');
   assert.ok(fs.readFileSync(dindUnit,'utf8').includes('@sha256:'+'c'.repeat(64)));
   upgraded=runUpgrade(dindEnv);
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.match(upgraded.stdout,/Recovered DinD bindings and controller/);
-  assert.equal(dindPaused(),0,'recovery retry did not finish the new deployment');
+  assert.equal(dindPaused(),false,'recovery retry did not finish the new deployment');
   assert.ok(!fs.existsSync(path.join(dindState,'pending-release.json')));
   const recoveredPrepare=upgraded.calls.find(a=>a[0]==='dind-images' && a[1]==='prepare');
   assert.ok(recoveredPrepare.includes('--current-release'),'release preflight did not protect the recovered batch');
@@ -600,20 +589,20 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   assert.match(upgraded.stdout,/Recovered DinD bindings and controller/);
   assert.match(upgraded.stderr,/Controller unit or binary changed after preflight/);
   assert.equal(fs.readFileSync(dindBinary,'utf8'),'changed','did not restore the previous controller');
-  assert.equal(dindPaused(),1);
+  assert.equal(dindPaused(),true);
   fs.writeFileSync(dindUnit,fs.readFileSync(dindUnit,'utf8').replace('# operator changed unit\n',''));
-  upgradeDb.exec('UPDATE pipeline_provider SET paused=0 WHERE id=2');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=false WHERE id=2');
   upgraded=runUpgrade({...dindEnv,TEST_DIND_BINARY_EDIT:'1',TEST_DIND_BINARY:dindBinary});
   assert.notEqual(upgraded.status,0,'overwrote a binary edited after recovery');
   assert.match(upgraded.stderr,/Controller unit or binary changed after preflight/);
   fs.writeFileSync(dindBinary,'changed');
-  upgradeDb.exec('UPDATE pipeline_provider SET paused=0 WHERE id=2');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=false WHERE id=2');
   upgraded=runUpgrade(dindEnv);
   assert.equal(upgraded.status,0,upgraded.stderr);
-  assert.equal(dindPaused(),0,'retry did not recover the provider original pause state');
-  upgradeDb.exec('UPDATE pipeline_provider SET paused=1 WHERE id=2');
+  assert.equal(dindPaused(),false,'retry did not recover the provider original pause state');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=true WHERE id=2');
   upgraded=runUpgrade(dindEnv);assert.equal(upgraded.status,0,upgraded.stderr);
-  assert.equal(dindPaused(),1,'resumed an operator-paused Docker provider');
+  assert.equal(dindPaused(),true,'resumed an operator-paused Docker provider');
   const status=()=>spawnSync('bash',['deploy/production.sh','status'],{cwd:fixture,env:{...upgradeEnv,...dindEnv},encoding:'utf8'});
   assert.equal(status().status,0,'matching paused controller failed status verification');
   fs.writeFileSync(dindBinary,'stale-controller');
@@ -623,13 +612,13 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   assert.notEqual(status().status,0,'status missed an obsolete saved provider image');
   // CI batches must run the same independent-DinD switch, including named
   // variants, fixed bindings, recovery, and acknowledgements from the new worker.
-  upgradeDb.prepare('UPDATE pipeline_provider SET config_json=$1,paused=0 WHERE id=2').run(JSON.stringify(dindConfig));
+  upgradeDb.prepare('UPDATE pipeline_provider SET config_json=$1,paused=false WHERE id=2').run(JSON.stringify(dindConfig));
   upgradeDb.exec("CREATE TABLE pipeline_provider_label(provider_id BIGINT,label TEXT); INSERT INTO pipeline_provider_label VALUES(2,'linux')");
   const named=['debian-12','ubuntu-22.04','ubuntu-24.04','ubuntu-24.04'].map((selector,index)=>({
     id:String(101+index),name:index===3?'fixed':selector,selector,architecture:'x64',labels:[],image:'registry.example/runner@sha256:'+String(index+5).repeat(64),
   }));
   for(const [index,value] of named.entries())upgradeDb.prepare('INSERT INTO pipeline_provider_environment(id,provider_id,name,environment_json,labels_json,is_default,ordinal) VALUES($1,2,$2,$3,$4,$5,$6)')
-    .run(Number(value.id),value.name,JSON.stringify(value),'[]',Number(index===0),index);
+    .run(Number(value.id),value.name,JSON.stringify(value),'[]',index===0,index);
   const policy=path.join(dindDirectory,'policy.json');
   fs.writeFileSync(policy,JSON.stringify({format:1,provider:{id:'2',name:'dind'},environments:named.slice(0,3).map(({name,selector,architecture})=>({name,selector,architecture}))}),{mode:0o600});
   const ciEnv={...dindEnv,...releaseEnv,MOONHUB_DIND_ENVIRONMENTS_FILE:policy,MOONBIT_VERSION:'host-setting-differs',MOONHUB_USE_CN_MIRRORS:'1'};
@@ -643,7 +632,7 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   }
   upgraded=runUpgrade({...ciEnv,TEST_HOST_CACHED:'1',TEST_DIND_NO_CACHE:'1'},['123-2']);
   assert.equal(upgraded.status,0,upgraded.stderr);
-  assert.equal(dindPaused(),0);
+  assert.equal(dindPaused(),false);
   assert.equal(fs.readFileSync(dindBinary,'utf8'),'changed');
   const ciManifest=JSON.parse(fs.readFileSync(path.join(dindState,'current-release.json')));
   assert.equal(ciManifest.release.source_sha,revision);
@@ -679,11 +668,11 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   upgraded=runUpgrade({...ciEnv,TEST_DIND_NOT_READY:'1'},['345-1']);assert.notEqual(upgraded.status,0);
   upgraded=runUpgrade(ciEnv,['123-2']);assert.equal(upgraded.status,0,upgraded.stderr);
   assert.match(upgraded.stdout,/Recovered DinD/);
-  assert.equal(dindPaused(),0);
+  assert.equal(dindPaused(),false);
   upgraded=runUpgrade({...ciEnv,TEST_DIND_INTERRUPT:'1'},['345-1']);assert.equal(upgraded.signal,'SIGKILL');
   upgraded=runUpgrade(ciEnv,['123-2']);assert.equal(upgraded.status,0,upgraded.stderr);
   assert.match(upgraded.stdout,/Recovered DinD/);
-  assert.equal(dindPaused(),0);
+  assert.equal(dindPaused(),false);
   assert.deepEqual(currentNamed().map(row=>JSON.parse(row.environment_json).image),installedNamed.map(row=>JSON.parse(row.environment_json).image));
   const asgReleases = path.join(root, 'runner-releases');
   fs.mkdirSync(asgReleases);
@@ -691,18 +680,18 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   const handoffEnv = {...ciEnv, MOONHUB_RUNNER_RELEASE_PREPARED:'1', MOONHUB_RUNNER_RELEASE_STATE:asgReleases};
   upgraded=runUpgrade({...handoffEnv,TEST_WEB_FAIL:'1'},['123-2']);
   assert.notEqual(upgraded.status,0);
-  assert.equal(paused(),0,'failed Web cutover did not restore the release-managed ASG');
-  assert.equal(dindPaused(),0,'failed Web cutover did not restore DinD');
+  assert.equal(paused(),false,'failed Web cutover did not restore the release-managed ASG');
+  assert.equal(dindPaused(),false,'failed Web cutover did not restore DinD');
   upgraded=runUpgrade(handoffEnv,['123-2']);
   assert.equal(upgraded.status,0,upgraded.stderr);
-  assert.equal(paused(),1,'successful Web cutover resumed ASG claims ahead of runner rollout');
-  assert.equal(dindPaused(),0,'runner handoff blocked DinD canary claims');
-  upgradeDb.exec('UPDATE pipeline_provider SET paused=0');
+  assert.equal(paused(),true,'successful Web cutover resumed ASG claims ahead of runner rollout');
+  assert.equal(dindPaused(),false,'runner handoff blocked DinD canary claims');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=false');
   upgraded=runUpgrade({...handoffEnv,TEST_UNKNOWN:'1'},['123-2']);
   assert.notEqual(upgraded.status,0);
   assert.match(upgraded.stderr,/Web switch incomplete/);
-  assert.equal(paused(),1);
-  assert.equal(dindPaused(),1);
+  assert.equal(paused(),true);
+  assert.equal(dindPaused(),true);
   assert.ok(!upgraded.calls.some(a=>a[0]==='systemctl' && a[1]==='start'));
   assert.ok(fs.existsSync(path.join(asgReleases,'pending.json')));
   upgradeDb.close();

@@ -19,7 +19,7 @@ async function main() {
     }
     // Every provider can claim tasks against this Web process, including a
     // Docker provider running alongside the production ASG controller.
-    const unpaused = (await db.prepare(`SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked='0' AND paused='0'`).get()).count;
+    const unpaused = (await db.prepare(`SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=FALSE AND paused=FALSE`).get()).count;
     if (unpaused) throw new Error(`${unpaused} providers still accepting tasks`);
     const workers = await db.prepare("SELECT w.state, w.provider_id, p.paused, p.revoked, p.config_revision, p.applied_revision FROM pipeline_worker w LEFT JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.state NOT IN ('drained','failed')").all();
     const unsafe = workers.filter(worker => {

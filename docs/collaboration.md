@@ -3,7 +3,7 @@
 Moonhub supports issues and merge requests within one repository. It uses the
 existing PostgreSQL database and bare Git repositories. The Web and SSH processes
 never execute submitted code; optional MR checks use the separately provisioned
-Pipeline provider and Runner. Schema migrations are applied by Web at startup.
+Pipeline provider and Runner. Web initializes an empty database at startup.
 Upgrade both Web and SSH to the same image.
 
 ## Modules
@@ -96,8 +96,8 @@ are hidden from SSH clients. Draft and reopen transitions clear prior approvals.
 
 Diffs compare the merge base to the source. Mergeability is cached per version
 using Git's native merge algorithm. The worker prepares a commit from the saved
-tree and verifies the live branch tips and merge gate before publishing it. Resolve conflicts locally and push again. The initial release
-uses two-parent merge commits and retains source branches. Required Pipeline
+tree and verifies the live branch tips and merge gate before publishing it. Resolve conflicts locally and push again.
+Required Pipeline
 checks are available through opt-in branch protection, with optional automatic
 `pull_request` workflows discovered from the pinned candidate merged commit; see
 [MR checks](merge-checks.md). Repository managers can enable a [merge queue](merge-queue.md)
@@ -256,7 +256,7 @@ cleanup or automatic repair is applied to existing data.
 
 ## Verification
 
-The MoonBit suite covers schema-3 migration, review invalidation, competing
+The MoonBit suite covers review invalidation, competing
 merges, recovery after a later target push, branch deletion, permission revocation,
 repository isolation, CSRF, escaping and stale edits. The Docker/browser smoke
 test runs real SSH pushes and verifies desktop/mobile layout geometry using

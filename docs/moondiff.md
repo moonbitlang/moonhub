@@ -68,8 +68,7 @@ MCP's `moonhub_comment_merge_request` accepts these fields too; specifying
 The server resolves or recomputes the document, verifies its identity and checks
 1–100 consecutive lines on one side within one displayed hunk. An obsolete
 document identity requires refreshing the file while retaining the draft.
-Calls without structured identity retain Git hunk validation. The stored anchor
-schema is unchanged. Preparation happens before taking the repository write
+Calls without structured identity retain Git hunk validation. Preparation happens before taking the repository write
 lock; writing rechecks access, MR identity and the saved revision in the lock.
 Old discussion contexts remain readable when filters hide their location.
 
@@ -231,25 +230,6 @@ obsolete results cannot replace it. React owns the custom element's appended
 subtree; Rabbita owns page navigation. Shiki coloring runs in a browser worker
 and preserves the server's row alignment and changed spans. SSR provides linked
 file lists, options and selected-file contents.
-
-## Initial measurements
-
-On 2026-11-05, the native debug worker built with `--strip` compared the
-repository's `gitops/operations.mbt` (13,052 UTF-8 bytes / 460 lines), changing one
-error string. Three fresh processes per mode, including startup, measured with
-`/usr/bin/time`:
-
-| Mode | Wall time | Peak RSS | Response bytes |
-| --- | --- | --- | --- |
-| Lexical | 0.40–0.46 s | 15.6–16.0 MiB | 51,674 |
-| AST | 0.43–0.48 s | 26.1–26.3 MiB | 7,783 |
-| Line | below 0.01 s resolution | 6.6 MiB | 4,021 |
-
-These are a small local sample under concurrent test load, not production
-capacity measurements. The noncooperative worker regression additionally checks
-that another Git operation completes while the CPU-bound worker is still running
-and that timeout/cancellation leave no live process. Keep the conservative
-single-task default until larger representative repositories have been measured.
 
 ## Files changed workspace
 

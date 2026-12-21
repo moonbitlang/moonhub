@@ -1,7 +1,5 @@
 # MCP 2.0
 
-See the [native API migration guide](native-contract-migration.md) for CLI 0.3.0 and the corresponding server changes.
-
 MoonHub exposes a native MCP server at `https://YOUR-MOONHUB/-/mcp`,
 implementing protocol revision **2026-07-28** with stateless Streamable HTTP
 and JSON responses. It reuses existing business services, authorization,
@@ -15,14 +13,12 @@ header. Create a token under **Account > Access tokens**; see
 [CLI authentication](cli.md#authentication). Store the token in the client's
 secret store or environment, never repository configuration or URLs.
 
-This release uses MoonHub personal access tokens as a custom bearer strategy.
+MCP uses MoonHub personal access tokens as a custom bearer strategy.
 It does **not** provide OAuth discovery/registration/login/refresh. Clients
 requiring OAuth instead of a configured bearer header cannot connect directly.
 Cookie sessions do not authenticate MCP.
 
-Only the modern per-request protocol is supported. Clients using the legacy
-`initialize` handshake (2025-11-25 and earlier) need an upgrade or an external
-adapter. There is no stdio transport, protocol session, GET/SSE channel,
+MCP processes each request independently. There is no stdio transport, protocol session, GET/SSE channel,
 stream resumption or DELETE-session endpoint. GET and DELETE return 405.
 Legacy session headers are ignored.
 
@@ -218,7 +214,7 @@ Tasks, subscriptions, resources, prompts, roots, sampling, elicitation or MCP Ap
 ## Deployment and limits
 
 The normal Web application mounts MCP; no additional process, JavaScript
-runtime, migration or token type is needed. Use HTTPS in deployment.
+runtime or token type is needed. Use HTTPS in deployment.
 Native clients normally omit `Origin`. When it is sent, configure an exact
 trusted-origin allowlist at the application boundary:
 

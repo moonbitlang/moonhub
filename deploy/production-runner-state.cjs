@@ -9,7 +9,7 @@ async function runnerState(db, request) {
       applied_revision,control_status,controller_until_ms FROM pipeline_provider WHERE id=$1`);
     query.setReadBigInts(true);
     const row = await query.get(BigInt(id));
-    if (!row || (!includeRevoked && Number(row.revoked))) throw new Error(`Missing release provider ${id}`);
+    if (!row || (!includeRevoked && row.revoked)) throw new Error(`Missing release provider ${id}`);
     return {
       id: String(row.id), name: row.name, mode: row.mode, paused: Number(row.paused),
       config: JSON.parse(row.config_json), revision: String(row.config_revision),
@@ -29,7 +29,7 @@ async function runnerState(db, request) {
     return snapshots;
   }
   if (request.operation === 'release-targets') {
-    const query = db.prepare("SELECT id,name,config_json FROM pipeline_provider WHERE revoked='0' AND paused='0' AND mode='asg'");
+    const query = db.prepare("SELECT id,name,config_json FROM pipeline_provider WHERE revoked=FALSE AND paused=FALSE AND mode='asg'");
     query.setReadBigInts(true);
     const ids = new Set(request.providers.map(entry => entry.id));
     for (const row of await query.all()) {
@@ -47,7 +47,7 @@ async function runnerState(db, request) {
       LEFT JOIN pipeline_runner_group_provider member ON member.group_id=g.id
       LEFT JOIN pipeline_provider p ON p.id=member.provider_id
       LEFT JOIN pipeline_provider_repository binding ON binding.provider_id=p.id AND binding.repository_id=repo.id
-      WHERE g.name=$1 AND t.name_key=$2 AND repo.name=$3 AND repo.ready='1'`);
+      WHERE g.name=$1 AND t.name_key=$2 AND repo.name=$3 AND repo.ready=TRUE`);
     findGroup.setReadBigInts(true);
     for (const target of request.targets) {
       const members = await findGroup.all(target.group, request.owner, request.repo);
@@ -55,7 +55,7 @@ async function runnerState(db, request) {
       if (members.length !== 1 || String(member.provider_id) !== target.id) {
         throw new Error(`Canary group ${target.group} must grant the canary repository access to exactly provider ${target.id}`);
       }
-      if (Number(member.revoked) || !Number(member.authorized) ||
+      if (member.revoked || !Number(member.authorized) ||
           (!ids.has(target.id) || member.mode !== 'asg')) {
         throw new Error(`Provider ${target.id} cannot accept the canary repository through ${target.group}`);
       }
@@ -91,7 +91,7 @@ async function runnerState(db, request) {
       await db.prepare("UPDATE pipeline_provider SET config_json=$1,config_revision=config_revision+1,control_status='pending' WHERE id=$2").run(
         JSON.stringify({ ...row.config, ...entry.changes }), BigInt(entry.id));
     } else {
-      await db.prepare('UPDATE pipeline_provider SET paused=$1 WHERE id=$2').run(request.operation === 'pause' ? 1 : 0, BigInt(entry.id));
+      await db.prepare('UPDATE pipeline_provider SET paused=$1 WHERE id=$2').run(request.operation === 'pause', BigInt(entry.id));
     }
   }
   return true;
