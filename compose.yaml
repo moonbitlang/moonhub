@@ -40,7 +40,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: ${MOONHUB_WEB_START_PERIOD:-15s}
+      start_period: 15s
     stop_grace_period: 30s
 
   ssh:

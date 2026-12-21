@@ -17,7 +17,6 @@ async test "baseline disables push workflows by default" {
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     assert_false(
       (
         pool

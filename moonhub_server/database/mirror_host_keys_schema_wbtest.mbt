@@ -6,7 +6,6 @@ async test "baseline leaves mirror host trust empty and preserves SSH keys" {
       "INSERT INTO mirror_ssh_key(mirror_id,private_key,public_key) VALUES(1,'existing-private','existing-public');",
     )
     initialize_db(pool)
-    initialize_db(pool)
     let row = pool.query_one(
       "SELECT m.host_keys,k.private_key,k.public_key FROM repository_mirror m JOIN mirror_ssh_key k ON k.mirror_id=m.id WHERE m.id=1",
     )

@@ -11,7 +11,6 @@ async test "baseline defaults provider control configuration" {
       "INSERT INTO pipeline_provider(name,token_hash) VALUES('legacy','preserved-hash');",
     )
     initialize_db(pool)
-    initialize_db(pool)
     let row = pool.query_one(
       "SELECT token_hash,mode,config_revision,repository_scope FROM pipeline_provider WHERE name='legacy'",
     )

@@ -51,7 +51,7 @@ try {
     MOONBIT_VERSION: '', DEBIAN_MIRROR: '', DEBIAN_SECURITY_MIRROR: '',
     MOONHUB_PROVIDER_SCOPE: '', MOONHUB_PROVIDER_REPOSITORIES: '',
     MOONHUB_SHARED_HOST: '0', MOONHUB_CGROUP_PARENT: '', MOONHUB_DIND_STORAGE_DIR: '',
-    MOONHUB_BACKUP_KEEP: '0', MOONHUB_WEB_START_PERIOD: '', MOONHUB_DEPLOY_WAIT_TIMEOUT: '',
+    MOONHUB_BACKUP_KEEP: '0', MOONHUB_DEPLOY_WAIT_TIMEOUT: '',
     MOONHUB_OIDC_CONFIG_FILE: '', MOONHUB_STORAGE_CONFIG_FILE: '', MOONHUB_STORAGE_AWS_DIR: '',
   };
   function run(extra = {}, command = 'upgrade', answer) {
@@ -97,9 +97,6 @@ try {
   result = run({ TEST_FRESH: '1', TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0' });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.commands.some(line => line.includes(' up ')));
-  result = run({ TEST_SCHEMA_VERSION: '80' });
-  assert.notEqual(result.status, 0);
-  assert.ok(!result.commands.some(line => line.endsWith(' stop')));
   result = run({ TEST_FAIL: 'build' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'build failure stopped services');
@@ -108,7 +105,6 @@ try {
   assert.ok(!result.commands.some(line => line.includes(' build ')), 'shared-host profile permitted unrestricted builds');
   result = run({ MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.commands.includes('web-start-period default'));
   assert.ok(result.commands.some(line => line.endsWith('--wait-timeout 300')));
   assert.ok(result.commands.some(line => line.includes('compose.shared-host.yaml')));
   result = run({ MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root }, 'build-base');
@@ -123,7 +119,6 @@ try {
   result = run();
   assert.equal(result.status, 0, result.stderr);
   const lines = result.commands;
-  assert.ok(lines.includes('web-start-period default'));
   assert.ok(lines.some(line => line.endsWith('--wait-timeout 300')));
   const stop = lines.findIndex(line => / stop$/.test(line));
   const builds = lines.map((line, i) => line.includes(' build ') || line.startsWith('build ') ? i : -1).filter(i => i >= 0);

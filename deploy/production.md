@@ -228,8 +228,9 @@ an unfinished recovery journal. Verification uses `MOONHUB_DIND_START_TIMEOUT`
 (default 180 seconds, maximum 600).
 
 Preflight requires [schema 81](../db/README.md) and checks that the running
-and candidate images see the same database. Web health checks use
-`MOONHUB_WEB_START_PERIOD` (15s) and `MOONHUB_DEPLOY_WAIT_TIMEOUT` (300 seconds).
+and candidate images see the same database. Web health checks have a 15-second
+start period. Deployment waits up to 300 seconds by default, configurable
+with `MOONHUB_DEPLOY_WAIT_TIMEOUT`.
 
 If the controller backup contains `web-switch-pending`, leave claims paused
 and controllers stopped. Preserve `provider-state.json`, DinD and runner

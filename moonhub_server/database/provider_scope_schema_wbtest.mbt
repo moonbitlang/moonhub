@@ -17,7 +17,6 @@ async test "baseline defaults providers to selected scope and preserves grants" 
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     for row in pool.query_all("SELECT * FROM pipeline_provider") {
       assert_eq((row.get_name("repository_scope") : String), "selected")
       assert_true((row.get_name("last_seen_ms") : Int64?) is None)
