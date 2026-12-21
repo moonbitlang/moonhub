@@ -1613,13 +1613,7 @@ async test "MCP propagates redacted internal errors instead of business-error re
       "write",
       1,
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "ALTER TABLE issue ADD CONSTRAINT \"private-secret-database-path\" CHECK (false) NOT VALID",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.reject_issue_write(client)))
     let (status, result) = mcp_tool(port, token, "moonhub_create_issue", {
       "repository": Json("alice/demo"),
       "title": Json("Should roll back"),

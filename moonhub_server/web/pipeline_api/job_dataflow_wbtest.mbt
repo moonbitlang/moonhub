@@ -299,13 +299,7 @@ async test "real runner terminates a job after the shared output budget rejects 
         fail(logs)
       }
       pool.with_client(client => {
-        assert_eq(
-          (
-            client
-            .query_one("SELECT COUNT(*) AS n FROM pipeline_job_output")
-            .get_name("n") : Int64),
-          8L,
-        )
+        assert_eq((@db_test.job_output_total(client) : Int64), 8L)
       })
     },
     workflow~,

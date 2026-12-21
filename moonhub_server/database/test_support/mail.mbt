@@ -296,3 +296,28 @@ pub async fn registration_message(
   )
   { status: row.get_name("status"), body: row.get_name("body"), }
 }
+
+///|
+pub async fn enqueue_settings_mail(client : @database.DbClient) -> Int32 {
+  client.execute(
+    "INSERT INTO email_outbox (to_email, subject, body) VALUES ('reader@example.com', 'Live SMTP', 'Invitation body')",
+  )
+}
+
+///|
+pub async fn sent_mail_count(client : @database.DbClient) -> Int64 {
+  client
+  .query_one("SELECT count(*) AS count FROM email_outbox WHERE status = 'sent'")
+  .get_name("count")
+}
+
+///|
+pub async fn redeem_code_as_bob(
+  client : @database.DbClient,
+  oldest_id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE registration_code SET redeemed_by_user_id = 2, redeemed_at = datetime('now') WHERE id = ?",
+    params=[oldest_id],
+  )
+}

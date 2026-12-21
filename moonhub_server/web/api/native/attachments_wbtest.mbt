@@ -18,12 +18,7 @@ async test "API dumps inline images and browser reads inherit repository permiss
       prefix="/-/api/v1",
     )
     assert_eq(missing, 404)
-    assert_eq(
-      pool.with_client(client => {
-        client.query_all("SELECT id FROM attachment").length()
-      }),
-      0,
-    )
+    assert_eq(pool.with_client(client => @db_test.attachment_count(client)), 0)
     let (created, json) = @web_testkit.api_request(
       port,
       "/repos/alice/demo/issues",
@@ -70,11 +65,7 @@ async test "API dumps inline images and browser reads inherit repository permiss
     )
     assert_eq(commented, 200)
     assert_eq(
-      pool.with_client(client => {
-        client
-        .query_all("SELECT attachment_id FROM attachment_reference")
-        .length()
-      }),
+      pool.with_client(client => @db_test.linked_attachment_count(client)),
       2,
     )
     let (invalid, _) = @web_testkit.api_request(
@@ -138,11 +129,6 @@ async test "API dumps inline images and browser reads inherit repository permiss
       .has_prefix("attachment;"),
     )
     assert_eq(client.read_all().text(), "<svg></svg>")
-    assert_eq(
-      pool.with_client(client => {
-        client.query_all("SELECT id FROM issue").length()
-      }),
-      1,
-    )
+    assert_eq(pool.with_client(client => @db_test.issue_count(client)), 1)
   })
 }

@@ -36,13 +36,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       ).0,
       404,
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     assert_eq(
       @web_testkit.api_request(
         port,
@@ -280,18 +274,12 @@ async test "branch protection API enforces scopes and applies complete policies"
       generation + 2L,
     )
     pool.with_client(client => {
-      let audit = client.query_all(
-        "SELECT actor_id,kind FROM repository_audit WHERE repository_id=? AND kind IN ('branch_protected','branch_unprotected') ORDER BY id",
-        params=[scope.id],
-      )
-      assert_eq(
-        audit.map(row => (row.get_name("actor_id"), row.get_name("kind"))),
-        [
-          (alice.id, "branch_protected"),
-          (alice.id, "branch_protected"),
-          (alice.id, "branch_unprotected"),
-        ],
-      )
+      let audit = @db_test.branch_rule_audit(client, scope.id)
+      assert_eq(audit.map(row => (row.actor_id, row.kind)), [
+        (alice.id, "branch_protected"),
+        (alice.id, "branch_protected"),
+        (alice.id, "branch_unprotected"),
+      ])
     })
   })
 }

@@ -2,9 +2,7 @@
 async test "production browser serves public repositories anonymously and rechecks visibility" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository SET visibility = 'public' WHERE name = 'demo'",
-      )
+      let _ = @db_test.publish_demo(client)
     })
     @repository.create_managed_repository(
       pool,
@@ -28,12 +26,8 @@ async test "production browser serves public repositories anonymously and rechec
       false,
     )
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository SET ready = 0 WHERE name = 'pending'",
-      )
-      let _ = client.execute(
-        "DELETE FROM repository WHERE name = 'unregistered'",
-      )
+      let _ = @db_test.mark_pending_unready(client)
+      let _ = @db_test.delete_unregistered_repository(client)
     })
     let commit = @gitops.run_git(root + "/alice/demo.git", [
         "rev-parse", "master",
@@ -91,9 +85,7 @@ async test "production browser serves public repositories anonymously and rechec
       assert_eq(@web_testkit.http_head(port, path).code, 404, msg=path)
     }
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository SET visibility = 'private' WHERE name = 'demo'",
-      )
+      let _ = @db_test.make_demo_private(client)
     })
     for path in routes {
       assert_eq(@web_testkit.http_get_path(port, path).0.code, 404, msg=path)
@@ -110,9 +102,7 @@ async test "production browser serves public repositories anonymously and rechec
 async test "anonymous browsing never opens account management team data or write routes" {
   @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
     pool.with_client(client => {
-      let _ = client.execute(
-        "INSERT INTO repository (team_id, name, visibility) VALUES (3, 'org-public', 'public'), (3, 'org-private', 'private')",
-      )
+      let _ = @db_test.seed_org_repositories(client)
     })
     let (response, body) = @web_testkit.http_get_path(port, "/workshop")
     assert_eq(response.code, 200)
@@ -158,9 +148,7 @@ async test "anonymous structured commit diffs enforce repository visibility" {
       let path = "/alice/demo/commit/\{commit}/diff?fixed=1"
       assert_eq(@web_testkit.http_get_path(port, path).0.code, 404)
       pool.with_client(client => {
-        let _ = client.execute(
-          "UPDATE repository SET visibility = 'public' WHERE name = 'demo'",
-        )
+        let _ = @db_test.publish_demo(client)
       })
       let (response, body) = @web_testkit.http_get_path(port, path)
       assert_eq(response.code, 200, msg=body)

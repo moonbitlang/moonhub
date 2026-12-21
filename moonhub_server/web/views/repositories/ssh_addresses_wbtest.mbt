@@ -120,11 +120,7 @@ async test "local import fails closed after source deletion even if its path is 
         addresses=@web_testkit.test_ssh_addresses,
       ),
     )
-    pool.with_client(client => {
-      client.batch_execute(
-        "DELETE FROM repository WHERE id = 1; INSERT INTO repository (team_id, name, visibility) VALUES (1, 'demo', 'private');",
-      )
-    })
+    pool.with_client(client => @db_test.replace_demo(client))
     let job = @repository.require_repository_job(pool, team, "deleted-copy")
     assert_eq(job.source_kind, "local")
     assert_true(job.source_repository_id is None)
@@ -162,9 +158,7 @@ async test "source permission revocation blocks queued local import" {
       ),
     )
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository SET visibility = 'private' WHERE id = 2",
-      )
+      let _ = @db_test.make_second_repo_private(client)
     })
     assert_true(
       @repository.run_next_repository_job(
@@ -204,10 +198,7 @@ async test "external jobs stay external while legacy jobs are checked and pinned
       url,
     )
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository_job SET source_kind = 'legacy' WHERE repository_id = ?",
-        params=[external.id],
-      )
+      let _ = @db_test.mark_legacy_import(client, external.id)
     })
     let legacy = @repository.require_repository_job(pool, team, "external-copy")
     let pinned = @repository.pin_legacy_repository_source(

@@ -1,4 +1,8 @@
 import {
+  "hackwaly/moonhub_server/database/test_support" @db_test,
+} for "wbtest"
+
+import {
   "hackwaly/moonhub_diff_protocol" @diff_protocol,
   "hackwaly/moonhub_shared_types/dispatch",
   "hackwaly/moonhub_api/v1",

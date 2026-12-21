@@ -99,20 +99,7 @@ async test "repository navigation counts all open rows independently of paginati
     defer client.close()
     let repo = "/alice/demo"
     assert_repository_tab_counts(client, repo, Some(alice), 200, Some((0, 0)))
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|INSERT INTO issue (repository_id, number, author_id, title, status)
-          #|SELECT 1, n, 1, 'Fixture issue ' || n, CASE WHEN n = 53 THEN 'closed' ELSE 'open' END FROM generate_series(1, 53) AS n;
-          #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft, status)
-          #|SELECT 1, n, 1, 'Fixture PR ' || n, 'feature-' || n, 'master', (n = 53)::integer,
-          #|  CASE n WHEN 54 THEN 'closed' WHEN 55 THEN 'merged' ELSE 'open' END FROM generate_series(1, 55) AS n;
-          #|INSERT INTO issue (repository_id, number, author_id, title) VALUES (2, 1, 1, 'Other repository issue');
-          #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch)
-          #|VALUES (2, 1, 1, 'Other repository PR', 'feature', 'master');
-        ),
-      )
-    })
+    pool.with_client(client => @db_test.seed_repository_issues(client))
     for
       path in [
         "/issues?page=2", "/issues?status=closed&assigned=me&q=missing", "/merge-requests?page=2",
@@ -128,13 +115,7 @@ async test "repository navigation counts all open rows independently of paginati
     }
     assert_repository_tab_counts(client, repo, None, 404, None)
     assert_repository_tab_counts(client, repo, Some(bob), 404, None)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE repository SET visibility = 'public' WHERE id = 1",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.make_repository_public(client)))
     assert_repository_tab_counts(client, repo, None, 200, Some((52, 53)))
   })
 }

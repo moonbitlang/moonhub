@@ -182,9 +182,9 @@ async test "runner LFS transfer reads only pinned repository objects" {
     }
     pool.with_client(connection => {
       ignore(
-        connection.execute(
-          "UPDATE pipeline_dependency_runtime SET requests=4095 WHERE token_hash=?",
-          params=[@identity.hash_token(grant.token)],
+        @db_test.exhaust_dependency_requests(
+          connection,
+          @identity.hash_token(grant.token),
         ),
       )
     })

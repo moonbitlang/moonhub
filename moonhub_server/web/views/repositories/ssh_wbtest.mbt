@@ -3,16 +3,9 @@ async test "production browser hides unregistered and unauthorized repositories"
   @web_testkit.with_production_test_app((_, port, pool) => {
     let key = @identity.hash_password("sshBrowserPassword")
     pool.with_client(client => {
-      let _ = client.execute(
-        "INSERT INTO \"user\" (name_key, display_name, password_hash) VALUES ('ssh_browser', 'Browser', ?)",
-        params=[key],
-      )
-      let _ = client.execute(
-        "INSERT INTO team (name_key, display_name, kind) VALUES ('alice', 'Alice', 'personal')",
-      )
-      let _ = client.execute(
-        "INSERT INTO repository (team_id, name, visibility) SELECT id, 'demo', 'private' FROM team WHERE name_key = 'alice'",
-      )
+      let _ = @db_test.seed_browser_user(client, key)
+      let _ = @db_test.seed_browser_team(client)
+      let _ = @db_test.seed_browser_repository(client)
     })
     let cookie = @web_testkit.login_test_user(
       port, "ssh_browser", "sshBrowserPassword",
@@ -27,14 +20,14 @@ async test "production browser hides unregistered and unauthorized repositories"
     )
     assert_eq(denied.code, 404)
     pool.with_client(client => {
-      let _ = client.execute("UPDATE repository SET visibility = 'public'")
+      let _ = @db_test.publish_repositories(client)
     })
     let (allowed, _) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo", cookie,
     )
     assert_eq(allowed.code, 200)
     pool.with_client(client => {
-      let _ = client.execute("DELETE FROM repository")
+      let _ = @db_test.delete_repositories(client)
     })
     let (unregistered, _) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo", cookie,
@@ -112,13 +105,7 @@ async test "unborn repositories show first-push guidance according to SSH access
       let branch = "topic/it's-ready"
       let branch_ref = "refs/heads/\{branch}"
       ignore(@gitops.run_git(git_dir, ["symbolic-ref", "HEAD", branch_ref]))
-      pool.with_client(client => {
-        ignore(
-          client.execute(
-            "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-          ),
-        )
-      })
+      pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
       let (writer, body) = @web_testkit.http_get_path_with_cookie(
         port, path, bob,
       )

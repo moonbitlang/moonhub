@@ -108,26 +108,14 @@ async test "repository home summarizes only stable releases using the service la
       assert_eq(response.code, 404)
       assert_true(!body.contains("Stable &lt;one&gt;"))
     }
-    pool.with_client(c => {
-      ignore(
-        c.execute("UPDATE repository SET visibility='public' WHERE name='demo'"),
-      )
-    })
+    pool.with_client(c => ignore(@db_test.publish_demo(c)))
     let (response, body) = @web_testkit.http_get_path(port, "/alice/demo")
     assert_eq(response.code, 200)
     assert_true(body.contains("Stable &lt;one&gt;"))
     assert_true(!body.contains("Private draft"))
     pool.with_client(c => {
-      ignore(
-        c.execute(
-          "UPDATE repository SET visibility='private' WHERE name='demo'",
-        ),
-      )
-      ignore(
-        c.execute(
-          "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
+      ignore(@db_test.make_demo_private(c))
+      ignore(@db_test.add_bob_to_alice(c))
     })
     let (response, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo", outsider,

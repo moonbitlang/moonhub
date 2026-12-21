@@ -44,43 +44,23 @@ async test "original Desktop Windows workflow packages uploads and restores with
     }
     pool.with_client(client => {
       ignore(
-        client.execute(
-          "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,context_json) VALUES(1,1,1,?,?,'desktop',?,'refs/moonhub/pipelines/desktop',?,?,?,?)",
-          params=[
-            ".github/workflows/desktop-windows.yml",
-            definition.name,
-            sha,
-            @workflow.format_version.to_int64(),
-            fixture,
-            ToJson::to_json(definition).stringify(),
-            ToJson::to_json(context).stringify(),
-          ],
+        @db_test.seed_windows_run(
+          client,
+          ".github/workflows/desktop-windows.yml",
+          definition.name,
+          sha,
+          @workflow.format_version.to_int64(),
+          fixture,
+          ToJson::to_json(definition).stringify(),
+          ToJson::to_json(context).stringify(),
         ),
       )
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_cache_scope(run_id,scope,base_scope,default_scope) VALUES(1,'v10:refs/pull/1/merge','v10:refs/heads/main','v10:refs/heads/main')",
-        ),
-      )
+      ignore(@db_test.seed_windows_cache(client))
       for ordinal, job in definition.jobs {
-        ignore(
-          client.execute(
-            "INSERT INTO pipeline_job(run_id,job_key,ordinal,status) VALUES(1,?,?,'queued')",
-            params=[job.id, ordinal.to_int64()],
-          ),
-        )
-        let id : Int64 = client
-          .query_one("SELECT id FROM pipeline_job WHERE job_key=?", params=[
-            job.id,
-          ])
-          .get_name("id")
+        ignore(@db_test.seed_windows_job(client, job.id, ordinal.to_int64()))
+        let id : Int64 = @db_test.job_id_for_key(client, job.id)
         for label in job.runs_on {
-          ignore(
-            client.execute(
-              "INSERT INTO pipeline_job_label(job_id,label) VALUES(?,?)",
-              params=[id, label],
-            ),
-          )
+          ignore(@db_test.add_job_label(client, id, label))
         }
       }
     })
@@ -246,34 +226,10 @@ async test "original Desktop Windows workflow packages uploads and restores with
       }
     })
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT COUNT(*) AS count FROM pipeline_job WHERE status='completed' AND conclusion='success'",
-          )
-          .get_name("count") : Int64),
-        2L,
-      )
+      assert_eq((@db_test.successful_job_count(client) : Int64), 2L)
       if enabled {
-        assert_eq(
-          (
-            client
-            .query_one(
-              "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE kind='artifact' AND state='ready' AND name='SeekMoon-windows-x64'",
-            )
-            .get_name("count") : Int64),
-          1L,
-        )
-        assert_eq(
-          (
-            client
-            .query_one(
-              "SELECT COUNT(*) AS count FROM pipeline_cache WHERE state='ready'",
-            )
-            .get_name("count") : Int64),
-          2L,
-        )
+        assert_eq((@db_test.ready_file_count(client) : Int64), 1L)
+        assert_eq((@db_test.ready_cache_count(client) : Int64), 2L)
       }
       assert_true(@db_test.foreign_keys_valid(client))
     })

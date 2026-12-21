@@ -3,9 +3,9 @@ async test "HTTP login accepts usernames and emails and preserves only the ident
   @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
     let password = "LoginPassword123"
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET email = 'alice+work@example.com', password_hash = ? WHERE id = 1",
-        params=[@identity.hash_password(password)],
+      let _ = @db_test.set_alice_work_credentials(
+        client,
+        @identity.hash_password(password),
       )
     })
     let (response, body) = @web_testkit.http_get_path(port, "/-/login")
@@ -42,9 +42,7 @@ async test "HTTP login accepts usernames and emails and preserves only the ident
     assert_eq(response.code, 401)
     assert_true(!body.contains("value=\"\"><script>"))
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET status = 'disabled' WHERE id = 1",
-      )
+      let _ = @db_test.disable_alice(client)
     })
     let response = client.post(
       "/-/login",
@@ -63,13 +61,9 @@ async test "HTTP email login for invitations still requires activation" {
   @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
     let password = "InvitationPassword123"
     pool.with_client(client => {
-      let _ = client.execute(
-        (
-          #|INSERT INTO invitation (id, kind, email, name_key, display_name,
-          #|  password_hash, team_id, team_role, invited_by_user_id)
-          #|VALUES (41, 'team_member', 'guest@example.com', 'guest', 'Guest', ?, 3, 'member', 3)
-        ),
-        params=[@identity.hash_password(password)],
+      let _ = @db_test.seed_login_invitation(
+        client,
+        @identity.hash_password(password),
       )
     })
     let cookie = @web_testkit.login_test_user(

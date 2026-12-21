@@ -13,13 +13,7 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
         "source",
       ),
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     let settings = "/alice/demo/settings/branches"
     let (_, page) = @web_testkit.http_get_path_with_cookie(
       port, settings, alice,

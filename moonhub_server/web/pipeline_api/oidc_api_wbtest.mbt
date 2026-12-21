@@ -174,12 +174,11 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
             ),
           )
           let text = pool.with_client(client => {
-            client
-            .query_all(
-              "SELECT content FROM pipeline_log_chunk WHERE attempt_id=?",
-              params=[@runtime.parse_attempt_id(assignment.attempt_id)],
+            @db_test.attempt_logs(
+              client,
+              @runtime.parse_attempt_id(assignment.attempt_id),
             )
-            .map(row => (row.get_name("content") : String))
+            .map(row => (row.content : String))
             .join("")
           })
           assert_eq(report.conclusion, "success", msg=text)
@@ -191,12 +190,10 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
             )
             assert_true(!text.contains("eyJ"))
             let outputs = pool.with_client(client => {
-              client
-              .query_all(
-                "SELECT outputs_json FROM pipeline_job_output WHERE attempt_id=?",
-                params=[@runtime.parse_attempt_id(assignment.attempt_id)],
-              )
-              .map(row => @json.parse((row.get_name("outputs_json") : String)))
+              @db_test.job_outputs(
+                client,
+                @runtime.parse_attempt_id(assignment.attempt_id),
+              ).map(row => @json.parse((row.outputs_json : String)))
             })
             assert_true(
               outputs is [Object(fields)] &&
@@ -244,11 +241,10 @@ async test "OIDC upstream AWS Action exchanges a verifiable identity through rea
       })
       let repository_id = pool.with_client(client => {
         (
-          client
-          .query_one("SELECT repository_id FROM pipeline_run WHERE id=?", params=[
+          @db_test.run_repository(
+            client,
             @protocol.parse_decimal(a.run_id).unwrap(),
-          ])
-          .get_name("repository_id") : Int64)
+          ) : Int64)
       })
       let config : Json = {
         "root": root,

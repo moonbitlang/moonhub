@@ -606,3 +606,593 @@ pub async fn invalidate_admin(
     },
   )
 }
+
+///|
+pub async fn seed_management_admin(client : @database.DbClient) -> Unit {
+  client.batch_execute(
+    (
+      #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
+      #|VALUES (1, 'admin', 'Admin', 'test', 1);
+      #|INSERT INTO team (id, name_key, display_name, kind) VALUES (1, 'admin', 'Admin', 'personal');
+      #|INSERT INTO repository (team_id, name, visibility) VALUES (1, 'demo', 'private');
+    ),
+  )
+}
+
+///|
+pub async fn corrupt_account_token(
+  client : @database.DbClient,
+  id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE access_token SET permission_set='unknown-sentinel' WHERE id=?",
+    params=[id],
+  )
+}
+
+///|
+pub async fn seed_team_invitations(
+  client : @database.DbClient,
+  password_hash : String,
+) -> Int32 {
+  client.execute(
+    (
+      #|INSERT INTO invitation (id, kind, email, name_key, display_name,
+      #|  password_hash, team_id, team_role, invited_by_user_id)
+      #|VALUES (4, 'team_member', 'first@example.com', 'first', 'First', ?, 3, 'admin', 3),
+      #|  (5, 'team_member', 'second@example.com', 'second', 'Second', ?, 3, 'member', 3)
+    ),
+    params=[password_hash, password_hash],
+  )
+}
+
+///|
+pub struct SecondInvitationRow {
+  status : String
+  accepted_user_id : Int64
+  accepted_at : String?
+}
+
+///|
+pub async fn second_invitation(
+  client : @database.DbClient,
+) -> SecondInvitationRow {
+  let row = client.query_one(
+    "SELECT status, accepted_user_id, accepted_at FROM invitation WHERE id = 5",
+  )
+  {
+    status: row.get_name("status"),
+    accepted_user_id: row.get_name("accepted_user_id"),
+    accepted_at: row.get_name("accepted_at"),
+  }
+}
+
+///|
+pub async fn workshop_role(
+  client : @database.DbClient,
+  user_id : Int64,
+) -> String {
+  client
+  .query_one("SELECT role FROM team_member WHERE team_id = 3 AND user_id = ?", params=[
+    user_id,
+  ])
+  .get_name("role")
+}
+
+///|
+pub async fn accepted_user_id(
+  client : @database.DbClient,
+  invitation_id : Int64,
+) -> Int64 {
+  client
+  .query_one(
+    "SELECT accepted_user_id FROM invitation WHERE id = ? AND status = 'accepted'",
+    params=[invitation_id],
+  )
+  .get_name("accepted_user_id")
+}
+
+///|
+pub async fn seed_admin_invitation(
+  client : @database.DbClient,
+  password_hash : String,
+) -> Int32 {
+  client.execute(
+    (
+      #|INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin)
+      #|VALUES (41, 'root', 'new-root@localhost', 'new-root', 'New root', ?, 1)
+    ),
+    params=[password_hash],
+  )
+}
+
+///|
+pub struct InvitationAcceptanceRow {
+  status : String
+  accepted_user_id : Int64
+}
+
+///|
+pub async fn invitation_acceptance(
+  client : @database.DbClient,
+  invitation_id : Int64,
+) -> InvitationAcceptanceRow {
+  let row = client.query_one(
+    "SELECT status, accepted_user_id FROM invitation WHERE id = ?",
+    params=[invitation_id],
+  )
+  {
+    status: row.get_name("status"),
+    accepted_user_id: row.get_name("accepted_user_id"),
+  }
+}
+
+///|
+pub struct PersonalTeamRow {
+  name_key : String
+  kind : String
+  role : String
+}
+
+///|
+pub async fn personal_team(
+  client : @database.DbClient,
+  user_id : @ids.UserId,
+) -> PersonalTeamRow {
+  let row = client.query_one(
+    "SELECT t.name_key, t.kind, m.role FROM team_member AS m JOIN team AS t ON t.id = m.team_id WHERE m.user_id = ?",
+    params=[user_id],
+  )
+  {
+    name_key: row.get_name("name_key"),
+    kind: row.get_name("kind"),
+    role: row.get_name("role"),
+  }
+}
+
+///|
+pub async fn seed_conflicting_invitation(client : @database.DbClient) -> Int64 {
+  client
+  .query_one(
+    (
+      #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, team_id, team_role, invited_by_user_id)
+      #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', 'test', 3, 'member', 1)
+      #|RETURNING id
+    ),
+  )
+  .get_name("id")
+}
+
+///|
+pub async fn conflict_with_guest(
+  client : @database.DbClient,
+  field : String,
+) -> Int32 {
+  client.execute(
+    if field == "email" {
+      "UPDATE \"user\" SET email = 'guest@example.com' WHERE id = 2"
+    } else {
+      "UPDATE \"user\" SET name_key = 'guest' WHERE id = 2"
+    },
+  )
+}
+
+///|
+pub async fn user_count(client : @database.DbClient) -> Int32 {
+  client.query_all("SELECT id FROM \"user\"").length()
+}
+
+///|
+pub async fn bob_password_hash(client : @database.DbClient) -> String {
+  client
+  .query_one("SELECT password_hash FROM \"user\" WHERE id = 2")
+  .get_name("password_hash")
+}
+
+///|
+pub async fn bob_membership(client : @database.DbClient) -> Bool {
+  client.query_opt(
+    "SELECT user_id FROM team_member WHERE team_id = 3 AND user_id = 2",
+  )
+  is Some(_)
+}
+
+///|
+pub async fn set_alice_work_credentials(
+  client : @database.DbClient,
+  password_hash : String,
+) -> Int32 {
+  client.execute(
+    "UPDATE \"user\" SET email = 'alice+work@example.com', password_hash = ? WHERE id = 1",
+    params=[password_hash],
+  )
+}
+
+///|
+pub async fn seed_login_invitation(
+  client : @database.DbClient,
+  password_hash : String,
+) -> Int32 {
+  client.execute(
+    (
+      #|INSERT INTO invitation (id, kind, email, name_key, display_name,
+      #|  password_hash, team_id, team_role, invited_by_user_id)
+      #|VALUES (41, 'team_member', 'guest@example.com', 'guest', 'Guest', ?, 3, 'member', 3)
+    ),
+    params=[password_hash],
+  )
+}
+
+///|
+pub async fn message_body(client : @database.DbClient) -> String {
+  client.query_one("SELECT body FROM email_outbox").get_name("body")
+}
+
+///|
+pub async fn seed_reset_invitation(client : @database.DbClient) -> Int32 {
+  client.execute(
+    "INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin) VALUES (44, 'root', 'pending@example.com', 'pending', 'Pending', 'test', 1)",
+  )
+}
+
+///|
+pub async fn registered_guest_id(client : @database.DbClient) -> Bool {
+  client.query_opt("SELECT id FROM \"user\" WHERE email = 'guest@example.com'")
+  is Some(_)
+}
+
+///|
+pub async fn verification_message_body(client : @database.DbClient) -> String {
+  client
+  .query_one(
+    "SELECT body FROM email_outbox WHERE template = 'registration_verification'",
+  )
+  .get_name("body")
+}
+
+///|
+pub async fn backdate_issue(
+  client : @database.DbClient,
+  issue_id : @ids.IssueId,
+) -> Int32 {
+  client.execute(
+    "UPDATE issue SET created_at = '2020-01-02 03:04:05' WHERE id = ?",
+    params=[issue_id],
+  )
+}
+
+///|
+pub async fn seed_namespace_user(
+  client : @database.DbClient,
+  password_hash : String,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO \"user\" (name_key, display_name, email, password_hash) VALUES ('moonhub_invited_admin', 'Invited Admin', 'invited-admin@example.com', ?)",
+    params=[password_hash],
+  )
+}
+
+///|
+pub struct InvitationDeliveryRow {
+  invitation_id : Int64
+  status : String
+  provider_message_id : String
+}
+
+///|
+pub async fn invitation_delivery(
+  client : @database.DbClient,
+  outbox_id : Int64,
+) -> InvitationDeliveryRow {
+  let row = client.query_one(
+    (
+      #|SELECT
+      #|  invitation_id,
+      #|  status AS status,
+      #|  provider_message_id
+      #|FROM email_outbox
+      #|WHERE id = ?
+    ),
+    params=[outbox_id],
+  )
+  {
+    invitation_id: row.get_name("invitation_id"),
+    status: row.get_name("status"),
+    provider_message_id: row.get_name("provider_message_id"),
+  }
+}
+
+///|
+pub struct AdminInvitationRow {
+  id : Int64
+  status : String
+}
+
+///|
+pub async fn admin_invitation(
+  client : @database.DbClient,
+) -> AdminInvitationRow {
+  let row = client.query_one(
+    (
+      #|SELECT id, status AS status
+      #|FROM invitation
+      #|WHERE email = 'invited-admin@example.com'
+      #|ORDER BY id DESC
+      #|LIMIT 1
+    ),
+  )
+  { id: row.get_name("id"), status: row.get_name("status"), }
+}
+
+///|
+pub async fn fail_invitation_delivery(
+  client : @database.DbClient,
+  outbox_id : Int64,
+) -> Int32 {
+  client.execute(
+    (
+      #|UPDATE email_outbox
+      #|SET status = 'failed',
+      #|    attempt_count = 10,
+      #|    last_error = 'test delivery failure'
+      #|WHERE id = ?
+    ),
+    params=[outbox_id],
+  )
+}
+
+///|
+pub struct InvitationRetryStateRow {
+  status : String
+  attempt_count : Int64
+  last_error : String?
+  provider_message_id : String?
+  sent_at : String?
+}
+
+///|
+pub async fn invitation_retry_state(
+  client : @database.DbClient,
+  outbox_id : Int64,
+) -> InvitationRetryStateRow {
+  let row = client.query_one(
+    (
+      #|SELECT
+      #|  status AS status,
+      #|  attempt_count,
+      #|  last_error,
+      #|  provider_message_id,
+      #|  sent_at AS sent_at
+      #|FROM email_outbox
+      #|WHERE id = ?
+    ),
+    params=[outbox_id],
+  )
+  {
+    status: row.get_name("status"),
+    attempt_count: row.get_name("attempt_count"),
+    last_error: row.get_name("last_error"),
+    provider_message_id: row.get_name("provider_message_id"),
+    sent_at: row.get_name("sent_at"),
+  }
+}
+
+///|
+pub struct InvitationStatusRow {
+  status : String
+}
+
+///|
+pub async fn invitation_status(
+  client : @database.DbClient,
+  invitation_id : Int64,
+) -> InvitationStatusRow {
+  let row = client.query_one(
+    (
+      #|SELECT status AS status
+      #|FROM invitation
+      #|WHERE id = ?
+    ),
+    params=[invitation_id],
+  )
+  { status: row.get_name("status"), }
+}
+
+///|
+pub struct SeedInvitationCredentialsRow {
+  id : Int64
+}
+
+///|
+pub async fn seed_invitation_credentials(
+  client : @database.DbTransaction,
+  password_hash : String,
+) -> SeedInvitationCredentialsRow {
+  let row = client.query_one(
+    (
+      #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, team_id, team_role, invited_by_user_id)
+      #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', ?, 3, 'member', 3) RETURNING id
+    ),
+    params=[password_hash],
+  )
+  { id: row.get_name("id"), }
+}
+
+///|
+pub async fn seed_invitation_mail(
+  client : @database.DbTransaction,
+  id : Int64,
+  body : String,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO email_outbox (invitation_id, to_email, subject, body, template) VALUES (?, 'guest@example.com', 'Invitation', ?, 'team_invitation')",
+    params=[id, body],
+  )
+}
+
+///|
+pub async fn set_workshop_role(
+  client : @database.DbClient,
+  role : String,
+) -> Int32 {
+  client.execute(
+    "UPDATE team_member SET role = ? WHERE team_id = 3 AND user_id = 1",
+    params=[role],
+  )
+}
+
+///|
+pub async fn set_invitation_delivery(
+  client : @database.DbClient,
+  status : String,
+  id : Int64,
+) -> Int32 {
+  client.execute("UPDATE email_outbox SET status = ? WHERE invitation_id = ?", params=[
+    status, id,
+  ])
+}
+
+///|
+pub async fn disable_site_admin(client : @database.DbClient) -> Int32 {
+  client.execute(
+    "UPDATE \"user\" SET is_site_admin = 1, status = 'disabled' WHERE id = 3",
+  )
+}
+
+///|
+pub async fn set_invitation_expiry(
+  client : @database.DbClient,
+  status : String,
+  offset : String,
+  id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE invitation SET status = ?, expires_at = datetime('now', ?) WHERE id = ?",
+    params=[status, offset, id],
+  )
+}
+
+///|
+pub async fn delete_invitation_mail(
+  client : @database.DbClient,
+  id : Int64,
+) -> Int32 {
+  client.execute("DELETE FROM email_outbox WHERE invitation_id = ?", params=[id])
+}
+
+///|
+pub async fn seed_sent_invitation_mail(
+  client : @database.DbClient,
+  id : Int64,
+  body : String,
+) -> Int32 {
+  client.execute(
+    (
+      #|INSERT INTO email_outbox (invitation_id, to_email, subject, body, template, status, last_error, sent_at)
+      #|VALUES (?, 'guest@example.com', '<img src=x>', ?, 'team_invitation', 'failed', '<script>error</script>', datetime('now')),
+      #|  (?, 'guest@example.com', 'Other email', 'Unrelated secret', 'plain', 'pending', NULL, NULL)
+    ),
+    params=[id, body, id],
+  )
+}
+
+///|
+pub async fn disable_admin_account(client : @database.DbClient) -> Int32 {
+  client.execute("UPDATE \"user\" SET status = 'disabled' WHERE id = 3")
+}
+
+///|
+pub async fn invitation_count(client : @database.DbClient) -> Int32 {
+  client.query_all("SELECT id FROM invitation").length()
+}
+
+///|
+pub async fn set_private_member_email(client : @database.DbClient) -> Int32 {
+  client.execute(
+    "UPDATE \"user\" SET email = 'private-member@example.com' WHERE id = 1",
+  )
+}
+
+///|
+pub async fn expire_team_invitation(
+  client : @database.DbClient,
+  id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE invitation SET expires_at = datetime('now', '-1 second') WHERE id = ?",
+    params=[id],
+  )
+}
+
+///|
+pub async fn set_invitation_status(
+  client : @database.DbClient,
+  state : String,
+  id : Int64,
+) -> Int32 {
+  client.execute("UPDATE invitation SET status = ? WHERE id = ?", params=[
+    state, id,
+  ])
+}
+
+///|
+pub async fn set_previous_delivery_error(
+  client : @database.DbClient,
+  id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE email_outbox SET last_error = 'prior failure' WHERE invitation_id = ?",
+    params=[id],
+  )
+}
+
+///|
+pub async fn reject_invitation_mail(client : @database.DbClient) -> Unit {
+  client.batch_execute(
+    "ALTER TABLE email_outbox ADD CONSTRAINT \"private-diagnostic-sentinel\" CHECK (false) NOT VALID",
+  )
+}
+
+///|
+pub async fn allow_invitation_mail(client : @database.DbClient) -> Unit {
+  client.batch_execute(
+    "ALTER TABLE email_outbox DROP CONSTRAINT \"private-diagnostic-sentinel\"",
+  )
+}
+
+///|
+pub async fn grant_variable_access(client : @database.DbClient) -> Int32 {
+  client.execute(
+    "INSERT INTO team_member(team_id,user_id,role) SELECT team_id,2,'member' FROM repository WHERE id=1",
+  )
+}
+
+///|
+pub async fn reset_auth_test_data(pool : @database.Database) -> Unit {
+  pool.with_client(client => {
+    let _ = client.execute(
+      (
+        #|DELETE FROM team
+        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_test_team')
+      ),
+    )
+    let _ = client.execute(
+      (
+        #|DELETE FROM "user"
+        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
+      ),
+    )
+    let _ = client.execute(
+      (
+        #|DELETE FROM invitation
+        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
+      ),
+    )
+    let _ = client.execute(
+      (
+        #|DELETE FROM email_outbox
+        #|WHERE to_email IN ('invited-admin@example.com')
+      ),
+    )
+  })
+}

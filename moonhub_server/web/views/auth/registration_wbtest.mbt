@@ -33,18 +33,9 @@ async test "a site registration code is required and is redeemed only after emai
     )
     assert_eq(limited.code, 400)
     let verification_code = pool.with_client(client => {
-      assert_eq(client.query_all("SELECT id FROM email_outbox").length(), 1)
-      assert_true(
-        client.query_opt(
-          "SELECT id FROM \"user\" WHERE email = 'guest@example.com'",
-        )
-        is None,
-      )
-      let body : String = client
-        .query_one(
-          "SELECT body FROM email_outbox WHERE template = 'registration_verification'",
-        )
-        .get_name("body")
+      assert_eq(@db_test.outbox_count(client), 1)
+      assert_true(!@db_test.registered_guest_id(client))
+      let body : String = @db_test.verification_message_body(client)
       let start = body.find("code is ").unwrap() + "code is ".length()
       body[start:start + 32].to_owned()
     })

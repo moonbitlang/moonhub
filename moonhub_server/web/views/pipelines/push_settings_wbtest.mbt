@@ -37,9 +37,7 @@ async test "automatic push settings require a repository manager and CSRF and de
         )
         assert_eq(outside.code, 404)
         pool.with_client(client => {
-          let _ = client.execute(
-            "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-          )
+          let _ = @db_test.add_bob_to_alice(client)
         })
         let (member_page, denied_body) = @web_testkit.http_get_path_with_cookie(
           port, page, bob,

@@ -325,9 +325,7 @@ async test "SSH key settings require a full active login" {
       assert_true(response.headers.get("location") is Some("/-/login"))
     }
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET status = 'disabled' WHERE id = 1",
-      )
+      let _ = @db_test.disable_alice(client)
     })
     let (disabled, _) = @web_testkit.http_get_path_with_cookie(
       port, "/-/settings/ssh-keys", alice,
@@ -354,12 +352,7 @@ async test "invalid permissions do not block token management or expose stored t
     ignore(@identity.create_access_token(pool, actor, "Broken", "read", 30))
     let id = @identity.access_tokens(pool, actor)[0].id
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE access_token SET permission_set='unknown-sentinel' WHERE id=?",
-          params=[id],
-        ),
-      )
+      ignore(@db_test.corrupt_account_token(client, id))
     })
     let path = "/-/settings/tokens"
     let (page, body) = @web_testkit.http_get_path_with_cookie(port, path, alice)

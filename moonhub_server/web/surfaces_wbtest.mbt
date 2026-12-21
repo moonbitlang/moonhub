@@ -170,22 +170,8 @@ async test "system names reject HTTP resource creation while compatibility RPC a
       assert_eq(response.code, 400)
     }
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT count(*) n FROM team WHERE name_key IN ('api','twirp','assets','-')",
-          )
-          .get_name("n") : Int64),
-        0L,
-      )
-      assert_eq(
-        (
-          client
-          .query_one("SELECT count(*) n FROM repository_job")
-          .get_name("n") : Int64),
-        0L,
-      )
+      assert_eq((@db_test.reserved_team_count(client) : Int64), 0L)
+      assert_eq((@db_test.repository_job_count(client) : Int64), 0L)
     })
     assert_eq(
       @web_testkit.http_get_path_with_cookie(port, "/alice/demo", cookie).0.code,

@@ -250,12 +250,7 @@ async test "delegated issue edits recheck site administrator access before writi
 
       let admin = @identity.active_user_by_name(pool, "admin")
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "INSERT INTO team_member(team_id,user_id,role) VALUES (1,?,'member')",
-            params=[admin.id],
-          ),
-        )
+        ignore(@db_test.grant_token_membership(client, admin.id))
       })
       let parent = @identity.create_access_token(
         pool, admin, "issuer", "write", 1,
@@ -273,12 +268,7 @@ async test "delegated issue edits recheck site administrator access before writi
           "{\"title\":\"Changed title\",\"edit_version\":\"1\"}",
           () => {
             pool.with_client(client => {
-              ignore(
-                client.execute(
-                  "UPDATE \"user\" SET is_site_admin=0 WHERE id=?",
-                  params=[admin.id],
-                ),
-              )
+              ignore(@db_test.revoke_site_admin(client, admin.id))
             })
           },
         ),

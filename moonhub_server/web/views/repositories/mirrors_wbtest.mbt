@@ -35,9 +35,8 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         // Fixture trust for the existing sync/version authorization cases.
         pool.with_client(client => {
           ignore(
-            client.execute(
-              "UPDATE repository_mirror SET host_keys=?,active=1,status='pending'",
-              params=[@test_support.test_ssh_public_key],
+            @db_test.trust_mirror_host(
+              client, @test_support.test_ssh_public_key,
             ),
           )
         })
@@ -65,18 +64,8 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         assert_false(settings.contains("PRIVATE KEY"))
         assert_true(body.contains("No push mirrors yet"))
         pool.with_client(client => {
-          ignore(
-            client.execute(
-              "UPDATE repository_mirror SET status='succeeded',last_success_at=datetime('now') WHERE id=?",
-              params=[mirror.id],
-            ),
-          )
-          ignore(
-            client.execute(
-              "INSERT INTO mirror_attempt(mirror_id,generation,status,completed_at) VALUES(?,1,'succeeded',datetime('now'))",
-              params=[mirror.id],
-            ),
-          )
+          ignore(@db_test.finish_mirror_sync(client, mirror.id))
+          ignore(@db_test.seed_successful_mirror_attempt(client, mirror.id))
         })
         let (invalid, body) = @web_testkit.http_post_path_with_cookie(
           port,
@@ -95,13 +84,7 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
           port, route, bob,
         )
         assert_eq(outside.code, 404)
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,'member')",
-            ),
-          )
-        })
+        pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
         let (contributor, _) = @web_testkit.http_get_path_with_cookie(
           port, route, bob,
         )

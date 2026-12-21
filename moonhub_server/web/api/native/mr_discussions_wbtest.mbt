@@ -26,12 +26,7 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
     )
     let id = @collaboration.list_merge_discussions(pool, scope, alice, mr, 1L)[0].id.to_string()
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) VALUES (?, ?, 'member')",
-          params=[scope.team_id, bob.id],
-        ),
-      )
+      ignore(@db_test.grant_team_membership(client, scope.team_id, bob.id))
     })
     let path = "/repos/alice/demo/mrs/1"
     let (listed, result) = @web_testkit.api_request(

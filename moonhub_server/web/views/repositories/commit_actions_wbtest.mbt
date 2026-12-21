@@ -21,24 +21,9 @@ async test "repository home shows each workflow's latest run on the default bran
     let latest = @pipeline.create_run(pool, root, actor, repo, branch, path)
     let other = @pipeline.create_run(pool, root, actor, repo, "pipeline", path)
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE pipeline_run SET status='completed', conclusion='failure' WHERE id=?",
-        params=[first.id],
-      )
-      let _ = client.execute(
-        "UPDATE pipeline_run SET status='completed', conclusion='success' WHERE id=?",
-        params=[latest.id],
-      )
-      ignore(
-        client.execute(
-          (
-            #|INSERT INTO pipeline_run (repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json)
-            #|SELECT repository_id, ?, requested_by_user_id, '.github/workflows/lint.yml', 'Lint <nightly>', source_branch, commit_sha, source_ref || '-lint', definition_version, workflow_source, definition_json
-            #|FROM pipeline_run WHERE id=?
-          ),
-          params=[other.number.0 + 1L, latest.id],
-        ),
-      )
+      let _ = @db_test.fail_run(client, first.id)
+      let _ = @db_test.succeed_run(client, latest.id)
+      ignore(@db_test.seed_commit_run(client, other.number.0 + 1L, latest.id))
     })
     let href = "/alice/demo/pipelines/\{latest.number}"
     for
@@ -91,13 +76,7 @@ async test "repository home shows each workflow's latest run on the default bran
     ignore(
       @gitops.run_git(dir, ["update-ref", "refs/tags/\{branch}", "master"]),
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE repository SET visibility='public' WHERE name='demo'",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.publish_demo(client)))
     let (public_home, public_body) = @web_testkit.http_get_path(
       port, "/alice/demo",
     )
