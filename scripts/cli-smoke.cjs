@@ -33,9 +33,9 @@ async function until(f, message) {
   for (let i = 0; i < 150; i++) { const result = await f(); if (result) return result; await new Promise(r => setTimeout(r, 100)); }
   throw new Error(message);
 }
-function query(sql) {
+function query(sql, values) {
   const db = new PostgresFixture(database);
-  try { return db.query(sql).rows; } finally { db.close(); }
+  try { return db.query(sql, values).rows; } finally { db.close(); }
 }
 async function main() {
   fs.mkdirSync(output, { recursive: true });
