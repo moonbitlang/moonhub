@@ -198,7 +198,7 @@ test "event filters and activity names accept schema scalar and sequence forms" 
   for
     config in [
       "{repository_dispatch: {types: deploy}}", "{workflow_run: {workflows: []}}",
-      "{pull_request: {types: assigned}}",
+      "{pull_request: {types: assigned}}", "{workflow_run: {workflows: Build, types: requested}}",
     ] {
     try
       ignore(
