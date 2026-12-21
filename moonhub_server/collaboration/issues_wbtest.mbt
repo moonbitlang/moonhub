@@ -1,6 +1,6 @@
 ///|
 async test "issues preserve authors assignees and reject stale edits" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let admin = @identity.active_user_by_name(pool, "admin")
@@ -109,7 +109,7 @@ async test "issues preserve authors assignees and reject stale edits" {
       _ => fail("assigned an outsider")
     }
     assert_eq(create_issue(pool, scope, alice, "Second", "", None).0, 2L)
-    @test_support.assert_foreign_keys_valid(pool)
+    @db_test.assert_foreign_keys_valid(pool)
   })
 }
 
@@ -165,7 +165,7 @@ async test "issues link only to merge requests in the same repository" {
 
 ///|
 async test "read-only repository viewers cannot create issues or submit reviews" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let scope = @repository.repository_scope(pool, bob, {
@@ -202,7 +202,7 @@ async test "read-only repository viewers cannot create issues or submit reviews"
 
 ///|
 async test "failed replacement of issue attachment rolls back edit and prior references" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, actor, {
       owner: "alice",

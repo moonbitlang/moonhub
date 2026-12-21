@@ -1,6 +1,6 @@
 ///|
 async test "fresh installs and upgrades from 76 and 79 omit unused columns" {
-  @test_support.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(fresh=true, pool => {
     let columns =
       #|SELECT 1 FROM information_schema.columns
       #|WHERE table_schema = current_schema() AND (table_name, column_name) IN (
@@ -20,7 +20,7 @@ async test "fresh installs and upgrades from 76 and 79 omit unused columns" {
           ),
         )
         if version == 76L {
-          @test_support.revert_pipeline_scheduling_schema(client)
+          @db_test.revert_pipeline_scheduling_schema(client)
           client.batch_execute(
             "ALTER TABLE access_token ADD COLUMN last_used_at TEXT",
           )

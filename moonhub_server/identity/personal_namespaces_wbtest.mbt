@@ -1,6 +1,6 @@
 ///|
 async test "accepting a team invitation also provisions the member's personal namespace" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       client.batch_execute(
         (
@@ -22,7 +22,7 @@ async test "accepting a team invitation also provisions the member's personal na
         pool,
         invitation,
         "AcceptedPassword123",
-        registration_code=@test_support.seed_registration_code(pool),
+        registration_code=@db_test.seed_registration_code(pool),
       )
       is Some(_) else {
       fail("invitation was not accepted")

@@ -50,7 +50,7 @@ async test "PostgreSQL bound parameters, row types and transaction rollback" {
 
 ///|
 async test "PostgreSQL read snapshots bypass write coordination and retain one view" {
-  @test_support.with_ssh_test_db(db => {
+  @db_test.with_ssh_test_db(db => {
     @async.with_timeout(5000, () => {
       @async.with_task_group(group => {
         let writer_ready : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
@@ -180,9 +180,9 @@ async test "PostgreSQL read snapshot errors and cancellation return the only con
 ///|
 async test "PostgreSQL schema 68 through 70 upgrades run timing and initializes repeatedly" {
   for version in [68L, 69L, 70L] {
-    @test_support.with_ssh_test_db(fresh=true, db => {
+    @db_test.with_ssh_test_db(fresh=true, db => {
       db.with_client(client => {
-        @test_support.revert_mirror_branch_schema(client)
+        @db_test.revert_mirror_branch_schema(client)
         client.batch_execute(
           "ALTER TABLE pipeline_run DROP COLUMN finished_at_ms",
         )
@@ -227,9 +227,9 @@ async test "PostgreSQL schema 68 through 70 upgrades run timing and initializes 
 
 ///|
 async test "PostgreSQL upgrade schema 72 with pipeline queue indexes" {
-  @test_support.with_ssh_test_db(fresh=true, db => {
+  @db_test.with_ssh_test_db(fresh=true, db => {
     db.with_client(client => {
-      @test_support.revert_mirror_branch_schema(client)
+      @db_test.revert_mirror_branch_schema(client)
       client.batch_execute(
         "DROP INDEX pipeline_run_active; DROP INDEX pipeline_concurrency_unadmitted_run;",
       )
@@ -252,14 +252,14 @@ async test "PostgreSQL upgrade schema 72 with pipeline queue indexes" {
 
 ///|
 async test "PostgreSQL install commit indexes atomically from schema 73" {
-  @test_support.with_ssh_test_db(fresh=true, db => {
+  @db_test.with_ssh_test_db(fresh=true, db => {
     let catalog = "SELECT indexname::text AS name FROM pg_indexes WHERE schemaname=current_schema()"
     let sql = "SELECT name FROM (\{catalog}) AS indexes WHERE name IN ('merge_request_merged_sha','merge_revision_source_sha','pipeline_run_commit_workflow') ORDER BY name"
     let expected = [
       "merge_request_merged_sha", "merge_revision_source_sha", "pipeline_run_commit_workflow",
     ]
     db.with_client(client => {
-      @test_support.revert_merge_queue_schema(client)
+      @db_test.revert_merge_queue_schema(client)
       client.batch_execute(
         "ALTER TABLE access_token DROP COLUMN permission_set",
       )

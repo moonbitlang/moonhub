@@ -93,9 +93,7 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
             .get_name("n") : Int64),
           0L,
         )
-        assert_true(
-          client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-        )
+        assert_true(@db_test.foreign_keys_valid(client))
       })
       for state in ["running", "success"] {
         ignore(

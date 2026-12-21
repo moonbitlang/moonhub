@@ -1,6 +1,6 @@
 ///|
 async test "baseline disables self approval and validates policy updates" {
-  @test_support.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(fresh=true, pool => {
     pool.with_client(client => {
       client.batch_execute(
         "INSERT INTO branch_rule (repository_id, branch, required_approvals) VALUES (1, 'main', 1); INSERT INTO branch_required_check (repository_id, branch, workflow_path) VALUES (1, 'main', '.github/workflows/check.yml');",
@@ -46,9 +46,7 @@ async test "baseline disables self approval and validates policy updates" {
           .query_one("SELECT allow_self_approval FROM branch_rule")
           .get_name("allow_self_approval") : Bool),
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

@@ -3,7 +3,7 @@ async test "baseline defaults mail settings and preserves SSH settings" {
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)

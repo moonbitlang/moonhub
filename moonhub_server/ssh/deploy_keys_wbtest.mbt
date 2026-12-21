@@ -78,7 +78,7 @@ async test "SSH credentials resolve a transferred repository only under its new 
 
 ///|
 async test "deploy identity is repository scoped and read-only until explicitly changed" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let key = deploy_test_key(b'\x01')
@@ -188,7 +188,7 @@ async test "deploy identity is repository scoped and read-only until explicitly 
 
 ///|
 async test "duplicates reuse and user-key collisions remain denied after revocation or deletion" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let other : @domain.RepoId = { owner: "alice", name: "public", }
@@ -296,7 +296,7 @@ async test "duplicates reuse and user-key collisions remain denied after revocat
 
 ///|
 async test "only managers can administer bindings and deploy credentials do not inherit creator identity" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let admin = @identity.active_user_by_name(pool, "admin")

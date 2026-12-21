@@ -83,7 +83,7 @@ async test "review requests are versioned idempotent and separate from the merge
 
 ///|
 async test "subscriptions mute ordinary activity but direct assignments still notify" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     pool.with_client(client => {
@@ -188,7 +188,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
 
 ///|
 async test "notification transaction rollback pagination and read watermark" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let admin = @identity.active_user_by_name(pool, "admin")
     let scope = @repository.repository_scope(pool, alice, {
@@ -245,7 +245,7 @@ async test "notification transaction rollback pagination and read watermark" {
     }
     assert_eq(list_issue_activity(pool, issue, 1L).length(), before)
     assert_eq(unread_notification_count(pool, admin), 1L)
-    @test_support.assert_foreign_keys_valid(pool)
+    @db_test.assert_foreign_keys_valid(pool)
   })
 }
 

@@ -463,7 +463,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
 
 ///|
 async test "machine modules require each service from the application container" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let services = test_services(pool)
     for
       (module_, expected) in [

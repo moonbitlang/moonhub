@@ -12,7 +12,7 @@ async fn latest_reset_code(pool : @database.Database) -> String {
 
 ///|
 async test "password reset consumes all codes sessions and tokens but preserves unrelated users" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let original = hash_password("OriginalPassword123")
     let (alice_session, another_session, bob_session) = pool.with_client(client => {
       let _ = client.execute(
@@ -112,16 +112,14 @@ async test "password reset consumes all codes sessions and tokens but preserves 
         (notification.get_name("to_email") : String),
         "alice@example.com",
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }
 
 ///|
 async test "reset codes reject wrong emails expired disabled changed-email and deleted accounts" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       let _ = client.execute(
         "UPDATE \"user\" SET email = 'alice@example.com' WHERE id = 1",
@@ -173,7 +171,7 @@ async test "reset codes reject wrong emails expired disabled changed-email and d
 
 ///|
 async test "password recovery ignores unknown disabled and unaccepted accounts and limits email" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       client.batch_execute(
         (
@@ -224,7 +222,7 @@ async test "password recovery ignores unknown disabled and unaccepted accounts a
 
 ///|
 async test "password reset and outbox insertion failures roll back atomically" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       client.batch_execute(
         (

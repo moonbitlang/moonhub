@@ -63,7 +63,7 @@ async test "merge requests require version-bound approval and publish a two-pare
     let merged = require_merge_request(pool, scope, 1L)
     assert_eq(merged.status, "merged", msg=merged.job_error)
     assert_eq(merged.job_status, "succeeded")
-    let events = @test_support.ref_events(pool, scope)
+    let events = @db_test.ref_events(pool, scope.id)
     assert_eq(events.length(), 1)
     assert_eq(events[0].state, "ready")
     assert_eq(events[0].reference, "refs/heads/master")
@@ -82,7 +82,7 @@ async test "merge requests require version-bound approval and publish a two-pare
     )
     assert_eq(@gitops.branch_sha(git_dir, "feature/one"), source)
     assert_true(!run_next_merge_job(pool, root))
-    @test_support.assert_foreign_keys_valid(pool)
+    @db_test.assert_foreign_keys_valid(pool)
   })
 }
 
@@ -496,7 +496,7 @@ async test "merge recovery uses its atomic receipt even after a later target pus
     let merged = require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged")
     assert_eq(merged.merged_sha, result)
-    let events = @test_support.ref_events(pool, scope)
+    let events = @db_test.ref_events(pool, scope.id)
     assert_eq(events.length(), 1)
     assert_eq(events[0].commit_sha, result)
     assert_eq(@gitops.branch_sha(git_dir, "master"), advanced)
@@ -867,7 +867,7 @@ async test "self approvals retain version, contributor and independent review ga
 
 ///|
 async test "commit PRs match current revisions and merges once within the repository" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, actor, {
       owner: "alice",

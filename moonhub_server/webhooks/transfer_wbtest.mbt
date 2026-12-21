@@ -1,6 +1,6 @@
 ///|
 async test "pending webhook deliveries pause during repository transfer and resume after rollback" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let hook = save_hook(

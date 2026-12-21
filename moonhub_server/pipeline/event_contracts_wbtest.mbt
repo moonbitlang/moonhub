@@ -1,6 +1,6 @@
 ///|
 async test "PostgreSQL webhook and workflow payloads decode with their original field types" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(db => {
       db.batch_execute(
         (

@@ -1,6 +1,6 @@
 ///|
 async test "accepting an invitation cannot mark another invitation accepted for an existing user" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       client.batch_execute(
         (
@@ -20,7 +20,7 @@ async test "accepting an invitation cannot mark another invitation accepted for 
         requires_registration_code: true,
       },
       "AcceptedPassword123",
-      registration_code=@test_support.seed_registration_code(pool),
+      registration_code=@db_test.seed_registration_code(pool),
     ).unwrap()
     let guest = lookup_session_user(pool, login.token).unwrap()
     assert_eq(guest.id, @domain.UserId::new(4L))
@@ -37,16 +37,14 @@ async test "accepting an invitation cannot mark another invitation accepted for 
       assert_eq((pending.get_name("status") : String), "sent")
       assert_true((pending.get_name("accepted_user_id") : Int64?) is None)
       assert_true((pending.get_name("accepted_at") : String?) is None)
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }
 
 ///|
 async test "failed invitation acceptance rolls back and the same invitation can be retried" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       client.batch_execute(
         (
@@ -61,7 +59,7 @@ async test "failed invitation acceptance rolls back and the same invitation can 
       client.with_transaction(tx => create_invitation_session_token(tx, 4L))
     })
     let invitation = lookup_invitation_session(pool, token).unwrap()
-    let code = @test_support.seed_registration_code(pool)
+    let code = @db_test.seed_registration_code(pool)
     try
       accept_invitation(
         pool,

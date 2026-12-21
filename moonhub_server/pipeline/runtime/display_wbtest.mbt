@@ -1,6 +1,6 @@
 ///|
 async test "display loader uses four data queries for one and 256 jobs" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     for count in [1, 256] {
       let values = [ for index in 0..<count => index.to_string() ].join(",")
       let source = "on: workflow_dispatch\njobs:\n  build:\n    runs-on: self-hosted\n    strategy:\n      matrix:\n        shard: [" +
@@ -56,7 +56,7 @@ async test "display loader uses four data queries for one and 256 jobs" {
 
 ///|
 async test "snapshot creation records immediate completion and concurrency cancellation with supplied time" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let source = "on: workflow_dispatch\njobs:\n  skip:\n    if: false\n    runs-on: self-hosted\n    steps: [{run: echo skipped}]\n"
     pool.with_client(client => {
       client.with_transaction(tx => {
@@ -152,7 +152,7 @@ async test "snapshot creation records immediate completion and concurrency cance
 
 ///|
 async test "run timing upgrade retains legacy NULLs and finishes active runs after repeated initialization" {
-  @test_support.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(fresh=true, pool => {
     let source = @test_support.single_job_workflow
     let (legacy, active) = pool.with_client(client => {
       client.with_transaction(tx => {
@@ -194,7 +194,7 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
       })
     })
     pool.with_client(client => {
-      @test_support.revert_mirror_branch_schema(client)
+      @db_test.revert_mirror_branch_schema(client)
       client.batch_execute(
         "ALTER TABLE pipeline_run DROP COLUMN finished_at_ms",
       )
@@ -243,7 +243,7 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
 
 ///|
 async test "commit workflows select the newest branch runs and exclude merge checks" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let sha = "a".repeat(40)

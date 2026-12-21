@@ -1,6 +1,6 @@
 ///|
 async test "site administrator grants require a live administrator account" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let admin = active_user_by_name(pool, "admin")
     let bob = active_user_by_name(pool, "bob")
     for

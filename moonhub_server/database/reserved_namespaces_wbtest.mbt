@@ -3,7 +3,7 @@ async test "existing conflicting namespaces and pending identities stop upgrades
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)
@@ -77,12 +77,12 @@ async test "conflicts are rejected before migrating the previous release schema"
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)
     pool.with_client(client => {
-      @test_support.revert_pipeline_scheduling_schema(client)
+      @db_test.revert_pipeline_scheduling_schema(client)
       client.batch_execute(
         (
           #|ALTER TABLE access_token ADD COLUMN last_used_at TEXT; UPDATE moonhub_schema SET version=76;

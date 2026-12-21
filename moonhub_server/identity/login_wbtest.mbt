@@ -1,6 +1,6 @@
 ///|
 async test "login accepts usernames and normalized full emails without changing passwords" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let password = " LoginPassword123 "
     pool.with_client(client => {
       let _ = client.execute(
@@ -48,7 +48,7 @@ async test "login accepts usernames and normalized full emails without changing 
 
 ///|
 async test "email login respects invitation activation revocation and expiry" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let password = "InvitationPassword123"
     pool.with_client(client => {
       let _ = client.execute(
@@ -96,7 +96,7 @@ async test "email login respects invitation activation revocation and expiry" {
       pool,
       invitation,
       "PermanentPassword123",
-      registration_code=@test_support.seed_registration_code(pool),
+      registration_code=@db_test.seed_registration_code(pool),
     ).unwrap()
     let user = lookup_session_user(pool, accepted.token).unwrap()
     let email_login = authenticate_user(
@@ -112,7 +112,7 @@ async test "email login respects invitation activation revocation and expiry" {
 
 ///|
 async test "existing accounts never fall back to matching invitation credentials" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let password = "AccountPassword123"
     let invitation_password = "InvitationPassword123"
     pool.with_client(client => {
@@ -156,7 +156,7 @@ async test "existing accounts never fall back to matching invitation credentials
 
 ///|
 async test "concurrent session lookups preserve the row and enforce account and session state" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @domain.UserId::new(1L)
     let token = pool.with_client(client => {
       client.with_transaction(tx => create_session_token(tx, alice))

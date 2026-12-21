@@ -1,6 +1,6 @@
 ///|
 async test "reset mail delivers through SMTP and removes the delivered code from the outbox" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       let _ = client.execute(
         "UPDATE \"user\" SET email = 'alice@example.com' WHERE id = 1",
@@ -55,7 +55,7 @@ async test "mail worker discards invalid reset mail while continuing to deliver 
       "UPDATE \"user\" SET status = 'disabled' WHERE id = 1", "UPDATE \"user\" SET email = 'other@example.com' WHERE id = 1",
       "DELETE FROM \"user\" WHERE id = 1",
     ] {
-    @test_support.with_ssh_test_db(pool => {
+    @db_test.with_ssh_test_db(pool => {
       pool.with_client(client => {
         let _ = client.execute(
           "UPDATE \"user\" SET email = 'alice@example.com' WHERE id = 1",

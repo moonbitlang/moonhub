@@ -148,7 +148,7 @@ async test "SMTP settings enforce CSRF and reject invalid fields without storing
 
 ///|
 async test "SMTP settings preserve exact passwords, support no authentication, and ignore environment overrides" {
-  @test_support.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(fresh=true, pool => {
     let actor = @identity.active_user_by_name(pool, "admin")
     let form = @web_context.parse_form(smtp_settings_form("", "%20secret%20"))
     @mail.save_mail_settings(pool, actor, form, @mail.load_mail_settings(pool))
@@ -195,7 +195,7 @@ async test "SMTP settings preserve exact passwords, support no authentication, a
 
 ///|
 async test "running mail worker picks up persisted SMTP changes for subsequent messages" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     @async.with_task_group(group => {
       let actor = @identity.active_user_by_name(pool, "admin")
       async fn configure_and_queue(server : @socket.TcpServer, index : Int32) {

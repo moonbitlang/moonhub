@@ -1,6 +1,6 @@
 ///|
 async test "PostgreSQL reference transactions preserve execution permissions with one connection" {
-  @test_support.with_ssh_test_db(
+  @db_test.with_ssh_test_db(
     pool => {
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       pool.with_client(client => {
@@ -78,7 +78,7 @@ async test "reference transaction ignores deletes noops and unauthorized auto ex
       )
     }
     assert_true(
-      @test_support.ref_events(pool, repository_scope(pool, actor, repo)).is_empty(),
+      @db_test.ref_events(pool, repository_scope(pool, actor, repo).id).is_empty(),
     )
     pool.with_client(client => {
       ignore(
@@ -97,7 +97,7 @@ async test "reference transaction ignores deletes noops and unauthorized auto ex
       "\{zero} \{sha} refs/heads/new",
     )
     assert_true(
-      @test_support.ref_events(pool, repository_scope(pool, actor, repo)).is_empty(),
+      @db_test.ref_events(pool, repository_scope(pool, actor, repo).id).is_empty(),
     )
     try set_pipeline_push_enabled(pool, root, contributor, repo, false) catch {
       @domain.Forbidden(_) => ()

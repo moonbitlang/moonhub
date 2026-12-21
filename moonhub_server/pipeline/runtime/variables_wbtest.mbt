@@ -1,6 +1,6 @@
 ///|
 async test "repository variables expose nonsecret values to readers and restrict writes to managers" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -92,7 +92,7 @@ async test "repository variables expose nonsecret values to readers and restrict
 
 ///|
 async test "repository variables normalize names preserve exact strings and reject stale revisions" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let value = "  first\n${{ vars.OTHER }}\nlast  "
@@ -171,7 +171,7 @@ async test "repository variables normalize names preserve exact strings and reje
 
 ///|
 async test "repository variable names and per-value UTF8 limits are enforced" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     for
@@ -221,7 +221,7 @@ async test "repository variable names and per-value UTF8 limits are enforced" {
 
 ///|
 async test "repository variable count and escaped JSON snapshot limits are atomic" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     for i in 0..<500 {

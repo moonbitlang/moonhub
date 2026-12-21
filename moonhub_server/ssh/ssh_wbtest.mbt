@@ -60,7 +60,7 @@ test "SSH commands accept both Git URL forms without interpreting a shell" {
 
 ///|
 async test "revoked or disabled SSH identities cannot authenticate or open another channel" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let key = parse_ssh_public_key(@test_support.test_ssh_public_key)
     let id = add_ssh_key(pool, alice, "Laptop", key)

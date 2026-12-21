@@ -3,7 +3,7 @@ async test "baseline defaults workflow scheduling columns" {
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)
@@ -37,7 +37,7 @@ async test "baseline defaults workflow scheduling columns" {
         .query_all("SELECT allowed_rules::text FROM pipeline_schedule_retry")
         .is_empty(),
       )
-      @test_support.revert_pipeline_scheduling_schema(client)
+      @db_test.revert_pipeline_scheduling_schema(client)
       client.batch_execute(
         (
           #|INSERT INTO "user" (id,name_key,display_name,password_hash) VALUES (1,'legacy','Legacy','hash');
@@ -91,9 +91,7 @@ async test "baseline defaults workflow scheduling columns" {
           .get_name("workflow_source") : String),
         "old source",
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

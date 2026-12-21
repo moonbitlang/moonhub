@@ -3,7 +3,7 @@ async test "schema 79 rolls back with an active lease then quarantines old runs 
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)

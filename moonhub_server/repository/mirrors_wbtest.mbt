@@ -274,7 +274,7 @@ async test "mirror intents capture committed branch and tag deletions, recover i
     )
     assert_false(sync_next_mirror(pool, root, config))
     assert_true(
-      @test_support.ref_events(pool, repository_scope(pool, actor, repo)).is_empty(),
+      @db_test.ref_events(pool, repository_scope(pool, actor, repo).id).is_empty(),
     )
     assert_eq(mirror_history(pool, actor, repo, id).length(), 3)
   })

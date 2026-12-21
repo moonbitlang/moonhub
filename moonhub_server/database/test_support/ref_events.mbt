@@ -9,13 +9,13 @@ pub struct RefEvent {
 ///|
 pub async fn ref_events(
   pool : @database.Database,
-  scope : @repository.RepositoryScope,
+  repository_id : @ids.RepositoryId,
 ) -> Array[RefEvent] {
   pool.with_client(client => {
     client
     .query_all(
       "SELECT reference, new_sha, state, last_error FROM repository_ref_event WHERE repository_id = ? ORDER BY id DESC LIMIT 10",
-      params=[scope.id],
+      params=[repository_id],
     )
     .map(row => {
       reference: row.get_name("reference"),

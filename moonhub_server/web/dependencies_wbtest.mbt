@@ -23,7 +23,7 @@ async test "feature modules fail during initialization when assets are not injec
 
 ///|
 async test "feature modules require the injected database rather than bootstrap config" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     try {
       let app = @moonback.App(
         Module(ctx => {
@@ -100,7 +100,7 @@ async test "injected browser resources stay isolated between applications" {
 
 ///|
 async test "service initialization publishes optional import settings and SSH defaults" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let app = @moonback.App(
       Module(ctx => {
         ctx.provide(@web_context.config_root, @web_testkit.test_repo_root)
@@ -148,7 +148,7 @@ async test "service initialization publishes optional import settings and SSH de
 
 ///|
 async test "GitHub application assemblies initialize with only their own dependencies" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let coordinator = @runtime.Coordinator::new(pool, clock=() => 12345L)
     let results = @results.Service::new(pool, clock=() => 12345L)
     let releases = @releases.Service::new(pool, "/unused-injected-release-root")
@@ -293,7 +293,7 @@ async test "GitHub application assemblies initialize with only their own depende
 
 ///|
 async test "GraphQL adapter rejects each missing required app dependency at initialization" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     for
       missing in [
         "moonhub.db_pool", "moonhub.pipeline_coordinator", "moonhub.releases",

@@ -1,6 +1,6 @@
 ///|
 async test "anonymous repository reads require public ready registration" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let public_repo : @domain.RepoId = { owner: "alice", name: "public", }
     let private_repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let alice = @identity.active_user_by_name(pool, "alice")

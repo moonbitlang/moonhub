@@ -3,7 +3,7 @@ async test "baseline defaults providers to selected scope and preserves grants" 
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)
@@ -37,9 +37,7 @@ async test "baseline defaults providers to selected scope and preserves grants" 
         client.query_all("SELECT * FROM pipeline_provider_label").length(),
         2,
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

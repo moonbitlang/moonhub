@@ -1,6 +1,6 @@
 ///|
 async test "deployment JSON byte limits roll back runs and reruns only use saved data" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let source = "on: workflow_dispatch\njobs:\n  skip:\n    if: false\n    runs-on: self-hosted\n    steps: [{run: echo skipped}]\n"
     let actor = @domain.UserId::new(1L)
     let repo = @domain.RepositoryId::new(1L)

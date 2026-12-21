@@ -1,6 +1,6 @@
 ///|
 async test "profile changes update only the account and its personal namespace" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = active_user_by_name(pool, "alice")
     let bob = active_user_by_name(pool, "bob")
     update_profile(pool, alice, "Alice Updated", None)
@@ -21,7 +21,7 @@ async test "profile changes update only the account and its personal namespace" 
 
 ///|
 async test "display time zone preferences default to device and update only their owner" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = active_user_by_name(pool, "alice")
     let bob = active_user_by_name(pool, "bob")
     assert_eq(user_profile(pool, alice).time_zone, None)

@@ -1,6 +1,6 @@
 ///|
 async test "collaboration email rechecks permissions preferences addresses and subscriptions" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       client.batch_execute(
         (

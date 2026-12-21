@@ -1,0 +1,49 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/test_support"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/async",
+  "moonbitlang/async/semaphore",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub async fn assert_foreign_keys_valid(@database.Database) -> Unit
+
+pub let database_test_slot : @semaphore.Semaphore
+
+pub async fn foreign_keys_valid(@database.DbClient) -> Bool
+
+pub async fn measure_transfer(@database.Database, archive~ : Bool, async (@ref.Ref[Int64]) -> Unit) -> Unit
+
+pub async fn[G] open_test_database(@async.TaskGroup[G], connections? : Int32, fresh? : Bool) -> @database.Database
+
+pub async fn ref_events(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RefEvent]
+
+pub async fn revert_merge_queue_schema(@database.DbClient) -> Unit
+
+pub async fn revert_mirror_branch_schema(@database.DbClient) -> Unit
+
+pub async fn revert_pipeline_scheduling_schema(@database.DbClient) -> Unit
+
+pub async fn seed_registration_code(@database.Database) -> String
+
+pub async fn[G] test_database_config(@async.TaskGroup[G], initialized? : Bool) -> String
+
+pub async fn with_ssh_test_db(async (@database.Database) -> Unit, fresh? : Bool, connections? : Int32) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct RefEvent {
+  reference : String
+  commit_sha : String
+  state : String
+  error : String
+}
+
+// Type aliases
+
+// Traits

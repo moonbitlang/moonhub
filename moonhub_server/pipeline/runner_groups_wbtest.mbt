@@ -73,9 +73,7 @@ async test "runner group claims intersect membership repository grants labels an
       assert_true(restarted.heartbeat(id, attempt_secret, 1).cancel_requested)
       assert_eq(c.runtime.runner_groups(admin)[0].revision, 3L)
       pool.with_client(client => {
-        assert_true(
-          client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-        )
+        assert_true(@db_test.foreign_keys_valid(client))
       })
     },
     workflow=source,

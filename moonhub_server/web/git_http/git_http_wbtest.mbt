@@ -86,7 +86,7 @@ async test "native Git clones and pushes over TLS with repository authorization 
         assert_eq(code, 0, msg=stderr.text())
         assert_eq(stdout.text().trim().to_owned(), "GIT_HTTP_OK")
       })
-      let events = @test_support.ref_events(pool, scope)
+      let events = @db_test.ref_events(pool, scope.id)
       assert_eq(events.length(), 1)
       assert_eq(events[0].reference, "refs/heads/https-feature")
       assert_eq(events[0].state, "ready")

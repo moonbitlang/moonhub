@@ -21,6 +21,7 @@ import {
 import {
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/test_support",
+  "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"
 
 supported_targets = "native"

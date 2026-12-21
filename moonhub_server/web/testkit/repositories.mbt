@@ -8,7 +8,7 @@ pub async fn with_repository_test_app(
   git_https_origin~ : String? = None,
   body_read_started? : @async.Semaphore,
 ) -> Unit {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     @test_support.with_git_test_repo((root, _) => {
       let cookies = pool.with_client(client => {
         client.with_transaction(tx => {

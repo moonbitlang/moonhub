@@ -1,6 +1,6 @@
 ///|
 async test "API token scope expiry revocation disabled accounts and secret storage" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = active_user_by_name(pool, "alice")
     let bob = active_user_by_name(pool, "bob")
     let read = create_access_token(pool, alice, "Read CLI", "read", 30)
@@ -74,7 +74,7 @@ async test "API token scope expiry revocation disabled accounts and secret stora
 
 ///|
 async test "access token permission sets retain independent and implied capabilities" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = active_user_by_name(pool, "alice")
     let token = create_access_token(
       pool, alice, "Combined", "read,execute,ssh,git:write", 30,
@@ -115,7 +115,7 @@ async test "access token permission sets retain independent and implied capabili
 
 ///|
 async test "malformed permission sets fail authentication and delegation while legacy NULL falls back" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let parent = create_access_token(pool, alice, "issuer", "read,git:write", 1)

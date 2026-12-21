@@ -237,9 +237,7 @@ async test "deletion rejects unfinished Actions syncing mirrors and sending webh
         client.query_all("SELECT * FROM release_blob_garbage").length(),
         1,
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

@@ -1,6 +1,6 @@
 ///|
 async test "issue queries keep repository scope literal search and page boundaries" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, alice, {
       owner: "alice",

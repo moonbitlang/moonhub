@@ -23,7 +23,7 @@ async test "team invitations accepted out of order reference the correct users" 
       pool,
       second_cookie.value,
     ).unwrap()
-    let code = @test_support.seed_registration_code(pool)
+    let code = @db_test.seed_registration_code(pool)
     let (missing_code, _) = @web_testkit.http_post_path_with_cookie(
       port, "/-/change-password", "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123",
       second_cookie,
@@ -81,7 +81,7 @@ async test "team invitations accepted out of order reference the correct users" 
       @identity.lookup_session_user(pool, second_login.token).unwrap().id,
       @domain.UserId::new(4L),
     )
-    let code = @test_support.seed_registration_code(pool)
+    let code = @db_test.seed_registration_code(pool)
     let (accepted, body) = @web_testkit.http_post_path_with_cookie(
       port,
       "/-/change-password",
@@ -105,9 +105,7 @@ async test "team invitations accepted out of order reference the correct users" 
         "SELECT role FROM team_member WHERE team_id = 3 AND user_id = 5",
       )
       assert_eq((membership.get_name("role") : String), "admin")
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }
@@ -185,7 +183,7 @@ async test "accepting an invitation whose identity was claimed returns a public 
           },
         )
       })
-      let code = @test_support.seed_registration_code(pool)
+      let code = @db_test.seed_registration_code(pool)
       let (response, body) = @web_testkit.http_post_path_with_cookie(
         port,
         "/-/change-password",
