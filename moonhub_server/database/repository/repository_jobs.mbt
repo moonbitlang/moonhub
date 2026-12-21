@@ -138,7 +138,7 @@ pub async fn retry_job(
   client.execute(
     (
       #|UPDATE repository_job SET status = 'pending', last_error = NULL,
-      #|  requested_by_user_id = $1, updated_at = datetime('now')
+      #|  requested_by_user_id = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE status = 'failed' AND repository_id IN
       #|  (SELECT id FROM repository WHERE team_id = $2 AND name = $3 AND ready = FALSE)
     ),

@@ -25,7 +25,7 @@ pub async fn list_mirrors(
 ) -> Array[Mirror] {
   client
   .query_all(
-    "SELECT m.id,m.url,m.branch,m.host_keys,m.active,m.force_push,m.prune,m.version,m.status,m.attempts,m.last_error,m.last_success_at,m.next_attempt_at,COALESCE(k.public_key,'') AS public_key,c.challenge AS challenge,c.host_keys AS candidate_keys FROM repository_mirror m LEFT JOIN mirror_ssh_key k ON k.mirror_id=m.id LEFT JOIN mirror_host_check c ON c.mirror_id=m.id AND c.version=m.version AND c.url=m.url AND c.created_at>=datetime('now','-10 minutes') WHERE m.repository_id=$1 ORDER BY m.id",
+    "SELECT m.id,m.url,m.branch,m.host_keys,m.active,m.force_push,m.prune,m.version,m.status,m.attempts,m.last_error,m.last_success_at,m.next_attempt_at,COALESCE(k.public_key,'') AS public_key,c.challenge AS challenge,c.host_keys AS candidate_keys FROM repository_mirror m LEFT JOIN mirror_ssh_key k ON k.mirror_id=m.id LEFT JOIN mirror_host_check c ON c.mirror_id=m.id AND c.version=m.version AND c.url=m.url AND c.created_at>=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-10 minutes', 'YYYY-MM-DD HH24:MI:SS') WHERE m.repository_id=$1 ORDER BY m.id",
     params=[repository_id.0],
   )
   .map(row => Mirror::{
@@ -183,7 +183,7 @@ pub async fn update_mirror(
 ) -> Identifier? {
   tx
   .query_opt(
-    "UPDATE repository_mirror SET creator_id=$1,url=$2,branch=NULLIF($3,''),host_keys=$4,active=$5,force_push=$6,prune=$7,version=version+1,generation=generation+1,status=$8,attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=$9 AND repository_id=$10 AND version=$11 RETURNING id",
+    "UPDATE repository_mirror SET creator_id=$1,url=$2,branch=NULLIF($3,''),host_keys=$4,active=$5,force_push=$6,prune=$7,version=version+1,generation=generation+1,status=$8,attempts=0,next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),last_error='',lease=NULL,locked_at=NULL WHERE id=$9 AND repository_id=$10 AND version=$11 RETURNING id",
     params=[
       actor_id.0,
       url,
@@ -229,7 +229,7 @@ pub async fn delete_mirror(tx : @database.DbTransaction, id : Int64) -> Int32 {
 ///|
 pub async fn request_sync(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "UPDATE repository_mirror SET generation=generation+1,version=version+1,status='pending',attempts=0,next_attempt_at=datetime('now'),last_error='',lease=NULL,locked_at=NULL WHERE id=$1",
+    "UPDATE repository_mirror SET generation=generation+1,version=version+1,status='pending',attempts=0,next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),last_error='',lease=NULL,locked_at=NULL WHERE id=$1",
     params=[id],
   )
 }

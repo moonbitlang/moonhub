@@ -51,7 +51,7 @@ async function main() {
   const rootCookie = cookie;
   const cli = args => execFileSync(binary, args, { cwd: temp, env, stdio: 'pipe' }); cli(['repo-create', 'root/demo']);
   const db = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
-  db.exec(`INSERT INTO "user"(name_key,display_name,password_hash) SELECT 'reviewer','Reviewer',password_hash FROM "user" WHERE name_key='root'; INSERT INTO team_member(team_id,user_id,role) SELECT t.id,u.id,'member' FROM team t CROSS JOIN "user" u WHERE t.name_key='root' AND u.name_key='reviewer';`); db.close();
+  db.query(`INSERT INTO "user"(name_key,display_name,password_hash) SELECT 'reviewer','Reviewer',password_hash FROM "user" WHERE name_key='root'; INSERT INTO team_member(team_id,user_id,role) SELECT t.id,u.id,'member' FROM team t CROSS JOIN "user" u WHERE t.name_key='root' AND u.name_key='reviewer';`); db.close();
   const git = (args, input) => execFileSync('git', ['--git-dir=' + path.join(temp, 'repos/root/demo.git'), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { input, encoding: 'utf8' }).trim();
   const blob = text => git(['hash-object', '-w', '--stdin'], text);
   const tree = lines => git(['mktree'], lines.join('\n') + '\n');
@@ -106,8 +106,8 @@ async function main() {
   }), 'selected search match must remain visible after mobile resize');
   await page.screenshot({ path: path.join(output, 'pipeline-error-mobile.png') });
   const eventDb = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
-  const event = eventDb.prepare("INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error) SELECT id,1,'fixture-event','refs/heads/main','',$1,'processed','other.yml: unsupported fixture syntax' FROM repository WHERE name='demo' RETURNING id").get(initial);
-  eventDb.prepare("INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,trigger_event_id) SELECT repository_id,2,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,'refs/moonhub/pipelines/fixture-trigger',definition_version,workflow_source,definition_json,$1 FROM pipeline_run WHERE number=1").run(event.id); eventDb.close();
+  const event = eventDb.query("INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error) SELECT id,1,'fixture-event','refs/heads/main','',$1,'processed','other.yml: unsupported fixture syntax' FROM repository WHERE name='demo' RETURNING id", [initial]).rows[0];
+  eventDb.query("INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,trigger_event_id) SELECT repository_id,2,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,'refs/moonhub/pipelines/fixture-trigger',definition_version,workflow_source,definition_json,$1 FROM pipeline_run WHERE number=1", [event.id]); eventDb.close();
   await page.goto(base + '/root/demo/pipelines?tab=events'); await page.getByRole('link', { name: '#2 · Verify collaboration', exact: true }).waitFor();
   await shot(page, 'pipeline-events-desktop'); await shot(page, 'pipeline-events-mobile', 390); await page.setViewportSize({ width: 1440, height: 1000 });
   await page.setViewportSize({ width: 1440, height: 1000 });

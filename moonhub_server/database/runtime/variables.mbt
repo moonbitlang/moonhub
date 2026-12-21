@@ -50,7 +50,7 @@ pub async fn save_variable(
   value : String,
 ) -> @v1.Variable {
   let row = tx.query_one(
-    "INSERT INTO repository_variable (repository_id, name, value) VALUES ($1, $2, $3) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = datetime('now') RETURNING name, value, version, created_at, updated_at",
+    "INSERT INTO repository_variable (repository_id, name, value) VALUES ($1, $2, $3) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') RETURNING name, value, version, created_at, updated_at",
     params=[repository_id.0, name, value],
   )
   variable_from_row(row)

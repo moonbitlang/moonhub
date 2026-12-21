@@ -169,7 +169,7 @@ pub async fn cancel_deliveries(
 ) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE webhook_delivery SET status='cancelled',lease=NULL,locked_at=NULL,last_error='Webhook configuration changed',completed_at=datetime('now') WHERE webhook_id=$1 AND status IN ('pending','sending')",
+      "UPDATE webhook_delivery SET status='cancelled',lease=NULL,locked_at=NULL,last_error='Webhook configuration changed',completed_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE webhook_id=$1 AND status IN ('pending','sending')",
       params=[id],
     ),
   )
@@ -195,7 +195,7 @@ pub async fn redeliver(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE webhook_delivery SET status='pending',max_attempts=attempts+5,next_attempt_at=datetime('now'),last_error='',completed_at=NULL WHERE id=$1 AND webhook_id=$2 AND status IN ('failed','succeeded','cancelled')",
+    "UPDATE webhook_delivery SET status='pending',max_attempts=attempts+5,next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),last_error='',completed_at=NULL WHERE id=$1 AND webhook_id=$2 AND status IN ('failed','succeeded','cancelled')",
     params=[id, hook_id],
   )
 }

@@ -135,7 +135,7 @@ async function fixture(label, executable) {
     const connection = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
     try { return f(connection); } finally { connection.close(); }
   };
-  const current = () => db(c => c.prepare('SELECT m.current_version AS version, v.source_sha AS sha FROM merge_request m JOIN merge_revision v ON v.merge_request_id=m.id AND v.version=m.current_version WHERE m.number=1').get());
+  const current = () => db(c => c.query('SELECT m.current_version::int AS version, v.source_sha AS sha FROM merge_request m JOIN merge_revision v ON v.merge_request_id=m.id AND v.version=m.current_version WHERE m.number=1').rows[0]);
   const listener = net.createServer();
   await new Promise((resolve, reject) => {
     listener.once('error', reject);
@@ -218,7 +218,7 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
     const initial = change('saved version');
     git('push', 'origin', 'feature');
     assert.equal(run('git', ['--git-dir=' + gitDir, 'rev-parse', 'feature']), initial);
-    db(c => c.exec('UPDATE repository SET pipeline_push_enabled=TRUE'));
+    db(c => c.query('UPDATE repository SET pipeline_push_enabled=TRUE'));
     const form = await request('/root/demo/merge-requests/new');
     assert.equal(form.status, 200, form.body);
     const csrf = form.body.match(/name="csrf_token" value="([^"]+)"/)[1];
@@ -312,10 +312,10 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
       assert.equal(await pending.done, 0, pending.output);
       burstViews.push(request(detail).then(page => assert.equal(page.status, 200, web.output)));
       db(c => {
-        const eventQueue = c.prepare("SELECT count(*) AS n FROM repository_ref_event WHERE state IN ('prepared','committed','ready')").get().n;
+        const eventQueue = c.query("SELECT COUNT(*)::int AS n FROM repository_ref_event WHERE state IN ('prepared','committed','ready')").rows[0].n;
         peak.pipelineEvents = Math.max(peak.pipelineEvents, eventQueue);
         if (label !== 'before') {
-          const queue = c.prepare('SELECT comparison_requested - comparison_processed AS n FROM merge_request WHERE number=1').get().n;
+          const queue = c.query('SELECT comparison_requested - comparison_processed AS n FROM merge_request WHERE number=1').rows[0].n;
           peak.pendingMergeRequests = Math.max(peak.pendingMergeRequests, Number(queue > 0));
           peak.requestedMinusProcessed = Math.max(peak.requestedMinusProcessed, queue);
         }
@@ -324,9 +324,9 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
     await Promise.all(burstViews);
     if (label === 'before' && current().sha !== commits.at(-1)) await view();
     await until(() => current().sha === commits.at(-1), 'the comparison did not converge after the burst');
-    await until(() => db(c => c.prepare('SELECT count(*) AS n FROM pipeline_run WHERE trigger_event_id IS NOT NULL').get().n) === commits.length,
+    await until(() => db(c => c.query('SELECT COUNT(*)::int AS n FROM pipeline_run WHERE trigger_event_id IS NOT NULL').rows[0].n) === commits.length,
       'an eligible push did not get its own pipeline run');
-    assert.deepEqual(db(c => c.prepare('SELECT commit_sha AS sha FROM pipeline_run WHERE trigger_event_id IS NOT NULL ORDER BY trigger_event_id').all().map(row => row.sha)), commits);
+    assert.deepEqual(db(c => c.query('SELECT commit_sha AS sha FROM pipeline_run WHERE trigger_event_id IS NOT NULL ORDER BY trigger_event_id').rows.map(row => row.sha)), commits);
     windows.burstEnd = Date.now();
     const report = { label, firstViewMode: measureBrowser ? 'visible_heading' : 'html_response', firstViewSamples: firstView.length, firstViewP95Ms: p95(firstView),
       freshnessSamples: freshness.length, refReceiptToVisibleP95Ms: p95(freshness), peak,

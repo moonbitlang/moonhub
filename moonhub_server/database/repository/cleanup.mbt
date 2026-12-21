@@ -13,7 +13,7 @@ pub struct Garbage {
 pub async fn list_garbage(client : @database.Database) -> Array[Garbage] {
   client
   .query_all(
-    "SELECT * FROM repository_file_garbage WHERE next_attempt_at<=datetime('now') ORDER BY next_attempt_at,id LIMIT 100",
+    "SELECT * FROM repository_file_garbage WHERE next_attempt_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') ORDER BY next_attempt_at,id LIMIT 100",
   )
   .map(row => Garbage::{
     id: row.get_name("id"),
@@ -86,7 +86,7 @@ pub async fn retry_garbage(
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_file_garbage SET attempts=attempts+1,last_error=$1,next_attempt_at=datetime('now','+1 minute') WHERE id=$2",
+    "UPDATE repository_file_garbage SET attempts=attempts+1,last_error=$1,next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+1 minute', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$2",
     params=[message, id],
   )
 }
@@ -94,7 +94,7 @@ pub async fn retry_garbage(
 ///|
 pub async fn defer_garbage(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_file_garbage SET next_attempt_at=datetime('now','+1 second') WHERE id=$1",
+    "UPDATE repository_file_garbage SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+1 second', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$1",
     params=[id],
   )
 }

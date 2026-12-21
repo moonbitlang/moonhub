@@ -9,7 +9,7 @@ pub async fn insert_group(
   timeout : Int64,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO merge_queue_group (entry_id, base_sha, parent_sha, head_sha, head_ref, deadline) VALUES ($1, $2, $3, $4, $5, CAST(strftime('%s', 'now') AS BIGINT) + $6)",
+    "INSERT INTO merge_queue_group (entry_id, base_sha, parent_sha, head_sha, head_ref, deadline) VALUES ($1, $2, $3, $4, $5, floor(extract(epoch FROM clock_timestamp()))::bigint + $6)",
     params=[entry, base, parent, sha, name, timeout],
   )
 }
@@ -150,7 +150,7 @@ pub async fn start_job(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_job SET status = 'running', result_sha = $1, updated_at = datetime('now') WHERE merge_request_id = $2",
+    "UPDATE merge_job SET status = 'running', result_sha = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE merge_request_id = $2",
     params=[sha, merge_id],
   )
 }
@@ -219,7 +219,7 @@ pub async fn queue_group(
 ) -> QueueGroup? {
   client
   .query_opt(
-    "SELECT *, deadline <= CAST(strftime('%s', 'now') AS BIGINT) AS expired FROM merge_queue_group WHERE entry_id = $1 AND state IN ('pending', 'checking')",
+    "SELECT *, deadline <= floor(extract(epoch FROM clock_timestamp()))::bigint AS expired FROM merge_queue_group WHERE entry_id = $1 AND state IN ('pending', 'checking')",
     params=[id],
   )
   .map(decode_queuegroup)
@@ -233,7 +233,7 @@ pub async fn wait_done(
 ) -> Bool {
   client
   .query_one(
-    "UPDATE merge_queue_group SET ready_since = COALESCE(ready_since, CAST(strftime('%s', 'now') AS BIGINT)) WHERE id = $1 RETURNING ready_since + $2 <= CAST(strftime('%s', 'now') AS BIGINT) AS wait_done",
+    "UPDATE merge_queue_group SET ready_since = COALESCE(ready_since, floor(extract(epoch FROM clock_timestamp()))::bigint) WHERE id = $1 RETURNING ready_since + $2 <= floor(extract(epoch FROM clock_timestamp()))::bigint AS wait_done",
     params=[group, wait_seconds],
   )
   .get_name("wait_done")
@@ -263,7 +263,7 @@ fn decode_nextqueue(row : @pgclient.Row) -> NextQueue raise {
 pub async fn next_queue(client : @database.Database) -> NextQueue? {
   client
   .query_opt(
-    "SELECT r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.target_branch FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = TRUE AND q.active = TRUE AND q.poll_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY q.poll_after, q.id LIMIT 1",
+    "SELECT r.id AS repository_id, r.team_id, r.name, t.name_key AS owner, m.target_branch FROM merge_queue_entry q JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = TRUE AND q.active = TRUE AND q.poll_after <= floor(extract(epoch FROM clock_timestamp()))::bigint ORDER BY q.poll_after, q.id LIMIT 1",
   )
   .map(decode_nextqueue)
 }
@@ -275,7 +275,7 @@ pub async fn defer_queue(
   branch : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE merge_queue_entry SET poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 2 WHERE id IN (SELECT q.id \{active_queue_entries})",
+    "UPDATE merge_queue_entry SET poll_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 2 WHERE id IN (SELECT q.id \{active_queue_entries})",
     params=[repository_id.0, branch],
   )
 }
@@ -308,7 +308,7 @@ fn decode_cleanup(row : @pgclient.Row) -> Cleanup raise {
 pub async fn cleanup_group(client : @database.Database) -> Cleanup? {
   client
   .query_opt(
-    "SELECT g.id, g.head_ref, g.head_sha, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner FROM merge_queue_group g JOIN merge_queue_entry q ON q.id = g.entry_id JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE g.ref_cleaned = FALSE AND g.state IN ('merged', 'failed', 'obsolete') AND g.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) AND r.ready = TRUE ORDER BY g.retry_after, g.id LIMIT 1",
+    "SELECT g.id, g.head_ref, g.head_sha, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner FROM merge_queue_group g JOIN merge_queue_entry q ON q.id = g.entry_id JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id WHERE g.ref_cleaned = FALSE AND g.state IN ('merged', 'failed', 'obsolete') AND g.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint AND r.ready = TRUE ORDER BY g.retry_after, g.id LIMIT 1",
   )
   .map(decode_cleanup)
 }
@@ -316,7 +316,7 @@ pub async fn cleanup_group(client : @database.Database) -> Cleanup? {
 ///|
 pub async fn delay_cleanup(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE merge_queue_group SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = $1",
+    "UPDATE merge_queue_group SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5 WHERE id = $1",
     params=[id],
   )
 }

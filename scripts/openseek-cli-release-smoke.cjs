@@ -141,7 +141,7 @@ async function main(source, image) {
     assert.equal(run.commit_sha, sha);
     const db = new PostgresFixture(database);
     try {
-      const snapshot = db.prepare('SELECT workflow_source, definition_json FROM pipeline_run').get();
+      const snapshot = db.query('SELECT workflow_source, definition_json FROM pipeline_run').rows[0];
       assert.equal(snapshot.workflow_source, original);
       const jobs = JSON.parse(snapshot.definition_json).jobs;
       assert.deepEqual(jobs.map(row => [row.id, row.matrix.platform]), [[jobKey, platform]]);
@@ -174,8 +174,7 @@ async function main(source, image) {
       ], { input: token + '\n', encoding: 'utf8', timeout: 31 * 60000, maxBuffer: 4 * 1024 * 1024 });
       if (result.error) throw result.error;
       if (result.status !== 0) {
-        const logs = db.prepare('SELECT content FROM pipeline_log_chunk WHERE attempt_id = $1 ORDER BY sequence')
-          .all(assignment.attempt_id).map(row => row.content).join('');
+        const logs = db.query('SELECT content FROM pipeline_log_chunk WHERE attempt_id = $1 ORDER BY sequence', [assignment.attempt_id]).rows.map(row => row.content).join('');
         throw new Error(result.stdout + result.stderr + logs.slice(-24000));
       }
       const report = JSON.parse(result.stdout.trim());
@@ -185,8 +184,7 @@ async function main(source, image) {
       const completed = await (await request(api + '/runs/' + run.number, { token: execute })).json();
       assert.equal(completed.run.conclusion, 'success');
 
-      const artifact = db.prepare("SELECT id, name, state FROM pipeline_artifact WHERE attempt_id = $1 AND kind = 'artifact'")
-        .get(assignment.attempt_id);
+      const artifact = db.query("SELECT id, name, state FROM pipeline_artifact WHERE attempt_id = $1 AND kind = 'artifact'", [assignment.attempt_id]).rows[0];
       assert.ok(artifact, 'missing CLI build artifact');
       assert.equal(artifact.name, 'cli-' + platform);
       assert.equal(artifact.state, 'ready');

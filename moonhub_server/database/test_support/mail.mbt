@@ -43,7 +43,7 @@ pub async fn expire_mail_claim(
   message_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE email_outbox SET locked_at = datetime('now', '-6 minutes') WHERE id = $1",
+    "UPDATE email_outbox SET locked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-6 minutes', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
     params=[message_id],
   )
 }
@@ -197,7 +197,7 @@ pub async fn finish_demo_transfer(client : @database.Database) -> Unit {
 ///|
 pub async fn retry_notification_mail(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE email_outbox SET next_attempt_at=datetime('now') WHERE template='collaboration_notification' AND status='pending'",
+    "UPDATE email_outbox SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE template='collaboration_notification' AND status='pending'",
   )
 }
 
@@ -221,9 +221,9 @@ pub async fn invalidate_reset_mail(
   client.batch_execute(
     match mutation {
       "expire_password_reset" =>
-        "UPDATE password_reset SET expires_at = datetime('now', '-1 second')"
+        "UPDATE password_reset SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 second', 'YYYY-MM-DD HH24:MI:SS')"
       "use_password_reset" =>
-        "UPDATE password_reset SET used_at = datetime('now')"
+        "UPDATE password_reset SET used_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
       "disable_alice" => "UPDATE \"user\" SET status = 'disabled' WHERE id = 1"
       "change_alice_email" =>
         "UPDATE \"user\" SET email = 'other@example.com' WHERE id = 1"
@@ -262,13 +262,13 @@ pub async fn invalidate_registration_mail(
   client.batch_execute(
     match mutation {
       "expire_verification" =>
-        "UPDATE registration_email_verification SET expires_at = datetime('now', '-1 second')"
+        "UPDATE registration_email_verification SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 second', 'YYYY-MM-DD HH24:MI:SS')"
       "expire_registration_code" =>
-        "UPDATE registration_code SET expires_at = datetime('now', '-1 second')"
+        "UPDATE registration_code SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 second', 'YYYY-MM-DD HH24:MI:SS')"
       "revoke_registration_code" =>
-        "UPDATE registration_code SET revoked_at = datetime('now')"
+        "UPDATE registration_code SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
       "redeem_registration_code" =>
-        "UPDATE registration_code SET redeemed_at = datetime('now')"
+        "UPDATE registration_code SET redeemed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
       _ => fail("unknown fixture")
     },
   )
@@ -317,7 +317,7 @@ pub async fn redeem_code_as_bob(
   oldest_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE registration_code SET redeemed_by_user_id = 2, redeemed_at = datetime('now') WHERE id = $1",
+    "UPDATE registration_code SET redeemed_by_user_id = 2, redeemed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
     params=[oldest_id],
   )
 }

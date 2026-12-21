@@ -35,7 +35,7 @@ async function until(f, message) {
 }
 function query(sql) {
   const db = new PostgresFixture(database);
-  try { return db.prepare(sql).all(); } finally { db.close(); }
+  try { return db.query(sql).rows; } finally { db.close(); }
 }
 async function main() {
   fs.mkdirSync(output, { recursive: true });
@@ -63,7 +63,7 @@ async function main() {
   await form('/-/change-password', { new_password: password, confirm_password: password });
   execFileSync(serverBinary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
   const db = new PostgresFixture(database);
-  db.exec(`INSERT INTO "user"(name_key, display_name, password_hash) SELECT 'reviewer', 'Reviewer', password_hash FROM "user" WHERE name_key = 'root';
+  db.query(`INSERT INTO "user"(name_key, display_name, password_hash) SELECT 'reviewer', 'Reviewer', password_hash FROM "user" WHERE name_key = 'root';
     INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t CROSS JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';
     UPDATE repository SET default_branch = 'main' WHERE name = 'demo' AND team_id = (SELECT id FROM team WHERE name_key = 'root');`);
   db.close();
@@ -168,7 +168,7 @@ async function main() {
       for (const [command, table, parent] of [['issue', 'issue_activity', 'issue'], ['mr', 'merge_activity', 'merge_request']]) {
         const view = [command, 'view', '1'];
         const initial = cli(view).activity.length;
-        fixture.exec(`INSERT INTO ${table}(${parent}_id, actor_id, kind, body)
+        fixture.query(`INSERT INTO ${table}(${parent}_id, actor_id, kind, body)
           SELECT id, author_id, 'comment', 'page-' || n FROM ${parent}
           CROSS JOIN generate_series(1, ${51 - initial}) n WHERE number = 1`);
         const first = cli(view);
@@ -179,7 +179,7 @@ async function main() {
       }
       const run = cli(['ci', 'run', '--branch', 'main', '--workflow', '.github/workflows/build.yml'], execute);
       cli(['ci', 'cancel', run.number], execute);
-      fixture.exec(`INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,
+      fixture.query(`INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,
         source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,status,conclusion,context_json)
         SELECT repository_id,n,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,
         source_ref || '-' || n,definition_version,workflow_source,definition_json,status,conclusion,
@@ -204,7 +204,7 @@ async function main() {
       const secret = ['secret', 'set', 'FIXTURE', '--branch', 'main', '--workflow', '.github/workflows/build.yml'];
       const saved = cli([...secret, '--version', '0', '--body-file', escaped]);
       cli([...secret, '--version', saved.version]);
-      assert.ok(fixture.prepare("SELECT value FROM repository_secret WHERE name='FIXTURE'").all()[0].value === fs.readFileSync(escaped, 'utf8'));
+      assert.ok(fixture.query("SELECT value FROM repository_secret WHERE name='FIXTURE'").rows[0].value === fs.readFileSync(escaped, 'utf8'));
       fs.writeFileSync(escaped, '\x01'.repeat(65536));
       const draft = cli(['release', 'create', 'v0.1', '--target', 'main', '--body-file', escaped]);
       assert.ok(draft.body === fs.readFileSync(escaped, 'utf8'));

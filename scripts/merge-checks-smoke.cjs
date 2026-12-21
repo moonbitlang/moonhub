@@ -34,7 +34,7 @@ async function until(f, message) {
 
 function query(sql, ...params) {
   const db = new PostgresFixture(database);
-  try { return db.prepare(sql).all(...params); } finally { db.close(); }
+  try { return db.query(sql, params).rows; } finally { db.close(); }
 }
 
 async function startServer() {
@@ -106,7 +106,7 @@ async function executeCheck(expected, expectedWorkflow, setup = false) {
   assert.equal(assignment.version, 20);
   assert.deepEqual(assignment.job.steps[0].kind[1].reference, { kind: 'github', repository: 'actions/checkout', path: null, revision: 'v4' });
   assert.equal(report.steps[0].state, 'success');
-  const run = query('SELECT * FROM pipeline_run WHERE id = $1', Number(assignment.run_id))[0];
+  const run = query('SELECT * FROM pipeline_run WHERE id = $1', assignment.run_id)[0];
   const context = JSON.parse(run.context_json);
   assert.equal(context.repository, 'root/demo');
   assert.equal(context.sha, run.commit_sha);
@@ -121,7 +121,7 @@ async function executeCheck(expected, expectedWorkflow, setup = false) {
   const step = assignment.job.steps.at(-1);
   assert.equal(step.env.TESTED_SHA, context.sha);
   assert.equal(step.env.SOURCE_BRANCH, context.head_ref);
-  const logs = query('SELECT step_id, content AS text FROM pipeline_log_chunk WHERE attempt_id = $1 ORDER BY sequence', Number(assignment.attempt_id));
+  const logs = query('SELECT step_id, content AS text FROM pipeline_log_chunk WHERE attempt_id = $1 ORDER BY sequence', assignment.attempt_id);
   if (setup) {
     assert.deepEqual(assignment.job.steps[1].kind, ['SetupMoonBit', moonbitVersion]);
     assert.equal(report.steps[1].state, 'success');
@@ -218,7 +218,7 @@ async function main() {
   const first = await executeCheck('success', candidateWorkflow, Boolean(moonbitVersion));
   assert.equal(git(['show', first.commit_sha + ':.github/workflows/build.yml']), candidateWorkflow.trim());
   assert.equal(git(['show', '-s', '--format=%P', first.commit_sha]), target + ' ' + source);
-  assert.equal(query('SELECT COUNT(*) AS n FROM pipeline_run')[0].n, 1, 'restart duplicated a check');
+  assert.equal(query('SELECT COUNT(*)::int AS n FROM pipeline_run')[0].n, 1, 'restart duplicated a check');
   await page.reload();
   assert.equal(await page.getByRole('button', { name: 'Merge pull request', exact: true }).count(), 1);
   const old = source;

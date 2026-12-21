@@ -14,7 +14,7 @@ let registration_code_rows : String =
   #|SELECT c.id, c.code, c.mnemonic, c.created_at, c.expires_at, u.name_key,
   #|  CASE WHEN c.redeemed_at IS NOT NULL THEN 'Used'
   #|       WHEN c.revoked_at IS NOT NULL THEN 'Revoked'
-  #|       WHEN c.expires_at <= datetime('now') THEN 'Expired'
+  #|       WHEN c.expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') THEN 'Expired'
   #|       ELSE 'Available' END AS status
   #|FROM registration_code c LEFT JOIN "user" u ON u.id = c.redeemed_by_user_id
 
@@ -103,7 +103,7 @@ pub async fn set_mnemonic(
 ///|
 pub async fn revoke_code(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE registration_code SET revoked_at = datetime('now') WHERE id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')",
+    "UPDATE registration_code SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
     params=[id],
   )
 }
@@ -116,8 +116,8 @@ pub async fn redeem_code(
 ) -> Int32 {
   tx.execute(
     (
-      #|UPDATE registration_code SET redeemed_by_user_id = $1, redeemed_at = datetime('now')
-      #|WHERE id = $2 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
+      #|UPDATE registration_code SET redeemed_by_user_id = $1, redeemed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+      #|WHERE id = $2 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     ),
     params=[user_id.0, code_id],
   )
@@ -132,7 +132,7 @@ pub async fn available_code(
   .query_opt(
     (
       #|SELECT id FROM registration_code
-      #|WHERE code = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
+      #|WHERE code = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     ),
     params=[code],
   )
@@ -153,9 +153,9 @@ pub async fn recent_verifications(
   let row = tx.query_one(
     (
       #|SELECT COUNT(*) AS count,
-      #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
+      #|  COALESCE(MAX(created_at) > to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS'), FALSE) AS cooling_down
       #|FROM registration_email_verification
-      #|WHERE registration_code_id = $1 AND created_at > datetime('now', '-1 hour')
+      #|WHERE registration_code_id = $1 AND created_at > to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 hour', 'YYYY-MM-DD HH24:MI:SS')
     ),
     params=[code_id],
   )
@@ -190,8 +190,8 @@ pub async fn registration_email(
     (
       #|SELECT v.email FROM registration_email_verification v
       #|JOIN registration_code c ON c.id = v.registration_code_id
-      #|WHERE v.browser_hash = $1 AND v.expires_at > datetime('now')
-      #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
+      #|WHERE v.browser_hash = $1 AND v.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+      #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|ORDER BY v.id DESC LIMIT 1
     ),
     params=[browser_hash],
@@ -217,8 +217,8 @@ pub async fn find_verification(
       #|SELECT v.email, v.registration_code_id, v.token_hash
       #|FROM registration_email_verification v
       #|JOIN registration_code c ON c.id = v.registration_code_id
-      #|WHERE v.browser_hash = $1 AND v.expires_at > datetime('now')
-      #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
+      #|WHERE v.browser_hash = $1 AND v.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+      #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|ORDER BY v.id DESC LIMIT 1
     ),
     params=[browser_hash],
@@ -240,7 +240,7 @@ pub async fn username_reserved(
       #|SELECT 1 FROM team WHERE name_key = $1
       #|UNION ALL
       #|SELECT 1 FROM invitation WHERE name_key = $2 AND invited_user_id IS NULL
-      #|  AND status = 'sent' AND expires_at > datetime('now')
+      #|  AND status = 'sent' AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|LIMIT 1
     ),
     params=[name_key, name_key],

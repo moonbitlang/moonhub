@@ -7,7 +7,7 @@ pub async fn enqueue_busy_repository(
   path : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path,next_attempt_at) VALUES($1,'alice',$2,'git',$3,$4,datetime('now','-1 minute'))",
+    "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path,next_attempt_at) VALUES($1,'alice',$2,'git',$3,$4,to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS'))",
     params=[id, name, resource_id, path],
   )
 }
@@ -15,7 +15,7 @@ pub async fn enqueue_busy_repository(
 ///|
 pub async fn seed_repository_garbage(client : @database.Database) -> Unit {
   client.batch_execute(
-    "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path,next_attempt_at) VALUES(998,'alice','gone','git',998,'alice/gone.git',datetime('now','-1 minute')),(999,'alice','mirror','mirror',999,'.mirrors/999',datetime('now','-1 minute'));",
+    "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path,next_attempt_at) VALUES(998,'alice','gone','git',998,'alice/gone.git',to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS')),(999,'alice','mirror','mirror',999,'.mirrors/999',to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS'));",
   )
 }
 
@@ -27,7 +27,7 @@ pub async fn repository_garbage_count(client : @database.Database) -> Int32 {
 ///|
 pub async fn retry_repository_cleanup(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE repository_file_garbage SET next_attempt_at=datetime('now') WHERE next_attempt_at>datetime('now')",
+    "UPDATE repository_file_garbage SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE next_attempt_at>to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
   )
 }
 
@@ -53,7 +53,7 @@ pub async fn failed_cleanup_count(client : @database.Database) -> Int32 {
 ///|
 pub async fn defer_repository_cleanup(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE repository_file_garbage SET next_attempt_at=datetime('now')",
+    "UPDATE repository_file_garbage SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
   )
 }
 
@@ -181,7 +181,7 @@ pub async fn delete_repository(
 ///|
 pub async fn expire_host_check(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE mirror_host_check SET created_at=datetime('now','-11 minutes')",
+    "UPDATE mirror_host_check SET created_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-11 minutes', 'YYYY-MM-DD HH24:MI:SS')",
   )
 }
 
@@ -202,7 +202,7 @@ pub async fn configure_mirror_host(
 ///|
 pub async fn retry_mirror(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET next_attempt_at=datetime('now','-1 minute') WHERE id=$1",
+    "UPDATE repository_mirror SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$1",
     params=[id],
   )
 }
@@ -213,7 +213,7 @@ pub async fn start_mirror_sync(
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET status='syncing',lease='lost',locked_at=datetime('now','-3 hours'),attempts=1 WHERE id=$1",
+    "UPDATE repository_mirror SET status='syncing',lease='lost',locked_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-3 hours', 'YYYY-MM-DD HH24:MI:SS'),attempts=1 WHERE id=$1",
     params=[id],
   )
 }
@@ -242,7 +242,11 @@ pub async fn mirror_key_exists(
 
 ///|
 pub async fn database_time(client : @database.Database) -> String {
-  client.query_one("SELECT datetime('now') AS started").get_name("started")
+  client
+  .query_one(
+    "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS started",
+  )
+  .get_name("started")
 }
 
 ///|
@@ -258,7 +262,7 @@ pub async fn deferred_cleanup(
   started : String,
 ) -> DeferredCleanupRow {
   let row = client.query_one(
-    "SELECT attempts,last_error,next_attempt_at>=datetime($1,'+1 second') AS deferred FROM repository_file_garbage",
+    "SELECT attempts,last_error,next_attempt_at>=to_char($1::text::timestamp + interval '1 second', 'YYYY-MM-DD HH24:MI:SS') AS deferred FROM repository_file_garbage",
     params=[started],
   )
   {
@@ -409,7 +413,7 @@ pub async fn seed_repository_resources(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO pipeline_job(id,run_id,job_key,ordinal,status,conclusion) VALUES(1,1,'build',0,'completed','cancelled');
-      #|INSERT INTO pipeline_job_attempt(id,job_id,number,status,conclusion,finished_at) VALUES(1,1,1,'completed','cancelled',datetime('now'));
+      #|INSERT INTO pipeline_job_attempt(id,job_id,number,status,conclusion,finished_at) VALUES(1,1,1,'completed','cancelled',to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'));
       #|INSERT INTO pipeline_artifact(id,repository_id,run_id,attempt_id,name,storage_key,state,created_ms,expires_ms,kind) VALUES(1,1,1,1,'artifact','artifact-key','ready',1,999999,'artifact'),(2,1,1,1,'cache','cache-key','ready',1,999999,'cache');
       #|INSERT INTO pipeline_cache(artifact_id,repository_id,scope,key,version,state,created_ms,last_access_ms) VALUES(2,1,'refs/heads/master','cache','v1','ready',1,1);
       #|INSERT INTO repository_release(id,repository_id,tag,commit_sha,source_ref,title,author_id) VALUES(1,1,'v1','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','refs/moonhub/releases/1','Version 1',1);
@@ -571,7 +575,7 @@ pub async fn seed_successful_mirror_attempt(
   mirror_id : Int64,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO mirror_attempt(mirror_id,generation,status,completed_at) VALUES($1,1,'succeeded',datetime('now'))",
+    "INSERT INTO mirror_attempt(mirror_id,generation,status,completed_at) VALUES($1,1,'succeeded',to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))",
     params=[mirror_id],
   )
 }
@@ -790,7 +794,7 @@ pub async fn finish_mirror_sync(
   mirror_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_mirror SET status='succeeded',last_success_at=datetime('now') WHERE id=$1",
+    "UPDATE repository_mirror SET status='succeeded',last_success_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$1",
     params=[mirror_id],
   )
 }

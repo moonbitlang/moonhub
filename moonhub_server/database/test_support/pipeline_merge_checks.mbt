@@ -40,7 +40,7 @@ pub async fn merge_poll_deadline(
   mr_id : Int64,
 ) -> MergePollDeadlineRow {
   let row = client.query_one(
-    "SELECT checks_poll_after, CAST(strftime('%s', 'now') AS BIGINT) AS now FROM merge_request WHERE id = $1",
+    "SELECT checks_poll_after, floor(extract(epoch FROM clock_timestamp()))::bigint AS now FROM merge_request WHERE id = $1",
     params=[mr_id],
   )
   {

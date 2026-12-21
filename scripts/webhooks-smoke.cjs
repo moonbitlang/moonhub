@@ -36,7 +36,7 @@ async function until(f, message) {
 }
 function sql(statement, ...params) {
   const db = new PostgresFixture(database);
-  try { return db.prepare(statement).all(...params); } finally { db.close(); }
+  try { return db.query(statement, params).rows; } finally { db.close(); }
 }
 async function main() {
   fs.mkdirSync(output, { recursive: true });
@@ -125,7 +125,7 @@ async function main() {
   await until(() => seen.some(x => x.payload.ref === 'refs/heads/topic') && seen.some(x => x.payload.ref === 'refs/tags/real-tag'), 'real receive hooks did not deliver');
   sourceGit(['push', 'fixture:/root/demo.git', ':refs/heads/topic', ':refs/tags/real-tag']);
   await until(() => seen.some(x => x.payload.ref === 'refs/tags/real-tag' && x.payload.action === 'deleted'), 'real tag deletion did not deliver');
-  assert.equal(sql('SELECT COUNT(*) AS count FROM repository_ref_event')[0].count, 0);
+  assert.equal(sql('SELECT COUNT(*)::int AS count FROM repository_ref_event')[0].count, 0);
   // Failed delivery survives a real server restart and is retried with identical identity/body.
   receiverEarlyHints = false;
   receiverStatus = 503;
@@ -134,7 +134,7 @@ async function main() {
   const failed = cli(['webhook', 'deliveries', hook.id]).items[0];
   const prior = seen.find(x => x.headers['x-moonhub-delivery'] === failed.id);
   server.kill('SIGTERM'); await once(server, 'exit');
-  sql("UPDATE webhook_delivery SET next_attempt_at=datetime('now') WHERE id=$1", failed.id);
+  sql("UPDATE webhook_delivery SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$1", failed.id);
   receiverStatus = 204;
   server = start();
   await until(async () => { try { return (await fetch(base + '/-/login')).ok; } catch { return false; } }, 'server restart failed');

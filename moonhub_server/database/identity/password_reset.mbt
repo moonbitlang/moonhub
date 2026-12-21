@@ -18,9 +18,9 @@ pub async fn recent_resets(
   let row = tx.query_one(
     (
       #|SELECT count(*) AS count,
-      #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
+      #|  COALESCE(MAX(created_at) > to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS'), FALSE) AS cooling_down
       #|FROM password_reset
-      #|WHERE user_id = $1 AND created_at > datetime('now', '-1 hour')
+      #|WHERE user_id = $1 AND created_at > to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 hour', 'YYYY-MM-DD HH24:MI:SS')
     ),
     params=[user_id.0],
   )
@@ -57,7 +57,7 @@ pub async fn reset_user(
       #|JOIN "user" AS u ON u.id = r.user_id
       #|WHERE r.token_hash = $1 AND r.email = $2 AND u.email = r.email
       #|  AND u.status = 'active' AND r.used_at IS NULL
-      #|  AND r.expires_at > datetime('now')
+      #|  AND r.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     ),
     params=[token_hash, email],
   )
@@ -71,7 +71,7 @@ pub async fn change_password(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE \"user\" SET password_hash = $1, updated_at = datetime('now') WHERE id = $2",
+    "UPDATE \"user\" SET password_hash = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $2",
     params=[password_hash, user_id.0],
   )
 }
@@ -82,7 +82,7 @@ pub async fn revoke_user_sessions(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE session SET revoked_at = datetime('now') WHERE user_id = $1 AND revoked_at IS NULL",
+    "UPDATE session SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE user_id = $1 AND revoked_at IS NULL",
     params=[user_id.0],
   )
 }
@@ -93,7 +93,7 @@ pub async fn revoke_user_tokens(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE access_token SET revoked_at = datetime('now') WHERE user_id = $1 AND revoked_at IS NULL",
+    "UPDATE access_token SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE user_id = $1 AND revoked_at IS NULL",
     params=[user_id.0],
   )
 }
@@ -104,7 +104,7 @@ pub async fn consume_resets(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE password_reset SET used_at = datetime('now') WHERE user_id = $1 AND used_at IS NULL",
+    "UPDATE password_reset SET used_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE user_id = $1 AND used_at IS NULL",
     params=[user_id.0],
   )
 }

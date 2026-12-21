@@ -288,7 +288,7 @@ pub async fn resolve(
   state_version : @ids.DiscussionStateVersion,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_discussion SET resolved = $1, state_version = state_version + 1, state_actor_id = $2, state_changed_at = datetime('now') WHERE id = $3 AND merge_request_id = $4 AND state_version = $5",
+    "UPDATE merge_discussion SET resolved = $1, state_version = state_version + 1, state_actor_id = $2, state_changed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $3 AND merge_request_id = $4 AND state_version = $5",
     params=[resolved, actor_id.0, id, merge_id, state_version.0],
   )
 }

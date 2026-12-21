@@ -1,5 +1,5 @@
 ///|
-pub let database_schema_version : Int64 = 81L
+pub let database_schema_version : Int64 = 82L
 
 ///|
 async fn database_asset_path(path : String) -> String {
@@ -34,7 +34,7 @@ async fn require_namespace_policy(client : DbReadSnapshot) -> Unit {
       #|SELECT name_key FROM team
       #|UNION SELECT name_key FROM "user"
       #|UNION SELECT name_key FROM invitation
-      #|WHERE status = 'sent' AND expires_at > datetime('now')
+      #|WHERE status = 'sent' AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     ),
   )
   let conflicts : Array[String] = []

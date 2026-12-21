@@ -100,7 +100,7 @@ pub async fn finish_transfer(
   name : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository SET team_id=$1,ready=TRUE,updated_at=datetime('now') WHERE id=$2 AND team_id=$3 AND name=$4 AND ready=FALSE",
+    "UPDATE repository SET team_id=$1,ready=TRUE,updated_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$2 AND team_id=$3 AND name=$4 AND ready=FALSE",
     params=[target_team_id, id, source_team_id, name],
   )
 }

@@ -35,7 +35,7 @@ pub async fn set_visibility(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository SET visibility=$1, updated_at=datetime('now') WHERE id=$2",
+    "UPDATE repository SET visibility=$1, updated_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$2",
     params=[target, id],
   )
 }
@@ -83,7 +83,7 @@ pub async fn sending_email(
 ) -> Unit? {
   client
   .query_opt(
-    "SELECT e.id FROM email_outbox e JOIN collaboration_notification n ON n.id=e.notification_id JOIN collaboration_event v ON v.id=n.event_id JOIN collaboration_thread t ON t.id=v.thread_id WHERE t.repository_id=$1 AND e.template='collaboration_notification' AND e.status='pending' AND e.locked_by IS NOT NULL AND e.locked_at>datetime('now','-5 minutes') LIMIT 1",
+    "SELECT e.id FROM email_outbox e JOIN collaboration_notification n ON n.id=e.notification_id JOIN collaboration_event v ON v.id=n.event_id JOIN collaboration_thread t ON t.id=v.thread_id WHERE t.repository_id=$1 AND e.template='collaboration_notification' AND e.status='pending' AND e.locked_by IS NOT NULL AND e.locked_at>to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-5 minutes', 'YYYY-MM-DD HH24:MI:SS') LIMIT 1",
     params=[id],
   )
   .map(_ => ())

@@ -30,7 +30,7 @@ pub async fn attachment_cleanup_failure(
 ///|
 pub async fn retry_attachment_cleanup(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE attachment_file_garbage SET next_attempt_at=datetime('now')",
+    "UPDATE attachment_file_garbage SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
   )
 }
 
@@ -160,7 +160,7 @@ pub async fn seed_attachment_activity(
 ///|
 pub async fn age_attachments(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE attachment SET created_at = datetime('now', '-2 days')",
+    "UPDATE attachment SET created_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-2 days', 'YYYY-MM-DD HH24:MI:SS')",
   )
 }
 
@@ -170,7 +170,7 @@ pub async fn age_attachment(
   pending_id : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE attachment SET created_at = datetime('now', '-2 days') WHERE id = $1",
+    "UPDATE attachment SET created_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-2 days', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
     params=[pending_id],
   )
 }
