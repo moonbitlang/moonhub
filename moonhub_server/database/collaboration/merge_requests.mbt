@@ -135,7 +135,7 @@ pub async fn retarget(
   source_version : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET target_branch = ?, title = ?, description = ?, current_version = ?, edit_version = edit_version + 1, check_generation = check_generation + 1, checks_poll_after = 0, reviews_poll_after = 0, workflow_event = CASE WHEN ? AND workflow_event_pending = 0 THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = 0, updated_at = datetime('now') WHERE id = ? AND edit_version = ? AND current_version = ? AND status = 'open' AND NOT EXISTS (SELECT 1 FROM merge_job WHERE merge_request_id = ? AND status IN ('pending', 'running'))",
+    "UPDATE merge_request SET target_branch = ?, title = ?, description = ?, current_version = ?, edit_version = edit_version + 1, check_generation = check_generation + 1, checks_poll_after = 0, workflow_event = CASE WHEN ? AND workflow_event_pending = 0 THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = 0, updated_at = datetime('now') WHERE id = ? AND edit_version = ? AND current_version = ? AND status = 'open' AND NOT EXISTS (SELECT 1 FROM merge_job WHERE merge_request_id = ? AND status IN ('pending', 'running'))",
     params=[
       target, title, description, version, changed, merge_id, expected, source_version,
       merge_id,

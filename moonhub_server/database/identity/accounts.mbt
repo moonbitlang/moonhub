@@ -123,17 +123,6 @@ pub async fn session_user(
 }
 
 ///|
-pub async fn touch_session(
-  client : @database.DbClient,
-  token_hash : String,
-) -> Int32 {
-  client.execute(
-    "UPDATE session SET last_seen_at = datetime('now') WHERE token_hash = ?",
-    params=[token_hash],
-  )
-}
-
-///|
 pub async fn invitation_session(
   client : @database.DbClient,
   token_hash : String,
@@ -781,8 +770,8 @@ pub async fn insert_session(
 ) -> Int32 {
   tx.execute(
     (
-      #|INSERT INTO session (user_id, token_hash, expires_at, last_seen_at)
-      #|VALUES (?, ?, datetime('now', '+30 days'), datetime('now'))
+      #|INSERT INTO session (user_id, token_hash, expires_at)
+      #|VALUES (?, ?, datetime('now', '+30 days'))
     ),
     params=[user_id, token_hash],
   )
