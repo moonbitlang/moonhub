@@ -1,6 +1,6 @@
 ///|
 async test "deleted invitations never deliver orphaned invitation credentials" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
     pool.with_client(client => {
@@ -32,7 +32,7 @@ async test "deleted invitations never deliver orphaned invitation credentials" {
 
 ///|
 async test "mail claims exclude in-flight deliveries and recover stale claims" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
     pool.with_client(client => {
@@ -69,7 +69,7 @@ async test "mail claims exclude in-flight deliveries and recover stale claims" {
 
 ///|
 async test "only the current email claim can complete or reschedule delivery" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(c => {
       ignore(
         c.execute(

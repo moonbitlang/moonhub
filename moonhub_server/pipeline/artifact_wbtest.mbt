@@ -818,11 +818,7 @@ async test "artifact upload exceeds the old byte and block limits while cache li
     } noraise {
       _ => fail("cache accepted an oversized block list")
     }
-    assert_true(
-      pool.with_client(client => {
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty()
-      }),
-    )
+    assert_true(pool.with_client(client => @db_test.foreign_keys_valid(client)))
   })
 }
 
@@ -924,9 +920,7 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
         .query_all("SELECT * FROM pipeline_artifact_capability")
         .is_empty(),
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

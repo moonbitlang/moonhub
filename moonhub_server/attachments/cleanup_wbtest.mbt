@@ -59,7 +59,7 @@ async test "repository deletion journals attachments and retries partial cleanup
 async test "attachment cleanup survives restart and refuses traversal and storage symlinks" {
   @test_support.with_git_test_repo((root, _) => {
     @async.with_task_group(group => {
-      let config = @test_support.test_database_config(group)
+      let config = @db_test.test_database_config(group)
       let pool = @database.open_configured_database(
         group,
         postgres_config=config,

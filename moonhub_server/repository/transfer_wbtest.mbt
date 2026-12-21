@@ -98,9 +98,7 @@ async test "repository transfer preserves the Git history ID and data and switch
       assert_true(
         client.query_all("SELECT * FROM repository_transfer").is_empty(),
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
     create_managed_repository(pool, root, source, "private", false)
     assert_true(repository_scope(pool, alice, source).id != scope.id)

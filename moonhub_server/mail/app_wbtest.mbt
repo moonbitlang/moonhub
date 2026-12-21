@@ -1,6 +1,6 @@
 ///|
 async test "mail transport defaults to file outbox without persisted settings" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     match mail_transport_from_db(pool) {
       File(outbox_dir~) =>
         assert_eq(

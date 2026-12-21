@@ -14,7 +14,7 @@ async test "original Desktop Windows workflow packages uploads and restores with
   ).text()
   definition.jobs.push(@workflow.parse(verify_source).jobs[0])
   let sha = "62a6fba1dccf92c98d4b3c26f5dcf12a5788a8b5"
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let root = @fs.tmpdir(prefix="moonhub-desktop-http-")
     defer @fs.rmdir(root, recursive=true)
     if enabled {
@@ -275,9 +275,7 @@ async test "original Desktop Windows workflow packages uploads and restores with
           2L,
         )
       }
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

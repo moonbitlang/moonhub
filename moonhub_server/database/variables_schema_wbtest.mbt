@@ -1,6 +1,6 @@
 ///|
 async test "baseline preserves repository variables and cascades deletion" {
-  @test_support.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(fresh=true, pool => {
     pool.with_client(client => {
       client.batch_execute(
         (
@@ -45,9 +45,7 @@ async test "baseline preserves repository variables and cascades deletion" {
       assert_true(
         client.query_all("SELECT * FROM repository_variable").is_empty(),
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

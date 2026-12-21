@@ -3,7 +3,7 @@ async test "baseline disables push workflows by default" {
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)
@@ -30,9 +30,7 @@ async test "baseline disables push workflows by default" {
       let run = client.query_one("SELECT * FROM pipeline_run")
       assert_true((run.get_name("trigger_event_id") : Int64?) is None)
       assert_eq((run.get_name("workflow_source") : String), "old source")
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

@@ -1,6 +1,6 @@
 ///|
 async test "webhook authorization subscriptions snapshots and stale configuration" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -92,7 +92,7 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
     }
     ping(pool, actor, repo, id)
     assert_eq(deliveries(pool, actor, repo, id)[0].kind, "ping")
-    @test_support.assert_foreign_keys_valid(pool)
+    @db_test.assert_foreign_keys_valid(pool)
   })
 }
 
@@ -140,7 +140,7 @@ test "destination URL and private network policy" {
 
 ///|
 async test "signed HTTP delivery retry redelivery and redirect rejection" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     @async.with_task_group(group => {
       let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
       defer server.close()
@@ -215,7 +215,7 @@ async test "signed HTTP delivery retry redelivery and redirect rejection" {
 
 ///|
 async test "expired leases retry and revoked owners cancel without network" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let id = save_hook(
@@ -330,9 +330,9 @@ async test "push events include contributors tags deletes and crash recovery ind
     }
     assert_eq(deliveries(pool, actor, repo, id).length(), 3)
     assert_true(
-      @test_support.ref_events(
+      @db_test.ref_events(
         pool,
-        @repository.repository_scope(pool, actor, repo),
+        @repository.repository_scope(pool, actor, repo).id,
       ).is_empty(),
     )
     @repository.record_received_transaction(
@@ -538,9 +538,9 @@ async test "deploy key pushes retain machine identity and never authorize CI" {
       !value.contains("username"),
     )
     assert_true(
-      @test_support.ref_events(
+      @db_test.ref_events(
         pool,
-        @repository.repository_scope(pool, actor, repo),
+        @repository.repository_scope(pool, actor, repo).id,
       ).is_empty(),
     )
   })
@@ -548,7 +548,7 @@ async test "deploy key pushes retain machine identity and never authorize CI" {
 
 ///|
 async test "rolled back business events never escape and changed hooks invalidate claimed work" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let policy = Policy::new()

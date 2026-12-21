@@ -477,11 +477,7 @@ async test "concurrent requests allocate distinct run numbers and immutable snap
       @runtime.get_run(pool, alice, repo, @runtime.RunNumber::new(1L)).workflow_source,
       sample_workflow,
     )
-    assert_true(
-      pool.with_client(client => {
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty()
-      }),
-    )
+    assert_true(pool.with_client(client => @db_test.foreign_keys_valid(client)))
   })
 }
 
@@ -489,7 +485,7 @@ async test "concurrent requests allocate distinct run numbers and immutable snap
 async test "pipeline snapshots survive closing and reopening the database" {
   @test_support.with_git_test_repo((root, git_dir) => {
     @async.with_task_group(group => {
-      let config = @test_support.test_database_config(group)
+      let config = @db_test.test_database_config(group)
       let pool = @database.open_configured_database(
         group,
         postgres_config=config,

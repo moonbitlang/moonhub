@@ -6,8 +6,8 @@ async test "mail worker discards unusable registration verification messages" {
       "UPDATE registration_code SET expires_at = datetime('now', '-1 second')", "UPDATE registration_code SET revoked_at = datetime('now')",
       "UPDATE registration_code SET redeemed_at = datetime('now')",
     ] {
-    @test_support.with_ssh_test_db(pool => {
-      let code = @test_support.seed_registration_code(pool)
+    @db_test.with_ssh_test_db(pool => {
+      let code = @db_test.seed_registration_code(pool)
       @identity.request_registration_email(
         pool, "test-browser", code, "guest@example.com",
       )

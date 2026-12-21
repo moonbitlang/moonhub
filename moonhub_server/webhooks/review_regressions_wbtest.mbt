@@ -77,7 +77,7 @@ async test "informational responses retain cumulative limits and reject invalid 
 
 ///|
 async test "delivery records final success after actual informational HTTP response" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     @async.with_task_group(group => {
       let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
       defer server.close()
@@ -200,7 +200,7 @@ async test "failed recovery page advances to healthy repository and wraps fairly
 
 ///|
 async test "manual redelivery restarts backoff while retaining cumulative attempt history" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     @async.with_task_group(group => {
       let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
       defer server.close()

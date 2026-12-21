@@ -1,13 +1,12 @@
 import {
   "moonbitlang/async",
-  "moonbitlang/core/env",
-  "moonbitlang/core/json",
   "hackwaly/moonhub_server/database",
   "moonbitlang/async/fs",
   "hackwaly/moonhub_server/gitops",
   "moonbitlang/async/process",
   "hackwaly/moonhub_server/repository",
   "moonbitlang/async/socket",
+  "hackwaly/moonhub_server/database/test_support" @db_test,
 }
 
 supported_targets = "native"

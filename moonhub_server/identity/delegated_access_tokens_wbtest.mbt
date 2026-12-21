@@ -1,6 +1,6 @@
 ///|
 async test "delegated tokens cap expiry and remain scoped when the repository is removed" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let alice = active_user_by_name(pool, "alice")
     let parent = create_access_token(pool, alice, "issuer", "read", 1)
     let parent_id = access_tokens(pool, alice)[0].id
@@ -70,11 +70,11 @@ async test "delegated tokens cap expiry and remain scoped when the repository is
 
 ///|
 async test "upgrade schema 68 without changing existing account tokens" {
-  @test_support.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(fresh=true, pool => {
     let alice = active_user_by_name(pool, "alice")
     let original = create_access_token(pool, alice, "existing", "read", 1)
     pool.with_client(client => {
-      @test_support.revert_mirror_branch_schema(client)
+      @db_test.revert_mirror_branch_schema(client)
       client.batch_execute(
         "ALTER TABLE pipeline_step DROP COLUMN started_at_ms; ALTER TABLE pipeline_step DROP COLUMN finished_at_ms; ALTER TABLE pipeline_job_attempt DROP COLUMN finished_at_ms; ALTER TABLE pipeline_run DROP COLUMN finished_at_ms; DROP TABLE delegated_access_token;",
       )
@@ -89,7 +89,7 @@ async test "upgrade schema 68 without changing existing account tokens" {
 
 ///|
 async test "PostgreSQL schema 78 preserves credentials and authenticates under the write lock" {
-  @test_support.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(fresh=true, pool => {
     let alice = active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let columns =
@@ -110,7 +110,7 @@ async test "PostgreSQL schema 78 preserves credentials and authenticates under t
         client.query_all(columns).map(row => (row.get_name("name") : String)),
         key_tables,
       )
-      @test_support.revert_pipeline_scheduling_schema(client)
+      @db_test.revert_pipeline_scheduling_schema(client)
       client.batch_execute(
         "ALTER TABLE access_token ADD COLUMN last_used_at TEXT; UPDATE moonhub_schema SET version=76",
       )

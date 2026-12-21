@@ -28,6 +28,7 @@ import {
   "moonbitlang/async/http",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
+  "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"
 
 supported_targets = "native"

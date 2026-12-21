@@ -3,7 +3,7 @@ async test "baseline keeps missing run context explicit and immutable" {
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)
@@ -28,9 +28,7 @@ async test "baseline keeps missing run context explicit and immutable" {
         (row.get_name("definition_json") : String),
         "{\"name\":\"Legacy\",\"jobs\":[]}",
       )
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
     let rejected = pool.with_client(client => {
       ignore(

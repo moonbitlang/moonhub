@@ -1,6 +1,6 @@
 ///|
 async test "saved runner images follow resolved expanded job identities" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       client.batch_execute(
         (
@@ -31,7 +31,7 @@ async test "saved runner images follow resolved expanded job identities" {
 
 ///|
 async test "current schema initialization preserves data and schema" {
-  @test_support.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(fresh=true, pool => {
     pool.with_client(client => {
       client.batch_execute(
         (
@@ -78,9 +78,7 @@ async test "current schema initialization preserves data and schema" {
         "Preserved body",
       )
       assert_eq(client.query_all("SELECT id FROM repository").length(), 2)
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

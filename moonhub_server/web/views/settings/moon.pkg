@@ -18,6 +18,7 @@ import {
   "moonbitlang/async/http",
   "moonbitlang/async/socket",
   "moonbitlang/core/env",
+  "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"
 
 supported_targets = "native"

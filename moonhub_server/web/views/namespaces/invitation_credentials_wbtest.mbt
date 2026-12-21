@@ -116,7 +116,7 @@ async test "only site administrators can reveal invitation emails without exposi
     let end = start + email.body[start:].find("\n").unwrap()
     let password = email.body[start:end].to_owned()
     let guest_cookie = @web_testkit.login_test_user(port, "guest", password)
-    let code = @test_support.seed_registration_code(pool)
+    let code = @db_test.seed_registration_code(pool)
     let (accepted, _) = @web_testkit.http_post_path_with_cookie(
       port,
       "/-/change-password",

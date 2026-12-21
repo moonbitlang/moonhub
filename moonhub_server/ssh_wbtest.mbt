@@ -77,7 +77,7 @@ test "management commands inherit deployment settings and parse key identifiers"
 
 ///|
 async test "create and import register only managed bare repositories" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     @test_support.with_git_test_repo((root, _) => {
       @repository.create_managed_repository(
         pool,

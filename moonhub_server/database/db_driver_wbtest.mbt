@@ -3,7 +3,7 @@ async test "database query_one requires exactly one row" {
   @async.with_task_group(group => {
     let db = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer db.close()
     db.with_client(client => {
@@ -28,7 +28,7 @@ async test "write transactions roll back failures and allow the next transaction
   @async.with_task_group(group => {
     let db = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer db.close()
     db.with_client(client => {
@@ -61,12 +61,12 @@ async test "write transactions roll back failures and allow the next transaction
 async test "write coordination is shared on reopen and isolated across cloned databases" {
   if @env.get_env_var("MOONHUB_TEST_CLONE_DATABASES") == Some("1") {
     @async.with_task_group(group => {
-      let config = @test_support.test_database_config(group, initialized=true)
+      let config = @db_test.test_database_config(group, initialized=true)
       let first = open_configured_database(group, postgres_config=config)
       defer first.close()
       let reopened = open_configured_database(group, postgres_config=config)
       defer reopened.close()
-      let second = @test_support.open_test_database(group)
+      let second = @db_test.open_test_database(group)
       defer second.close()
       first.with_client(writer => {
         writer.with_transaction(_ => {

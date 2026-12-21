@@ -207,7 +207,7 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
         fail("missing upload URL")
       }
       let path = url.strip_prefix(origin).unwrap().to_owned()
-      @test_support.measure_transfer(pool, archive=false, chunks => {
+      @db_test.measure_transfer(pool, archive=false, chunks => {
         let upload = client.put(
           path + "&comp=block&blockid=YQ%3D%3D",
           b"archive",
@@ -416,9 +416,7 @@ async fn upstream_service_smoke(
         "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE state='ready'",
       )
       assert_eq((row.get_name("count") : Int64), 2L)
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
     })
   })
 }

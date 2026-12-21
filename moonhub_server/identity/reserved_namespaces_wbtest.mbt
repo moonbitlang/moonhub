@@ -1,6 +1,6 @@
 ///|
 async test "reserved account and namespace admission fails before creating resources" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let actor = active_user_by_name(pool, "alice")
     for name in ["api", "twirp", "assets", "-"] {
       let team_rejected = try {
@@ -55,7 +55,7 @@ async test "reserved account and namespace admission fails before creating resou
 
 ///|
 async test "legacy reserved invitation acceptance is atomic" {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
       ignore(
         client.execute(

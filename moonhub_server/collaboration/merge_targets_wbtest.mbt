@@ -317,6 +317,6 @@ async test "retarget failures preserve metadata and draft and conflict compariso
       _ => fail("closed MR was retargeted")
     }
     assert_eq(require_merge_request(pool, scope, mr.number).target, "conflict")
-    @test_support.assert_foreign_keys_valid(pool)
+    @db_test.assert_foreign_keys_valid(pool)
   })
 }

@@ -12,7 +12,7 @@ pub async fn with_ssh_settings_app(
   import_config~ : @repository.RepoImportConfig? = None,
   mirror_config~ : @repository.MirrorConfig = @repository.default_mirror_config,
 ) -> Unit {
-  @test_support.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(pool => {
     let cookies = pool.with_client(client => {
       client.with_transaction(tx => {
         [

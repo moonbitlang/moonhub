@@ -1,0 +1,10 @@
+import {
+  "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/async",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "hackwaly/moonhub_server/database",
+  "moonbitlang/async/fs",
+}
+
+supported_targets = "native"

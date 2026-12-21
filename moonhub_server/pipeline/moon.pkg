@@ -32,6 +32,7 @@ import {
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_server/pipeline/oidc",
+  "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"
 
 supported_targets = "native"

@@ -30,7 +30,7 @@ async test "provider management CLI forwards explicit scope and preserves omitte
     let token = root + "/token"
     @fs.write_file(token, "a".repeat(64), permission=0o600)
     @async.with_task_group(group => {
-      let db = @test_support.test_database_config(group)
+      let db = @db_test.test_database_config(group)
       let pool = @database.open_configured_database(group, postgres_config=db)
       defer pool.close()
       @database.initialize_db(pool)

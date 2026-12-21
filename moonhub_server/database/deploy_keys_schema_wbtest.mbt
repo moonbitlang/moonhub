@@ -3,7 +3,7 @@ async test "baseline defaults deploy keys to read only and protects credential i
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
-      postgres_config=@test_support.test_database_config(group),
+      postgres_config=@db_test.test_database_config(group),
     )
     defer pool.close()
     initialize_db(pool)
@@ -53,9 +53,7 @@ async test "baseline defaults deploy keys to read only and protects credential i
       let key = client.query_one("SELECT * FROM repository_deploy_key")
       assert_true((key.get_name("repository_id") : Int64?) is None)
       assert_true((key.get_name("revoked_at") : String?) is Some(_))
-      assert_true(
-        client.query_all(@test_support.unvalidated_foreign_keys).is_empty(),
-      )
+      assert_true(@db_test.foreign_keys_valid(client))
       assert_eq(
         (
           client
